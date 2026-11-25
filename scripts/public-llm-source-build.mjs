@@ -182,7 +182,7 @@ export function validateModuleApiDeployment(value) {
   moduleApiSafe(Object.entries(moduleApiFixed).every(([key, text]) => e[key] === text) && ['true', 'false'].includes(e.MODULEAPI_ENABLED) &&
     (e.MODULEAPI_ENABLED !== 'true' || value.credentialVolume !== null));
   moduleApiSafe(['MODULEAPI_POLICY_REVISION', 'MODULEAPI_ACCOUNTING_REVISION', 'LLM_QUOTA_REVISION'].every(key => revision(e[key])) &&
-    e.MODULEAPI_MONETARY_LIMIT === mode && e.LLM_QUOTA_MONETARY_LIMIT === mode && e[lifetimeCostName] === '5000000' &&
+    e.MODULEAPI_MONETARY_LIMIT === mode && e.LLM_QUOTA_MONETARY_LIMIT === mode && ['5000000', '10000000'].includes(e[lifetimeCostName]) &&
     equal(sharedQuota(e), sharedQuota(openai.environment)));
   const n = Object.fromEntries(Object.entries(moduleApiNumeric).map(([key, [min, max]]) => [key, integer(e[key], min, max)]));
   moduleApiSafe(n.LLM_QUOTA_DB_BYTES % 4096 === 0 && n.LLM_QUOTA_REQUEST_INPUT >= n.MODULEAPI_INPUT_TOKENS &&
@@ -205,6 +205,15 @@ export function validateModuleApiBuildDeployment(value) {
   moduleApiSafe(priorVersion === 6 || priorVersion === 7);
   const prior = priorVersion === 6 ? validateOpenAiDeployment(value.prior) : validateModuleApiDeployment(value.prior);
   const next = validateModuleApiDeployment(value.next);
+  if (priorVersion === 7 && prior.environment[lifetimeCostName] === '5000000' && next.environment[lifetimeCostName] === '10000000') {
+    // The authorized lifetime-only upgrade must not smuggle another policy,
+    // credential, operations or provider change into the same publication.
+    const expected = structuredClone(prior);
+    expected.environment[lifetimeCostName] = '10000000';
+    expected.openai.environment[lifetimeCostName] = '10000000';
+    moduleApiSafe(equal(next, expected));
+    return { prior, next };
+  }
   moduleApiSafe(equal(next.openai, priorVersion === 6 ? prior : prior.openai) && prior.operations === next.operations &&
     equal(sharedQuota(next.environment), sharedQuota(prior.environment)) &&
     (priorVersion !== 7 || prior.credentialVolume === null || prior.credentialVolume === next.credentialVolume));
@@ -235,8 +244,10 @@ export function assertNoModuleApiDockerSecret(config) {
 
 // Separate v6 execution authority. Never imported by or added to frozen recovery's allowlist.
 const OPENAI_EXECUTION_MODULES = Object.freeze([
+  'scripts/deploy-history-leaf.mjs', 'scripts/deploy-reference-custody.mjs', 'scripts/deploy-image-retirements.mjs',
+  'scripts/public-cve-current-namespace.mjs',
   'scripts/local-stand.mjs', 'scripts/public-current-backup-transfer.mjs', 'scripts/public-cve-bridge-capacity.mjs',
-  'scripts/public-cve-bridge-runtime.mjs', 'scripts/public-cve-bridge.mjs', 'scripts/public-cve-provision.mjs',
+  'scripts/public-cve-bridge-runtime.mjs', 'scripts/public-cve-bridge.mjs', 'scripts/public-cve-schema5-preservation.mjs', 'scripts/public-cve-provision.mjs',
   'scripts/public-image-stand-profile.mjs', 'scripts/public-image-stand.mjs', 'scripts/public-llm-build-continuation.mjs',
   'scripts/public-llm-deployment-catalog.mjs', 'scripts/public-llm-source-build.mjs', 'scripts/public-llm-stand.mjs',
   'scripts/public-llm-initialize-continuation.mjs', 'scripts/public-llm-rollout-completion.mjs',
@@ -386,15 +397,29 @@ export function moduleApiSourceConfigurationProgram(selection) {
       bootstrap.BOOTSTRAP_SOURCE!==expected.bootstrap||bootstrap.BOOTSTRAP_TARGET!=='/app/'+expected.bootstrap||
       bootstrap.API_WORKDIR!=='/app/server/api')throw Error('bootstrap-contract');
     const env=JSON.parse(fs.readFileSync(0,'utf8'));
+    const selected=${JSON.stringify(s.environment)};
+    if(Object.keys(env).length!==Object.keys(selected).length||Object.entries(selected).some(([key,value])=>env[key]!==value))throw Error('selected-configuration');
     const config=readModuleApiEnvironment(MODULEAPI_PROMPTS,{...env,MODULEAPI_ENABLED:'true'});
     const quota=quotaPolicyFromEnvironment(env);
     const runtime=config&&quota&&createModuleApiRuntime(config,quota,()=>{throw Error('offline-provider-forbidden');});
     if(!runtime||runtime.provider!=='ModuleAPI'||config.policy.provider!=='ModuleAPI'||
       config.policy.model!==expected.model||config.policy.retention!=='unknown'||
       MODULEAPI_ENDPOINT!=='https://moduleapi.pro/v1/chat/completions'||!checkedModuleApiPolicy(config.policy)||
-      quota.lifetimeUserCostMicros!==5000000||config.policy.monetaryLimit!==${JSON.stringify(s.monetaryLimit)}||
+      quota.lifetimeUserCostMicros!==${Number(s.environment[lifetimeCostName])}||config.policy.monetaryLimit!==${JSON.stringify(s.monetaryLimit)}||
       config.policy.inputPriceMicrosPerMillion!==Number(env.MODULEAPI_INPUT_PRICE_MICROS_PER_MILLION)||
       config.policy.outputPriceMicrosPerMillion!==Number(env.MODULEAPI_OUTPUT_PRICE_MICROS_PER_MILLION))throw Error('configuration');
+    const providerFields={inputPriceMicrosPerMillion:'INPUT_PRICE_MICROS_PER_MILLION',outputPriceMicrosPerMillion:'OUTPUT_PRICE_MICROS_PER_MILLION',
+      timeoutMs:'TIMEOUT_MS',requestBytes:'REQUEST_BYTES',responseBytes:'RESPONSE_BYTES',inputTokens:'INPUT_TOKENS',outputTokens:'OUTPUT_TOKENS',findings:'FINDINGS'};
+    const quotaFields={warningPercent:'WARNING_PERCENT',requestInput:'REQUEST_INPUT',observationTokens:'OBSERVATION_TOKENS',
+      observationCostMicros:'OBSERVATION_COST_MICROS',receiptMs:'RECEIPT_MS',replayDays:'REPLAY_DAYS',maxRows:'MAX_ROWS',dbBytes:'DB_BYTES',
+      diskHeadroomBytes:'DISK_HEADROOM_BYTES',busyMs:'BUSY_MS',cleanupBatch:'CLEANUP_BATCH'};
+    if(Object.entries(providerFields).some(([key,suffix])=>config.policy[key]!==Number(selected['MODULEAPI_'+suffix]))||
+      Object.entries(quotaFields).some(([key,suffix])=>quota[key]!==Number(selected['LLM_QUOTA_'+suffix]))||
+      config.policy.revision!==selected.MODULEAPI_POLICY_REVISION||config.accountingRevision!==selected.MODULEAPI_ACCOUNTING_REVISION||
+      config.maxConcurrent!==Number(selected.MODULEAPI_MAX_CONCURRENT)||quota.revision!==selected.LLM_QUOTA_REVISION||
+      quota.monetaryLimit!==selected.LLM_QUOTA_MONETARY_LIMIT||['user','scan'].some(scope=>
+        quota[scope].input!==Number(selected['LLM_QUOTA_'+scope.toUpperCase()+'_INPUT'])||
+        quota[scope].output!==Number(selected['LLM_QUOTA_'+scope.toUpperCase()+'_OUTPUT'])))throw Error('parsed-configuration');
     if(config.policy.monetaryLimit==='uncapped'&&(config.policy.requestBudgetMicros!==null||
       config.spending.userBudgetMicros!==null||config.spending.scanBudgetMicros!==null||quota.user.costMicros!==null||quota.scan.costMicros!==null))throw Error('monetary-mode');
     if(PUBLIC_IMAGE_RESOURCE_POLICY!=='public-hub-resources-v2'||PUBLIC_IMAGE_CHECKS_VERSION!=='trivy-0.69.3-public-archive-v2'||

@@ -926,10 +926,34 @@ export function publicAuthSchema(db) {
   return 3;
 }
 
+// Keep this separate from the historical probe, which embeds publicAuthSchema.toString().
+export function publicAuthSchemaWithPreferences(db, classifyBase = publicAuthSchema) {
+  const need = v => { if (!v) throw Error('AUTH_SCHEMA_REFUSED'); };
+  const base = classifyBase(db);
+  need(base === 2 || base === 3);
+  // A view or trigger can refer to preferences without being attached to that table.
+  const rows = db.prepare(`SELECT type,name,tbl_name,sql FROM sqlite_master
+    WHERE type IN ('view','trigger') OR tbl_name COLLATE NOCASE='account_report_preferences'
+      OR name COLLATE NOCASE IN ('account_report_preferences','sqlite_autoindex_account_report_preferences_1')
+    ORDER BY type,name`).raw().all();
+  if (rows.length === 0) return base;
+  const sql = `CREATE TABLE account_report_preferences (
+          user_id TEXT NOT NULL PRIMARY KEY REFERENCES users(id),
+          language TEXT NOT NULL CHECK(language IN ('original', 'ru')),
+          auto_summary INTEGER NOT NULL CHECK(auto_summary IN (0, 1)),
+          revision TEXT NOT NULL CHECK(revision = 'report-automation-v4-remediation')
+        )`;
+  need(base === 3 && JSON.stringify(rows) === JSON.stringify([
+    ['index', 'sqlite_autoindex_account_report_preferences_1', 'account_report_preferences', null],
+    ['table', 'account_report_preferences', 'account_report_preferences', sql],
+  ]));
+  return 4;
+}
+
 // Only disposable copies are writable. The independent SQL defines the sole
 // permitted delta; the real candidate constructor must produce it twice exactly.
-export function qualifyPublicAuthSnapshot(root, { DB, snapshotPath, environment, migrate }) {
-  safe(typeof migrate === 'boolean' && resolve(root) === root && fs.realpathSync(root) === root &&
+export function qualifyPublicAuthSnapshot(root, { DB, snapshotPath, environment, migrate, targetAuthVersion = 3 }) {
+  safe([3, 4].includes(targetAuthVersion) && typeof migrate === 'boolean' && resolve(root) === root && fs.realpathSync(root) === root &&
     resolve(snapshotPath) === snapshotPath && fs.realpathSync(dirname(snapshotPath)) === dirname(snapshotPath));
   const keys = ['AUTH_ORIGIN', 'AUTH_ALLOW_INSECURE_LOCAL_HTTP', 'SCAN_BROWSER_ALLOWED_USER_IDS', 'SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS'];
   safe(equal(Object.keys(environment).sort(), [...keys].sort()) && keys.every(k => typeof environment[k] === 'string'));
@@ -939,8 +963,9 @@ export function qualifyPublicAuthSnapshot(root, { DB, snapshotPath, environment,
   guard.verify();
   const SnapshotDB = sealedSnapshotDatabase(DB);
   const before = currentLlmFingerprint(SnapshotDB, fs, crypto, snapshotPath, 'auth');
+  const classify = targetAuthVersion === 4 ? publicAuthSchemaWithPreferences : publicAuthSchema;
   const source = new SnapshotDB(snapshotPath, { readonly: true, fileMustExist: true, timeout: 2000 });
-  try { safe(publicAuthSchema(source) === (migrate ? 2 : 3)); } finally { source.close(); }
+  try { safe(classify(source) === (migrate ? targetAuthVersion - 1 : targetAuthVersion)); } finally { source.close(); }
   const temp = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'public-auth-qualification-'))); fs.chmodSync(temp, 0o700);
   try {
     const expectedPath = join(temp, 'expected.sqlite'), actualPath = join(temp, 'actual.sqlite');
@@ -951,8 +976,20 @@ export function qualifyPublicAuthSnapshot(root, { DB, snapshotPath, environment,
     if (migrate) {
       const expected = new DB(expectedPath, { fileMustExist: true, timeout: 2000 });
       try {
-        expected.pragma('foreign_keys=ON'); expected.transaction(() => expected.exec(PUBLIC_AUTH_A3_DDL)).immediate();
-        safe(publicAuthSchema(expected) === 3 && expected.prepare('SELECT count(*) n FROM password_resets').get().n === 0);
+        expected.pragma('foreign_keys=ON');
+        if (targetAuthVersion === 4) {
+          // Independent of the candidate source. Preserve the exact sqlite_master SQL.
+          expected.transaction(() => expected.exec(`CREATE TABLE account_report_preferences (
+          user_id TEXT NOT NULL PRIMARY KEY REFERENCES users(id),
+          language TEXT NOT NULL CHECK(language IN ('original', 'ru')),
+          auto_summary INTEGER NOT NULL CHECK(auto_summary IN (0, 1)),
+          revision TEXT NOT NULL CHECK(revision = 'report-automation-v4-remediation')
+        )`)).immediate();
+          safe(classify(expected) === 4 && expected.prepare('SELECT count(*) n FROM account_report_preferences').get().n === 0);
+        } else {
+          expected.transaction(() => expected.exec(PUBLIC_AUTH_A3_DDL)).immediate();
+          safe(publicAuthSchema(expected) === 3 && expected.prepare('SELECT count(*) n FROM password_resets').get().n === 0);
+        }
       } finally { expected.close(); }
     }
     const expected = currentLlmFingerprint(DB, fs, crypto, expectedPath, 'auth');
@@ -971,7 +1008,8 @@ export function qualifyPublicAuthSnapshot(root, { DB, snapshotPath, environment,
       safe(currentLlmFingerprint(DB, fs, crypto, actualPath, 'auth') === expected); guard.verify();
     }
     safe(currentLlmFingerprint(SnapshotDB, fs, crypto, snapshotPath, 'auth') === before); guard.verify();
-    return { version: 1, migration: migrate ? 'auth-a2-to-a3' : 'none', before, expected, constructorPasses: 2 };
+    const migration = !migrate ? 'none' : targetAuthVersion === 4 ? 'auth-a3-to-a4' : 'auth-a2-to-a3';
+    return { version: 1, migration, before, expected, constructorPasses: 2 };
   } catch { throw Error('PUBLIC auth snapshot incompatible/HOLD; details withheld.'); }
   finally { fs.rmSync(temp, { recursive: true, force: true }); guard.verify(); }
 }

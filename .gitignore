@@ -21,5 +21,10 @@ test-results/
 /docs/task16-r4-baseline.json
 /docs/task16-r5-baseline.json
 
+# Local browser sessions, logs, and qualification outputs are not project sources.
+/.playwright-mcp/
+/.local-openai-qualification-*/
+/tests-e2e/**/private-storage.json
+
 # Private credentials and operation receipts for the isolated public-image stand.
 .local-public-images/

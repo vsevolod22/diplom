@@ -27,7 +27,7 @@ export function precheckRecoveryRecordCapacity(authority,checkpoint) {
 export const IMAGE_REFERENCE_LIMIT = 256;
 export const UNTAGGED_IMAGE_LIMIT = 16;
 export const IMAGE_INVENTORY_ROW_LIMIT = IMAGE_REFERENCE_LIMIT + UNTAGGED_IMAGE_LIMIT;
-export const ADAPTER_HISTORY_LIMIT = 48;
+export const ADAPTER_HISTORY_LIMIT = 50;
 export function assertAdapterHistoryCapacity(count,{reserve=0}={}) {
   need(Number.isSafeInteger(count) && count >= 0 && (reserve === 0 || reserve === 1) &&
     count + reserve <= ADAPTER_HISTORY_LIMIT,'ADAPTER_HISTORY_CAPACITY');
@@ -168,6 +168,21 @@ export function custodyCompletionReferences(custody,nonce,candidates) {
   return {references,borrowedReferences};
 }
 
+// Digest-only receipt arrays use these exact positional schemas. File identities
+// and ordering still require caller-authenticated receipts/producer source; a SHA
+// alone cannot identify a module. No unknown slots or arbitrary-length fallback.
+const legacyEntryPaths = Object.freeze(['deploy.mjs','deploy-core.mjs','deploy-adapter-stores.mjs','public-llm-stand.mjs','deploy-supervisor.mjs','deploy-authority.mjs','deploy-reference-custody.mjs']);
+export const CANDIDATE_ENTRY_SOURCE_CONTRACTS = Object.freeze([
+  Object.freeze({version:1,paths:legacyEntryPaths}),
+  Object.freeze({version:2,paths:Object.freeze([...legacyEntryPaths,'deploy-image-retirements.mjs'])}),
+]);
+function candidateEntrySourceVersion(rows) {
+  const contract=CANDIDATE_ENTRY_SOURCE_CONTRACTS.find(c=>Array.isArray(rows)&&rows.length===c.paths.length);
+  need(contract&&equal(Reflect.ownKeys(rows),[...contract.paths.map((_,i)=>String(i)),'length'])&&
+    rows.every(shaValid)&&new Set(rows).size===contract.paths.length,'CANDIDATE_ORCHESTRATION_PROOF');
+  return contract.version;
+}
+
 // A sealed historical intent commits ordered path/digests, not the old file
 // identities or current orchestration. Equality is recomputed, never asserted.
 export function candidateSourceEquivalence({originalSource,files,originalAdapter,originalEntrySources,currentAdapter,currentEntrySources}) {
@@ -176,12 +191,16 @@ export function candidateSourceEquivalence({originalSource,files,originalAdapter
     new Set(files.map(r=>r.path)).size===files.length,'CANDIDATE_SOURCE_PROOF');
   const source=createHash('sha256').update(JSON.stringify(files)).digest('hex');
   need(source===originalSource,'CANDIDATE_SOURCE_EQUIVALENCE_UNPROVEN');
-  need([originalAdapter,currentAdapter].every(shaValid)&&[originalEntrySources,currentEntrySources].every(rows=>Array.isArray(rows)&&rows.length===7&&rows.every(shaValid)),'CANDIDATE_ORCHESTRATION_PROOF');
+  need([originalAdapter,currentAdapter].every(shaValid),'CANDIDATE_ORCHESTRATION_PROOF');
+  const original=candidateEntrySourceVersion(originalEntrySources),current=candidateEntrySourceVersion(currentEntrySources);
+  // Keep legacy 7/7 proof bytes intact for exact-equality historical readers.
+  const version=original===1&&current===1?1:2;
   // Conservative build/COPY-input superset: extra deployment build inputs may
   // be included, but no source can be excluded from the original commitment.
   const shippedFiles=files.filter(r=>/^(src\/|public\/|server\/api\/|server\/runtime\/|server\/deploy\/)|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|index\.html|admin\.html|vite\.config\.ts|tsconfig\.json)$/.test(r.path));
-  return {version:1,basis:'exact-sealed-ordered-source-path-digests',originalSource,currentSource:source,
-    originalAdapter,originalEntrySources,currentAdapter,currentEntrySources,shippedFiles,
+  return {version,basis:'exact-sealed-ordered-source-path-digests',originalSource,currentSource:source,
+    originalAdapter,originalEntrySources,currentAdapter,currentEntrySources,
+    ...(version===2?{entrySourceVersions:{original,current}}:{}),shippedFiles,
     shippedSource:createHash('sha256').update(JSON.stringify(shippedFiles)).digest('hex')};
 }
 
