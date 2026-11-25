@@ -1,0 +1,63 @@
+.scan-select__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--report-control-line, #696078);
+  border-radius: 10px;
+  background: var(--a1-surface, #211f34);
+  color: var(--a1-ink, #faf8ff);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color-scheme: dark;
+}
+.scan-select__trigger > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-select__icon, .scan-select__check { display: flex; flex-shrink: 0; color: #d1ff5e; }
+.scan-select__trigger:hover:not(:disabled), .scan-select__trigger[data-state='open'] { border-color: #c8b5eb; }
+.scan-select__trigger:focus-visible { outline: 2px solid #d1ff5e; outline-offset: 3px; }
+.scan-select__trigger:disabled { opacity: 0.55; cursor: not-allowed; }
+.scan-select__content {
+  z-index: 100;
+  box-sizing: border-box;
+  width: var(--radix-select-trigger-width);
+  max-width: calc(100vw - 24px);
+  max-height: min(360px, var(--radix-select-content-available-height));
+  overflow: hidden;
+  border: 1px solid #696078;
+  border-radius: 10px;
+  background: #211f34;
+  color: #faf8ff;
+  box-shadow: 0 12px 36px #0008;
+  font: 14px/1.5 'DM Sans', sans-serif;
+  color-scheme: dark;
+}
+.scan-select__viewport { padding: 4px; overscroll-behavior: contain; }
+.scan-select__option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+.scan-select__option[data-state='checked'] { background: #312b46; }
+.scan-select__option[data-highlighted] { background: #403453; box-shadow: inset 0 0 0 2px #d1ff5e; }
+.scan-select__option[data-disabled] { opacity: 0.45; cursor: not-allowed; }
+.scan-select__scroll { display: flex; align-items: center; justify-content: center; min-height: 28px; background: #211f34; color: #d1ff5e; }
+.scan-report-category .scan-select__trigger { flex: 0 1 300px; }
+@media (max-width: 639px) {
+  .scan-report-category .scan-select__trigger { width: 100%; }
+}

@@ -43,10 +43,17 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         href="#site-content"
         onClick={(event) => {
           event.preventDefault();
-          const target =
-            content.current?.querySelector<HTMLElement>(
-              '[data-page-focus], main h1:not(.sr-only), main h2',
-            ) ?? content.current;
+          const root = content.current;
+          const target = ['[data-page-focus]', 'main h1:not(.sr-only)', 'main h2']
+            .flatMap((selector) => Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? []))
+            .find((candidate) => {
+              if (candidate.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+              for (let node: HTMLElement | null = candidate; node; node = node.parentElement) {
+                const style = getComputedStyle(node);
+                if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+              }
+              return true;
+            }) ?? root;
           if (!target) return;
           if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
           target.focus();

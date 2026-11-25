@@ -24,7 +24,7 @@ const exploreTabs = [
     number: '01',
     title: 'Выберите образ и версию.',
     description:
-      'Найдите публичный репозиторий Docker Hub, выберите тег или введите адрес вручную. Перед запуском сервис проверит доступность выбранной цели.',
+      'Выберите публичный образ Docker Hub и его версию. Доступность цели проверим перед запуском.',
     illustration: ['BASE', 'RUNTIME', 'APP'],
     caption: 'Схема слоёв · вымышленный пример',
   },
@@ -34,7 +34,7 @@ const exploreTabs = [
     number: '02',
     title: 'Секретам не место в образе.',
     description:
-      'Проверка ищет возможные ключи и пароли в файлах образа. Находку нужно подтвердить: совпадение не доказывает, что ключ действителен. Если секрет настоящий, отзовите его и удалите из сборки.',
+      'Найдите возможные ключи и пароли в файлах образа. Подтвердите совпадение; настоящий секрет нужно отозвать и удалить из сборки.',
     illustration: ['CONFIG', 'TOKEN?', 'REVIEW'],
     caption: 'Схема проверки · не результат анализа',
   },
@@ -44,21 +44,44 @@ const exploreTabs = [
     number: '03',
     title: 'Знай границы видимости.',
     description:
-      'Отчёт отдельно показывает выполненные проверки, находки и пробелы. Неполный анализ или отсутствие находок не означает, что образ безопасен. Список пакетов сам по себе не является проверкой уязвимостей.',
+      'Отчёт показывает находки и непроверенные области отдельно. Отсутствие находок не гарантирует безопасность, а список пакетов не заменяет проверку уязвимостей.',
     illustration: ['LAYERS', 'PACKAGES', 'GAPS'],
-    caption: 'Карта видимости · не SBOM и не скан',
+    caption: 'Схема покрытия · не результат проверки',
   },
 ] as const;
+
+const reportGuide = [
+  {
+    number: '01',
+    title: 'Границы проверки',
+    description:
+      'В разделе покрытия видно, что удалось проверить, а что пропустили или не смогли проверить. «Не проверено» не означает «находок нет».',
+  },
+  {
+    number: '02',
+    title: 'Образ и версии',
+    description:
+      'В деталях цели — дайджест образа и платформа. В карточке уязвимости — установленная версия пакета и версия с исправлением, если её указал источник.',
+  },
+  {
+    number: '03',
+    title: 'Источники находки',
+    description:
+      'В подробностях уязвимости можно сверить описание и оценки с данными источников, если они доступны. Отчёт отмечает известные расхождения.',
+  },
+];
 
 export function HomePage() {
   const reducedMotion = useReducedMotion();
   const tickerRef = useRef<HTMLDivElement>(null);
   const outroRef = useRef<HTMLElement>(null);
+  const heroRef = useRef<HTMLElement>(null);
+  const heroVisible = useInView(heroRef);
   const tickerVisible = useInView(tickerRef);
   const outroVisible = useInView(outroRef);
 
   return (
-    <main className="home">
+    <main className="home" id="home-top" tabIndex={-1}>
       <div className="home__noise" aria-hidden="true" />
       <div className="home__orb home__orb--one" aria-hidden="true" />
       <div className="home__orb home__orb--two" aria-hidden="true" />
@@ -75,7 +98,7 @@ export function HomePage() {
           </Link>
           <nav className="home__nav" aria-label="Основная навигация">
             <a href="#approach" className="home__nav-about">
-              Как начать
+              Что проверяем
             </a>
             <Link to="/scans">
               Мои проверки <ArrowUpRight size={16} aria-hidden="true" />
@@ -84,7 +107,7 @@ export function HomePage() {
           </nav>
         </header>
 
-        <section className="home__hero" aria-labelledby="home-title">
+        <section ref={heroRef} className="home__hero" data-visible={heroVisible} aria-labelledby="home-title">
           <div className="home__hero-copy">
             <motion.div
               className="home__eyebrow"
@@ -120,8 +143,8 @@ export function HomePage() {
               transition={{ duration: 0.7, delay: 0.2 }}
             >
               <p className="home__lead">
-                Проверьте публичный образ Docker Hub: известные уязвимости, возможные секреты, состав пакетов
-                и настройки. Получите находки и понятные следующие шаги.
+                Узнайте, что скрывает образ Docker Hub: уязвимости, возможные секреты и состав пакетов.
+                Находки и следующие шаги — в одном отчёте.
               </p>
               <div className="home__actions">
                 <Link className="home__button home__button--primary" to="/scans/new">
@@ -132,7 +155,8 @@ export function HomePage() {
                 </Link>
               </div>
               <p className="home__hero-disclaimer">
-                Для запуска нужны <Link to="/login">вход</Link> и разрешение на проверку. Пример отчёта — вымышленные данные, без входа. <Link to="/register">Создать аккаунт</Link>.
+                Запуск — после <Link to="/login">входа</Link>, при наличии доступа. Пример с вымышленными
+                данными доступен без входа.
               </p>
             </motion.div>
           </div>
@@ -211,14 +235,13 @@ export function HomePage() {
                 </ol>
               </div>
               <div className="home__preview-footer">
-                <span>OCI / VISION</span>
-
+                <span>DOCKER HUB</span>
+                <span>LINUX / AMD64</span>
               </div>
             </div>
-
           </motion.div>
           <a className="home__scroll" href="#approach">
-            Листай ниже <ArrowDownRight size={17} aria-hidden="true" />
+            Что проверяем <ArrowDownRight size={17} aria-hidden="true" />
           </a>
         </section>
       </div>
@@ -234,47 +257,7 @@ export function HomePage() {
         </div>
       </div>
 
-      <section className="home__onboarding home__container" id="approach" aria-labelledby="onboarding-title">
-        <p className="home__section-kicker">ОТ ОБРАЗА К СЛЕДУЮЩЕМУ ШАГУ</p>
-        <h2 id="onboarding-title">Как начать проверку</h2>
-        <ol>
-          <li>
-            <strong>1. Выберите образ</strong>
-            <p>
-              Найдите репозиторий и тег в Docker Hub или укажите адрес, например <code>nginx:1.24</code>.
-            </p>
-          </li>
-          <li>
-            <strong>2. Подтвердите проверки</strong>
-            <p>Выберите нужные категории и подтвердите цель. Один выбор версии ещё ничего не запускает.</p>
-          </li>
-          <li>
-            <strong>3. Разберите отчёт</strong>
-            <p>
-              Посмотрите, что найдено, почему это важно и что исправить. Обратите внимание на непроверенные
-              части.
-            </p>
-          </li>
-        </ol>
-        <p className="home__onboarding-scope">
-          Поддерживаются публичные образы Docker Hub для Linux (amd64), в пределах ограничений размера и
-          формата. Приватные образы и другие реестры не поддерживаются. Не вводите пароли и токены.
-        </p>
-        <details>
-          <summary>Что важно знать до запуска</summary>
-          <p>
-            Сканирование исследует образ, а не работающий контейнер или сервер. Наличие версии в каталоге не
-            гарантирует, что сервис сможет её обработать.
-          </p>
-          <p>
-            ИИ-объяснение — отдельное необязательное действие. Оно передаёт подготовленные данные внешнему
-            провайдеру и может быть платным; условия и согласие показываются до запроса. Для чтения обычного
-            отчёта ИИ не нужен.
-          </p>
-        </details>
-      </section>
-
-      <section className="home__section home__container" aria-labelledby="approach-title">
+      <section className="home__section home__container" id="approach" aria-labelledby="approach-title">
         <div className="home__section-heading">
           <div>
             <p className="home__section-kicker">/ 01 — ПОДХОД</p>
@@ -284,7 +267,7 @@ export function HomePage() {
               <span>ОБЁРТКЕ.</span>
             </h2>
           </div>
-          <p>Тег — это только имя. Важнее понять, из чего собран образ и что требует внимания внутри.</p>
+          <p>Важно не название образа, а то, что внутри.</p>
         </div>
         <div className="home__features">
           <article className="home__feature home__feature--lime">
@@ -303,10 +286,7 @@ export function HomePage() {
                 <br />
                 обновления.
               </h3>
-              <p>
-                Известные проблемы пакетов и исправленные версии, когда они указаны в источниках. Покрытие
-                зависит от доступной базы.
-              </p>
+              <p>Известные проблемы пакетов и версии исправлений — когда они есть в источнике.</p>
             </div>
           </article>
           <article className="home__feature home__feature--violet">
@@ -326,7 +306,7 @@ export function HomePage() {
                 <br />
                 значение.
               </h3>
-              <p>Пакеты и установленные версии помогают понять состав сборки и спланировать обновление.</p>
+              <p>Пакеты и версии внутри сборки. Основа для осознанного обновления.</p>
             </div>
           </article>
           <article className="home__feature home__feature--dark">
@@ -346,12 +326,16 @@ export function HomePage() {
                 <br />
                 догадка.
               </h3>
-              <p>
-                У каждой находки есть контекст. Возможный секрет требует проверки, а неполный результат —
-                внимания, не оценки «всё безопасно».
-              </p>
+              <p>Возможный секрет нужно подтвердить. Пробелы проверки — не признак безопасности.</p>
             </div>
           </article>
+        </div>
+        <div className="home__onboarding">
+          <details>
+            <summary>Поддерживаемые образы</summary>
+            <p>Публичные образы Docker Hub для Linux amd64. Приватные образы и запущенные контейнеры не проверяются.</p>
+            <p>ИИ-разбор необязателен. Данные отправляются внешней модели только с вашего согласия.</p>
+          </details>
         </div>
       </section>
 
@@ -359,10 +343,6 @@ export function HomePage() {
         <div className="home__explore-intro">
           <p className="home__section-kicker">/ 02 — ИССЛЕДУЙ ГЛУБЖЕ</p>
           <h2 id="explore-title">ПОД ПОВЕРХНОСТЬЮ.</h2>
-          <p>
-            Короткая памятка: как выбрать цель, разобраться с секретами и не пропустить ограничения отчёта.
-            Иллюстрации ниже — не результаты сканирования.
-          </p>
         </div>
         <Tabs.Root className="home__explore-tabs" defaultValue="image" activationMode="automatic">
           <Tabs.List className="home__explore-list" aria-label="Ракурсы исследования образа">
@@ -376,10 +356,8 @@ export function HomePage() {
           {exploreTabs.map((tab) => (
             <Tabs.Content className="home__explore-panel" key={tab.value} value={tab.value}>
               <div className="home__explore-copy">
-                <p className="home__explore-overline">ПАМЯТКА / {tab.number}</p>
                 <h3>{tab.title}</h3>
                 <p>{tab.description}</p>
-                <span className="home__explore-note">Схематичная иллюстрация · не результат проверки</span>
               </div>
               <div className={`home__explore-art home__explore-art--${tab.value}`}>
                 <div className="home__explore-art-top" aria-hidden="true">
@@ -407,6 +385,32 @@ export function HomePage() {
         </Tabs.Root>
       </section>
 
+      <section className="home__report-guide home__container" aria-labelledby="report-guide-title">
+        <div className="home__report-intro">
+          <p className="home__section-kicker">/ 03 — ОТЧЁТ</p>
+          <h2 id="report-guide-title">
+            КАК ЧИТАТЬ <span>ОТЧЁТ.</span>
+          </h2>
+          <p className="home__report-note">В демо — частичный результат на вымышленных данных.</p>
+          <Link className="home__report-link" to="/demo/scans/partial-demo">
+            Открыть демо-отчёт <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
+        </div>
+        <ol className="home__report-list" role="list">
+          {reportGuide.map(({ number, title, description }) => (
+            <li className="home__report-row" key={title}>
+              <span className="home__report-number" aria-hidden="true">
+                {number} /
+              </span>
+              <div>
+                <h3>{title}</h3>
+                <p>{description}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+
       <section
         ref={outroRef}
         className="home__outro"
@@ -417,15 +421,14 @@ export function HomePage() {
           <div className="home__outro-sun" aria-hidden="true">
             ✳
           </div>
-          <p className="home__section-kicker">/ 03 — НАЧНИ ИССЛЕДОВАНИЕ</p>
+          <p className="home__section-kicker">/ 04 — НАЧНИ ИССЛЕДОВАНИЕ</p>
           <h2 id="outro-title">
             СМОТРИ
             <br />
             <em>ГЛУБЖЕ.</em>
           </h2>
           <p className="home__outro-copy">
-            Выберите публичный образ и нужные проверки. Для реального запуска войдите в аккаунт; доступность
-            подтвердит сервер. Хотите сначала понять результат? Откройте демонстрационный отчёт без входа.
+            Начните с образа. Или посмотрите пример отчёта — без регистрации.
           </p>
           <div className="home__actions home__actions--outro">
             <Link className="home__button home__button--primary" to="/scans/new">
@@ -435,9 +438,9 @@ export function HomePage() {
               Пример отчёта <ArrowRight size={19} aria-hidden="true" />
             </Link>
           </div>
-          <p className="home__back-top">
-            <a href="#home-title">Наверх ↑</a>
-          </p>
+          <div className="home__back-top">
+            <a href="#home-top">Наверх ↑</a>
+          </div>
         </div>
       </section>
     </main>

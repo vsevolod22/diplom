@@ -7,6 +7,7 @@ const ACTIVE_BATCH_SIZE = 5;
 const ACTIVE_REFRESH_MS = 2000;
 const isActive = (scan: ScanSummary) => ['queued', 'running', 'cancelling'].includes(scan.state);
 type Snapshot = { scans: ScanSummary[]; nextCursor: string | null; cursors: string[] };
+type ListFailure = { error: Error; source: 'first-page' | 'next-page' | 'refresh' };
 
 async function read<T>(client: QueryClient, key: QueryKey, controller: AbortController,
   load: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -35,7 +36,8 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const confirmed = useRef<Snapshot | null>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
+  const [listFailure, setListFailure] = useState<ListFailure | null>(null);
+  const error = listFailure?.error ?? null;
   const [refreshError, setRefreshError] = useState<Error | null>(null);
   const [refreshPending, setRefreshPending] = useState(false);
   const pageRequest = useRef<AbortController | null>(null);
@@ -50,7 +52,7 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
     refreshRequest.current?.abort();
     setRefreshPending(false);
     setPending(true);
-    setError(null);
+    setListFailure(null);
     if (cursor === undefined) generation.current++;
     try {
       const page = await read(client, [...baseKey, generation.current, 'page', cursor ?? null], controller,
@@ -70,7 +72,12 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
       setSnapshot(next);
       setRefreshError(null);
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure : new Error('Не удалось загрузить список'));
+      if (!controller.signal.aborted) {
+        setListFailure({
+          error: failure instanceof Error ? failure : new Error('Не удалось загрузить список'),
+          source: cursor === undefined ? 'first-page' : 'next-page',
+        });
+      }
     } finally {
       if (pageRequest.current === controller) {
         pageRequest.current = null;
@@ -119,7 +126,7 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
         if (!controller.signal.aborted) {
           controller.abort();
           const problem = failure instanceof Error ? failure : new Error('Не удалось обновить проверки');
-          if (problem instanceof ScanAccessError || problem instanceof ScanListIdentityError) setError(problem);
+          if (problem instanceof ScanAccessError || problem instanceof ScanListIdentityError) setListFailure({ error: problem, source: 'refresh' });
           else setRefreshError(problem);
         }
       } finally {
@@ -135,6 +142,7 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
 
   return {
     snapshot, pending, error, refreshError, refreshPending,
+    firstPageFailed: listFailure?.source === 'first-page',
     reload: () => void load(),
     next: () => { if (confirmed.current?.nextCursor) void load(confirmed.current.nextCursor); },
     retryRefresh: () => setRefreshError(null),

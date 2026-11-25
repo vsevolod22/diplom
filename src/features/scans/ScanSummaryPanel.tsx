@@ -1,23 +1,32 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+} from 'react';
 import {
   REPORT_AUTOMATION_REVISION,
+  persistReportPreferences,
   readReportPreferences,
   saveReportPreferences,
   openAiSummaryConsentSchema,
   moduleApiSummaryConsentSchema,
   subscribeReportPreferences,
   useReportPreferences,
+  useReportPreferencesSyncStatus,
 } from '@/shared/api/preferences/reportPreferences';
 import { OpenAiDisclosure } from './OpenAiDisclosure';
-import { isPaidDisclosure } from '@/shared/api/scans/llmPublicContract';
-import { LifetimeBudgetDetails } from './LlmUsagePanel';
+import { isPaidDisclosure, REMEDIATION_SCANNER_DISCLOSURE } from '@/shared/api/scans/llmPublicContract';
 import { ReportRemediation } from './ReportRemediation';
 import { ReportSourceLink, type ReportSourceNavigate } from './reportSourceNavigation';
 import {
   createUsageClient,
   UsageError,
   usageMatchesDisclosure,
-  type LifetimeBudget,
   type LlmUsage,
 } from '@/shared/api/scans/llmUsageClient';
 import {
@@ -29,7 +38,7 @@ import {
   runReportAutomation,
   runReportMetadata,
 } from '@/shared/api/scans/reportAutomation';
-import { CheckCircle2, LoaderCircle, Sparkles } from 'lucide-react';
+import { Activity, CheckCircle2, ChevronDown, FileText, Sparkles } from 'lucide-react';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import {
   collectSummarySources,
@@ -49,7 +58,7 @@ import {
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
 import { Alert, Button } from '@/shared/ui/scan-primitives';
-
+import './scan-summary-panel.css';
 
 const summaryPhases = {
   context: 'Проверяем доступность разбора',
@@ -73,50 +82,75 @@ function SummaryProgress({ phase }: { phase: SummaryPhase }) {
   return (
     <div className="scan-summary-progress" data-phase={phase}>
       <p role="status" aria-atomic="true">
-        <LoaderCircle className="scan-summary-progress__spinner" size={20} aria-hidden="true" />
+        <span className="scan-summary-progress__indicator" aria-hidden="true">
+          <Activity size={18} />
+        </span>
         <span>
           <span className="sr-only">Готовим разбор… </span>
           {summaryPhases[phase]}
         </span>
       </p>
       <progress aria-label="Подготовка ИИ-отчёта" />
-      <small>Точный процент пока неизвестен. Исходные находки доступны в разделе «Находки и исправления».</small>
+      <small>
+        Точный процент пока неизвестен. Исходные находки доступны в разделе «Находки и исправления».
+      </small>
       {seconds >= 10 ? <small className="scan-summary-progress__elapsed">Ожидание: {seconds} с</small> : null}
     </div>
   );
 }
 
-type Props = { status: ScanStatus; transport: ScanTransport; client?: SummaryClient; onNavigateSource?: ReportSourceNavigate };
+type Props = {
+  status: ScanStatus;
+  transport: ScanTransport;
+  client?: SummaryClient;
+  onNavigateSource?: ReportSourceNavigate;
+};
 const sessionKey = () => JSON.stringify(scanSession());
 export function ScanSummaryPanel(props: Props) {
   const session = useSyncExternalStore(subscribeScanSession, sessionKey, sessionKey);
   const preferences = useReportPreferences();
+  const syncStatus = useReportPreferencesSyncStatus();
+  const optInAvailable = syncStatus === 'ready' || syncStatus === 'standalone';
   const owner = scanSession();
   const scope = JSON.stringify([session, props.status]);
-  // A failed persistent save revokes consent and remounts SummaryScope; keep its feedback owner-scoped.
-  const [saveFailure, setSaveFailure] = useState<{
+  // Saving can remount SummaryScope before the async write settles; keep feedback owner-scoped.
+  const [saveOutcome, setSaveOutcome] = useState<{
     scope: string;
     preferences: ReturnType<typeof useReportPreferences>;
+    failed: boolean;
   } | null>(null);
-  function enableAutomation(context: SummaryContext) {
-    if (!reportPreferencesCurrent(preferences) || !context.enabled || !context.policyVersion) return;
+  // The focused opt-in button is removed when saving preferences remounts SummaryScope.
+  const optInFocus = useRef<{ scope: string; preferences: typeof preferences } | null>(null);
+  function takeOptInFocus() {
+    const intent = optInFocus.current;
+    optInFocus.current = null;
+    return intent?.scope === scope && intent.preferences === preferences;
+  }
+  async function enableAutomation(context: SummaryContext, focused: boolean) {
+    if (!optInAvailable || !reportPreferencesCurrent(preferences) || !context.enabled || !context.policyVersion)
+      return;
     const grant = { version: 1, policyVersion: context.policyVersion, disclosure: context.disclosure };
-    const paid = context.disclosure?.provider === 'OpenAI' ? openAiSummaryConsentSchema.safeParse(grant) : null;
-    const moduleApi = context.disclosure?.provider === 'ModuleAPI'
-      ? moduleApiSummaryConsentSchema.safeParse(grant) : null;
+    const paid =
+      context.disclosure?.provider === 'OpenAI' ? openAiSummaryConsentSchema.safeParse(grant) : null;
+    const moduleApi =
+      context.disclosure?.provider === 'ModuleAPI' ? moduleApiSummaryConsentSchema.safeParse(grant) : null;
     if (paid && !paid.success) return;
     if (moduleApi && !moduleApi.success) return;
     if (!paid && !moduleApi && !allowAutomationDisclosure(context.disclosure, 'summary')) return;
-    const saved = saveReportPreferences(
-      {
-        language: preferences.language,
-        autoSummary: true,
-        ...(paid?.success ? { openAiSummaryConsent: paid.data } : {}),
-        ...(moduleApi?.success ? { moduleApiSummaryConsent: moduleApi.data } : {}),
-      },
-      owner,
-    );
-    setSaveFailure(saved ? null : { scope, preferences: readReportPreferences() });
+    const input = {
+      language: preferences.language,
+      autoSummary: true,
+      ...(paid?.success ? { openAiSummaryConsent: paid.data } : {}),
+      ...(moduleApi?.success ? { moduleApiSummaryConsent: moduleApi.data } : {}),
+    };
+    const saved =
+      syncStatus === 'standalone'
+        ? saveReportPreferences(input, owner)
+        : await persistReportPreferences(input, owner);
+    if (sessionKey() !== session) return;
+    const settled = readReportPreferences();
+    optInFocus.current = saved && focused ? { scope, preferences: settled } : null;
+    setSaveOutcome({ scope, preferences: settled, failed: !saved });
   }
   return (
     <SummaryScope
@@ -124,7 +158,11 @@ export function ScanSummaryPanel(props: Props) {
       {...props}
       preferences={preferences}
       onEnableAutomation={enableAutomation}
-      optInFailed={saveFailure?.scope === scope && saveFailure.preferences === preferences}
+      takeOptInFocus={takeOptInFocus}
+      optInAvailable={optInAvailable}
+      optInFailed={
+        saveOutcome?.scope === scope && saveOutcome.preferences === preferences && saveOutcome.failed
+      }
     />
   );
 }
@@ -135,10 +173,14 @@ function SummaryScope({
   onNavigateSource,
   preferences,
   onEnableAutomation,
+  takeOptInFocus,
+  optInAvailable,
   optInFailed,
 }: Props & {
   preferences: ReturnType<typeof useReportPreferences>;
-  onEnableAutomation: (context: SummaryContext) => void;
+  onEnableAutomation: (context: SummaryContext, focused: boolean) => Promise<void>;
+  takeOptInFocus: () => boolean;
+  optInAvailable: boolean;
   optInFailed: boolean;
 }) {
   const client = useMemo<SummaryClient>(
@@ -158,9 +200,8 @@ function SummaryScope({
   const [message, setMessage] = useState('');
   const [postFailure, setPostFailure] = useState<SummaryFailureDiagnostic | null>(null);
   const [quotaBlock, setQuotaBlock] = useState<Extract<LlmUsage, { available: true }> | null>(null);
-  const [lifetimeBudget, setLifetimeBudget] = useState<LifetimeBudget | null>(null);
   const [unsupportedReport, setUnsupportedReport] = useState(false);
-    const [missingResult, setMissingResult] = useState(false);
+  const [missingResult, setMissingResult] = useState(false);
   const [result, setResult] = useState<{
     reply: SummaryReply;
     sources: SummarySource[];
@@ -168,6 +209,36 @@ function SummaryScope({
   const request = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const contextRef = useRef<SummaryContext | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const explanationToggle = useRef<HTMLElement>(null);
+  const retryOrCancel = useRef<HTMLButtonElement | null>(null);
+  const restoreActionFocus = useRef(false);
+  const trackAction = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    retryOrCancel.current = button;
+    return () => {
+      // Check focus before React removes the old control and the browser resets it to the body.
+      if (button.ownerDocument.activeElement === button) restoreActionFocus.current = true;
+      retryOrCancel.current = null;
+    };
+  }, []);
+  const trackSavedCheck = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (button.ownerDocument.activeElement === button) restoreActionFocus.current = true;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const restoreOptInFocus = pending && takeOptInFocus();
+    if (!restoreActionFocus.current && !restoreOptInFocus) return;
+    restoreActionFocus.current = false;
+    const doc = heading.current?.ownerDocument;
+    if (!doc || doc.activeElement !== doc.body) return;
+    const action = retryOrCancel.current;
+    const target = action && !action.disabled ? action : (explanationToggle.current ?? heading.current);
+    target?.focus();
+  });
 
   const authorized = !!context && allowSummaryAutomation(preferences, context);
 
@@ -182,7 +253,6 @@ function SummaryScope({
     setResult(null);
     setPostFailure(null);
     setQuotaBlock(null);
-    setLifetimeBudget(null);
   }
   function checkContext(next: SummaryContext) {
     if (next.scanId !== status.scanId || next.digest !== status.digest || next.platform !== status.platform)
@@ -192,25 +262,37 @@ function SummaryScope({
   }
   async function checkUsage(usage: LlmUsage, accepted: SummaryContext, signal: AbortSignal, recheck = false) {
     setQuotaBlock(null);
-    if (!usage.available || !usage.integrationEnabled || !usage.quotaEnabled ||
-      usage.admission.status === 'unavailable' || !usageMatchesDisclosure(usage, accepted.disclosure))
+    if (
+      !usage.available ||
+      !usage.integrationEnabled ||
+      !usage.quotaEnabled ||
+      usage.admission.status === 'unavailable' ||
+      !usageMatchesDisclosure(usage, accepted.disclosure)
+    )
       throw new SummaryError('LLM_QUOTA_UNAVAILABLE');
     // Lifetime snapshots retain daily counters, but only their server-level reason governs exhaustion.
     const blocked =
-      usage.reason === 'exhausted' || usage.reason === 'policy_fault' ||
+      usage.reason === 'exhausted' ||
+      usage.reason === 'policy_fault' ||
       (!usage.lifetimeBudget && (usage.user.exhausted || usage.scan.exhausted)) ||
-      usage.admission.status === 'insufficient' || usage.admission.status === 'policy_fault';
+      usage.admission.status === 'insufficient' ||
+      usage.admission.status === 'policy_fault';
     if (blocked || recheck) {
       const after = await client.context(status.scanId, signal);
       checkContext(after);
       if (signal.aborted || !current() || contextFence(after) !== contextFence(accepted))
         throw new SummaryError('STALE');
     }
-    setLifetimeBudget(usage.lifetimeBudget ?? null);
+
     if (blocked) {
       setQuotaBlock(usage);
       throw new SummaryError('LLM_QUOTA_EXCEEDED');
     }
+  }
+  function canReadSummary(next: SummaryContext | null) {
+    // Explicit capability includes compatible legacy reports; older contexts use the profile fallback.
+    return !!next && status.state === 'completed' &&
+      (next.summaryResultRead ?? status.profile === PUBLIC_IMAGE_PROFILE);
   }
   async function refresh(automate = false, retry = false) {
     if (request.current || !current()) return;
@@ -222,7 +304,6 @@ function SummaryScope({
     setMissingResult(false);
     setMessage('');
     setQuotaBlock(null);
-    setLifetimeBudget(null);
     setUnsupportedReport(false);
     let timedOut = false;
     const deadline = setTimeout(() => {
@@ -257,9 +338,7 @@ function SummaryScope({
       setContext(next);
       accepted = next;
       const existing = client.existing;
-      const canReadSummary = next.summaryResultRead ?? status.profile === PUBLIC_IMAGE_PROFILE;
-      if (existing && status.state === 'completed' && canReadSummary) {
-        // Explicit route capability includes compatible legacy reports; older contexts use the profile fallback.
+      if (existing && canReadSummary(next)) {
         // Reading an owner's previous result needs no autoSummary opt-in or attempt marker.
         setPhase('recovery');
         const value = await Promise.race([
@@ -295,8 +374,11 @@ function SummaryScope({
       }
       if (!automate && !recovered && quotaBlock) {
         const usage = await Promise.race([
-          runReportMetadata(JSON.stringify(['summary-usage', status, contextFence(next)]), controller.signal,
-            signal => createUsageClient().get(next, signal)),
+          runReportMetadata(
+            JSON.stringify(['summary-usage', status, contextFence(next)]),
+            controller.signal,
+            (signal) => createUsageClient().get(next, signal),
+          ),
           stopped,
         ]);
         if (!live()) return;
@@ -331,7 +413,7 @@ function SummaryScope({
     ) {
       setMessage(
         isPaidDisclosure(accepted.disclosure)
-          ? `Для платного ${accepted.disclosure.provider} требуется новое согласие на показанные условия. Прежний opt-in не применяется.`
+          ? `Для ${accepted.disclosure.provider} требуется новое согласие на показанные условия. Прежний opt-in не применяется.`
           : 'Условия ИИ-разбора изменились. Проверьте настройки аккаунта.',
       );
     }
@@ -397,7 +479,6 @@ function SummaryScope({
     setResult(null);
     setPostFailure(null);
     setQuotaBlock(null);
-    setLifetimeBudget(null);
     setMessage('');
     let timedOut = false;
     const deadline = setTimeout(() => {
@@ -490,13 +571,15 @@ function SummaryScope({
     } catch (error) {
       if (generation.current === version && current()) {
         setUnsupportedReport(isUnsupportedSummaryReport(error));
-        setPostFailure(error instanceof SummaryError ? error.diagnostic ?? null : null);
+        setPostFailure(error instanceof SummaryError ? (error.diagnostic ?? null) : null);
         setMessage(
           error instanceof ReportAutomationError
             ? error.code === 'DISCLOSURE'
               ? 'Условия ИИ-разбора изменились. Проверьте настройки аккаунта.'
               : 'Не удалось подготовить разбор. Отчёт сканеров доступен; можно повторить вручную.'
-            : summaryErrorMessage(error instanceof UsageError ? new SummaryError('LLM_QUOTA_UNAVAILABLE') : error),
+            : summaryErrorMessage(
+                error instanceof UsageError ? new SummaryError('LLM_QUOTA_UNAVAILABLE') : error,
+              ),
         );
       }
     } finally {
@@ -508,23 +591,29 @@ function SummaryScope({
       }
     }
   }
-  function enableAutomation() {
+  function enableAutomation({ currentTarget: button }: MouseEvent<HTMLButtonElement>) {
     const accepted = contextRef.current;
     if (
+      !optInAvailable ||
       pending ||
       unsupportedReport ||
       !current() ||
       !accepted?.enabled ||
-      !(
-        isPaidDisclosure(accepted.disclosure) ||
-        allowAutomationDisclosure(accepted.disclosure, 'summary')
-      )
+      !(isPaidDisclosure(accepted.disclosure) || allowAutomationDisclosure(accepted.disclosure, 'summary'))
     )
       return;
     checkContext(accepted);
-    onEnableAutomation(accepted);
+    void onEnableAutomation(accepted, button.ownerDocument.activeElement === button);
   }
 
+  const disclosure = context?.disclosure;
+  const paidDisclosure = isPaidDisclosure(disclosure) ? disclosure : null;
+  const freeDisclosure = disclosure?.provider === 'OpenRouter' && allowAutomationDisclosure(disclosure, 'summary')
+    ? disclosure
+    : null;
+  const showConsent = !authorized && !result && !unsupportedReport && status.state === 'completed' &&
+    !!context?.enabled && !!(paidDisclosure || freeDisclosure);
+  const showSavedCheck = !!client.existing && canReadSummary(context);
   const failure = unsupportedReport
     ? 'ИИ-разбор недоступен для этого формата отчёта. Исходные результаты доступны в разделе «Находки и исправления».'
     : optInFailed
@@ -537,172 +626,206 @@ function SummaryScope({
             : '');
 
   return (
-    <section className="scan-a1__ai" aria-labelledby="scan-a1-ai" aria-busy={pending}>
-      <h3 id="scan-a1-ai">
-        <Sparkles size={24} aria-hidden="true" /> Объяснение ИИ
-      </h3>
-      <p>Дополнительное объяснение, не заключение о безопасности. Проверяйте рекомендации по находкам сканера и источникам под каждым абзацем.</p>
-      {isPaidDisclosure(context?.disclosure) ? (
-        <OpenAiDisclosure disclosure={context.disclosure} />
-      ) : null}
-      {lifetimeBudget && current() ? (
-        <>
-          <LifetimeBudgetDetails budget={lifetimeBudget} />
-          <p>
-            Денежный режим «без лимита» относится только к запросу и суткам. Отдельный бюджет аккаунта за всё
-            время ограничивает расход; показан снимок перед отправкой.
+    <section
+      className="scan-a1__ai scan-summary-panel"
+      data-state={pending ? 'loading' : result ? 'result' : failure ? 'error' : 'empty'}
+      aria-labelledby="scan-a1-ai"
+      aria-busy={pending}
+    >
+      <header className="scan-summary-panel__header">
+        <div className="scan-summary-panel__identity">
+          <Sparkles className="scan-summary-panel__mark" size={20} aria-hidden="true" />
+          <h3 ref={heading} id="scan-a1-ai" tabIndex={-1}>
+            Объяснение ИИ
+          </h3>
+          {result ? (
+            <div className="scan-summary-ready" role="status">
+              <CheckCircle2 size={16} aria-hidden="true" /> ИИ-разбор готов
+            </div>
+          ) : null}
+        </div>
+        <p className="scan-summary-panel__lead">
+          Разбор ИИ — не заключение о безопасности. Сверяйте выводы с отчётом сканеров.
+        </p>
+      </header>
+      {paidDisclosure ? (
+        <div className="scan-summary-panel__terms" id="scan-summary-provider-terms">
+          <OpenAiDisclosure disclosure={paidDisclosure} />
+          <p className="scan-summary-panel__limits">
+            Запросы к провайдеру платные; расчёт расходов — оценка, не счёт.
+            {paidDisclosure.provider === 'ModuleAPI' ? ' Тариф провайдера не подтверждён.' : null}
           </p>
-        </>
+        </div>
       ) : null}
+
       {missingResult && !pending && !result && !failure ? (
-              <div>
-                <p role="status">Сохранённого ИИ-разбора пока нет. Результаты сканеров доступны ниже; отсутствие разбора не означает, что образ безопасен.</p>
-                <Button type="button" variant="secondary" disabled={!current()} onClick={() => void refresh()}>
-                  Проверить сохранённый разбор
-                </Button>
-                {authorized ? (
-                  <Button type="button" disabled={!current() || !context?.enabled} onClick={() => void refresh(true, true)}>
-                    {isPaidDisclosure(context?.disclosure) ? 'Создать платный ИИ-разбор' : 'Создать ИИ-разбор'}
-                  </Button>
-                ) : null}
-              </div>
+        <div className="scan-summary-panel__empty">
+          <p role="status">Сохранённого ИИ-разбора пока нет. Смотрите «Находки и исправления».</p>
+          <div className="scan-summary-panel__actions">
+            <button
+              ref={trackAction}
+              className="scan-button scan-button--secondary"
+              type="button"
+              disabled={!current()}
+              onClick={() => void refresh()}
+            >
+              Проверить сохранённый разбор
+            </button>
+            {authorized ? (
+              <Button
+                type="button"
+                disabled={!current() || !context?.enabled}
+                aria-describedby={paidDisclosure ? 'scan-summary-provider-terms' : undefined}
+                onClick={() => void refresh(true, true)}
+              >
+                Создать ИИ-разбор
+              </Button>
             ) : null}
-            {!authorized && !result && !unsupportedReport ? (
-        <div>
+          </div>
+        </div>
+      ) : null}
+      {showConsent ? (
+        <div className="scan-summary-panel__consent">
+          {freeDisclosure ? (
+            <div className="scan-summary-panel__terms" id="scan-summary-provider-terms">
+              <h4>{freeDisclosure.provider} → {freeDisclosure.providers.join(', ')} · {freeDisclosure.model}</h4>
+              <p>
+                Провайдеру передаются очищенные находки и покрытие проверок
+                {freeDisclosure.data === REMEDIATION_SCANNER_DISCLOSURE
+                  ? ', имена пакетов, установленные и сообщённые исправленные версии'
+                  : ''}. Без исходных свидетельств и ключей.
+              </p>
+              <p>
+                Тариф запроса у провайдера — $0. Запрет обучения заявлен, но хранение возможно.
+                Согласие относится только к указанным провайдеру и условиям.
+              </p>
+            </div>
+          ) : null}
           <p id="scan-summary-send-help">
-            {isPaidDisclosure(context?.disclosure)
-              ? `Включение разрешает платный авторазбор только для показанных ${context.disclosure.provider}, политики и денежного режима. Согласие для другого провайдера или бесплатного режима не применяется.`
-              : 'Находки отчёта, имена пакетов и версии передаются внешней модели, которая может сохранять данные.'}{' '}
-            Авторазбор следующих сканирований можно выключить в <a href="/account">настройках аккаунта</a>.
+            Включение разрешает авторазбор только для показанных {paidDisclosure?.provider ?? 'OpenRouter'} и
+            условий, в том числе для следующих проверок. Его можно отключить в <a href="/account">настройках аккаунта</a>.
           </p>
+          {!quotaBlock ? (
+            <p className="scan-summary-panel__limits">
+              <a href="/account#account-ai-limits">Лимиты ИИ — в аккаунте</a>
+            </p>
+          ) : null}
           <Button
             type="button"
-            aria-describedby="scan-summary-send-help"
-            disabled={
-              pending ||
-              !current() ||
-              status.state !== 'completed' ||
-              !context?.enabled ||
-              !(
-                isPaidDisclosure(context.disclosure) ||
-                allowAutomationDisclosure(context.disclosure, 'summary')
-              )
-            }
+            aria-describedby="scan-summary-provider-terms scan-summary-send-help"
+            disabled={!optInAvailable || pending || !current()}
             onClick={enableAutomation}
           >
-            {isPaidDisclosure(context?.disclosure)
-              ? `Включить платный авторазбор ${context.disclosure.provider}`
-              : 'Включить авторазбор'}
+            {paidDisclosure ? `Включить авторазбор ${paidDisclosure.provider}` : 'Включить авторазбор'}
           </Button>
         </div>
       ) : null}
       {pending ? (
-        <div>
+        <div className="scan-summary-panel__pending">
           <SummaryProgress phase={phase} />
-          <Button
+          <button
+            ref={trackAction}
+            className="scan-button scan-button--secondary"
             type="button"
-            variant="secondary"
             onClick={() => {
               stop();
               setMessage('Разбор отменён. Передача данных уже могла начаться.');
             }}
           >
             Отменить разбор
-          </Button>
+          </button>
         </div>
       ) : null}
-      {postFailure && !pending && !result && current() ? (
-        <details>
-          <summary>Технические сведения запроса summary</summary>
-          <p>Ответ на POST /llm/summary: HTTP {postFailure.httpStatus}</p>
-          {postFailure.providerStatus !== undefined ? <p>HTTP провайдера: {postFailure.providerStatus}</p> : null}
-          {postFailure.providerErrorCode ? <p>Код провайдера: {postFailure.providerErrorCode}</p> : null}
-          {postFailure.providerErrorParam ? <p>Параметр запроса: {postFailure.providerErrorParam}</p> : null}
-          {postFailure.phase && postFailure.reason ? (
-            <p>Этап и причина: {postFailure.phase} / {postFailure.reason}</p>
-          ) : null}
-          <p>Проверенный результат не получен. Запрос уже мог быть обработан или учтён. Автоматического повтора нет. Проверка сохранённого разбора через GET не восстанавливает причину этой ошибки.</p>
-        </details>
-      ) : null}
+
       {failure && !pending && !result ? (
-        <div>
+        <div className="scan-summary-panel__failure">
           <Alert role="alert" tone="warning">
             {failure}
           </Alert>
-          {postFailure?.providerStatus === 429 ? (
-            <p>
-              Кнопка «Повторить разбор» сначала проверит сохранённый результат. Если его нет и проверки
-              пройдены, будет отправлен новый запрос провайдеру, который может учитываться в расходе.
-              Отсутствие сохранённого разбора не объясняет отказ провайдера на POST.
+          {!quotaBlock && !unsupportedReport && (showSavedCheck || postFailure) ? (
+            <p id="scan-summary-retry-help">
+              {showSavedCheck ? 'Сначала проверьте сохранённый разбор: эта проверка не отправляет запрос провайдеру. ' : null}
+              Кнопка «Повторить разбор» может отправить новый запрос.{' '}
+              {postFailure?.providerStatus === 429
+                ? 'Отсутствие сохранённого разбора не объясняет отказ провайдера на POST.'
+                : postFailure ? 'Предыдущий запрос уже мог быть обработан.' : null}
             </p>
           ) : null}
           {quotaBlock && current() ? (
-            <div>
+            <>
               <p>
-                Локальная квота ИИ: новая отправка остановлена до обращения к модели. Предыдущие запросы уже
-                могли быть обработаны или учтены; это не означает отсутствия расхода.
+                <a href="/account#account-ai-limits">Лимиты ИИ — в аккаунте</a>
               </p>
-              {quotaBlock.monetaryLimit === 'uncapped' ? (
-                <p>
-                  Денежный режим — без лимита запроса и суток; отдельный бюджет аккаунта может ограничивать
-                  расход. {quotaBlock.lifetimeBudget
-                    ? 'Оконные счётчики токенов — статистика, не блокирующие бюджеты.'
-                    : 'Технические лимиты токенов остаются отдельными.'}
-                </p>
-              ) : null}
-              {(['user', 'scan'] as const).map(scope => (
-                <div key={scope}>
-                  <h4>
-                    {scope === 'user' ? 'Пользователь' : 'Этот скан'}
-                    {quotaBlock.lifetimeBudget ? ' · оконные счётчики' : ''}
-                  </h4>
-                  {(['input', 'output', 'costMicros'] as const).map(dimension => (
-                    <div key={dimension}>
-                      <p>{dimension === 'input' ? 'Входные токены' : dimension === 'output' ? 'Выходные токены' : 'Стоимость, микро-USD'}</p>
-                      <p>
-                        {quotaBlock[scope].limits[dimension] === null
-                          ? 'Без денежного лимита запроса и суток; бюджет аккаунта учитывается отдельно'
-                          : quotaBlock.lifetimeBudget
-                            ? `Оконный счётчик: ${quotaBlock[scope].limits[dimension]}; расчётный остаток счётчика ${quotaBlock[scope].remaining[dimension]} (не бюджет допуска)`
-                            : `Осталось ${quotaBlock[scope].remaining[dimension]} из ${quotaBlock[scope].limits[dimension]}`}
-                        ; учтено {quotaBlock[scope].used[dimension]}; резерв {quotaBlock[scope].held[dimension]}; перенос неопределённого расхода {quotaBlock[scope].carried[dimension]}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              ))}
-              {quotaBlock.admission.status !== 'unavailable' ? (
-                <ul>
-                  {quotaBlock.admission.signals.map((signal, index) => (
-                    <li key={index}>
-                      {signal.scope === 'user' ? 'Пользователь' : 'Этот скан'} ·{' '}
-                      {signal.dimension === 'input' ? 'входные токены' : signal.dimension === 'output' ? 'выходные токены' : signal.dimension === 'costMicros' ? 'стоимость' : 'весь бюджет'}:{' '}
-                      {signal.reason === 'insufficient'
-                        ? `требуется ${signal.required}, осталось ${signal.remaining}`
-                        : 'учёт заблокирован из-за расхождения с политикой'}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              <p>Резерв и перенос не означают подтверждённый расход. Неопределённые обязательства не сбрасываются со сменой суток. Оператору нужно сверить учёт или согласованно изменить лимиты; повторное нажатие этого не исправляет.</p>
-              <Button type="button" disabled={!current()} onClick={() => void refresh()}>
-                Проверить квоту и сохранённый разбор
-              </Button>
-            </div>
+              <button
+                ref={trackAction}
+                className="scan-button scan-button--primary"
+                type="button"
+                disabled={!current()}
+                onClick={() => void refresh()}
+              >
+                Проверить доступность и сохранённый разбор
+              </button>
+            </>
           ) : !unsupportedReport ? (
-            <Button type="button" disabled={!current()} onClick={() => void refresh(true, true)}>
-              Повторить разбор
-            </Button>
+            <div className="scan-summary-panel__actions">
+              {showSavedCheck ? (
+                <button
+                  ref={trackSavedCheck}
+                  className="scan-button scan-button--secondary"
+                  type="button"
+                  disabled={!current()}
+                  onClick={() => void refresh()}
+                >
+                  Проверить сохранённый разбор
+                </button>
+              ) : null}
+              <button
+                ref={trackAction}
+                className="scan-button scan-button--primary"
+                type="button"
+                disabled={!current()}
+                aria-describedby={showSavedCheck || postFailure ? 'scan-summary-retry-help' : undefined}
+                onClick={() => void refresh(true, true)}
+              >
+                Повторить разбор
+              </button>
+            </div>
           ) : null}
         </div>
       ) : null}
 
+      {postFailure && !pending && !result && current() ? (
+        <details className="scan-summary-panel__diagnostics">
+          <summary>Технические сведения запроса summary</summary>
+          <p>Ответ на POST /llm/summary: HTTP {postFailure.httpStatus}</p>
+          {postFailure.errorCode ? <p>Код сервера: {postFailure.errorCode}</p> : null}
+          {postFailure.providerStatus !== undefined ? (
+            <p>HTTP провайдера: {postFailure.providerStatus}</p>
+          ) : null}
+          {postFailure.providerErrorCode ? <p>Код провайдера: {postFailure.providerErrorCode}</p> : null}
+          {postFailure.providerErrorParam ? <p>Параметр запроса: {postFailure.providerErrorParam}</p> : null}
+          {postFailure.phase && postFailure.reason ? (
+            <p>
+              Этап и причина: {postFailure.phase} / {postFailure.reason}
+            </p>
+          ) : null}
+          <p>
+            Проверенный результат не получен. Запрос уже мог быть обработан. Браузер не повторяет POST
+            автоматически. Для ModuleAPI сервер может выполнить одну автоматическую попытку исправления
+            формата только при content / invalid_json, но не при HTTP-ошибках (включая 429), сетевых или
+            других сбоях. Эти сведения не подтверждают, была ли такая попытка. Проверка сохранённого разбора
+            через GET не восстанавливает причину этой ошибки.
+          </p>
+        </details>
+      ) : null}
+
       {result ? (
-        <div aria-label="ИИ-разбор отчёта">
-          <div className="scan-summary-ready" role="status">
-            <CheckCircle2 size={18} aria-hidden="true" /> ИИ-разбор готов
-          </div>
-          <div aria-label="Объём контекста модели">
+        <div className="scan-summary-panel__result" aria-label="ИИ-разбор отчёта">
+
+          <div className="scan-summary-panel__context" aria-label="Объём контекста модели">
+            <h4>
+              <FileText size={18} aria-hidden="true" /> На каких данных построен разбор
+            </h4>
             {result.reply.contextSelection ? (
               <>
                 <p>
@@ -717,8 +840,8 @@ function SummaryScope({
                 </p>
                 <p>
                   {result.reply.contextSelection.omittedFindings > 0
-                    ? 'Объяснение охватывает только отобранные находки. Не включённые находки тоже требуют проверки.'
-                    : 'В контекст включены все находки сохранённого отчёта. Это не означает, что все проверки поддерживаются или образ безопасен.'}
+                    ? 'Не включённые находки тоже требуют проверки.'
+                    : 'Полный контекст не означает, что все проверки поддерживаются.'}
                 </p>
               </>
             ) : (
@@ -728,31 +851,57 @@ function SummaryScope({
               </p>
             )}
             <p>
-              <ReportSourceLink category="all" onNavigate={onNavigateSource ? category => current() && !pending && onNavigateSource(category) : undefined} disabled={pending}>
-                              Полный отчёт сканеров · находки и исправления
-                            </ReportSourceLink>
-              {' '}— проверьте все категории и страницы. Объём контекста не зависит от текущего фильтра или страницы.
+              <ReportSourceLink
+                category="all"
+                onNavigate={
+                  onNavigateSource
+                    ? (category) => current() && !pending && onNavigateSource(category)
+                    : undefined
+                }
+                disabled={pending}
+              >
+                Полный отчёт сканеров · находки и исправления
+              </ReportSourceLink>{' '}
+              — проверьте все категории и страницы. Объём контекста не зависит от текущего фильтра или
+              страницы.
             </p>
           </div>
           <details className="scan-summary-explanation">
-            <summary>Прочитать объяснение и проверить его источники</summary>
-          {result.reply.hypotheses.map((paragraph, index) => (
-            <div key={index}>
-              <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{paragraph.text}</p>
-              <div aria-label={`Источники абзаца ${index + 1}`}>
-                <p>На чём основан абзац {index + 1} · находок: {paragraph.citations.length}</p>
-                <ul>
-                  {result.sources.filter((source) => paragraph.citations.includes(source.findingId)).map((source) => (
-                    <li key={source.findingId}>
-                      <ReportRemediation source={source}
-                        onNavigate={onNavigateSource ? category => current() && !pending && onNavigateSource(category) : undefined}
-                        disabled={pending} />
-                    </li>
-                  ))}
-                </ul>
+            <summary ref={explanationToggle}>
+              Прочитать объяснение и проверить его источники
+              <ChevronDown size={20} aria-hidden="true" />
+            </summary>
+            {result.reply.hypotheses.map((paragraph, index) => (
+              <div className="scan-summary-panel__recommendation" key={index}>
+                <h4 className="scan-summary-panel__paragraph-heading">
+                  <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span> Абзац объяснения
+                </h4>
+                <p className="scan-summary-panel__prose">{paragraph.text}</p>
+                <div className="scan-summary-panel__sources" aria-label={`Источники абзаца ${index + 1}`}>
+                  <p className="scan-summary-panel__sources-label">
+                    На чём основан абзац {index + 1} · находок: {paragraph.citations.length}
+                  </p>
+                  <ul>
+                    {result.sources
+                      .filter((source) => paragraph.citations.includes(source.findingId))
+                      .map((source) => (
+                        <li key={source.findingId}>
+                          <ReportRemediation
+                            presentation="summary"
+                            source={source}
+                            onNavigate={
+                              onNavigateSource
+                                ? (category) => current() && !pending && onNavigateSource(category)
+                                : undefined
+                            }
+                            disabled={pending}
+                          />
+                        </li>
+                      ))}
+                  </ul>
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
           </details>
         </div>
       ) : null}

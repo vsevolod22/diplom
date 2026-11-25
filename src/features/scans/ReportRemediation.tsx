@@ -50,10 +50,12 @@ export function ReportRemediation({
   source,
   onNavigate,
   disabled = false,
+  presentation = 'default',
 }: {
   source: SummarySource;
   onNavigate?: ReportSourceNavigate;
   disabled?: boolean;
+  presentation?: 'default' | 'summary';
 }) {
   const parsed = publicSafeFinding.safeParse(source.finding);
   const finding =
@@ -61,14 +63,24 @@ export function ReportRemediation({
       ? parsed.data
       : undefined;
   const facts = reportRemediationFacts(finding);
+  const heading = (
+    <strong>
+      {source.label
+        .split(' · ')
+        .map((part) => labels[part] ?? part)
+        .join(' · ')}
+    </strong>
+  );
   return (
     <div className="report-remediation" data-finding-id={source.findingId}>
-      <strong>
-        {source.label
-          .split(' · ')
-          .map((part) => labels[part] ?? part)
-          .join(' · ')}
-      </strong>
+      {presentation === 'summary' ? (
+        <div className="report-remediation__heading">
+          <span className="report-remediation__eyebrow">Источник отчёта · не текст ИИ</span>
+          {heading}
+        </div>
+      ) : (
+        heading
+      )}
       {finding && finding.check !== 'vuln' ? <LlmFindingDetails finding={finding} /> : null}
       {facts ? (
         <>
@@ -105,7 +117,7 @@ export function ReportRemediation({
               </dd>
             </div>
           </dl>
-          <p>
+          <p className={presentation === 'summary' ? 'report-remediation__caveat' : undefined}>
             Это точные поля одной находки, не текст модели. Сообщённое исправление сохранено целиком: это не
             выбранная минимальная или гарантированно безопасная версия.
           </p>
@@ -124,7 +136,7 @@ export function ReportRemediation({
           {finding?.check === 'vuln' && 'limitations' in finding && finding.limitations.length > 0 ? (
             <p>Источник содержит ограничения полноты данных. Проверьте их в исходном отчёте.</p>
           ) : null}
-          <p>
+          <p className={presentation === 'summary' ? 'report-remediation__action' : undefined}>
             {facts.fixedVersionState === 'reported'
               ? 'Что сделать: проверьте применимость сообщённого исправления для этого пакета и совместимость обновления, затем пересоберите образ и повторно проверьте результат.'
               : 'Что сделать: сначала найдите подтверждённое исправление для этого пакета в источниках отчёта — подходящая версия здесь не установлена. После проверки совместимости обновления пересоберите образ и повторно проверьте результат.'}
@@ -143,7 +155,7 @@ export function ReportRemediation({
               : 'Проверьте настройки пользователя в исходном отчёте и права при запуске контейнера. Результат проверки настроек образа не подтверждает безопасность запущенного контейнера.'}
         </p>
       )}
-      <p>
+      <p className={presentation === 'summary' ? 'report-remediation__navigation' : undefined}>
         <ReportSourceLink category={source.check} onNavigate={onNavigate} disabled={disabled} />
       </p>
       <small>Переход к разделу, не к точной находке: проверьте фильтры и страницы списка.</small>

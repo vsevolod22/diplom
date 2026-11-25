@@ -244,14 +244,15 @@ function PagerSession<T>({ reportKey, queryKey, label, enabled, waiting, load, d
     if (!page || !numberedPageSize || pageCount < 2 || page.description.offset === undefined) return null;
     const indexes = Array.from({ length: pageCount }, (_, index) => index)
       .filter(index => index === 0 || index === pageCount - 1 || Math.abs(index - page.index) <= 1);
+    // Native pending disable blurs the focused button; Go/request guards reject repeated activation.
     return <nav className="scan-report-numbered-pages" aria-label={`Пагинация ${label} · ${position === 'top' ? 'сверху' : 'снизу'}`}>
-      <button type="button" aria-label="Предыдущая страница" disabled={pending || historyInvalid || denied || page.index === 0} onClick={() => goToPage(page.index - 1)}><ChevronLeft size={18} aria-hidden="true" /></button>
+      <button type="button" aria-label="Предыдущая страница" disabled={historyInvalid || denied || page.index === 0} aria-disabled={pending || undefined} onClick={() => goToPage(page.index - 1)}><ChevronLeft size={18} aria-hidden="true" /></button>
       {indexes.map((index, i) => <span key={index}>
         {i > 0 && index > indexes[i - 1] + 1 ? <span className="scan-report-page-gap" aria-hidden="true">…</span> : null}
         <button type="button" aria-label={`Страница ${index + 1}`} aria-current={index === page.index ? 'page' : undefined}
-          disabled={pending || historyInvalid || denied} onClick={() => goToPage(index)}>{index + 1}</button>
+          disabled={historyInvalid || denied} aria-disabled={pending || undefined} onClick={() => goToPage(index)}>{index + 1}</button>
       </span>)}
-      <button type="button" aria-label="Следующая страница" disabled={pending || historyInvalid || denied || page.index === pageCount - 1} onClick={() => goToPage(page.index + 1)}><ChevronRight size={18} aria-hidden="true" /></button>
+      <button type="button" aria-label="Следующая страница" disabled={historyInvalid || denied || page.index === pageCount - 1} aria-disabled={pending || undefined} onClick={() => goToPage(page.index + 1)}><ChevronRight size={18} aria-hidden="true" /></button>
     </nav>;
   };
   const navigation = (position: 'top' | 'bottom') => numberedPageSize && page?.description.offset !== undefined ? numberedNavigation(position) : navigable ? (

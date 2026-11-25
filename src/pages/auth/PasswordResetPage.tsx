@@ -75,6 +75,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
     gcTime: 0,
   });
   const ready = readiness.isSuccess && !readiness.isFetching && readiness.data.available && !unavailable;
+  const retryDisabled = busy || readiness.isFetching;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -136,8 +137,8 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   }
 
   async function checkAvailability() {
-    if (busy || readiness.isFetching) return;
-    const result = await readiness.refetch();
+    if (retryDisabled) return;
+    const result = await readiness.refetch({ cancelRefetch: false });
     if (mounted.current && result.isSuccess) setUnavailable(false);
   }
 
@@ -157,7 +158,16 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
               ? 'Сервис аккаунтов недоступен; оператору сайта нужно проверить его работу.'
               : 'Оператору сайта нужно настроить и проверить доставку ссылок восстановления.'} Письмо не отправлено.</p>
           ) : null}
-          {!ready ? <button className="demo-auth__submit" type="button" disabled={busy || readiness.isFetching} onClick={() => void checkAvailability()}>Повторить проверку доступности</button> : null}
+          {!ready ? (
+            <button
+              className="demo-auth__submit"
+              type="button"
+              aria-disabled={retryDisabled}
+              onClick={() => void checkAvailability()}
+            >
+              Повторить проверку доступности
+            </button>
+          ) : null}
           {mode === 'confirm' && !hasToken ? <p>Действительная ссылка не найдена. Откройте ссылку из письма или <Link to="/forgot-password" state={{ returnTo }}>запросите новую</Link>. После перезагрузки страницы ссылку нужно открыть заново.</p> : null}
           {accepted ? (
             <p role="status">Запрос принят. Если адрес подходит для восстановления и доставка сработает, вы получите инструкции. Это не подтверждение отправки или доставки письма.</p>

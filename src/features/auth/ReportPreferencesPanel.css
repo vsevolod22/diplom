@@ -1,13 +1,9 @@
 .report-preferences {
-  margin-top: 28px;
-  padding-top: 24px;
+  margin-top: 16px;
+  padding-top: 16px;
   border-top: 1px solid #51505d;
 }
 
-.report-preferences h3 {
-  margin: 0 0 12px;
-  font-size: 20px;
-}
 
 .report-preferences select {
   width: 100%;
@@ -21,7 +17,12 @@
   font: inherit;
 }
 
-.report-preferences select:focus-visible {
+.report-preferences__notice:empty:not(:focus) {
+  display: none;
+}
+
+.report-preferences select:focus-visible,
+.report-preferences__notice:focus-visible {
   outline: 3px solid #d5fb57;
   outline-offset: 3px;
 }
@@ -33,9 +34,4 @@
 .report-preferences__disclosure {
   overflow-wrap: anywhere;
   font-size: 13px;
-}
-
-.report-preferences__notice {
-  font-size: 13px;
-  font-weight: 700;
 }

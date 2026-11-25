@@ -253,8 +253,43 @@ const SUMMARY_PROVIDER_ERROR_PARAMS = [
   'stream',
   'n',
 ] as const;
+// Finite server body codes relevant to summary; never display arbitrary error text.
+const SUMMARY_SERVER_ERROR_CODES = [
+  'LLM_UNAVAILABLE',
+  'LLM_INVALID_REQUEST',
+  'LLM_CONSENT_REQUIRED',
+  'LLM_STALE_REPORT',
+  'LLM_STALE_POLICY',
+  'LLM_CONTEXT_LIMIT',
+  'LLM_NO_EVIDENCE',
+  'LLM_CAPACITY',
+  'LLM_REQUEST_ABORTED',
+  'LLM_RESPONSE_LIMIT',
+  'LLM_SUMMARY_MISSING',
+  'LLM_SUMMARY_UNSUPPORTED_REPORT',
+  'LLM_PROVIDER_UNAVAILABLE',
+  'LLM_PROVIDER_RATE_LIMITED',
+  'LLM_PROVIDER_AUTH_FAILED',
+  'LLM_INVALID_RESPONSE',
+  'LLM_REPORT_UNAVAILABLE',
+  'LLM_CONFIGURATION_UNAVAILABLE',
+  'LLM_QUOTA_UNAVAILABLE',
+  'LLM_QUOTA_EXCEEDED',
+  'LLM_HISTORY_UNAVAILABLE',
+  'LLM_HISTORY_CONFLICT',
+  'LLM_HISTORY_CAPACITY',
+  'SCAN_ACCESS_DENIED',
+  'SCAN_ACCESS_DISABLED',
+  'SCAN_NOT_FOUND',
+  'INVALID_BROWSER_REQUEST',
+  'UNAUTHORIZED',
+  'INVALID_ORIGIN',
+  'INVALID_CONTENT_TYPE',
+  'AUTH_UNAVAILABLE',
+] as const;
 export type SummaryFailureDiagnostic = Readonly<{
   httpStatus: number;
+  errorCode?: (typeof SUMMARY_SERVER_ERROR_CODES)[number];
   phase?: (typeof SUMMARY_FAILURE_PHASES)[number];
   reason?: (typeof SUMMARY_FAILURE_REASONS)[number];
   providerStatus?: number;
@@ -263,12 +298,14 @@ export type SummaryFailureDiagnostic = Readonly<{
 }>;
 function summaryFailureDiagnostic(value: {
   httpStatus: number;
+  errorCode?: unknown;
   phase?: unknown;
   reason?: unknown;
   providerStatus?: unknown;
   providerErrorCode?: unknown;
   providerErrorParam?: unknown;
 }): SummaryFailureDiagnostic {
+  const errorCode = SUMMARY_SERVER_ERROR_CODES.find((member) => member === value.errorCode);
   const phase = SUMMARY_FAILURE_PHASES.find((member) => member === value.phase);
   const reason = SUMMARY_FAILURE_REASONS.find((member) => member === value.reason);
   const providerStatus =
@@ -286,6 +323,7 @@ function summaryFailureDiagnostic(value: {
   );
   return Object.freeze({
     httpStatus: value.httpStatus,
+    ...(errorCode ? { errorCode } : {}),
     ...(phase && reason ? { phase, reason } : {}),
     ...(providerStatus !== undefined
       ? {
@@ -316,8 +354,17 @@ export function summaryErrorMessage(error: unknown): string {
   const code = error instanceof SummaryError ? error.code : '';
   if (code === 'LLM_NO_EVIDENCE')
     return 'Для разбора недостаточно находок. Это не означает, что образ безопасен.';
-  if (['LLM_STALE_REPORT', 'LLM_STALE_POLICY', 'STALE'].includes(code))
-    return 'Отчёт или условия разбора изменились. Повторите разбор вручную.';
+  if (code === 'LLM_STALE_POLICY')
+    return 'Условия ИИ-разбора изменились. Обновите условия и проверьте согласие в настройках аккаунта перед новым разбором. Отчёт сканеров доступен.';
+  if (code === 'LLM_STALE_REPORT')
+    return 'Версия отчёта изменилась. Откройте актуальный отчёт и проверьте сохранённый ИИ-разбор перед новым запросом.';
+  if (code === 'STALE') return 'Отчёт или условия разбора изменились. Повторите разбор вручную.';
+  if (code === 'LLM_HISTORY_CONFLICT')
+    return 'Конфликт сохранения ИИ-разбора: состояние истории изменилось или другой запрос ещё выполняется. Сначала проверьте сохранённый разбор. Браузер не повторяет POST автоматически. Отчёт сканеров доступен.';
+  if (code === 'LLM_HISTORY_CAPACITY')
+    return 'Хранилище ИИ-отчётов и истории заполнено. По этой ошибке нельзя определить, выполнялась ли генерация. Ранее сохранённые данные не удалены. Требуется помощь оператора. Отчёт сканеров доступен.';
+  if (code === 'LLM_CONTEXT_LIMIT')
+    return 'Находки отчёта не помещаются в допустимый контекст модели. Повтор того же запроса не уменьшит объём данных; требуется помощь оператора. Исходные находки доступны.';
   if (code === 'LLM_QUOTA_EXCEEDED')
     return 'Локальная квота ИИ не допускает новый разбор. Проверьте остаток и резервы; отчёт сканеров доступен.';
   if (code === 'LLM_QUOTA_UNAVAILABLE')
@@ -334,12 +381,20 @@ export function summaryErrorMessage(error: unknown): string {
     return 'ИИ-разбор временно недоступен. Попробуйте позднее; отчёт сканеров доступен.';
   if (['TIMEOUT', 'LLM_REQUEST_ABORTED', 'LLM_PROVIDER_TIMEOUT'].includes(code))
     return 'Не дождались ответа ИИ. Можно повторить разбор вручную.';
+  if (
+    (code === 'LLM_PROVIDER_UNAVAILABLE' || code === 'LLM_INVALID_RESPONSE') &&
+    diagnostic?.phase === 'content' &&
+    diagnostic.reason === 'invalid_json'
+  )
+    return 'Ответ модели не удалось разобрать как JSON. Проверенный ИИ-разбор не получен; исходные находки сохранены. Браузер не повторяет POST автоматически. Сначала проверьте сохранённый разбор.';
   if (code === 'LLM_INVALID_RESPONSE' || code === 'INVALID')
     return 'Ответ ИИ не прошёл проверку достоверности или формата и не показан. Исходные находки сохранены; можно повторить разбор вручную.';
   if (code === 'ABORTED') return 'Разбор остановлен. Исходные находки доступны.';
   if (code === 'LLM_CONFIGURATION_UNAVAILABLE')
     return 'ИИ-разбор сейчас недоступен. Отчёт сканеров доступен.';
   if (code === 'SESSION') return 'Сессия изменилась. Откройте отчёт заново.';
+  if (error instanceof SummaryError && error.httpStatus === 409)
+    return 'Сервер отклонил ИИ-разбор из-за конфликта состояния (HTTP 409). Точная причина не подтверждена. Проверьте актуальность отчёта, условия разбора и сохранённый результат перед новым запросом. Отчёт сканеров доступен.';
   return 'Не удалось получить разбор ИИ. Отчёт сканеров доступен; можно повторить вручную.';
 }
 export const contextFence = (value: SummaryContext) => JSON.stringify(value);
@@ -460,7 +515,12 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
         throw new SummaryError(
           code.success ? code.data.errorCode : 'UNAVAILABLE',
           response.status,
-          diagnostic,
+          diagnostic
+            ? summaryFailureDiagnostic({
+                ...diagnostic,
+                errorCode: code.success ? code.data.errorCode : undefined,
+              })
+            : undefined,
         );
       }
       return value;

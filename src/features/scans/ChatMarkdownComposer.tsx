@@ -8,6 +8,7 @@ import './chat-markdown-composer.css';
 type Props = {
   value: string;
   onChange(value: string): void;
+  onSubmit?(): void;
   // Legacy prop name retained; the ref now points to the actual contenteditable textbox.
   textareaRef: RefObject<HTMLElement | null>;
   disabled?: boolean;
@@ -51,14 +52,14 @@ const tools = [
 ] as const;
 type Format = (typeof tools)[number]['format'];
 
-export function ChatMarkdownComposer({ value, onChange, textareaRef, disabled, invalid, describedBy }: Props) {
+export function ChatMarkdownComposer({ value, onChange, onSubmit, textareaRef, disabled, invalid, describedBy }: Props) {
   const editor = useCreateBlockNote({
     schema,
     // BlockNote requires the link spec in its type-level schema, but the actual
     // ProseMirror link mark and its UI are removed, including automatic linking.
     disableExtensions: ['link', 'linkToolbar', 'dropFile'],
-    placeholders: { default: 'Спросите о находках или плане исправлений…' },
-    domAttributes: { editor: { role: 'textbox', 'aria-label': 'Вопрос чату', 'aria-multiline': 'true' } },
+    placeholders: { default: 'Вопрос по отчёту…' },
+    domAttributes: { editor: { role: 'textbox', 'aria-label': 'Вопрос чату', 'aria-multiline': 'true', 'aria-keyshortcuts': 'Alt+F10' } },
     // Only literal clipboard text is accepted: no HTML, linked images, files or URL fetching.
     pasteHandler: ({ event, editor: target }) => {
       event.preventDefault();
@@ -70,9 +71,12 @@ export function ChatMarkdownComposer({ value, onChange, textareaRef, disabled, i
   const appliedValue = useRef<string | null>(null);
   const replacing = useRef(false);
   const toolbarSelection = useRef<ReturnType<typeof editor.prosemirrorState.selection.getBookmark> | null>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
   const [, refreshSelection] = useState(0);
 
   useLayoutEffect(() => {
+    // BlockNote's `editable` view prop replaces its mount ref when it changes.
+    // Update the mounted view in place so locking the composer doesn't tear it down.
     editor.isEditable = !disabled;
     const input = editor.domElement;
     textareaRef.current = input ?? null;
@@ -121,8 +125,10 @@ export function ChatMarkdownComposer({ value, onChange, textareaRef, disabled, i
   function selectedBlocks() {
     return editor.getSelection()?.blocks ?? [editor.getTextCursorPosition().block];
   }
+
   function format(kind: Format) {
     if (disabled) return;
+
     editor.transact(tr => {
       if (toolbarSelection.current) tr.setSelection(toolbarSelection.current.resolve(tr.doc));
       if (kind === 'bold' || kind === 'italic' || kind === 'code') {
@@ -144,20 +150,51 @@ export function ChatMarkdownComposer({ value, onChange, textareaRef, disabled, i
     });
     toolbarSelection.current = null;
     editor.focus();
+
     refreshSelection(current => current + 1);
   }
 
   return (
     <div className="scan-chat-editor" data-disabled={disabled || undefined}
       onDropCapture={event => event.preventDefault()}
+      onKeyDownCapture={event => {
+        if (onSubmit && event.key === 'Enter' && !event.altKey && !event.ctrlKey && !event.metaKey
+          && !event.defaultPrevented && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229
+          && event.target instanceof Node && editor.domElement?.contains(event.target)) {
+          if (!event.shiftKey) {
+            // Claim before BlockNote splits a paragraph/list/code block or a form can submit.
+            event.preventDefault();
+            event.stopPropagation();
+            if (!disabled && !event.repeat) onSubmit();
+            return;
+          }
+          if (!disabled && editor.getTextCursorPosition().block.type === 'codeBlock') {
+            // BlockNote normally exits code on Shift+Enter; chat uses it for a literal newline.
+            event.preventDefault();
+            event.stopPropagation();
+            editor.transact(tr => { tr.insertText('\n'); });
+            return;
+          }
+        }
+        if (disabled || event.nativeEvent.isComposing || !(event.target instanceof Node)) return;
+        if (event.key === 'Escape' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+          && toolbar.current?.contains(event.target)) {
+          event.preventDefault();
+          event.stopPropagation();
+          const selection = toolbarSelection.current;
+          if (selection) editor.transact(tr => { tr.setSelection(selection.resolve(tr.doc)); });
+          toolbarSelection.current = null;
+          editor.domElement?.focus({ preventScroll: true });
+        }
+      }}
       onBlurCapture={event => {
-        if (editor.domElement?.contains(event.target) && event.relatedTarget instanceof Node
-          && event.currentTarget.querySelector('.scan-chat-editor__toolbar')?.contains(event.relatedTarget)) {
+        if (event.relatedTarget instanceof Node && toolbar.current?.contains(event.relatedTarget)
+          && textareaRef.current?.contains(event.target)) {
           toolbarSelection.current = editor.prosemirrorState.selection.getBookmark();
         }
       }}
       onFocusCapture={event => {
-        if (editor.domElement?.contains(event.target)) toolbarSelection.current = null;
+        if (textareaRef.current?.contains(event.target)) toolbarSelection.current = null;
       }}
       onMouseDown={event => {
         if (disabled || event.button !== 0 || !(event.target instanceof HTMLElement)
@@ -169,10 +206,33 @@ export function ChatMarkdownComposer({ value, onChange, textareaRef, disabled, i
         editor.focus();
       }}
       onKeyDown={event => {
-        // Enter edits the document; no editor shortcut may implicitly submit the form.
+        // Shift+Enter (and standalone editors) edit without reaching the parent form.
         if (event.key === 'Enter') event.stopPropagation();
+        // Tab/Shift+Tab still belong to BlockNote's nesting shortcuts.
+        if (!disabled && !event.nativeEvent.isComposing && !event.defaultPrevented
+          && event.key === 'F10' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+          && event.target instanceof Node && editor.domElement?.contains(event.target)) {
+          const first = toolbar.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+          if (!first) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const selection = window.getSelection();
+          const input = editor.domElement;
+          // Native selectionchange can lag behind fast keys. Commit both endpoints before
+          // blur bookmarks the model; setTextSelection retains their backward direction too.
+          if (selection?.anchorNode?.nodeType === Node.TEXT_NODE && selection.focusNode?.nodeType === Node.TEXT_NODE
+            && input?.contains(selection.anchorNode) && input.contains(selection.focusNode)) {
+            const view = editor.prosemirrorView;
+            editor._tiptapEditor.commands.setTextSelection({
+              from: view.posAtDOM(selection.anchorNode, selection.anchorOffset),
+              to: view.posAtDOM(selection.focusNode, selection.focusOffset),
+            });
+          }
+          first.focus({ preventScroll: true });
+        }
       }}>
-      <div className="scan-chat-editor__toolbar" role="group" aria-label="Форматирование Markdown">
+      <div ref={toolbar} className="scan-chat-editor__toolbar" role="group" aria-label="Форматирование Markdown"
+        aria-description="Alt+F10 — к форматированию; Escape — обратно к тексту.">
         <div className="scan-chat-editor__tools">
           {tools.map(({ format: kind, label, icon: Icon }) => (
             <button key={kind} type="button" title={label} aria-label={label} aria-pressed={active(kind)} disabled={disabled}
@@ -181,9 +241,9 @@ export function ChatMarkdownComposer({ value, onChange, textareaRef, disabled, i
             </button>
           ))}
         </div>
-        <span className="scan-chat-editor__hint">Markdown</span>
+
       </div>
-      <BlockNoteViewRaw editor={editor} editable={!disabled} theme="dark" onChange={publish}
+      <BlockNoteViewRaw editor={editor} theme="dark" onChange={publish}
         onSelectionChange={() => refreshSelection(current => current + 1)}
         formattingToolbar={false} linkToolbar={false} slashMenu={false} sideMenu={false}
         filePanel={false} tableHandles={false} emojiPicker={false} comments={false} />

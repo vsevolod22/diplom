@@ -28,8 +28,107 @@
   font-weight: 600;
 }
 
+.scan-summary-panel .report-remediation__heading {
+  display: grid;
+  gap: 6px;
+}
+
+.scan-summary-panel .report-remediation__eyebrow {
+  font-size: 0.6875rem;
+  line-height: 1.6;
+}
+
 .report-remediation a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+}
+
+/* Rich source cards belong to the summary; other source consumers keep their layout. */
+.scan-summary-panel .report-remediation {
+  margin: 0;
+  padding: clamp(16px, 2vw, 22px);
+  border: 1px solid var(--summary-line);
+  border-radius: 8px;
+  background: var(--summary-inset);
+  color: var(--summary-ink);
+}
+
+.scan-summary-panel .report-remediation__eyebrow {
+  color: var(--summary-violet);
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.scan-summary-panel .report-remediation strong {
+  color: var(--summary-ink);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.scan-summary-panel .report-remediation p {
+  margin-top: 12px;
+  color: var(--summary-muted);
+  font-size: 0.8125rem;
+  line-height: 1.7;
+}
+
+.scan-summary-panel .report-remediation__versions {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 1px;
+  margin: 16px 0;
+  padding: 1px;
+  border: 1px solid var(--summary-line);
+  border-radius: 6px;
+  background: var(--summary-line);
+  overflow: hidden;
+}
+
+.scan-summary-panel .report-remediation__versions > div {
+  padding: 12px;
+  background: var(--summary-surface);
+}
+
+.scan-summary-panel .report-remediation__versions dt {
+  color: var(--summary-muted);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.scan-summary-panel .report-remediation__versions dd {
+  color: var(--summary-ink);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.scan-summary-panel .report-remediation code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+  color: inherit;
+}
+
+.scan-summary-panel .report-remediation .report-remediation__caveat {
+  color: var(--summary-muted);
+}
+
+.scan-summary-panel .report-remediation .report-remediation__action {
+  padding: 12px 14px;
+  border-left: 2px solid var(--summary-violet);
+  background: var(--summary-surface);
+  color: var(--summary-ink);
+}
+
+.scan-summary-panel .report-remediation__navigation a {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.scan-summary-panel .report-remediation small {
+  display: block;
+  color: var(--summary-muted);
+  font-size: 0.75rem;
+  line-height: 1.7;
 }

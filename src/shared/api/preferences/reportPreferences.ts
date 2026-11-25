@@ -5,6 +5,8 @@ import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession
 
 export const REPORT_AUTOMATION_REVISION = 'report-automation-v4-remediation';
 const STORAGE_PREFIX = 'report-preferences:v1:';
+const DEVICE_GRANT_PREFIX = 'report-preferences:device-grants:v1:';
+const PREFERENCES_URL = '/api/v1/auth/report-preferences';
 
 export const openAiSummaryConsentSchema = z
   .strictObject({
@@ -58,11 +60,46 @@ export type ReportPreferences = ReportPreferencesInput &
     revision: typeof REPORT_AUTOMATION_REVISION | null;
   }>;
 
+const sharedFields = { language: z.enum(['original', 'ru']), autoSummary: z.boolean() };
+const remoteSchema = z.strictObject({
+  subject: z.string(),
+  ...sharedFields,
+  revision: z.literal(REPORT_AUTOMATION_REVISION).nullable(),
+});
+const deviceGrantsSchema = z.union([
+  z.strictObject({ openAiSummaryConsent: openAiSummaryConsentSchema }),
+  z.strictObject({ moduleApiSummaryConsent: moduleApiSummaryConsentSchema }),
+]);
+const preferencesInputSchema = z
+  .object({
+    ...sharedFields,
+    openAiSummaryConsent: openAiSummaryConsentSchema.optional(),
+    moduleApiSummaryConsent: moduleApiSummaryConsentSchema.optional(),
+  })
+  .refine(({ autoSummary, openAiSummaryConsent, moduleApiSummaryConsent }) => {
+    if (openAiSummaryConsent && moduleApiSummaryConsent) return false;
+    return autoSummary || (!openAiSummaryConsent && !moduleApiSummaryConsent);
+  });
+
+type RemotePreferences = z.infer<typeof remoteSchema>;
+type RemoteWrite = RemotePreferences & { revision: typeof REPORT_AUTOMATION_REVISION };
+type RemoteRequest = { status: 'loading' | 'saving'; session: Session; controller: AbortController };
+type RemoteState =
+  | RemoteRequest
+  | { status: 'error'; session: Session }
+  | { status: 'ready'; session: Session; value: RemotePreferences };
+export type ReportPreferencesSyncStatus = 'standalone' | 'inactive' | RemoteState['status'];
+
+let serverRequired = false;
+let stopSync: (() => void) | undefined;
+let remote: RemoteState | undefined;
+
 const defaults = { language: 'original', autoSummary: false, authorized: false, revision: null } as const;
 const serverSnapshot: ReportPreferences = Object.freeze({ ...defaults });
 let snapshot = serverSnapshot;
 let deniedSnapshot = serverSnapshot;
 let observedSession = scanSession();
+let observedSource: RemoteState | 'standalone' | undefined = 'standalone';
 let observedRaw: string | null | undefined;
 let observedReadable = false;
 let writeFailed = false;
@@ -72,6 +109,28 @@ let unsubscribeSession: (() => void) | undefined;
 
 function storageKey(subject: string) {
   return `${STORAGE_PREFIX}${encodeURIComponent(subject)}`;
+}
+
+function deviceGrantKey(subject: string) {
+  return `${DEVICE_GRANT_PREFIX}${encodeURIComponent(subject)}`;
+}
+
+function sameSession(left: Session, right = scanSession()) {
+  return left.subject === right.subject && left.generation === right.generation;
+}
+
+function currentRemote(session = scanSession()) {
+  return remote && sameSession(remote.session, session) ? remote : undefined;
+}
+
+function readDeviceGrants(raw: string | null) {
+  if (!raw || raw.length > 4096) return undefined;
+  try {
+    const parsed = deviceGrantsSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function decode(raw: string | null): ReportPreferences {
@@ -118,26 +177,55 @@ function decode(raw: string | null): ReportPreferences {
 /** Only the active owner can be read; an optional subject fences stale callers. */
 export function readReportPreferences(subject?: string | null): ReportPreferences {
   const session = scanSession();
-  const sessionChanged =
-    session.subject !== observedSession.subject || session.generation !== observedSession.generation;
+  const sessionChanged = !sameSession(session, observedSession);
+  const source = serverRequired ? currentRemote(session) : 'standalone';
   if (sessionChanged) writeFailed = false;
   let raw: string | null = null;
   let readable = false;
-  if (session.subject && typeof window !== 'undefined' && !writeFailed) {
-    try {
-      raw = window.localStorage.getItem(storageKey(session.subject));
-      readable = true;
-    } catch {
-      // No memory-only consent fallback: unavailable storage closes automation.
+  if (session.subject && typeof window !== 'undefined') {
+    const key =
+      source === 'standalone' && !writeFailed
+        ? storageKey(session.subject)
+        : source !== 'standalone' && source?.status === 'ready' && source.value.autoSummary
+          ? deviceGrantKey(session.subject)
+          : null;
+    if (key) {
+      try {
+        raw = window.localStorage.getItem(key);
+        readable = true;
+      } catch {
+        // Shared settings come from the server; unavailable device storage never supplies grants.
+      }
     }
   }
-  if (sessionChanged || invalidate || raw !== observedRaw || readable !== observedReadable) {
+  if (
+    sessionChanged ||
+    source !== observedSource ||
+    invalidate ||
+    raw !== observedRaw ||
+    readable !== observedReadable
+  ) {
     observedSession = session;
+    observedSource = source;
     observedRaw = raw;
     observedReadable = readable;
     invalidate = false;
-    // A new identity also fences drafts when the same owner starts another session generation.
-    snapshot = Object.freeze({ ...(readable ? decode(raw) : defaults) });
+    const value =
+      source === 'standalone'
+        ? readable
+          ? decode(raw)
+          : defaults
+        : source?.status === 'ready' && source.value.revision
+          ? {
+              language: source.value.language,
+              autoSummary: source.value.autoSummary,
+              authorized: true,
+              revision: source.value.revision,
+              ...readDeviceGrants(raw),
+            }
+          : defaults;
+    // Object identity fences drafts and in-flight automation, including same-owner reauthentication.
+    snapshot = Object.freeze({ ...value });
     deniedSnapshot = Object.freeze({ ...defaults });
   }
   return subject !== undefined && subject !== session.subject ? deniedSnapshot : snapshot;
@@ -153,13 +241,14 @@ function onStorage(event: StorageEvent) {
   if (!subject) return;
   try {
     if (event.storageArea && event.storageArea !== window.localStorage) return;
-    if (event.key === null || event.key === storageKey(subject)) notify();
+    const key = serverRequired ? deviceGrantKey(subject) : storageKey(subject);
+    if (event.key === null || event.key === key) notify();
   } catch {
     notify();
   }
 }
 
-/** Includes local saves, other-tab storage updates, and every session generation change. */
+/** Includes remote state, device storage updates, and every session generation change. */
 export function subscribeReportPreferences(listener: () => void): () => void {
   if (!listeners.size) {
     unsubscribeSession = subscribeScanSession(notify);
@@ -176,40 +265,166 @@ export function subscribeReportPreferences(listener: () => void): () => void {
   };
 }
 
-/** Call only from an affirmative save action; pass the form's captured session to fence stale saves. */
+/** Set before app rendering. Once enabled, stopping sync never restores standalone authority. */
+export function requireServerReportPreferences() {
+  if (serverRequired) return;
+  serverRequired = true;
+  notify();
+}
+
+function cancelRemote() {
+  const previous = remote;
+  remote = undefined;
+  if (previous?.status === 'loading' || previous?.status === 'saving') previous.controller.abort();
+}
+
+function requestCurrent(operation: RemoteRequest) {
+  return remote === operation && sameSession(operation.session) && !operation.controller.signal.aborted;
+}
+
+async function requestPreferences(operation: RemoteRequest, body?: RemoteWrite) {
+  const response = await fetch(PREFERENCES_URL, {
+    method: body ? 'PUT' : 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    signal: operation.controller.signal,
+  });
+  if (response.status !== 200) throw new Error('Preferences request failed');
+  const value = remoteSchema.parse(await response.json());
+  if (
+    value.subject !== operation.session.subject ||
+    (value.revision === null && (value.language !== 'original' || value.autoSummary)) ||
+    (body &&
+      (value.revision !== body.revision ||
+        value.language !== body.language ||
+        value.autoSummary !== body.autoSummary))
+  )
+    throw new Error('Unexpected preferences response');
+  return value;
+}
+
+function settleRemote(operation: RemoteRequest, value?: RemotePreferences) {
+  if (!requestCurrent(operation)) return false;
+  const settled: RemoteState = value
+    ? { status: 'ready', session: operation.session, value }
+    : { status: 'error', session: operation.session };
+  remote = settled;
+  notify();
+  return settled.status === 'ready' && currentRemote() === settled;
+}
+
+async function loadReportPreferences() {
+  cancelRemote();
+  const session = scanSession();
+  if (!session.subject) {
+    notify();
+    return;
+  }
+  const operation: RemoteRequest = { status: 'loading', session, controller: new AbortController() };
+  remote = operation;
+  notify();
+  if (!requestCurrent(operation)) return;
+  let value: RemotePreferences | undefined;
+  try {
+    value = await requestPreferences(operation);
+  } catch {
+    // Errors and malformed or foreign responses leave the current scope closed.
+  }
+  settleRemote(operation, value);
+}
+
+/** Mount only where the app consumes account preferences. Guests never fetch. */
+export function startReportPreferencesSync(): () => void {
+  requireServerReportPreferences();
+  stopSync?.();
+  const unsubscribe = subscribeScanSession(() => void loadReportPreferences());
+  const stop = () => {
+    if (stopSync !== stop) return;
+    stopSync = undefined;
+    unsubscribe();
+    cancelRemote();
+    notify();
+  };
+  stopSync = stop;
+  void loadReportPreferences();
+  return stop;
+}
+
+export function readReportPreferencesSyncStatus(): ReportPreferencesSyncStatus {
+  return serverRequired ? (currentRemote()?.status ?? 'inactive') : 'standalone';
+}
+
+/** A failed request can be retried by reading again, never by replaying a write. */
+export function retryReportPreferences() {
+  if (stopSync && readReportPreferencesSyncStatus() === 'error') void loadReportPreferences();
+}
+
+function persistDeviceGrants(subject: string, preferences: ReportPreferencesInput) {
+  const key = deviceGrantKey(subject);
+  const { openAiSummaryConsent, moduleApiSummaryConsent } = preferences;
+  const raw = openAiSummaryConsent
+    ? JSON.stringify({ openAiSummaryConsent })
+    : moduleApiSummaryConsent
+      ? JSON.stringify({ moduleApiSummaryConsent })
+      : null;
+  const storage = window.localStorage;
+  if (storage.getItem(key) === raw) return;
+  if (raw === null) storage.removeItem(key);
+  else storage.setItem(key, raw);
+  if (storage.getItem(key) !== raw) throw new Error('Device grants not persisted');
+}
+
+/** Only a confirmed current owner can write. A failed write is never retried automatically. */
+export async function persistReportPreferences(
+  preferences: ReportPreferencesInput,
+  session: Session = scanSession(),
+): Promise<boolean> {
+  const subject = session.subject;
+  if (!subject || !sameSession(session) || currentRemote()?.status !== 'ready') return false;
+  const parsed = preferencesInputSchema.safeParse(preferences);
+  if (!parsed.success) return false;
+  const operation: RemoteRequest = {
+    status: 'saving',
+    session: { ...session },
+    controller: new AbortController(),
+  };
+  remote = operation;
+  notify();
+  if (!requestCurrent(operation)) return false;
+  const { language, autoSummary } = parsed.data;
+  let value: RemotePreferences;
+  try {
+    value = await requestPreferences(operation, {
+      subject,
+      language,
+      autoSummary,
+      revision: REPORT_AUTOMATION_REVISION,
+    });
+    if (!requestCurrent(operation)) return false;
+    persistDeviceGrants(subject, parsed.data);
+  } catch {
+    return settleRemote(operation);
+  }
+  return settleRemote(operation, value);
+}
+
+/** Standalone-only helper for legacy consumers/tests; never writes in server mode. */
 export function saveReportPreferences(
   preferences: ReportPreferencesInput,
   session: Session = scanSession(),
 ): boolean {
-  const current = scanSession();
-  if (!session.subject || session.subject !== current.subject || session.generation !== current.generation)
-    return false;
-  if (
-    (preferences.language !== 'original' && preferences.language !== 'ru') ||
-    typeof preferences.autoSummary !== 'boolean'
-  )
-    return false;
-  const parsedConsent =
-    preferences.openAiSummaryConsent === undefined
-      ? null
-      : openAiSummaryConsentSchema.safeParse(preferences.openAiSummaryConsent);
-  const parsedModuleApiConsent =
-    preferences.moduleApiSummaryConsent === undefined
-      ? null
-      : moduleApiSummaryConsentSchema.safeParse(preferences.moduleApiSummaryConsent);
-  if (parsedConsent && parsedModuleApiConsent) return false;
-  if (parsedConsent && (!parsedConsent.success || !preferences.autoSummary)) return false;
-  if (parsedModuleApiConsent && (!parsedModuleApiConsent.success || !preferences.autoSummary)) return false;
+  if (serverRequired || !session.subject || !sameSession(session)) return false;
+  const parsed = preferencesInputSchema.safeParse(preferences);
+  if (!parsed.success) return false;
   readReportPreferences();
   try {
     const key = storageKey(session.subject);
     const raw = JSON.stringify({
       version: 1,
       automationRevision: REPORT_AUTOMATION_REVISION,
-      language: preferences.language,
-      autoSummary: preferences.autoSummary,
-      ...(parsedConsent?.success ? { openAiSummaryConsent: parsedConsent.data } : {}),
-      ...(parsedModuleApiConsent?.success ? { moduleApiSummaryConsent: parsedModuleApiConsent.data } : {}),
+      ...parsed.data,
     });
     window.localStorage.setItem(key, raw);
     if (window.localStorage.getItem(key) !== raw) throw new Error('Preferences not persisted');
@@ -227,4 +442,8 @@ export function saveReportPreferences(
 
 export function useReportPreferences(): ReportPreferences {
   return useSyncExternalStore(subscribeReportPreferences, readReportPreferences, () => serverSnapshot);
+}
+
+export function useReportPreferencesSyncStatus(): ReportPreferencesSyncStatus {
+  return useSyncExternalStore(subscribeReportPreferences, readReportPreferencesSyncStatus, () => 'inactive');
 }

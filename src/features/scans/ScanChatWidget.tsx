@@ -1,12 +1,13 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ComponentProps, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { MessageCircle, Minus, Sparkles } from 'lucide-react';
 import { ScanChatPanel } from './ScanChatPanel';
 import './scan-chat-widget.css';
 
-type Props = ComponentProps<typeof ScanChatPanel>;
+export type ScanChatWidgetControl = { open(): void };
+type Props = ComponentProps<typeof ScanChatPanel> & { controlRef?: Ref<ScanChatWidgetControl> };
 
-export function ScanChatWidget(props: Props) {
+export function ScanChatWidget({ controlRef, ...props }: Props) {
   const [open, setOpen] = useState(false);
 
   const trigger = useRef<HTMLButtonElement>(null);
@@ -18,6 +19,7 @@ export function ScanChatWidget(props: Props) {
 
     setOpen(next);
   };
+  useImperativeHandle(controlRef, () => ({ open: () => changeOpen(true) }));
   useLayoutEffect(() => {
     if (open) {
       const widget = windowRef.current;
@@ -67,18 +69,25 @@ export function ScanChatWidget(props: Props) {
   }, [open]);
   useEffect(() => {
     if (!open) return;
-    let active = true;
-    const handledEscapes = new WeakSet<KeyboardEvent>();
     const editorEscapes = new WeakSet<KeyboardEvent>();
-    const focusedEditorEscapes = new WeakSet<KeyboardEvent>();
-    const rememberEditorMenu = (event: KeyboardEvent) => {
+    // IMEs can report 229 even when isComposing is already false.
+    const bareEscape = (event: KeyboardEvent) => event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 &&
+      !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+    const escape = (event: KeyboardEvent) => {
       const widget = windowRef.current;
-      if (event.key !== 'Escape' || !(event.target instanceof Node) || !widget?.contains(event.target)) return;
-      if (!event.defaultPrevented && event.target instanceof HTMLElement &&
-        event.target.matches('[role="textbox"][contenteditable="true"]') && document.activeElement === event.target) {
-        focusedEditorEscapes.add(event);
-      }
-      // Observe before BlockNote removes its menu, but let the editor consume Escape first.
+      if (!bareEscape(event) || event.defaultPrevented || editorEscapes.has(event) ||
+        !(event.target instanceof Node) || !widget?.contains(event.target) ||
+        !widget.contains(document.activeElement)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      restoreFocus.current = true;
+      setOpen(false);
+    };
+    const captureEditorEscape = (event: KeyboardEvent) => {
+      const widget = windowRef.current;
+      if (!bareEscape(event) || event.defaultPrevented ||
+        !(event.target instanceof Node) || !widget?.contains(event.target)) return;
+      // Remember menu ownership even if its handler removes the menu before bubbling.
       const menus = widget.querySelectorAll<HTMLElement>(
         '.bn-suggestion-menu, .bn-grid-suggestion-menu, .bn-formatting-toolbar, .bn-menu-dropdown, .bn-popover-content, [role="menu"], [role="listbox"]',
       );
@@ -90,34 +99,19 @@ export function ScanChatWidget(props: Props) {
       if ([...menus, ...controlledMenus].some(menu => !menu.closest('[hidden], [aria-hidden="true"]') &&
         getComputedStyle(menu).display !== 'none' && getComputedStyle(menu).visibility !== 'hidden')) {
         editorEscapes.add(event);
+        return;
       }
-      // ProseMirror can stop propagation before the document bubble listener.
-      // Let its handlers finish, then handle only this known focused editor event.
-      if (focusedEditorEscapes.has(event)) queueMicrotask(() => escape(event, true));
-    };
-    const escape = (event: KeyboardEvent, fallback = false) => {
-      // BlockNote's base Escape shortcut prevents default solely to blur its textbox.
-      // Other prevented events (including menu dismissal) still belong to their owner.
-      const editorBlurred = focusedEditorEscapes.has(event) && document.activeElement === document.body;
-      const editorStillFocused = focusedEditorEscapes.has(event) && document.activeElement === event.target;
-      if (!active || handledEscapes.has(event) || event.key !== 'Escape' ||
-        (event.defaultPrevented && !editorBlurred && !(fallback && editorStillFocused)) ||
-        event.isComposing || editorEscapes.has(event) ||
-        !(event.target instanceof Node) || !windowRef.current?.contains(event.target)) return;
-      if (fallback && !editorBlurred && !editorStillFocused) return;
-      handledEscapes.add(event);
-      if (!fallback) {
-        event.preventDefault();
-        event.stopPropagation();
+      if (event.target instanceof HTMLElement && document.activeElement === event.target &&
+        event.target.matches('[role="textbox"][aria-label="Вопрос чату"][contenteditable="true"]:not([aria-disabled="true"])')) {
+        // Own bare editor Escape before Tiptap can queue a blur against the retained DOM.
+        // A later callback could otherwise blur an already reopened, correctly focused editor.
+        escape(event);
       }
-      restoreFocus.current = true;
-      setOpen(false);
     };
-    document.addEventListener('keydown', rememberEditorMenu, true);
+    document.addEventListener('keydown', captureEditorEscape, true);
     document.addEventListener('keydown', escape);
     return () => {
-      active = false;
-      document.removeEventListener('keydown', rememberEditorMenu, true);
+      document.removeEventListener('keydown', captureEditorEscape, true);
       document.removeEventListener('keydown', escape);
     };
   }, [open]);
@@ -129,11 +123,11 @@ export function ScanChatWidget(props: Props) {
       </button>
       {createPortal(
         <div ref={windowRef} id={id} role="dialog" tabIndex={-1} aria-modal="false" aria-labelledby={`${id}-title`}
-          aria-describedby={`${id}-description`} hidden={!open} className="scan-a1 scan-chat-widget">
+          inert={!open} aria-hidden={!open} hidden={!open} className="scan-a1 scan-chat-widget">
           <header className="scan-chat-widget__header">
             <div className="scan-chat-widget__identity">
               <span className="scan-chat-widget__icon"><Sparkles size={19} aria-hidden="true" /></span>
-              <div><h2 id={`${id}-title`}>Ассистент отчёта</h2><p id={`${id}-description`}>Находки, приоритеты и исправления</p></div>
+              <h2 id={`${id}-title`}>Ассистент отчёта</h2>
             </div>
             <button type="button" className="scan-chat-widget__minimize" aria-label="Свернуть чат" onClick={() => changeOpen(false)}><Minus size={21} aria-hidden="true" /></button>
           </header>

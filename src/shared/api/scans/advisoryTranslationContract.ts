@@ -121,7 +121,12 @@ export const translationRequestSchema = z.strictObject({
   ...translationSelectionSchema.shape,
   sourceVersion: hash,
   targetLanguage: z.literal('ru'),
+  intent: z.enum(['automatic', 'manual']),
   consent: z.strictObject({ accepted: z.literal(true), policyVersion: hash }),
+});
+export type TranslationIntent = z.infer<typeof translationRequestSchema>['intent'];
+export const translationConsentErrorSchema = z.strictObject({
+  errorCode: z.literal('LLM_CONSENT_REQUIRED'),
 });
 export const translationReplySchema = z.strictObject({
   ...binding,

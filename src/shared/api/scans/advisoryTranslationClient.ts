@@ -12,12 +12,14 @@ import {
 } from './llmPublicContract';
 import {
   sameTranslationBinding,
+  translationConsentErrorSchema,
   translationContextSchema,
   translationReadinessSchema,
   translationReplySchema,
   translationRequestSchema,
   translationSelectionSchema,
   type TranslationContext,
+  type TranslationIntent,
   type TranslationSelection,
 } from './advisoryTranslationContract';
 
@@ -36,6 +38,8 @@ export function translationErrorMessage(error: unknown) {
   const code = error instanceof TranslationError ? error.code : '';
   if (code === 'SESSION') return 'Сессия изменилась. Перевод и согласие сброшены; откройте условия заново.';
   if (code === 'ACCESS') return 'Доступ к переводу этого отчёта не подтверждён. Оригинал не изменён.';
+  if (code === 'LLM_CONSENT_REQUIRED')
+    return 'Сервер не подтвердил согласие на перевод. Показан оригинал. Передача провайдеру уже могла начаться; автоматического повтора нет. Проверьте настройки языка отчёта в аккаунте или перечитайте условия перед ручным повтором.';
   if (['STALE', 'LLM_STALE_REPORT', 'LLM_STALE_POLICY', 'LLM_STALE_SOURCE'].includes(code))
     return 'Отчёт, источник или политика изменились. Обновите условия и подтвердите согласие заново.';
   if (code === 'LLM_CONFIGURATION_UNAVAILABLE')
@@ -113,7 +117,12 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
         body: body ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
-      if (!current() || controller.signal.aborted || [401, 403, 404].includes(response.status)) {
+      const translationForbidden = response.status === 403 && endpoint === 'translation' && body !== undefined;
+      if (
+        !current() ||
+        controller.signal.aborted ||
+        (!translationForbidden && [401, 403, 404].includes(response.status))
+      ) {
         void response.body?.cancel().catch(() => {});
         throw new TranslationError(
           !current() || response.status === 401
@@ -160,8 +169,17 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
       assertPlainWire(value);
       if (!current() || controller.signal.aborted) throw new TranslationError('SESSION');
       if (!response.ok) {
+        // Only the exact translation POST rejection is more specific than an access denial.
+        if (translationForbidden) {
+          const error = translationConsentErrorSchema.safeParse(value);
+          throw new TranslationError(error.success ? error.data.errorCode : 'ACCESS');
+        }
         const error = llmJsonErrorSchema.safeParse(value);
-        if (!error.success || !validLlmErrorStatus(error.data, response.status))
+        if (
+          !error.success ||
+          error.data.errorCode === 'LLM_CONSENT_REQUIRED' ||
+          !validLlmErrorStatus(error.data, response.status)
+        )
           throw new TranslationError('INVALID');
         throw new TranslationError(error.data.errorCode, error.data.providerFailure);
       }
@@ -212,6 +230,7 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
     async translate(
       context: TranslationContext,
       consent: { accepted: true; policyVersion: string },
+      intent: TranslationIntent,
       signal: AbortSignal,
     ) {
       const accepted = translationContextSchema.parse(context);
@@ -223,6 +242,7 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
         assessmentIndex: accepted.assessmentIndex,
         sourceVersion: accepted.sourceVersion,
         targetLanguage: 'ru',
+        intent,
         consent,
       });
       const result = translationReplySchema.parse(

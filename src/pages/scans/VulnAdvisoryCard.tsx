@@ -1,13 +1,20 @@
 import { useState } from 'react';
 import { AdvisoryTranslationPanel } from '@/features/scans/AdvisoryTranslationPanel';
+import { hasTranslationText } from '@/shared/api/scans/advisoryTranslationContract';
 import type { VulnFinding } from '@/shared/api/scans/scanTransport';
 import { canonicalReferences, FIRST_CALCULATOR, validCvssVector } from '@/shared/api/scans/vulnAdvisory';
-import { identifierLabel, vulnerabilityIdentifierKind } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
+import {
+  identifierLabel,
+  vulnerabilityIdentifierKind,
+} from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { AdvisoryV1 } from '@/shared/api/scans/vulnAdvisory';
 
 const severityLabels = {
-  CRITICAL: 'Критическая оценка', HIGH: 'Высокая оценка', MEDIUM: 'Средняя оценка',
-  LOW: 'Низкая оценка', UNKNOWN: 'Опасность неизвестна',
+  CRITICAL: 'Критическая оценка',
+  HIGH: 'Высокая оценка',
+  MEDIUM: 'Средняя оценка',
+  LOW: 'Низкая оценка',
+  UNKNOWN: 'Опасность неизвестна',
 };
 type PlainField = AdvisoryV1['assessments'][number]['title'];
 const fieldLabels = {
@@ -54,9 +61,17 @@ function CopyVector({ vector }: { vector: string }) {
 export function VulnAdvisoryCard({ finding }: { finding: VulnFinding }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const advisory = finding.advisory;
+  const hasRussianSource = advisory?.assessments.some(
+    (item) => /^ru(?:-|$)/i.test(item.language ?? '') && hasTranslationText(item),
+  );
+  const translationIndex = hasRussianSource ? -1 : (advisory?.assessments.findIndex(hasTranslationText) ?? -1);
   const identifierKind = vulnerabilityIdentifierKind(finding.cveId);
-  const identifierName = identifierKind === 'debian-dla' ? 'Бюллетень Debian DLA (не CVE)'
-    : identifierKind === 'debian-temp' ? 'Уведомление Debian (не CVE)' : identifierLabel(finding.cveId);
+  const identifierName =
+    identifierKind === 'debian-dla'
+      ? 'Бюллетень Debian DLA (не CVE)'
+      : identifierKind === 'debian-temp'
+        ? 'Уведомление Debian (не CVE)'
+        : identifierLabel(finding.cveId);
   const references = identifierKind === 'cve' ? canonicalReferences(finding.cveId) : [];
   const incompleteAssessments =
     !advisory || advisory.state === 'omitted' || advisory.conflictState === 'unknown';
@@ -71,37 +86,37 @@ export function VulnAdvisoryCard({ finding }: { finding: VulnFinding }) {
   return (
     <li className="scan-vuln-row" data-severity={finding.severity}>
       <div className="scan-vuln-row__headline">
-        <strong className="scan-vuln-row__id">{finding.packageName}</strong>
-        <span style={{ overflowWrap: 'anywhere', minWidth: 0 }}>
-          {finding.cveId}{identifierKind !== 'cve' ? ` · ${identifierName}` : ''}
-        </span>
         <span className="scan-vuln-row__severity">{severityLabels[finding.severity]}</span>
+        <div className="scan-vuln-row__identity">
+          <strong className="scan-vuln-row__id">{finding.packageName}</strong>
+          <span className="scan-vuln-row__identifier">
+            {finding.cveId}
+            {identifierKind !== 'cve' ? ` · ${identifierName}` : ''}
+          </span>
+        </div>
       </div>
       <dl className="scan-vuln-row__facts">
-
         <div>
           <dt>Установлено</dt>
           <dd>{finding.installedVersion}</dd>
         </div>
-        <div>
-          <dt>{representativeFix ? 'Версия исправления · требует сверки' : 'Исправленная версия по отчёту'}</dt>
+        <div className="scan-vuln-row__fix">
+          <dt>
+            {representativeFix ? 'Версия исправления · требует сверки' : 'Исправленная версия по отчёту'}
+          </dt>
           <dd>{finding.fixedVersion ?? 'источник не указал'}</dd>
         </div>
       </dl>
-      <div className="scan-vuln-row__action">
-        <p><strong>Следующий шаг.</strong> {representativeFix
-          ? 'Сверьте исправление с поставщиком: данные источников неполны или расходятся.'
-          : finding.fixedVersion
-            ? 'Проверьте совместимость и обновите пакет или базовый образ до подходящей исправленной версии. Затем пересоберите образ и повторите проверку.'
-            : 'Уточните исправление у поставщика. Неуказанная версия не доказывает, что исправления нет; при его отсутствии оцените замену или ограничение использования пакета.'}</p>
-      </div>
       {advisory?.assessments.some((item) => item.severity === 'CRITICAL') &&
       finding.severity !== 'CRITICAL' ? (
         <p className="scan-vuln-row__warning">
           Один из источников считает уязвимость критической; оценки расходятся.
         </p>
       ) : null}
-      {representativeSeverity || representativeFix || (advisory?.conflicts.length ?? 0) > 0 || (advisory?.limitations.length ?? 0) > 0 ? (
+      {representativeSeverity ||
+      representativeFix ||
+      (advisory?.conflicts.length ?? 0) > 0 ||
+      (advisory?.limitations.length ?? 0) > 0 ? (
         <p className="scan-vuln-row__warning">
           {representativeSeverity ? 'Опасность требует уточнения. ' : ''}
           {representativeFix ? 'Версия исправления не подтверждена всеми источниками. ' : ''}
@@ -112,17 +127,38 @@ export function VulnAdvisoryCard({ finding }: { finding: VulnFinding }) {
         </p>
       ) : null}
 
+      <div className="scan-vuln-row__action">
+        <p>
+          <strong>Следующий шаг.</strong>{' '}
+          {representativeFix
+            ? 'Сверьте исправление с поставщиком: данные источников неполны или расходятся.'
+            : finding.fixedVersion
+              ? 'Проверьте совместимость и обновите пакет или базовый образ до подходящей исправленной версии. Затем пересоберите образ и повторите проверку.'
+              : 'Уточните исправление у поставщика. Неуказанная версия не доказывает, что исправления нет; при его отсутствии оцените замену или ограничение использования пакета.'}
+        </p>
+      </div>
+
       <details
         className="scan-vuln-row__details"
         onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
       >
         <summary>Подробности · описание уязвимости и источники</summary>
-        <p><strong>Почему важно.</strong> Установленный пакет совпал с записью об уязвимости. Это не доказательство эксплуатации: применимость к вашему приложению нужно проверить отдельно.</p>
+        <p>
+          <strong>Почему важно.</strong> Установленный пакет совпал с записью об уязвимости. Это не
+          доказательство эксплуатации: применимость к вашему приложению нужно проверить отдельно.
+        </p>
         <p>Тип пакета: {finding.ecosystem}</p>
-        <p>{identifierName}: {finding.cveId}</p>
-        <p>Оценка сканера: {finding.severity}. Источники: {finding.severitySources?.join(', ') || 'неизвестны'}.</p>
+        <p>
+          {identifierName}: {finding.cveId}
+        </p>
+        <p>
+          Оценка сканера: {finding.severity}. Источники: {finding.severitySources?.join(', ') || 'неизвестны'}
+          .
+        </p>
         {advisory?.conflicts.length ? <p>Поля с расхождениями: {advisory.conflicts.join(', ')}</p> : null}
-        {advisory?.limitations.length ? <p>Ограничения источника: {advisory.limitations.join(', ')}</p> : null}
+        {advisory?.limitations.length ? (
+          <p>Ограничения источника: {advisory.limitations.join(', ')}</p>
+        ) : null}
         <p>ID находки: {finding.findingId}</p>
         <p>Provenance: {finding.provenanceRef ?? 'не предоставлен'}</p>
         {!advisory ? (
@@ -141,10 +177,9 @@ export function VulnAdvisoryCard({ finding }: { finding: VulnFinding }) {
                   <strong>Источник: {item.source}</strong> · {item.provenanceRef}
                 </p>
                 <p>Язык источника: {item.language ?? 'не указан'} · оригинальный текст источника</p>
-                <p>Оценка источника №{index + 1}. Отдельный перевод описания — не ИИ-разбор и не ответ чата.</p>
                 <AdvisoryText label="Заголовок" field={item.title} />
                 <AdvisoryText label="Описание" field={item.description} />
-                {detailsOpen ? (
+                {detailsOpen && index === translationIndex ? (
                   <AdvisoryTranslationPanel
                     findingId={finding.findingId}
                     vulnerabilityId={finding.cveId}
@@ -204,12 +239,19 @@ export function VulnAdvisoryCard({ finding }: { finding: VulnFinding }) {
             · базовый инструмент без автозаполнения; вставьте проверенный вектор вручную.
           </p>
         ) : null}
-        {identifierKind === 'debian-temp' ? <p>Временный Debian advisory ID, не CVE. Сопоставленные внешние ссылки не предоставлены.</p>
-          : identifierKind === 'debian-dla' ? <p>Бюллетень Debian DLA — не идентификатор CVE. Сопоставление с CVE/NVD не выполнялось; сведения источника приведены отдельно.</p>
-            : identifierKind === 'cve' ? <p>Проверенный русский источник для этой CVE недоступен. Ссылка БДУ не подтверждена.</p>
-              : <p>Тип идентификатора не определён; внешние ссылки не сопоставлялись.</p>}
+        {identifierKind === 'debian-temp' ? (
+          <p>Временный Debian advisory ID, не CVE. Сопоставленные внешние ссылки не предоставлены.</p>
+        ) : identifierKind === 'debian-dla' ? (
+          <p>
+            Бюллетень Debian DLA — не идентификатор CVE. Сопоставление с CVE/NVD не выполнялось; сведения
+            источника приведены отдельно.
+          </p>
+        ) : identifierKind === 'cve' ? (
+          <p>Проверенный русский источник для этой CVE недоступен. Ссылка БДУ не подтверждена.</p>
+        ) : (
+          <p>Тип идентификатора не определён; внешние ссылки не сопоставлялись.</p>
+        )}
       </details>
-
     </li>
   );
 }

@@ -1,8 +1,15 @@
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { ScanSelect } from '@/shared/ui/ScanSelect';
 import { REPORT_ECOSYSTEMS, reportEcosystem } from '@/shared/api/scans/publicImageProfile';
-import type { ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
+import type { ScanSbom } from '@/shared/api/scans/scanTransport';
 import { REPORT_LIMITS, REPORT_RULE_ID_PATTERN, REPORT_SEVERITIES } from '@/shared/api/scans/reportView';
-import type { ReportLimit, SbomReportQuery, SecretReportQuery, VulnReportQuery } from '@/shared/api/scans/reportView';
+import type {
+  ReportLimit,
+  SbomReportQuery,
+  SecretReportQuery,
+  VulnReportQuery,
+} from '@/shared/api/scans/reportView';
 
 const REPORT_NAME_PATTERN = /^[A-Za-z0-9@._+:/-]{1,128}$/;
 
@@ -26,113 +33,491 @@ const SEVERITY_LABELS = {
   CRITICAL: 'Критический',
 };
 
-function Controls({ label, limit, sort, sorts, disabled, onLimit, onSort, children }: {
-  label: string; limit: ReportLimit; sort: string; sorts: readonly string[]; disabled: boolean;
-  onLimit: (limit: ReportLimit) => void; onSort: (sort: string) => void; children: ReactNode;
+function Controls({
+  label,
+  limit,
+  sort,
+  sorts,
+  disabled,
+  focusQueryKey,
+  onLimit,
+  onSort,
+  children,
+}: {
+  label: string;
+  limit: ReportLimit;
+  sort: string;
+  sorts: readonly string[];
+  disabled: boolean;
+  focusQueryKey?: string;
+  onLimit: (limit: ReportLimit) => void;
+  onSort: (sort: string) => void;
+  children: ReactNode;
 }) {
-  return <details className="scan-report-filters">
-    <summary>Фильтры и сортировка · {label}</summary>
-    <fieldset className="scan-report-view-controls" disabled={disabled}>
-    <legend>Весь отчёт {label} · фильтры и сортировка</legend>
-    {label === 'Уязвимости' ? <p>По 7 находок на странице</p> : <label>Строк на странице · {label}
-      <select value={limit} onChange={event => onLimit(Number(event.target.value) as ReportLimit)}>
-        {REPORT_LIMITS.map(size => <option key={size} value={size}>{size}</option>)}
-      </select>
-    </label>}
-    <label>Сортировка · {label}
-      <select value={sort} onChange={event => onSort(event.target.value)}>
-        {sorts.map(value => <option key={value} value={value}>{SORT_LABELS[value]}</option>)}
-      </select>
-    </label>
-    {children}
-    <p>Фильтры применяются ко всему отчёту. При изменении открывается первая страница.</p>
-    </fieldset>
-  </details>;
+  const fieldset = useRef<HTMLFieldSetElement>(null);
+  const disabledFocus = useRef<{ target: HTMLElement; queryKey: string | null } | null>(null);
+  const restoreDisabledFocus = focusQueryKey !== undefined;
+
+  useLayoutEffect(() => {
+    if (!restoreDisabledFocus) return;
+    const cancel = () => { disabledFocus.current = null; };
+    const node = fieldset.current;
+    // React suppresses synthetic focus events during its disabled-property commit.
+    const onDisabledBlur = (event: FocusEvent) => {
+      const target = event.target;
+      disabledFocus.current = node?.disabled && event.relatedTarget === null &&
+        document.activeElement === document.body && target instanceof HTMLElement &&
+        target.matches('input:disabled, select:disabled, button:disabled')
+        ? { target, queryKey: null } : null;
+    };
+    node?.addEventListener('focusout', onDisabledBlur, true);
+    document.addEventListener('focusin', cancel, true);
+    document.addEventListener('pointerdown', cancel, true);
+    document.addEventListener('keydown', cancel, true);
+    window.addEventListener('blur', cancel);
+    return () => {
+      cancel();
+      node?.removeEventListener('focusout', onDisabledBlur, true);
+      document.removeEventListener('focusin', cancel, true);
+      document.removeEventListener('pointerdown', cancel, true);
+      document.removeEventListener('keydown', cancel, true);
+      window.removeEventListener('blur', cancel);
+    };
+  }, [restoreDisabledFocus]);
+
+  useLayoutEffect(() => {
+    const lost = disabledFocus.current;
+    if (!lost) return;
+    if (lost.queryKey === null && disabled) lost.queryKey = focusQueryKey ?? null;
+    if (lost.queryKey !== focusQueryKey) {
+      disabledFocus.current = null;
+      return;
+    }
+    if (disabled) return;
+    disabledFocus.current = null;
+    const { target } = lost;
+    if (document.activeElement === document.body && document.hasFocus() &&
+      target.isConnected && fieldset.current?.contains(target) &&
+      !target.matches(':disabled') && !target.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      target.getClientRects().length > 0) {
+      target.focus({ preventScroll: true });
+    }
+  }, [disabled, focusQueryKey]);
+
+  return (
+    <details className="scan-report-filters">
+      <summary>Фильтры и сортировка · {label}</summary>
+      <fieldset ref={fieldset} className="scan-report-view-controls" disabled={disabled}>
+        <legend className="sr-only">Весь отчёт {label} · фильтры и сортировка</legend>
+        {label === 'Уязвимости' ? (
+          <p className="scan-report-view-controls__page-size">По 7 находок на странице</p>
+        ) : (
+          <label>
+            Строк на странице · {label}
+            <ScanSelect
+              value={String(limit)}
+              onValueChange={(value) => onLimit(Number(value) as ReportLimit)}
+              options={REPORT_LIMITS.map((size) => ({ value: String(size), label: String(size) }))}
+            />
+          </label>
+        )}
+        <label>
+          Сортировка · {label}
+          <ScanSelect
+            value={sort}
+            onValueChange={onSort}
+            options={sorts.map((value) => ({ value, label: SORT_LABELS[value] }))}
+          />
+        </label>
+        {children}
+        <p className="scan-report-view-controls__hint">
+          Фильтры применяются ко всему отчёту. При изменении открывается первая страница.
+        </p>
+      </fieldset>
+    </details>
+  );
 }
 export function UnsupportedReportControls() {
-  return <p className="scan-a1__muted">Демонстрационные данные. Фильтры и размер страницы в этом режиме недоступны.</p>;
+  return (
+    <p className="scan-a1__muted">
+      Демонстрационные данные. Фильтры и размер страницы в этом режиме недоступны.
+    </p>
+  );
 }
-export function VulnReportControls({ query, onChange, disabled, label = 'CVE' }: { query: VulnReportQuery; onChange: (query: VulnReportQuery) => void; disabled: boolean; label?: string }) {
+export function VulnReportControls({
+  query,
+  onChange,
+  disabled,
+  label = 'CVE',
+}: {
+  query: VulnReportQuery;
+  onChange: (query: VulnReportQuery) => void;
+  disabled: boolean;
+  label?: string;
+}) {
   const selected = query.severity?.join(',') ?? '';
-  return <>
-    <fieldset className="scan-report-quick-filters" disabled={disabled}>
-      <legend>Показать уязвимости</legend>
-      <button type="button" aria-pressed={selected === ''} onClick={() => onChange({ ...query, severity: null })}>Все уровни</button>
-      <button type="button" aria-pressed={query.severity?.length === 2 && query.severity.includes('HIGH') && query.severity.includes('CRITICAL') || false}
-        onClick={() => onChange({ ...query, severity: ['HIGH', 'CRITICAL'] })}>Высокие и критические</button>
-      <button type="button" aria-pressed={selected === 'UNKNOWN'} onClick={() => onChange({ ...query, severity: ['UNKNOWN'] })}>Опасность неизвестна</button>
-    </fieldset>
-    <Controls label={label} limit={query.limit ?? 25} sort={query.sort ?? 'severity:desc'} sorts={['severity:desc', 'severity:asc']} disabled={disabled}
-    onLimit={limit => onChange({ ...query, limit })} onSort={sort => onChange({ ...query, sort: sort as VulnReportQuery['sort'] })}>
-    <label>Уровень опасности · {label}
-      <select value={selected} onChange={event => onChange({ ...query, severity: event.target.value ? REPORT_SEVERITIES.filter(item => event.target.value.split(',').includes(item)) : null })}>
-        <option value="">Все уровни опасности</option>
-        <option value="HIGH,CRITICAL">Высокие и критические</option>
-        {REPORT_SEVERITIES.map(item => <option key={item} value={item}>{SEVERITY_LABELS[item]}</option>)}
-      </select>
-    </label>
-    <p>{query.sort === 'severity:asc' ? 'Сначала низкие оценки.' : 'Сначала критические оценки.'} Находки с неизвестным уровнем опасности — в конце списка.</p>
-  </Controls>
-  </>;
+  return (
+    <>
+      <fieldset className="scan-report-quick-filters" disabled={disabled}>
+        <legend>Показать уязвимости</legend>
+        <button
+          type="button"
+          aria-pressed={selected === ''}
+          onClick={() => onChange({ ...query, severity: null })}
+        >
+          Все уровни
+        </button>
+        <button
+          type="button"
+          aria-pressed={
+            (query.severity?.length === 2 &&
+              query.severity.includes('HIGH') &&
+              query.severity.includes('CRITICAL')) ||
+            false
+          }
+          onClick={() => onChange({ ...query, severity: ['HIGH', 'CRITICAL'] })}
+        >
+          Высокие и критические
+        </button>
+        <button
+          type="button"
+          aria-pressed={selected === 'UNKNOWN'}
+          onClick={() => onChange({ ...query, severity: ['UNKNOWN'] })}
+        >
+          Опасность неизвестна
+        </button>
+      </fieldset>
+      <Controls
+        label={label}
+        limit={query.limit ?? 25}
+        sort={query.sort ?? 'severity:desc'}
+        sorts={['severity:desc', 'severity:asc']}
+        disabled={disabled}
+        onLimit={(limit) => onChange({ ...query, limit })}
+        onSort={(sort) => onChange({ ...query, sort: sort as VulnReportQuery['sort'] })}
+      >
+        <label>
+          Уровень опасности · {label}
+          <ScanSelect
+            value={selected}
+            onValueChange={(value) =>
+              onChange({
+                ...query,
+                severity: value
+                  ? REPORT_SEVERITIES.filter((item) => value.split(',').includes(item))
+                  : null,
+              })
+            }
+            options={[
+              { value: '', label: 'Все уровни опасности' },
+              { value: 'HIGH,CRITICAL', label: 'Высокие и критические' },
+              ...REPORT_SEVERITIES.map((value) => ({ value, label: SEVERITY_LABELS[value] })),
+            ]}
+          />
+        </label>
+        <p className="scan-report-view-controls__hint">
+          {query.sort === 'severity:asc' ? 'Сначала низкие оценки.' : 'Сначала критические оценки.'} Находки с
+          неизвестным уровнем опасности — в конце списка.
+        </p>
+      </Controls>
+    </>
+  );
 }
-export function SbomReportControls({ query, onChange, disabled }: { query: SbomReportQuery; onChange: (query: SbomReportQuery) => void; disabled: boolean }) {
+type SbomComponent = ScanSbom['components'][number];
+
+export function SbomReportControls({
+  query,
+  onChange,
+  disabled,
+  currentPage,
+}: {
+  query: SbomReportQuery;
+  onChange: (query: SbomReportQuery) => void;
+  disabled: boolean;
+  currentPage?: readonly SbomComponent[] | null;
+}) {
   const [name, setName] = useState(query.name ?? '');
   const [nameError, setNameError] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [highlighted, setHighlighted] = useState<SbomComponent | null>(null);
+  const [selected, setSelected] = useState<SbomComponent | null>(null);
   const nameId = useId();
-  return <>
-    {query.name ? <p className="scan-a1__muted">Применённое название пакета: {query.name}</p> : null}
-    <Controls label="Пакеты" limit={query.limit ?? 25} sort={query.sort ?? 'name:asc'} sorts={['name:asc', 'name:desc', 'ecosystem:asc', 'ecosystem:desc']} disabled={disabled}
-    onLimit={limit => onChange({ ...query, limit })} onSort={sort => onChange({ ...query, sort: sort as SbomReportQuery['sort'] })}>
-    <label>Тип пакетов
-      <select value={query.ecosystem ?? ''} onChange={event => onChange({ ...query, ecosystem: reportEcosystem.safeParse(event.target.value).data ?? null })}>
-        <option value="">Все типы</option>{REPORT_ECOSYSTEMS.map(ecosystem => <option key={ecosystem} value={ecosystem}>{ecosystem}</option>)}
-      </select>
-    </label>
-    <form noValidate onSubmit={event => {
+  const listId = `${nameId}-suggestions`;
+  const listRef = useRef<HTMLUListElement>(null);
+  const words = name.toLowerCase().trim().split(/\s+/);
+  // report-v1 already bounds the confirmed page to at most 50 rows.
+  const suggestions = !disabled && currentPage ? currentPage.filter(item => {
+    const text = `${item.name} ${item.version}`.toLowerCase();
+    return words.every(word => text.includes(word));
+  }) : [];
+  const expanded = open && suggestions.length > 0;
+  const activeIndex = expanded && highlighted ? suggestions.indexOf(highlighted) : -1;
+  const localSelection = selected && currentPage?.includes(selected) ? selected : null;
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const option = list?.children[activeIndex];
+    if (!list || !option) return;
+    const viewportTop = list.getBoundingClientRect().top + list.clientTop;
+    const row = option.getBoundingClientRect();
+    if (row.top < viewportTop) list.scrollTop += row.top - viewportTop;
+    else if (row.bottom > viewportTop + list.clientHeight) {
+      list.scrollTop += row.bottom - viewportTop - list.clientHeight;
+    }
+  }, [activeIndex, highlighted]);
+
+  function closeSuggestions() {
+    setOpen(false);
+    setHighlighted(null);
+  }
+
+  function choose(item: SbomComponent) {
+    if (disabled) return;
+    setName(item.name);
+    setNameError(false);
+    setSelected(item);
+    closeSuggestions();
+  }
+
+  function handleSearchKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (disabled || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape' && open) {
       event.preventDefault();
-      if (disabled) return;
-      if (name && !REPORT_NAME_PATTERN.test(name)) { setNameError(true); return; }
-      setNameError(false);
-      onChange({ ...query, name: name || null });
-    }}>
-      <label>Название пакета
-        <input value={name} maxLength={128} pattern={'[A-Za-z0-9@._+:\\/\\-]{1,128}'} aria-invalid={nameError}
-          aria-describedby={`${nameId}-help${nameError ? ` ${nameId}-error` : ''}`}
-          onChange={event => { setName(event.target.value); setNameError(false); }} placeholder="Например, openssl" />
-      </label>
-      {nameError ? <p id={`${nameId}-error`} role="alert">Название пакета: от 1 до 128 символов — латинские буквы, цифры и @ . _ + : / - без пробелов.</p> : null}
-      <button type="submit">Найти пакет</button>
-      <button type="button" onClick={() => { setName(''); setNameError(false); onChange({ ...query, name: null }); }}>Сбросить название</button>
-      <small id={`${nameId}-help`}>Введите название или его часть.</small>
-    </form>
-  </Controls>
-  </>;
+      event.stopPropagation();
+      closeSuggestions();
+      return;
+    }
+    if (event.key === 'Enter' && activeIndex >= 0) {
+      event.preventDefault();
+      choose(suggestions[activeIndex]);
+      return;
+    }
+    if ((event.key !== 'ArrowDown' && event.key !== 'ArrowUp') ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    setOpen(true);
+    if (!suggestions.length) return;
+    const last = suggestions.length - 1;
+    const next = event.key === 'ArrowDown'
+      ? (activeIndex === last ? 0 : activeIndex + 1)
+      : (activeIndex <= 0 ? last : activeIndex - 1);
+    setHighlighted(suggestions[next]);
+  }
+  return (
+    <>
+      {query.name ? <p className="scan-a1__muted">Применённое название пакета: {query.name}</p> : null}
+      <Controls
+        label="Пакеты"
+        focusQueryKey={JSON.stringify(query)}
+        limit={query.limit ?? 25}
+        sort={query.sort ?? 'name:asc'}
+        sorts={['name:asc', 'name:desc', 'ecosystem:asc', 'ecosystem:desc']}
+        disabled={disabled}
+        onLimit={(limit) => onChange({ ...query, limit })}
+        onSort={(sort) => onChange({ ...query, sort: sort as SbomReportQuery['sort'] })}
+      >
+        <label>
+          Тип пакетов
+          <ScanSelect
+            value={query.ecosystem ?? ''}
+            onValueChange={(value) =>
+              onChange({ ...query, ecosystem: reportEcosystem.safeParse(value).data ?? null })
+            }
+            options={[
+              { value: '', label: 'Все типы' },
+              ...REPORT_ECOSYSTEMS.map((value) => ({ value, label: value })),
+            ]}
+          />
+        </label>
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (disabled) return;
+            closeSuggestions();
+            if (name && !REPORT_NAME_PATTERN.test(name)) {
+              setNameError(true);
+              return;
+            }
+            setNameError(false);
+            setSelected(null);
+            onChange({ ...query, name: name || null });
+          }}
+        >
+          <label>
+            Название пакета
+            <input
+              value={name}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={expanded}
+              aria-controls={expanded ? listId : undefined}
+              aria-activedescendant={activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
+              aria-invalid={nameError}
+              aria-describedby={`${nameId}-help${nameError ? ` ${nameId}-error` : ''}`}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={128}
+              onFocus={() => setOpen(true)}
+              onClick={() => setOpen(true)}
+              onBlur={closeSuggestions}
+              onKeyDown={handleSearchKey}
+              onChange={(event) => {
+                setName(event.target.value);
+                setNameError(false);
+                setSelected(null);
+                setHighlighted(null);
+                setOpen(true);
+              }}
+              placeholder="Например, openssl или 3.0"
+            />
+          </label>
+          {nameError ? (
+            <p id={`${nameId}-error`} role="alert">
+              Название пакета: от 1 до 128 символов — латинские буквы, цифры и @ . _ + : / - без пробелов.
+            </p>
+          ) : null}
+          <button type="submit">Найти пакет</button>
+          <button
+            type="button"
+            onClick={() => {
+              setName('');
+              setNameError(false);
+              setSelected(null);
+              closeSuggestions();
+              onChange({ ...query, name: null });
+            }}
+          >
+            Сбросить название
+          </button>
+          <small id={`${nameId}-help`}>
+            Подсказки по названию и версии — только с текущей страницы. «Найти пакет» ищет по названию
+            или его части во всём отчёте с учётом фильтров.
+          </small>
+          {expanded ? (
+            <ul
+              id={listId}
+              ref={listRef}
+              role="listbox"
+              aria-label="Пакеты на текущей странице"
+              className="m-0 max-h-56 w-full list-none overflow-y-auto rounded-lg border border-[var(--a1-line)] bg-[var(--a1-surface)] p-1"
+            >
+              {suggestions.map((item, index) => (
+                <li
+                  key={JSON.stringify([item.ecosystem, item.name, item.version])}
+                  id={`${listId}-${index}`}
+                  role="option"
+                  aria-selected={index === activeIndex}
+                  className="cursor-pointer rounded px-3 py-2 wrap-anywhere hover:underline aria-selected:bg-[var(--a1-accent)] aria-selected:text-[var(--a1-surface)]"
+                  onMouseDown={event => event.preventDefault()}
+                  onClick={() => choose(item)}
+                >
+                  <strong>{item.name}</strong> · версия {item.version} · {item.ecosystem}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {open && !disabled && !expanded ? (
+            <p role="status">{currentPage
+              ? 'На текущей странице нет совпадений.'
+              : 'Нет загруженной страницы для подсказок.'}</p>
+          ) : null}
+          {localSelection ? (
+            <p role="status">
+              Пакет на текущей странице: {localSelection.name} · версия {localSelection.version} · {localSelection.ecosystem}
+            </p>
+          ) : null}
+        </form>
+      </Controls>
+    </>
+  );
 }
-export function SecretReportControls({ query, onChange, disabled }: { query: SecretReportQuery; onChange: (query: SecretReportQuery) => void; disabled: boolean }) {
+export function SecretReportControls({
+  query,
+  onChange,
+  disabled,
+}: {
+  query: SecretReportQuery;
+  onChange: (query: SecretReportQuery) => void;
+  disabled: boolean;
+}) {
   const [ruleId, setRuleId] = useState(query.ruleId ?? '');
   const [ruleError, setRuleError] = useState(false);
   const ruleIdPrefix = useId();
-  return <Controls label="Возможные секреты" limit={query.limit ?? 25} sort={query.sort ?? 'ruleId:asc'} sorts={['ruleId:asc', 'ruleId:desc', 'line:asc', 'line:desc']} disabled={disabled}
-    onLimit={limit => onChange({ ...query, limit })} onSort={sort => onChange({ ...query, sort: sort as SecretReportQuery['sort'] })}>
-    <label>Номер строки
-      <select value={query.linePresence ?? ''} onChange={event => onChange({ ...query, linePresence: event.target.value === 'known' || event.target.value === 'unknown' ? event.target.value : null })}>
-        <option value="">Все строки</option><option value="known">Известен</option><option value="unknown">Неизвестен</option>
-      </select>
-    </label>
-    <form noValidate onSubmit={event => {
-      event.preventDefault();
-      if (disabled) return;
-      if (ruleId && !REPORT_RULE_ID_PATTERN.test(ruleId)) { setRuleError(true); return; }
-      setRuleError(false);
-      onChange({ ...query, ruleId: ruleId || null });
-    }}>
-      <label>Код правила<input value={ruleId} maxLength={80} pattern={'[A-Za-z0-9._\\-]{1,80}'} aria-invalid={ruleError}
-        aria-describedby={`${ruleIdPrefix}-help${ruleError ? ` ${ruleIdPrefix}-error` : ''}`}
-        onChange={event => { setRuleId(event.target.value); setRuleError(false); }} /></label>
-      {ruleError ? <p id={`${ruleIdPrefix}-error`} role="alert">Код правила: от 1 до 80 символов — буквы, цифры, точка, подчёркивание или дефис.</p> : null}
-      <button type="submit">Найти по правилу</button>
-      <button type="button" onClick={() => { setRuleId(''); setRuleError(false); onChange({ ...query, ruleId: null }); }}>Сбросить правило</button>
-      <small id={`${ruleIdPrefix}-help`}>Поиск по точному коду правила. Значения секретов не показываются.</small>
-    </form>
-  </Controls>;
+  return (
+    <Controls
+      label="Возможные секреты"
+      limit={query.limit ?? 25}
+      sort={query.sort ?? 'ruleId:asc'}
+      sorts={['ruleId:asc', 'ruleId:desc', 'line:asc', 'line:desc']}
+      disabled={disabled}
+      onLimit={(limit) => onChange({ ...query, limit })}
+      onSort={(sort) => onChange({ ...query, sort: sort as SecretReportQuery['sort'] })}
+    >
+      <label>
+        Номер строки
+        <ScanSelect
+          value={query.linePresence ?? ''}
+          onValueChange={(value) =>
+            onChange({
+              ...query,
+              linePresence: value === 'known' || value === 'unknown' ? value : null,
+            })
+          }
+          options={[
+            { value: '', label: 'Все строки' },
+            { value: 'known', label: 'Известен' },
+            { value: 'unknown', label: 'Неизвестен' },
+          ]}
+        />
+      </label>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (disabled) return;
+          if (ruleId && !REPORT_RULE_ID_PATTERN.test(ruleId)) {
+            setRuleError(true);
+            return;
+          }
+          setRuleError(false);
+          onChange({ ...query, ruleId: ruleId || null });
+        }}
+      >
+        <label>
+          Код правила
+          <input
+            value={ruleId}
+            maxLength={80}
+            pattern={'[A-Za-z0-9._\\-]{1,80}'}
+            aria-invalid={ruleError}
+            aria-describedby={`${ruleIdPrefix}-help${ruleError ? ` ${ruleIdPrefix}-error` : ''}`}
+            onChange={(event) => {
+              setRuleId(event.target.value);
+              setRuleError(false);
+            }}
+          />
+        </label>
+        {ruleError ? (
+          <p id={`${ruleIdPrefix}-error`} role="alert">
+            Код правила: от 1 до 80 символов — буквы, цифры, точка, подчёркивание или дефис.
+          </p>
+        ) : null}
+        <button type="submit">Найти по правилу</button>
+        <button
+          type="button"
+          onClick={() => {
+            setRuleId('');
+            setRuleError(false);
+            onChange({ ...query, ruleId: null });
+          }}
+        >
+          Сбросить правило
+        </button>
+        <small id={`${ruleIdPrefix}-help`}>
+          Поиск по точному коду правила. Значения секретов не показываются.
+        </small>
+      </form>
+    </Controls>
+  );
 }

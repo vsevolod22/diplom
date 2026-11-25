@@ -69,10 +69,7 @@ export function AccountSecurityForm({
           }}
         >
           <KeyRound size={20} aria-hidden="true" />
-          <span>
-            <span className="demo-auth__disclosure-title">Сменить пароль</span>
-            <span className="demo-auth__disclosure-description">Понадобится текущий пароль</span>
-          </span>
+          <span className="demo-auth__disclosure-title">Сменить пароль</span>
           <ChevronDown className="demo-auth__chevron" size={20} aria-hidden="true" />
         </summary>
         <form
@@ -155,10 +152,7 @@ export function AccountSecurityForm({
           }}
         >
           <MonitorSmartphone size={20} aria-hidden="true" />
-          <span>
-            <span className="demo-auth__disclosure-title">Выйти со всех устройств</span>
-            <span className="demo-auth__disclosure-description">Завершить все сеансы, включая текущий</span>
-          </span>
+          <span className="demo-auth__disclosure-title">Выйти со всех устройств</span>
           <ChevronDown className="demo-auth__chevron" size={20} aria-hidden="true" />
         </summary>
         <form
@@ -206,8 +200,7 @@ export function AccountSecurityForm({
         </form>
       </details>
       <p className="demo-auth__recovery-note">
-        Не помните пароль? <Link to="/forgot-password">Проверить доступность восстановления</Link>.{' '}
-        Восстановление по email доступно только после настройки доставки; переход не отправляет письмо.
+        <Link to="/forgot-password">Восстановить пароль</Link>
       </p>
     </div>
   );

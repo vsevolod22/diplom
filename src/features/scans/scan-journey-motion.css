@@ -1,0 +1,319 @@
+/* Opt-in scan surfaces only: never animate the report root, AI summary, or chat. */
+@keyframes scan-journey-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes scan-journey-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes scan-journey-accordion-open {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--radix-accordion-content-height);
+    opacity: 1;
+  }
+}
+@keyframes scan-journey-accordion-close {
+  from {
+    height: var(--radix-accordion-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+@keyframes scan-journey-wait {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(420%);
+  }
+}
+@keyframes scan-journey-busy {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.scan-journey-list > .workbench-v2__heading,
+.workbench-v2--create > .workbench-v2__heading,
+.scan-journey-enter,
+.scan-journey-overview {
+  animation: scan-journey-enter 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.workbench-v2--create .workbench-v2__form > :is(.workbench-v2__section, .workbench-v2__selection-summary) {
+  animation: scan-journey-enter 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.workbench-v2--create .workbench-v2__form > .workbench-v2__checks {
+  animation-delay: 60ms;
+}
+.workbench-v2--create .workbench-v2__form > .workbench-v2__selection-summary {
+  animation-delay: 120ms;
+}
+.workbench-v2--create .workbench-v2__form > .workbench-v2__confirmation {
+  animation-delay: 180ms;
+}
+
+.scan-journey-overview > section {
+  animation: scan-journey-enter 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+/* A confirmed terminal snapshot reveals results without remounting their owners. */
+.scan-journey-overview[data-terminal='true'] .scan-report-overview__counts > div {
+  animation-name: scan-journey-reveal;
+}
+
+/* No observers, layout springs, or animation objects on the rest of a long list. */
+.scan-journey-list .workbench-v2__records > li:nth-child(-n + 6),
+.workbench-v2--create .scan-image-selection > .scan-a1__targets > .scan-a1__target:nth-child(-n + 6),
+.scan-journey-overview .scan-report-overview__counts > div {
+  animation: scan-journey-enter 380ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.scan-journey-list .workbench-v2__records > li:nth-child(2),
+.workbench-v2--create .scan-image-selection > .scan-a1__targets > .scan-a1__target:nth-child(2),
+.scan-journey-overview .scan-report-overview__counts > div:nth-child(2) {
+  animation-delay: 45ms;
+}
+.scan-journey-list .workbench-v2__records > li:nth-child(3),
+.workbench-v2--create .scan-image-selection > .scan-a1__targets > .scan-a1__target:nth-child(3),
+.scan-journey-overview .scan-report-overview__counts > div:nth-child(3) {
+  animation-delay: 90ms;
+}
+.scan-journey-list .workbench-v2__records > li:nth-child(4),
+.workbench-v2--create .scan-image-selection > .scan-a1__targets > .scan-a1__target:nth-child(4),
+.scan-journey-overview .scan-report-overview__counts > div:nth-child(4) {
+  animation-delay: 135ms;
+}
+.scan-journey-list .workbench-v2__records > li:nth-child(5),
+.workbench-v2--create .scan-image-selection > .scan-a1__targets > .scan-a1__target:nth-child(5) {
+  animation-delay: 180ms;
+}
+.scan-journey-list .workbench-v2__records > li:nth-child(6),
+.workbench-v2--create .scan-image-selection > .scan-a1__targets > .scan-a1__target:nth-child(6) {
+  animation-delay: 225ms;
+}
+
+.scan-journey-list.workbench-v2 .workbench-v2__record,
+.scan-journey-list.workbench-v2 :is(.workbench-v2__primary, .scan-button),
+.workbench-v2--create.workbench-v2 :is(button, .workbench-v2__primary),
+.workbench-v2--create .workbench-v2__checks label,
+.scan-journey-overview .scan-report-actions a,
+.report-v2 > .scan-journey-enter .report-v2__new-scan,
+.scan-journey-findings
+  :is(.scan-report-quick-filters button, .scan-report-numbered-pages button, .scan-button),
+.scan-journey-accordion .scan-report-guide__trigger {
+  transition:
+    transform 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    color 180ms ease;
+}
+.scan-journey-list .workbench-v2__open {
+  transition: transform 180ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .scan-journey-list .workbench-v2__record:hover .workbench-v2__open {
+    transform: translateX(3px);
+  }
+  .scan-journey-list.workbench-v2 :is(.workbench-v2__primary, .scan-button):hover:not(:disabled),
+  .workbench-v2--create button:hover:not(:disabled),
+  .scan-journey-overview .scan-report-actions a:hover,
+  .report-v2 > .scan-journey-enter .report-v2__new-scan:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 16%);
+  }
+}
+.scan-journey-list.workbench-v2
+  :is(.workbench-v2__record, .workbench-v2__primary, .scan-button):active:not(:disabled),
+.workbench-v2--create button:active:not(:disabled),
+.scan-journey-overview .scan-report-actions a:active {
+  transform: translateY(1px);
+}
+.scan-journey-list.workbench-v2 :is(a, button):focus-visible,
+.workbench-v2--create :is(a, button, input, summary):focus-visible,
+.scan-journey-accordion .scan-report-guide__trigger:focus-visible {
+  outline: 2px solid var(--a1-accent, #d1ff5e);
+  outline-offset: 3px;
+}
+
+/* Native details keep their keyboard behaviour and mounted request-owning children. */
+:is(
+    .scan-journey-sections details,
+    .scan-journey-disclosure,
+    .workbench-v2--create .scan-image-selection details
+  )[open]
+  > :not(summary) {
+  animation: scan-journey-reveal 220ms ease-out;
+}
+@supports (interpolate-size: allow-keywords) {
+  :is(
+    .scan-journey-sections details,
+    .scan-journey-disclosure,
+    .workbench-v2--create .scan-image-selection details
+  ) {
+    interpolate-size: allow-keywords;
+  }
+  :is(
+    .scan-journey-sections details,
+    .scan-journey-disclosure,
+    .workbench-v2--create .scan-image-selection details
+  )::details-content {
+    height: 0;
+    opacity: 0;
+    overflow: clip;
+    transition:
+      height 280ms cubic-bezier(0.2, 0.7, 0.2, 1),
+      opacity 220ms ease,
+      content-visibility 280ms allow-discrete;
+  }
+  :is(
+      .scan-journey-sections details,
+      .scan-journey-disclosure,
+      .workbench-v2--create .scan-image-selection details
+    )[open]::details-content {
+    height: auto;
+    opacity: 1;
+  }
+  :is(
+      .scan-journey-sections details,
+      .scan-journey-disclosure,
+      .workbench-v2--create .scan-image-selection details
+    )[open]
+    > :not(summary) {
+    animation: none;
+  }
+}
+.scan-journey-sections .scan-vuln-list > li:nth-child(-n + 4),
+.scan-journey-sections .report-v2__secret-findings > li:nth-child(-n + 4) {
+  animation: scan-journey-reveal 300ms ease-out both;
+}
+.scan-journey-sections :is(.scan-vuln-list, .report-v2__secret-findings) > li:nth-child(2) {
+  animation-delay: 40ms;
+}
+.scan-journey-sections :is(.scan-vuln-list, .report-v2__secret-findings) > li:nth-child(3) {
+  animation-delay: 80ms;
+}
+.scan-journey-sections :is(.scan-vuln-list, .report-v2__secret-findings) > li:nth-child(4) {
+  animation-delay: 120ms;
+}
+
+.scan-journey-accordion .scan-report-guide__content {
+  min-width: 0;
+  overflow: hidden;
+}
+.scan-journey-accordion .scan-report-guide__content[data-state='open'] {
+  animation: scan-journey-accordion-open 280ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.scan-journey-accordion .scan-report-guide__content[data-state='closed'] {
+  animation: scan-journey-accordion-close 220ms ease-in;
+}
+.scan-journey-accordion .scan-report-guide__chevron {
+  transition: transform 220ms ease;
+}
+.scan-journey-accordion [data-state='open'] > .scan-report-guide__chevron {
+  transform: rotate(180deg);
+}
+
+/* Native progress remains the only accessible value. No clock, estimated work, or synthetic stage. */
+.scan-progress-panel .scan-progress-panel__fill {
+  transition: transform 480ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.scan-progress-panel .scan-progress-panel__track[data-indeterminate='true'] .scan-progress-panel__fill {
+  animation: scan-journey-wait 1600ms linear infinite;
+  transition: none;
+}
+.scan-progress-panel .scan-progress-panel__check[data-outcome]:not([data-outcome='unknown']) {
+  animation: scan-journey-reveal 260ms ease-out;
+}
+.workbench-v2--create
+  .workbench-v2__form[aria-busy='true']
+  .workbench-v2__confirmation
+  > button[type='submit']::before,
+.scan-journey-list .workbench-v2__history[aria-busy='true'] > .workbench-v2__loading-label::before {
+  content: '';
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: scan-journey-busy 1200ms ease-in-out infinite;
+}
+
+@media (max-width: 639px) {
+  .workbench-v2--create .workbench-v2__confirmation > .workbench-v2__primary {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-journey-enter,
+  .report-v2 > .scan-journey-enter .report-v2__new-scan,
+  .scan-journey-overview,
+  .scan-journey-overview > section,
+  .scan-journey-overview .scan-report-overview__counts > div,
+  .scan-journey-overview .scan-report-actions a,
+  .scan-journey-list > .workbench-v2__heading,
+  .scan-journey-list :is(.workbench-v2__records > li, a, button, .workbench-v2__open),
+  .workbench-v2--create :is(header, section, fieldset, aside, a, button, label),
+  .workbench-v2--create .scan-image-selection details[open] > :not(summary),
+  .scan-journey-sections details[open] > :not(summary),
+  .scan-journey-sections :is(.scan-vuln-list, .report-v2__secret-findings) > li:nth-child(-n + 4),
+  .scan-journey-disclosure[open] > :not(summary),
+  .scan-journey-findings :is(button, a),
+  .scan-journey-accordion
+    :is(.scan-report-guide__content, .scan-report-guide__trigger, .scan-report-guide__chevron),
+  .scan-progress-panel .scan-progress-panel__fill,
+  .scan-progress-panel .scan-progress-panel__check,
+  .workbench-v2--create
+    .workbench-v2__form[aria-busy='true']
+    .workbench-v2__confirmation
+    > button[type='submit']::before,
+  .scan-journey-list .workbench-v2__loading-label::before {
+    animation: none !important;
+    transition: none !important;
+    /* Do not reset progress scaleX: its value is genuine, not decorative movement. */
+  }
+  .scan-journey-list.workbench-v2 :is(a, button, .workbench-v2__open),
+  .workbench-v2--create button,
+  .scan-journey-overview .scan-report-actions a,
+  .report-v2 > .scan-journey-enter .report-v2__new-scan {
+    transform: none !important;
+  }
+  :is(
+    .scan-journey-sections details,
+    .scan-journey-disclosure,
+    .workbench-v2--create .scan-image-selection details
+  )::details-content {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .scan-progress-panel .scan-progress-panel__fill {
+    animation: none;
+    transition: none;
+  }
+}
