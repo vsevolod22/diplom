@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { HttpException, ServiceUnavailableException } from '@nestjs/common';
 
 export type Vector = Readonly<{ input: number; output: number; costMicros: number }>;
-export type UsageObservation = Readonly<{ normal: boolean; input?: number; output?: number; costMicros?: number }>;
+export type UsageObservation = Readonly<{
+  normal: boolean; input?: number; output?: number; costMicros?: number;
+  // Exact provider fee outside the legacy observation bounds; translation faults only.
+  reportedCostMicros?: number;
+}>;
 export type MonetaryLimit = 'capped' | 'uncapped';
 export type LimitVector = Readonly<{ input: number; output: number; costMicros: number | null }>;
 // Technical arithmetic/observation bound: two token ceilings at the maximum
@@ -59,6 +63,21 @@ export function usdMicros(value: unknown): number | undefined {
   const [whole, fraction = ''] = text.split('.');
   return Number(whole) * 1_000_000 + Number(fraction.padEnd(6, '0'));
 }
+// Take the numeric token from JSON.parse, before its number value can lose precision.
+export function wireUsdMicros(source: string | undefined): number | undefined {
+  if (source === undefined) return undefined;
+  const [mantissa, exponent = '0'] = source.split(/[eE]/);
+  const [whole, fraction = ''] = mantissa.split('.');
+  const digits = (whole + fraction).replace(/^-?0*/, '');
+  if (!digits) return 0;
+  if (mantissa.startsWith('-')) return undefined;
+  let end = digits.length;
+  while (digits[end - 1] === '0') end--;
+  const scale = Number(exponent) + 6 - fraction.length + (digits.length - end);
+  if (!Number.isSafeInteger(scale) || scale < 0 || end + scale > String(MAX_OBSERVATION_COST_MICROS).length) return undefined;
+  const micros = Number(digits.slice(0, end)) * 10 ** scale;
+  return micros <= MAX_OBSERVATION_COST_MICROS ? micros : undefined;
+}
 export type CappedQuotaPolicy = Extract<QuotaPolicy, { monetaryLimit?: 'capped' }>;
 export function quotaPolicyFromEnvironment(env: NodeJS.ProcessEnv & {
   LLM_QUOTA_USER_COST_USD: string; LLM_QUOTA_SCAN_COST_USD: string; LLM_QUOTA_MONETARY_LIMIT?: 'capped';
@@ -111,17 +130,21 @@ export function quotaPolicyFromEnvironment(env: NodeJS.ProcessEnv = process.env)
   } catch { return null; }
 }
 
-export function usageObservation(usage: unknown, reserve: Vector, policy: QuotaPolicy): UsageObservation {
+export function usageObservation(usage: unknown, reserve: Vector, policy: QuotaPolicy,
+  wireCost?: { micros: number | undefined }): UsageObservation {
   if (!usage || typeof usage !== 'object' || Array.isArray(usage)) return { normal: false };
   const data = usage as Record<string, unknown>;
   const token = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= policy.observationTokens ? value : undefined;
   const input = token(data.prompt_tokens), output = token(data.completion_tokens);
-  const cost = usdMicros(data.cost);
-  const costMicros = cost !== undefined && cost <= policy.observationCostMicros ? cost : undefined;
+  const legacyCost = usdMicros(data.cost);
+  // Keep the legacy cost field bounded; translation can retain a separately proven fee.
+  const cost = wireCost ? wireCost.micros : legacyCost;
+  const costMicros = cost !== undefined && cost === legacyCost && cost <= policy.observationCostMicros ? cost : undefined;
   const consistent = data.total_tokens === undefined || input !== undefined && output !== undefined && data.total_tokens === input + output;
   // Contradictory total tokens make both token observations untrusted, not a refund.
   const knownInput = consistent ? input : undefined, knownOutput = consistent ? output : undefined;
   return Object.freeze({ normal: knownInput !== undefined && knownOutput !== undefined && costMicros === 0 &&
     knownInput <= reserve.input && knownOutput <= reserve.output,
-    input: knownInput, output: knownOutput, costMicros });
+    input: knownInput, output: knownOutput, costMicros,
+    ...(wireCost && cost !== undefined && costMicros === undefined ? { reportedCostMicros: cost } : {}) });
 }

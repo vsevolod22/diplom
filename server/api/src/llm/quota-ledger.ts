@@ -2,17 +2,24 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, openSync, realpathSync, statfsSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
-import { PUBLIC_FREE_OUTPUT_TOKENS } from './policy.js';
+import { PUBLIC_FREE_OUTPUT_TOKENS, type LlmPolicy } from './policy.js';
+import { checkedPreparedTranslation, type PreparedRequest } from './prepared-request.js';
+import { translationPolicy } from './translation-contract.js';
 import { checkedOpenAiQuotaContext, checkedOpenAiQuotaUsage, type OpenAiQuotaContext } from './openai-accounting.js';
 import type { OpenAiUsage } from './openai-usage.js';
 import { checkedModuleApiQuotaContext, checkedModuleApiQuotaUsage, type ModuleApiQuotaContext } from './moduleapi-accounting.js';
 import type { ModuleApiUsage } from './moduleapi-usage.js';
-import { DAY, checkedQuotaMonetaryPolicy, integer, quotaExceeded, quotaUnavailable, type QuotaAdmission, type AdmissionSignal, type LimitVector, type MonetaryLimit, type QuotaPolicy, type UsageObservation, type Vector } from './quota-policy.js';
+import { DAY, MAX_OBSERVATION_COST_MICROS, checkedQuotaMonetaryPolicy, integer, quotaExceeded, quotaUnavailable, type QuotaAdmission, type AdmissionSignal, type LimitVector, type MonetaryLimit, type QuotaPolicy, type UsageObservation, type Vector } from './quota-policy.js';
 
 const APPLICATION = 1145655601;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export type QuotaBindings = { subject: string; scanId: string; reportVersion: string; policyVersion: string; requestHash: string };
+type AdmissionKind = 'free' | 'paid' | 'translation';
+type AttemptAccounting = { kind: 'free' } | { kind: 'paid' | 'translation'; snapshot: string };
+export type TranslationQuotaAttempt = Readonly<{
+  dispatch(): boolean; observe(observation: UsageObservation): boolean; release(): boolean;
+}>;
 type Row = { id: string; state: string; window: number; expires: number; input: number; output: number; cost: number;
   reserve_input: number; reserve_output: number; reserve_cost: number; receipt: string | null;
   user_key: string; scan_key: string; report_hash: string; policy_hash: string; request_hash: string; quota_policy: string };
@@ -23,6 +30,31 @@ export type QuotaSnapshot = { admission: QuotaAdmission; monetaryLimit?: Monetar
   window: { start: number; end: number }; user: ScopeUsage; scan: ScopeUsage;
   reason: 'ready' | 'warning' | 'exhausted' | 'policy_fault';
   signals: Array<{ scope: 'user' | 'scan'; dimension: 'input' | 'output' | 'costMicros' | 'all'; reason: 'warning' | 'exhausted' | 'policy_fault' }> };
+
+function lifetimeBudget(db: Database.Database, userKey: string, limitMicros: number): LifetimeBudget {
+  // No window, scan or policy filter: retained history remains an account liability.
+  const row = db.prepare(`SELECT coalesce(sum(CASE WHEN state='settled' THEN cost ELSE 0 END),0) AS usedMicros,
+    coalesce(sum(CASE WHEN state IN ('reserved','dispatched','fault') THEN cost ELSE 0 END),0) AS heldMicros
+    FROM quota_attempt WHERE user_key=?`).get(userKey) as { usedMicros: number; heldMicros: number };
+  const usedMicros = integer(row.usedMicros, Number.MAX_SAFE_INTEGER), heldMicros = integer(row.heldMicros, Number.MAX_SAFE_INTEGER);
+  const total = integer(usedMicros + heldMicros, Number.MAX_SAFE_INTEGER);
+  return { limitMicros, usedMicros, heldMicros, remainingMicros: Math.max(0, limitMicros - total) };
+}
+
+function fileSafety(path: string, policy: QuotaPolicy): void {
+  const stat = lstatSync(path);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || (stat.mode & 0o077) !== 0 ||
+    process.getuid && stat.uid !== process.getuid() || stat.size > policy.dbBytes) throw quotaUnavailable();
+  for (const suffix of ['-journal', '-wal', '-shm']) {
+    const sidecarPath = path + suffix;
+    if (!existsSync(sidecarPath)) continue;
+    const sidecar = lstatSync(sidecarPath);
+    if (!sidecar.isFile() || sidecar.isSymbolicLink() || sidecar.nlink !== 1 || sidecar.size > policy.dbBytes + 1048576 ||
+        (sidecar.mode & 0o077) !== 0 || process.getuid && sidecar.uid !== process.getuid() || suffix !== '-journal') throw quotaUnavailable();
+  }
+  const fs = statfsSync(dirname(path), { bigint: true });
+  if (fs.bavail * fs.bsize < BigInt(policy.diskHeadroomBytes)) throw quotaUnavailable();
+}
 
 // A single immutable attempt row contributes to BOTH scopes; every insert/CAS is
 // one SQLite transaction, not two independently updated process-local counters.
@@ -71,6 +103,34 @@ export class QuotaLedger {
       this.safety();
     } catch { this.db.close(); throw quotaUnavailable(); }
   }
+  // Independent passive handle: never invokes the writable constructor, admission,
+  // clock advancement or cleanup. The path is supplied only by server composition.
+  static readLifetimeBudget(path: string, policy: QuotaPolicy, subject: string): LifetimeBudget {
+    let db: Database.Database | undefined;
+    try {
+      checkedQuotaMonetaryPolicy(policy);
+      const limit = policy.lifetimeUserCostMicros;
+      if (limit === undefined || !subject || subject.length > 200) throw quotaUnavailable();
+      path = resolve(path);
+      if (basename(path) !== 'llm-usage.sqlite' || realpathSync(dirname(path)) !== dirname(path)) throw quotaUnavailable();
+      fileSafety(path, policy);
+      db = new Database(path, { readonly: true, fileMustExist: true, timeout: Math.min(policy.busyMs, 100) });
+      const reader = db;
+      return reader.transaction(() => {
+        if (reader.pragma('application_id', { simple: true }) !== APPLICATION ||
+            reader.pragma('user_version', { simple: true }) !== 1 ||
+            reader.pragma('page_size', { simple: true }) !== 4096 ||
+            reader.pragma('journal_mode', { simple: true }) !== 'delete') throw quotaUnavailable();
+        const pages = integer(reader.pragma('page_count', { simple: true }), policy.dbBytes / 4096);
+        if (pages === 0) throw quotaUnavailable();
+        const count = reader.prepare('SELECT count(*) AS n FROM (SELECT 1 FROM quota_attempt LIMIT ?)')
+          .get(integer(policy.maxRows, 100000) + 1) as { n: number };
+        integer(count.n, policy.maxRows);
+        return lifetimeBudget(reader, hash(subject), limit);
+      })();
+    } catch { throw quotaUnavailable(); }
+    finally { db?.close(); }
+  }
   close() { this.db.close(); }
     // New synchronous send guards use a tighter contention bound without changing
     // the accepted quota policy, accounting or ordinary summary connection default.
@@ -84,20 +144,7 @@ export class QuotaLedger {
         return result;
       } finally { this.db.pragma(`busy_timeout = ${previous}`); }
     }
-  private fileSafety() {
-    const stat = lstatSync(this.path);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || (stat.mode & 0o077) !== 0 ||
-      process.getuid && stat.uid !== process.getuid() || stat.size > this.policy.dbBytes) throw quotaUnavailable();
-    for (const suffix of ['-journal', '-wal', '-shm']) {
-      const path = this.path + suffix;
-      if (!existsSync(path)) continue;
-      const sidecar = lstatSync(path);
-      if (!sidecar.isFile() || sidecar.isSymbolicLink() || sidecar.nlink !== 1 || sidecar.size > this.policy.dbBytes + 1048576 ||
-          (sidecar.mode & 0o077) !== 0 || process.getuid && sidecar.uid !== process.getuid() || suffix !== '-journal') throw quotaUnavailable();
-    }
-    const fs = statfsSync(dirname(this.path), { bigint: true });
-    if (fs.bavail * fs.bsize < BigInt(this.policy.diskHeadroomBytes)) throw quotaUnavailable();
-  }
+  private fileSafety() { fileSafety(this.path, this.policy); }
   private safety() {
     this.fileSafety();
     const pages = Number(this.db.pragma('page_count', { simple: true }));
@@ -149,30 +196,27 @@ export class QuotaLedger {
   private lifetimeBudget(userKey: string): LifetimeBudget | undefined {
     const limitMicros = this.policy.lifetimeUserCostMicros;
     if (limitMicros === undefined) return undefined;
-    // No window, scan or policy filter: old paid/free policies and unknown sends
-    // remain account liabilities after a policy switch or calendar rollover.
-    const row = this.db.prepare(`SELECT coalesce(sum(CASE WHEN state='settled' THEN cost ELSE 0 END),0) AS usedMicros,
-      coalesce(sum(CASE WHEN state IN ('reserved','dispatched','fault') THEN cost ELSE 0 END),0) AS heldMicros
-      FROM quota_attempt WHERE user_key=?`).get(userKey) as { usedMicros: number; heldMicros: number };
-    const usedMicros = integer(row.usedMicros, Number.MAX_SAFE_INTEGER), heldMicros = integer(row.heldMicros, Number.MAX_SAFE_INTEGER);
-    const total = integer(usedMicros + heldMicros, Number.MAX_SAFE_INTEGER);
-    return { limitMicros, usedMicros, heldMicros, remainingMicros: Math.max(0, limitMicros - total) };
+    return lifetimeBudget(this.db, userKey, limitMicros);
   }
-  private validateReserve(reserve: Vector, paid = false): void {
+  private validateReserve(reserve: Vector, kind: AdmissionKind): void {
     checkedQuotaMonetaryPolicy(this.policy);
-    // The uncapped mode is an opt-in paid seam, never a widening of freeOnly.
-    if (!paid && this.policy.monetaryLimit === 'uncapped') throw quotaUnavailable();
+    // The generic free seam still cannot use an uncapped ledger.
+    if (kind === 'free' && this.policy.monetaryLimit === 'uncapped') throw quotaUnavailable();
+    if (kind === 'translation') for (const scope of [this.policy.user, this.policy.scan]) {
+      integer(scope.input); integer(scope.output);
+    }
+    const paid = kind === 'paid';
     integer(reserve.input, this.policy.requestInput);
     integer(reserve.output, paid ? 4096 : PUBLIC_FREE_OUTPUT_TOKENS);
     integer(reserve.costMicros, paid ? this.policy.observationCostMicros : 0);
     if (reserve.input === 0 || reserve.output === 0 || paid && reserve.costMicros === 0) throw quotaUnavailable();
   }
-  private admission(user: ScopeUsage, scan: ScopeUsage, userFault: boolean, scanFault: boolean, reserve?: Vector, paid = false,
+  private admission(user: ScopeUsage, scan: ScopeUsage, userFault: boolean, scanFault: boolean, reserve: Vector | undefined, kind: AdmissionKind,
     lifetimeBudget?: LifetimeBudget): QuotaAdmission {
       if (!reserve) return { status: 'unavailable' };
       // Storage admits the largest supported envelope; preparation/runtime still
       // enforce the narrower legacy profile ceiling before producing a vector.
-      this.validateReserve(reserve, paid);
+      this.validateReserve(reserve, kind);
       const signals: AdmissionSignal[] = [];
       for (const [name, scope, fault] of [['user', user, userFault], ['scan', scan, scanFault]] as const) {
         if (fault) signals.push({ scope: name, dimension: 'all', reason: 'policy_fault' });
@@ -189,11 +233,13 @@ export class QuotaLedger {
       return Object.freeze({ status: userFault || scanFault ? 'policy_fault' : signals.length ? 'insufficient' : 'fits',
         reserve: Object.freeze({ ...reserve }), signals: Object.freeze(signals.map(s => Object.freeze(s))) });
     }
-    private snapshotAt(subject: string, scanId: string, time: number, reserve?: Vector, paid = false): QuotaSnapshot {
+    private snapshotAt(subject: string, scanId: string, time: number, reserve?: Vector, kind: AdmissionKind = 'free'): QuotaSnapshot {
     const window = Math.floor(time / DAY) * DAY;
     const userKey = hash(subject), scanKey = hash(JSON.stringify([subject, scanId]));
     const user = this.scope('user_key', userKey, window, this.policy.user), scan = this.scope('scan_key', scanKey, window, this.policy.scan);
-    const lifetimeBudget = this.lifetimeBudget(userKey);
+    // Translation owes no money, but must enforce the shared daily token limits,
+    // including all existing used/held/carried tokens and policy faults.
+    const lifetimeBudget = kind === 'translation' ? undefined : this.lifetimeBudget(userKey);
     if (lifetimeBudget) for (const scope of [user, scan]) {
       scope.exhausted = lifetimeBudget.remainingMicros === 0;
       scope.warning = lifetimeBudget.usedMicros + lifetimeBudget.heldMicros >= lifetimeBudget.limitMicros * this.policy.warningPercent / 100;
@@ -216,7 +262,7 @@ export class QuotaLedger {
     }
     if (lifetimeBudget && (user.exhausted || user.warning))
       signals.push({ scope: 'user', dimension: 'costMicros', reason: user.exhausted ? 'exhausted' : 'warning' });
-    return { admission: this.admission(user, scan, !!userFault, !!scanFault, reserve, paid, lifetimeBudget),
+    return { admission: this.admission(user, scan, !!userFault, !!scanFault, reserve, kind, lifetimeBudget),
       ...(lifetimeBudget ? { lifetimeBudget } : {}),
       ...(this.policy.monetaryLimit !== undefined ? { monetaryLimit: this.policy.monetaryLimit } : {}),
       window: { start: window, end: window + DAY }, user, scan, signals,
@@ -229,25 +275,38 @@ export class QuotaLedger {
   reserve(binding: QuotaBindings, reserve: Vector): string {
     return this.reserveAttempt(binding, reserve);
   }
-  private reserveAttempt(binding: QuotaBindings, reserve: Vector, paidPolicySnapshot?: string): string {
+  reserveTranslation(binding: Omit<QuotaBindings, 'policyVersion' | 'requestHash'>, request: PreparedRequest,
+    policy: LlmPolicy): TranslationQuotaAttempt {
+    checkedPreparedTranslation(request, policy);
+    const bound = { ...binding, policyVersion: translationPolicy(policy), requestHash: request.hash };
+    const snapshot = JSON.stringify({ ...this.policy, translationAccounting: 'openrouter-pinned-free-v1' });
+    const id = this.reserveAttempt(bound, request.reserve, { kind: 'translation', snapshot });
+    const userKey = hash(bound.subject), scanKey = hash(JSON.stringify([bound.subject, bound.scanId]));
+    const matches = (row: Row) => row.quota_policy === snapshot && row.user_key === userKey && row.scan_key === scanKey &&
+      row.request_hash === bound.requestHash && row.policy_hash === bound.policyVersion && row.report_hash === bound.reportVersion &&
+      row.reserve_input === request.reserve.input && row.reserve_output === request.reserve.output && row.reserve_cost === 0;
+    return Object.freeze({ dispatch: () => this.dispatchFree(id, matches), observe: (usage: UsageObservation) => this.observeFree(id, usage, matches, 'translation'),
+      release: () => this.releaseFree(id, matches) });
+  }
+  private reserveAttempt(binding: QuotaBindings, reserve: Vector, accounting: AttemptAccounting = { kind: 'free' }): string {
     return this.write(() => {
       // The authoritative clock is intentionally sampled AFTER BEGIN IMMEDIATE.
       const time = this.time();
       if (!binding.subject || binding.subject.length > 200 || !binding.scanId || binding.scanId.length > 200 ||
           ![binding.reportVersion, binding.policyVersion, binding.requestHash].every(v => /^[a-f0-9]{64}$/.test(v))) throw quotaUnavailable();
-      this.validateReserve(reserve, paidPolicySnapshot !== undefined);
+      this.validateReserve(reserve, accounting.kind);
       // Retain settlements even while lifetime enforcement is disabled, so a later
       // enable cannot erase spend. Rows deleted by older cleanup are unrecoverable;
       // lifetime totals can only include retained history. Released rows owe zero.
       this.db.prepare(`DELETE FROM quota_attempt WHERE id IN (SELECT id FROM quota_attempt
         WHERE state='released' AND cost=0 AND window+?<? LIMIT ?)`)
         .run(DAY * (1 + this.policy.replayDays), time, this.policy.cleanupBatch);
-      const view = this.snapshotAt(binding.subject, binding.scanId, time, reserve, paidPolicySnapshot !== undefined);
+      const view = this.snapshotAt(binding.subject, binding.scanId, time, reserve, accounting.kind);
       if (view.admission.status !== 'fits') throw quotaExceeded(view.admission);
       const id = randomUUID();
       this.db.prepare(`INSERT INTO quota_attempt VALUES(?,?,?,?,?,?,?,?,?,'reserved',?,?,?,?,?,?,NULL)`).run(
         id, hash(binding.subject), hash(JSON.stringify([binding.subject, binding.scanId])), binding.reportVersion, binding.policyVersion,
-        binding.requestHash, paidPolicySnapshot ?? JSON.stringify(this.policy), view.window.start, time + this.policy.receiptMs,
+        binding.requestHash, accounting.kind === 'free' ? JSON.stringify(this.policy) : accounting.snapshot, view.window.start, time + this.policy.receiptMs,
         reserve.input, reserve.output, reserve.costMicros, reserve.input, reserve.output, reserve.costMicros);
       this.db.prepare('UPDATE quota_meta SET clock=? WHERE id=1').run(time);
       return id;
@@ -279,13 +338,13 @@ export class QuotaLedger {
     try {
       return this.db.transaction(() => {
         this.safety();
-        return this.snapshotAt(context.binding.subject, context.binding.scanId, this.time(), context.reserve, true);
+        return this.snapshotAt(context.binding.subject, context.binding.scanId, this.time(), context.reserve, 'paid');
       })();
     } catch { throw quotaUnavailable(); }
   }
   reserveOpenAi(context: OpenAiQuotaContext): string {
     this.currentOpenAiPolicy(context);
-    return this.reserveAttempt(context.binding, context.reserve, this.openAiPolicySnapshot(context));
+    return this.reserveAttempt(context.binding, context.reserve, { kind: 'paid', snapshot: this.openAiPolicySnapshot(context) });
   }
   assertOpenAiReserved(id: string, context: OpenAiQuotaContext): boolean {
     this.currentOpenAiPolicy(context);
@@ -388,13 +447,13 @@ export class QuotaLedger {
     try {
       return this.db.transaction(() => {
         this.safety();
-        return this.snapshotAt(context.binding.subject, context.binding.scanId, this.time(), context.reserve, true);
+        return this.snapshotAt(context.binding.subject, context.binding.scanId, this.time(), context.reserve, 'paid');
       })();
     } catch { throw quotaUnavailable(); }
   }
   reserveModuleApi(context: ModuleApiQuotaContext): string {
     this.currentModuleApiPolicy(context);
-    return this.reserveAttempt(context.binding, context.reserve, this.moduleApiPolicySnapshot(context));
+    return this.reserveAttempt(context.binding, context.reserve, { kind: 'paid', snapshot: this.moduleApiPolicySnapshot(context) });
   }
   assertModuleApiReserved(id: string, context: ModuleApiQuotaContext): boolean {
     this.currentModuleApiPolicy(context);
@@ -474,19 +533,27 @@ export class QuotaLedger {
     });
   }
   private freeRow(row: Row): boolean {
-    return row.reserve_cost === 0 && !Object.hasOwn(JSON.parse(row.quota_policy), 'paidAccounting');
+    if (row.reserve_cost !== 0) return false;
+    const snapshot = JSON.parse(row.quota_policy);
+    return !Object.hasOwn(snapshot, 'paidAccounting') && !Object.hasOwn(snapshot, 'translationAccounting');
   }
   dispatch(id: string): boolean {
+    return this.dispatchFree(id);
+  }
+  private dispatchFree(id: string, matches: (row: Row) => boolean = row => this.freeRow(row)): boolean {
     return this.write(() => {
       const row = this.db.prepare('SELECT * FROM quota_attempt WHERE id=?').get(id) as Row | undefined;
-      if (!row || !this.freeRow(row)) return false;
+      if (!row || !matches(row)) return false;
       return this.db.prepare("UPDATE quota_attempt SET state='dispatched' WHERE id=? AND state='reserved' AND expires>=?").run(id, this.time()).changes === 1;
     });
   }
   release(id: string): boolean {
+    return this.releaseFree(id);
+  }
+  private releaseFree(id: string, matches: (row: Row) => boolean = row => this.freeRow(row)): boolean {
     return this.write(() => {
       const row = this.db.prepare('SELECT * FROM quota_attempt WHERE id=?').get(id) as Row | undefined;
-      if (!row || !this.freeRow(row)) return false;
+      if (!row || !matches(row)) return false;
       return this.releaseReserved(id);
     });
   }
@@ -494,15 +561,23 @@ export class QuotaLedger {
     return this.db.prepare("UPDATE quota_attempt SET state='released',input=0,output=0,cost=0 WHERE id=? AND state='reserved'").run(id).changes === 1;
   }
   observe(id: string, observation: UsageObservation): boolean {
+    return this.observeFree(id, observation);
+  }
+  private observeFree(id: string, observation: UsageObservation, matches: (row: Row) => boolean = row => this.freeRow(row),
+    kind: 'free' | 'translation' = 'free'): boolean {
     return this.write(() => {
       const row = this.db.prepare('SELECT * FROM quota_attempt WHERE id=?').get(id) as Row | undefined;
-      if (!row || !this.freeRow(row)) return false;
-      const receipt = hash(JSON.stringify([observation.normal, observation.input ?? null, observation.output ?? null, observation.costMicros ?? null]));
+      if (!row || !matches(row)) return false;
+      const supplementalCost = kind === 'translation' ? observation.reportedCostMicros : undefined;
+      if (supplementalCost !== undefined && (supplementalCost <= 0 || observation.costMicros !== undefined)) throw quotaUnavailable();
+      const reportedCost = supplementalCost ?? observation.costMicros;
+      const receipt = hash(JSON.stringify([observation.normal, observation.input ?? null, observation.output ?? null, reportedCost ?? null]));
       if (['settled', 'fault'].includes(row.state)) return row.receipt === receipt && row.state === 'settled';
       if (row.state !== 'dispatched' || this.time() > row.expires) return false;
       const input = observation.input === undefined ? undefined : integer(observation.input, this.policy.observationTokens);
       const output = observation.output === undefined ? undefined : integer(observation.output, this.policy.observationTokens);
-      const cost = observation.costMicros === undefined ? undefined : integer(observation.costMicros, this.policy.observationCostMicros);
+      const cost = reportedCost === undefined ? undefined : integer(reportedCost,
+        kind === 'translation' ? MAX_OBSERVATION_COST_MICROS : this.policy.observationCostMicros);
       const normal = observation.normal && input !== undefined && output !== undefined && cost === 0 && input <= row.reserve_input && output <= row.reserve_output;
       if (!normal && input === undefined && output === undefined && cost === undefined) return false;
       this.db.prepare(`UPDATE quota_attempt SET state=?,input=?,output=?,cost=?,receipt=? WHERE id=? AND state='dispatched'`).run(

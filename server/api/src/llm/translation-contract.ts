@@ -35,11 +35,15 @@ export function translationQuery(query: unknown) {
   return translationSelection(query.findingId, Number(query.assessmentIndex));
 }
 export function translationRequest(body: unknown) {
-  if (!exact(body, ['reportVersion', 'findingId', 'assessmentIndex', 'sourceVersion', 'targetLanguage', 'consent']) ||
-      body.targetLanguage !== 'ru' || typeof body.reportVersion !== 'string' || !/^[a-f0-9]{64}$/.test(body.reportVersion) ||
+  const keys = ['reportVersion', 'findingId', 'assessmentIndex', 'sourceVersion', 'targetLanguage', 'consent'];
+  if ((!exact(body, keys) && !exact(body, [...keys, 'intent'])) || body.targetLanguage !== 'ru' ||
+      typeof body.reportVersion !== 'string' || !/^[a-f0-9]{64}$/.test(body.reportVersion) ||
       typeof body.sourceVersion !== 'string' || !/^[a-f0-9]{64}$/.test(body.sourceVersion)) return invalidTranslationRequest();
+  // Old browser automation omitted intent; only an explicit manual request can bypass saved preferences.
+  const intent = Object.hasOwn(body, 'intent') ? body.intent : 'automatic';
+  if (intent !== 'automatic' && intent !== 'manual') return invalidTranslationRequest();
   return { ...translationSelection(body.findingId, body.assessmentIndex), reportVersion: body.reportVersion,
-    sourceVersion: body.sourceVersion, consent: body.consent };
+    sourceVersion: body.sourceVersion, consent: body.consent, intent };
 }
 function textFailure(value: string, ceiling: number): FailureReason | undefined {
   try { if (cleanText(value, ceiling) !== value) return 'unsafe_text'; }

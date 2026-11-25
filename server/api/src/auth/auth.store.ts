@@ -2,10 +2,18 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { BadRequestException, Injectable, OnModuleDestroy, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, OnModuleDestroy, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import Database from 'better-sqlite3';
 
 export type User = { id: string; email: string };
+export const REPORT_PREFERENCES_REVISION = 'report-automation-v4-remediation';
+export type ReportPreferences = {
+  subject: string;
+  language: 'original' | 'ru';
+  autoSummary: boolean;
+  revision: typeof REPORT_PREFERENCES_REVISION | null;
+};
+type SavedReportPreferences = ReportPreferences & { revision: typeof REPORT_PREFERENCES_REVISION };
 type CredentialsRow = User & { salt: string; password_hash: Buffer; generation: number };
 export type AuthAction = 'login' | 'register' | 'change-password' | 'revoke-all' | 'reset-request' | 'reset-confirm';
 export const PASSWORD_RESET_TTL_MS = 15 * 60 * 1000;
@@ -75,7 +83,13 @@ export class AuthStore implements OnModuleDestroy {
           token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES users(id),
           generation INTEGER NOT NULL, expires_at INTEGER NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS password_resets_expiry ON password_resets(expires_at);`);
+        CREATE INDEX IF NOT EXISTS password_resets_expiry ON password_resets(expires_at);
+        CREATE TABLE IF NOT EXISTS account_report_preferences (
+          user_id TEXT NOT NULL PRIMARY KEY REFERENCES users(id),
+          language TEXT NOT NULL CHECK(language IN ('original', 'ru')),
+          auto_summary INTEGER NOT NULL CHECK(auto_summary IN (0, 1)),
+          revision TEXT NOT NULL CHECK(revision = '${REPORT_PREFERENCES_REVISION}')
+        );`);
         const previous = this.db!.prepare('SELECT fingerprint FROM browser_access WHERE id=1').get() as { fingerprint: string } | undefined;
         if (previous?.fingerprint !== this.accessFingerprint) this.db!.prepare(`INSERT INTO browser_access VALUES(1,?,?)
           ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint,incarnation=excluded.incarnation`)
@@ -208,13 +222,17 @@ export class AuthStore implements OnModuleDestroy {
   }
 
   guardSession<T>(snapshot: SessionSnapshot, action: () => T, busyMs = 100): T {
+    return this.withSessionFence(snapshot, action, 'write', busyMs);
+  }
+
+  private withSessionFence<T>(snapshot: SessionSnapshot, action: () => T, mode: 'read' | 'write', busyMs = 100): T {
     const db = this.database(), tokenHash = this.snapshots.get(snapshot);
     if (!tokenHash || browserAccessFingerprint() !== this.accessFingerprint || !Number.isInteger(busyMs) || busyMs < 0 || busyMs > 100)
       throw new ServiceUnavailableException({ errorCode: 'AUTH_UNAVAILABLE' });
     const previous = db.pragma('busy_timeout', { simple: true }) as number;
     try {
       db.pragma(`busy_timeout = ${busyMs}`);
-      return db.transaction(() => {
+      const guarded = db.transaction(() => {
         const live = db.prepare(`SELECT 1 FROM sessions s JOIN trusted_sessions t USING(token_hash)
           JOIN browser_access a ON a.id=1 WHERE s.token_hash=? AND s.user_id=? AND s.revoked_at IS NULL
           AND s.expires_at>? AND s.expires_at=? AND t.session_id=? AND t.generation=?
@@ -224,8 +242,31 @@ export class AuthStore implements OnModuleDestroy {
         const result = action();
         if (result && typeof result === 'object' && 'then' in result) throw new ServiceUnavailableException({ errorCode: 'AUTH_UNAVAILABLE' });
         return result;
-      }).immediate();
+      });
+      return mode === 'write' ? guarded.immediate() : guarded.deferred();
     } finally { db.pragma(`busy_timeout = ${previous}`); }
+  }
+
+  getReportPreferences(snapshot: SessionSnapshot): ReportPreferences {
+    const { subject } = snapshot;
+    return this.withSessionFence(snapshot, () => {
+      const row = this.database().prepare('SELECT language, auto_summary, revision FROM account_report_preferences WHERE user_id = ?')
+        .get(subject) as { language: ReportPreferences['language']; auto_summary: 0 | 1; revision: SavedReportPreferences['revision'] } | undefined;
+      return row ? { subject, language: row.language, autoSummary: row.auto_summary === 1, revision: row.revision }
+        : { subject, language: 'original', autoSummary: false, revision: null };
+    }, 'read');
+  }
+
+  putReportPreferences(snapshot: SessionSnapshot, input: SavedReportPreferences): ReportPreferences {
+    return this.guardSession(snapshot, () => {
+      const { subject } = snapshot;
+      if (input.subject !== subject) throw new ForbiddenException({ errorCode: 'SUBJECT_MISMATCH' });
+      const { language, autoSummary, revision } = input;
+      this.database().prepare(`INSERT INTO account_report_preferences (user_id, language, auto_summary, revision) VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET language = excluded.language, auto_summary = excluded.auto_summary, revision = excluded.revision`)
+        .run(subject, language, Number(autoSummary), revision);
+      return { subject, language, autoSummary, revision };
+    });
   }
 
   revoke(token: string): void {

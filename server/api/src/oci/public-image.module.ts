@@ -17,7 +17,6 @@ import { LlmController } from '../llm/llm.controller.js';
 import { LlmRuntime, LlmService } from '../llm/llm.service.js';
 import { HistoryRuntime } from '../llm/history-runtime.js';
 import { PUBLIC_LLM_REPORTS, ReportReader } from '../llm/report-context.js';
-import { LlmQuotaRuntime } from '../llm/quota-runtime.js';
 import { llmExceptionProvider } from '../llm/llm-exception.filter.js';
 import { registerHistoryIngress } from '../llm/history-ingress.js';
 import { TranslationController } from '../llm/translation.controller.js';
@@ -27,7 +26,7 @@ import { registerTranslationIngress } from '../llm/translation-ingress.js';
 // those would create another, restricted ScansService. Runtime/host are not exposed here.
 @Module({ imports: [AuthModule, LedgerModule, SecurityModule, OciModule],
   controllers: [ScansController, BrowserScansController, LlmController, TranslationController],
-  providers: [BrowserIdentity, ReportReader, LlmRuntime, LlmService, LlmQuotaRuntime, llmExceptionProvider,
+  providers: [BrowserIdentity, ReportReader, LlmRuntime, LlmService, llmExceptionProvider,
       { provide: HistoryRuntime, useFactory: () => new HistoryRuntime() },
       { provide: PUBLIC_LLM_REPORTS, useValue: true }, { provide: BROWSER_SCAN_LOCAL_ORIGIN, useValue: 'http://127.0.0.1:8081' },
       { provide: PUBLIC_IMAGE_INSPECTOR, useValue: inspectPublicImage },

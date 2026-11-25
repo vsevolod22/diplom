@@ -1,7 +1,7 @@
 import { BadGatewayException, HttpException, ServiceUnavailableException } from '@nestjs/common';
 import type { LlmPolicy } from './policy.js';
 import { prepareSummary, checkedPrepared, type PreparedRequest } from './prepared-request.js';
-import { usageObservation, type QuotaPolicy, type UsageObservation } from './quota-policy.js';
+import { usageObservation, wireUsdMicros, type QuotaPolicy, type UsageObservation } from './quota-policy.js';
 import { openRouterTransport, OpenRouterHttpFailure, MAX_PROVIDER_RETRY_SECONDS, type ProviderHttpFailure, type BodySendGuard, type GuardedTransport } from './openrouter-transport.js';
 import { abortDiagnostic, carryDiagnostic, diagnose, diagnostic, rejectedFinishReason, stoppedDiagnostic, type FailurePhase, type FailureReason } from './provider-diagnostic.js';
 import type { ReportContext } from './report-context.js';
@@ -114,15 +114,25 @@ export class OpenRouterProvider implements LlmProvider {
         }
         phase = 'json';
         let envelope: unknown;
-        try { envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))); }
-        catch { throw failed('json', 'invalid_json'); }
+        const costSources = new WeakMap<object, string>();
+        try {
+          const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+          // The containing object binds the reviver's source to the effective usage.cost.
+          // Without source support, a free receipt cannot prove zero.
+          envelope = JSON.parse(text, policy.freeOnly ? function (this: object, key, value, context?: { source?: string }) {
+            if (key === 'cost' && typeof value === 'number' && context?.source !== undefined) costSources.set(this, context.source);
+            return value;
+          } : undefined);
+        } catch { throw failed('json', 'invalid_json'); }
+        const usage = object(envelope) ? envelope.usage : undefined;
+        const wireCost = policy.freeOnly ? { micros: wireUsdMicros(object(usage) ? costSources.get(usage) : undefined) } : undefined;
         const matchingModel = object(envelope) && envelope.model === policy.model;
         const errorChoice = object(envelope) && Array.isArray(envelope.choices) && envelope.choices.length === 1 && object(envelope.choices[0]) ? envelope.choices[0] : undefined;
         const remoteFailure = envelopeFailure(object(envelope) && envelope.error !== undefined ? envelope.error : errorChoice?.error, response.headers.get('retry-after'));
         // Accounting precedes content/publication checks, even on an error envelope.
-        if (receipt && object(envelope) && matchingModel && (!remoteFailure || envelope.usage !== undefined)) {
+        if (receipt && matchingModel && (!remoteFailure || usage !== undefined)) {
           phase = 'usage';
-          const observation = usageObservation(envelope.usage, request.reserve, receipt.policy);
+          const observation = usageObservation(usage, request.reserve, receipt.policy, wireCost);
           try { receipt.observe(observation); }
           catch { throw remoteFailure ?? failed('accounting', 'observation_failed'); }
           if (!observation.normal) throw remoteFailure ?? failed('usage', 'invalid_receipt');
@@ -142,8 +152,8 @@ export class OpenRouterProvider implements LlmProvider {
             choice.message.annotations !== undefined && (!Array.isArray(choice.message.annotations) || choice.message.annotations.length !== 0) ||
             choice.message.role !== 'assistant' || typeof choice.message.content !== 'string') throw failed('content', 'invalid_shape');
         if (Buffer.byteLength(choice.message.content) > policy.responseBytes) throw failed('content', 'limit');
-        if (!object(envelope.usage) || !Number.isSafeInteger(envelope.usage.completion_tokens) || (envelope.usage.completion_tokens as number) < 0 ||
-            (envelope.usage.completion_tokens as number) > policy.outputTokens || policy.freeOnly && envelope.usage.cost !== 0) throw failed('usage', 'invalid_receipt');
+        if (!object(usage) || !Number.isSafeInteger(usage.completion_tokens) || (usage.completion_tokens as number) < 0 ||
+            (usage.completion_tokens as number) > policy.outputTokens || wireCost && wireCost.micros !== 0) throw failed('usage', 'invalid_receipt');
         try { return JSON.parse(choice.message.content); } catch { throw failed('content', 'invalid_json'); }
       };
       return await Promise.race([operation(), stopped]);

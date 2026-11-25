@@ -17,7 +17,7 @@ import { OPENAI_PROMPTS } from './openai-prompts.js';
 import { openAiDisclosure, OPENAI_ESTIMATE_SOURCE, OPENROUTER_RECEIPT_SOURCE, type ChatReceipt } from './provider-browser-contract.js';
 import type { PreparedOperation, ProviderRuntimeSnapshot, RuntimeAttempt } from './provider-runtime-contract.js';
 import { createModuleApiAccountingPolicy, createModuleApiQuotaContext, bindModuleApiAccounting, MODULEAPI_COST_BASIS } from './moduleapi-accounting.js';
-import { prepareModuleApiSummary, prepareModuleApiChat, type ModuleApiPrepared } from './moduleapi-prepared-request.js';
+import { prepareModuleApiSummary, prepareModuleApiSummaryCorrection, prepareModuleApiChat, type ModuleApiPrepared } from './moduleapi-prepared-request.js';
 import { ModuleApiProvider, type ModuleApiGuardedTransport } from './moduleapi-provider.js';
 import { readModuleApiEnvironment, type ModuleApiServerConfiguration } from './moduleapi-environment.js';
 import { readModuleApiKeyEnvironment, moduleApiKeyEnvironmentReady, type ModuleApiEnvironment } from './moduleapi-key-environment.js';
@@ -250,6 +250,9 @@ export function createModuleApiRuntime(config: ModuleApiServerConfiguration, quo
     prepareSummary: report => operation(prepareModuleApiSummary(report, policy), result => {
       if (result.operation !== 'summary') throw configError(); return result.value;
     }),
+    prepareSummaryCorrection: report => operation(prepareModuleApiSummaryCorrection(report, policy), result => {
+      if (result.operation !== 'summary') throw configError(); return result.value;
+    }),
     prepareChat: context => operation(prepareModuleApiChat(context, policy), result => {
       if (result.operation !== 'chat') throw configError(); return result.value;
     }) });
@@ -320,11 +323,6 @@ export class OpenAiRuntimeResolver {
     const snapshot = Object.freeze({ configuration, runtime });
     this.snapshots.set(key, snapshot);
     return snapshot;
-  }
-  translationCompatible(): boolean {
-    const mode = this.options.quotaPolicy ? this.options.quotaPolicy()?.monetaryLimit : this.environment().LLM_QUOTA_MONETARY_LIMIT;
-    return (mode === undefined || mode === 'capped') && this.environment().OPENAI_MONETARY_LIMIT !== 'uncapped' &&
-          this.environment().MODULEAPI_MONETARY_LIMIT !== 'uncapped';
   }
   credentialReady(): boolean { return this.options.credentialReady?.() ?? openAiKeyEnvironmentReady(this.environment()); }
 }

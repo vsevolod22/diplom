@@ -35,5 +35,7 @@ export type ProviderRuntimeSnapshot = Readonly<{
   chatEnabled: boolean; durableSummary: boolean; summaryPolicy: SummaryValidationPolicy;
   disclosure(report: ReportContext): OpenAiDisclosure | ModuleApiDisclosure | ReturnType<typeof disclosure>;
   prepareSummary(report: ReportContext): PreparedOperation<SummaryResponse>;
+  // Optional provider capability; the orchestrator owns eligibility and the one-retry limit.
+  prepareSummaryCorrection?(report: ReportContext): PreparedOperation<SummaryResponse>;
   prepareChat(context: HistoryContext): PreparedOperation<ChatReply>;
 }>;

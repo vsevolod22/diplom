@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Header, HttpCode, HttpException, HttpStatus, Inject, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
-import { AuthStore, validPassword, type AuthAction, type SessionSnapshot, type User } from './auth.store.js';
+import { Body, Controller, Get, Header, HttpCode, HttpException, HttpStatus, Inject, Post, Put, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { AuthStore, REPORT_PREFERENCES_REVISION, validPassword, type AuthAction, type ReportPreferences, type SessionSnapshot, type User } from './auth.store.js';
 import { PasswordResetService, type PasswordResetStatus } from './password-reset.service.js';
 
 const COOKIE = 'demo_session';
 type Request = { headers: Record<string, string | string[] | undefined>; socket: { remoteAddress?: string; encrypted?: boolean } };
+type RouteRequest = Request & { method: string; originalUrl: string };
 type Response = { setHeader(name: string, value: string): void };
 const invalid = (status: HttpStatus, code: string): never => { throw new HttpException({ errorCode: code }, status); };
 
@@ -121,6 +122,33 @@ export class AuthController {
     return user;
   }
 
+  @Get('report-preferences')
+  @Header('Cache-Control', 'no-store')
+  getReportPreferences(@Req() req: RouteRequest): Promise<ReportPreferences> {
+    return this.safe(() => {
+      this.checkReportPreferencesRoute(req, 'GET');
+      return this.store.getReportPreferences(this.currentSession(req));
+    });
+  }
+
+  @Put('report-preferences')
+  @Header('Cache-Control', 'no-store')
+  putReportPreferences(@Req() req: RouteRequest, @Body() body: unknown): Promise<ReportPreferences> {
+    return this.safe(() => {
+      this.checkReportPreferencesRoute(req, 'PUT');
+      this.checkMutation(req);
+      const encoding = req.headers['content-encoding'];
+      if (encoding !== undefined && encoding !== 'identity') return invalid(HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'INVALID_CONTENT_TYPE');
+      const snapshot = this.currentSession(req);
+      const { subject, language, autoSummary, revision } = exactInput(body, ['subject', 'language', 'autoSummary', 'revision']);
+      if (typeof subject !== 'string' || (language !== 'original' && language !== 'ru') ||
+        typeof autoSummary !== 'boolean' || revision !== REPORT_PREFERENCES_REVISION) {
+        return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
+      }
+      return this.store.putReportPreferences(snapshot, { subject, language, autoSummary, revision });
+    });
+  }
+
   @Post('change-password')
   @Header('Cache-Control', 'no-store')
   @HttpCode(204)
@@ -186,6 +214,13 @@ export class AuthController {
       if (!await this.store.confirmPasswordReset(input.token, input.newPassword)) return invalid(HttpStatus.BAD_REQUEST, 'INVALID_RESET_TOKEN');
       clearCookie(res, secure);
     });
+  }
+
+  private checkReportPreferencesRoute(req: RouteRequest, method: 'GET' | 'PUT'): void {
+    // Express also matches case/trailing-slash variants and can route HEAD to GET.
+    const [path, query] = req.originalUrl.split('?', 2);
+    if (req.method !== method || path !== '/api/v1/auth/report-preferences') return invalid(HttpStatus.NOT_FOUND, 'NOT_FOUND');
+    if (query !== undefined) return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
   }
 
   private currentSession(req: Request): SessionSnapshot {

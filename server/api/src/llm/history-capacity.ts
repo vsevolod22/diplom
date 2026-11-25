@@ -5,7 +5,9 @@ import { SUMMARY_STORAGE } from './summary-record.js';
 // space. Existing over-share data remains readable; no migration or eviction.
 export const HISTORY_OWNER_CAPACITY = Object.freeze({ version: 'history-owner-capacity-v1',
   heads: HISTORY.heads / 8, historyBytes: HISTORY.dbBytes / 8,
-  summaries: SUMMARY_STORAGE.entries / 8, summaryBytes: SUMMARY_STORAGE.bytes / 8 });
+  summaries: SUMMARY_STORAGE.entries / 8,
+  // Each owner slot must accommodate the full durable generation reservation.
+  summaryBytes: (SUMMARY_STORAGE.entries / 8) * SUMMARY_STORAGE.entryBytes });
 
 export type OwnerOccupancy = { scope: string; scanId?: string; bytes: number };
 

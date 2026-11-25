@@ -73,13 +73,12 @@ export function catalogProfile(policy: LlmPolicy | null) {
 }
 
 export function translationReadiness(policy: LlmPolicy | null, credential: PublicCredentialStatus,
-  quotaAvailable: boolean, quotaCompatible: boolean):
+  quotaAvailable: boolean):
   Omit<TranslationReadiness, 'scanId' | 'digest' | 'platform' | 'reportVersion'> {
   // Preserve the informational wire field without claiming history availability.
   // Unlike summary/chat, translation has no history dependency and never probes it.
   const base = publicReadiness(policy, credential, quotaAvailable, false);
   const blockers: TranslationReadinessBlocker[] = base.blockers.filter(blocker => blocker !== 'history-store-unavailable');
-  if (!quotaCompatible) blockers.push('quota-policy-incompatible');
   return { ...base, operation: 'translation', provider: { ...base.provider, name: 'OpenRouter' }, blockers,
     status: blockers.length ? 'setup-required' : 'locally-configured', localReady: blockers.length === 0 };
 }

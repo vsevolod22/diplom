@@ -4,6 +4,7 @@ import { checkServerIdentity, connect as tlsConnect } from 'node:tls';
 import { checkedModuleApiPolicy, MODULEAPI_ENDPOINT, moduleApiConfigurationError, type ModuleApiPolicy } from './moduleapi-policy.js';
 import type { ModuleApiGuardedTransport } from './moduleapi-provider.js';
 import { diagnose, stoppedDiagnostic, type FailurePhase, type FailureReason } from './provider-diagnostic.js';
+import { diagnoseOpenAiHttp as diagnoseModuleApiHttp } from './openai-http-diagnostic.js';
 
 
 const HOST = 'moduleapi.pro';
@@ -55,9 +56,9 @@ export function makeModuleApiTransport(policy: ModuleApiPolicy, maxConcurrent: n
             finally { active--; localActive--; }
           });
         };
-        const fail = (reason: FailureReason = 'io_error', at: FailurePhase = phase) => {
+        const fail = (reason: FailureReason = 'io_error', at: FailurePhase = phase, status?: unknown) => {
           if (settled) return;
-          const error = unavailable(at, reason);
+          const error = diagnoseModuleApiHttp(unavailable(at, reason), status);
           settled = true; cleanup(); reject(error);
         };
         const abort = () => {
@@ -125,9 +126,9 @@ export function makeModuleApiTransport(policy: ModuleApiPolicy, maxConcurrent: n
                         resources.push(result);
                         result.on('error', () => fail()); result.on('aborted', () => fail());
                         if (!live()) { result.destroy(); return; }
-                        // Do not import OpenAI-specific billing/error semantics. Reject all
-                        // non-200 statuses without reading provider-controlled diagnostics.
-                        if (result.statusCode !== 200) { fail('http_error', 'headers'); return; }
+                        // Preserve only validated numeric status, never provider-controlled
+                        // error bodies, headers or billing semantics.
+                        if (result.statusCode !== 200) { fail('http_error', 'headers', result.statusCode); return; }
                         if (!/^application\/json(?:;|$)/i.test(result.headers['content-type'] ?? '') ||
                             result.headers['content-encoding'] !== undefined && result.headers['content-encoding'] !== 'identity') {
                           fail('invalid_type', 'headers'); return;

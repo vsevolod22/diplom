@@ -12,6 +12,7 @@ import { moduleApiReserve, type ModuleApiReserve } from './moduleapi-usage.js';
 import { openAiNarrative as moduleApiNarrative, type OpenAiOperation as ModuleApiOperation } from './openai-response-contract.js';
 import { moduleApiChatNarrative, moduleApiResponseFormat } from './moduleapi-chat-format.js';
 import { moduleApiHistoryWire } from './moduleapi-history-wire.js';
+import { MODULEAPI_SUMMARY_CORRECTION } from './moduleapi-prompts.js';
 
 export type { OpenAiOperation as ModuleApiOperation } from './openai-response-contract.js';
 export type ModuleApiPrepared = Readonly<{
@@ -119,10 +120,13 @@ function checkHistory(context: HistoryContext): void {
 export function prepareModuleApiSummary(report: ReportContext, policy: ModuleApiPolicy): ModuleApiPrepared {
   return prepare('summary', report, policy);
 }
+export function prepareModuleApiSummaryCorrection(report: ReportContext, policy: ModuleApiPolicy): ModuleApiPrepared {
+  return prepare('summary', report, policy, true);
+}
 export function prepareModuleApiChat(context: HistoryContext, policy: ModuleApiPolicy): ModuleApiPrepared {
   return prepare('chat', context, policy);
 }
-function prepare(operation: ModuleApiOperation, input: ReportContext | HistoryContext, policy: ModuleApiPolicy): ModuleApiPrepared {
+function prepare(operation: ModuleApiOperation, input: ReportContext | HistoryContext, policy: ModuleApiPolicy, summaryCorrection = false): ModuleApiPrepared {
   const prompts = checkedModuleApiPolicy(policy);
   try {
     const content = snapshot(input, policy.requestBytes);
@@ -133,10 +137,11 @@ function prepare(operation: ModuleApiOperation, input: ReportContext | HistoryCo
           checkHistory(content as HistoryContext);
         }
     else if (report.profile === undefined && report.findings.length !== report.findingCount) return fail();
+    const system = summaryCorrection ? `${prompts.summary}\n\n${MODULEAPI_SUMMARY_CORRECTION.instruction}` : prompts[operation];
     const body = JSON.stringify({ model: policy.model, max_completion_tokens: policy.outputTokens,
       reasoning_effort: 'none', n: 1, stream: false, store: false, service_tier: 'default',
       response_format: moduleApiResponseFormat(operation),
-      messages: [{ role: 'system', content: prompts[operation] }, { role: 'user', content: JSON.stringify(operation === 'chat' ? moduleApiHistoryWire(content as HistoryContext) : content) }] });
+      messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(operation === 'chat' ? moduleApiHistoryWire(content as HistoryContext) : content) }] });
     const bytes = Buffer.byteLength(body);
     if (bytes > policy.requestBytes) return fail();
     // Same conservative byte bound as the existing adapter, including framing allowance.

@@ -24,7 +24,7 @@ import { OpenAiRuntimeResolver, ModuleApiRuntimeResolver, PaidProviderAdmission,
 import type { ProviderRuntimeSnapshot, RuntimeAttempt } from './provider-runtime-contract.js';
 import type { SummaryResponse } from './summary-result-cache.js';
 import { PUBLIC_OPENROUTER_KEY_FILE } from './public-key-file.js';
-import { abortDiagnostic, diagnose, stoppedDiagnostic } from './provider-diagnostic.js';
+import { abortDiagnostic, diagnose, diagnostic, stoppedDiagnostic } from './provider-diagnostic.js';
 
 @Injectable()
 export class LlmRuntime {
@@ -44,7 +44,6 @@ export class LlmRuntime {
       const policy = this.policy();
       return policy ? openRouterRuntime(policy, () => this.provider()) : null;
     }
-    translationCompatible(): boolean { return !this.publicReports || this.openAi.translationCompatible(); }
     openAiReadiness(quotaAvailable: boolean, historyAvailable: boolean) {
       return this.publicReports && this.openAi.selected() === 'openai' ? openAiReadiness(this.openAi, quotaAvailable, historyAvailable) : null;
     }
@@ -174,10 +173,21 @@ export class LlmService {
     const deadline = setTimeout(() => abortDiagnostic(controller, 'deadline'), policy.timeoutMs);
     let attempt: RuntimeAttempt<SummaryResponse> | undefined;
     let releaseStorage: (() => void) | undefined;
-    let dispatched = false;
+    let dispatched = false, observed = false, settled = false;
+    const stop = () => {
+      const error = new ServiceUnavailableException({ errorCode: 'LLM_REQUEST_ABORTED' });
+      stoppedDiagnostic(controller.signal, error); return error;
+    };
+    let rejectStopped!: (error: unknown) => void;
+    const stopped = new Promise<never>((_, reject) => { rejectStopped = reject; });
+    const onStopped = () => rejectStopped(stop());
+    if (controller.signal.aborted) onStopped();
+    else controller.signal.addEventListener('abort', onStopped, { once: true });
+    void stopped.catch(() => {});
     try {
       const { store, storageReservation } = this.withSummary(access, scanId, (fresh, current) => {
         this.currentSummary(report, policy, fresh, current, controller.signal);
+        this.assertSummaryDeadline(expiresAt);
         const store = this.historyRuntime.summaryStore();
         const storageReservation = store.reserveSummary(access.identity.subject, scanId, expiresAt);
         releaseStorage = () => store.releaseSummary(access.identity.subject, scanId, storageReservation);
@@ -185,38 +195,75 @@ export class LlmService {
       });
       const ledger = this.quotas.ledger();
       const selected = selectPreparedSummary(report, policy.findings, ledger.policy.requestInput, policy.prepareSummary);
-      this.withSummary(access, scanId, (fresh, current) => {
-        this.currentSummary(report, policy, fresh, current, controller.signal);
-        store.guardSummaryReservation(access.identity.subject, scanId, storageReservation, () => {
-          ledger.withBusyTimeout(Math.min(SUMMARY_STORAGE.busyMs, ledger.policy.busyMs), () => {
-            attempt = selected.prepared.reserveAttempt(ledger, { subject: access.identity.subject, scanId,
-              reportVersion: report.reportVersion, policyVersion: policy.providerPolicyVersion, requestHash: selected.prepared.hash });
+      let prepared = selected.prepared;
+      let result: SummaryResponse;
+      for (let index = 0; ; index++) {
+        this.withSummary(access, scanId, (fresh, current) => {
+          this.currentSummary(report, policy, fresh, current, controller.signal);
+          this.assertSummaryDeadline(expiresAt);
+          store.guardSummaryReservation(access.identity.subject, scanId, storageReservation, () => {
+            ledger.withBusyTimeout(Math.min(SUMMARY_STORAGE.busyMs, ledger.policy.busyMs), () => {
+              this.assertSummaryDeadline(expiresAt);
+              attempt = prepared.reserveAttempt(ledger, { subject: access.identity.subject, scanId,
+                reportVersion: report.reportVersion, policyVersion: policy.providerPolicyVersion, requestHash: prepared.hash });
+            });
           });
         });
-      });
-      if (!attempt) throw quotaUnavailable();
-      let observed = false;
-      const operation = attempt.generate(controller.signal, dispatchAndSend => this.withSummary(access, scanId, (fresh, current) => {
-        this.currentSummary(report, policy, fresh, current, controller.signal);
-        store.guardSummaryReservation(access.identity.subject, scanId, storageReservation, () =>
-          ledger.withBusyTimeout(Math.min(SUMMARY_STORAGE.busyMs, ledger.policy.busyMs), dispatchAndSend));
-      }), () => { observed = true; }, () => {
-        // Called by the runtime after accounting dispatch, not during credential
-        // access. Recheck after quota's synchronous busy wait, immediately at send.
-        if (controller.signal.aborted) throw new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
-        store.guardSummaryReservation(access.identity.subject, scanId, storageReservation, () => {});
-        dispatched = true;
-      });
-      const stopped = new Promise<never>((_, reject) => {
-        const stop = () => {
-          const error = new ServiceUnavailableException({ errorCode: 'LLM_REQUEST_ABORTED' });
-          stoppedDiagnostic(controller.signal, error); reject(error);
-        };
-        if (controller.signal.aborted) stop();
-        else controller.signal.addEventListener('abort', stop, { once: true });
-      });
-      const result = await Promise.race([operation, stopped]);
-      if (!observed) throw quotaUnavailable();
+        if (!attempt) throw quotaUnavailable();
+        // Reservation/guard COMMIT and busy-timeout restoration can cross expiry.
+        this.assertSummaryDeadline(expiresAt);
+        const boundAttempt = attempt;
+        dispatched = false; observed = false; settled = false;
+        let rejected = false;
+        const operation = Promise.resolve().then(() => boundAttempt.generate(controller.signal,
+          dispatchAndSend => this.withSummary(access, scanId, (fresh, current) => {
+            this.currentSummary(report, policy, fresh, current, controller.signal);
+            this.assertSummaryDeadline(expiresAt);
+            store.guardSummaryReservation(access.identity.subject, scanId, storageReservation, () =>
+              ledger.withBusyTimeout(Math.min(SUMMARY_STORAGE.busyMs, ledger.policy.busyMs), () => {
+                this.assertSummaryDeadline(expiresAt);
+                if (controller.signal.aborted) throw stop();
+                dispatchAndSend();
+              }));
+          }), () => { observed = true; }, () => {
+            // The enclosing fence already holds the report writer lock. Re-read
+            // under that lock; opening another withSummaryReport would self-block.
+            this.auth!.guardSession(access.session, () => {
+              const identity = this.summaryIdentity(access);
+              const fresh = this.reports.read(identity, scanId, SUMMARY_STORAGE.busyMs);
+              this.currentSummary(report, policy, fresh, resolveProviderRuntime(this.runtime), controller.signal);
+              this.assertSummaryDeadline(expiresAt);
+              store.guardSummaryReservation(access.identity.subject, scanId, storageReservation, () => {});
+            }, SUMMARY_STORAGE.busyMs);
+            // All nested safety checks, COMMITs and timeout restorations must
+            // finish before the final check. Quota can still compensate this
+            // fresh dispatch if we throw here; after return it enters send.
+            this.assertSummaryDeadline(expiresAt);
+            if (controller.signal.aborted) throw stop();
+            dispatched = true;
+          })).then(value => { settled = true; return value; }, error => {
+            settled = true; rejected = true; throw error;
+          });
+        try {
+          result = await Promise.race([operation, stopped]);
+          if (!observed) throw quotaUnavailable();
+          break;
+        } catch (error) {
+          const detail = diagnostic(error);
+          if (index !== 0 || policy.provider !== 'ModuleAPI' || !policy.prepareSummaryCorrection ||
+              !rejected || !settled || !observed || detail?.phase !== 'content' || detail.reason !== 'invalid_json') throw error;
+          // Never turn an abort/deadline race into a second paid request. Correction
+          // preserves the exact selection and the original storage token/deadline.
+          this.withSummary(access, scanId, (fresh, current) => {
+            this.currentSummary(report, policy, fresh, current, controller.signal);
+            this.assertSummaryDeadline(expiresAt);
+            store.guardSummaryReservation(access.identity.subject, scanId, storageReservation, () => {});
+          });
+          attempt = undefined;
+          try { boundAttempt.release(); } catch { /* Settled charges cannot be refunded by release. */ }
+          prepared = policy.prepareSummaryCorrection(selected.report);
+        }
+      }
       this.withSummary(access, scanId, (fresh, current) => this.currentSummary(report, policy, fresh, current, controller.signal));
       const selection = selected.report.contextSelection;
       const value: SummaryResponse = selection ? { ...result, findingCount: report.findingCount, identifierCounts: report.identifierCounts,
@@ -238,11 +285,12 @@ export class LlmService {
       if (error instanceof HttpException) throw error;
       throw new ServiceUnavailableException({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' });
     } finally {
-      // Pre-dispatch failure is safe to release. After dispatch, failure/unknown
-      // retains the hold until explicit same-scope expiry acquisition; no refund.
-      if (!dispatched) try { releaseStorage?.(); } catch { /* Leave the hold for explicit expiry acquisition. */ }
+      // A conclusively settled, usage-observed operation no longer needs capacity,
+      // even on rejection. UNKNOWN/in-flight work retains its hold; no quota refund.
+      if (!dispatched || (settled && observed)) try { releaseStorage?.(); } catch { /* Leave the hold for explicit expiry acquisition. */ }
       try { attempt?.release(); } catch { /* Never infer a refund for a dispatched/unknown attempt. */ }
-      clearTimeout(deadline); signal.removeEventListener('abort', abort); controller.abort(); release();
+      clearTimeout(deadline); signal.removeEventListener('abort', abort);
+      controller.signal.removeEventListener('abort', onStopped); controller.abort(); release();
     }
   }
   private acquire(owner: string): () => void {

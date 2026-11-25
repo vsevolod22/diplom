@@ -5,6 +5,11 @@ import { quotaPolicyFromEnvironment, quotaUnavailable } from './quota-policy.js'
 @Injectable()
 export class LlmQuotaRuntime implements OnModuleDestroy {
   private readonly stores = new Map<string, QuotaLedger>();
+  accountLifetimeBudget(subject: string) {
+    const policy = quotaPolicyFromEnvironment();
+    if (!policy) throw quotaUnavailable();
+    return QuotaLedger.readLifetimeBudget('/auth/llm-usage.sqlite', policy, subject);
+  }
   ledger(): QuotaLedger {
     // Named non-secret configuration only; no env-file loading or serialization.
     const policy = quotaPolicyFromEnvironment();

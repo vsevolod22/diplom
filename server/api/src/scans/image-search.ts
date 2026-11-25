@@ -6,7 +6,7 @@ import { dockerHubSearch, hubSearchUrl, isHubSearchRepository, type HubSearchRes
 export type ImageSuggestion = { label: string; reference: string; scannable: boolean; kind: 'tag' | 'repository'; tagConfirmed: boolean; eligibility: 'alpine-only' | 'isolated-exact-profile' | 'qualified-exact-profile' | 'public-hub-profile' | 'unsupported'; allowedCheckSets?: readonly (readonly string[])[]; qualificationId?: string; reason: string; checks: { secret: boolean; sbom: boolean; vuln: 'conditional' | 'unsupported' } };
 export const searchPolicy = Object.freeze({ pageSize: 12, maxPages: 5, maxCandidates: 60, maxPageBytes: 128_000, maxBytes: 640_000, idleMs: 300_000, maxFetchMs: 5000, maxTotalMs: 25_000, maxActivePerProcess: 8, maxActivePerSubject: 2, maxRequestsPerSubject: 30, rateWindowMs: 60_000, maxSessions: 1024, maxRateEntries: 1024, scope: 'process-local' as const });
 export type ImageSearchPage = { items: ImageSuggestion[]; nextCursor: string | null; state: 'more-available' | 'terminal' | 'quota-exhausted'; loaded: number; pages: number; policy: typeof searchPolicy };
-const repoName = /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)?$/;
+
 const tagName = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/;
 
 export function parseImageSearch(value: unknown): { query: string; alpineTag: string | null } {
@@ -37,8 +37,9 @@ export function normalizeImageSuggestions(response: HubSearchResponse, tagSearch
   for (const item of response.results) {
     if (!item || typeof item !== 'object') continue;
     const name = tagSearch ? item.name : item.repo_name;
-    if (typeof name !== 'string' || (tagSearch ? !tagName.test(name) : name.length > 120 || !repoName.test(name))) continue;
+    if (typeof name !== 'string' || (tagSearch && !tagName.test(name))) continue;
     const repository = tagSearch ? tagRepository : name.includes('/') ? name : `library/${name}`;
+    if (!isHubSearchRepository(repository)) continue;
     const scannable = repository === 'library/alpine';
     const reference = `registry-1.docker.io/${repository}:${tagSearch ? name : 'latest'}`;
     found.set(reference, { label: tagSearch ? `${repository === 'library/alpine' ? 'Alpine' : repository} · ${name}` : name, reference, scannable, kind: tagSearch ? 'tag' : 'repository', tagConfirmed: tagSearch, eligibility: scannable ? 'alpine-only' : 'unsupported', reason: scannable ? 'Только Alpine; платформа и допуск проверяются при запуске' : 'найден в Docker Hub, сканирование пока недоступно', checks: { secret: scannable, sbom: scannable, vuln: scannable ? 'conditional' : 'unsupported' } });
@@ -48,6 +49,28 @@ export function normalizeImageSuggestions(response: HubSearchResponse, tagSearch
 
 type FetchHub = (kind: 'tags' | 'repositories', query: string, page?: number, repository?: string) => Promise<HubSearchResponse>;
 const fetchHubPage: FetchHub = (kind, query, page, repository) => dockerHubSearch(kind, query, page, undefined, repository);
+
+function assertSearchPageMetadata(response: HubSearchResponse, kind: 'tags' | 'repositories', term: string,
+  nextPage: number, repository?: string): void {
+  if (!Number.isInteger(response.count) || response.count! < 0 ||
+      !(response.next === null || typeof response.next === 'string')) {
+    throw new Error('Invalid page');
+  }
+  if (response.next === null) return;
+
+  const next = new URL(response.next!);
+  const expected = hubSearchUrl(kind, term, nextPage, repository);
+  if (next.origin !== expected.origin || next.pathname !== expected.pathname ||
+      next.username || next.password || next.hash) {
+    throw new Error('Invalid continuation');
+  }
+  if ([...next.searchParams].length !== [...expected.searchParams].length ||
+      [...expected.searchParams].some(([key, value]) =>
+        next.searchParams.getAll(key).length !== 1 || next.searchParams.get(key) !== value)) {
+    throw new Error('Invalid continuation');
+  }
+}
+
 type Session = { subject: string; query: string; generation: string; tag: string | null; repository: string | null; until: number; page: number; bytes: number; elapsed: number; seen: Set<string>; cursor: string | null; cached?: { cursor: string; response: ImageSearchPage }; busy: boolean };
 function reject(code: string, status: number): never { throw new HttpException({ errorCode: code }, status); }
 
@@ -97,12 +120,7 @@ export class ImageSearchSessions {
       const bytes = response.bytes ?? Buffer.byteLength(JSON.stringify(response));
       current.bytes += bytes;
       if (!Number.isInteger(bytes) || bytes < 0 || bytes > searchPolicy.maxPageBytes || current.bytes > searchPolicy.maxBytes || performance.now() - started > searchPolicy.maxFetchMs || current.elapsed + performance.now() - started > searchPolicy.maxTotalMs) throw new Error('Search budget');
-      if (!Number.isInteger(response.count) || response.count! < 0 || !(response.next === null || typeof response.next === 'string')) throw new Error('Invalid page');
-      if (response.next !== null) {
-        const next = new URL(response.next!);
-        const expected = hubSearchUrl(kind, term, page + 1, repository ?? undefined);
-        if (next.origin !== expected.origin || next.pathname !== expected.pathname || next.username || next.password || next.hash || [...next.searchParams].length !== [...expected.searchParams].length || [...expected.searchParams].some(([key, value]) => next.searchParams.getAll(key).length !== 1 || next.searchParams.get(key) !== value)) throw new Error('Invalid continuation');
-      }
+      assertSearchPageMetadata(response, kind, term, page + 1, repository ?? undefined);
       const items = normalizeImageSuggestions(response, tag !== null, repository ?? undefined).map(this.mapSuggestion).filter(item => !current.seen.has(item.reference));
       for (const item of items) current.seen.add(item.reference);
       current.page = page;

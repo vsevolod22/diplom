@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { exact } from './response.js';
 import { moduleApiResponseFormat } from './moduleapi-chat-format.js';
+import { MODULEAPI_SUMMARY_CORRECTION } from './moduleapi-prompts.js';
 export { MODULEAPI_PROMPTS } from './moduleapi-prompts.js';
 import { CHAT_SOURCE_BUDGET } from './chat-source-budget.js';
 
@@ -69,6 +70,7 @@ export function createModuleApiPolicy(config: unknown, prompts: ModuleApiPrompts
       privacy: 'retention-and-training-unknown', tariff: 'effective-tariff-not-verified', ...settings, chatSources: CHAT_SOURCE_BUDGET,
             historyWire: 'exact-source-catalog-v1',
       prompts: { summary: hash(frozenPrompts.summary), chat: hash(frozenPrompts.chat) },
+      summaryCorrection: { ...MODULEAPI_SUMMARY_CORRECTION, instruction: hash(MODULEAPI_SUMMARY_CORRECTION.instruction) },
       responseFormats: { summary: moduleApiResponseFormat('summary'), chat: moduleApiResponseFormat('chat') } }));
     const policy = Object.freeze({ ...settings, provider: 'ModuleAPI' as const, version });
     policies.set(policy, frozenPrompts);
