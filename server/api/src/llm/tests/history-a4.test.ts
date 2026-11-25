@@ -93,7 +93,7 @@ test('A4 first begin/decision materializes revision1 exactly once across SQLite 
 test('A4 owner16-head cap refuses before simulated provider, preserves other owner and existing legacy over-share reads', () => {
   const f = fixture();
   try {
-    assert.deepEqual(HISTORY_OWNER_CAPACITY, { version: 'history-owner-capacity-v1', heads: 16, historyBytes: 1048576, summaries: 8, summaryBytes: 262144 });
+    assert.deepEqual(HISTORY_OWNER_CAPACITY, { version: 'history-owner-capacity-v1', heads: 16, historyBytes: 1048576, summaries: 8, summaryBytes: 557056 });
     const scans: string[] = [];
     for (let n = 0; n < 16; n++) {
       const scan = randomUUID(), head = f.a.snapshot(owner, scan); scans.push(scan);

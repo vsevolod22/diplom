@@ -5,9 +5,15 @@ import https from 'node:https';
 import tls from 'node:tls';
 import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
+import { HttpException, type ArgumentsHost } from '@nestjs/common';
+import type { HttpAdapterHost } from '@nestjs/core';
 import { makeModuleApiTransport } from '../moduleapi-transport.js';
 import { MODULEAPI_ENDPOINT } from '../moduleapi-policy.js';
-import { diagnostic } from '../provider-diagnostic.js';
+import { ModuleApiProvider } from '../moduleapi-provider.js';
+import { prepareModuleApiSummary } from '../moduleapi-prepared-request.js';
+import { LlmExceptionFilter } from '../llm-exception.filter.js';
+import { diagnostic, diagnosticHeaders } from '../provider-diagnostic.js';
+import { openAiReport as moduleApiReport } from './openai-core.fixture.js';
 import { makeModuleApiPolicy, syntheticModuleApiKey } from './moduleapi-infra.fixture.js';
 
 class Wire extends EventEmitter {
@@ -21,6 +27,11 @@ class Wire extends EventEmitter {
   getPeerCertificate() { return {}; }
 }
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+const httpStatuses = [201, 204, 299, 300, 301, 302, 303, 307, 308, 399, 400, 401, 429, 500, 503, 599];
+const invalidHttpStatuses: unknown[] = [undefined, null, '429', '429\r\nInjected: yes', 0, 199, 600, 429.5,
+  NaN, Infinity, -Infinity, { toString() { assert.fail('status must not be coerced'); } }];
+const failureHeaders = (status?: number) => ({ 'X-LLM-Failure-Phase': 'headers', 'X-LLM-Failure-Reason': 'http_error',
+  ...(status === undefined ? {} : { 'X-LLM-Provider-Status': String(status) }) });
 const init = (signal = new AbortController().signal): RequestInit => ({ method: 'POST', redirect: 'error',
   body: '{}', signal, headers: { authorization: `Bearer ${syntheticModuleApiKey}`, accept: 'application/json', 'content-type': 'application/json' } });
 
@@ -55,9 +66,13 @@ test('isolated transport: TLS, admission, guard, framing and cancellation', { ti
   const transport = makeModuleApiTransport(makeModuleApiPolicy({ timeoutMs: 40, responseBytes: 4 }), 1);
   const connect = () => tunnel.emit('connect', { statusCode: 200 }, new Wire(), Buffer.alloc(0));
   const finish = () => { reply.emit('data', Buffer.from('{}')); reply.emit('end'); };
-  const rejects = async (promise: Promise<Response>, phase: string, reason: string) => {
-    await assert.rejects(promise, error => { assert.deepEqual(diagnostic(error), { phase, reason });
-      assert.ok(!String(error).includes(syntheticModuleApiKey)); return true; }); await tick();
+  const rejects = async (promise: Promise<Response>, phase: string, reason: string, status?: number) => {
+    try {
+      await assert.rejects(promise, error => { assert.deepEqual(diagnostic(error), { phase, reason });
+        assert.deepEqual(diagnosticHeaders(error), { 'X-LLM-Failure-Phase': phase, 'X-LLM-Failure-Reason': reason,
+          ...(status === undefined ? {} : { 'X-LLM-Provider-Status': String(status) }) });
+        assert.ok(!String(error).includes(syntheticModuleApiKey)); return true; });
+    } finally { await tick(); }
   };
   await t.test('credentials and guard wait for verified TLS; successful dispatch is once', async () => {
     const before = posts; let guards = 0;
@@ -159,8 +174,24 @@ test('isolated transport: TLS, admission, guard, framing and cancellation', { ti
       } finally { responseMock.mock.restore(); syncBuiltinESMExports(); }
     }
   });
-  await t.test('all non-200 statuses fail without reading raw body, redirect or retry', async () => {
-    for (const statusCode of [201, 301, 302, 307, 400, 401, 429, 500]) {
+  await t.test('all non-200 statuses retain only numeric status without reading raw body, redirect or retry', async () => {
+    for (const statusCode of httpStatuses) {
+      const original = https.request;
+      const responseMock = t.mock.method(https, 'request', (options: unknown, callback: (value: typeof reply) => void) =>
+        original(options as https.RequestOptions, result => {
+          Object.assign(result, { statusCode }); callback(result as unknown as typeof reply);
+        }));
+      syncBuiltinESMExports();
+      try {
+        const before = posts;
+        const promise = transport.sendGuarded(MODULEAPI_ENDPOINT, init(), send => send()); connect(); secure.emit('secureConnect');
+        assert.equal(reply.listenerCount('data'), 0);
+        await rejects(promise, 'headers', 'http_error', statusCode); assert.equal(posts, before + 1);
+      } finally { responseMock.mock.restore(); syncBuiltinESMExports(); }
+    }
+  });
+  await t.test('invalid native status values are never coerced or exposed', async () => {
+    for (const statusCode of invalidHttpStatuses) {
       const original = https.request;
       const responseMock = t.mock.method(https, 'request', (options: unknown, callback: (value: typeof reply) => void) =>
         original(options as https.RequestOptions, result => {
@@ -173,6 +204,63 @@ test('isolated transport: TLS, admission, guard, framing and cancellation', { ti
         assert.equal(reply.listenerCount('data'), 0);
         await rejects(promise, 'headers', 'http_error'); assert.equal(posts, before + 1);
       } finally { responseMock.mock.restore(); syncBuiltinESMExports(); }
+    }
+  });
+  await t.test('native status survives provider wrapping and actual exception filter without body, leaks, accounting or resend', async () => {
+    const cases = [...httpStatuses.map(statusCode => ({ statusCode, expected: statusCode })),
+      ...invalidHttpStatuses.map(statusCode => ({ statusCode, expected: undefined }))];
+    for (const { statusCode, expected } of cases) {
+      const original = https.request;
+      const responseMock = t.mock.method(https, 'request', (options: unknown, callback: (value: typeof reply) => void) =>
+        original(options as https.RequestOptions, result => {
+          Object.assign(result, { statusCode });
+          Object.defineProperties(result, {
+            headers: { get() { assert.fail('non-200 headers must not be read'); } },
+            statusMessage: { get() { assert.fail('raw status text must not be read'); } },
+          });
+          callback(result as unknown as typeof reply);
+        }));
+      syncBuiltinESMExports();
+      try {
+        const policy = makeModuleApiPolicy(), prepared = prepareModuleApiSummary(moduleApiReport, policy);
+        const provider = new ModuleApiProvider(policy, syntheticModuleApiKey, makeModuleApiTransport(policy, 1));
+        let reservations = 0, observations = 0, dispatches = 0;
+        const accounting = { assertReserved() { reservations++; return true; }, observe() { observations++; return true; } };
+        const run = () => provider.generate(prepared, new AbortController().signal, accounting, (_binding, send) => {
+          dispatches++; send();
+        });
+        const before = posts, operation = run(); connect(); secure.emit('secureConnect');
+        assert.equal(reply.listenerCount('data'), 0); assert.equal(reply.listenerCount('end'), 0);
+        reply.emit('data', Buffer.from(JSON.stringify({ error: { message: syntheticModuleApiKey,
+          code: 'rate_limit_exceeded', param: 'model' }, usage: { cost: 0 }, token: 'synthetic-private-body' })));
+        await assert.rejects(operation, error => {
+          assert.ok(error instanceof HttpException); assert.equal(error.getStatus(), 502);
+          assert.deepEqual(error.getResponse(), { errorCode: 'LLM_PROVIDER_UNAVAILABLE' });
+          assert.deepEqual(diagnosticHeaders(error), failureHeaders(expected));
+          const emitted: Record<string, string> = {};
+          const response = { setHeader(name: string, value: string) { emitted[name] = value; } };
+          let replies = 0;
+          const filter = new LlmExceptionFilter({ httpAdapter: {
+            isHeadersSent(target: unknown) { assert.equal(target, response); return false; },
+            reply(target: unknown, body: unknown, status: number) {
+              replies++; assert.equal(target, response); assert.equal(status, 502);
+              assert.deepEqual(body, { errorCode: 'LLM_PROVIDER_UNAVAILABLE' });
+            },
+          } } as unknown as HttpAdapterHost);
+          filter.catch(error, { switchToHttp: () => ({ getRequest: () => ({
+            originalUrl: '/api/v1/browser/scans/00000000-0000-4000-8000-000000000001/llm/summary',
+          }), getResponse: () => response }) } as unknown as ArgumentsHost);
+          assert.equal(replies, 1);
+          assert.deepEqual(emitted, { 'Cache-Control': 'no-store', ...failureHeaders(expected) });
+          assert.doesNotMatch(JSON.stringify(error.getResponse()) + JSON.stringify(emitted) + String(error),
+            /synthetic_moduleapi|synthetic-private-body|rate_limit_exceeded|Bearer|Injected|"usage"/);
+          return true;
+        });
+        await tick(); assert.ok(reply.destroyed); assert.ok(secure.destroyed);
+        await assert.rejects(run(), error => diagnostic(error)?.phase === 'request' && diagnostic(error)?.reason === 'rejected');
+        assert.deepEqual({ posts: posts - before, reservations, dispatches, observations },
+          { posts: 1, reservations: 1, dispatches: 1, observations: 0 });
+      } finally { await tick(); responseMock.mock.restore(); syncBuiltinESMExports(); }
     }
   });
   await t.test('CONNECT IO failure never creates TLS or retries, and returns admission', async () => {

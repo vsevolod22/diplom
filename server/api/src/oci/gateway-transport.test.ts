@@ -9,6 +9,21 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ResolutionRejected, type ManifestResponse } from './registry-resolver.js';
+import type { ImageFailureDetail } from './image-failure.js';
+
+const deadlineFailure = { reason: 'DEADLINE_EXCEEDED', stage: 'download' } as const;
+function rejectsGatewayFailure(message: string, failureDetail: ImageFailureDetail) {
+  return (error: unknown) => {
+    assert.ok(error instanceof ResolutionRejected);
+    assert.equal(error.message, message);
+    assert.deepEqual(error.failureDetail, failureDetail);
+    return true;
+  };
+}
+async function closedSockets(sockets: Set<import('node:stream').Duplex>) {
+  for (let attempt = 0; sockets.size && attempt < 100; attempt++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(sockets.size, 0, 'transport closed both sides of the tunnel before fixture teardown');
+}
 
 test('Hub requests build fixed destinations with discovery-only absolute deadline and size limit', async () => {
   await dockerHubSearch('repositories', 'nginx', 2, async (gateway, url, headers, bytes, deadline) => {
@@ -25,25 +40,39 @@ test('Hub requests build fixed destinations with discovery-only absolute deadlin
 test('absolute discovery deadline covers a stalled CONNECT and closes its socket', async () => {
   const sockets = new Set<import('node:stream').Duplex>();
   const server = createServer();
-  server.on('connect', (_request, socket) => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
+  let connects = 0;
+  server.on('connect', (_request, socket) => {
+    connects++; sockets.add(socket); socket.on('close', () => sockets.delete(socket));
+    // CONNECT sockets are half-open: consume the client's EOF and finish the fixture's side.
+    socket.on('end', () => socket.end()); socket.resume();
+  });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     const started = performance.now();
-    await assert.rejects(gatewayGet({ host: '127.0.0.1', port: (server.address() as { port: number }).port }, new URL('https://hub.docker.com/'), {}, 128_000, 40), /absolute deadline/);
+    await assert.rejects(gatewayGet({ host: '127.0.0.1', port: (server.address() as { port: number }).port }, new URL('https://hub.docker.com/'), {}, 128_000, 40), rejectsGatewayFailure('Registry timeout failed', deadlineFailure));
     assert.ok(performance.now() - started < 1000);
+    assert.equal(connects, 1, 'deadline reached the injected stalled CONNECT');
+    await closedSockets(sockets);
   } finally { for (const socket of sockets) socket.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
 test('absolute deadline also covers a CONNECT established but stalled TLS handshake', async () => {
   const sockets = new Set<import('node:stream').Duplex>();
   const server = createServer();
+  let handshakeStarted = false;
   server.on('connect', (_request, socket) => {
     sockets.add(socket); socket.on('close', () => sockets.delete(socket));
     socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+    socket.once('data', () => { handshakeStarted = true; });
+    socket.on('end', () => socket.end());
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
-    await assert.rejects(gatewayGet({ host: '127.0.0.1', port: (server.address() as { port: number }).port }, new URL('https://hub.docker.com/'), {}, 128_000, 40), /absolute deadline/);
+    const started = performance.now();
+    await assert.rejects(gatewayGet({ host: '127.0.0.1', port: (server.address() as { port: number }).port }, new URL('https://hub.docker.com/'), {}, 128_000, 40), rejectsGatewayFailure('Registry timeout failed', deadlineFailure));
+    assert.ok(performance.now() - started < 1000);
+    assert.equal(handshakeStarted, true, 'deadline reached the injected stalled TLS handshake');
+    await closedSockets(sockets);
   } finally { for (const socket of sockets) socket.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
@@ -79,12 +108,23 @@ test('verified local TLS: stalled headers, drip deadline, streaming overflow and
   try {
     await new Promise<void>(resolve => tls.listen(0, '127.0.0.1', resolve));
     await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
-    const run = async (host: string, trusted: boolean, expected: string, streaming = false) => {
+    const run = async (host: string, trusted: boolean, expected: 'deadline' | 'size' | 'TLS' | 'response' | null, streaming = false) => {
+      const message = expected === 'deadline' ? 'Registry timeout failed' : expected === 'size' ? 'Registry size limit failed' : `Registry ${expected} failed`;
+      const detail: ImageFailureDetail = expected === 'deadline' ? deadlineFailure : expected === 'size'
+        ? { reason: 'RESOURCE_LIMIT', stage: 'download', resource: 'download_bytes' }
+        : { reason: 'REGISTRY_UNAVAILABLE', stage: 'download' };
       const env = { ...process.env };
       delete env.NODE_EXTRA_CA_CERTS; delete env.NODE_TLS_REJECT_UNAUTHORIZED; delete env.NODE_OPTIONS;
       if (trusted) env.NODE_EXTRA_CA_CERTS = certPath;
       const script = `import assert from 'node:assert/strict';
         import { gatewayGet } from ${JSON.stringify(new URL('./gateway-transport.ts', import.meta.url).href)};
+        import { ResolutionRejected } from ${JSON.stringify(new URL('./registry-resolver.ts', import.meta.url).href)};
+        const failure = error => {
+          assert.ok(error instanceof ResolutionRejected);
+          assert.equal(error.message, ${JSON.stringify(message)});
+          assert.deepEqual(error.failureDetail, ${JSON.stringify(detail)});
+          return true;
+        };
         const gateway={host:'127.0.0.1',port:${(proxy.address() as { port: number }).port}};
                 const url=new URL(${JSON.stringify(`https://${host}/`)});
                 if (${streaming}) {
@@ -92,9 +132,13 @@ test('verified local TLS: stalled headers, drip deadline, streaming overflow and
                   const sink=async(chunk,status)=>{ assert.equal(busy,false);busy=true;assert.equal(status,200);
                     await new Promise(resolve=>setTimeout(resolve,10)); bytes+=chunk.length;busy=false;
                     if (${JSON.stringify(expected)}==='response') throw Error('SECRET_CANARY'); };
-                  if (${JSON.stringify(expected)}) await assert.rejects(gatewayGet(gateway,url,{},128000,1000,sink), /Registry response failed/);
+                  if (${JSON.stringify(expected)}) await assert.rejects(gatewayGet(gateway,url,{},128000,1000,sink), failure);
                   else {const result=await gatewayGet(gateway,url,{},128000,1000,sink);assert.equal(bytes,4096);assert.equal(result.body.length,0);}
-                } else await assert.rejects(gatewayGet(gateway,url,{},128000,200),new RegExp(${JSON.stringify(expected)}));`;
+                } else {
+                  const started=performance.now();
+                  await assert.rejects(gatewayGet(gateway,url,{},128000,200),failure);
+                  assert.ok(performance.now()-started<1000);
+                }`;
       await new Promise<void>((resolve, reject) => {
         const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { env, stdio: ['ignore', 'pipe', 'pipe'] });
         let output = ''; child.stdout.on('data', chunk => { output += String(chunk); }); child.stderr.on('data', chunk => { output += String(chunk); });
@@ -102,16 +146,15 @@ test('verified local TLS: stalled headers, drip deadline, streaming overflow and
         child.once('error', error => { clearTimeout(deadline); reject(error); });
         child.once('close', code => { clearTimeout(deadline); if (code === 0) resolve(); else reject(Error(output)); });
       });
-      for (let attempt = 0; sockets.size && attempt < 100; attempt++) await new Promise(resolve => setTimeout(resolve, 10));
-      assert.equal(sockets.size, 0, 'deadline/size/TLS failure closed both sides of the tunnel');
+      await closedSockets(sockets);
       assert.equal(timers.size, 0, 'drip timer released');
     };
-    await run('hub.docker.com', true, 'absolute deadline'); assert.equal(requests, 1, 'trusted handshake reached stalled HTTP headers');
-    mode = 'drip'; await run('hub.docker.com', true, 'absolute deadline'); assert.equal(requests, 2); assert.ok(drippedChunks > 1, 'ongoing body data cannot extend the absolute deadline');
-    mode = 'oversize'; await run('hub.docker.com', true, 'size limit'); assert.equal(requests, 3);
+    await run('hub.docker.com', true, 'deadline'); assert.equal(requests, 1, 'trusted handshake reached stalled HTTP headers');
+    mode = 'drip'; await run('hub.docker.com', true, 'deadline'); assert.equal(requests, 2); assert.ok(drippedChunks > 1, 'ongoing body data cannot extend the absolute deadline');
+    mode = 'oversize'; await run('hub.docker.com', true, 'size'); assert.equal(requests, 3);
     await run('hub.docker.com', false, 'TLS'); assert.equal(requests, 3, 'untrusted certificate cannot send HTTP');
     await run('wrong.example', true, 'TLS'); assert.equal(requests, 3, 'wrong hostname cannot send HTTP');
-        mode = 'finite'; await run('hub.docker.com', true, '', true);
+        mode = 'finite'; await run('hub.docker.com', true, null, true);
         await run('hub.docker.com', true, 'response', true);
   } finally {
     for (const timer of timers) clearInterval(timer);

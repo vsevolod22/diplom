@@ -548,17 +548,13 @@ test('public summary POST retains only guarded validated results; passive owner 
       finally { invalid = false; }
       assert.equal(quota.snapshot(owner.id, scanId).scan.used.input, used + 500); await assertMissing(scanId);
       const db = new Database(historyPath, { readonly: true });
-      let deadline: number;
       try {
-        const row = db.prepare('SELECT content FROM llm_summary WHERE scope=?').get(hashValue([owner.id, scanId])) as { content: string };
-        const hold = JSON.parse(row.content) as { version: string; deadline: number };
-        assert.equal(hold.version, 'durable-summary-reservation-v1'); deadline = hold.deadline;
+        assert.equal(db.prepare('SELECT content FROM llm_summary WHERE scope=?').get(hashValue([owner.id, scanId])), undefined,
+          'a conclusively rejected, usage-observed operation releases its exact capacity token');
       } finally { db.close(); }
-      // A dispatched failure retains its slot. Advance only the synthetic clock
-      // so this explicit POST can reacquire it; no deletion or quota refund.
-      const clock = t.mock.method(Date, 'now', () => deadline + 1);
-      let response: Response;
-      try { response = await post(scanId); } finally { clock.mock.restore(); }
+      // A known terminal failure allows an immediate explicit POST; no clock
+      // advance, cleanup request or quota refund is needed.
+      const response = await post(scanId);
       assert.equal(response.status, 200); const value = await response.json();
       invalid = true;
       try { assert.equal((await post(scanId)).status, 502); } finally { invalid = false; }

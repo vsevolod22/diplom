@@ -12,6 +12,8 @@ import { ModuleApiRuntimeResolver, PaidProviderAdmission, OpenAiRuntimeResolver,
 import { ModuleApiProvider } from '../moduleapi-provider.js';
 import { MODULEAPI_MODEL } from '../moduleapi-policy.js';
 import { MODULEAPI_COST_BASIS } from '../moduleapi-accounting.js';
+import { diagnostic } from '../provider-diagnostic.js';
+import { MODULEAPI_SUMMARY_CORRECTION } from '../moduleapi-prompts.js';
 import { moduleApiDisclosure, validChatReceipt, MODULEAPI_ESTIMATE_SOURCE, OPENAI_ESTIMATE_SOURCE, OPENROUTER_RECEIPT_SOURCE,
   PUBLIC_SCANNER_DATA, LEGACY_SCANNER_DATA } from '../provider-browser-contract.js';
 import { moduleApiReadiness } from '../public-readiness.js';
@@ -120,6 +122,8 @@ test('ModuleAPI resolver caches only four immutable snapshots without opening cr
     spending: { userBudgetMicros: null, scanBudgetMicros: null } }, quota, noDirectProvider)!;
   function noDirectProvider(): OpenAiProvider { return assert.fail('metadata only'); }
   assert.notEqual(first.runtime.version, openai.version); assert.notEqual(first.runtime.chatVersion, openai.chatVersion);
+  assert.equal(typeof first.runtime.prepareSummaryCorrection, 'function');
+  assert.equal(openai.prepareSummaryCorrection, undefined);
 });
 
 test('ModuleAPI summary/chat immutable producer accounts before selection with its own billing/source and same lifetime', async () => {
@@ -151,6 +155,51 @@ test('ModuleAPI summary/chat immutable producer accounts before selection with i
     assert.equal(sends, 2); assert.deepEqual(f.rows().map(row => row.state), ['settled', 'settled']);
     const usage = f.ledger.snapshot('a'.repeat(32), report.scanId);
     assert.equal(usage.lifetimeBudget?.limitMicros, 5000000);
+  } finally { f.close(); }
+});
+
+test('ModuleAPI correction is explicitly prepared and separately reserved/accounted after a generated invalid JSON response', async () => {
+  const f = fixture();
+  try {
+    const config = configuration(), bodies: string[] = [];
+    const provider = new ModuleApiProvider(config.policy, key, {
+      async sendGuarded(_endpoint, init, guard) {
+        guard(() => { bodies.push(String(init.body)); return undefined; });
+        assert.equal(f.rows().at(-1)!.state, 'dispatched');
+        if (bodies.length > 1) return response();
+        return new Response(JSON.stringify({ model: MODULEAPI_MODEL, usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 },
+          choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'synthetic-private-rejected-output' } }] }),
+        { headers: { 'content-type': 'application/json' } });
+      },
+    });
+    const runtime = createModuleApiRuntime(config, quota, () => provider)!;
+    assert.ok(runtime.prepareSummaryCorrection);
+    const initial = runtime.prepareSummary(report), correction = runtime.prepareSummaryCorrection(report);
+    assert.equal(bodies.length, 0); assert.equal(f.rows().length, 0, 'preparation alone creates no reservation or dispatch');
+    assert.notEqual(initial.hash, correction.hash);
+    const first = initial.reserveAttempt(f.ledger, binding(runtime, initial));
+    let observations = 0;
+    const observed = () => { observations++; assert.equal(f.rows().at(-1)!.state, 'settled'); };
+    await assert.rejects(first.generate(new AbortController().signal, send => send(), observed), failure => {
+      assert.deepEqual(diagnostic(failure), { phase: 'content', reason: 'invalid_json' }); return true;
+    });
+    first.release();
+    assert.equal(bodies.length, 1, 'provider must not dispatch correction implicitly');
+    assert.equal(observations, 1); assert.deepEqual(f.rows().map(row => row.state), ['settled']);
+    assert.throws(() => correction.reserveAttempt(f.ledger, binding(runtime, initial)), error('LLM_QUOTA_UNAVAILABLE'));
+    const second = correction.reserveAttempt(f.ledger, binding(runtime, correction));
+    assert.notEqual(second.id, first.id);
+    const result = await second.generate(new AbortController().signal, send => send(), observed);
+    second.release();
+    assert.equal(result.scanId, report.scanId); assert.equal(result.reportVersion, report.reportVersion);
+    assert.equal(bodies.length, 2); assert.equal(observations, 2);
+    assert.notEqual(bodies[0], bodies[1]);
+    const corrected = JSON.parse(bodies[1]);
+    assert.deepEqual(JSON.parse(corrected.messages[1].content), report);
+    assert.ok(corrected.messages[0].content.endsWith(MODULEAPI_SUMMARY_CORRECTION.instruction));
+    assert.doesNotMatch(bodies[1], /synthetic-private-rejected-output/);
+    assert.equal(corrected.response_format.type, 'json_schema'); assert.equal(corrected.response_format.json_schema.strict, true);
+    assert.deepEqual(f.rows().map(row => ({ state: row.state, cost: row.cost })), [{ state: 'settled', cost: 40 }, { state: 'settled', cost: 40 }]);
   } finally { f.close(); }
 });
 

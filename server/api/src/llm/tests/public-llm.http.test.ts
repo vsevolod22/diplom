@@ -29,6 +29,7 @@ import { fixtureEnv, fixtureReport, fakeKey } from './fixtures.js';
 import { FixtureQuotaLedger, quotaPolicy } from './quota-fixtures.js';
 import { safeHistoryFinding } from '../history-sources.js';
 import { cleanText, reportBinding, validateChatReply } from '../history-contract.js';
+import { diagnostic } from '../provider-diagnostic.js';
 
 
 const policy = policyFromEnvironment({ ...fixtureEnv, LLM_FREE_ONLY: 'true', LLM_MODEL: 'dots-studio/dots-3-note-preview:free',
@@ -78,13 +79,14 @@ test('public 8081 reuses owner/report/summary and durable chat with whole counts
     llm.history().runtime.store = () => history!; app.get(LlmQuotaRuntime).ledger = () => quota;
     runtime.policy = () => policy;
     let sends = 0, factories = 0, invalid = false, completionTokens = 32;
-    let afterSend: (() => Promise<void>) | undefined;
+    let afterSend: ((signal: AbortSignal) => Promise<void>) | undefined;
+    let inFlightSend: Promise<Response> | undefined;
     let replyText = 'Находка сохранена сканером; отсутствующие сведения остаются неизвестными.';
     let summaryReplyText: string | undefined;
     const wires: Array<{ report: ReportContext; history?: unknown }> = [];
     const response = async (_url: unknown, init?: RequestInit) => {
       sends++;
-      await afterSend?.();
+      await afterSend?.(init!.signal as AbortSignal);
       const wire = JSON.parse(String(init!.body)), context = JSON.parse(wire.messages[1].content), report: ReportContext = context.report ?? context;
       wires.push(context.report ? context : { report });
       assert.equal(wire.model, policy.model); assert.equal(wire.max_tokens, 4096);
@@ -107,7 +109,7 @@ test('public 8081 reuses owner/report/summary and durable chat with whole counts
       { headers: { 'content-type': 'application/json' } });
     };
     const transport = Object.assign(response as typeof fetch, { sendGuarded: async (url: string, init: RequestInit, guard: BodySendGuard) => {
-      let result!: Promise<Response>; guard(() => { result = response(url, init); }); return result;
+      let result!: Promise<Response>; guard(() => { result = response(url, init); }); inFlightSend = result; return result;
     } }) as GuardedTransport;
     runtime.provider = () => { factories++; return new OpenRouterProvider(fakeKey, transport); };
     await app.listen(0, '127.0.0.1');
@@ -320,41 +322,89 @@ test('public 8081 reuses owner/report/summary and durable chat with whole counts
         assert.equal((await get('chat/context')).status, 200); assert.ok(chat.epoch);
 
     await t.test('public chat fake clock survives 30s/40s and pending recovery; completes before 90s or aborts at 90s', async regression => {
+      assert.equal(policy.timeoutMs, 90_000);
+      const provider = regression.mock.method(runtime, 'provider');
+      const begin = regression.mock.method(history!, 'begin');
+      const reserve = regression.mock.method(quota, 'reserve');
+      const dispatch = regression.mock.method(quota, 'dispatch');
+      const observe = regression.mock.method(quota, 'observe');
       for (const outcome of ['success', 'deadline'] as const) {
-        const body = await makeChat(), before = sends;
-        let reached!: () => void, resume!: () => void;
+        const body = await makeChat(), before = { sends, factories, provider: provider.mock.callCount(), begin: begin.mock.callCount(),
+          reserve: reserve.mock.callCount(), dispatch: dispatch.mock.callCount(), observe: observe.mock.callCount(),
+          usage: quota.snapshot(owner.id, id).scan };
+        let reached!: () => void, resume!: () => void, sentSignal: AbortSignal | undefined, abortedAt: number | undefined;
+        let client: ReturnType<typeof request> | undefined;
         const started = new Promise<void>(resolve => { reached = resolve; });
         const paused = new Promise<void>(resolve => { resume = resolve; });
-        afterSend = async () => { reached(); await paused; };
+        afterSend = async signal => {
+          sentSignal = signal;
+          signal.addEventListener('abort', () => { abortedAt = Date.now(); }, { once: true });
+          reached(); await paused;
+        };
+        inFlightSend = undefined;
         regression.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
         try {
           // Keep Undici's parser/keepalive timers out of this fake-clock test.
           // Only the server/provider deadlines should advance by 90 seconds.
           const start = Date.now(), pending = new Promise<{ status: number; body: string }>((resolve, reject) => {
-            const req = request(path('chat'), { method: 'POST', headers: { cookie: owner.cookie, origin, 'content-type': 'application/json' } }, res => {
+            client = request(path('chat'), { method: 'POST', agent: false,
+              headers: { cookie: owner.cookie, origin, 'content-type': 'application/json' } }, res => {
               const chunks: Buffer[] = [];
               res.on('data', chunk => chunks.push(Buffer.from(chunk)));
               res.on('error', reject);
               res.on('end', () => resolve({ status: res.statusCode!, body: Buffer.concat(chunks).toString('utf8') }));
             });
-            req.on('error', reject); req.end(JSON.stringify(body));
+            client.on('error', reject); client.end(JSON.stringify(body));
           });
-          await started;
-          assert.equal(history!.snapshot(owner.id, id).pending!.deadline, start + 100_000);
-          regression.mock.timers.tick(40_001);
-          history!.recoverExpired();
-          assert.ok(history!.snapshot(owner.id, id).pending, 'old 40s recovery must not interrupt admitted public chat');
-          regression.mock.timers.tick(49_998);
-          assert.ok(history!.snapshot(owner.id, id).pending);
-          if (outcome === 'success') resume(); else regression.mock.timers.tick(1);
+          // A refusal/error before dispatch must fail here, not hang on an unreachable fixture barrier.
+          await Promise.race([started, pending.then(response => assert.fail(`no dispatch: ${response.status} ${response.body}`))]);
+          assert.ok(sentSignal);
+          const admitted = history!.snapshot(owner.id, id).pending!;
+          assert.equal(admitted.deadline, start + 100_000);
+          assert.equal(begin.mock.calls.at(-1)!.arguments[4].mutationId, body.mutationId);
+          assert.equal(begin.mock.calls.at(-1)!.arguments[4].question, body.question);
+          assert.equal(admitted.reservation, reserve.mock.calls.at(-1)!.result);
+          assert.deepEqual(dispatch.mock.calls.at(-1)!.arguments, [admitted.reservation]);
+          for (const advance of [30_001, 10_000, 49_998]) {
+            regression.mock.timers.tick(advance);
+            history!.recoverExpired();
+            assert.deepEqual(history!.snapshot(owner.id, id).pending, admitted, 'recovery preserves this admitted attempt before its deadline');
+            assert.equal(sentSignal.aborted, false, `provider remains live at ${Date.now() - start}ms`);
+            assert.equal(abortedAt, undefined);
+          }
+          assert.equal(Date.now() - start, 89_999);
+          if (outcome === 'success') resume(); else {
+            regression.mock.timers.tick(1);
+            assert.equal(sentSignal.aborted, true);
+            assert.equal(abortedAt, start + 90_000);
+            assert.deepEqual(diagnostic(sentSignal.reason), { phase: 'deadline', reason: 'timeout' });
+          }
           const response = await pending;
+          assert.equal(Date.now() - start, outcome === 'success' ? 89_999 : 90_000);
           assert.equal(response.status, outcome === 'success' ? 200 : 502, response.body);
-          const saved = history!.snapshot(owner.id, id);
+          const value = JSON.parse(response.body), saved = history!.snapshot(owner.id, id);
           assert.equal(saved.pending, null);
+          assert.equal(saved.turns.at(-1)!.id, admitted.id);
           assert.equal(saved.turns.at(-1)!.state, outcome === 'success' ? 'completed' : 'cancelled');
-          assert.equal(sends, before + 1, 'one attempt, never a timeout retry');
-          assert.ok(JSON.parse(response.body));
-        } finally { resume(); afterSend = undefined; regression.mock.timers.reset(); }
+          if (outcome === 'success') { assert.equal(value.turnId, admitted.id); assert.equal(value.reply.text, replyText); }
+          else { assert.deepEqual(value, { errorCode: 'LLM_PROVIDER_UNAVAILABLE' }); assert.equal(saved.turns.at(-1)!.reply, undefined); }
+          const usage = quota.snapshot(owner.id, id).scan, reserved = reserve.mock.calls.at(-1)!.arguments[1];
+          assert.deepEqual(usage.used, { input: before.usage.used.input + (outcome === 'success' ? 500 : 0),
+            output: before.usage.used.output + (outcome === 'success' ? 32 : 0), costMicros: 0 });
+          assert.deepEqual(usage.held, outcome === 'success' ? before.usage.held : {
+            input: before.usage.held.input + reserved.input, output: before.usage.held.output + reserved.output, costMicros: 0 });
+        } finally {
+          resume(); afterSend = undefined; client?.destroy();
+          // Drain the deliberately paused transport before restoring real time or starting another request.
+          try { await inFlightSend; } finally { regression.mock.timers.reset(); }
+        }
+        assert.equal(sends, before.sends + 1, 'one attempt, never a timeout retry');
+        assert.equal(factories, before.factories + 1);
+        assert.equal(provider.mock.callCount(), before.provider + 1);
+        assert.equal(begin.mock.callCount(), before.begin + 1, 'exactly one admitted question');
+        assert.equal(reserve.mock.callCount(), before.reserve + 1);
+        assert.equal(dispatch.mock.callCount(), before.dispatch + 1);
+        assert.equal(observe.mock.callCount(), before.observe + (outcome === 'success' ? 1 : 0), 'no receipt inferred after cancellation');
       }
       assert.equal((await post('chat', await makeChat())).status, 200, 'timeout cleanup released owner capacity');
     });

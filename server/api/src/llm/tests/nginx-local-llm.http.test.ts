@@ -12,6 +12,7 @@ import { ScansService } from '../../scans/scans.service.js';
 import { ScansController } from '../../scans/scans.controller.js';
 import { BrowserScansController } from '../../scans/browser-scans.controller.js';
 import { LedgerStore } from '../../ledger/ledger-store.js';
+import { AuthStore } from '../../auth/auth.store.js';
 import { LlmController } from '../llm.controller.js';
 import { LlmRuntime } from '../llm.service.js';
 import { archiveFixture } from './fixtures.js';
@@ -31,6 +32,15 @@ test('LOCAL composition registers default-off LLM routes without importing defau
   const names = Object.keys(values);
   const previous = names.map(name => process.env[name]);
   Object.assign(process.env, values);
+  // Enrollment is startup authority. Seed without a session before Nest captures its fingerprint.
+  const seed = new AuthStore();
+  let owner: string;
+  try {
+    const user = await seed.register('local-llm@example.test', 'synthetic-long-password-123');
+    assert.ok(user);
+    owner = user.id;
+  } finally { seed.onModuleDestroy(); }
+  process.env.SCAN_BROWSER_ALLOWED_USER_IDS = owner;
   const app = await NestFactory.create(NginxLocalModule, { logger: false });
   try {
     const service = app.get(ScansService);
@@ -54,12 +64,11 @@ test('LOCAL composition registers default-off LLM routes without importing defau
 
     await app.listen(0, '127.0.0.1');
     const base = `http://127.0.0.1:${(app.getHttpServer().address() as { port: number }).port}/api/v1`;
-    const registered = await fetch(`${base}/auth/register`, { method: 'POST', headers: { origin, 'content-type': 'application/json' },
+    const loggedIn = await fetch(`${base}/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' },
       body: JSON.stringify({ email: 'local-llm@example.test', password: 'synthetic-long-password-123' }) });
-    assert.equal(registered.status, 201);
-    const cookie = registered.headers.get('set-cookie')!.split(';')[0];
-    const owner = (await registered.json() as { id: string }).id;
-    process.env.SCAN_BROWSER_ALLOWED_USER_IDS = owner;
+    assert.equal(loggedIn.status, 200);
+    const cookie = loggedIn.headers.get('set-cookie')!.split(';')[0];
+    assert.equal((await loggedIn.json() as { id: string }).id, owner);
 
     const fixture = archiveFixture();
     const report = { ...fixture, receipt: { ...fixture.receipt, registry: local.registry, repository: local.repository,

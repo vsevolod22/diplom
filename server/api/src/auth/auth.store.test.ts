@@ -4,8 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { ServiceUnavailableException } from '@nestjs/common';
 import Database from 'better-sqlite3';
-import { AuthStore } from './auth.store.js';
+import { AuthStore, REPORT_PREFERENCES_REVISION } from './auth.store.js';
 
 test('trusted session guard persists, rotates only the presented session, and rejects stale authority', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'auth-guard-'));
@@ -29,6 +30,14 @@ test('trusted session guard persists, rotates only the presented session, and re
     assert.throws(() => store.guardSession({ ...current }, () => assert.fail('forged snapshot')));
     store.revoke(s2);
     assert.throws(() => store.guardSession(current, () => assert.fail('revoked action')));
+    assert.throws(() => store.getReportPreferences(current), ServiceUnavailableException);
+    assert.throws(() => store.putReportPreferences(current, {
+      subject: user.id, language: 'ru', autoSummary: true, revision: REPORT_PREFERENCES_REVISION,
+    }), ServiceUnavailableException);
+    const otherDevice = store.sessionForToken(s3)!;
+    assert.deepEqual(store.getReportPreferences(otherDevice), {
+      subject: user.id, language: 'original', autoSummary: false, revision: null,
+    });
   } finally {
     store.onModuleDestroy(); if (prior === undefined) delete process.env.AUTH_DB_PATH; else process.env.AUTH_DB_PATH = prior;
     rmSync(dir, { recursive: true, force: true });

@@ -6,13 +6,14 @@ import { setImmediate as immediate } from 'node:timers/promises';
 import { HttpException } from '@nestjs/common';
 import { ModuleApiProvider, type ModuleApiAccountingBinding, type ModuleApiGuardedTransport, type ModuleApiSendGuard } from '../moduleapi-provider.js';
 import { MODULEAPI_ENDPOINT, MODULEAPI_MODEL, MODULEAPI_RETURNED_MODELS, createModuleApiPolicy, type ModuleApiSettings, type ModuleApiPolicy } from '../moduleapi-policy.js';
-import { prepareModuleApiSummary, prepareModuleApiChat } from '../moduleapi-prepared-request.js';
+import { prepareModuleApiSummary, prepareModuleApiSummaryCorrection, prepareModuleApiChat } from '../moduleapi-prepared-request.js';
 import { diagnostic, diagnosticHeaders } from '../provider-diagnostic.js';
 import type { ModuleApiUsage } from '../moduleapi-usage.js';
 
-function harness(options: { policy?: ModuleApiPolicy; operation?: 'summary' | 'chat'; response?: () => Response;
+function harness(options: { policy?: ModuleApiPolicy; operation?: 'summary' | 'chat'; summaryCorrection?: boolean; response?: () => Response;
   transport?: ModuleApiGuardedTransport; reserved?: boolean; observed?: boolean } = {}) {
-  const policy = options.policy ?? makeModuleApiPolicy(), request = options.operation === 'chat' ? prepareModuleApiChat(moduleApiHistory, policy) : prepareModuleApiSummary(moduleApiReport, policy);
+  const policy = options.policy ?? makeModuleApiPolicy(), request = options.operation === 'chat' ? prepareModuleApiChat(moduleApiHistory, policy)
+    : options.summaryCorrection ? prepareModuleApiSummaryCorrection(moduleApiReport, policy) : prepareModuleApiSummary(moduleApiReport, policy);
   const events: string[] = [], bindings: ModuleApiAccountingBinding[] = [], observations: ModuleApiUsage[] = [];
   let sends = 0, calls = 0;
   const transport: ModuleApiGuardedTransport = options.transport ?? { async sendGuarded(endpoint, init, guard) {
@@ -59,6 +60,24 @@ test('fixed endpoint, one guarded dispatch, durable binding/accounting before ex
     assert.equal(JSON.stringify(h.provider), '{}');
     await fails(h.run(), 'request', 'rejected'); assert.equal(h.calls(), 1);
     const other = new ModuleApiProvider(h.policy, syntheticModuleApiKey, { async sendGuarded() { return assert.fail('same prepared object cannot be replayed via another instance'); } });
+    await fails(other.generate(h.request, new AbortController().signal, h.accounting, h.guard), 'request', 'rejected');
+  }
+});
+
+test('correction requests remain branded one-shot summary requests; invalid JSON never retries inside the adapter', async () => {
+  for (const valid of [true, false]) {
+    const envelope = moduleApiEnvelope(moduleApiReply());
+    if (!valid) envelope.choices[0].message.content = 'synthetic-private-rejected-output';
+    const h = harness({ summaryCorrection: true, response: () => moduleApiResponse(envelope) });
+    if (valid) assert.equal((await h.run()).operation, 'summary');
+    else await fails(h.run(), 'content', 'invalid_json');
+    assert.deepEqual(h.events, ['reserved', 'guard', 'send', 'observed']);
+    assert.equal(h.calls(), 1); assert.equal(h.sends(), 1); assert.equal(h.observations.length, 1);
+    assert.equal(h.bindings[0].requestHash, h.request.hash);
+    assert.doesNotMatch(h.request.body, /synthetic-private-rejected-output/);
+    await fails(h.run(), 'request', 'rejected');
+    assert.equal(h.calls(), 1);
+    const other = new ModuleApiProvider(h.policy, syntheticModuleApiKey, { async sendGuarded() { return assert.fail('correction cannot be replayed'); } });
     await fails(other.generate(h.request, new AbortController().signal, h.accounting, h.guard), 'request', 'rejected');
   }
 });

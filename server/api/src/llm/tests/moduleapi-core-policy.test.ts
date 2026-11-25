@@ -1,14 +1,19 @@
 import { openAiSettings as baseSettings, openAiPrompts as moduleApiPrompts, openAiReport as moduleApiReport, openAiHistory as moduleApiHistory, openAiReply as moduleApiReply, openAiText as moduleApiText } from './openai-core.fixture.js';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { HttpException } from '@nestjs/common';
 import { createModuleApiPolicy, checkedModuleApiPolicy, MODULEAPI_ENDPOINT, MODULEAPI_MODEL, type ModuleApiPolicy, type ModuleApiSettings } from '../moduleapi-policy.js';
-import { prepareModuleApiSummary, prepareModuleApiChat, checkedModuleApiPrepared, validateModuleApiPreparedReply, type ModuleApiPrepared } from '../moduleapi-prepared-request.js';
+import { prepareModuleApiSummary, prepareModuleApiSummaryCorrection, prepareModuleApiChat, checkedModuleApiPrepared, validateModuleApiPreparedReply, type ModuleApiPrepared } from '../moduleapi-prepared-request.js';
 import { diagnostic } from '../provider-diagnostic.js';
 import { PUBLIC_IMAGE_PROFILE } from '../../oci/public-image-policy.js';
 import { validateReply } from '../response.js';
 import { validateChatReply } from '../history-contract.js';
 import type { ReportContext, SafeFinding } from '../report-context.js';
+import { MODULEAPI_RETURNED_MODELS } from '../moduleapi-policy.js';
+import { MODULEAPI_SUMMARY_CORRECTION } from '../moduleapi-prompts.js';
+import { moduleApiResponseFormat } from '../moduleapi-chat-format.js';
+import { CHAT_SOURCE_BUDGET } from '../chat-source-budget.js';
 
 const configuration = (error: unknown) => error instanceof HttpException && error.getStatus() === 503 &&
   (error.getResponse() as { errorCode: string }).errorCode === 'LLM_CONFIGURATION_UNAVAILABLE';
@@ -56,6 +61,63 @@ test('policy version binds exact settings and immutable server prompts; policy c
   for (const forged of [{ ...request }, { ...request, policyVersion: equal.version }, JSON.parse(JSON.stringify(request))])
     assert.throws(() => checkedModuleApiPrepared(forged as ModuleApiPrepared, policy), configuration);
   assert.throws(() => prepareModuleApiSummary(moduleApiReport, { ...policy } as ModuleApiPolicy), configuration);
+});
+
+test('policy identity includes the fixed correction instruction and bounded invalid-JSON-only semantics', () => {
+  const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+  const identity = {
+    contract: 'moduleapi-offline-core-v2', accounting: 'configured-rates-ceil-micros-v1',
+    provider: 'ModuleAPI', endpoint: MODULEAPI_ENDPOINT, returnedModels: MODULEAPI_RETURNED_MODELS,
+    privacy: 'retention-and-training-unknown', tariff: 'effective-tariff-not-verified',
+    enabled: true, model: MODULEAPI_MODEL, revision: moduleApiSettings.revision, routingApproved: true, retention: 'unknown',
+    inputPriceMicrosPerMillion: moduleApiSettings.inputPriceMicrosPerMillion, outputPriceMicrosPerMillion: moduleApiSettings.outputPriceMicrosPerMillion,
+    monetaryLimit: moduleApiSettings.monetaryLimit, requestBudgetMicros: moduleApiSettings.requestBudgetMicros,
+    timeoutMs: moduleApiSettings.timeoutMs, requestBytes: moduleApiSettings.requestBytes, responseBytes: moduleApiSettings.responseBytes,
+    inputTokens: moduleApiSettings.inputTokens, outputTokens: moduleApiSettings.outputTokens, findings: moduleApiSettings.findings,
+    chatSources: CHAT_SOURCE_BUDGET, historyWire: 'exact-source-catalog-v1',
+    prompts: { summary: digest(moduleApiPrompts.summary), chat: digest(moduleApiPrompts.chat) },
+  };
+  const formats = { summary: moduleApiResponseFormat('summary'), chat: moduleApiResponseFormat('chat') };
+  const correction = { ...MODULEAPI_SUMMARY_CORRECTION, instruction: digest(MODULEAPI_SUMMARY_CORRECTION.instruction) };
+  const version = (summaryCorrection: unknown) => digest(JSON.stringify({ ...identity, summaryCorrection, responseFormats: formats }));
+  const policy = makeModuleApiPolicy();
+  assert.ok(Object.isFrozen(MODULEAPI_SUMMARY_CORRECTION));
+  assert.equal(policy.version, version(correction));
+  assert.notEqual(policy.version, digest(JSON.stringify({ ...identity, responseFormats: formats })), 'old policy identity cannot authorize correction');
+  for (const patch of [{ instruction: digest('Changed correction') }, { phase: 'json' }, { reason: 'invalid_shape' },
+    { maxAdditionalAttempts: 2 }, { rejectedOutput: 'included' }])
+    assert.notEqual(policy.version, version({ ...correction, ...patch }));
+});
+
+test('summary correction has a distinct branded body/hash, fixed instruction, original report and unchanged strict schema', () => {
+  const policy = makeModuleApiPolicy(), initial = prepareModuleApiSummary(moduleApiReport, policy);
+  const mutable = structuredClone(moduleApiReport), correction = prepareModuleApiSummaryCorrection(mutable, policy);
+  const wire = JSON.parse(correction.body), first = JSON.parse(initial.body);
+  assert.notEqual(correction, initial); assert.notEqual(correction.body, initial.body); assert.notEqual(correction.hash, initial.hash);
+  assert.equal(correction.hash, createHash('sha256').update(correction.body).digest('hex'));
+  assert.equal(correction.operation, 'summary'); assert.equal(correction.policyVersion, policy.version);
+  assert.ok(Object.isFrozen(correction) && Object.isFrozen(correction.reserve));
+  assert.equal(correction.body, prepareModuleApiSummaryCorrection(moduleApiReport, policy).body);
+  assert.deepEqual(wire.messages, [
+    { role: 'system', content: `${moduleApiPrompts.summary}\n\n${MODULEAPI_SUMMARY_CORRECTION.instruction}` },
+    { role: 'user', content: JSON.stringify(moduleApiReport) },
+  ]);
+  assert.deepEqual({ ...wire, messages: first.messages }, first, 'only the server instruction changes; no assistant/rejected-output message or fallback');
+  assert.equal(wire.response_format.type, 'json_schema'); assert.equal(wire.response_format.json_schema.strict, true);
+  assert.equal(correction.reserve.input, Buffer.byteLength(correction.body) + 1024);
+  assert.ok(correction.reserve.input > initial.reserve.input);
+  checkedModuleApiPrepared(correction, policy);
+  for (const forged of [{ ...correction }, { ...initial, body: correction.body, hash: correction.hash }, JSON.parse(JSON.stringify(correction))])
+    assert.throws(() => checkedModuleApiPrepared(forged as ModuleApiPrepared, policy), configuration);
+  assert.throws(() => checkedModuleApiPrepared(correction, makeModuleApiPolicy()), configuration);
+  mutable.findings[0].findingId = 'secret-0-999'; mutable.reportVersion = 'd'.repeat(64);
+  assert.deepEqual(validateModuleApiPreparedReply(correction, policy, moduleApiReply()), validateModuleApiPreparedReply(initial, policy, moduleApiReply()));
+  assert.throws(() => validateModuleApiPreparedReply(correction, policy, { ...moduleApiReply(), reportVersion: mutable.reportVersion }));
+  assert.throws(() => validateModuleApiPreparedReply(correction, policy, moduleApiReply('summary', 'This is English.')));
+  assert.throws(() => prepareModuleApiSummaryCorrection({ ...moduleApiReport, rejectedOutput: 'synthetic-private-rejected-output' } as ReportContext, policy), configuration);
+  const limited = makeModuleApiPolicy({ requestBytes: Buffer.byteLength(initial.body) });
+  assert.doesNotThrow(() => prepareModuleApiSummary(moduleApiReport, limited));
+  assert.throws(() => prepareModuleApiSummaryCorrection(moduleApiReport, limited), configuration);
 });
 
 test('summary/chat wire has direct-Russian selected server prompt, strict closed schema, none reasoning, storefalse and no temperature/router fallback', () => {

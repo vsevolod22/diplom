@@ -174,10 +174,17 @@ test('nested historical schema, expired pending recovery, finite heads and short
 
 test('completion reserve covers escaped full projection growth; original identities persist and old schema is refused without reset', t => {
   // cleanText rejects control escapes/surrogates; accepted UTF8 expands at most 2x for quote/backslash.
-  // Bound every copied source at its full serialized limit, not the smaller synthetic test citations.
+  assert.equal(HISTORY.replyBytes, 16384); assert.equal(HISTORY.citations, 32);
+  assert.equal(HISTORY.sourcesBytes, 65536); assert.equal(HISTORY.completionReserve, 102400);
+  const escapedText = '"\\'.repeat(HISTORY.replyBytes / 2);
+  assert.equal(Buffer.byteLength(cleanText(escapedText, HISTORY.replyBytes)), HISTORY.replyBytes);
+  assert.equal(bytes(escapedText) - 2, 2 * HISTORY.replyBytes, 'maximum admitted quote/backslash text realizes the 2x JSON expansion');
+  // Admission, reply validation and persisted-head validation enforce BOTH source
+  // ceilings. Larger individual citations cannot all consume their maximum at once.
+  const sourceBytes = Math.min(HISTORY.citations * HISTORY.citationBytes, HISTORY.sourcesBytes);
   const replyWrapper = bytes({ ...reportBinding(fixtureReport), kind: 'hypothesis', text: '', sources: [] });
   const reservationField = bytes({ reservation: randomUUID() }) - 2 + 1;
-  const worstGrowth = 2 * HISTORY.replyBytes + HISTORY.citations * HISTORY.citationBytes + (HISTORY.citations - 1) +
+  const worstGrowth = 2 * HISTORY.replyBytes + sourceBytes + (HISTORY.citations - 1) +
     replyWrapper + Buffer.byteLength(',"reply":') + ('completed'.length - 'pending'.length) + 16 + reservationField;
   assert.ok(worstGrowth <= HISTORY.completionReserve, `full-envelope worst-case growth ${worstGrowth} <= ${HISTORY.completionReserve}`);
   t.diagnostic(`worst valid full-projection/storage growth <=${worstGrowth} bytes, unchanged reserve=${HISTORY.completionReserve}`);

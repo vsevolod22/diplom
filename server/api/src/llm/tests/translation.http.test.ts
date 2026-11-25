@@ -10,7 +10,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from '../../app.module.js';
 import { PublicImageModule, configurePublicImageIngress } from '../../oci/public-image.module.js';
 import { LedgerStore } from '../../ledger/ledger-store.js';
-import { AuthStore } from '../../auth/auth.store.js';
+import { AuthStore, REPORT_PREFERENCES_REVISION } from '../../auth/auth.store.js';
 import { ScansService } from '../../scans/scans.service.js';
 import { publicVulnerabilityFixture } from '../../scans/public-vulnerability.fixture.js';
 import { CURRENT_DB_POLICY } from '../../worker/cve-db-policy.mjs';
@@ -105,8 +105,9 @@ test('public translation cookie HTTP + saved report + real adapter with SYNTHETI
       const response = await get(url); assert.equal(response.status, 200, await response.clone().text());
       assert.equal(response.headers.get('cache-control'), 'no-store'); return response.json() as Promise<Context>;
     };
-    const request = (c: Context) => ({ reportVersion: c.reportVersion, findingId: c.findingId, assessmentIndex: c.assessmentIndex,
+    const oldRequest = (c: Context) => ({ reportVersion: c.reportVersion, findingId: c.findingId, assessmentIndex: c.assessmentIndex,
       sourceVersion: c.sourceVersion, targetLanguage: 'ru', consent: { accepted: true, policyVersion: c.policyVersion } });
+    const request = (c: Context) => ({ ...oldRequest(c), intent: 'manual' });
     const post = (body: unknown, c = cookie, url = path(), headers = {}, signal?: AbortSignal) => fetch(url, { method: 'POST',
       headers: { cookie: c, origin, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal });
     const initial = await context();
@@ -199,6 +200,34 @@ test('public translation cookie HTTP + saved report + real adapter with SYNTHETI
       const temporary = await post(request(tempContext)); assert.equal(temporary.status, 200, await temporary.clone().text());
       const text = JSON.stringify(await temporary.json()); assert.match(text, /TEMP-1000240-A1B2C3/); assert.doesNotMatch(text, /CVE-|nvd\.nist/);
       assert.deepEqual(ledger.archiveResult(scan.id, owner.id), original);
+    });
+
+    await t.test('old payload is automatic and stops dispatch after another session saves original', async () => {
+      const otherDevice = `demo_session=${auth.createSession(owner.id)}`;
+      const save = async (language: 'ru' | 'original') => {
+        const preference = { subject: owner.id, language, autoSummary: false, revision: REPORT_PREFERENCES_REVISION };
+        const response = await fetch(`${base}/auth/report-preferences`, { method: 'PUT',
+          headers: { cookie: otherDevice, origin, 'content-type': 'application/json' }, body: JSON.stringify(preference) });
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), preference);
+      };
+      await save('ru');
+      const oldPayload = oldRequest(await context());
+      const allowed = await post(oldPayload);
+      assert.equal(allowed.status, 200, await allowed.text());
+
+      await save('original');
+      const before = { sends, factories, quota: quota.snapshot(owner.id, scan.id) };
+      for (const payload of [oldPayload, { ...oldPayload, intent: 'automatic' }]) {
+        const denied = await post(payload);
+        assert.equal(denied.status, 403);
+        assert.equal(denied.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(await denied.json(), { errorCode: 'LLM_CONSENT_REQUIRED' });
+      }
+      assert.deepEqual({ sends, factories, quota: quota.snapshot(owner.id, scan.id) }, before);
+      const manual = await post({ ...oldPayload, intent: 'manual' });
+      assert.equal(manual.status, 200, await manual.text());
+      assert.equal(sends, before.sends + 1);
     });
 
     await t.test('invalid responses and receipts fail without retries or refunds after dispatch', async () => {

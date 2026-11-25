@@ -39,8 +39,11 @@ test('translation exact selection/body, separate consent, registered prepared wi
   assert.throws(() => translationQuery({ findingId, assessmentIndex: '0', language: 'ru' }));
   const input = { findingId, assessmentIndex: 0, reportVersion: 'a'.repeat(64), sourceVersion: 'b'.repeat(64), targetLanguage: 'ru',
     consent: { accepted: true, policyVersion: translationPolicy(policy) } };
-  translationRequest(input);
-  for (const patch of [{ targetLanguage: 'en' }, { text: 'client text' }, { assessmentIndex: '0' }, { sourceVersion: 'bad' }, { model: 'other' }])
+  assert.equal(translationRequest(input).intent, 'automatic');
+  assert.equal(translationRequest({ ...input, intent: 'automatic' }).intent, 'automatic');
+  assert.equal(translationRequest({ ...input, intent: 'manual' }).intent, 'manual');
+  for (const patch of [{ targetLanguage: 'en' }, { text: 'client text' }, { assessmentIndex: '0' }, { sourceVersion: 'bad' },
+    { model: 'other' }, { intent: undefined }, { intent: null }, { intent: 'retry' }])
     assert.throws(() => translationRequest({ ...input, ...patch }));
   assert.notEqual(translationPolicy(policy), policy.version);
   const prepared = prepareTranslation({ title: 'Memory issue', description: null }, policy);

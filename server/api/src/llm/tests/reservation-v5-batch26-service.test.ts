@@ -147,17 +147,23 @@ for (const failure of ['unknown', 'invalid', 'stale-report', 'stale-policy', 're
       if (failure === 'commit-failure') f.db.exec('DROP TRIGGER batch26_commit_fail');
       assert.deepEqual(f.competitor.readSummary(f.owner, report, f.snapshot.summaryPolicy), value);
       assert.deepEqual(tableRows(f.db).slice(0, 3), before.slice(0, 3));
-      const retained = f.db.prepare('SELECT content FROM llm_summary').get() as { content: string };
-      const hold = JSON.parse(retained.content) as { version: string; previous: string; deadline: number };
-      assert.equal(hold.version, 'durable-summary-reservation-v1', 'postdispatch failures retain the hold, not just its previous visible summary');
-      assert.equal(hold.previous, (before[3][0] as { content: string }).content);
-      const now = Date.now;
-      try {
-        Date.now = () => hold.deadline + 1;
+      if (failure === 'unknown' || failure === 'abort') {
+        const retained = f.db.prepare('SELECT content FROM llm_summary').get() as { content: string };
+        const hold = JSON.parse(retained.content) as { version: string; previous: string; deadline: number };
+        assert.equal(hold.version, 'durable-summary-reservation-v1', 'UNKNOWN/in-flight failures retain the hold and previous visible summary');
+        assert.equal(hold.previous, (before[3][0] as { content: string }).content);
+        const now = Date.now;
+        try {
+          Date.now = () => hold.deadline + 1;
+          const next = f.store.reserveSummary(f.owner, report.scanId, Date.now() + 60000);
+          f.store.releaseSummary(f.owner, report.scanId, next);
+        } finally { Date.now = now; }
+      } else {
+        assert.deepEqual(tableRows(f.db), before, 'conclusively settled usage restores the exact prior bytes immediately, without refund');
         const next = f.store.reserveSummary(f.owner, report.scanId, Date.now() + 60000);
         f.store.releaseSummary(f.owner, report.scanId, next);
-      } finally { Date.now = now; }
-      assert.equal(hashValue(tableRows(f.db)), hashValue(before), 'only explicit same-scope expiry acquisition restores previous bytes');
+      }
+      assert.equal(hashValue(tableRows(f.db)), hashValue(before), 'cleanup or explicit UNKNOWN expiry preserves previous bytes');
       const quota = new Database(f.quotaPath, { readonly: true });
       try {
         const rows = quota.prepare('SELECT state,input,output,cost FROM quota_attempt').all();

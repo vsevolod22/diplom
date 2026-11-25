@@ -113,7 +113,9 @@ if (process.argv[2] === '--lifetime-race-child') {
     checkedQuotaMonetaryPolicy(c.quota);
     const absent = quotaPolicyFromEnvironment({ ...environment, LLM_QUOTA_LIFETIME_USER_COST_MICROS: undefined })!;
     assert.ok(absent); assert.equal(Object.hasOwn(absent, 'lifetimeUserCostMicros'), false);
-    const { lifetimeUserCostMicros: _lifetime, version: _version, ...withoutLifetime } = c.quota;
+    const { lifetimeUserCostMicros, version, ...withoutLifetime } = c.quota;
+    assert.equal(lifetimeUserCostMicros, 5_000_000);
+    assert.equal(version, c.quota.version);
     assert.equal(absent.version, createHash('sha256').update(JSON.stringify(withoutLifetime)).digest('hex'));
     assert.notEqual(c.quota.version, absent.version);
     assert.notEqual(contract({ LLM_QUOTA_LIFETIME_USER_COST_MICROS: '4999999' }).approval.version, c.approval.version);

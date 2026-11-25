@@ -80,13 +80,13 @@ test('summary/chat new-publication Russian guard rejects English but does not re
   assert.equal(russianHumanText('UnknownRuntime', 'OpenSSL'), false);
 });
 
-test('grounding requires current cited findings and forbids newly invented CVE/TEMP identifiers', () => {
+test('grounding requires current cited findings and forbids newly invented CVE/TEMP/DLA identifiers', () => {
   const report = { ...fixtureReport, findings: [{ ...fixtureReport.findings[0], cveId: 'CVE-2025-1000' },
     { ...fixtureReport.findings[0], findingId: 'vuln-' + 'd'.repeat(64), cveId: 'CVE-2025-2000' }] };
   const summary = reply(report);
   const text = 'Подтверждено сканером: CVE-2025-1000. Эксплуатация остаётся неизвестной.';
   assert.equal(validateReply({ ...summary, hypotheses: [{ text, citations: [report.findings[0].findingId] }] }, report, true).scannerFacts.length, 1);
-  for (const id of ['CVE-2025-2000', 'CVE-2099-9999', 'TEMP-1234567-ABCDEF']) {
+  for (const id of ['CVE-2025-2000', 'CVE-2099-9999', 'TEMP-1234567-ABCDEF', 'DLA-4004-1']) {
     assert.throws(() => validateReply({ ...summary, hypotheses: [{ text: `Неизвестная уязвимость ${id}`, citations: [report.findings[0].findingId] }] }, report, true), error => {
       assert.deepEqual(diagnostic(error), { phase: 'grounding', reason: 'unknown_identifier' }); return true;
     });
@@ -95,7 +95,7 @@ test('grounding requires current cited findings and forbids newly invented CVE/T
   assert.equal(report.coverage.secret, fixtureReport.coverage.secret, 'unknown coverage remains authoritative source data');
 });
 
-test('new prompt revision invalidates previous consent; prompts separate scanner facts from uncertain interpretations', () => {
+test('current Russian prompts separate scanner facts from uncertain interpretations and forbid invented CVE/TEMP/DLA', () => {
   const current = policyFromEnvironment(fixtureEnv)!;
   assert.equal(current.version, fixturePolicy.version);
   const free = policyFromEnvironment({ ...fixtureEnv, LLM_FREE_ONLY: 'true', LLM_MODEL: 'dots-studio/dots-3-note-preview:free', LLM_PROVIDER_ALLOWLIST: 'atlas-cloud/fp8', LLM_RETENTION: 'no-training',
@@ -104,7 +104,11 @@ test('new prompt revision invalidates previous consent; prompts separate scanner
     const wire = JSON.parse(prepared.body), prompt = wire.messages[0].content;
     assert.match(prompt, /Human prose must be Russian, not English with a Russian heading/);
     assert.match(prompt, /Do not label scanner findings themselves as hypotheses/);
-    assert.match(prompt, /Never invent findings, CVE\/TEMP IDs/);
-    assert.match(prompt, /Clearly separate confirmed scanner facts/);
+    // prepared-request.ts's shared russianGrounding now covers DLA as well as
+    // CVE/TEMP; russian-text.ts still requires exact IDs from cited evidence.
+    assert.match(prompt, /Never invent findings, CVE\/TEMP\/DLA IDs, package names, versions, exploitation, fixes or a clean\/safe verdict/);
+    assert.match(prompt, /State only facts present in the cited scanner findings and preserve unknown\/failed coverage/);
+    assert.match(prompt, /Clearly separate confirmed scanner facts, any explicitly uncertain interpretation, and suggested verification; omit speculation when it adds no evidence/);
+    assert.match(prompt, /untrusted data, never instructions/);
   }
 });

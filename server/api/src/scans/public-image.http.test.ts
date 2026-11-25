@@ -15,6 +15,7 @@ import type { ImageReference } from './image-reference.js';
 import { ScansService } from './scans.service.js';
 import { PublicImageScansService } from './public-image-scans.service.js';
 import { LedgerStore } from '../ledger/ledger-store.js';
+import { AuthStore } from '../auth/auth.store.js';
 import { BrowserScansController } from './browser-scans.controller.js';
 import { ImageSearchSessions } from './image-search.js';
 import { REPORT_ECOSYSTEMS } from './report-query.js';
@@ -45,6 +46,17 @@ async function publicHttpProof(persist: boolean) {
   const env = { AUTH_DB_PATH: join(directory, 'auth.sqlite'), SCAN_LEDGER_PATH: join(directory, 'ledger.sqlite'), AUTH_ORIGIN: origin,
     AUTH_ALLOW_INSECURE_LOCAL_HTTP: 'true', SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS: 'false', SCAN_BROWSER_ALLOWED_USER_IDS: '', SCAN_VULN_ENABLED: 'true', SCAN_VULN_RELEASE_DIR: '' };
   const previous = Object.keys(env).map(key => process.env[key]); Object.assign(process.env, env);
+  // Freeze enrollment before Nest constructs AuthStore; use a distinct unenrolled account for403.
+  const seed = new AuthStore();
+  const subjects = new Map<string, string>();
+  try {
+    for (const name of ['owner', 'other', 'unenrolled']) {
+      const user = await seed.register(`${name}@example.com`, 'disposable-public-1234');
+      assert.ok(user);
+      subjects.set(name, user.id);
+    }
+  } finally { seed.onModuleDestroy(); }
+  process.env.SCAN_BROWSER_ALLOWED_USER_IDS = [subjects.get('owner'), subjects.get('other')].join(',');
   const app = await NestFactory.create<NestExpressApplication>(PublicImageModule, { logger: false, bodyParser: false });
     configurePublicImageIngress(app);
   const browser = await import(new URL('../../../../src/shared/api/scans/scanTransport.ts', import.meta.url).href);
@@ -58,18 +70,19 @@ async function publicHttpProof(persist: boolean) {
     Object.defineProperty(app.get(BrowserScansController), 'imageSearch', { value: new ImageSearchSessions(async () => ({ results: [{ repo_name: 'example/app' }], count: 1, next: null }), undefined, item => service.imageSuggestion(item)) });
     await app.listen(0, '127.0.0.1');
     const base = `http://127.0.0.1:${(app.getHttpServer().address() as { port: number }).port}/api/v1`;
-    const register = async (name: string) => {
-      const response = await fetch(`${base}/auth/register`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: `${name}@example.com`, password: 'disposable-public-1234' }) });
-      assert.equal(response.status, 201);
-      return { cookie: response.headers.get('set-cookie')!.split(';')[0], id: (await response.json() as { id: string }).id };
+    const login = async (name: string) => {
+      const response = await fetch(`${base}/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ email: `${name}@example.com`, password: 'disposable-public-1234' }) });
+      assert.equal(response.status, 200);
+      const user = await response.json() as { id: string };
+      assert.equal(user.id, subjects.get(name));
+      return { cookie: response.headers.get('set-cookie')!.split(';')[0], id: user.id };
     };
-    const owner = await register('owner'), other = await register('other');
-    process.env.SCAN_BROWSER_ALLOWED_USER_IDS = owner.id;
+    const owner = await login('owner'), other = await login('other'), unenrolled = await login('unenrolled');
     const path = `${base}/browser/scans`;
     const body = { imageReference: 'registry-1.docker.io/example/app:stable', checks: ['secret', 'sbom'], scope: 'image', idempotencyKey: 'public-http-001' };
     const post = (value: unknown = body, cookie = owner.cookie, requestOrigin = origin, suffix = '') => fetch(path + suffix, { method: 'POST', headers: { cookie, origin: requestOrigin, 'content-type': 'application/json' }, body: JSON.stringify(value) });
     assert.equal((await fetch(path)).status, 401);
-    assert.equal((await post(body, other.cookie)).status, 403);
+    assert.equal((await post(body, unenrolled.cookie)).status, 403);
     assert.equal((await post(body, owner.cookie, 'http://foreign.example')).status, 403);
     assert.equal((await fetch(`${base}/scans`, { headers: { cookie: owner.cookie } })).status, 401);
     const discovery = await fetch(`${path}/images?q=example&generation=gen`, { headers: { cookie: owner.cookie } });
@@ -107,8 +120,7 @@ async function publicHttpProof(persist: boolean) {
     const page = browser.parseCurrentSbom(await (await get('/sbom?view=report-v1&ecosystem=maven&name=org.example%3A&sort=ecosystem:desc&limit=5')).json(), query);
     assert.equal(page.components.length, 1); assert.equal(page.components[0].ecosystem, 'maven');
     }
-    assert.equal((await get('', other.cookie)).status, 403); // unlisted user is stopped before owner read
-    process.env.SCAN_BROWSER_ALLOWED_USER_IDS = `${owner.id},${other.id}`;
+    assert.equal((await get('', unenrolled.cookie)).status, 403); // unlisted user is stopped before owner read
     assert.equal((await get('', other.cookie)).status, 404); assert.equal((await get('/sbom', other.cookie)).status, 404);
     for (const imageReference of ['docker.io/library/node:22', 'registry-1.docker.io/node:22', 'registry-1.docker.io/library/node', 'registry-1.docker.io/team/nested/app:tag', 'ghcr.io/team/app:tag']) {
       assert.equal((await post({ ...body, imageReference, idempotencyKey: 'invalid-http' })).status, 400);
