@@ -110,12 +110,17 @@ test('actual cookie Nest → durable history → current report/cache → real a
     assert.equal(denied.status, 404); assert.equal(await denied.text(), await missing.text());
     assert.equal(llm.history().cache.lookups, 0); assert.equal(sends, 0); assert.equal(reads, 0);
     const h = await context();
+    assert.equal(Object.hasOwn(h, 'requiresSavedConsent'), false, 'standalone context keeps its existing wire shape');
     const pin = { epoch: h.epoch, revision: h.revision, reportVersion: h.reportVersion, mutationId: randomUUID(),
       text: 'Never change the deployment without approval.', findingIds: ['secret-0-1'] };
     assert.equal((await post('history/decision', pin)).status, 200); assert.equal(sends, 0);
     assert.equal((await post('history/decision', pin)).status, 200, 'durable decision dedup despite stale expected revision');
         assert.equal((await post('history/decision', { ...pin, text: 'Changed decision.' })).status, 409, 'changed replay refuses');
-    const input = await request(), response = await post('chat', input); assert.equal(response.status, 200, await response.clone().text());
+    const input = await request();
+    const publicConsent = await post('chat', { ...input, consent: { ...input.consent, grantRevision: 'a'.repeat(32) } });
+    assert.equal(publicConsent.status, 403); assert.deepEqual(await publicConsent.json(), { errorCode: 'LLM_CONSENT_REQUIRED' });
+    assert.equal(sends, 0);
+    const response = await post('chat', input); assert.equal(response.status, 200, await response.clone().text());
     assert.ok(Buffer.byteLength(await response.clone().text()) <= HISTORY.scopeBytes, 'ordinary actual HTTP completion response is bounded');
     const complete = await response.json() as { revision: number; turnId: string; deliveryMode: string; reply: { kind: string } };
     assert.equal(complete.deliveryMode, 'completed-response'); assert.equal(complete.reply.kind, 'hypothesis'); assert.equal(sends, 1);

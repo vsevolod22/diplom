@@ -16,6 +16,7 @@ import { openRouterRuntime } from '../provider-runtime.js';
 import { OpenRouterProvider } from '../openrouter-provider.js';
 import type { GuardedTransport } from '../openrouter-transport.js';
 import { FixtureQuotaLedger, quotaPolicy, quotaEnv } from './quota-fixtures.js';
+import { fixtureChatGrant, fixtureChatPolicy } from './public-chat-consent.fixture.js';
 import { quotaPolicyFromEnvironment } from '../quota-policy.js';
 import { openAiDisclosure, CHAT_SENT_DATA, CHAT_LOCAL_RETENTION } from '../provider-browser-contract.js';
 import type { LlmQuotaRuntime } from '../quota-runtime.js';
@@ -346,7 +347,8 @@ test('batch26 actual service manual decisions retain full sources; failed durabl
       () => { held++; return () => { held--; }; }, origin, runtime);
     const user = await auth.register('chat-boundary-batch26@example.invalid', 'synthetic-batch26-password-1234');
     assert.ok(user);
-    const cookie = `demo_session=${auth.createSession(user.id)}`;
+    const token = auth.createSession(user.id);
+    const cookie = `demo_session=${token}`;
     const requestFor = (body: unknown) => {
       const request = Object.assign(new EventEmitter(), { method: 'POST', url: `/api/v1/browser/scans/${full.scanId}/llm/chat`,
         headers: { cookie, origin, 'content-type': 'application/json', 'content-length': String(bytes(body)) },
@@ -375,11 +377,13 @@ test('batch26 actual service manual decisions retain full sources; failed durabl
     assert.deepEqual(db.prepare('SELECT * FROM history_head ORDER BY scope').all(), before,
       'aggregate manual decision refusal preserves accepted full facts and revision');
     currentReport = full;
+    const policyVersion = fixtureChatPolicy(service, requestFor(body), full.scanId);
+    const consent = fixtureChatGrant(auth, token, policyVersion);
     const reserve = quota.reserve.bind(quota);
     t.mock.method(quota, 'reserve', (...args: Parameters<typeof reserve>) => { reservations++; return reserve(...args); });
     db.exec("CREATE TRIGGER batch26_refuse_padding BEFORE INSERT ON history_completion_space BEGIN SELECT RAISE(ABORT,'synthetic allocation refusal'); END");
     const generate = { epoch: retained.epoch, revision: retained.revision, mutationId: randomUUID(), reportVersion: full.reportVersion,
-      question: 'Что проверить?', consent: { accepted: true, policyVersion: snapshot.chatVersion } };
+      question: 'Что проверить?', consent };
     await assert.rejects(service.generate(requestFor(generate), full.scanId, generate, new AbortController().signal),
       error => error instanceof HttpException && error.getStatus() === 503);
     assert.deepEqual({ sends, reservations, held }, { sends: 0, reservations: 0, held: 0 });

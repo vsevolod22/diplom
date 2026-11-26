@@ -161,6 +161,7 @@ export const summaryReplySchema = z
     );
   });
 export type SummaryContext = z.infer<typeof summaryContextSchema>;
+export type SummaryIntent = 'automatic' | 'explicit';
 export type SummaryReply = z.infer<typeof summaryReplySchema>;
 export type SummarySource = {
   findingId: string;
@@ -354,6 +355,8 @@ export function summaryErrorMessage(error: unknown): string {
   const code = error instanceof SummaryError ? error.code : '';
   if (code === 'LLM_NO_EVIDENCE')
     return 'Для разбора недостаточно находок. Это не означает, что образ безопасен.';
+  if (code === 'LLM_CONSENT_REQUIRED')
+    return 'Сервер не подтвердил согласие на ИИ-разбор. Проверьте настройки аккаунта. Отчёт сканеров доступен.';
   if (code === 'LLM_STALE_POLICY')
     return 'Условия ИИ-разбора изменились. Обновите условия и проверьте согласие в настройках аккаунта перед новым разбором. Отчёт сканеров доступен.';
   if (code === 'LLM_STALE_REPORT')
@@ -554,7 +557,8 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
       if (!matchesSummaryTuple(reply, context)) throw new SummaryError('STALE');
       return reply;
     },
-    async summary(context: SummaryContext, signal: AbortSignal) {
+    async summary(context: SummaryContext, signal: AbortSignal, intent: SummaryIntent) {
+      if (intent !== 'automatic' && intent !== 'explicit') throw new SummaryError('INVALID_INTENT');
       if (context.unavailableReason === 'LLM_SUMMARY_UNSUPPORTED_REPORT')
         throw new SummaryError(context.unavailableReason);
       if (!context.enabled || !context.policyVersion) throw new SummaryError('LLM_CONFIGURATION_UNAVAILABLE');
@@ -562,6 +566,9 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
         await request(context.scanId, 'summary', signal, {
           reportVersion: context.reportVersion,
           consent: { accepted: true, policyVersion: context.policyVersion },
+          // Both pre-intent and current durable public APIs emit this field. It selects
+          // the request shape, not support for the opt-out check. Never retry unmarked.
+          ...(context.summaryResultRead !== undefined ? { intent } : {}),
         }),
       );
       if (!matchesSummaryTuple(reply, context)) throw new SummaryError('STALE');

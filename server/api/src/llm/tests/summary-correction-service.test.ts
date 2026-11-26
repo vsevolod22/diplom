@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { HttpException, NotFoundException } from '@nestjs/common';
-import { AuthStore } from '../../auth/auth.store.js';
+import { AuthStore, REPORT_PREFERENCES_REVISION } from '../../auth/auth.store.js';
 import { PUBLIC_IMAGE_PROFILE } from '../../oci/public-image-policy.js';
 import { LlmRuntime, LlmService } from '../llm.service.js';
 import { HistoryStore } from '../history-store.js';
@@ -126,12 +126,16 @@ async function fixture(t: TestContext, initialReport: ReportContext = report) {
   const reports = { read, withSummaryReport: <T>(_identity: unknown, _scanId: string, action: (value: ReportContext) => T) => action(read()) } as unknown as ReportReader;
   const service = new LlmService(reports, runtime, { ledger: () => ledger } as LlmQuotaRuntime, auth, origin, history);
   const snapshot = runtime.resolve()!;
-  const body = { reportVersion: report.reportVersion, consent: { accepted: true, policyVersion: snapshot.version } };
+  const body = { intent: 'explicit', reportVersion: report.reportVersion, consent: { accepted: true, policyVersion: snapshot.version } };
   const request = { headers: { cookie: `demo_session=${token}`, origin, 'content-type': 'application/json',
     'content-length': String(Buffer.byteLength(JSON.stringify(body))) }, socket: { remoteAddress: '127.0.0.1' } };
-  const generate = (signal = new AbortController().signal) => service.summaryForBrowser(request, report.scanId, body, signal);
+  const generate = (signal = new AbortController().signal, intent = 'explicit') =>
+    service.summaryForBrowser(request, report.scanId, { ...body, intent }, signal);
+  const secondSession = auth.sessionForToken(auth.createSession(user.id))!;
+  const setAutomation = (autoSummary: boolean) => auth.putReportPreferences(secondSession,
+    { subject: user.id, language: 'original', autoSummary, revision: REPORT_PREFERENCES_REVISION });
   return { service, runtime, auth, history, ledger, db, quotaDb, snapshot, user, request, generate, rows, stored, chat, hold,
-    sends, reservations, releases, observations, preparedReports, correctionReports, rejectionReached, operationFinished,
+    sends, reservations, releases, observations, preparedReports, correctionReports, rejectionReached, operationFinished, setAutomation,
     get credentialReads() { return credentialReads; },
     setModes(value: Mode[]) { modes = value; },
     setBeforeGuard(value: typeof beforeGuard) { beforeGuard = value; }, setAfterSend(value: typeof afterSend) { afterSend = value; },
@@ -151,7 +155,8 @@ test('summary correction makes exactly two independently accounted attempts with
   const f = await fixture(t);
   try {
     const chat = f.chat();
-    const publication = await f.generate();
+    f.setAutomation(true);
+    const publication = await f.generate(undefined, 'automatic');
     assert.equal(f.sends.length, 2); assert.equal(f.reservations.length, 2);
     assert.equal(f.preparedReports.length, 1); assert.equal(f.correctionReports.length, 1);
     assert.strictEqual(f.correctionReports[0], f.preparedReports[0], 'never reselect or drop context');
@@ -173,6 +178,25 @@ test('summary correction makes exactly two independently accounted attempts with
     f.service.readSummary(f.request, report.scanId).write(() => {});
     assert.deepEqual(f.rows(), rows); assert.deepEqual(f.stored(), stored); assert.equal(f.sends.length, 2);
     assert.deepEqual(f.chat(), chat);
+  } finally { f.close(); }
+});
+
+test('revoking automatic summary before the paid correction sends preserves the first charge and releases the unused hold', async t => {
+  const f = await fixture(t);
+  try {
+    f.setAutomation(true);
+    f.setBeforeGuard(index => { if (index === 1) f.setAutomation(false); });
+    await assert.rejects(f.generate(undefined, 'automatic'), code('LLM_PROVIDER_UNAVAILABLE'));
+    assert.equal(f.sends.length, 1);
+    assert.equal(f.reservations.length, 2);
+    assert.deepEqual(f.observations, [f.reservations[0].id]);
+    assert.equal(f.rows()[0].state, 'settled');
+    assert.equal(f.ledger.snapshot(f.user.id, report.scanId).lifetimeBudget!.usedMicros, 40);
+    assert.deepEqual(f.stored(), []);
+    f.setBeforeGuard(undefined);
+    const manual = await f.generate();
+    manual.write(() => {});
+    assert.equal(f.sends.length, 2);
   } finally { f.close(); }
 });
 

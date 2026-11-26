@@ -13,6 +13,7 @@ export type AccountSecurityAction = 'change-password' | 'revoke-all';
 type Props = {
   draft: AccountSecurityDraft;
   disabled: boolean;
+  error: string;
   pendingAction: AccountSecurityAction | 'logout' | null;
   openSection: AccountSecurityAction | null;
   onSectionChange: (section: AccountSecurityAction | null) => void;
@@ -24,6 +25,7 @@ type Props = {
 export function AccountSecurityForm({
   draft,
   disabled,
+  error,
   pendingAction,
   openSection,
   onSectionChange,
@@ -132,6 +134,11 @@ export function AccountSecurityForm({
               />
               <span>Подтверждаю смену пароля и выход на всех устройствах, включая это.</span>
             </label>
+            {openSection === 'change-password' && error ? (
+              <p role="alert" className="demo-auth__error">
+                {error}
+              </p>
+            ) : null}
             <button
               id="account-change-submit"
               className="demo-auth__submit demo-auth__submit--secondary"
@@ -189,6 +196,11 @@ export function AccountSecurityForm({
               />
               <span>Подтверждаю выход на всех устройствах, включая это.</span>
             </label>
+            {openSection === 'revoke-all' && error ? (
+              <p role="alert" className="demo-auth__error">
+                {error}
+              </p>
+            ) : null}
             <button
               id="account-revoke-submit"
               className="demo-auth__submit demo-auth__submit--danger"

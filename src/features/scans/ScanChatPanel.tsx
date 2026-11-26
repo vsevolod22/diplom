@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
-import { useReportPreferences } from '@/shared/api/preferences/reportPreferences';
+
 import type { ChatClient } from '@/shared/api/scans/llmChatClient';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import type { ReportSourceNavigate } from './reportSourceNavigation';
@@ -11,18 +11,17 @@ type Props = { status: ScanStatus; transport: ScanTransport; client?: ChatClient
 const sessionKey = () => JSON.stringify(scanSession());
 export function ScanChatPanel(props: Props) {
   const session = useSyncExternalStore(subscribeScanSession, sessionKey, sessionKey);
-  const preferences = useReportPreferences();
-  // Session, report and preference changes fence drafts and pending explicit submissions.
+
+  // Local drafts belong to this session and report, not to background preference snapshots.
   return (
     <ChatScope
-      key={JSON.stringify([session, props.status, preferences])}
+      key={JSON.stringify([session, props.status])}
       {...props}
-      preferences={preferences}
     />
   );
 }
 
-function ChatScope({ onNavigateSource, ...props }: Props & { preferences: ReturnType<typeof useReportPreferences> }) {
+function ChatScope({ onNavigateSource, ...props }: Props) {
   const chat = useScanChat(props);
   return <ChatView {...chat} onNavigateSource={onNavigateSource} />;
 }

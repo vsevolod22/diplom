@@ -12,8 +12,9 @@ import {
   UserRound,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ReportPreferencesPanel } from '@/features/auth/ReportPreferencesPanel';
 import { AccountBudgetPanel } from '@/features/auth/AccountBudgetPanel';
+import { ChatConsentPanel } from '@/features/auth/ChatConsentPanel';
+import { ReportPreferencesPanel } from '@/features/auth/ReportPreferencesPanel';
 import { currentDemoUser, logoutDemoUser, submitDemoCredentials } from '@/shared/api/auth/demoAuth';
 import { scanSession, subscribeScanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { useScanSession } from '@/shared/api/auth/useScanSession';
@@ -78,8 +79,10 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   const [busy, setBusy] = useState(false);
   const [pendingAction, setPendingAction] = useState<AccountSecurityAction | 'logout' | null>(null);
   const [error, setError] = useState('');
-  const [validationError, setValidationError] = useState('');
-  const entryError = validationError || error;
+  const [invalidField, setInvalidField] = useState<'email' | 'password' | null>(null);
+  const [securityErrorAction, setSecurityErrorAction] = useState<AccountSecurityAction | null>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const passwordInput = useRef<HTMLInputElement>(null);
   // Kept above the private-data gate so an ambiguous request does not erase a draft.
   const [securityDraft, setSecurityDraft] = useState({ owner: null as string | null, ...emptySecurityDraft });
   const [securitySection, setSecuritySection] = useState<{
@@ -122,6 +125,13 @@ function AuthPageScope({ mode }: { mode: Mode }) {
     mode === 'account' && !checkingSession && session.isSuccess && session.data?.id === identity.subject
       ? identity.subject
       : null;
+  const securityError =
+    securityErrorAction &&
+    confirmedOwner &&
+    securitySection.owner === confirmedOwner &&
+    securitySection.section === securityErrorAction
+      ? error
+      : '';
   const suspendSecurityFocus = useCallback(
     (id: string) => {
       if (operation.current || !identity.subject) return;
@@ -228,6 +238,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
 
   async function secureAccount(action: AccountSecurityAction) {
     if (operation.current || !mounted.current) return;
+    setSecurityErrorAction(action);
     const initial = scanSession();
     if (!initial.subject || session.data?.id !== initial.subject || securityDraft.owner !== initial.subject) {
       setError('Введите текущий пароль для подтверждённого аккаунта.');
@@ -300,15 +311,13 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   async function authenticate(action: 'login' | 'register' | 'logout') {
     if (operation.current || !mounted.current) return;
     if (action !== 'logout') {
-      const normalizedEmail = normalizeAuthEmail(email);
-      if (!normalizedEmail || !validAuthPassword(password)) {
+      const field = !normalizeAuthEmail(email) ? 'email' : !validAuthPassword(password) ? 'password' : null;
+      setInvalidField(field);
+      if (field) {
         setError('');
-        setValidationError(
-          normalizedEmail ? PASSWORD_HINT : 'Введите корректный email длиной не более 254 байт UTF-8.',
-        );
+        (field === 'email' ? emailInput : passwordInput).current?.focus();
         return;
       }
-      setValidationError('');
     }
     const token = Symbol();
     operation.current = token;
@@ -358,6 +367,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   function logout() {
     if (operation.current) return;
     setSecuritySection({ owner: null, section: null });
+    setSecurityErrorAction(null);
     setPreferencesSection({ owner: null, open: false });
     suspendedSecurityFocus.current = null;
     void authenticate('logout');
@@ -386,7 +396,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
               <h1 id="auth-title">Аккаунт</h1>
               <p>Ваши проверки, безопасность и настройки отчётов.</p>
             </header>
-            {error ? (
+            {error && !securityError ? (
               <p role="alert" className="demo-auth__error">
                 {error}
               </p>
@@ -472,6 +482,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                       draft={securityDraft.owner === identity.subject ? securityDraft : emptySecurityDraft}
                       disabled={busy}
                       pendingAction={pendingAction}
+                      error={securityError}
                       openSection={
                         securitySection.owner === identity.subject ? securitySection.section : null
                       }
@@ -530,6 +541,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                         disabled={busy}
                       />
                     </details>
+                    {confirmedOwner ? <ChatConsentPanel subject={confirmedOwner} disabled={busy} /> : null}
                   </section>
                 </div>
                 <p className="demo-auth__account-demo">
@@ -576,43 +588,58 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                   <label htmlFor="demo-auth-email">Email</label>
                   <input
                     id="demo-auth-email"
+                    ref={emailInput}
                     name="email"
                     type="email"
                     autoComplete="email"
+                    aria-invalid={invalidField === 'email' || undefined}
+                    aria-describedby={invalidField === 'email' ? 'auth-email-error' : undefined}
                     required
                     maxLength={254}
                     value={email}
                     disabled={busy}
                     onChange={(event) => {
                       setEmail(event.target.value);
-                      setValidationError('');
+                      setInvalidField(null);
                     }}
                   />
+                  {invalidField === 'email' ? (
+                    <p id="auth-email-error" role="alert" className="demo-auth__error">
+                      Введите корректный email длиной не более 254 байт UTF-8.
+                    </p>
+                  ) : null}
                 </div>
                 <div className="demo-auth__field">
                   <label htmlFor="demo-auth-password">Пароль</label>
                   <input
                     id="demo-auth-password"
+                    ref={passwordInput}
                     name="password"
                     type="password"
                     autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                     aria-describedby="auth-password-hint"
+                    aria-invalid={invalidField === 'password' || undefined}
                     maxLength={128}
                     required
                     value={password}
                     disabled={busy}
                     onChange={(event) => {
                       setPassword(event.target.value);
-                      setValidationError('');
+                      setInvalidField(null);
                     }}
                   />
-                  <p id="auth-password-hint" className="demo-auth__hint">
+                  <p
+                    key={invalidField === 'password' ? 'invalid' : 'hint'}
+                    id="auth-password-hint"
+                    role={invalidField === 'password' ? 'alert' : undefined}
+                    className={invalidField === 'password' ? 'demo-auth__error' : 'demo-auth__hint'}
+                  >
                     {PASSWORD_HINT}
                   </p>
                 </div>
-                {entryError ? (
+                {error ? (
                   <p role="alert" className="demo-auth__error">
-                    {entryError}
+                    {error}
                   </p>
                 ) : null}
                 <button className="demo-auth__submit" type="submit" disabled={busy}>

@@ -198,6 +198,7 @@ test('legacy-empty-h7v3 actual HistoryService admission with44 empties precedes 
   const { quotaPolicyFromEnvironment } = await import('../quota-policy.js');
   const { quotaEnv } = await import('./quota-fixtures.js');
   const { makeOpenAiPolicy, syntheticOpenAiKey, openAiEnvelope, openAiReply } = await import('./openai-core.fixture.js');
+  const { fixtureChatGrant, fixtureChatPolicy } = await import('./public-chat-consent.fixture.js');
   const f = fixture(), origin = 'http://127.0.0.1:8081';
   const env = { AUTH_DB_PATH: join(f.directory, 'auth.sqlite'), AUTH_ORIGIN: origin, AUTH_ALLOW_INSECURE_LOCAL_HTTP: 'true',
     SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS: 'true', SCAN_BROWSER_ALLOWED_USER_IDS: '',
@@ -225,24 +226,27 @@ test('legacy-empty-h7v3 actual HistoryService admission with44 empties precedes 
     const user = await auth.register('legacy-empty-h7v3@example.invalid', 'synthetic-test-password-1234'); assert.ok(user);
     const token = auth.createSession(user.id), snapshot = runtime.resolve()!; assert.ok(snapshot);
     const head = f.store.readSnapshot(user.id, openAiReport.scanId);
+    const cookie = `demo_session=${token}`;
+    const readRequest = { headers: { cookie }, socket: { remoteAddress: '127.0.0.1' } };
+    const reports = { read: () => openAiReport } as unknown as import('../report-context.js').ReportReader;
+    const quotas = { ledger: () => quota } as unknown as import('../quota-runtime.js').LlmQuotaRuntime;
+    service = new HistoryService(auth, reports, runtime, quotas, () => () => { releases++; }, origin, historyRuntime);
+    const calls = ['read', 'context', 'usage'] as const;
+    const files = fingerprint(f.path);
+    for (const method of calls) { const result = service[method](readRequest, openAiReport.scanId); result.write(() => {}); }
+    assert.deepEqual(rows(f.db), before); assert.deepEqual(fingerprint(f.path), files);
+    const consent = fixtureChatGrant(auth, token, fixtureChatPolicy(service, readRequest, openAiReport.scanId));
     const body = { epoch: head.epoch, revision: head.revision, mutationId: randomUUID(), reportVersion: openAiReport.reportVersion,
-      question: 'Что проверить вручную?', consent: { accepted: true, policyVersion: snapshot.chatVersion } };
+      question: 'Что проверить вручную?', consent };
     // Exercise the real body-ingress marker without any listening socket/HTTP.
     const request = Object.assign(new EventEmitter(), { method: 'POST', url: `/api/v1/browser/scans/${openAiReport.scanId}/llm/chat`,
-      headers: { cookie: `demo_session=${token}`, origin, 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(JSON.stringify(body))) },
+      headers: { cookie, origin, 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(JSON.stringify(body))) },
       socket: { remoteAddress: '127.0.0.1' }, body: undefined as unknown });
     let middleware!: (req: unknown, res: unknown, next: () => void) => void;
     registerHistoryIngress({ use: (fn: typeof middleware) => { middleware = fn; } } as unknown as Parameters<typeof registerHistoryIngress>[0]);
     let parsed = false;
     middleware(request, { writeHead: () => assert.fail('fixture ingress rejected'), once() {}, end() {} }, () => { parsed = true; });
     request.emit('data', Buffer.from(JSON.stringify(body))); request.emit('end'); assert.equal(parsed, true);
-    const reports = { read: () => openAiReport } as unknown as import('../report-context.js').ReportReader;
-    const quotas = { ledger: () => quota } as unknown as import('../quota-runtime.js').LlmQuotaRuntime;
-    service = new HistoryService(auth, reports, runtime, quotas, () => () => { releases++; }, origin, historyRuntime);
-    const calls = ['read', 'context', 'usage'] as const;
-    const files = fingerprint(f.path);
-    for (const method of calls) { const result = service[method](request, openAiReport.scanId); result.write(() => {}); }
-    assert.deepEqual(rows(f.db), before); assert.deepEqual(fingerprint(f.path), files);
     let result: Awaited<ReturnType<typeof service.generate>>;
     try { result = await service.generate(request, openAiReport.scanId, body, new AbortController().signal); }
     catch (error) {

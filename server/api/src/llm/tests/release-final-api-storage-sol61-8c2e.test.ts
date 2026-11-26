@@ -28,6 +28,7 @@ import type { Identity } from '../../security/identity.js';
 import { MODULEAPI_ENDPOINT } from '../moduleapi-policy.js';
 import { moduleApiBackendConfiguration as configuration, moduleApiBackendQuota as quota,
   moduleApiBackendKey as key, moduleApiBackendReport as report, moduleApiBackendResponse as response } from './moduleapi-backend.fixture.js';
+import { fixtureChatGrant, fixtureChatPolicy } from './public-chat-consent.fixture.js';
 
 // Controller invocation is in-process, not a claimed HTTP socket/Nest-router test.
 // The report projection/owner lookup is an explicit fixture; auth, ingress, service,
@@ -118,7 +119,7 @@ async function fixture() {
   let history = new HistoryRuntime(historyPath);
   let service = new LlmService(reports, runtime, quotas, auth, origin, history);
   let controller = new LlmController(new BrowserIdentity(auth, origin), service);
-  const body = () => ({ reportVersion: currentReport.reportVersion, consent: { accepted: true, policyVersion: runtime.resolve()!.version } });
+  const body = () => ({ intent: 'explicit', reportVersion: currentReport.reportVersion, consent: { accepted: true, policyVersion: runtime.resolve()!.version } });
   const request = (payload: unknown = body(), token = cookie, chat = false) => {
     const data = Buffer.from(JSON.stringify(payload));
     const req = Object.assign(new EventEmitter(), { method: 'POST', url: `/api/v1/browser/scans/${report.scanId}/llm/${chat ? 'chat' : 'summary'}`,
@@ -177,8 +178,10 @@ test('release-final: controller summary/chat commit before first byte; full obje
       finally { other.close(); }
     });
     const head = f.history.readStore().readSnapshot(f.owner.id, report.scanId);
+    const policyVersion = fixtureChatPolicy(f.service.history(), f.request(), report.scanId);
+    const consent = fixtureChatGrant(f.auth, f.cookie.slice('demo_session='.length), policyVersion);
     const chatBody = { epoch: head.epoch, revision: head.revision, reportVersion: report.reportVersion, mutationId: randomUUID(),
-      question: 'Что проверить вручную?', consent: { accepted: true, policyVersion: f.runtime.resolve()!.chatVersion } };
+      question: 'Что проверить вручную?', consent };
     const req = f.request(chatBody, f.cookie, true), output = f.sink(() => {
       // Publication already holds the writer fence: the witness must be SELECT-only,
       // not a competing HistoryStore.readSnapshot BEGIN IMMEDIATE transaction.

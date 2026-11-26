@@ -97,7 +97,7 @@ async function deadlineFixture(t: TestContext) {
   } as unknown as ReportReader;
   const quotas = { ledger: () => { quotaOpens++; return f.ledger; } } as unknown as LlmQuotaRuntime;
   const service = new Service(reports, runtime, quotas, auth, origin, history);
-  const body = { reportVersion: report.reportVersion, consent: { accepted: true, policyVersion: snapshot.version } };
+  const body = { intent: 'explicit', reportVersion: report.reportVersion, consent: { accepted: true, policyVersion: snapshot.version } };
   const request = { headers: { cookie: `demo_session=${auth.createSession(user.id)}`, origin,
     'content-type': 'application/json', 'content-length': String(Buffer.byteLength(JSON.stringify(body))) },
     socket: { remoteAddress: '127.0.0.1' } };

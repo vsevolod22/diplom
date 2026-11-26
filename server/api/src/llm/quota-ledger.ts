@@ -18,7 +18,8 @@ export type QuotaBindings = { subject: string; scanId: string; reportVersion: st
 type AdmissionKind = 'free' | 'paid' | 'translation';
 type AttemptAccounting = { kind: 'free' } | { kind: 'paid' | 'translation'; snapshot: string };
 export type TranslationQuotaAttempt = Readonly<{
-  dispatch(): boolean; observe(observation: UsageObservation): boolean; release(): boolean;
+  dispatch(): boolean; dispatchGuarded(busyMs: number, beforeSend: () => void, send: () => void): boolean;
+  observe(observation: UsageObservation): boolean; release(): boolean;
 }>;
 type Row = { id: string; state: string; window: number; expires: number; input: number; output: number; cost: number;
   reserve_input: number; reserve_output: number; reserve_cost: number; receipt: string | null;
@@ -285,8 +286,38 @@ export class QuotaLedger {
     const matches = (row: Row) => row.quota_policy === snapshot && row.user_key === userKey && row.scan_key === scanKey &&
       row.request_hash === bound.requestHash && row.policy_hash === bound.policyVersion && row.report_hash === bound.reportVersion &&
       row.reserve_input === request.reserve.input && row.reserve_output === request.reserve.output && row.reserve_cost === 0;
-    return Object.freeze({ dispatch: () => this.dispatchFree(id, matches), observe: (usage: UsageObservation) => this.observeFree(id, usage, matches, 'translation'),
-      release: () => this.releaseFree(id, matches) });
+    const dispatch = () => this.dispatchFree(id, matches);
+    return Object.freeze<TranslationQuotaAttempt>({
+      dispatch,
+      dispatchGuarded: (busyMs, beforeSend, send) => {
+        if (!this.withBusyTimeout(busyMs, dispatch)) return false;
+        try {
+          const result: unknown = beforeSend();
+          if (result !== undefined) {
+            void Promise.resolve(result).catch(() => {});
+            throw quotaUnavailable();
+          }
+        } catch (error) {
+          // Only this invocation's fresh dispatch is proven unsent. Recheck the
+          // immutable binding and require untouched accounting under the write lock.
+          try {
+            this.withBusyTimeout(busyMs, () => this.write(() => {
+              const row = this.db.prepare('SELECT * FROM quota_attempt WHERE id=?').get(id) as Row | undefined;
+              if (!row || !matches(row)) return;
+              this.db.prepare(`UPDATE quota_attempt SET state='released',input=0,output=0,cost=0
+                WHERE id=? AND state='dispatched' AND receipt IS NULL
+                  AND input=reserve_input AND output=reserve_output AND cost=reserve_cost`).run(id);
+            }));
+          } catch { /* Failed cleanup retains liability and the original rejection. */ }
+          throw error;
+        }
+        // Entering the callback ends the proof of non-send, even if it throws.
+        send();
+        return true;
+      },
+      observe: usage => this.observeFree(id, usage, matches, 'translation'),
+      release: () => this.releaseFree(id, matches),
+    });
   }
   private reserveAttempt(binding: QuotaBindings, reserve: Vector, accounting: AttemptAccounting = { kind: 'free' }): string {
     return this.write(() => {

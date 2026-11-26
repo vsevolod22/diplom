@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Optional, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { AuthStore, type SessionSnapshot } from '../auth/auth.store.js';
+import { AuthStore, REPORT_PREFERENCES_REVISION, type SessionSnapshot } from '../auth/auth.store.js';
 import { tokenFrom } from '../auth/auth.controller.js';
 import { HistoryService } from './history.service.js';
 import { HistoryRuntime } from './history-runtime.js';
@@ -68,6 +68,7 @@ export class LlmRuntime {
   credentialStatus() { return publicCredentialStatus(); }
 }
 type SummaryAccess = { request: BrowserRequest; identity: Identity; session: SessionSnapshot };
+type SummaryIntent = 'automatic' | 'explicit';
 
 @Injectable()
 export class LlmService {
@@ -109,6 +110,13 @@ export class LlmService {
       return this.reports.withSummaryReport(identity, scanId, report => action(report, resolveProviderRuntime(this.runtime)));
     }, SUMMARY_STORAGE.busyMs);
   }
+  private requireSummaryPreference(access: SummaryAccess, intent?: SummaryIntent) {
+    if (intent !== 'automatic') return;
+    // Called only under the auth writer fence, using the cookie-bound session.
+    const preferences = this.auth!.getReportPreferences(access.session);
+    if (preferences.autoSummary !== true || preferences.revision !== REPORT_PREFERENCES_REVISION)
+      throw new ForbiddenException({ errorCode: 'LLM_CONSENT_REQUIRED' });
+  }
   private currentSummary(report: ReportContext, policy: ProviderRuntimeSnapshot, fresh: ReportContext, current: ProviderRuntimeSnapshot | null, signal?: AbortSignal) {
     if (signal?.aborted) throw new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
     if (fresh.reportVersion !== report.reportVersion || fresh.digest !== report.digest || fresh.platform !== report.platform)
@@ -122,7 +130,7 @@ export class LlmService {
       throw diagnose(new ServiceUnavailableException({ errorCode: 'LLM_REQUEST_ABORTED' }), 'deadline', 'timeout');
   }
   private summaryPublication(access: SummaryAccess, report: ReportContext, policy: ProviderRuntimeSnapshot, value: SummaryPublication['value'],
-    signal?: AbortSignal, expiresAt?: number): SummaryPublication {
+    signal?: AbortSignal, expiresAt?: number, intent?: SummaryIntent): SummaryPublication {
     this.assertSummaryDeadline(expiresAt);
     const body = JSON.stringify(value);
     return { value: JSON.parse(body) as SummaryPublication['value'], write: action => this.withSummary(access, report.scanId, (fresh, current) => {
@@ -133,6 +141,7 @@ export class LlmService {
       if (!stored || JSON.stringify(stored) !== body) return historyUnavailable();
       // The durable re-read/validation can itself cross expiry. Keep the original
       // generation deadline through publication, independent of timer cleanup.
+      this.requireSummaryPreference(access, intent);
       this.assertSummaryDeadline(expiresAt);
       action();
     }) };
@@ -151,21 +160,34 @@ export class LlmService {
   async summaryForBrowser(request: BrowserRequest, scanId: string, body: unknown, signal: AbortSignal): Promise<SummaryPublication> {
     const access = this.summaryAccess(request);
     const generated = await this.generatePublicSummary(access, scanId, body, signal);
-    return this.summaryPublication(access, generated.report, generated.policy, generated.value, signal, generated.expiresAt);
+    return this.summaryPublication(access, generated.report, generated.policy, generated.value, signal, generated.expiresAt, generated.intent);
   }
   private async generatePublicSummary(access: SummaryAccess, scanId: string, body: unknown, signal: AbortSignal) {
-    this.auth!.guardSession(access.session, () => this.summaryIdentity(access, true), SUMMARY_STORAGE.busyMs);
-    const report = this.reports.read(access.identity, scanId, SUMMARY_STORAGE.busyMs);
-    if (!exact(body, ['reportVersion', 'consent'])) throw new BadRequestException({ errorCode: 'LLM_INVALID_REQUEST' });
-    if (!exact(body.consent, ['accepted', 'policyVersion']) || body.consent.accepted !== true)
-      throw new ForbiddenException({ errorCode: 'LLM_CONSENT_REQUIRED' });
-    if (body.reportVersion !== report.reportVersion) throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
-    requirePublicSummaryReport(report);
+    const { report, intent, consent } = this.auth!.guardSession(access.session, () => {
+      const identity = this.summaryIdentity(access, true);
+      const report = this.reports.read(identity, scanId, SUMMARY_STORAGE.busyMs);
+      // Unmarked public POSTs are ambiguous: an already-open tab could be auto-sending.
+      // The separate standalone route still accepts its original two-field envelope.
+      if (!exact(body, ['reportVersion', 'consent', 'intent']) || (body.intent !== 'automatic' && body.intent !== 'explicit'))
+        throw new BadRequestException({ errorCode: 'LLM_INVALID_REQUEST' });
+      if (!exact(body.consent, ['accepted', 'policyVersion']) || body.consent.accepted !== true)
+        throw new ForbiddenException({ errorCode: 'LLM_CONSENT_REQUIRED' });
+      if (body.reportVersion !== report.reportVersion) throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
+      requirePublicSummaryReport(report);
+      const intent: SummaryIntent = body.intent;
+      this.requireSummaryPreference(access, intent);
+      return { report, intent, consent: body.consent };
+    }, SUMMARY_STORAGE.busyMs);
     const policy = resolveProviderRuntime(this.runtime);
     if (!policy?.durableSummary) throw configError();
-    if (body.consent.policyVersion !== policy.version) throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
+    if (consent.policyVersion !== policy.version) throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
     if (!report.findings.length) throw new ConflictException({ errorCode: 'LLM_NO_EVIDENCE' });
     const release = this.acquire(access.identity.subject), controller = new AbortController();
+    const withCurrent = <T>(action: (fresh: ReportContext) => T): T => this.withSummary(access, scanId, (fresh, current) => {
+      this.currentSummary(report, policy, fresh, current, controller.signal);
+      this.requireSummaryPreference(access, intent);
+      return action(fresh);
+    });
     const abort = () => abortDiagnostic(controller, 'caller_abort');
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
@@ -185,8 +207,7 @@ export class LlmService {
     else controller.signal.addEventListener('abort', onStopped, { once: true });
     void stopped.catch(() => {});
     try {
-      const { store, storageReservation } = this.withSummary(access, scanId, (fresh, current) => {
-        this.currentSummary(report, policy, fresh, current, controller.signal);
+      const { store, storageReservation } = withCurrent(() => {
         this.assertSummaryDeadline(expiresAt);
         const store = this.historyRuntime.summaryStore();
         const storageReservation = store.reserveSummary(access.identity.subject, scanId, expiresAt);
@@ -198,8 +219,7 @@ export class LlmService {
       let prepared = selected.prepared;
       let result: SummaryResponse;
       for (let index = 0; ; index++) {
-        this.withSummary(access, scanId, (fresh, current) => {
-          this.currentSummary(report, policy, fresh, current, controller.signal);
+        withCurrent(() => {
           this.assertSummaryDeadline(expiresAt);
           store.guardSummaryReservation(access.identity.subject, scanId, storageReservation, () => {
             ledger.withBusyTimeout(Math.min(SUMMARY_STORAGE.busyMs, ledger.policy.busyMs), () => {
@@ -216,8 +236,7 @@ export class LlmService {
         dispatched = false; observed = false; settled = false;
         let rejected = false;
         const operation = Promise.resolve().then(() => boundAttempt.generate(controller.signal,
-          dispatchAndSend => this.withSummary(access, scanId, (fresh, current) => {
-            this.currentSummary(report, policy, fresh, current, controller.signal);
+          dispatchAndSend => withCurrent(() => {
             this.assertSummaryDeadline(expiresAt);
             store.guardSummaryReservation(access.identity.subject, scanId, storageReservation, () =>
               ledger.withBusyTimeout(Math.min(SUMMARY_STORAGE.busyMs, ledger.policy.busyMs), () => {
@@ -232,6 +251,7 @@ export class LlmService {
               const identity = this.summaryIdentity(access);
               const fresh = this.reports.read(identity, scanId, SUMMARY_STORAGE.busyMs);
               this.currentSummary(report, policy, fresh, resolveProviderRuntime(this.runtime), controller.signal);
+              this.requireSummaryPreference(access, intent);
               this.assertSummaryDeadline(expiresAt);
               store.guardSummaryReservation(access.identity.subject, scanId, storageReservation, () => {});
             }, SUMMARY_STORAGE.busyMs);
@@ -254,8 +274,7 @@ export class LlmService {
               !rejected || !settled || !observed || detail?.phase !== 'content' || detail.reason !== 'invalid_json') throw error;
           // Never turn an abort/deadline race into a second paid request. Correction
           // preserves the exact selection and the original storage token/deadline.
-          this.withSummary(access, scanId, (fresh, current) => {
-            this.currentSummary(report, policy, fresh, current, controller.signal);
+          withCurrent(() => {
             this.assertSummaryDeadline(expiresAt);
             store.guardSummaryReservation(access.identity.subject, scanId, storageReservation, () => {});
           });
@@ -264,14 +283,13 @@ export class LlmService {
           prepared = policy.prepareSummaryCorrection(selected.report);
         }
       }
-      this.withSummary(access, scanId, (fresh, current) => this.currentSummary(report, policy, fresh, current, controller.signal));
+      withCurrent(() => {});
       const selection = selected.report.contextSelection;
       const value: SummaryResponse = selection ? { ...result, findingCount: report.findingCount, identifierCounts: report.identifierCounts,
         findingCounts: report.findingCounts, coverage: report.coverage, contextSelection: selection } : result;
       if (Buffer.byteLength(JSON.stringify(value)) > policy.responseBytes)
         throw new ServiceUnavailableException({ errorCode: 'LLM_RESPONSE_LIMIT' });
-      const stored = this.withSummary(access, scanId, (fresh, current) => {
-        this.currentSummary(report, policy, fresh, current, controller.signal);
+      const stored = withCurrent(fresh => {
         // Owner admission, deadline and auth/report fences stay held through the
         // token-bound FULL commit. HTTP publication follows a fresh durable read.
         return store.writeSummary(access.identity.subject, fresh, policy.summaryPolicy,
@@ -280,7 +298,7 @@ export class LlmService {
       // Commit/compaction may have finished after expiry while blocking timers.
       // Reject this operation only; its committed result remains available to GET.
       this.assertSummaryDeadline(expiresAt);
-      return { value: stored, report, policy, expiresAt };
+      return { value: stored, report, policy, expiresAt, intent };
     } catch (error) {
       if (error instanceof HttpException) throw error;
       throw new ServiceUnavailableException({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' });

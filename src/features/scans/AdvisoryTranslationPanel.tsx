@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -66,6 +67,7 @@ type Snapshot = {
   context: TranslationContext;
   readiness: TranslationReadiness;
 };
+type Operation = 'read' | TranslationIntent;
 const sessionKey = () => JSON.stringify(scanSession());
 
 export function AdvisoryTranslationPanel(props: Props) {
@@ -93,12 +95,15 @@ function TranslationScope({
   client: providedClient,
   preferences,
 }: Props & { status: ScanStatus | null; preferences: ReturnType<typeof useReportPreferences> }) {
+  const panelId = useId();
   const client = useMemo(() => providedClient ?? createAdvisoryTranslationClient(), [providedClient]);
   const current = () => client.current() && reportPreferencesCurrent(preferences, 'translation');
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState('');
+  const [operation, setOperation] = useState<Operation | null>(null);
+  const [notice, setNotice] = useState<{ action: Operation; message: string } | null>(null);
+  const pending = operation !== null;
+  const message = notice?.message;
   const [result, setResult] = useState<TranslationReply | null>(null);
   const [showTranslation, setShowTranslation] = useState(true);
   const request = useRef<AbortController | null>(null);
@@ -117,14 +122,16 @@ function TranslationScope({
     invalidate();
     setSnapshot(null);
     setResult(null);
-    setPending(false);
+    setOperation(null);
   }
-  async function readSnapshot(signal: AbortSignal, passive = false): Promise<Snapshot> {
-    if (!status || !allowed || signal.aborted) throw new TranslationError('STALE');
-    if (passive) {
-      const key = JSON.stringify(['translation-metadata', status, selection, vulnerabilityId, assessment]);
-      return runReportMetadata(key, signal, (sharedSignal) => readSnapshot(sharedSignal));
-    }
+  function readMetadata(signal: AbortSignal, refreshVersion?: number) {
+    // An explicit refresh must not rejoin a cancelled read whose queue cleanup is still pending.
+    const refresh = refreshVersion === undefined ? null : [panelId, refreshVersion];
+    const key = JSON.stringify(['translation-metadata', status, selection, vulnerabilityId, assessment, refresh]);
+    return runReportMetadata(key, signal, readSnapshot);
+  }
+  async function readSnapshot(signal: AbortSignal): Promise<Snapshot> {
+    if (!status || !allowed || signal.aborted || !current()) throw new TranslationError('STALE');
     const [context, rawReadiness, sourceVersion] = await Promise.all([
       client.context(status.scanId, selection, signal),
       client.readiness(status.scanId, signal),
@@ -150,25 +157,20 @@ function TranslationScope({
         readiness.provider.endpoint !== context.disclosure?.providers[0])
     )
       throw new TranslationError('STALE');
+    if (context.enabled && !allowAutomationDisclosure(context.disclosure, 'translation'))
+      throw new ReportAutomationError('DISCLOSURE');
     return { context, readiness };
   }
-  async function operate(action: 'read' | TranslationIntent, accepted = snapshot, automate = false) {
+  async function operate(action: Operation, accepted = snapshot, automate = false) {
     if (
       !available ||
       request.current ||
+      !current() ||
       (action !== 'read' &&
         (!accepted?.context.enabled || !accepted.context.policyVersion || !accepted.readiness.localReady))
     )
       return;
 
-    if (
-      action !== 'read' &&
-      accepted &&
-      !allowAutomationDisclosure(accepted.context.disclosure, 'translation')
-    ) {
-      setMessage(reportAutomationMessage(new ReportAutomationError('DISCLOSURE'))!);
-      return;
-    }
     const controller = new AbortController();
     const version = ++generation.current;
     request.current = controller;
@@ -188,30 +190,31 @@ function TranslationScope({
         { once: true },
       ),
     );
-    setPending(true);
+    setOperation(action);
     if (action !== 'read') {
       setResult(null);
-      setMessage('');
+      setNotice(null);
     }
     let latest: Snapshot | null = null;
     let validated: TranslationReply | null = null;
     const run = async () => {
       // Mutation tasks already own a queue slot; passive snapshots must acquire one first.
-      const before = await readSnapshot(controller.signal, action === 'read');
+      const before = await (action === 'read'
+        ? readMetadata(controller.signal, automate ? undefined : version)
+        : readSnapshot(controller.signal));
       if (!live()) return;
       latest = before;
       setSnapshot(before);
       if (action === 'read') {
         if (accepted && translationContextFence(before.context) !== translationContextFence(accepted.context))
           setResult(null);
+        setNotice((previous) => (previous?.action === 'read' ? null : previous));
         return;
       }
       if (!accepted || translationContextFence(before.context) !== translationContextFence(accepted.context))
         throw new TranslationError('STALE');
       if (!before.readiness.localReady || !before.context.enabled || !before.context.policyVersion)
         throw new TranslationError('LLM_CONFIGURATION_UNAVAILABLE');
-      if (!allowAutomationDisclosure(before.context.disclosure, 'translation'))
-        throw new ReportAutomationError('DISCLOSURE');
       if (!live()) throw new TranslationError('STALE');
       const reply = await client.translate(
         before.context,
@@ -267,15 +270,13 @@ function TranslationScope({
         ]);
         if (!live()) return;
         if (value.fence !== translationContextFence(accepted.context)) throw new TranslationError('STALE');
-        const after = await Promise.race([readSnapshot(controller.signal, true), stopped]);
+        const after = await Promise.race([readMetadata(controller.signal), stopped]);
         if (!live()) return;
         if (
           !after.readiness.localReady ||
           translationContextFence(after.context) !== translationContextFence(accepted.context)
         )
           throw new TranslationError('STALE');
-        if (!allowAutomationDisclosure(after.context.disclosure, 'translation'))
-          throw new ReportAutomationError('DISCLOSURE');
         if (!live()) return;
         setSnapshot(after);
         setResult(value.reply);
@@ -283,15 +284,15 @@ function TranslationScope({
       }
     } catch (error) {
       if (generation.current === version && current()) {
-        setSnapshot(latest ?? accepted);
+        setSnapshot(latest ?? (action === 'read' ? null : accepted));
         setResult(null);
-        setMessage(reportAutomationMessage(error) ?? translationErrorMessage(error));
+        setNotice({ action, message: reportAutomationMessage(error) ?? translationErrorMessage(error) });
       }
     } finally {
       clearTimeout(timer);
       if (generation.current === version) {
         request.current = null;
-        setPending(false);
+        setOperation(null);
       }
       controller.abort();
     }
@@ -315,7 +316,8 @@ function TranslationScope({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, preferences]);
   const context = snapshot?.context;
-  const ready = available && !!context?.enabled && snapshot?.readiness.localReady === true;
+  const ready =
+    available && !!context?.enabled && !!context.policyVersion && snapshot?.readiness.localReady === true;
   if (!allowed || !status || status.state !== 'completed') return null;
   return (
     <section
@@ -336,18 +338,20 @@ function TranslationScope({
               : 'Без обучения (no-training); отсутствие хранения не заявлено, это не ZDR; запросы могут сохраняться'}{' '}
             — декларация провайдера, не доказательство соблюдения.
           </p>
-          <button type="button" className="scan-a1__link" disabled={pending} onClick={() => void operate('read')}>
-            Обновить условия перевода
-          </button>
         </details>
       ) : null}
-      {ready && !pending && message && !result ? (
+      {available ? (
+        <button type="button" className="scan-a1__link" disabled={pending} onClick={() => void operate('read')}>
+          Обновить условия перевода
+        </button>
+      ) : null}
+      {ready && !pending && !result ? (
         <button
           type="button"
           className="scan-a1__link"
           onClick={() => void operate('manual')}
         >
-          Повторить перевод
+          {message ? 'Повторить перевод' : 'Перевести'}
         </button>
       ) : null}
       {authorized && !pending && !message && snapshot && (!snapshot.readiness.localReady || !context?.enabled) ? (
@@ -357,15 +361,20 @@ function TranslationScope({
             : 'Перевод недоступен. Показан оригинал.'}
         </p>
       ) : null}
-      {pending ? (
+      {operation !== null ? (
         <>
-          <p role="status">Готовим перевод…</p>
+          <p role="status">{operation === 'read' ? 'Проверяем условия перевода…' : 'Готовим перевод…'}</p>
           <button
             type="button"
             className="scan-a1__link"
             onClick={() => {
               clear();
-              setMessage(translationErrorMessage(new TranslationError('ABORTED')));
+              setNotice({
+                action: operation,
+                message: operation === 'read'
+                  ? 'Ожидание перевода остановлено.'
+                  : translationErrorMessage(new TranslationError('ABORTED')),
+              });
             }}
           >
             Отменить ожидание перевода

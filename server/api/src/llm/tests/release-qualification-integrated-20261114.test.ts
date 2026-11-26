@@ -52,7 +52,7 @@ for (const provider of ['moduleapi', 'openai', 'openrouter'] as const) {
       } });
       assert.equal(summary.status, 200, summary.text); assert(summaryWitness); assert.equal(f.counters.sends, 1);
       assert.equal(f.app.getHttpServer().listening, false);
-      const body = await f.chatBody(); let chatWitness = false;
+      const body = await f.chatBody(await f.grantChat()); let chatWitness = false;
       const chat = await f.post('chat', body, { headers: { accept: 'application/x-ndjson' }, beforeHead(status) {
         if (status !== 200) return;
         chatWitness = true; assert.equal(f.rows().at(-1)!.state, 'settled');
@@ -262,7 +262,7 @@ for (const provider of ['moduleapi', 'openai', 'openrouter'] as const) {
   test(`qualification: ${provider} chat UNKNOWN publishes no fake usage/reply; durable failed turn, passive restart and mutation replay`, { timeout: 15000 }, async () => {
     const f = await qualificationFixture(provider);
     try {
-      const body = await f.chatBody(); f.setMode('unknown'); let failedCommitWitness = false;
+      const body = await f.chatBody(await f.grantChat()); f.setMode('unknown'); let failedCommitWitness = false;
       const response = await f.post('chat', body, { headers: { accept: 'application/x-ndjson' }, beforeHead(status) {
         if (status !== 200) return;
         assert.equal(f.rows()[0].state, 'dispatched');
@@ -291,7 +291,7 @@ for (const provider of ['moduleapi', 'openai', 'openrouter'] as const) {
 test('qualification: controlled chat deadline cancels saved turn without refunding dispatched UNKNOWN on restart', { timeout: 15000 }, async t => {
   const f = await qualificationFixture('moduleapi', { timeoutMs: 300 });
   try {
-    const body = await f.chatBody();
+    const body = await f.chatBody(await f.grantChat());
     const response = await afterDispatchDeadline(t, f, 'chat', body);
     assert.notEqual(response.status, 200, response.text); assert.equal(f.counters.sends, 1); assert.equal(f.counters.aborted, 1);
     assert.equal(f.rows()[0].state, 'dispatched'); assert.equal(f.rows()[0].cost, f.rows()[0].reserve_cost);

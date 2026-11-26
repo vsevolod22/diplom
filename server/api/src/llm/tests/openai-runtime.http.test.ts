@@ -37,6 +37,7 @@ import { quotaEnv } from './quota-fixtures.js';
 import { completedLegacyFourCheckFixture } from './legacy-summary.fixture.js';
 import { policyFromEnvironment } from '../policy.js';
 import { fixtureEnv } from './fixtures.js';
+import { setFixtureChatGrant } from './public-chat-consent.fixture.js';
 
 function deferred() {
   let resolve!: () => void;
@@ -183,13 +184,14 @@ test('OpenAI runtime actual Nest routes: durable paid summary/chat and guarded f
   const summaryInput = async (id: string) => {
     const response = await get(id, 'context'); assert.equal(response.status, 200);
     const context = await response.json();
-    return { reportVersion: context.reportVersion, consent: { accepted: true, policyVersion: context.policyVersion } };
+    return { intent: 'explicit', reportVersion: context.reportVersion, consent: { accepted: true, policyVersion: context.policyVersion } };
   };
+  let grantRevision = '0'.repeat(32);
   const chatInput = async (id: string) => {
     const response = await get(id, 'chat/context'); assert.equal(response.status, 200);
     const h = await response.json();
     return { epoch: h.epoch, revision: h.revision, reportVersion: h.reportVersion, mutationId: randomUUID(),
-      question: 'Что проверить по находке?', consent: { accepted: true, policyVersion: h.policyVersion } };
+      question: 'Что проверить по находке?', consent: { accepted: true, policyVersion: h.policyVersion, grantRevision } };
   };
   const seed = (key: string, publicProfile = false) => {
     const scans = app!.get(LedgerStore).ledger!;
@@ -210,6 +212,9 @@ test('OpenAI runtime actual Nest routes: durable paid summary/chat and guarded f
     const id = scans.enqueue({ ...report.receipt, subject: owner, idempotencyKey: key, scope: 'image', checks: '["sbom","vuln"]', cvePolicy: CURRENT_DB_POLICY }).scanId;
     const job = scans.claim()!; assert.equal(scans.finishArchive(id, job.attempts, report, undefined, job.leaseToken), true);
     return id;
+  };
+  const setChatGrant = (policyVersion: string | null) => {
+    grantRevision = setFixtureChatGrant(app!.get(AuthStore), cookie.slice('demo_session='.length), policyVersion);
   };
   const renew = () => { cookie = `demo_session=${app!.get(AuthStore).createSession(owner)}`; };
   const revoke = () => app!.get(AuthStore).revoke(cookie.slice('demo_session='.length));
@@ -323,6 +328,13 @@ test('OpenAI runtime actual Nest routes: durable paid summary/chat and guarded f
       }
     });
     await t.test('JSON and NDJSON chat commit paid receipts before publication; mutation replay never sends twice', async () => {
+      const legacyTerms = (await chatInput(legacy)).consent.policyVersion;
+      const publicTerms = (await chatInput(publicId)).consent.policyVersion;
+      assert.notEqual(legacyTerms, publicTerms, 'same paid runtime has distinct legacy and public report disclosures');
+      setChatGrant(legacyTerms);
+      const ungranted = await post(publicId, 'chat', await chatInput(publicId));
+      assert.equal(ungranted.status, 403);
+      assert.deepEqual(await ungranted.json(), { errorCode: 'LLM_CONSENT_REQUIRED' });
       for (const accept of ['application/json', 'application/x-ndjson']) {
         const input = await chatInput(legacy), startEvent = events.length, before = sends;
         const response = await post(legacy, 'chat', input, accept);
@@ -371,14 +383,15 @@ test('OpenAI runtime actual Nest routes: durable paid summary/chat and guarded f
       }
     });
 
+    setChatGrant(null);
     await t.test('stale consent/report, foreign owner and forged DTO are rejected before any reservation or credential read', async () => {
       const id = seed('stale-inputs'), summary = await summaryInput(id), chat = await chatInput(id);
       const before = { sends, reads: credentialReads, attempts: rows().length };
       for (const [endpoint, body] of [['summary', summary], ['chat', chat]] as const) {
         assert.equal((await post(id, endpoint, { ...body, reportVersion: 'e'.repeat(64) })).status, 409);
-        assert.equal((await post(id, endpoint, { ...body, consent: { accepted: true, policyVersion: 'e'.repeat(64) } })).status, 409);
+        assert.equal((await post(id, endpoint, { ...body, consent: { ...body.consent, policyVersion: 'e'.repeat(64) } })).status, 409);
         assert.equal((await post(id, endpoint, { ...body, owner: 'forged-owner' })).status, 400);
-        assert.equal((await post(id, endpoint, { ...body, consent: { accepted: false, policyVersion: body.consent.policyVersion } })).status, 403);
+        assert.equal((await post(id, endpoint, { ...body, consent: { ...body.consent, accepted: false } })).status, 403);
         const response = await fetch(path(id, endpoint), { method: 'POST', headers: { origin, cookie: otherCookie, 'content-type': 'application/json' },
           body: JSON.stringify(body) });
         assert.equal(response.status, 404);
@@ -388,7 +401,9 @@ test('OpenAI runtime actual Nest routes: durable paid summary/chat and guarded f
     });
     await t.test('durable summary/chat commit failure never publishes success or refunds the already settled paid receipt', async () => {
       for (const operation of ['summary', 'chat'] as const) {
-        const id = seed(`commit-failure-${operation}`), input = operation === 'summary' ? await summaryInput(id) : await chatInput(id);
+        const id = seed(`commit-failure-${operation}`);
+        if (operation === 'chat') setChatGrant((await chatInput(id)).consent.policyVersion);
+        const input = operation === 'summary' ? await summaryInput(id) : await chatInput(id);
         const store = history(), before = sends;
         const commit = operation === 'summary' ? t.mock.method(store, 'writeSummary', () => { throw new Error('offline injected commit failure'); }) :
           t.mock.method(store, 'finish', () => { throw new Error('offline injected commit failure'); });
@@ -459,6 +474,7 @@ test('OpenAI runtime actual Nest routes: durable paid summary/chat and guarded f
         } finally { resume.resolve(); beforeGuard = undefined; afterSend = undefined; }
       }
     });
+    setChatGrant(null);
     await t.test('missing config refuses real routes with no OpenRouter fallback or credential reads', async () => {
       const id = seed('missing-config'), summary = await summaryInput(id), chat = await chatInput(id), before = sends, reads = credentialReads;
       configuration = null;

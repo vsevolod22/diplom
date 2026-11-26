@@ -6,6 +6,7 @@ import {
   CHAT_DELIVERY,
   createChatFrameParser,
   chatBindingSchema,
+  chatConsentInputSchema,
   chatContextSchema,
   chatHistorySchema,
   chatReadinessSchema,
@@ -83,6 +84,15 @@ export function chatErrorMessage(error: unknown) {
   if (code === 'INPUT')
     return 'Текст должен быть непустым, до 2048 UTF-8 байт, без URL, секретов и управляющих символов.';
   return 'Не удалось безопасно прочитать ответ. Обновите историю перед новым запросом; исходный отчёт сохранён.';
+}
+
+export function allowsLegacyChat() {
+  const location = globalThis.location;
+  if (!location) return false;
+  if (location.origin === 'http://127.0.0.1:8080') return true;
+  // Vite's loopback fixture servers opt in with mode: 'test'; built apps never use this path.
+  return import.meta.env?.DEV === true && import.meta.env.MODE === 'test' && location.protocol === 'http:' &&
+    ['127.0.0.1', 'localhost'].includes(location.hostname) && location.port !== '8081';
 }
 
 export function createChatClient(session = scanSession(), fetcher: typeof fetch = fetch) {
@@ -293,9 +303,18 @@ export function createChatClient(session = scanSession(), fetcher: typeof fetch 
       if (value.available && value.admission.status !== 'unavailable') throw new ChatError('INVALID');
       return bound(value, binding);
     },
-    async chat(context: ChatContext, question: string, mutationId: string, signal: AbortSignal) {
+    async chat(context: ChatContext, question: string, mutationId: string, signal: AbortSignal, grantRevision?: string) {
       if (!context.enabled || !context.policyVersion || context.pending) throw new ChatError('STALE');
       if (!validChatText(question)) throw new ChatError('INPUT');
+      const savedConsent = context.requiresSavedConsent === true;
+      if (!savedConsent && !allowsLegacyChat()) throw new ChatError('CHAT_SAVED_CONSENT_UNAVAILABLE');
+      if (savedConsent !== (grantRevision !== undefined)) throw new ChatError('INVALID');
+      const consent = chatConsentInputSchema.safeParse({
+        accepted: true,
+        policyVersion: context.policyVersion,
+        ...(savedConsent ? { grantRevision } : {}),
+      });
+      if (!consent.success) throw new ChatError('INVALID');
       const value = chatResultSchema.parse(
         await request(
           context.scanId,
@@ -308,7 +327,7 @@ export function createChatClient(session = scanSession(), fetcher: typeof fetch 
             mutationId,
             reportVersion: context.reportVersion,
             question,
-            consent: { accepted: true, policyVersion: context.policyVersion },
+            consent: consent.data,
           },
           { context, mutationId },
         ),

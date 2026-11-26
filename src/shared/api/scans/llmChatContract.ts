@@ -26,6 +26,12 @@ import { vulnerabilityIdentifierKind } from './publicVulnerabilityIdentifiers';
 import { serializedBytes, utf8Bytes } from './vulnAdvisory';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
+export const chatGrantRevisionSchema = z.string().length(32).regex(/^[a-f0-9]{32}$/);
+export const chatConsentInputSchema = z.strictObject({
+  accepted: z.literal(true),
+  policyVersion: hash,
+  grantRevision: chatGrantRevisionSchema.optional(),
+});
 const uuid = z.string().regex(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/);
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const chatBindingSchema = z.strictObject({
@@ -162,10 +168,10 @@ export const chatHistorySchema = z
       ) <= 4096
     );
   });
+const LEGACY_CHAT_SENT_DATA = 'Cleaned question, all user history/accepted decisions and selected findings with complete coverage.';
+export const PUBLIC_CHAT_SENT_DATA = 'Cleaned question, all retained user questions and accepted decisions, cited sources including from earlier reports, selected prior assistant replies, and selected current findings with complete coverage.';
 const chatDisclosureFields = {
-  sentData: z.literal(
-    'Cleaned question, all user history/accepted decisions and selected findings with complete coverage.',
-  ),
+  sentData: z.enum([LEGACY_CHAT_SENT_DATA, PUBLIC_CHAT_SENT_DATA]),
   localRetention: z.literal(
     'Durable owner+scan history until separately authorized operator lifecycle; capacity can refuse; context cache only, not output cache.',
   ),
@@ -191,12 +197,7 @@ const disclosure = z
     freeOnly: z.literal(true),
     maxPrice: z.strictObject({ prompt: z.literal(0), completion: z.literal(0), request: z.literal(0) }),
     data: scannerDisclosureData,
-    sentData: z.literal(
-      'Cleaned question, all user history/accepted decisions and selected findings with complete coverage.',
-    ),
-    localRetention: z.literal(
-      'Durable owner+scan history until separately authorized operator lifecycle; capacity can refuse; context cache only, not output cache.',
-    ),
+    ...chatDisclosureFields,
   })
   .refine(
     (v) =>
@@ -210,6 +211,7 @@ export const chatContextSchema = z
     revision: count,
     enabled: z.boolean(),
     policyVersion: hash.nullable(),
+    requiresSavedConsent: z.literal(true).optional(),
     disclosure: z
       .discriminatedUnion('provider', [disclosure, openAiChatDisclosure, moduleApiChatDisclosure])
       .nullable(),
@@ -220,7 +222,9 @@ export const chatContextSchema = z
   })
   .refine(validPublicChatMetadata)
   .refine((v) =>
-    v.enabled ? !!v.policyVersion && !!v.disclosure : v.policyVersion === null && v.disclosure === null,
+    v.enabled
+      ? !!v.policyVersion && v.disclosure?.sentData === (v.requiresSavedConsent ? PUBLIC_CHAT_SENT_DATA : LEGACY_CHAT_SENT_DATA)
+      : v.policyVersion === null && v.disclosure === null,
   );
 export const duplicateSchema = z.strictObject({
   duplicate: z.literal(true),

@@ -13,12 +13,12 @@ import { HistoryRuntime } from './history-runtime.js';
 import { configError, providerFailureFromException } from './openrouter-provider.js';
 import { resolveProviderRuntime, type LegacyProviderRuntime } from './provider-runtime.js';
 import type { ProviderRuntimeSnapshot, RuntimeAttempt } from './provider-runtime-contract.js';
-import { CHAT_SENT_DATA, CHAT_LOCAL_RETENTION, type ChatReceipt } from './provider-browser-contract.js';
+import { CHAT_SENT_DATA, PUBLIC_CHAT_SENT_DATA, CHAT_LOCAL_RETENTION, type ChatReceipt } from './provider-browser-contract.js';
 import type { LlmQuotaRuntime } from './quota-runtime.js';
 import type { QuotaLedger } from './quota-ledger.js';
 import { quotaUnavailable } from './quota-policy.js';
 import type { ReportContext, ReportReader } from './report-context.js';
-import { exact } from './response.js';
+import { exact, object } from './response.js';
 import type { IncomingMessage } from 'node:http';
 import type { ChatDelivery } from './history-delivery.js';
 import { abortDiagnostic, carryDiagnostic, stoppedDiagnostic } from './provider-diagnostic.js';
@@ -27,6 +27,14 @@ type Runtime = LegacyProviderRuntime;
 type Access = { request: BrowserRequest; identity: Identity; session: SessionSnapshot; mutation: boolean };
 export type HistoryResult = { value: unknown; write(action: () => void): void; delivery?: ChatDelivery; outputTokens?: number; release?(): void };
 const chatPolicy = (policy: ProviderRuntimeSnapshot) => policy.chatVersion;
+type PublicChatConsent = { policyVersion: string; grantRevision: string };
+type ChatPublication = { kind: 'context' | 'replay'; publicPolicyVersion?: string } | { kind: 'delivery'; consent?: PublicChatConsent };
+// Object construction order isn't part of the terms; arrays retain their wire order.
+const canonicalDisclosure = (value: unknown): unknown => Array.isArray(value) ? value.map(canonicalDisclosure) :
+  object(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalDisclosure(value[key])])) : value;
+class ChatConsentRequired extends ForbiddenException {
+  constructor() { super({ errorCode: 'LLM_CONSENT_REQUIRED' }); }
+}
 const stopped = (signal: AbortSignal): never => {
   const error = new ConflictException({ errorCode: 'LLM_REQUEST_ABORTED' });
   stoppedDiagnostic(signal, error); throw error;
@@ -38,6 +46,19 @@ export class HistoryService {
     private readonly quotas: LlmQuotaRuntime, private readonly acquire: (owner: string) => () => void,
     private readonly localOrigin: BrowserScanLocalOrigin = 'http://127.0.0.1:8080', readonly runtime = new HistoryRuntime()) {}
   close() { this.runtime.close(); this.cache.clear(); }
+  private get requiresSavedConsent() { return this.localOrigin === 'http://127.0.0.1:8081'; }
+  private chatTerms(policy: ProviderRuntimeSnapshot, report: ReportContext) {
+    const disclosure = { ...policy.disclosure(report), sentData: this.requiresSavedConsent ? PUBLIC_CHAT_SENT_DATA : CHAT_SENT_DATA,
+      localRetention: CHAT_LOCAL_RETENTION };
+    const policyVersion = this.requiresSavedConsent
+      ? hashValue(['public-chat-disclosure-v1', chatPolicy(policy), canonicalDisclosure(disclosure)]) : chatPolicy(policy);
+    return { policyVersion, disclosure };
+  }
+  private requireSavedConsent(access: Access, consent: PublicChatConsent) {
+    const saved = this.auth.getChatConsent(access.session);
+    if (saved.subject !== access.identity.subject || saved.policyVersion !== consent.policyVersion ||
+        saved.revision !== consent.grantRevision) throw new ChatConsentRequired();
+  }
   private access(request: BrowserRequest, mutation = false): Access {
     const base = browserIdentity(this.auth, request, false, this.localOrigin);
     if (mutation) {
@@ -55,23 +76,34 @@ export class HistoryService {
       return action();
     }, Math.min(busyMs, HISTORY.busyMs));
   }
-  private current(access: Access, report: ReportBinding, policy?: ProviderRuntimeSnapshot | null, signal?: AbortSignal) {
+  private current(access: Access, report: ReportBinding, policy?: ProviderRuntimeSnapshot | null, signal?: AbortSignal, publicPolicyVersion?: string) {
     if (signal?.aborted) return stopped(signal);
+    const freshPolicy = policy === undefined ? undefined : resolveProviderRuntime(this.providerRuntime);
     if (policy !== undefined) {
-      const freshPolicy = resolveProviderRuntime(this.providerRuntime);
-      if ((freshPolicy?.version ?? null) !== (policy?.version ?? null) || freshPolicy?.provider !== policy?.provider)
+      if ((freshPolicy?.version ?? null) !== (policy?.version ?? null) || freshPolicy?.provider !== policy?.provider ||
+          freshPolicy?.chatVersion !== policy?.chatVersion || freshPolicy?.chatEnabled !== policy?.chatEnabled)
         throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
     }
     const fresh = this.reports.read(access.identity, report.scanId, HISTORY.busyMs);
     if (!Object.entries(reportBinding(fresh)).every(([key, value]) => (report as Record<string, unknown>)[key] === value))
       throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
+    if (publicPolicyVersion !== undefined && (!freshPolicy?.chatEnabled || this.chatTerms(freshPolicy, fresh).policyVersion !== publicPolicyVersion))
+      throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
   }
-  private result(access: Access, report: ReportContext, head: HistoryHead, value: unknown, policy?: ProviderRuntimeSnapshot | null, signal?: AbortSignal): HistoryResult {
+  private currentChat(access: Access, report: ReportBinding, policy: ProviderRuntimeSnapshot, signal: AbortSignal, consent?: PublicChatConsent) {
+    this.current(access, report, policy, signal, consent?.policyVersion);
+    if (consent) this.requireSavedConsent(access, consent);
+  }
+  private result(access: Access, report: ReportContext, head: HistoryHead, value: unknown, policy?: ProviderRuntimeSnapshot | null,
+    signal?: AbortSignal, chat?: ChatPublication): HistoryResult {
     if (bytes(value) > HISTORY.scopeBytes) return historyUnavailable();
     return { value, write: action => this.guard(access, () => {
-      this.current(access, report, policy, signal);
-      // GET publication must stay passive too; mutation publication retains recovery.
-      const store = access.mutation ? this.runtime.store() : this.runtime.readStore();
+      const consent = chat?.kind === 'delivery' ? chat.consent : undefined;
+      this.current(access, report, policy, signal, chat?.kind === 'delivery' ? consent?.policyVersion : chat?.publicPolicyVersion);
+      if (consent) this.requireSavedConsent(access, consent);
+      // GET and public replay only publish existing data, without expiry recovery.
+      const passive = !access.mutation || (chat?.kind === 'replay' && this.requiresSavedConsent);
+      const store = passive ? this.runtime.readStore() : this.runtime.store();
       store.guardHead(access.identity.subject, report.scanId, head.epoch, head.revision, action);
     }) };
   }
@@ -89,12 +121,15 @@ export class HistoryService {
     return this.guard(access, () => {
       const report = this.reports.read(access.identity, scanId, HISTORY.busyMs), head = this.runtime.readStore().readSnapshot(access.identity.subject, scanId);
       const policy = resolveProviderRuntime(this.providerRuntime);
+      const terms = policy?.chatEnabled ? this.chatTerms(policy, report) : null;
       return this.result(access, report, head, { ...reportBinding(report), epoch: head.epoch, revision: head.revision,
-        enabled: !!policy?.chatEnabled, policyVersion: policy?.chatEnabled ? chatPolicy(policy) : null,
-        disclosure: policy?.chatEnabled ? { ...policy.disclosure(report), sentData: CHAT_SENT_DATA, localRetention: CHAT_LOCAL_RETENTION } : null,
+        enabled: !!terms, policyVersion: terms?.policyVersion ?? null,
+        ...(this.requiresSavedConsent ? { requiresSavedConsent: true } : {}),
+        disclosure: terms?.disclosure ?? null,
         limits: { questionBytes: HISTORY.questionBytes, bodyBytes: HISTORY.bodyBytes }, deliveryMode: 'completed-response', pending: !!head.pending,
         ...(report.profile ? { findingCount: report.findingCount, findingCounts: report.findingCounts,
-          identifierCounts: report.identifierCounts, coverage: report.coverage } : {}) }, policy);
+          identifierCounts: report.identifierCounts, coverage: report.coverage } : {}) }, policy, undefined,
+        { kind: 'context', publicPolicyVersion: this.requiresSavedConsent ? terms?.policyVersion : undefined });
     });
   }
   usage(request: BrowserRequest, scanId: string): HistoryResult {
@@ -147,24 +182,38 @@ export class HistoryService {
     const access = this.access(request, true);
     if (!exact(body, ['epoch', 'revision', 'mutationId', 'reportVersion', 'question', 'consent'])) return invalidHistoryRequest();
     const expected = this.expected(body), question = cleanText(body.question);
-    if (!exact(body.consent, ['accepted', 'policyVersion']) || body.consent.accepted !== true)
-      throw new ForbiddenException({ errorCode: 'LLM_CONSENT_REQUIRED' });
+    if (!exact(body.consent, this.requiresSavedConsent ? ['accepted', 'policyVersion', 'grantRevision'] : ['accepted', 'policyVersion']) ||
+        body.consent.accepted !== true) throw new ChatConsentRequired();
+    let grantRevision: string | undefined;
+    if (this.requiresSavedConsent) {
+      const revision = body.consent.grantRevision;
+      if (typeof revision !== 'string' || revision.length !== 32 || /[^a-f0-9]/.test(revision)) throw new ChatConsentRequired();
+      grantRevision = revision;
+    }
     const report = this.guard(access, () => this.reports.read(access.identity, scanId, HISTORY.busyMs));
     if (body.reportVersion !== report.reportVersion) throw new ConflictException({ errorCode: 'LLM_STALE_REPORT' });
     const policy = resolveProviderRuntime(this.providerRuntime); if (!policy?.chatEnabled) throw configError();
-    if (body.consent.policyVersion !== chatPolicy(policy)) throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
-    const inputHash = mutationInputHash(scanId, { ...expected, reportVersion: report.reportVersion }, question, chatPolicy(policy));
-    const store = this.guard(access, () => this.runtime.store());
-    const duplicate = this.guard(access, () => store.duplicate(access.identity.subject, scanId, expected.mutationId, (entry, head) =>
-      head.epoch === expected.epoch && 'question' in entry && entry.inputHash === inputHash && entry.consentPolicyVersion === chatPolicy(policy)));
-    if (duplicate) return { ...this.result(access, report, store.readSnapshot(access.identity.subject, scanId), duplicate, policy, signal),
-      delivery: { ...reportBinding(report), epoch: duplicate.epoch, revision: duplicate.revision, mutationId: expected.mutationId,
-        turnId: duplicate.id, outcome: 'duplicate', state: duplicate.state } };
-    const head = this.guard(access, () => {
-      this.current(access, report, policy, signal);
+    const policyVersion = this.requiresSavedConsent ? this.chatTerms(policy, report).policyVersion : chatPolicy(policy);
+    if (body.consent.policyVersion !== policyVersion) throw new ConflictException({ errorCode: 'LLM_STALE_POLICY' });
+    const consent = grantRevision === undefined ? undefined : { policyVersion, grantRevision };
+    const inputHash = mutationInputHash(scanId, { ...expected, reportVersion: report.reportVersion }, question, policyVersion, consent?.grantRevision);
+    const admission = this.guard(access, () => {
+      // Exact public replays acknowledge prior work without recovering, writing or sending.
+      const lookup = this.requiresSavedConsent ? this.runtime.readStore() : this.runtime.store();
+      const duplicate = lookup.duplicate(access.identity.subject, scanId, expected.mutationId, (entry, head) =>
+        head.epoch === expected.epoch && 'question' in entry && entry.inputHash === inputHash && entry.consentPolicyVersion === policyVersion);
+      if (duplicate) return { replay: { ...this.result(access, report, lookup.readSnapshot(access.identity.subject, scanId), duplicate, policy, signal,
+              { kind: 'replay', publicPolicyVersion: consent?.policyVersion }),
+        delivery: { ...reportBinding(report), epoch: duplicate.epoch, revision: duplicate.revision, mutationId: expected.mutationId,
+          turnId: duplicate.id, outcome: 'duplicate' as const, state: duplicate.state } } };
+      this.currentChat(access, report, policy, signal, consent);
+      const store = this.requiresSavedConsent ? this.runtime.store() : lookup;
       const head = store.readSnapshot(access.identity.subject, scanId);
-      if (head.epoch !== expected.epoch || head.revision !== expected.revision || head.pending) return historyConflict(); return head;
+      if (head.epoch !== expected.epoch || head.revision !== expected.revision || head.pending) return historyConflict();
+      return { store, head };
     });
+    if (admission.replay) return admission.replay;
+    const { store, head } = admission;
     const releaseCapacity = this.acquire(access.identity.subject);
     let transferred = false, released = false;
     const release = () => { if (!released) { released = true; releaseCapacity(); } };
@@ -175,6 +224,7 @@ export class HistoryService {
     let ledger: QuotaLedger | undefined, reservation: string | undefined, turnId: string | undefined;
         let observation: ChatReceipt | undefined;
             let runtimeAttempt: RuntimeAttempt<ChatReply> | undefined;
+    let dispatched = false, dispatchDenial: ChatConsentRequired | undefined;
         let admitted: { epoch: string; revision: number; requestHash: string; reservation: string } | undefined;
     try {
       if (!report.findings.length) throw new ConflictException({ errorCode: 'LLM_NO_EVIDENCE' });
@@ -182,10 +232,10 @@ export class HistoryService {
       const selected = selectPreparedHistory(report, head, question, policy.findings, ledger.policy.requestInput, policy.prepareChat,
               policy.provider !== 'OpenRouter' ? 3 : HISTORY.citations);
       const key = hashValue([access.identity.subject, access.session, store.incarnation, reportBinding(report),
-        head.epoch, head.revision, hashValue([head.turns, head.decisions]), policy.provider, policy.providerPolicyVersion, policy.version, chatPolicy(policy),
+        head.epoch, head.revision, hashValue([head.turns, head.decisions]), policy.provider, policy.providerPolicyVersion, policy.version, policyVersion,
         HISTORY.version, question, selected.context.omission.selectedFindingIds]);
       const context = this.guard(access, () => {
-        this.current(access, report, policy, controller.signal);
+        this.currentChat(access, report, policy, controller.signal, consent);
         const fresh = store.readSnapshot(access.identity.subject, scanId);
         if (fresh.epoch !== head.epoch || fresh.revision !== head.revision) return historyConflict();
         return this.cache.get(key, selected.context);
@@ -197,66 +247,73 @@ export class HistoryService {
       prepared.checkAdapter?.();
       turnId = randomUUID(); const id = turnId;
       const pending = this.guard(access, () => {
-        this.current(access, report, policy, controller.signal);
+        this.currentChat(access, report, policy, controller.signal, consent);
         return store.begin(access.identity.subject, scanId, expected.epoch, expected.revision,
           { id, mutationId: expected.mutationId, state: 'pending', question, report: reportBinding(report), createdAt: Date.now(),
-            inputHash, consentPolicyVersion: chatPolicy(policy), requestHash: prepared.hash },
+            inputHash, consentPolicyVersion: policyVersion, requestHash: prepared.hash },
           { id, sessionId: access.session.sessionId, generation: access.session.generation, accessIncarnation: access.session.accessIncarnation,
-            policyVersion: chatPolicy(policy), deadline: Date.now() + Math.max(40_000, policy.timeoutMs + 10_000), requestHash: prepared.hash });
+            policyVersion, deadline: Date.now() + Math.max(40_000, policy.timeoutMs + 10_000), requestHash: prepared.hash });
       });
       const boundLedger = ledger;
       reservation = this.guard(access, () => {
-        this.current(access, report, policy, controller.signal);
-        return store.guardPending(access.identity.subject, scanId, pending.epoch, pending.revision, id, () => boundLedger.withBusyTimeout(Math.min(HISTORY.busyMs, boundLedger.policy.busyMs), () => {
+        this.currentChat(access, report, policy, controller.signal, consent);
+        const reservation = store.guardPending(access.identity.subject, scanId, pending.epoch, pending.revision, id, () => boundLedger.withBusyTimeout(Math.min(HISTORY.busyMs, boundLedger.policy.busyMs), () => {
           runtimeAttempt = prepared.reserveAttempt(boundLedger, { subject: access.identity.subject, scanId,
             reportVersion: report.reportVersion, policyVersion: policy.providerPolicyVersion, requestHash: prepared.hash });
           return runtimeAttempt.id;
         }));
+        store.associate(access.identity.subject, scanId, pending.epoch, pending.revision, id, reservation);
+        return reservation;
       }, ledger.policy.busyMs);
-      store.associate(access.identity.subject, scanId, pending.epoch, pending.revision, id, reservation);
       const boundReservation = reservation;
       admitted = { epoch: pending.epoch, revision: pending.revision, requestHash: prepared.hash, reservation: boundReservation };
       if (!runtimeAttempt) throw quotaUnavailable();
       const reply = await runtimeAttempt.generate(controller.signal, dispatchAndSend => this.guard(access, () => {
-        this.current(access, report, policy, controller.signal);
+        try { this.currentChat(access, report, policy, controller.signal, consent); }
+        catch (error) {
+          // Adapters normalize guard failures; retain this local denial for the HTTP response.
+          if (error instanceof ChatConsentRequired) dispatchDenial = error;
+          throw error;
+        }
         store.guardPending(access.identity.subject, scanId, pending.epoch, pending.revision, id, current => {
           const p = current.pending!;
           if (p.sessionId !== access.session.sessionId || p.generation !== access.session.generation ||
             p.accessIncarnation !== access.session.accessIncarnation || p.requestHash !== prepared.hash || p.reservation !== boundReservation ||
-            p.policyVersion !== chatPolicy(policy)) return historyConflict();
+            p.policyVersion !== policyVersion) return historyConflict();
           boundLedger.withBusyTimeout(Math.min(HISTORY.busyMs, boundLedger.policy.busyMs), dispatchAndSend);
         });
       }, boundLedger.policy.busyMs), receipt => {
         // Only a successful durable observation of this exact attempt reaches here.
         observation = receipt;
-      });
+      }, () => { dispatched = true; });
       if (!observation) throw quotaUnavailable();
       const completed = this.guard(access, () => {
-        this.current(access, report, policy, controller.signal);
+        this.currentChat(access, report, policy, controller.signal, consent);
         return store.finish(access.identity.subject, scanId, pending.epoch, pending.revision, id, reply);
       }, boundLedger.policy.busyMs);
       const usage = observation;
       const result = this.result(access, report, completed, { ...reportBinding(report), epoch: completed.epoch, revision: completed.revision,
         turnId: id, deliveryMode: 'completed-response', reply, usage,
         ...(report.profile ? { findingCount: report.findingCount, findingCounts: report.findingCounts,
-          identifierCounts: report.identifierCounts, coverage: report.coverage, contextSelection: context.omission } : {}) }, policy, signal);
+          identifierCounts: report.identifierCounts, coverage: report.coverage, contextSelection: context.omission } : {}) }, policy, signal, { kind: 'delivery', consent });
       // Observation already persisted against the exact attempt; reply already committed. No receipt inference or auth boolean.
       const delivery: ChatDelivery = { ...reportBinding(report), epoch: completed.epoch, revision: completed.revision,
         mutationId: expected.mutationId, turnId: id, outcome: 'completed', reply, usage };
       transferred = true;
       return { ...result, delivery, outputTokens: policy.outputTokens, release };
-    } catch (error) {
+    } catch (cause) {
+      let error = dispatchDenial ?? cause;
       // Only this invocation's successful durable observe can establish a receipt; never inspect exception metadata/counters.
-      if (representation === 'ndjson' && admitted && turnId && !controller.signal.aborted) {
+      if (!(error instanceof ChatConsentRequired) && representation === 'ndjson' && admitted && turnId && !controller.signal.aborted) {
         try {
           const id = turnId, attempt = admitted;
           const failed = this.guard(access, () => {
-            this.current(access, report, policy, controller.signal);
+            this.currentChat(access, report, policy, controller.signal, consent);
             return store.guardPending(access.identity.subject, scanId, attempt.epoch, attempt.revision, id, current => {
               const p = current.pending!;
               if (p.sessionId !== access.session.sessionId || p.generation !== access.session.generation ||
                 p.accessIncarnation !== access.session.accessIncarnation || p.requestHash !== attempt.requestHash ||
-                p.reservation !== attempt.reservation || p.policyVersion !== chatPolicy(policy)) return historyConflict();
+                p.reservation !== attempt.reservation || p.policyVersion !== policyVersion) return historyConflict();
               if (!store.fail(access.identity.subject, scanId, attempt.epoch, id, 'failed')) return historyConflict();
               const failed = store.readSnapshot(access.identity.subject, scanId), turn = failed.turns.find(t => t.id === id);
               if (failed.epoch !== attempt.epoch || failed.revision !== attempt.revision + 1 || failed.pending ||
@@ -272,17 +329,20 @@ export class HistoryService {
           const delivery: ChatDelivery = observation
             ? Object.freeze({ ...binding, usage: observation })
             : Object.freeze({ ...binding, receipt: 'unavailable' as const });
-          const result = this.result(access, report, failed, failure ?? { errorCode: 'LLM_UNAVAILABLE' }, policy, signal);
+          const result = this.result(access, report, failed, failure ?? { errorCode: 'LLM_UNAVAILABLE' }, policy, signal, { kind: 'delivery', consent });
           carryDiagnostic(error, delivery);
           transferred = true;
           return { ...result, delivery, outputTokens: policy.outputTokens, release };
-        } catch { /* No proven current failed head: retain the safe exception path, never synthesize a delivery. */ }
+        } catch (failure) {
+          // No proven current failed head: never synthesize a delivery.
+          if (failure instanceof ChatConsentRequired) error = failure;
+        }
       }
       if (turnId) { try { store.fail(access.identity.subject, scanId, expected.epoch, turnId, controller.signal.aborted ? 'cancelled' : 'failed'); } catch { /* Saved state unavailable, never fake success. */ } }
       if (error instanceof HttpException) throw error;
       throw new ServiceUnavailableException({ errorCode: 'LLM_UNAVAILABLE' });
     } finally {
-      try { runtimeAttempt?.release(); } catch { /* No proven refund. */ }
+      if (!dispatched) { try { runtimeAttempt?.release(); } catch { /* No proven refund. */ } }
       clearTimeout(deadline); signal.removeEventListener('abort', abort); controller.abort();
       if (!transferred) release();
     }

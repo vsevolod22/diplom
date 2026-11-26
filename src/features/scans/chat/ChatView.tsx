@@ -1,7 +1,6 @@
-import { lazy, Suspense, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { lazy, Suspense } from 'react';
 import { ArrowUp, MessageCircle } from 'lucide-react';
-import { sameChatBinding, validChatText, type ChatContext, type ChatReadiness, type ChatResult, type ChatSource } from '@/shared/api/scans/llmChatContract';
-import type { ScanStatus } from '@/shared/api/scans/scanTransport';
+import { sameChatBinding, validChatText, type ChatContext, type ChatSource } from '@/shared/api/scans/llmChatContract';
 
 import { utf8Bytes } from '@/shared/api/scans/vulnAdvisory';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
@@ -15,32 +14,13 @@ import type { ReportSourceNavigate } from '../reportSourceNavigation';
 import { SafeMarkdown } from '../safeMarkdown';
 import { ChatBubble, ChatThinking } from '../ChatConversation';
 import { SCAN_CHAT_INPUT_BYTE_LIMIT } from '../scanChatInputFeedback';
-import { checkLabels, severityLabels, sourceLabel, coverageLabel, coverageReason, readinessMessages,
-  type ChatSnapshot, type ChatOperation, type chatPresentation } from './chatPresentation';
+import { checkLabels, severityLabels, sourceLabel, coverageLabel, coverageReason, readinessMessages } from './chatPresentation';
+import { ChatConsentDetails, ChatConsentHint, ChatConsentPrompt } from './ChatConsentPrompt';
+import type { useScanChat } from './useScanChat';
 
 const ChatMarkdownComposer = lazy(() => import('../ChatMarkdownComposer').then(module => ({ default: module.ChatMarkdownComposer })));
 
-type ChatViewProps = ReturnType<typeof chatPresentation> & {
-  status: ScanStatus;
-  snapshot: ChatSnapshot | null;
-  readiness: ChatReadiness | null;
-  question: string;
-  decision: string;
-  selectedIds: string[];
-  pending: boolean;
-  message: string;
-  receipt: Extract<ChatResult, { reply: unknown }>['usage'] | null;
-  operation: ChatOperation;
-  available: boolean;
-  current(): boolean;
-  refresh(): void;
-  mutate(kind: 'chat' | 'decision'): void;
-  setQuestion: Dispatch<SetStateAction<string>>;
-  setDecision: Dispatch<SetStateAction<string>>;
-  setSelectedIds: Dispatch<SetStateAction<string[]>>;
-  questionInput: RefObject<HTMLElement | null>;
-  chatContent: RefObject<HTMLDivElement | null>;
-  followLatest: RefObject<boolean>;
+type ChatViewProps = ReturnType<typeof useScanChat> & {
   onNavigateSource?: ReportSourceNavigate;
 };
 
@@ -93,9 +73,10 @@ export function ChatView({ status, snapshot, readiness, question, pending,
   message, operation, available, current, refresh, mutate, setQuestion,
   questionInput, chatContent, followLatest, onNavigateSource,
   context, questionFeedback, questionInvalid, needsReadiness,
-  generationAllowed, connection }: ChatViewProps) {
+  generationAllowed, connection, consentKey, consentStatus, acceptConsent, recheckConsent, legacyBlocked }: ChatViewProps) {
   const disclosure = context?.disclosure;
-  const noticeId = disclosure ? ' scan-chat-send-help' : ' scan-chat-compose-safety';
+  const requiresSavedConsent = context?.requiresSavedConsent === true;
+  const noticeId = disclosure || legacyBlocked ? ' scan-chat-send-help' : ' scan-chat-compose-safety';
   const operatorNotice = readinessMessages['configuration-required'];
   const connectionText = connection === readinessMessages['accounting-configuration-required']
     ? operatorNotice : connection;
@@ -217,7 +198,33 @@ export function ChatView({ status, snapshot, readiness, question, pending,
           mutate('chat');
         }}
       >
-        {disclosure ? (
+        {legacyBlocked ? (
+          <p id="scan-chat-send-help" className="scan-chat-paid-notice" role="status">
+            Сервер не поддерживает проверку сохранённого согласия. История доступна; отправка недоступна.
+          </p>
+        ) : disclosure && requiresSavedConsent ? (
+          consentStatus === 'saved' ? <ChatConsentHint disclosure={disclosure} /> :
+          consentStatus === 'checking' || consentStatus === 'read-error' ? (
+            <div className="mb-2 text-sm">
+              <p id="scan-chat-send-help" role="status">
+                {consentStatus === 'checking' ? 'Проверяем сохранённое согласие…'
+                  : 'Не удалось проверить согласие. Отправка недоступна.'}
+              </p>
+              {consentStatus === 'read-error' ? (
+                <Button type="button" variant="secondary" disabled={!available} onClick={recheckConsent}>
+                  Проверить согласие снова
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <ChatConsentPrompt key={consentKey} disclosure={disclosure}
+              saving={consentStatus === 'saving'} saveFailed={consentStatus === 'save-error'}
+              disabled={!available} onAccept={() => {
+                acceptConsent();
+                questionInput.current?.focus();
+              }} />
+          )
+        ) : disclosure ? (
           <p id="scan-chat-send-help" className="scan-chat-paid-notice">
             Отправка кнопкой или Enter — согласие на передачу провайдеру {disclosure.provider}
             {disclosure.provider === 'OpenRouter' ? ` (${disclosure.providers.join(', ')})` : ''}:
@@ -244,7 +251,7 @@ export function ChatView({ status, snapshot, readiness, question, pending,
         <div className="scan-chat-compose-field">
         <Suspense fallback={<div className="scan-chat-editor-skeleton" role="status" aria-label="Загрузка редактора" />}>
           <ChatMarkdownComposer textareaRef={questionInput} value={question} onChange={setQuestion} onSubmit={() => mutate('chat')}
-            disabled={pending && operation !== 'read'} invalid={questionInvalid}
+            disabled={pending && operation !== 'read' && operation !== 'consent'} invalid={questionInvalid}
             describedBy={`${feedbackIds}${noticeId}`} />
         </Suspense>
         <div className="scan-chat-compose-actions">
@@ -338,7 +345,12 @@ export function ChatView({ status, snapshot, readiness, question, pending,
                   {disclosure.provider} · {disclosure.model}
                   {disclosure.provider === 'OpenRouter' ? ' · регион не ограничен' : ''}.
                 </p>
-                <p>Согласие действует для указанного провайдера и версии условий.</p>
+                {requiresSavedConsent ? (
+                  <>
+                    <ChatConsentDetails disclosure={disclosure} />
+                    <p>Сохранённое согласие относится к вашему аккаунту и этой версии условий чата.</p>
+                  </>
+                ) : !legacyBlocked ? <p>Согласие действует для указанного провайдера и версии условий.</p> : null}
                 <small>Политика чата {context.policyVersion}</small>
                 <p><a href="/account#account-ai-limits">Лимиты ИИ — в аккаунте</a></p>
               </>

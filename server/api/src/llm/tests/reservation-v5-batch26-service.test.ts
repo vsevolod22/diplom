@@ -58,7 +58,7 @@ async function serviceFixture(version: 4 | 5 = 5) {
   } } as unknown as LlmQuotaRuntime;
   const service = new LlmService(reports, runtime, quotas, auth, origin, history), snapshot = runtime.resolve()!;
   assert.ok(snapshot);
-  const body = { reportVersion: report.reportVersion, consent: { accepted: true, policyVersion: snapshot.version } };
+  const body = { intent: 'explicit', reportVersion: report.reportVersion, consent: { accepted: true, policyVersion: snapshot.version } };
   const request = { headers: { cookie: `demo_session=${auth.createSession(owner)}`, origin,
     'content-type': 'application/json', 'content-length': String(Buffer.byteLength(JSON.stringify(body))) },
     socket: { remoteAddress: '127.0.0.1' } };

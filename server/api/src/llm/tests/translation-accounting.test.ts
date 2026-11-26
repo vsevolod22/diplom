@@ -103,6 +103,27 @@ test('zero-cost translation settles alongside a paid reservation at positive dai
   assert.ok(ledger.assertOpenAiReserved(pendingPaid, paidContext));
   assert.ok(ledger.dispatchOpenAi(pendingPaid, paidContext));
   assert.ok(ledger.observeOpenAi(pendingPaid, paidContext, paidReceipt));
+
+  const beforeFailure = ledger.snapshotOpenAi(paidContext);
+  const maybeSent = ledger.reserveTranslation(binding, prepared, freePolicy);
+  const sendFailure = new Error('transport failed inside send');
+  let sends = 0;
+  assert.throws(() => maybeSent.dispatchGuarded(quotaPolicy.busyMs, () => {}, () => {
+    sends++;
+    throw sendFailure;
+  }), error => error === sendFailure);
+  assert.equal(sends, 1);
+  assert.equal(maybeSent.dispatchGuarded(quotaPolicy.busyMs, () => assert.fail('already dispatched'),
+    () => assert.fail('must not send twice')), false);
+  assert.equal(maybeSent.release(), false, 'entry into send forbids release');
+  const afterFailure = ledger.snapshotOpenAi(paidContext);
+  for (const scope of ['user', 'scan'] as const) {
+    assert.deepEqual(afterFailure[scope].held, { ...beforeFailure[scope].held,
+      input: beforeFailure[scope].held.input + prepared.reserve.input,
+      output: beforeFailure[scope].held.output + prepared.reserve.output });
+  }
+  assert.ok(maybeSent.observe(freeReceipt), 'a receipt can still settle after an ambiguous send');
+  assert.deepEqual(ledger.snapshotOpenAi(paidContext).scan.held, beforeFailure.scan.held);
 });
 
 // Exercise actual JSON ingress using an in-memory stream, not a listening server/client.
@@ -421,6 +442,31 @@ for (const mode of ['capped', 'uncapped'] as const) {
           await assert.rejects(generate(), errorCode('LLM_PROVIDER_UNAVAILABLE'));
           assert.equal(sends, previousSends);
           assert.deepEqual(timed.snapshot(owner.id, scanId), before, 'deadline at the send fence releases the unsent reserve');
+
+          const db = new Database(path, { readonly: true, fileMustExist: true });
+          const latest = () => db.prepare('SELECT * FROM quota_attempt ORDER BY rowid DESC LIMIT 1').get() as Record<string, unknown>;
+          let reserved: ReturnType<typeof latest> | undefined, marked: ReturnType<typeof latest> | undefined;
+          beforeSend = () => { reserved = latest(); };
+          const withBusyTimeout = timed.withBusyTimeout.bind(timed);
+          const advance = fake.mock.method(timed, 'withBusyTimeout', <T>(ms: number, action: () => T) => {
+            const result = withBusyTimeout(ms, action);
+            if (reserved && !marked && result === true) {
+              // Simulate synchronous dispatch fencing crossing the deadline, without firing timers.
+              marked = latest();
+              now += allowedMs;
+              fake.mock.timers.setTime(Date.now() + allowedMs);
+            }
+            return result;
+          });
+          try {
+            await assert.rejects(generate(), errorCode('LLM_PROVIDER_UNAVAILABLE'));
+            assert.equal(sends, previousSends);
+            assert.equal(reserved?.state, 'reserved');
+            assert.deepEqual(marked, { ...reserved, state: 'dispatched' });
+            assert.deepEqual(latest(), { ...reserved, state: 'released', input: 0, output: 0, cost: 0 });
+            assert.deepEqual(timed.snapshot(owner.id, scanId), before, 'post-dispatch deadline restores both scopes without touching prior liabilities');
+            assert.deepEqual(lifetime(), money);
+          } finally { advance.mock.restore(); db.close(); }
         } finally {
           beforeSend = undefined; afterSend = undefined; fake.mock.timers.reset(); quotas.ledger = original; timed.close();
         }

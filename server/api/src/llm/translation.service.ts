@@ -177,10 +177,10 @@ export class TranslationService {
         const activeLedger = this.quotas.ledger();
         if (activeLedger !== ledger || activeLedger.policy.version !== quotaVersion) throw quotaUnavailable();
         checkDeadline();
-        if (!ledger.withBusyTimeout(busyMs, boundReservation.dispatch)) throw quotaUnavailable();
-        checkDeadline();
-        dispatched = true;
-        send();
+        if (!boundReservation.dispatchGuarded(busyMs, checkDeadline, () => {
+          dispatched = true;
+          send();
+        })) throw quotaUnavailable();
       }));
       const raw = await operation;
       if (!observed || !dispatched) throw quotaUnavailable();
@@ -202,7 +202,7 @@ export class TranslationService {
       }
       throw new ServiceUnavailableException({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' });
     } finally {
-      if (reservation) { try { reservation.release(); } catch { /* Dispatched liability is never refunded. */ } }
+      if (reservation) { try { reservation.release(); } catch { /* Failed cleanup leaves the reservation held. */ } }
       clearTimeout(deadline); signal.removeEventListener('abort', abort); controller.abort();
       if (!transferred) release();
     }

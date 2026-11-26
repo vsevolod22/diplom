@@ -20,6 +20,7 @@ import { OpenAiProvider } from '../openai-provider.js';
 import { createOpenAiRuntime } from '../provider-runtime.js';
 import type { ReportContext, ReportReader } from '../report-context.js';
 import type { LlmQuotaRuntime } from '../quota-runtime.js';
+import { fixtureChatGrant, fixtureChatPolicy } from './public-chat-consent.fixture.js';
 
 function fingerprint(paths: string[]) {
   return paths.flatMap(path => ['', '-journal', '-wal', '-shm'].map(suffix => {
@@ -103,15 +104,17 @@ test('h7v3 uncapped paid chat stub admits44 legacy empties once, commits durably
     const oldRows = () => db.prepare(`SELECT rowid,scope,epoch,revision,hex(CAST(content AS BLOB)) content_bytes,content_hash
       FROM history_head WHERE scope!=? ORDER BY rowid`).all(hashValue([user.id, report.scanId]));
     const before = oldRows(); assert.equal(before.length, 44);
+    const token = auth.createSession(user.id);
     const request = Object.assign(new EventEmitter(), { method: 'POST', url: `/api/v1/browser/scans/${report.scanId}/llm/chat`,
-      headers: { cookie: `demo_session=${auth.createSession(user.id)}`, origin, 'content-type': 'application/json', 'content-length': '0' },
+      headers: { cookie: `demo_session=${token}`, origin, 'content-type': 'application/json', 'content-length': '0' },
       socket: { remoteAddress: '127.0.0.1' }, body: undefined as unknown });
     const acquire = () => { assert.equal(ownerHeld, false); ownerHeld = true;
       return () => { assert.equal(ownerHeld, true); ownerHeld = false; releases++; }; };
     service = new HistoryService(auth, reports, providerRuntime, quotas, acquire, origin, runtime);
     const head = runtime.readStore().readSnapshot(user.id, report.scanId);
+    const consent = fixtureChatGrant(auth, token, fixtureChatPolicy(service, request, report.scanId));
     const body = { epoch: head.epoch, revision: head.revision, mutationId: randomUUID(), reportVersion: report.reportVersion,
-      question: 'Что проверить вручную?', consent: { accepted: true, policyVersion: snapshot.chatVersion } };
+      question: 'Что проверить вручную?', consent };
     request.headers['content-length'] = String(Buffer.byteLength(JSON.stringify(body)));
     let ingress!: (req: unknown, res: unknown, next: () => void) => void;
     registerHistoryIngress({ use: (fn: typeof ingress) => { ingress = fn; } } as unknown as Parameters<typeof registerHistoryIngress>[0]);

@@ -9,7 +9,7 @@ import { NestFactory } from '@nestjs/core';
 import Database from 'better-sqlite3';
 import { AppModule } from '../../app.module.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { AuthStore } from '../../auth/auth.store.js';
+import { AuthStore, REPORT_PREFERENCES_REVISION } from '../../auth/auth.store.js';
 import { LedgerStore } from '../../ledger/ledger-store.js';
 import { PublicImageModule, configurePublicImageIngress } from '../../oci/public-image.module.js';
 import { ScansService } from '../../scans/scans.service.js';
@@ -54,7 +54,8 @@ test('public summary POST retains only guarded validated results; passive owner 
   let summaryText: ((finding: SafeFinding) => string) | undefined;
   const dispatched: string[] = [];
   let summaryAllCitations = false, legacyScan = '';
-  let beforeProviderReply: (() => void) | undefined;
+  let beforeProviderReply: (() => void | Promise<void>) | undefined;
+  let beforeProviderSend: (() => Promise<void>) | undefined;
   const start = async () => {
     app = await NestFactory.create<NestExpressApplication>(overrideProvider(PublicImageModule, HistoryRuntime, new HistoryRuntime(historyPath)), { logger: false, bodyParser: false });
     configurePublicImageIngress(app);
@@ -67,13 +68,14 @@ test('public summary POST retains only guarded validated results; passive owner 
       const report = JSON.parse(JSON.parse(String(init!.body)).messages[1].content);
       const value = { scanId: report.scanId, digest: report.digest, platform: report.platform, reportVersion: report.reportVersion,
         hypotheses: [{ text: invalid ? 'CANARY-private' : summaryText?.(report.findings[0]) ?? 'Сканер сообщил о находке; эксплуатация не установлена.', citations: summaryAllCitations ? report.findings.map((f: SafeFinding) => f.findingId) : [report.findings[0].findingId] }] };
-      beforeProviderReply?.();
+      await beforeProviderReply?.();
       return new Response(JSON.stringify({ model: policy.model, usage: { prompt_tokens: 500, completion_tokens: 32, cost: 0 },
         choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(value) } }] }),
       { headers: { 'content-type': 'application/json' } });
       };
       const transport = Object.assign(response as typeof fetch, {
         sendGuarded: async (url: string, init: RequestInit, guard: BodySendGuard) => {
+          await beforeProviderSend?.();
           let result!: Promise<Response>;
           guard(() => { result = response(url, init); });
           return result;
@@ -126,11 +128,14 @@ test('public summary POST retains only guarded validated results; passive owner 
     const id = seed('initial'), foreign = seed('foreign', other.id), missing = seed('missing');
     const path = (scanId: string) => `${base}/browser/scans/${scanId}/llm`;
     const get = (scanId = id, token = cookie) => fetch(`${path(scanId)}/summary`, { headers: { cookie: token } });
-    const post = async (scanId = id) => {
+    const summaryInput = async (scanId: string) => {
       const context = await (await fetch(`${path(scanId)}/context`, { headers: { cookie } })).json();
-      return fetch(`${path(scanId)}/summary`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
-        body: JSON.stringify({ reportVersion: context.reportVersion, consent: { accepted: true, policyVersion: context.policyVersion } }) });
+      return { reportVersion: context.reportVersion, consent: { accepted: true, policyVersion: context.policyVersion } };
     };
+    const sendSummary = (scanId: string, body: unknown, token = cookie) =>
+      fetch(`${path(scanId)}/summary`, { method: 'POST', headers: { cookie: token, origin, 'content-type': 'application/json' },
+        body: JSON.stringify(body) });
+    const post = async (scanId = id) => sendSummary(scanId, { ...await summaryInput(scanId), intent: 'explicit' });
     const assertMissing = async (scanId = id) => {
       const response = await get(scanId); assert.equal(response.status, 404);
       assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -239,13 +244,13 @@ test('public summary POST retains only guarded validated results; passive owner 
           headers: { cookie: token, origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
         for (const [scanId, token] of [[legacyScan, other.cookie], ['00000000-0000-4000-8000-999999999999', cookie]]) {
           for (const endpoint of ['context', 'summary']) await assertError(await fetch(`${path(scanId)}/${endpoint}`, { headers: { cookie: token } }), 404);
-          await assertError(await send(input, token, scanId), 404);
+          await assertError(await send({ ...input, intent: 'explicit' }, token, scanId), 404);
         }
-        for (const body of [null, {}, [], { ...input, extra: true }, { ...input, profile: 'public-hub-amd64-v1' }])
+        for (const body of [null, {}, [], { ...input, intent: 'explicit', extra: true }, { ...input, intent: 'explicit', profile: 'public-hub-amd64-v1' }])
           await assertError(await send(body), 400, 'LLM_INVALID_REQUEST');
         for (const consent of [null, {}, { accepted: false, policyVersion: policy.version }, { accepted: true }, { ...input.consent, extra: true }])
-          await assertError(await send({ ...input, consent }), 403, 'LLM_CONSENT_REQUIRED');
-        await assertError(await send({ ...input, reportVersion: 'f'.repeat(64) }), 409, 'LLM_STALE_REPORT');
+          await assertError(await send({ ...input, consent, intent: 'explicit' }), 403, 'LLM_CONSENT_REQUIRED');
+        await assertError(await send({ ...input, intent: 'explicit', reportVersion: 'f'.repeat(64) }), 409, 'LLM_STALE_REPORT');
         const findingId = source.findings.find(f => f.check === 'vuln')!.findingId;
         await assertError(await fetch(`${path(legacyScan)}/translation/context?findingId=${findingId}&assessmentIndex=0`, { headers: { cookie } }), 404, 'SCAN_NOT_FOUND');
         await assertError(await fetch(`${path(legacyScan)}/translation`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
@@ -274,7 +279,7 @@ test('public summary POST retains only guarded validated results; passive owner 
         } finally { db.prepare('UPDATE llm_summary SET content=?,content_hash=? WHERE scope=?').run(original.content, original.content_hash, original.scope); }
         await assertCached(legacyScan, expected);
         db.exec('BEGIN IMMEDIATE');
-        try { await assertError(await send(input), 503, 'LLM_HISTORY_UNAVAILABLE'); } finally { db.exec('ROLLBACK'); }
+        try { await assertError(await send({ ...input, intent: 'explicit' }), 503, 'LLM_HISTORY_UNAVAILABLE'); } finally { db.exec('ROLLBACK'); }
         assert.deepEqual(summaryStorageRows(db), before);
         for (const dependency of dependencies) assert.equal(dependency.mock.callCount(), 0);
       } finally { db.close(); for (const dependency of dependencies) dependency.mock.restore(); }
@@ -351,7 +356,7 @@ test('public summary POST retains only guarded validated results; passive owner 
     await t.test('unknown status.profile is rejected after ownership but before projection/policy/storage, never erased into legacy', async regression => {
       const legacy = legacyScan, reader = app!.get(ReportReader);
       const source = reader.read({ subject: owner.id, scope: ['scan:read'] }, legacy);
-      const input = { reportVersion: source.reportVersion, consent: { accepted: true, policyVersion: policy.version } };
+      const input = { intent: 'explicit', reportVersion: source.reportVersion, consent: { accepted: true, policyVersion: policy.version } };
       const send = (scanId = legacy, token = cookie, body: unknown = input, overrides: Record<string, string> = {}) =>
         fetch(`${path(scanId)}/summary`, { method: 'POST', headers: { cookie: token, origin, 'content-type': 'application/json', ...overrides },
           body: JSON.stringify(body) });
@@ -624,6 +629,67 @@ test('public summary POST retains only guarded validated results; passive owner 
       }
     });
 
+    await scopedTest('public automatic summary honors opt-out from another cookie before admission, send and POST publication', async () => {
+      const auth = app!.get(AuthStore), llm = app!.get(LlmService), generate = llm.summaryForBrowser.bind(llm);
+      const secondCookie = `demo_session=${auth.createSession(owner.id)}`;
+      const save = async (autoSummary: boolean, subject = owner.id, token = secondCookie) => {
+        const body = { subject, language: 'original', autoSummary, revision: REPORT_PREFERENCES_REVISION };
+        const result = await fetch(`${base}/auth/report-preferences`, { method: 'PUT',
+          headers: { cookie: token, origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        assert.equal(result.status, 200, await result.clone().text());
+        assert.deepEqual(await result.json(), body);
+      };
+      const assertDenied = async (result: Response, status = 403, errorCode = 'LLM_CONSENT_REQUIRED') => {
+        assert.equal(result.status, status);
+        assert.equal(result.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(await result.json(), { errorCode });
+      };
+      const scanId = seed('automatic-with-stale-opt-in'), legacyInput = await summaryInput(scanId);
+      const automatic = { ...legacyInput, intent: 'automatic' };
+      const used = () => quota.snapshot(owner.id, scanId).scan.used.input;
+      const initial = { sends, factories, used: used() };
+      await assertDenied(await sendSummary(scanId, automatic)); // no account row yet
+      await save(true, other.id, other.cookie);
+      await assertDenied(await sendSummary(scanId, automatic)); // another account's opt-in is irrelevant
+      await save(true);
+      // Even while opted in, an old free tab cannot use a fresh policyVersion without intent.
+      await assertDenied(await sendSummary(scanId, legacyInput), 400, 'LLM_INVALID_REQUEST');
+      await assertDenied(await sendSummary(scanId, { ...automatic, intent: null }), 400, 'LLM_INVALID_REQUEST');
+      await save(false);
+      await assertDenied(await sendSummary(scanId, automatic));
+      assert.deepEqual({ sends, factories, used: used() }, initial);
+
+      await save(true);
+      beforeProviderSend = () => save(false);
+      // The adapter intentionally wraps errors thrown by its synchronous send guard.
+      try { await assertDenied(await sendSummary(scanId, automatic), 502, 'LLM_PROVIDER_UNAVAILABLE'); }
+      finally { beforeProviderSend = undefined; }
+      assert.equal(factories, initial.factories + 1);
+      assert.equal(sends, initial.sends); assert.equal(used(), initial.used);
+      await assertMissing(scanId);
+
+      await save(true);
+      beforeProviderReply = () => save(false);
+      try { await assertDenied(await sendSummary(scanId, automatic)); }
+      finally { beforeProviderReply = undefined; }
+      assert.equal(sends, initial.sends + 1); assert.equal(used(), initial.used + 500);
+      await assertMissing(scanId);
+
+      await save(true);
+      llm.summaryForBrowser = async (...args) => {
+        const publication = await generate(...args);
+        await save(false); // The result is durable, but no POST headers have been written yet.
+        return publication;
+      };
+      try { await assertDenied(await sendSummary(scanId, automatic)); }
+      finally { llm.summaryForBrowser = generate; }
+      assert.equal(sends, initial.sends + 2); assert.equal(used(), initial.used + 1000);
+      assert.equal((await get(scanId)).status, 200, 'opt-out does not revoke owner recovery');
+      const explicit = await post(seed('explicit-after-opt-out'));
+      assert.equal(explicit.status, 200, await explicit.clone().text());
+      assert.equal(sends, initial.sends + 3);
+    });
+
     await scopedTest('FULL commit precedes lost HTTP delivery; recreated runtime restores exact DTO without provider/quota', async () => {
       const scanId = seed('disconnect'), llm = app!.get(LlmService), generate = llm.summaryForBrowser.bind(llm);
       let committed: unknown, outgoing: ClientRequest;
@@ -641,7 +707,7 @@ test('public summary POST retains only guarded validated results; passive owner 
             response.resume(); reject(new Error('disconnected POST must not receive a response'));
           });
           outgoing.once('error', () => resolve());
-          outgoing.end(JSON.stringify({ reportVersion: context.reportVersion, consent: { accepted: true, policyVersion: context.policyVersion } }));
+          outgoing.end(JSON.stringify({ intent: 'explicit', reportVersion: context.reportVersion, consent: { accepted: true, policyVersion: context.policyVersion } }));
         });
       } finally { llm.summaryForBrowser = generate; }
       assert.ok(committed);

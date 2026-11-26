@@ -52,6 +52,7 @@ import {
   type SummaryClient,
   type SummaryContext,
   type SummaryFailureDiagnostic,
+  type SummaryIntent,
   type SummaryReply,
   type SummarySource,
 } from '@/shared/api/scans/llmSummaryClient';
@@ -294,7 +295,7 @@ function SummaryScope({
     return !!next && status.state === 'completed' &&
       (next.summaryResultRead ?? status.profile === PUBLIC_IMAGE_PROFILE);
   }
-  async function refresh(automate = false, retry = false) {
+  async function refresh(intent?: SummaryIntent) {
     if (request.current || !current()) return;
     const controller = new AbortController();
     request.current = controller;
@@ -372,7 +373,7 @@ function SummaryScope({
           recovered = true;
         }
       }
-      if (!automate && !recovered && quotaBlock) {
+      if (!intent && !recovered && quotaBlock) {
         const usage = await Promise.race([
           runReportMetadata(
             JSON.stringify(['summary-usage', status, contextFence(next)]),
@@ -418,14 +419,14 @@ function SummaryScope({
       );
     }
     if (
-      automate &&
+      intent &&
       !recovered &&
       accepted &&
       generation.current === version &&
       allowSummaryAutomation(preferences, accepted) &&
       status.state === 'completed'
     )
-      void generate(accepted, retry);
+      void generate(accepted, intent);
   }
   useEffect(() => {
     const unsubscribePreferences = subscribeReportPreferences(() => {
@@ -443,7 +444,7 @@ function SummaryScope({
       setUnsupportedReport(false);
       setMessage('Сессия изменилась. Откройте отчёт заново.');
     });
-    void refresh(true);
+    void refresh('automatic');
     // Focus and reconnect never create generation intent or discard a verified cached reply.
     return () => {
       invalidateRequest();
@@ -454,7 +455,7 @@ function SummaryScope({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, status.scanId, preferences]);
 
-  async function generate(accepted = contextRef.current, retry = false) {
+  async function generate(accepted: SummaryContext, intent: SummaryIntent) {
     if (
       unsupportedReport ||
       status.state !== 'completed' ||
@@ -516,7 +517,7 @@ function SummaryScope({
       if (controller.signal.aborted || !automationCurrent() || generation.current !== version)
         throw new SummaryError('STALE');
       updatePhase('generation');
-      const reply = await client.summary(before, controller.signal);
+      const reply = await client.summary(before, controller.signal, intent);
       if (controller.signal.aborted || !current() || generation.current !== version)
         throw new SummaryError('STALE');
       updatePhase('verification');
@@ -550,7 +551,7 @@ function SummaryScope({
         ]),
       );
       const value = await Promise.race([
-        runReportAutomation(key, controller.signal, operation, retry),
+        runReportAutomation(key, controller.signal, operation, intent === 'explicit'),
         stopped,
       ]);
       // A cached reply still needs the exact disclosure and current authorization before publication.
@@ -676,7 +677,7 @@ function SummaryScope({
                 type="button"
                 disabled={!current() || !context?.enabled}
                 aria-describedby={paidDisclosure ? 'scan-summary-provider-terms' : undefined}
-                onClick={() => void refresh(true, true)}
+                onClick={() => void refresh('explicit')}
               >
                 Создать ИИ-разбор
               </Button>
@@ -785,7 +786,7 @@ function SummaryScope({
                 type="button"
                 disabled={!current()}
                 aria-describedby={showSavedCheck || postFailure ? 'scan-summary-retry-help' : undefined}
-                onClick={() => void refresh(true, true)}
+                onClick={() => void refresh('explicit')}
               >
                 Повторить разбор
               </button>

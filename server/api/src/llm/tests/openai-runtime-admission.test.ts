@@ -163,7 +163,7 @@ test('resolver-wide lazy admission and independent translation readiness through
       const response = await get(actor, 'context'); assert.equal(response.status, 200);
       const context = await response.json(), controller = new AbortController(); controllers.push(controller);
       const result = fetch(url(actor, 'summary'), { method: 'POST', headers: { cookie: actor.cookie, origin, 'content-type': 'application/json' },
-        body: JSON.stringify({ reportVersion: context.reportVersion, consent: { accepted: true, policyVersion: context.policyVersion } }), signal: controller.signal });
+        body: JSON.stringify({ intent: 'explicit', reportVersion: context.reportVersion, consent: { accepted: true, policyVersion: context.policyVersion } }), signal: controller.signal });
       // Attach an early rejection handler while an independently asserted HTTP operation remains in flight.
       let finished = false;
       const settled = result.then(response => response, () => null).then(response => { finished = true; return response; });

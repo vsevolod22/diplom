@@ -27,6 +27,8 @@ import { fixturePolicy } from './fixtures.js';
 import { moduleApiBackendConfiguration as configuration, moduleApiBackendQuota as quota, moduleApiBackendKey as key,
   moduleApiBackendReport as report, moduleApiBackendResponse as response, moduleApiBackendDeferred as deferred } from './moduleapi-backend.fixture.js';
 
+import { fixtureChatPolicy, setFixtureChatGrant } from './public-chat-consent.fixture.js';
+
 const error = (code: string) => (value: unknown) => value instanceof HttpException &&
   (value.getResponse() as { errorCode?: string }).errorCode === code;
 
@@ -43,7 +45,8 @@ async function fixture() {
   const db = new Database(path, { readonly: true }), quotaDb = new Database(quotaPath, { readonly: true });
   const owner = await auth.register('moduleapi-offline-owner@example.invalid', 'synthetic-moduleapi-password-1234'); assert.ok(owner);
   const foreign = await auth.register('moduleapi-offline-foreign@example.invalid', 'synthetic-moduleapi-password-5678'); assert.ok(foreign);
-  const cookie = `demo_session=${auth.createSession(owner.id)}`;
+  const ownerToken = auth.createSession(owner.id);
+  const cookie = `demo_session=${ownerToken}`;
   const foreignCookie = `demo_session=${auth.createSession(foreign.id)}`;
   let current = configuration(), currentReport = report;
   let sends = 0, credentialReads = 0, legacyLookups = 0;
@@ -77,7 +80,7 @@ async function fixture() {
   const historyRuntime = new HistoryRuntime(path);
   let service = new LlmService(reports, runtime, quotas, auth, origin, historyRuntime);
   const identity = { subject: owner.id, scope: ['scan:read'] };
-  const summaryBody = () => ({ reportVersion: currentReport.reportVersion, consent: { accepted: true, policyVersion: runtime.resolve()!.version } });
+  const summaryBody = () => ({ intent: 'explicit', reportVersion: currentReport.reportVersion, consent: { accepted: true, policyVersion: runtime.resolve()!.version } });
   const summaryRequest = (token = cookie) => ({ headers: { cookie: token, origin, 'content-type': 'application/json',
       'content-length': String(Buffer.byteLength(JSON.stringify(summaryBody()))) },
     socket: { remoteAddress: '127.0.0.1' } });
@@ -95,14 +98,16 @@ async function fixture() {
     request.emit('data', data); request.emit('end'); assert.equal(parsed, true);
     return request;
   };
-  const chatBody = () => {
+  const chatPolicy = () => fixtureChatPolicy(service.history(), summaryRequest(), report.scanId);
+  const chatBody = (grantRevision = '0'.repeat(32)) => {
     const head = historyRuntime.readStore().readSnapshot(owner.id, report.scanId);
     return { reportVersion: report.reportVersion, epoch: head.epoch, revision: head.revision, mutationId: randomUUID(),
-      question: 'Что проверить вручную?', consent: { accepted: true, policyVersion: runtime.resolve()!.chatVersion } };
+      question: 'Что проверить вручную?', consent: { accepted: true, policyVersion: chatPolicy(), grantRevision } };
   };
+  const grantChat = () => setFixtureChatGrant(auth, ownerToken, chatPolicy());
   return { dir, path, ledger, db, auth, owner, identity, cookie, foreignCookie, rows, stored, heads, runtime, historyRuntime,
     get service() { return service; }, events, summary, summaryBody, summaryRequest, chatRequest,
-    chatBody,
+    chatBody, grantChat,
     get sends() { return sends; }, get credentialReads() { return credentialReads; }, get legacyLookups() { return legacyLookups; },
     setMode(value: typeof mode) { mode = value; }, setBeforeGuard(action?: () => void) { beforeGuard = action; },
     setAfterSend(action?: () => void | Promise<void>) { afterSend = action; },
@@ -140,7 +145,7 @@ test('ModuleAPI service summary/chat commit before JSON/NDJSON publication; meta
     const summary = await f.summary();
     summary.write(() => { assert.equal(f.stored().length, 1); f.events.push('summary-publish'); });
     assert.deepEqual(f.events, ['send', 'receipt', 'summary-commit', 'summary-publish']);
-    const body = f.chatBody(), request = f.chatRequest(body);
+    const body = f.chatBody(f.grantChat()), request = f.chatRequest(body);
     const finish = store.finish.bind(store);
     t.mock.method(store, 'finish', (...args: Parameters<HistoryStore['finish']>) => {
       assert.equal(f.rows().at(-1)!.state, 'settled'); const head = finish(...args);
@@ -178,7 +183,8 @@ test('ModuleAPI service rejects old free/OpenAI policy consent and foreign owner
       await assert.rejects(f.summary({ ...f.summaryBody(), consent: { accepted: true, policyVersion } }), error('LLM_STALE_POLICY'));
     }
     for (const policyVersion of [old.chatVersion, fixturePolicy.version]) {
-      const body = { ...f.chatBody(), consent: { accepted: true, policyVersion } };
+      const input = f.chatBody();
+      const body = { ...input, consent: { ...input.consent, policyVersion } };
       await assert.rejects(f.service.history().generate(f.chatRequest(body), report.scanId, body, new AbortController().signal), error('LLM_STALE_POLICY'));
     }
     assert.throws(() => f.service.readSummary(f.summaryRequest(f.foreignCookie), report.scanId), error('SCAN_NOT_FOUND'));
@@ -209,7 +215,7 @@ for (const mode of ['unknown', 'invalid'] as const) {
     const f = await fixture();
     try {
       f.setMode(mode);
-      const body = f.chatBody(), request = f.chatRequest(body);
+      const body = f.chatBody(f.grantChat()), request = f.chatRequest(body);
       const failed = await f.service.history().generate(request, report.scanId, body, new AbortController().signal, 'ndjson');
       assert.ok(failed.delivery); assert.equal(failed.delivery.outcome, 'failed');
       const lines = encodeDelivery(failed.delivery, failed.outputTokens).lines.map(line => JSON.parse(line));

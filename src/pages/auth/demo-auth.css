@@ -25,7 +25,8 @@
 .demo-auth a {
   color: inherit;
 }
-.demo-auth :is(a, button, input, select, summary):focus-visible {
+.demo-auth :is(a, button, input, select, summary):focus-visible,
+.demo-auth__recovery [role='status'][tabindex='-1']:focus-visible {
   outline: 2px solid #d5fb57;
   outline-offset: 3px;
 }
@@ -728,6 +729,19 @@
 }
 .demo-auth__preferences {
   border-top: 1px solid #494256;
+}
+.demo-auth__chat-consent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  border-top: 1px solid #494256;
+  padding-block: 16px;
+}
+.demo-auth__chat-consent h3,
+.demo-auth__panel .demo-auth__chat-consent p {
+  margin: 0;
 }
 .demo-auth__preferences > .demo-auth__disclosure {
   min-height: 76px;

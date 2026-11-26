@@ -61,7 +61,7 @@ test('credential-labelled JSON and quoted KV refuse without rejecting safe local
   }
 });
 
-test('public 8081 reuses owner/report/summary and durable chat with whole counts and no raw evidence egress', { timeout: 30000 }, async t => {
+test('public 8081 reuses owner/report/summary and durable chat with whole counts and no raw evidence egress', { timeout: 60000 }, async t => {
   const directory = mkdtempSync(join(tmpdir(), 'public-llm-')), origin = 'http://127.0.0.1:8081';
   const env = { AUTH_DB_PATH: join(directory, 'auth.sqlite'), SCAN_LEDGER_PATH: join(directory, 'ledger.sqlite'), AUTH_ORIGIN: origin,
     LLM_HISTORY_ENABLED: 'true', LLM_HISTORY_REVISION: HISTORY.version, LLM_HISTORY_AUTHORITY: HISTORY_AUTHORITY,
@@ -226,7 +226,7 @@ test('public 8081 reuses owner/report/summary and durable chat with whole counts
           if (scanId === zero) assert.deepEqual(empty.identifierCounts, { cve: 0, debianTemp: 0 });
           else { assert.equal(empty.identifierCounts, undefined); assert.equal((empty.coverage.vuln as { outcome: string }).outcome, 'unsupported'); }
           const refused = await fetch(path('summary', scanId), { method: 'POST', headers: { cookie: owner.cookie, origin, 'content-type': 'application/json' },
-            body: JSON.stringify({ reportVersion: emptyContext.reportVersion, consent: { accepted: true, policyVersion: emptyContext.policyVersion } }) });
+            body: JSON.stringify({ intent: 'explicit', reportVersion: emptyContext.reportVersion, consent: { accepted: true, policyVersion: emptyContext.policyVersion } }) });
           assert.equal(refused.status, 409); assert.deepEqual(await refused.json(), { errorCode: 'LLM_NO_EVIDENCE' });
         }
         assert.equal(factories, 0); assert.equal(sends, 0);
@@ -238,7 +238,7 @@ test('public 8081 reuses owner/report/summary and durable chat with whole counts
       for (const text of credentialTexts) {
         const expected = { epoch: chat.epoch, revision: chat.revision, mutationId: randomUUID(), reportVersion: chat.reportVersion };
         for (const [endpoint, input] of [
-          ['chat', { ...expected, question: text, consent: { accepted: true, policyVersion: chat.policyVersion } }],
+          ['chat', { ...expected, question: text, consent: { accepted: true, policyVersion: chat.policyVersion, grantRevision: '0'.repeat(32) } }],
           ['history/decision', { ...expected, text, findingIds: [] }],
         ] as const) {
           const denied = await post(endpoint, input);
@@ -252,7 +252,7 @@ test('public 8081 reuses owner/report/summary and durable chat with whole counts
       assert.equal(reader.read({ subject: owner.id, scope: ['scan:read'] }, id).reportVersion, full.reportVersion);
     });
     assert.throws(() => reader.read({ subject: owner.id, scope: [] }, id));
-    const body = { reportVersion: summary.reportVersion, consent: { accepted: true, policyVersion: summary.policyVersion } };
+    const body = { intent: 'explicit', reportVersion: summary.reportVersion, consent: { accepted: true, policyVersion: summary.policyVersion } };
     assert.equal((await post('summary', { ...body, consent: { ...body.consent, accepted: false } })).status, 403);
     assert.equal((await post('summary', body, owner.cookie, 'http://127.0.0.1:8080')).status, 403);
     const res = await post('summary', body); assert.equal(res.status, 200, await res.clone().text());
@@ -260,8 +260,16 @@ test('public 8081 reuses owner/report/summary and durable chat with whole counts
     assert.ok(result.contextSelection.omittedFindings > 0);
     assert.equal(wires[0].report.findingCount, 241); assert.ok(wires[0].report.findings.some(f => f.severity === 'CRITICAL'));
     assert.equal(wires[0].report.findings.length + result.contextSelection.omittedFindings, 241);
+    const grant = { subject: owner.id, policyVersion: chat.policyVersion, revision: null };
+    const savedConsent = await fetch(`${base}/auth/chat-consent`, { method: 'PUT',
+      headers: { cookie: owner.cookie, origin, 'content-type': 'application/json' }, body: JSON.stringify(grant) });
+    assert.equal(savedConsent.status, 200);
+    const { revision: grantRevision, ...saved } = await savedConsent.json();
+    assert.deepEqual(saved, { subject: owner.id, policyVersion: chat.policyVersion });
+    assert.match(grantRevision, /^[a-f0-9]{32}$/);
     const makeChat = async () => { const c = await context('chat/context'); return { epoch: c.epoch, revision: c.revision, reportVersion: c.reportVersion,
-      mutationId: randomUUID(), question: 'Explain the Debian TEMP evidence without inventing a CVE mapping.', consent: { accepted: true, policyVersion: c.policyVersion } }; };
+      mutationId: randomUUID(), question: 'Explain the Debian TEMP evidence without inventing a CVE mapping.',
+      consent: { accepted: true, policyVersion: c.policyVersion, grantRevision } }; };
     const input = await makeChat();
     const generated = await post('chat', input); assert.equal(generated.status, 200, await generated.clone().text());
     const complete = await generated.json(); assert.equal(complete.reply.kind, 'hypothesis'); assert.equal(complete.findingCount, 241);

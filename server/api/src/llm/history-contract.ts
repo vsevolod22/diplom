@@ -41,9 +41,9 @@ export type ChatReply = ReportBinding & { kind: 'hypothesis'; text: string; sour
 export type Turn = { id: string; mutationId: string; state: 'pending' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
   question: string; report: ReportBinding; createdAt: number; inputHash: string; consentPolicyVersion: string; requestHash: string; reply?: ChatReply };
 export function mutationInputHash(scanId: string, expected: { epoch: string; revision: number; mutationId: string; reportVersion: string },
-  question: string, consentPolicyVersion: string): string {
+  question: string, consentPolicyVersion: string, grantRevision?: string): string {
   return hashValue(['history-chat-input-v1', 'chat', scanId, expected.epoch, expected.revision, expected.mutationId,
-    expected.reportVersion, question, true, consentPolicyVersion]);
+    expected.reportVersion, question, true, consentPolicyVersion, ...(grantRevision === undefined ? [] : [grantRevision])]);
 }
 export type Decision = { id: string; mutationId: string; kind: 'user-decision'; text: string; report: ReportBinding; sources: Source[] };
 export type Pending = { id: string; sessionId: string; generation: number; accessIncarnation: string; policyVersion: string;

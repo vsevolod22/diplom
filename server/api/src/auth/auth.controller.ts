@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Header, HttpCode, HttpException, HttpStatus, Inject, Post, Put, Req, Res, UnauthorizedException } from '@nestjs/common';
-import { AuthStore, REPORT_PREFERENCES_REVISION, validPassword, type AuthAction, type ReportPreferences, type SessionSnapshot, type User } from './auth.store.js';
+import { AuthStore, REPORT_PREFERENCES_REVISION, validPassword, type AuthAction, type ChatConsent, type ReportPreferences, type SessionSnapshot, type User } from './auth.store.js';
 import { PasswordResetService, type PasswordResetStatus } from './password-reset.service.js';
 
 const COOKIE = 'demo_session';
@@ -59,6 +59,10 @@ function exactInput(body: unknown, keys: string[]): Record<string, unknown> {
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).sort().join(',') !== keys.sort().join(','))
     return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
   return body as Record<string, unknown>;
+}
+
+function nullableHex(value: unknown, length: number): value is string | null {
+  return value === null || (typeof value === 'string' && value.length === length && !/[^0-9a-f]/.test(value));
 }
 
 function normalizedEmail(value: unknown): string {
@@ -126,7 +130,7 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   getReportPreferences(@Req() req: RouteRequest): Promise<ReportPreferences> {
     return this.safe(() => {
-      this.checkReportPreferencesRoute(req, 'GET');
+      this.checkSettingsRoute(req, 'GET', 'report-preferences');
       return this.store.getReportPreferences(this.currentSession(req));
     });
   }
@@ -135,10 +139,8 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   putReportPreferences(@Req() req: RouteRequest, @Body() body: unknown): Promise<ReportPreferences> {
     return this.safe(() => {
-      this.checkReportPreferencesRoute(req, 'PUT');
-      this.checkMutation(req);
-      const encoding = req.headers['content-encoding'];
-      if (encoding !== undefined && encoding !== 'identity') return invalid(HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'INVALID_CONTENT_TYPE');
+      this.checkSettingsRoute(req, 'PUT', 'report-preferences');
+      this.checkSettingsMutation(req);
       const snapshot = this.currentSession(req);
       const { subject, language, autoSummary, revision } = exactInput(body, ['subject', 'language', 'autoSummary', 'revision']);
       if (typeof subject !== 'string' || (language !== 'original' && language !== 'ru') ||
@@ -146,6 +148,34 @@ export class AuthController {
         return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
       }
       return this.store.putReportPreferences(snapshot, { subject, language, autoSummary, revision });
+    });
+  }
+
+  @Get('chat-consent')
+  @Header('Cache-Control', 'no-store')
+  getChatConsent(@Req() req: RouteRequest): Promise<ChatConsent> {
+    return this.safe(() => {
+      this.checkSettingsRoute(req, 'GET', 'chat-consent');
+      const length = req.headers['content-length'];
+      if ((length !== undefined && length !== '0') || req.headers['transfer-encoding'] !== undefined) {
+        return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
+      }
+      return this.store.getChatConsent(this.currentSession(req));
+    });
+  }
+
+  @Put('chat-consent')
+  @Header('Cache-Control', 'no-store')
+  putChatConsent(@Req() req: RouteRequest, @Body() body: unknown): Promise<ChatConsent> {
+    return this.safe(() => {
+      this.checkSettingsRoute(req, 'PUT', 'chat-consent');
+      this.checkSettingsMutation(req);
+      const snapshot = this.currentSession(req);
+      const { subject, policyVersion, revision } = exactInput(body, ['subject', 'policyVersion', 'revision']);
+      if (typeof subject !== 'string' || !nullableHex(policyVersion, 64) || !nullableHex(revision, 32)) {
+        return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
+      }
+      return this.store.putChatConsent(snapshot, { subject, policyVersion, revision });
     });
   }
 
@@ -216,11 +246,17 @@ export class AuthController {
     });
   }
 
-  private checkReportPreferencesRoute(req: RouteRequest, method: 'GET' | 'PUT'): void {
+  private checkSettingsRoute(req: RouteRequest, method: 'GET' | 'PUT', route: 'report-preferences' | 'chat-consent'): void {
     // Express also matches case/trailing-slash variants and can route HEAD to GET.
     const [path, query] = req.originalUrl.split('?', 2);
-    if (req.method !== method || path !== '/api/v1/auth/report-preferences') return invalid(HttpStatus.NOT_FOUND, 'NOT_FOUND');
+    if (req.method !== method || path !== `/api/v1/auth/${route}`) return invalid(HttpStatus.NOT_FOUND, 'NOT_FOUND');
     if (query !== undefined) return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
+  }
+
+  private checkSettingsMutation(req: Request): void {
+    this.checkMutation(req);
+    const encoding = req.headers['content-encoding'];
+    if (encoding !== undefined && encoding !== 'identity') return invalid(HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'INVALID_CONTENT_TYPE');
   }
 
   private currentSession(req: Request): SessionSnapshot {

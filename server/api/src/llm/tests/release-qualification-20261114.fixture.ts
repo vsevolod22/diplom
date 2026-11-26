@@ -236,12 +236,26 @@ export async function qualificationFixture(provider: ProviderName = 'moduleapi',
   const accountUsage = (cookie = existing!.cookie) => inject(app, 'GET', '/api/v1/auth/ai-usage', { cookie });
   const post = (endpoint: string, body: unknown, extra: { id?: string; cookie?: string; headers?: Record<string, string>; beforeHead?: (status: number) => void } = {}) =>
     inject(app, 'POST', pathFor(extra.id ?? existing!.ids.main, endpoint), { body, cookie: extra.cookie ?? existing!.cookie, headers: extra.headers, beforeHead: extra.beforeHead });
-  const summaryBody = (id = existing!.ids.main) => ({ reportVersion: report(id).reportVersion,
+  const summaryBody = (id = existing!.ids.main) => ({ intent: 'explicit', reportVersion: report(id).reportVersion,
     consent: { accepted: true, policyVersion: app.get(LlmRuntime).resolve()!.version } });
-  const chatBody = async (id = existing!.ids.main) => {
+  const chatBody = async (grantRevision: string, id = existing!.ids.main) => {
     const response = await get('chat/context', id); assert.equal(response.status, 200, response.text); const value = response.json();
     return { epoch: value.epoch, revision: value.revision, reportVersion: value.reportVersion, mutationId: randomUUID(),
-      question: 'Что проверить вручную?', consent: { accepted: true, policyVersion: value.policyVersion } };
+      question: 'Что проверить вручную?', consent: { accepted: true, policyVersion: value.policyVersion, grantRevision } };
+  };
+  const grantChat = async (id = existing!.ids.main) => {
+    const cookie = existing!.cookie;
+    const context = await get('chat/context', id);
+    assert.equal(context.status, 200, context.text);
+    const current = await inject(app, 'GET', '/api/v1/auth/chat-consent', { cookie });
+    assert.equal(current.status, 200, current.text);
+    const grant = { subject: existing!.owner, policyVersion: context.json().policyVersion, revision: current.json().revision };
+    const result = await inject(app, 'PUT', '/api/v1/auth/chat-consent', { cookie, body: grant });
+    assert.equal(result.status, 200, result.text);
+    const { revision, ...saved } = result.json();
+    assert.deepEqual(saved, { subject: grant.subject, policyVersion: grant.policyVersion });
+    assert.equal(typeof revision, 'string'); assert.match(revision as string, /^[a-f0-9]{32}$/);
+    return revision as string;
   };
   const paths = [authPath, ledgerPath, historyPath, quotaPath];
   const logical = () => paths.map(path => {
@@ -254,7 +268,7 @@ export async function qualificationFixture(provider: ProviderName = 'moduleapi',
       }) };
     } finally { db.close(); }
   });
-  return { directory, historyPath, quotaPath, authPath, ledgerPath, paths, existing, report, get, accountUsage, post, summaryBody, chatBody, rows: readRows, logical,
+  return { directory, historyPath, quotaPath, authPath, ledgerPath, paths, existing, report, get, accountUsage, post, summaryBody, chatBody, grantChat, rows: readRows, logical,
     get app() { return app; }, get ledger() { return ledger; }, get runtime() { return app.get(LlmRuntime); }, get auth() { return app.get(AuthStore); },
     get service() { return app.get(LlmService); }, get counters() { return { sends, credentials, fallbacks, aborted }; }, events, wires,
     setMode(value: Mode) { mode = value; }, before(value?: () => void) { beforeGuard = value; }, after(value?: () => void) { afterSend = value; },

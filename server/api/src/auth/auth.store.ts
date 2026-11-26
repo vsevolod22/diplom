@@ -2,7 +2,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { BadRequestException, ForbiddenException, Injectable, OnModuleDestroy, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, OnModuleDestroy, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import Database from 'better-sqlite3';
 
 export type User = { id: string; email: string };
@@ -14,6 +14,7 @@ export type ReportPreferences = {
   revision: typeof REPORT_PREFERENCES_REVISION | null;
 };
 type SavedReportPreferences = ReportPreferences & { revision: typeof REPORT_PREFERENCES_REVISION };
+export type ChatConsent = { subject: string; policyVersion: string | null; revision: string | null };
 type CredentialsRow = User & { salt: string; password_hash: Buffer; generation: number };
 export type AuthAction = 'login' | 'register' | 'change-password' | 'revoke-all' | 'reset-request' | 'reset-confirm';
 export const PASSWORD_RESET_TTL_MS = 15 * 60 * 1000;
@@ -89,7 +90,13 @@ export class AuthStore implements OnModuleDestroy {
           language TEXT NOT NULL CHECK(language IN ('original', 'ru')),
           auto_summary INTEGER NOT NULL CHECK(auto_summary IN (0, 1)),
           revision TEXT NOT NULL CHECK(revision = '${REPORT_PREFERENCES_REVISION}')
-        );`);
+        );
+        CREATE TABLE IF NOT EXISTS account_chat_consent (
+          user_id TEXT NOT NULL PRIMARY KEY REFERENCES users(id),
+          policy_version TEXT CHECK(policy_version IS NULL OR (length(policy_version) = 64 AND policy_version NOT GLOB '*[^0-9a-f]*')),
+          revision TEXT NOT NULL CHECK(length(revision) = 32 AND revision NOT GLOB '*[^0-9a-f]*')
+        );
+        `);
         const previous = this.db!.prepare('SELECT fingerprint FROM browser_access WHERE id=1').get() as { fingerprint: string } | undefined;
         if (previous?.fingerprint !== this.accessFingerprint) this.db!.prepare(`INSERT INTO browser_access VALUES(1,?,?)
           ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint,incarnation=excluded.incarnation`)
@@ -266,6 +273,33 @@ export class AuthStore implements OnModuleDestroy {
         ON CONFLICT(user_id) DO UPDATE SET language = excluded.language, auto_summary = excluded.auto_summary, revision = excluded.revision`)
         .run(subject, language, Number(autoSummary), revision);
       return { subject, language, autoSummary, revision };
+    });
+  }
+
+  getChatConsent(snapshot: SessionSnapshot): ChatConsent {
+    const { subject } = snapshot;
+    return this.withSessionFence(snapshot, () => {
+      const row = this.database().prepare('SELECT policy_version, revision FROM account_chat_consent WHERE user_id = ?')
+        .get(subject) as { policy_version: string | null; revision: string } | undefined;
+      return { subject, policyVersion: row?.policy_version ?? null, revision: row?.revision ?? null };
+    }, 'read');
+  }
+
+  putChatConsent(snapshot: SessionSnapshot, input: ChatConsent): ChatConsent {
+    return this.guardSession(snapshot, () => {
+      const { subject } = snapshot;
+      if (input.subject !== subject) throw new ForbiddenException({ errorCode: 'SUBJECT_MISMATCH' });
+      const db = this.database();
+      const current = db.prepare('SELECT revision FROM account_chat_consent WHERE user_id = ?')
+        .get(subject) as { revision: string } | undefined;
+      if (input.revision !== (current?.revision ?? null)) throw new ConflictException({ errorCode: 'CHAT_CONSENT_CHANGED' });
+
+      const { policyVersion } = input;
+      const revision = randomBytes(16).toString('hex');
+      db.prepare(`INSERT INTO account_chat_consent (user_id, policy_version, revision) VALUES (?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET policy_version = excluded.policy_version, revision = excluded.revision`)
+        .run(subject, policyVersion, revision);
+      return { subject, policyVersion, revision };
     });
   }
 

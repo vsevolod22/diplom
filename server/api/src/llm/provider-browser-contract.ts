@@ -11,6 +11,7 @@ export const OPENROUTER_RECEIPT_SOURCE = 'server-validated-provider-reported-not
 export const LEGACY_SCANNER_DATA = 'Sanitized scanner findings and coverage; no raw evidence or credentials.';
 export const PUBLIC_SCANNER_DATA = 'Sanitized scanner findings, package names, installed and reported fixed versions, and coverage; no raw evidence or credentials.';
 export const CHAT_SENT_DATA = 'Cleaned question, all user history/accepted decisions and selected findings with complete coverage.';
+export const PUBLIC_CHAT_SENT_DATA = 'Cleaned question, all retained user questions and accepted decisions, cited sources including from earlier reports, selected prior assistant replies, and selected current findings with complete coverage.';
 export const CHAT_LOCAL_RETENTION = 'Durable owner+scan history until separately authorized operator lifecycle; capacity can refuse; context cache only, not output cache.';
 
 export type OpenAiDisclosure = {
@@ -31,7 +32,7 @@ export type ModuleApiDisclosure = {
   lifetimeUserCostMicros?: number;
 } & ({ monetaryLimit: 'uncapped'; requestBudgetMicros: null; userBudgetMicros: null; scanBudgetMicros: null } |
   { monetaryLimit: 'capped'; requestBudgetMicros: number; userBudgetMicros: number; scanBudgetMicros: number });
-export type ChatDisclosureFields = { sentData: typeof CHAT_SENT_DATA; localRetention: typeof CHAT_LOCAL_RETENTION };
+export type ChatDisclosureFields = { sentData: typeof CHAT_SENT_DATA | typeof PUBLIC_CHAT_SENT_DATA; localRetention: typeof CHAT_LOCAL_RETENTION };
 export type ChatReceipt = Readonly<{ input: number; output: number } & (
   { costMicros: 0; source: typeof OPENROUTER_RECEIPT_SOURCE } |
   { costMicros: number; source: typeof OPENAI_ESTIMATE_SOURCE } |
