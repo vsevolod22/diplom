@@ -1,0 +1,111 @@
+.home-signal-strip {
+  --home-signal-strip-ink: var(--home-ink, #0b0c11);
+  --home-signal-strip-lime: var(--home-acid, #d5fb57);
+  --home-signal-strip-violet: var(--home-violet, #a58aff);
+  border-block: 1px solid var(--home-signal-strip-lime);
+  background: var(--home-signal-strip-lime);
+  color: var(--home-signal-strip-ink);
+}
+
+.home-signal-strip__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(12px, 3vw, 48px);
+  width: min(calc(100% - clamp(32px, 8vw, 96px)), 1344px);
+  margin-inline: auto;
+  padding-block: clamp(16px, 2vw, 32px);
+}
+
+.home-signal-strip__statement {
+  margin: 0;
+  font-size: clamp(20px, 2.4vw, 32px);
+  font-weight: 800;
+  line-height: 1.2;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.home-signal-strip__rail {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 4px;
+  background: var(--home-signal-strip-ink);
+  color: var(--home-signal-strip-violet);
+  font:
+    700 12px/1.2 ui-monospace,
+    monospace;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.home-signal-strip__tag,
+.home-signal-strip__digest {
+  padding: 4px 6px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+}
+
+.home-signal-strip__digest {
+  border-color: var(--home-signal-strip-lime);
+  background: var(--home-signal-strip-lime);
+  color: var(--home-signal-strip-ink);
+}
+
+.home-signal-strip__track {
+  position: relative;
+  height: 14px;
+  background:
+    linear-gradient(var(--home-signal-strip-violet), var(--home-signal-strip-violet)) center / 100% 1px
+      no-repeat,
+    repeating-linear-gradient(
+      90deg,
+      #594a76 0 1px,
+      transparent 1px 4px,
+      #594a76 4px 7px,
+      transparent 7px 12px
+    );
+}
+
+.home-signal-strip__pulse {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 25%;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--home-signal-strip-lime) 0 2px,
+    var(--home-signal-strip-ink) 2px 4px,
+    var(--home-signal-strip-lime) 4px 7px,
+    var(--home-signal-strip-ink) 7px 10px
+  );
+  transform: translateX(150%);
+}
+
+@media (max-width: 760px) {
+  .home-signal-strip__inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@supports (animation-timeline: view()) and (animation-range: entry 15% exit 85%) {
+  @media (prefers-reduced-motion: no-preference) {
+    .home-signal-strip__pulse {
+      animation: home-signal-strip-travel auto linear both;
+      animation-timeline: view();
+      animation-range: entry 15% exit 85%;
+    }
+  }
+}
+
+@keyframes home-signal-strip-travel {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
