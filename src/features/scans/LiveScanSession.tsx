@@ -12,10 +12,30 @@ import { RouteLoading } from '@/shared/ui/RouteLoading';
 import { LiveScanContext } from './liveScanContext';
 import './scan-list-guest.css';
 
+function ProtectedScanShell({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <main className="scan-list-guest">
+      <header className="scan-list-guest__header">
+        <Link to="/" aria-label="OCI / VISION — на главную">
+          <ScanLine size={20} aria-hidden="true" /> OCI / VISION
+        </Link>
+      </header>
+      <section className="scan-list-guest__panel" aria-labelledby="scan-list-guest-title">
+        <span className="scan-list-guest__icon"><LockKeyhole size={28} aria-hidden="true" /></span>
+        <h1 id="scan-list-guest-title" tabIndex={-1}>{title}</h1>
+        {children}
+      </section>
+    </main>
+  );
+}
+
 export function LiveScanSession({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const location = useLocation();
   const pathname = location.pathname.replace(/\/+$/, '');
+  const isHistory = pathname === '/scans';
+  const isCreate = pathname === '/scans/new';
+  const title = isHistory ? 'Мои проверки' : isCreate ? 'Новая проверка' : 'Отчёт по образу';
   const authState = { returnTo: safeAuthReturnTo(pathname) };
   const session = useQuery({
     queryKey: ['demo-auth', 'me'],
@@ -55,13 +75,17 @@ export function LiveScanSession({ children }: { children: ReactNode }) {
       description="Данные скрыты до успешной проверки."
     />
   );
-  if (session.isError) return <div>
-    <p role="alert">Не удалось проверить сессию. Данные скрыты до успешной проверки; выход из аккаунта не выполнялся.</p>
-    <button type="button" disabled={session.isFetching} onClick={() => void session.refetch({ cancelRefetch: false })}>
-      {session.isFetching ? 'Проверяем сессию…' : 'Повторить проверку сессии'}
-    </button>
-    {' '}<Link to="/login" state={authState}>Перейти ко входу</Link>
-  </div>;
+  if (session.isError) return (
+    <ProtectedScanShell title={title}>
+      <p role="alert">Не удалось проверить сессию. Данные скрыты до успешной проверки; выход из аккаунта не выполнялся.</p>
+      <div className="scan-list-guest__actions">
+        <button type="button" disabled={session.isFetching} onClick={() => void session.refetch({ cancelRefetch: false })}>
+          {session.isFetching ? 'Проверяем сессию…' : 'Повторить проверку сессии'}
+        </button>
+        <Link className="scan-list-guest__primary" to="/login" state={authState}>Перейти ко входу</Link>
+      </div>
+    </ProtectedScanShell>
+  );
   if (userId && identity.subject !== userId) return (
     <RouteLoading
       label="Подтверждение сессии"
@@ -69,27 +93,27 @@ export function LiveScanSession({ children }: { children: ReactNode }) {
       description="Данные скрыты до успешной проверки."
     />
   );
-  if (!value && pathname === '/scans') return (
-    <main className="scan-list-guest">
-      <header className="scan-list-guest__header">
-        <Link to="/" aria-label="OCI / VISION — на главную">
-          <ScanLine size={20} aria-hidden="true" /> OCI / VISION
+  if (!value) return (
+    <ProtectedScanShell title={title}>
+      <p role="status">Вход не выполнен или сессия истекла.</p>
+      <p>
+        {isHistory
+          ? 'Войдите, чтобы увидеть историю проверок и открыть сохранённые отчёты. История доступна только владельцу аккаунта.'
+          : isCreate
+            ? 'Войдите, чтобы создать проверку образа. Для запуска требуется разрешение сервера.'
+            : 'Войдите, чтобы открыть доступный вам отчёт. Отчёты доступны только владельцам проверок.'}
+      </p>
+      <div className="scan-list-guest__actions">
+        <Link className="scan-list-guest__primary" to="/login" state={authState}>
+          {isHistory ? 'Войти' : 'войдите'} <ArrowRight size={18} aria-hidden="true" />
         </Link>
-      </header>
-      <section className="scan-list-guest__panel" aria-labelledby="scan-list-guest-title">
-        <span className="scan-list-guest__icon"><LockKeyhole size={28} aria-hidden="true" /></span>
-        <h1 id="scan-list-guest-title">Мои проверки</h1>
-        <p role="status">Вход не выполнен или сессия истекла.</p>
-        <p>Войдите, чтобы увидеть историю проверок и открыть сохранённые отчёты. История доступна только владельцу аккаунта.</p>
-        <div className="scan-list-guest__actions">
-          <Link className="scan-list-guest__primary" to="/login" state={authState}>
-            Войти <ArrowRight size={18} aria-hidden="true" />
-          </Link>
+        {isHistory ? (
           <Link to="/register" state={authState}>Создать аккаунт</Link>
-        </div>
-      </section>
-    </main>
+        ) : (
+          <Link to="/demo/scans">Демо без входа</Link>
+        )}
+      </div>
+    </ProtectedScanShell>
   );
-  if (!value) return <p role="status">Вход не выполнен или сессия истекла. Для доступа к сканам <Link to="/login" state={authState}>войдите</Link>. <Link to="/demo/scans">Демо без входа</Link>.</p>;
   return <LiveScanContext.Provider key={scope} value={value}>{children}</LiveScanContext.Provider>;
 }

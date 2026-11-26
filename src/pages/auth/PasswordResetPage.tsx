@@ -30,6 +30,11 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   const operation = useRef<symbol | null>(null);
   const secret = useRef('');
   const scrubbing = useRef(false);
+  const retryFocus = useRef<HTMLButtonElement | null>(null);
+  const requestFocus = useRef<HTMLElement | null>(null);
+  const firstField = useRef<HTMLInputElement>(null);
+  const requestNewLink = useRef<HTMLAnchorElement>(null);
+  const receipt = useRef<HTMLParagraphElement>(null);
   const [hasToken, setHasToken] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -53,6 +58,8 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
     secret.current = validResetToken(candidate) ? candidate : '';
     setHasToken(Boolean(secret.current));
     operation.current = null;
+    retryFocus.current = null;
+    requestFocus.current = null;
     setBusy(false);
     setPassword('');
     setConfirmation('');
@@ -77,6 +84,25 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   const ready = readiness.isSuccess && !readiness.isFetching && readiness.data.available && !unavailable;
   const retryDisabled = busy || readiness.isFetching;
 
+  useLayoutEffect(() => {
+    if (!ready || !retryFocus.current) return;
+    const trigger = retryFocus.current;
+    retryFocus.current = null;
+    if (document.activeElement !== trigger && document.activeElement !== document.body) return;
+    const target = accepted ? receipt : mode === 'confirm' && !hasToken ? requestNewLink : firstField;
+    target.current?.focus();
+  }, [ready, accepted, mode, hasToken]);
+
+  useLayoutEffect(() => {
+    if (!accepted || !requestFocus.current) return;
+    const trigger = requestFocus.current;
+    requestFocus.current = null;
+    // A submitted form is replaced by the receipt. Don't reclaim focus from another control.
+    if (document.activeElement === trigger || document.activeElement === document.body) {
+      receipt.current?.focus();
+    }
+  }, [accepted]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ready || operation.current || !mounted.current || accepted) return;
@@ -92,6 +118,11 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
     operation.current = token;
     const current = () => mounted.current && operation.current === token;
     const initial = scanSession();
+    const focused = document.activeElement;
+    requestFocus.current =
+      mode === 'request' && focused instanceof HTMLElement && event.currentTarget.contains(focused)
+        ? focused
+        : null;
     setBusy(true);
     setError('');
     let completed = false;
@@ -136,8 +167,9 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
     }
   }
 
-  async function checkAvailability() {
+  async function checkAvailability(trigger: HTMLButtonElement) {
     if (retryDisabled) return;
+    retryFocus.current = document.activeElement === trigger ? trigger : null;
     const result = await readiness.refetch({ cancelRefetch: false });
     if (mounted.current && result.isSuccess) setUnavailable(false);
   }
@@ -153,7 +185,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
           <h1 id="recovery-title">{mode === 'request' ? 'Восстановить доступ' : 'Задать новый пароль'}</h1>
           {readiness.isPending || readiness.isFetching ? <p role="status">Проверяем доступность восстановления…</p> : null}
           {readiness.isError ? <p role="alert">Не удалось проверить доступность восстановления. Запрос на смену пароля не отправлен.</p> : null}
-          {unavailable || (readiness.isSuccess && !readiness.data.available) ? (
+          {!readiness.isFetching && (unavailable || (readiness.isSuccess && !readiness.data.available)) ? (
             <p role="status">Восстановление сейчас недоступно. {readiness.data?.available === false && readiness.data.reason === 'AUTH_UNAVAILABLE'
               ? 'Сервис аккаунтов недоступен; оператору сайта нужно проверить его работу.'
               : 'Оператору сайта нужно настроить и проверить доставку ссылок восстановления.'} Письмо не отправлено.</p>
@@ -163,28 +195,42 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
               className="demo-auth__submit"
               type="button"
               aria-disabled={retryDisabled}
-              onClick={() => void checkAvailability()}
+              onClick={(event) => void checkAvailability(event.currentTarget)}
+              onBlur={(event) => {
+                if (event.relatedTarget) retryFocus.current = null;
+              }}
             >
               Повторить проверку доступности
             </button>
           ) : null}
-          {mode === 'confirm' && !hasToken ? <p>Действительная ссылка не найдена. Откройте ссылку из письма или <Link to="/forgot-password" state={{ returnTo }}>запросите новую</Link>. После перезагрузки страницы ссылку нужно открыть заново.</p> : null}
+          {mode === 'confirm' && !hasToken ? <p>Действительная ссылка не найдена. Откройте ссылку из письма или <Link ref={requestNewLink} to="/forgot-password" state={{ returnTo }}>запросите новую</Link>. После перезагрузки страницы ссылку нужно открыть заново.</p> : null}
           {accepted ? (
-            <p role="status">Запрос принят. Если адрес подходит для восстановления и доставка сработает, вы получите инструкции. Это не подтверждение отправки или доставки письма.</p>
+            <p ref={receipt} tabIndex={-1} role="status">
+              Запрос принят. Проверьте почту. Это не подтверждение отправки или доставки письма.
+            </p>
           ) : (
-            <form onSubmit={submit} aria-busy={busy} aria-describedby="recovery-help">
+            <form
+              onSubmit={submit}
+              aria-busy={busy}
+              aria-describedby="recovery-help"
+              onBlur={(event) => {
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+                  requestFocus.current = null;
+                }
+              }}
+            >
               <fieldset disabled={!ready || busy || (mode === 'confirm' && !hasToken)}>
                 <legend className="sr-only">{mode === 'request' ? 'Email для восстановления' : 'Новый пароль'}</legend>
                 {mode === 'request' ? (
                   <>
                     <label htmlFor="recovery-email">Email аккаунта</label>
-                    <input id="recovery-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} />
-                    <p id="recovery-help" className="demo-auth__hint">Ответ не раскрывает, зарегистрирован ли этот адрес. Отправка формы не означает доставку письма.</p>
+                    <input ref={firstField} id="recovery-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} />
+                    <p id="recovery-help" className="demo-auth__hint">Ответ не раскрывает, зарегистрирован ли этот адрес.</p>
                   </>
                 ) : (
                   <>
                     <label htmlFor="recovery-password">Новый пароль</label>
-                    <input id="recovery-password" type="password" autoComplete="new-password" required maxLength={128} value={password} onChange={event => setPassword(event.target.value)} />
+                    <input ref={firstField} id="recovery-password" type="password" autoComplete="new-password" required maxLength={128} value={password} onChange={event => setPassword(event.target.value)} />
                     <label htmlFor="recovery-confirmation">Повторите новый пароль</label>
                     <input id="recovery-confirmation" type="password" autoComplete="new-password" required maxLength={128} value={confirmation} onChange={event => setConfirmation(event.target.value)} />
                     <p id="recovery-help" className="demo-auth__hint">{PASSWORD_HINT} После смены нужно войти заново. Сессия в этом браузере тоже завершится, даже если здесь открыт другой аккаунт.</p>

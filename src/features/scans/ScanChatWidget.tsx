@@ -4,7 +4,7 @@ import { MessageCircle, Minus, Sparkles } from 'lucide-react';
 import { ScanChatPanel } from './ScanChatPanel';
 import './scan-chat-widget.css';
 
-export type ScanChatWidgetControl = { open(): void };
+export type ScanChatWidgetControl = { open(opener?: HTMLElement): void };
 type Props = ComponentProps<typeof ScanChatPanel> & { controlRef?: Ref<ScanChatWidgetControl> };
 
 export function ScanChatWidget({ controlRef, ...props }: Props) {
@@ -13,13 +13,15 @@ export function ScanChatWidget({ controlRef, ...props }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
   const windowRef = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
+  const openerRef = useRef<HTMLElement | null>(null);
   const id = useId();
-  const changeOpen = (next: boolean) => {
-    restoreFocus.current = !next;
-
-    setOpen(next);
+  const openFrom = (opener?: HTMLElement) => {
+    if (open) return;
+    openerRef.current = opener ?? null;
+    restoreFocus.current = false;
+    setOpen(true);
   };
-  useImperativeHandle(controlRef, () => ({ open: () => changeOpen(true) }));
+  useImperativeHandle(controlRef, () => ({ open: openFrom }));
   useLayoutEffect(() => {
     if (open) {
       const widget = windowRef.current;
@@ -62,10 +64,15 @@ export function ScanChatWidget({ controlRef, ...props }: Props) {
       focusEditor();
       return stopWaiting;
     }
-    else if (restoreFocus.current) {
-      trigger.current?.focus({ preventScroll: true });
-      restoreFocus.current = false;
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    if (opener?.isConnected && !opener.closest('[hidden], [inert], [aria-hidden="true"]')) {
+      opener.focus({ preventScroll: true });
+      if (document.activeElement === opener) return;
     }
+    trigger.current?.focus({ preventScroll: true });
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -118,7 +125,7 @@ export function ScanChatWidget({ controlRef, ...props }: Props) {
   return (
     <>
       <button ref={trigger} type="button" className="scan-chat-launcher" aria-label="Открыть чат по отчёту"
-        aria-haspopup="dialog" aria-expanded={open} aria-controls={id} hidden={open} onClick={() => changeOpen(true)}>
+        aria-haspopup="dialog" aria-expanded={open} aria-controls={id} hidden={open} onClick={() => openFrom()}>
         <MessageCircle size={23} aria-hidden="true" /><span>Спросить ИИ</span>
       </button>
       {createPortal(
@@ -129,7 +136,10 @@ export function ScanChatWidget({ controlRef, ...props }: Props) {
               <span className="scan-chat-widget__icon"><Sparkles size={19} aria-hidden="true" /></span>
               <h2 id={`${id}-title`}>Ассистент отчёта</h2>
             </div>
-            <button type="button" className="scan-chat-widget__minimize" aria-label="Свернуть чат" onClick={() => changeOpen(false)}><Minus size={21} aria-hidden="true" /></button>
+            <button type="button" className="scan-chat-widget__minimize" aria-label="Свернуть чат" onClick={() => {
+                          restoreFocus.current = true;
+                          setOpen(false);
+                        }}><Minus size={21} aria-hidden="true" /></button>
           </header>
           <div className="scan-chat-widget__body">
             <ScanChatPanel {...props} onNavigateSource={props.onNavigateSource ? category => {

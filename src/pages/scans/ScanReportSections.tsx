@@ -167,6 +167,8 @@ function VulnReport({ status, transport, reportKey, demo, scope }: SectionProps)
     severity: null,
   });
   const supported = !demo && transport.kind === 'live';
+  const enabled = terminal.includes(status.state) && !!status.perCheck?.vuln;
+  const canFilter = enabled && status.perCheck?.vuln?.outcome === 'checked';
   const load = useCallback(
     (cursor: string | undefined, signal: AbortSignal) =>
       transport.vuln(status.scanId, cursor, signal, supported ? query : undefined),
@@ -239,11 +241,11 @@ function VulnReport({ status, transport, reportKey, demo, scope }: SectionProps)
       </h3>
       <p className="scan-report-section__intro">Оценка опасности относится к находке, не ко всему образу.</p>
       {/* Controls survive query changes; the keyed pager alone cancels and resets replaced reads. */}
-      {supported ? (
-        <VulnReportControls query={query} onChange={setQuery} disabled={pending} label={label} />
-      ) : (
+      {!supported ? (
         <UnsupportedReportControls />
-      )}
+      ) : canFilter ? (
+        <VulnReportControls query={query} onChange={setQuery} disabled={pending} label={label} />
+      ) : null}
       <CursorReportPager
         reportKey={`${reportKey}:${revision}:${JSON.stringify(query)}`}
         queryKey={[
@@ -258,7 +260,7 @@ function VulnReport({ status, transport, reportKey, demo, scope }: SectionProps)
         numberedPageSize={7}
         load={loadPage}
         describe={describe}
-        enabled={terminal.includes(status.state) && !!status.perCheck?.vuln}
+        enabled={enabled}
         waiting={
           status.state === 'cancelled'
             ? `${label}: завершённый результат не сохранён. Число уязвимостей неизвестно.`
@@ -429,6 +431,8 @@ function SbomReport({ status, transport, reportKey, demo, scope }: SectionProps)
     name: null,
   });
   const supported = !demo && transport.kind === 'live';
+  const enabled = terminal.includes(status.state) && !!status.perCheck?.sbom;
+  const canFilter = enabled && status.perCheck?.sbom?.outcome === 'checked';
   const load = useCallback(
     (cursor: string | undefined, signal: AbortSignal) =>
       transport.sbom(status.scanId, cursor, signal, supported ? query : undefined),
@@ -480,11 +484,11 @@ function SbomReport({ status, transport, reportKey, demo, scope }: SectionProps)
         ) : null}
       </summary>
       <p className="scan-report-section__intro">Инвентарь пакетов (SBOM), без оценки уязвимостей.</p>
-      {supported ? (
-        <SbomReportControls query={query} onChange={setQuery} disabled={pending} currentPage={currentPage} />
-      ) : (
+      {!supported ? (
         <UnsupportedReportControls />
-      )}
+      ) : canFilter ? (
+        <SbomReportControls query={query} onChange={setQuery} disabled={pending} currentPage={currentPage} />
+      ) : null}
       <CursorReportPager
         reportKey={`${reportKey}:${revision}:${JSON.stringify(query)}`}
         queryKey={[
@@ -498,7 +502,7 @@ function SbomReport({ status, transport, reportKey, demo, scope }: SectionProps)
         label="Пакеты"
         load={loadPage}
         describe={describe}
-        enabled={terminal.includes(status.state) && !!status.perCheck?.sbom}
+        enabled={enabled}
         waiting={
           status.state === 'cancelled'
             ? 'Состав пакетов не сохранён до отмены. Число пакетов неизвестно.'
@@ -555,6 +559,7 @@ function SecretReport({ status, transport, reportKey, demo, scope, filter, onRes
     linePresence: null,
   });
   const supported = !demo && transport.kind === 'live';
+  const canFilter = terminal.includes(status.state) && status.perCheck?.secret?.outcome === 'checked';
   const load = useCallback(
     (cursor: string | undefined, signal: AbortSignal) =>
       transport.results(status.scanId, cursor, signal, supported ? query : undefined),
@@ -603,11 +608,11 @@ function SecretReport({ status, transport, reportKey, demo, scope, filter, onRes
         Возможные ключи и пароли
       </h3>
       <p className="scan-report-section__intro">Совпадение не доказывает утечку. Значения не отображаются.</p>
-      {supported ? (
-        <SecretReportControls query={query} onChange={setQuery} disabled={pending} />
-      ) : (
+      {!supported ? (
         <UnsupportedReportControls />
-      )}
+      ) : canFilter ? (
+        <SecretReportControls query={query} onChange={setQuery} disabled={pending} />
+      ) : null}
       <CursorReportPager
         reportKey={`${reportKey}:${revision}:${JSON.stringify(query)}`}
         queryKey={[

@@ -637,7 +637,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                   href="#scan-report-chat"
                   onClick={(event) => {
                     event.preventDefault();
-                    if (sourceNavigationCurrent()) chatWidget.current?.open();
+                    if (sourceNavigationCurrent()) chatWidget.current?.open(event.currentTarget);
                   }}
                 >
                   Задать вопрос

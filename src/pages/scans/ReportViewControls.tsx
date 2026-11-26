@@ -33,33 +33,11 @@ const SEVERITY_LABELS = {
   CRITICAL: 'Критический',
 };
 
-function Controls({
-  label,
-  limit,
-  sort,
-  sorts,
-  disabled,
-  focusQueryKey,
-  onLimit,
-  onSort,
-  children,
-}: {
-  label: string;
-  limit: ReportLimit;
-  sort: string;
-  sorts: readonly string[];
-  disabled: boolean;
-  focusQueryKey?: string;
-  onLimit: (limit: ReportLimit) => void;
-  onSort: (sort: string) => void;
-  children: ReactNode;
-}) {
+function useReportControlFocus(disabled: boolean, queryKey: string) {
   const fieldset = useRef<HTMLFieldSetElement>(null);
   const disabledFocus = useRef<{ target: HTMLElement; queryKey: string | null } | null>(null);
-  const restoreDisabledFocus = focusQueryKey !== undefined;
 
   useLayoutEffect(() => {
-    if (!restoreDisabledFocus) return;
     const cancel = () => { disabledFocus.current = null; };
     const node = fieldset.current;
     // React suppresses synthetic focus events during its disabled-property commit.
@@ -83,13 +61,13 @@ function Controls({
       document.removeEventListener('keydown', cancel, true);
       window.removeEventListener('blur', cancel);
     };
-  }, [restoreDisabledFocus]);
+  }, []);
 
   useLayoutEffect(() => {
     const lost = disabledFocus.current;
     if (!lost) return;
-    if (lost.queryKey === null && disabled) lost.queryKey = focusQueryKey ?? null;
-    if (lost.queryKey !== focusQueryKey) {
+    if (lost.queryKey === null && disabled) lost.queryKey = queryKey;
+    if (lost.queryKey !== queryKey) {
       disabledFocus.current = null;
       return;
     }
@@ -102,7 +80,33 @@ function Controls({
       target.getClientRects().length > 0) {
       target.focus({ preventScroll: true });
     }
-  }, [disabled, focusQueryKey]);
+  }, [disabled, queryKey]);
+
+  return fieldset;
+}
+
+function Controls({
+  label,
+  limit,
+  sort,
+  sorts,
+  disabled,
+  focusQueryKey,
+  onLimit,
+  onSort,
+  children,
+}: {
+  label: string;
+  limit: ReportLimit;
+  sort: string;
+  sorts: readonly string[];
+  disabled: boolean;
+  focusQueryKey: string;
+  onLimit: (limit: ReportLimit) => void;
+  onSort: (sort: string) => void;
+  children: ReactNode;
+}) {
+  const fieldset = useReportControlFocus(disabled, focusQueryKey);
 
   return (
     <details className="scan-report-filters">
@@ -156,9 +160,12 @@ export function VulnReportControls({
   label?: string;
 }) {
   const selected = query.severity?.join(',') ?? '';
+  const focusQueryKey = JSON.stringify(query);
+  const quickFilters = useReportControlFocus(disabled, focusQueryKey);
+
   return (
     <>
-      <fieldset className="scan-report-quick-filters" disabled={disabled}>
+      <fieldset ref={quickFilters} className="scan-report-quick-filters" disabled={disabled}>
         <legend>Показать уязвимости</legend>
         <button
           type="button"
@@ -189,6 +196,7 @@ export function VulnReportControls({
       </fieldset>
       <Controls
         label={label}
+        focusQueryKey={focusQueryKey}
         limit={query.limit ?? 25}
         sort={query.sort ?? 'severity:desc'}
         sorts={['severity:desc', 'severity:asc']}
@@ -331,6 +339,10 @@ export function SbomReportControls({
         </label>
         <form
           noValidate
+          onBlur={(event) => {
+            // Keep the in-flow list in place while focus moves to Search or Reset.
+            if (!event.currentTarget.contains(event.relatedTarget)) closeSuggestions();
+          }}
           onSubmit={(event) => {
             event.preventDefault();
             if (disabled) return;
@@ -360,7 +372,6 @@ export function SbomReportControls({
               maxLength={128}
               onFocus={() => setOpen(true)}
               onClick={() => setOpen(true)}
-              onBlur={closeSuggestions}
               onKeyDown={handleSearchKey}
               onChange={(event) => {
                 setName(event.target.value);
@@ -372,28 +383,6 @@ export function SbomReportControls({
               placeholder="Например, openssl или 3.0"
             />
           </label>
-          {nameError ? (
-            <p id={`${nameId}-error`} role="alert">
-              Название пакета: от 1 до 128 символов — латинские буквы, цифры и @ . _ + : / - без пробелов.
-            </p>
-          ) : null}
-          <button type="submit">Найти пакет</button>
-          <button
-            type="button"
-            onClick={() => {
-              setName('');
-              setNameError(false);
-              setSelected(null);
-              closeSuggestions();
-              onChange({ ...query, name: null });
-            }}
-          >
-            Сбросить название
-          </button>
-          <small id={`${nameId}-help`}>
-            Подсказки по названию и версии — только с текущей страницы. «Найти пакет» ищет по названию
-            или его части во всём отчёте с учётом фильтров.
-          </small>
           {expanded ? (
             <ul
               id={listId}
@@ -427,6 +416,28 @@ export function SbomReportControls({
               Пакет на текущей странице: {localSelection.name} · версия {localSelection.version} · {localSelection.ecosystem}
             </p>
           ) : null}
+          {nameError ? (
+            <p id={`${nameId}-error`} role="alert">
+              Название пакета: от 1 до 128 символов — латинские буквы, цифры и @ . _ + : / - без пробелов.
+            </p>
+          ) : null}
+          <button type="submit">Найти пакет</button>
+          <button
+            type="button"
+            onClick={() => {
+              setName('');
+              setNameError(false);
+              setSelected(null);
+              closeSuggestions();
+              onChange({ ...query, name: null });
+            }}
+          >
+            Сбросить название
+          </button>
+          <small id={`${nameId}-help`}>
+            Подсказки ищут по названию и версии на текущей странице. Выбор подставляет название, но не
+            меняет фильтр. «Найти пакет» ищет по названию или его части во всём отчёте с учётом фильтров.
+          </small>
         </form>
       </Controls>
     </>
@@ -447,6 +458,7 @@ export function SecretReportControls({
   return (
     <Controls
       label="Возможные секреты"
+      focusQueryKey={JSON.stringify(query)}
       limit={query.limit ?? 25}
       sort={query.sort ?? 'ruleId:asc'}
       sorts={['ruleId:asc', 'ruleId:desc', 'line:asc', 'line:desc']}

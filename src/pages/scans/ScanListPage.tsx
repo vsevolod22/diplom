@@ -1,4 +1,5 @@
 import { ArrowRight, Box, ChevronRight, ListChecks } from 'lucide-react';
+import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { ScanShell } from '@/features/scans/ScanShell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
@@ -38,7 +39,9 @@ function ScanListSession({
   scope: readonly unknown[];
   demo: boolean;
 }) {
+  const stateId = useId();
   const list = useScanListPages(transport, scope, demo);
+  const canCreate = transport.capabilities.create || demo;
   const denied = list.error instanceof ScanAccessError;
   const snapshot = denied || !transport.capabilities.list ? null : list.snapshot;
   const emptyHistory = snapshot?.scans.length === 0;
@@ -47,7 +50,7 @@ function ScanListSession({
       <section aria-labelledby="scan-list" className="workbench-v2 workbench-v2--list scan-journey-list">
         <header className="workbench-v2__heading">
           <h1 id="scan-list">Мои проверки</h1>
-          {transport.capabilities.create || demo ? (
+          {canCreate ? (
             <Link className="workbench-v2__primary" to={demo ? '/demo/scans/new' : '/scans/new'}>
               Новая проверка <ArrowRight size={18} aria-hidden="true" />
             </Link>
@@ -146,7 +149,11 @@ function ScanListSession({
               <Box size={28} aria-hidden="true" />
             </span>
             <h2>{list.pending || list.error ? 'В загруженной истории нет проверок' : 'Проверок пока нет'}</h2>
-            <p>Здесь появятся отчёты по вашим образам.</p>
+            <p>
+              {canCreate && !demo && !list.pending && !list.error
+                ? 'Выберите «Новая проверка», чтобы указать образ и запустить первую проверку.'
+                : 'Здесь появятся отчёты по вашим образам.'}
+            </p>
           </div>
         ) : null}
         {snapshot && snapshot.scans.length > 0 ? (
@@ -163,6 +170,7 @@ function ScanListSession({
                     className="workbench-v2__record"
                     to={`${demo ? '/demo' : ''}/scans/${encodeURIComponent(scan.scanId)}`}
                     aria-label={`Открыть отчёт: ${scan.targetLabel}, ID ${scan.scanId}`}
+                    aria-describedby={`${stateId}-${encodeURIComponent(scan.scanId)}`}
                   >
                     <div className="workbench-v2__target">
                       <span className="workbench-v2__image-icon">
@@ -170,7 +178,7 @@ function ScanListSession({
                       </span>
                       <h2>{scan.targetLabel.replace(/@sha256:[a-f0-9]{64}/g, ' · точная сборка')}</h2>
                     </div>
-                    <div className="workbench-v2__state">
+                    <div className="workbench-v2__state" id={`${stateId}-${encodeURIComponent(scan.scanId)}`}>
                       <Badge tone={stateTone[scan.state]}>{stateLabels[scan.state]}</Badge>
                       {['queued', 'running', 'cancelling'].includes(scan.state) ? (
                         <span className="workbench-v2__state-detail">{scanExecutionLabel(scan)}</span>

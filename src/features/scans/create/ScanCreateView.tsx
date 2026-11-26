@@ -6,6 +6,7 @@ import { ScanShell } from '@/features/scans/ScanShell';
 
 import { scanCheckLabels } from '@/features/scans/scanProgressPresentation';
 import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
+import { Button } from '@/shared/ui/scan-primitives';
 import { scanChecks } from '@/shared/api/scans/scanTransport';
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
 import { OLDER_IMAGE_PRESETS } from '@/pages/scans/imageSelection';
@@ -198,8 +199,20 @@ export function ScanCreateView({
               {waitLabel}:
               {waitSeconds > 0 ? ` повтор не раньше чем через ${waitSeconds} с.` : ' можно повторить вручную.'} Это не гарантия доступности; автоматического запуска нет.
             </p> : null}
-            {!demo && live ? <button type="button" disabled={busy || eligibilityBusy || eligibilityWaiting || admissionWaiting || eligibilityAccessError === 401}
-              onClick={onRefreshEligibility}>Проверить доступность снова</button> : null}
+            {!demo && live ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="max-w-full justify-self-start text-sm aria-disabled:cursor-wait aria-disabled:opacity-60"
+                disabled={busy || eligibilityWaiting || admissionWaiting || eligibilityAccessError === 401}
+                aria-disabled={eligibilityBusy || undefined}
+                onClick={() => {
+                  if (!eligibilityBusy) onRefreshEligibility();
+                }}
+              >
+                Проверить доступность снова
+              </Button>
+            ) : null}
             <button
               className="workbench-v2__primary"
               type="submit"
