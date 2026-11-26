@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
-import { bridgeFixture } from './public-cve-bridge-fixtures.mjs';
+import { currentBridgeFixture as bridgeFixture } from './public-cve-bridge-fixtures.mjs';
 import { PROJECT, acquireLock } from './public-image-stand.mjs';
 import { currentLlmBridgeFixture as llmBridgeFixture } from './public-cve-bridge-llm-fixtures.mjs';
 import { createPublicCveBridge } from './public-cve-bridge.mjs';

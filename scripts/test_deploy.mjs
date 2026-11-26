@@ -15,7 +15,7 @@ const RAW = 'synthetic-private-stderr-DO-NOT-PRINT';
 const web = { mode: 'web', apply: true };
 const app = { mode: 'app', apply: true, services: ['api'] };
 const allServices = ['web', 'api', 'worker', 'egress', 'llm-egress', 'openai-egress'];
-function fake({ migration = false, safe = true, fault, mutate } = {}) {
+function fake({ migration = false, safe = true, fault, mutate, plan = {}, proof = {} } = {}) {
   const calls = [], lease = Object.freeze({ owner: 'test-only' });
   const values = {
     status: { ready: true, locked: false }, acquireLock: lease,
@@ -23,7 +23,7 @@ function fake({ migration = false, safe = true, fault, mutate } = {}) {
     validateCandidate: { valid: true, requiredCapabilities: ['auth-a3'], availableCapabilities: ['auth-a3'] },
     verify: { valid: true }, waitForIdle: { idle: true }, prepareRecovery: { durable: true },
     fenceAdmissions: { fenced: true }, snapshot: { durable: true },
-    qualifyState: { qualified: true, migration }, switchServices: { switched: true },
+    qualifyState: { qualified: true, migration, ...proof }, switchServices: { switched: true },
     health: { healthy: true }, publishReceipt: { published: true }, restoreOld: { restored: true },
   };
   const adapter = Object.fromEntries(['preflight', ...Object.keys(values)].map(name => [name, async ctx => {
@@ -31,8 +31,8 @@ function fake({ migration = false, safe = true, fault, mutate } = {}) {
     if (name !== 'acquireLock' && name !== 'status' && ctx.options.apply) assert.equal(ctx.lease, lease);
     mutate?.(name, ctx);
     if (name === fault) throw Object.assign(new Error(RAW), { stderr: RAW });
-    if (name === 'preflight') return { services: [...ctx.services], interruptedServices: ctx.mode === 'web' ? ['web'] : ['api', 'web', 'worker'],
-      migration, rollbackSafe: safe, old: { image: 'immutable-old', recipe: 'exact' }, availableCapabilities: ['auth-a3'] };
+    if (name === 'preflight') return { services: [...ctx.services], interruptedServices: ctx.mode === 'web' ? ['web'] : [...new Set(['api', 'web', 'worker', ...ctx.services])],
+      migration, rollbackSafe: safe, old: { image: 'immutable-old', recipe: 'exact' }, availableCapabilities: ['auth-a3'], ...plan };
     return values[name];
   }]));
   return { adapter, calls, names: () => calls.map(c => c.name) };
@@ -96,6 +96,7 @@ test('every non-migrating app snapshots and qualifies copies after durable recov
   assert.deepEqual(f.names(), ['acquireLock', 'preflight', 'build', 'validateCandidate', 'waitForIdle', 'prepareRecovery', 'fenceAdmissions', 'snapshot', 'qualifyState', 'switchServices', 'health', 'publishReceipt', 'releaseLock']);
   const qualify = f.calls.find(c => c.name === 'qualifyState').ctx;
   assert.equal(qualify.expectedMigration, false); assert.equal(qualify.snapshot.durable, true);
+  assert.equal(Object.hasOwn(qualify, 'expectedAuthMigration'), false);
   assert.equal(f.calls.find(c => c.name === 'fenceAdmissions').ctx.fenceAttempted, true);
 });
 
@@ -109,6 +110,118 @@ test('migration consent precedes build; actual startup boundary is flagged BEFOR
   const result = await runDeployment(f.adapter, { ...app, migrate: true });
   failure(result, 'DEPLOY_SWITCH', 'switchServices'); assert.equal(result.lock, 'retained');
   assert.ok(!f.names().includes('restoreOld')); assert.ok(!f.names().includes('releaseLock'));
+});
+
+const authMigration = 'auth-a3-to-a4';
+const namedAuthPlan = { authMigration, historyMigration: 'none', historyVersion: 5 };
+const authApp = { ...app, services: ['web', 'api'] };
+
+function namedAuthFake(options = {}) {
+  return fake({ migration: true, plan: namedAuthPlan, proof: { authMigration }, ...options });
+}
+
+test('named auth migration appears in the read-only plan and matching CLI receipt', async t => {
+  const f = namedAuthFake({ plan: { ...namedAuthPlan, operations: 'public-images-v2' } });
+  const output = [];
+  t.mock.method(console, 'log', value => output.push(value));
+  const factory = async () => f.adapter;
+
+  assert.equal(await main(['app', '--services', 'web,api', '--plan'], factory), 0);
+  const plan = JSON.parse(output[0]);
+  assert.equal(plan.phase, 'plan'); assert.equal(plan.authMigration, authMigration); assert.equal(plan.migration, true);
+  assert.equal(plan.historyMigration, 'none'); assert.equal(plan.historyVersion, 5);
+  assert.equal(plan.operations, 'public-images-v2'); assert.equal(plan.upgradeOperations, false);
+  assert.match(plan.nextAction, /--migrate/);
+  assert.deepEqual(f.names(), ['preflight']);
+
+  assert.equal(await main(['app', '--services', 'api,web', '--migrate', '--apply'], factory), 0);
+  const result = JSON.parse(output[1]);
+  assert.equal(result.phase, 'complete'); assert.equal(result.lock, 'released');
+  assert.deepEqual(f.names().slice(1), ['acquireLock', 'preflight', 'build', 'validateCandidate', 'waitForIdle', 'prepareRecovery',
+    'fenceAdmissions', 'snapshot', 'qualifyState', 'switchServices', 'health', 'publishReceipt', 'releaseLock']);
+  const qualify = f.calls.find(c => c.name === 'qualifyState').ctx;
+  assert.equal(qualify.expectedMigration, true); assert.equal(qualify.expectedAuthMigration, authMigration);
+  assert.deepEqual(result.receipt, { version: 1, mode: 'app', services: ['api', 'web'], interruptedServices: ['api', 'web', 'worker'],
+    migration: true, historyMigration: 'none', authMigration, verified: false, healthy: true, completedAt: result.receipt.completedAt });
+  assert.deepEqual(f.calls.find(c => c.name === 'publishReceipt').ctx.receipt, result.receipt);
+});
+
+test('named auth migration rejects an unknown enum and wrong scope before build or fence', async () => {
+  for (const [label, options, plan, code] of [
+    ['unknown enum', authApp, { authMigration: RAW }, 'DEPLOY_ADAPTER'],
+    ['null enum', authApp, { authMigration: null }, 'DEPLOY_ADAPTER'],
+    ['undefined key', authApp, { authMigration: undefined }, 'DEPLOY_ADAPTER'],
+    ['migration false', authApp, { migration: false }, 'DEPLOY_AUTH_MIGRATION_SCOPE'],
+    ['web mode', web, {}, 'DEPLOY_AUTH_MIGRATION_SCOPE'],
+    ['API only', app, {}, 'DEPLOY_AUTH_MIGRATION_SCOPE'],
+    ['extra service', { ...authApp, services: ['web', 'api', 'worker'] }, {}, 'DEPLOY_AUTH_MIGRATION_SCOPE'],
+    ['history wrong version', authApp, { historyVersion: 4 }, 'DEPLOY_AUTH_MIGRATION_SCOPE'],
+    ['history migration', authApp, { historyMigration: 'history-reservations-v4-to-v5', historyVersion: 4 }, 'DEPLOY_AUTH_MIGRATION_SCOPE'],
+    ['no history proof in plan', authApp, { historyMigration: undefined }, 'DEPLOY_AUTH_MIGRATION_SCOPE'],
+    ['requested operations upgrade', { ...authApp, services: allServices, upgradeOperations: true }, {}, 'DEPLOY_AUTH_MIGRATION_SCOPE'],
+    ['adapter reports operations upgrade', authApp, { upgradeOperations: true }, 'DEPLOY_AUTH_MIGRATION_SCOPE'],
+  ]) {
+    const f = namedAuthFake({ plan: { ...namedAuthPlan, ...plan } });
+    const result = await runDeployment(f.adapter, options);
+    failure(result, code, 'preflight'); assert.equal(result.lock, 'released', label);
+    assert.deepEqual(f.names(), ['acquireLock', 'preflight', 'releaseLock'], label);
+  }
+});
+
+test('named auth migration needs explicit --migrate consent before build or fence', async t => {
+  const f = namedAuthFake(); const output = [];
+  t.mock.method(console, 'log', value => output.push(value));
+  assert.equal(await main(['app', '--services', 'web,api', '--apply'], async () => f.adapter), 1);
+  const result = JSON.parse(output[0]);
+  failure(result, 'DEPLOY_MIGRATION_REQUIRED', 'preflight');
+  assert.equal(result.keptOldServing, true); assert.equal(result.lock, 'released');
+  assert.deepEqual(f.names(), ['acquireLock', 'preflight', 'releaseLock']);
+});
+
+test('named auth migration requires matching copy proof and rejects an unexpected legacy proof key', async () => {
+  for (const f of [namedAuthFake({ proof: {} }), namedAuthFake({ proof: { authMigration: 'auth-a2-to-a3' } }),
+    namedAuthFake({ proof: { authMigration, migration: false } }), fake({ migration: true, proof: { authMigration } })]) {
+    const result = await runDeployment(f.adapter, { ...authApp, migrate: true });
+    failure(result, 'DEPLOY_QUALIFY', 'qualifyState');
+    assert.equal(result.lock, 'retained'); assert.equal(result.migrationAttempted, false);
+    assert.doesNotMatch(result.nextAction, /Auth may be A4/);
+    assert.equal(f.names().at(-1), 'qualifyState');
+  }
+});
+
+test('named auth migration holds after switch dispatch without rollback or unlock', async () => {
+  for (const [fault, code] of [['switchServices', 'DEPLOY_SWITCH'], ['health', 'DEPLOY_HEALTH'], ['publishReceipt', 'DEPLOY_RECEIPT']]) {
+    let auth = 'A3';
+    const f = namedAuthFake({ fault, mutate(name, ctx) {
+      if (name === 'qualifyState') assert.equal(auth, 'A3');
+      if (name === 'switchServices') {
+        assert.equal(ctx.migrationAttempted, true); assert.equal(ctx.switchAttempted, true);
+        assert.equal(ctx.historyMigrationAttempted, false);
+        assert.equal(ctx.qualification.authMigration, authMigration);
+        auth = 'A4'; // Simulate startup committing before a failed acknowledgement or later check.
+      }
+      if (name === 'restoreOld') auth = 'A3';
+    } });
+    const result = await runDeployment(f.adapter, { ...authApp, migrate: true });
+    failure(result, code, fault);
+    assert.equal(result.state, fault === 'publishReceipt' ? 'publication-uncertain' : 'recovery-required');
+    assert.equal(result.lock, 'retained'); assert.equal(result.rollback, 'unsafe'); assert.equal(result.needsRecovery, true);
+    assert.match(result.nextAction, /Auth may be A4: HOLD/); assert.equal(auth, 'A4');
+    assert.equal(f.names().at(-1), fault);
+    assert.ok(!f.names().includes('restoreOld')); assert.ok(!f.names().includes('releaseLock'));
+  }
+});
+
+test('named auth migration leaves historical plan, receipt and qualification shapes unchanged', async () => {
+  const f = fake({ migration: true });
+  const plan = await runDeployment(f.adapter, { ...app, apply: false });
+  assert.equal(JSON.stringify(plan), '{"ok":true,"mode":"app","phase":"plan","state":"unchanged","services":["api"],"interruptedServices":["api","web","worker"],"migration":true,"rollbackSafe":false,"verify":false,"upgradeOperations":false,"operations":null,"historyMigration":"none","historyVersion":null,"historyMigrationConsent":false,"nextAction":"Review upgrades AND interrupted services, then use --apply; auth migration also requires --migrate."}');
+  const result = await runDeployment(f.adapter, { ...app, migrate: true });
+  assert.equal(result.ok, true);
+  assert.equal(JSON.stringify(result.receipt), '{"version":1,"mode":"app","services":["api"],"interruptedServices":["api","web","worker"],"migration":true,"historyMigration":"none","verified":false,"healthy":true,"completedAt":' +
+    JSON.stringify(result.receipt.completedAt) + '}');
+  const qualify = f.calls.find(c => c.name === 'qualifyState').ctx;
+  assert.equal(qualify.expectedMigration, true); assert.equal(Object.hasOwn(qualify, 'expectedAuthMigration'), false);
 });
 
 test('build failure leaves OLD serving and releases exactly the owned lease', async () => {

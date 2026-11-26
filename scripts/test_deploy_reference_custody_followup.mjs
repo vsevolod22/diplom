@@ -7,7 +7,7 @@ import { boundedDeploymentRecord, deploymentRecordLimit, precheckRecoveryRecordC
 const sha=v=>createHash('sha256').update(v).digest('hex'),image=v=>'sha256:'+sha(v),nonce='a'.repeat(32),next='b'.repeat(32);
 const files=[{path:'server/api/src/main.ts',digest:sha('api')},{path:'src/main.tsx',digest:sha('web')},{path:'scripts/public-llm-stand.mjs',digest:sha('operations')}];
 const source=sha(JSON.stringify(files));
-function equivalence(extra={}) { return candidateSourceEquivalence({originalSource:source,files,originalAdapter:sha('old adapter'),originalEntrySources:Array(7).fill(sha('old entry')),currentAdapter:sha('new adapter'),currentEntrySources:Array(7).fill(sha('new entry')),...extra}); }
+function equivalence(extra={}) { return candidateSourceEquivalence({originalSource:source,files,originalAdapter:sha('old adapter'),originalEntrySources:Array.from({length:7},(_,i)=>sha('old entry '+i)),currentAdapter:sha('new adapter'),currentEntrySources:Array.from({length:7},(_,i)=>sha('new entry '+i)),...extra}); }
 for(const name of ['authority-v3.json','history-v5-prestart.json'])test(name+' exact-name bounded large writer/read contract preserves every field',()=>{
   const value={version:3,files:{history:Array.from({length:1600},(_,i)=>({path:'retained/'+i+'/private-metadata.json',stamp:[1,2,3,4,5,6,7,8],unchanged:'x'.repeat(100)}))},authority:{containers:[{allControlFields:true}]}};
   const bytes=boundedDeploymentRecord(name,value);assert.ok(Buffer.byteLength(bytes)>DEPLOY_RECORD_LIMIT);assert.ok(Buffer.byteLength(bytes)<RECOVERY_AUTHORITY_RECORD_LIMIT);

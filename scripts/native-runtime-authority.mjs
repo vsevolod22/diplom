@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual as equal } from 'node:util';
-import { completionReferences, validateReferenceCustody, custodyCompletionReferences, deploymentRecordLimit, candidateSourceEquivalence } from './deploy-reference-custody.mjs';
+import { completionReferences, validateReferenceCustody, custodyCompletionReferences, deploymentRecordLimit, candidateSourceEquivalence, CANDIDATE_ENTRY_SOURCE_CONTRACTS } from './deploy-reference-custody.mjs';
 import { capturePublicLlmRetentions, capturePublicLlmSource } from './public-llm-stand.mjs';
 import { readEngineJournal } from './deploy-authority.mjs';
 import { captureDeploymentCatalog, archiveDirectory, archiveFile } from './public-llm-deployment-catalog.mjs';
@@ -18,8 +18,10 @@ export const NATIVE_PROJECT = 'dip-public-images';
 export const NATIVE_ORIGIN = 'http://127.0.0.1:8081';
 const ROLES = Object.freeze(['api', 'auth-volume-init', 'egress', 'llm-egress', 'openai-egress', 'scan-volume-init', 'web', 'worker']);
 const TARGETS = ROLES.filter(n => !n.endsWith('volume-init'));
-// Current deploy producer order. Only legacy completev2 predates the custody entry.
-const ENTRIES = Object.freeze(['deploy.mjs', 'deploy-core.mjs', 'deploy-adapter-stores.mjs', 'public-llm-stand.mjs', 'deploy-supervisor.mjs', 'deploy-authority.mjs', 'deploy-reference-custody.mjs']);
+// Only legacy completev2 predates custody. Derive its six slots rather than
+// maintaining another producer table; shared v1/v2 define exact seven/eight.
+const LEGACY_ENTRY_SOURCE_CONTRACT = Object.freeze({ version: 0,
+  paths: Object.freeze(CANDIDATE_ENTRY_SOURCE_CONTRACTS[0].paths.slice(0, -1)) });
 const hex = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const nonce = v => typeof v === 'string' && /^[a-f0-9]{32}$/.test(v);
 const image = v => typeof v === 'string' && /^sha256:[a-f0-9]{64}$/.test(v);
@@ -27,6 +29,170 @@ const hash = b => createHash('sha256').update(b).digest('hex');
 const need = (ok, code = 'RUNTIME_AUTHORITY_REFUSED') => { if (!ok) throw Error(code); };
 const exact = (v, names) => v && Object.getPrototypeOf(v) === Object.prototype && equal(Object.keys(v).sort(), [...names].sort());
 const stamp = s => [s.dev, s.ino, s.uid, s.mode, s.nlink, s.size, s.mtimeMs, s.ctimeMs];
+
+function nativeEntrySourceContract(records) {
+  const version = records?.complete?.version, rows = records?.intent?.entrySources;
+  need([2, 3, 4].includes(version), 'RUNTIME_RECEIPT_BRANCH_UNSUPPORTED');
+  const contract = version === 2 ? LEGACY_ENTRY_SOURCE_CONTRACT :
+    CANDIDATE_ENTRY_SOURCE_CONTRACTS.find(c => Array.isArray(rows) && rows.length === c.paths.length);
+  need(contract && Array.isArray(rows) && rows.length === contract.paths.length &&
+    equal(Reflect.ownKeys(rows), [...contract.paths.map((_, i) => String(i)), 'length']) &&
+    rows.every(hex) && new Set(rows).size === contract.paths.length, 'RUNTIME_BUILD_SOURCE_MISMATCH');
+  return contract;
+}
+
+// Limited lexical subset, not a general JS parser. Opaque target decoys,
+// escaped code identifiers, ambiguous slash goals and excessive nesting HOLD.
+// No eval/import or runtime parser dependency; the whole adapter remains sealed.
+function adapterProducerTokens(text, code) {
+  const tokens = [], controls = ['if','while','for','with','switch','catch'];
+  const expressionWords = ['return','throw','case','delete','void','typeof','new','in','instanceof','yield','await','else','do','of','default','extends'];
+  const punctuators = ['>>>=','===','!==','>>>','**=','>>=','<<=','&&=','||=','??=','...',
+    '=>','==','!=','<=','>=','&&','||','??','?.','++','--','**','<<','>>','+=','-=','*=','%=','&=','|=','^='];
+  let i = 0;
+  const opaque = (start, end) => need(!text.slice(start, end).includes('entryProofs'), code);
+  const lineEnd = c => ['\n','\r','\u2028','\u2029'].includes(c);
+  function template(depth) {
+    need(depth <= 64, code); let start = i++;
+    while (i < text.length) {
+      if (text[i] === '\\') { i += 2; continue; }
+      if (text[i] === '`') { opaque(start, ++i); return; }
+      if (text[i] === '$' && text[i + 1] === '{') {
+        opaque(start, i); i += 2; scan(true, depth + 1); start = i;
+      } else i++;
+    }
+    need(false, code);
+  }
+  function scan(interpolation = false, depth = 0) {
+    need(depth <= 64, code);
+    const groups = []; let previous, beforePrevious, expressionStart = true;
+    const emit = (kind, value, escaped = false) => {
+      const token = { kind, value, escaped };
+      need(!interpolation || kind !== 'identifier' || value !== 'entryProofs', code);
+      if (!interpolation) { tokens.push(token); need(tokens.length <= 262144, code); }
+      beforePrevious = previous; previous = token;
+    };
+    while (i < text.length) {
+      const c = text[i], start = i;
+      if (/\s/u.test(c)) { i++; continue; }
+      if (c === '/' && text[i + 1] === '/') {
+        i += 2; while (i < text.length && !lineEnd(text[i])) i++;
+        opaque(start, i); continue;
+      }
+      if (c === '/' && text[i + 1] === '*') {
+        const end = text.indexOf('*/', i + 2); need(end !== -1, code);
+        i = end + 2; opaque(start, i); continue;
+      }
+      if (c === '"' || c === "'") {
+        i++; let escaped = false, closed = false;
+        while (i < text.length) {
+          if (text[i] === c) { i++; closed = true; break; }
+          need(!lineEnd(text[i]), code);
+          if (text[i] === '\\') {
+            escaped = true; i++; need(i < text.length, code);
+            if (text[i] === '\r' && text[i + 1] === '\n') i++;
+          }
+          i++;
+        }
+        need(closed, code); opaque(start, i);
+        emit('string', text.slice(start + 1, i - 1), escaped); expressionStart = false; continue;
+      }
+      if (c === '`') { template(depth + 1); emit('template', ''); expressionStart = false; continue; }
+      if (c === '/') {
+        need(expressionStart !== null, code);
+        if (!expressionStart) {
+          i += text[i + 1] === '=' ? 2 : 1; emit('punctuation', text.slice(start, i)); expressionStart = true; continue;
+        }
+        i++; let characterClass = false, closed = false;
+        while (i < text.length) {
+          need(!lineEnd(text[i]), code);
+          if (text[i] === '\\') { i++; need(i < text.length && !lineEnd(text[i]), code); i++; continue; }
+          if (text[i] === '/' && !characterClass) { i++; closed = true; break; }
+          if (text[i] === '[') { need(!characterClass, code); characterClass = true; }
+          if (text[i] === ']') characterClass = false;
+          i++;
+        }
+        need(closed, code); const flags = i;
+        while (i < text.length && /[A-Za-z]/.test(text[i])) i++;
+        const value = text.slice(flags, i);
+        need(/^[dgimsuy]*$/.test(value) && new Set(value).size === value.length, code);
+        opaque(start, i); emit('regexp', ''); expressionStart = false; continue;
+      }
+      if (/[A-Za-z_$]/.test(c)) {
+        i++; while (i < text.length && /[A-Za-z0-9_$]/.test(text[i])) i++;
+        const value = text.slice(start, i), property = ['.','?.'].includes(previous?.value);
+        const statementEnd = !property && ['break','continue','debugger'].includes(value) ||
+          previous?.kind === 'identifier' && ['break','continue'].includes(previous.value) && !['.','?.'].includes(beforePrevious?.value);
+        emit('identifier', value); expressionStart = statementEnd ? null : !property && expressionWords.includes(value); continue;
+      }
+      if (/[0-9]/.test(c) || c === '.' && /[0-9]/.test(text[i + 1] ?? '')) {
+        const number = text.slice(i).match(/^(?:0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?[\d_]+)?n?)/);
+        need(number, code); i += number[0].length; emit('number', number[0]); expressionStart = false; continue;
+      }
+      // This excludes Unicode/escaped identifiers, private names and unknown syntax.
+      need('{}()[];:,.?~!%^&*+-=<>|'.includes(c), code);
+      if ('([{'.includes(c)) {
+        groups.push({ open: c, control: c === '(' && previous?.kind === 'identifier' &&
+          (controls.includes(previous.value) && !['.','?.'].includes(beforePrevious?.value) ||
+                      previous.value === 'await' && beforePrevious?.value === 'for') });
+        need(groups.length <= 128, code); i++; emit('punctuation', c); expressionStart = true; continue;
+      }
+      if (')]}'.includes(c)) {
+        if (c === '}' && interpolation && groups.length === 0) { i++; return; }
+        const group = groups.pop(); need(group && '([{'.indexOf(group.open) === ')]}'.indexOf(c), code);
+        i++; emit('punctuation', c); expressionStart = c === ')' ? group.control : c === '}' ? null : false; continue;
+      }
+      const value = punctuators.find(p => text.startsWith(p, i)) ?? c;
+      i += value.length; emit('punctuation', value); expressionStart = !['.','?.','++','--'].includes(value);
+    }
+    need(!interpolation && groups.length === 0, code);
+  }
+  scan(); return tokens;
+}
+
+// Only real unescaped `const entryProofs = [literal paths].map(` declarations.
+// Receipt length cannot select a narrower fence than either measured producer.
+function adapterEntrySourceContract(bytes) {
+  const code = 'RUNTIME_BUILD_SOURCE_MISMATCH', text = bytes.toString('utf8');
+  need(Buffer.from(text).equals(bytes) && text.length <= 1024 ** 2, code);
+  const tokens = adapterProducerTokens(text, code), lists = [], bindings = new Set();
+  const is = (index, kind, value) => tokens[index]?.kind === kind && tokens[index].value === value;
+  for (let i = 0; i < tokens.length; i++) {
+    if (!is(i, 'identifier', 'const') || !is(i + 1, 'identifier', 'entryProofs')) continue;
+    need(i === 0 || [';','{','}','('].includes(tokens[i - 1].value), code);
+    bindings.add(i + 1); let j = i + 2;
+    need(is(j++, 'punctuation', '=') && is(j++, 'punctuation', '['), code);
+    const paths = [];
+    while (!is(j, 'punctuation', ']')) {
+      const path = tokens[j++]; need(path?.kind === 'string' && !path.escaped, code); paths.push(path.value);
+      if (is(j, 'punctuation', ']')) break;
+      need(is(j++, 'punctuation', ',') && !is(j, 'punctuation', ']'), code);
+    }
+    need(is(j++, 'punctuation', ']') && is(j++, 'punctuation', '.') &&
+      is(j++, 'identifier', 'map') && is(j, 'punctuation', '('), code);
+    lists.push(paths);
+  }
+  // No let/var, multi-binding, destructuring or assignment masquerades as a producer.
+  const structures = []; let targets = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (is(i, 'identifier', 'entryProofs')) {
+      targets++;
+      if (!bindings.has(i)) need(!is(i + 1, 'punctuation', '=') && !['const','let','var'].includes(tokens[i - 1]?.value), code);
+    }
+    if (token.kind !== 'punctuation') continue;
+    if (['(','[','{'].includes(token.value)) structures.push({ targets });
+    if ([')',']','}'].includes(token.value)) {
+      const start = structures.pop(); need(start, code);
+      if (token.value !== ')' && (is(i + 1, 'punctuation', '=') || is(i + 1, 'identifier', 'in') || is(i + 1, 'identifier', 'of')))
+        need(targets === start.targets, code);
+    }
+  }
+  need(lists.length === 2, code);
+  const contract = [LEGACY_ENTRY_SOURCE_CONTRACT, ...CANDIDATE_ENTRY_SOURCE_CONTRACTS]
+    .find(c => lists.every(paths => equal(paths, c.paths)));
+  need(contract, code); return contract;
+}
 
 // Fixed metadata files only: never walk/read evidence snapshots, Env, JWT or keys.
 // complete.evidence seals the files we use, NOT the private files we do not read.
@@ -204,6 +370,7 @@ function receiptIdentities(r, deployment, source, wall) {
   need(i?.version === 2 && i.kind === 'preserving-deployment' && i.project === NATIVE_PROJECT && i.nonce === deployment && i.mode === 'app' && i.lifecycle === false);
   const targeted = equal(i.services, ['api', 'web']);
   need(Array.isArray(i.services) && equal(i.services, [...new Set(i.services)].sort()) && (equal(i.services, TARGETS) || targeted), 'RUNTIME_RECEIPT_BRANCH_UNSUPPORTED');
+  nativeEntrySourceContract(r);
   need(hex(i.source) && i.source === source.build && i.adapter === source.adapter && equal(i.entrySources, source.entries), 'RUNTIME_BUILD_SOURCE_MISMATCH');
   need(p?.version === 2 && p.project === NATIVE_PROJECT && p.nonce === deployment && p.mode === 'app' && p.healthy === true && equal(p.services, i.services) && Number.isFinite(Date.parse(p.completedAt)) && Date.parse(p.completedAt) <= wall, 'RUNTIME_PUBLICATION_INVALID');
   need(b?.version === 1 && b.nonce === deployment && b.outcome === 'candidate-built-old-site-unchanged' && b.lifecycle === false && exact(b.candidates, i.services));
@@ -470,11 +637,10 @@ export function createNativeRuntimeObserver(status, run, root, home) {
 // Source-only seam: tests exercise the production file fences without opening
 // an operator lease or constructing a deploy adapter. No serialized attestation.
 export function captureNativeRuntimeSource(root, records, captureBuildSource = capturePublicLlmSource) {
-    const version = records?.complete?.version;
-    need([2, 3, 4].includes(version), 'RUNTIME_RECEIPT_BRANCH_UNSUPPORTED');
+    const contract = nativeEntrySourceContract(records);
     need(resolve(root) === root && fs.realpathSync(root) === root);
     const source = captureBuildSource(root, { openai: true }), proofs = [];
-    const read = path => {
+    const read = (path, inspectBytes) => {
       const s = fs.lstatSync(path); need(s.isFile() && !s.isSymbolicLink() && s.nlink === 1 && s.uid === process.getuid() && !(s.mode & 0o022) && s.size <= 1024 ** 2);
       const fd = fs.openSync(path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
       let bytes; try { need(equal(stamp(s), stamp(fs.fstatSync(fd)))); bytes = fs.readFileSync(fd); need(equal(stamp(s), stamp(fs.fstatSync(fd)))); } finally { fs.closeSync(fd); }
@@ -485,11 +651,13 @@ export function captureNativeRuntimeSource(root, records, captureBuildSource = c
         try { need(equal(stamp(s), stamp(fs.fstatSync(f))) && fs.readFileSync(f).equals(bytes) && equal(stamp(s), stamp(fs.fstatSync(f)))); }
         finally { fs.closeSync(f); }
         need(equal(stamp(s), stamp(fs.lstatSync(path))));
-      }); return hash(bytes);
+      }); inspectBytes?.(bytes); return hash(bytes);
     };
     const files = source.manifest.files.map(f => ({ path: f.path, digest: f.digest }));
-    return { build: hash(JSON.stringify(files)), files,
-      adapter: read(join(root, 'scripts/deploy-adapter.mjs')), entries: (version === 2 ? ENTRIES.slice(0, -1) : ENTRIES).map(n => read(join(root, 'scripts', n))), verify() { source.verify(); proofs.forEach(p => p()); } };
+    const adapter = read(join(root, 'scripts/deploy-adapter.mjs'), bytes =>
+      need(equal(adapterEntrySourceContract(bytes), contract), 'RUNTIME_BUILD_SOURCE_MISMATCH'));
+    return { build: hash(JSON.stringify(files)), files, adapter, entrySourceVersion: contract.version,
+      entries: contract.paths.map(n => read(join(root, 'scripts', n))), verify() { source.verify(); proofs.forEach(p => p()); } };
 }
 export async function openNativeRuntimeAuthority(selection, readReview) {
   const [{ createDeployAdapter }, { acquireLock, runIsolatedDocker }] = await Promise.all([

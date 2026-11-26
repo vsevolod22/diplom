@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { adapterFixture } from './test_deploy_history_v5_batch26_fixture.mjs';
 import { runDeployment } from './deploy-core.mjs';
 import { deployAdapterDiagnostic } from './deploy-adapter.mjs';
+import { CANDIDATE_ENTRY_SOURCE_CONTRACTS } from './deploy-reference-custody.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const options={mode:'app',services:['web','api'],apply:true,migrateHistoryV4ToV5:true};
 const roles=['api','worker','web','egress','llm-egress','openai-egress'];
@@ -40,6 +41,8 @@ async function originalBuiltAbort(f){
   f.adapter.prepareRecovery=original;
   const dir=audits(f).find(p=>fs.existsSync(join(p,'failure-preparerecovery.json')));
   const complete=read(join(dir,'complete.json'));assert.equal(complete.version,3);assert.equal(complete.outcome,'pre-mutation-aborted');assert.equal(complete.references.length,2);
+  assert.deepEqual(read(join(dir,'intent.json')).entrySources,CANDIDATE_ENTRY_SOURCE_CONTRACTS[1].paths.map(name=>hash(fs.readFileSync(join(f.root,'scripts',name)))),
+    'actual eight-entry producer order and digests must match the current contract');
   return {dir,nonce:complete.nonce,complete,bytes:fs.readFileSync(join(dir,'complete.json'))};
 }
 for(const recover of [false,true])test('zero-headroom original built candidates reused '+(recover?'through sealed v4 prestart recovery':'normal publication')+' with current qualification, no new build/tag',async t=>{
@@ -52,7 +55,9 @@ for(const recover of [false,true])test('zero-headroom original built candidates 
   }});seed(f);
   const origin=await originalBuiltAbort(f);assert.equal(qualifications,1);
   const originalCalls=f.calls.length,oldImages=Object.fromEntries([...f.images].map(([id,row])=>[id,[...row.RepoTags]]));
-  fs.appendFileSync(join(f.root,'scripts/deploy-reference-custody.mjs'),'\n// new orchestration only, not shipped COPY source\n');
+  // Custody is now in the authenticated source closure; deploy-core remains
+    // entry-only orchestration. Do not weaken source equality to simulate drift.
+    fs.appendFileSync(join(f.root,'scripts/deploy-core.mjs'),'\n// new orchestration only, not shipped COPY source\n');
   const plan=await f.rawAdapter.prepare({mode:'app',services:['api','web'],migrateHistoryV4ToV5:true});
   assert.equal(plan.referenceCustody.version,2);assert.equal(plan.newReferenceCount,0);assert.ok(plan.referenceCustody.candidates.every(r=>r.origin.nonce===origin.nonce));
   assert.equal(qualifications,1,'read-only planning is not build qualification');
@@ -71,6 +76,9 @@ for(const recover of [false,true])test('zero-headroom original built candidates 
   const dir=audits(f).find(p=>fs.existsSync(join(p,'complete.json'))&&read(join(p,'complete.json')).version===4),complete=read(join(dir,'complete.json'));
   assert.equal(complete.references.length,0);assert.equal(complete.borrowedReferences.length,4);assert.equal(complete.reuseOrigin.nonce,origin.nonce);
   const proof=read(join(dir,'candidate-reuse.json'));assert.equal(proof.source.originalSource,proof.source.currentSource);
+    assert.equal(read(join(origin.dir,'intent.json')).entrySources.length,8,'unmodified normal producer emits all eight entries');
+    assert.equal(proof.source.originalEntrySources.length,8);assert.equal(proof.source.currentEntrySources.length,8);
+    assert.equal(proof.source.version,2);assert.deepEqual(proof.source.entrySourceVersions,{original:2,current:2});
   assert.notDeepEqual(proof.source.originalEntrySources,proof.source.currentEntrySources,'old orchestration must not be relabeled current');
   for(const name of ['intent.json','built.json','recovery.json','history-v5-prestart.json',recover?'recovery-v5/published.json':'published.json'])assert.deepEqual(read(join(dir,name)).referenceCustody,complete.referenceCustody);
   assert.equal(f.events.filter(e=>e==='migration:dispatch').length,1);assert.equal(f.locked(),false);

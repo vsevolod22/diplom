@@ -27,7 +27,7 @@ export function precheckRecoveryRecordCapacity(authority,checkpoint) {
 export const IMAGE_REFERENCE_LIMIT = 256;
 export const UNTAGGED_IMAGE_LIMIT = 16;
 export const IMAGE_INVENTORY_ROW_LIMIT = IMAGE_REFERENCE_LIMIT + UNTAGGED_IMAGE_LIMIT;
-export const ADAPTER_HISTORY_LIMIT = 51;
+export const ADAPTER_HISTORY_LIMIT = 70;
 export function assertAdapterHistoryCapacity(count,{reserve=0}={}) {
   need(Number.isSafeInteger(count) && count >= 0 && (reserve === 0 || reserve === 1) &&
     count + reserve <= ADAPTER_HISTORY_LIMIT,'ADAPTER_HISTORY_CAPACITY');
@@ -92,7 +92,7 @@ export function completionReferences(record, nonce) {
 // Origins are direct original owning receipts. A borrowing completion never
 // becomes an origin for the borrowed reference; cycles cannot grant authority.
 export function retainedReferenceHistory({legacy=[],completions=[]}={}) {
-  need(Array.isArray(legacy) && Array.isArray(completions) && completions.length <= 64,'REFERENCE_HISTORY_SCOPE');
+  need(Array.isArray(legacy) && Array.isArray(completions) && completions.length <= ADAPTER_HISTORY_LIMIT,'REFERENCE_HISTORY_SCOPE');
   const owned = [...legacy], uses = [];
   for (const r of legacy) need(refValid(r) && originValid(r.origin) && r.origin.kind==='llm-retention','LEGACY_ORIGIN_INVALID');
   for (const {nonce,sha256,record} of completions) {

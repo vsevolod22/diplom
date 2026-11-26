@@ -51,7 +51,7 @@ test('254 concrete +1 untagged /247 required: genuine adapter4→5 borrows2/buil
   const census=engineInventory(f);assert.equal(census.concrete.size,256);assert.equal(census.untagged.size,1);
   for(const name of ['intent.json','built.json','recovery.json','published.json','history-v5-prestart.json'])assert.deepEqual(read(join(complete.dir,name)).referenceCustody,complete.referenceCustody,name+' same custody');
   assert.deepEqual(read(join(complete.dir,'authority-v3.json')).files.referenceCustody,complete.referenceCustody);
-  const cp=read(join(complete.dir,'history-v5-prestart.json'));assert.equal(cp.files.references.length,247);assert.equal(cp.entrySources.length,7);
+  const cp=read(join(complete.dir,'history-v5-prestart.json'));assert.equal(cp.files.references.length,247);assert.equal(cp.entrySources.length,8);
     const retained=originals.flatMap(({bytes})=>{
         const record=JSON.parse(bytes);
         return record.references.map(r=>({...r,origin:{kind:'adapter-completion',nonce:record.nonce,sha256:hash(bytes)}}));

@@ -197,6 +197,7 @@ The actual bounded docker info probe on 2026-10-06 timed out at 20.0 s;
 no reset/restart/mutation. `python3 server/deploy/proof/test_inspect_broker.py --real`
 is an optional prerequisite reporter, exits **1**, never skips/passes unavailable real
 proof; even a responsive daemon is not proof without an owned disposable topology.
-Do not use that reporter as real inspect acceptance. The feature target delta is
-human-approved but remains proposed/unapplied; this rework neither applies it nor closes
-the task. Strict close needs a task-sourced spec for only the independently accepted slice.
+Do not use that reporter as real inspect acceptance. The feature target delta
+`37ad928f-7309-4429-9e8e-b763c66659bb` was applied on 2026-10-15 as DIP-DOC-4 v2.
+That records the target contract, not real Engine/topology acceptance or task closure.
+Strict close still needs a task-level spec disposition for the accepted work.

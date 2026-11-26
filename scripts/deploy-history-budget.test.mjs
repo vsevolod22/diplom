@@ -131,10 +131,10 @@ test('history domains: 35 legacy + 13 complete adapter attempts admit without dr
 
 test('history domains retain independent legacy and adapter limits', () => {
   assert.deepEqual(DEPLOYMENT_CAPACITY_POLICY, { version: 2, active: 32, archived: 16, total: 48, archiveBatch: 8, retainedReferences: 256 });
-  assert.equal(custody.ADAPTER_HISTORY_LIMIT, 51);
-  for (const count of [0, 13, 47, 48, 49, 50, 51]) assert.doesNotThrow(() => custody.assertAdapterHistoryCapacity(count));
-  for (const count of [0, 13, 47, 48, 49, 50]) assert.doesNotThrow(() => custody.assertAdapterHistoryCapacity(count, { reserve: 1 }));
-  for (const [count, options] of [[51, { reserve: 1 }], [52, {}], [-1, {}], [0.5, {}], [NaN, {}], [Infinity, {}], [Number.MAX_SAFE_INTEGER, {}], [0, { reserve: -1 }], [0, { reserve: 2 }], [0, { reserve: true }]]) {
+  assert.equal(custody.ADAPTER_HISTORY_LIMIT, 70);
+  for (const count of [0, 13, 48, 51, 64, 65, 69, 70]) assert.doesNotThrow(() => custody.assertAdapterHistoryCapacity(count));
+  for (const count of [0, 13, 48, 51, 64, 65, 69]) assert.doesNotThrow(() => custody.assertAdapterHistoryCapacity(count, { reserve: 1 }));
+  for (const [count, options] of [[70, { reserve: 1 }], [71, {}], [-1, {}], [0.5, {}], [NaN, {}], [Infinity, {}], [Number.MAX_SAFE_INTEGER, {}], [0, { reserve: -1 }], [0, { reserve: 2 }], [0, { reserve: true }]]) {
     assert.throws(() => custody.assertAdapterHistoryCapacity(count, options), error => custody.referenceCustodyDiagnostic(error) === 'ADAPTER_HISTORY_CAPACITY');
   }
 });
@@ -149,19 +149,19 @@ test('a full valid legacy catalog does not consume current adapter slots', async
   unchanged(); noDispatch(f);
 });
 
-test('attempt 51 completes with all 50 prior records unchanged and attempt 52 is refused', async t => {
+test('attempt 70 completes with all 69 prior records unchanged and attempt 71 is refused', async t => {
   const f = await adapterFixture(t, { historyVersion: 5 });
-  const legacy = seedLegacyCatalog(f, { active: 1, archived: 0 }), history = seedAdapterHistory(f, 50);
+  const legacy = seedLegacyCatalog(f, { active: 1, archived: 0 }), history = seedAdapterHistory(f, 69);
   const unchanged = preserve([...legacy.entries.map(e => e.path), legacy.operations, ...history.rows.map(row => row.dir)]);
   const original = captureBuildHistory(f.root);
   const lease = await f.rawAdapter.acquireLock(web), ctx = { ...web, lease, options: {} };
-  assert.equal(fs.readdirSync(history.parent).length, 51);
+  assert.equal(fs.readdirSync(history.parent).length, 70);
   ctx.plan = await f.rawAdapter.preflight(ctx);
   await f.rawAdapter.releaseLock(ctx);
   unchanged(); noDispatch(f);
 
   const captured = captureBuildHistory(f.root);
-  assert.equal(captured.count, 51);
+  assert.equal(captured.count, 70);
   const prior = history.rows.map(row => row.nonce);
   assert.deepEqual(captured.completions.map(row => row.nonce), [...prior, lease.nonce].sort());
   assert.deepEqual(captured.allReferences, original.allReferences);
@@ -186,12 +186,12 @@ test('attempt 51 completes with all 50 prior records unchanged and attempt 52 is
   noDispatch(f);
 });
 
-test('52 total directories refuse before evidence or engine work, even with an owned attempt', async t => {
+test('71 total directories refuse before evidence or engine work, even with an owned attempt', async t => {
   const f = await adapterFixture(t, { historyVersion: 5 });
-  const history = seedAdapterHistory(f, 50);
+  const history = seedAdapterHistory(f, 69);
   const lease = await f.rawAdapter.acquireLock(web), ctx = { ...web, lease, options: {} };
   mkdir(join(history.parent, nonceAt(9999)));
-  assert.equal(fs.readdirSync(history.parent).length, 52);
+  assert.equal(fs.readdirSync(history.parent).length, 71);
   const unchanged = preserve([f.stand]), before = f.calls.length;
   assert.throws(() => captureBuildHistory(f.root), /ADAPTER_HISTORY_CAPACITY/);
   assert.throws(() => captureBuildHistory(f.root, lease.nonce), /ADAPTER_HISTORY_CAPACITY/);

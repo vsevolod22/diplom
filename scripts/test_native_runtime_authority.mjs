@@ -260,7 +260,7 @@ function prebuiltFixture() {
 }
 
 function metadataFixture(targeted = false, borrowed = false, provided = null) {
-  const f = provided ?? fixture(targeted, borrowed), root = fs.mkdtempSync(join(tmpdir(), 'native-authority-synthetic-'));
+  const f = provided ?? fixture(targeted, borrowed), root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'native-authority-synthetic-')));
   const parent = join(root, '.local-public-images/deploy-adapter-v1'), dir = join(parent, deployment);
   fs.mkdirSync(join(dir, 'operation.lock'), { recursive: true, mode: 0o700 });
   const files = { 'intent.json': f.records.intent, 'built.json': f.records.built, 'published.json': f.records.published, 'recovery.json': f.records.recovery,
@@ -325,15 +325,15 @@ function actualProducerEntries() {
   const producer = fs.readFileSync(join(root, 'scripts/deploy-adapter.mjs'), 'utf8');
   const lists = [...producer.matchAll(/const entryProofs=(\[[^\]\n]+\])\.map\(/g)].map(m => JSON.parse(m[1].replaceAll("'", '"')));
   assert.equal(lists.length, 2, 'capture both prepare and recovery producer orders');
-  assert.deepEqual(lists[0], ['deploy.mjs', 'deploy-core.mjs', 'deploy-adapter-stores.mjs', 'public-llm-stand.mjs', 'deploy-supervisor.mjs', 'deploy-authority.mjs', 'deploy-reference-custody.mjs']);
+  assert.deepEqual(lists[0], ['deploy.mjs', 'deploy-core.mjs', 'deploy-adapter-stores.mjs', 'public-llm-stand.mjs', 'deploy-supervisor.mjs', 'deploy-authority.mjs', 'deploy-reference-custody.mjs', 'deploy-image-retirements.mjs']);
   assert.deepEqual(lists[1], lists[0]);
   return { root, names: lists[0], entries: lists[0].map(n => hash(fs.readFileSync(join(root, 'scripts', n)))), adapter: hash(Buffer.from(producer)) };
 }
 function producerSourceFixture() {
   const f = prebuiltFixture(), producer = actualProducerEntries(), r = f.records;
   // Build manifest is synthetic; entry bytes are the actual public producer files.
-  const source = captureNativeRuntimeSource(producer.root, r, () => ({ manifest: { files: f.source.files }, verify: () => f.source.verify() }));
   r.intent.adapter = producer.adapter; r.intent.entrySources = [...producer.entries];
+  const source = captureNativeRuntimeSource(producer.root, r, () => ({ manifest: { files: f.source.files }, verify: () => f.source.verify() }));
   const proof = candidateSourceEquivalence({ originalSource: f.candidateOriginal.intent.source, files: f.source.files,
     originalAdapter: f.candidateOriginal.intent.adapter, originalEntrySources: f.candidateOriginal.intent.entrySources,
     currentAdapter: producer.adapter, currentEntrySources: producer.entries });
@@ -344,13 +344,13 @@ function producerSourceFixture() {
 for (const version of [1, 5, '4']) test(`source capture refuses unsupported receipt version ${JSON.stringify(version)} before reading build sources`, () => {
   assert.throws(() => captureNativeRuntimeSource('/unused-synthetic-root', { complete: { version } }, () => assert.fail('unsupported version must not read sources')), /RUNTIME_RECEIPT_BRANCH_UNSUPPORTED/);
 });
-for (const version of [2, 3, 4]) test(`production source capture matches independent frozen producer order for completev${version}`, () => {
+for (const version of [3, 4]) test(`production source capture matches independent frozen producer order for completev${version}`, () => {
   const producer = actualProducerEntries(); let verified = 0;
-  const source = captureNativeRuntimeSource(producer.root, { complete: { version } }, (root, options) => {
+  const source = captureNativeRuntimeSource(producer.root, { complete: { version }, intent: { entrySources: producer.entries } }, (root, options) => {
     assert.equal(root, producer.root); assert.deepEqual(options, { openai: true });
     return { manifest: { files: [{ path: 'synthetic.ts', digest: id(801) }] }, verify() { verified++; } };
   });
-  assert.deepEqual(source.entries, version === 2 ? producer.entries.slice(0, 6) : producer.entries);
+  assert.deepEqual(source.entries, producer.entries); assert.equal(source.entrySourceVersion, 2);
   assert.equal(source.adapter, producer.adapter); source.verify(); assert.equal(verified, 1);
 });
 function nonVerifyProducerFixture() {
@@ -416,10 +416,10 @@ for (const [name, mutate] of [
   await readonlyMigrationAdmission(f, source, 'RUNTIME_MIGRATION_UNQUALIFIED');
 });
 
-test('independent actual seven-entry producer intent passes fixed sealed reader and production source capture before offline admission', async () => {
+test('independent actual eight-entry producer intent passes fixed sealed reader and production source capture before offline admission', async () => {
   const { f, producer, source } = producerSourceFixture(), m = metadataFixture(true, true, f);
   const records = captureNativeDeploymentRecords(m.root, deployment);
-  assert.deepEqual(records.intent.entrySources, producer.entries); assert.equal(records.intent.entrySources.length, 7);
+  assert.deepEqual(records.intent.entrySources, producer.entries); assert.equal(records.intent.entrySources.length, 8);
   assert.notEqual(records.intent.entrySources[6], records.intent.entrySources[5]);
   let acquired = 0;
   const a = await createNativeRuntimeAuthority({ records: () => records, captureSource: () => source, readReview: async () => review,
@@ -428,21 +428,26 @@ test('independent actual seven-entry producer intent passes fixed sealed reader 
   assert.equal(acquired, 1); assert.deepEqual(a.qualification.updatedRoles, ['api', 'web']);
   await a.close(false); // No transport, provider, browser, spent file or real lease.
 });
-for (const attack of ['six-only', 'wrong-seventh', 'seventh-reordered', 'extra-eighth', 'wrong-adapter', 'wrong-build', 'legacy-v2-seven']) test(`actual producer/reader source mismatch ${attack} refuses before lease or observation`, async () => {
+for (const attack of ['six-only', 'seven-only', 'wrong-seventh', 'seventh-reordered', 'wrong-eighth', 'eighth-reordered', 'duplicate-eighth', 'extra-ninth', 'wrong-adapter', 'wrong-build', 'legacy-v2-eight']) test(`actual producer/reader source mismatch ${attack} refuses before lease or observation`, async () => {
   const { f, producer, source } = producerSourceFixture(); let candidate = f, captured = source;
   if (attack === 'six-only') f.records.intent.entrySources = f.records.intent.entrySources.slice(0, 6);
+  if (attack === 'seven-only') f.records.intent.entrySources = f.records.intent.entrySources.slice(0, 7);
   if (attack === 'wrong-seventh') f.records.intent.entrySources[6] = id(999);
   if (attack === 'seventh-reordered') [f.records.intent.entrySources[5], f.records.intent.entrySources[6]] = [f.records.intent.entrySources[6], f.records.intent.entrySources[5]];
-  if (attack === 'extra-eighth') f.records.intent.entrySources.push(id(999));
+  if (attack === 'wrong-eighth') f.records.intent.entrySources[7] = id(999);
+  if (attack === 'eighth-reordered') [f.records.intent.entrySources[6], f.records.intent.entrySources[7]] = [f.records.intent.entrySources[7], f.records.intent.entrySources[6]];
+  if (attack === 'duplicate-eighth') f.records.intent.entrySources[7] = f.records.intent.entrySources[6];
+  if (attack === 'extra-ninth') f.records.intent.entrySources.push(id(999));
   if (attack === 'wrong-adapter') f.records.intent.adapter = id(999);
   if (attack === 'wrong-build') f.records.intent.source = id(999);
-  if (attack === 'legacy-v2-seven') {
-    // Explicit old grammar, not a new seven-entry receipt masquerading as legacy.
+  if (attack === 'legacy-v2-eight') {
+    // Current producer source must never be reinterpreted as legacy completev2.
     candidate = fixture();
     Object.assign(candidate.records.intent, { source: source.build, adapter: producer.adapter, entrySources: [...producer.entries] });
-    captured = captureNativeRuntimeSource(producer.root, candidate.records, () => ({ manifest: { files: f.source.files }, verify() {} }));
+    assert.throws(() => captureNativeRuntimeSource(producer.root, candidate.records, () => ({ manifest: { files: f.source.files }, verify() {} })), /RUNTIME_BUILD_SOURCE_MISMATCH/);
+    return;
   }
-  const m = metadataFixture(attack !== 'legacy-v2-seven', attack !== 'legacy-v2-seven', candidate);
+  const m = metadataFixture(true, true, candidate);
   const records = captureNativeDeploymentRecords(m.root, deployment);
   if (attack !== 'wrong-build') assert.equal(records.intent.source, captured.build);
   if (attack !== 'wrong-adapter') assert.equal(records.intent.adapter, captured.adapter);
@@ -452,13 +457,25 @@ for (const attack of ['six-only', 'wrong-seventh', 'seventh-reordered', 'extra-e
     wall: () => Date.parse('2026-11-04T02:00:00Z') })(selected), /RUNTIME_BUILD_SOURCE_MISMATCH/);
   assert.equal(acquired, 0); assert.equal(observed, 0);
 });
-for (const attack of ['missing', 'symlink', 'hardlink', 'writable', 'changed-bytes', 'replaced-inode']) test(`production seventh entry file fence refuses ${attack} in synthetic source root`, t => {
-  const producer = actualProducerEntries(), root = fs.mkdtempSync(join(tmpdir(), 'native-entry-source-synthetic-'));
+for (const fault of ['proof-version', 'original-contract', 'current-contract', 'extra-contract-field']) test(`current8 reuse proof refuses contract tampering ${fault} even when all receipt copies agree`, async () => {
+  const { f, source } = producerSourceFixture(), proof = f.records.reuse.source;
+  if (fault === 'proof-version') proof.version = 1;
+  if (fault === 'original-contract') proof.entrySourceVersions.original = 2;
+  if (fault === 'current-contract') proof.entrySourceVersions.current = 1;
+  if (fault === 'extra-contract-field') proof.entrySourceVersions.unknown = 3;
+  let acquired = 0;
+  await assert.rejects(createNativeRuntimeAuthority({ records: () => f.records, captureSource: () => source, readReview: async () => review,
+    acquire: () => { acquired++; assert.fail('tampered proof cannot acquire'); }, observe: async () => assert.fail('tampered proof cannot observe'),
+    wall: () => Date.parse('2026-11-04T02:00:00Z') })(selected), /RUNTIME_CANDIDATE_SOURCE_MISMATCH/);
+  assert.equal(acquired, 0);
+});
+for (const entry of ['deploy-reference-custody.mjs', 'deploy-image-retirements.mjs']) for (const attack of ['missing', 'symlink', 'hardlink', 'writable', 'changed-bytes', 'replaced-inode']) test(`production entry ${entry} file fence refuses ${attack} in synthetic source root`, t => {
+  const producer = actualProducerEntries(), root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'native-entry-source-synthetic-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(join(root, 'scripts'), { mode: 0o700 });
   for (const name of ['deploy-adapter.mjs', ...producer.names]) fs.copyFileSync(join(producer.root, 'scripts', name), join(root, 'scripts', name));
-  const path = join(root, 'scripts/deploy-reference-custody.mjs');
-  const capture = () => captureNativeRuntimeSource(root, { complete: { version: 4 } }, () => ({ manifest: { files: [] }, verify() {} }));
+  const path = join(root, 'scripts', entry);
+  const capture = () => captureNativeRuntimeSource(root, { complete: { version: 4 }, intent: { entrySources: producer.entries } }, () => ({ manifest: { files: [] }, verify() {} }));
   if (attack === 'changed-bytes' || attack === 'replaced-inode') {
     const source = capture();
     if (attack === 'changed-bytes') fs.appendFileSync(path, '\n');
@@ -654,7 +671,7 @@ for (const attack of ['original-byte-change', 'original-owner', 'non-owning-borr
 });
 
 function leaseFixture(ioFactory = io => io) {
-  const root = fs.mkdtempSync(join(tmpdir(), 'native-lease-synthetic-')), state = join(root, '.local-public-images'), path = join(state, '.operation.lock');
+  const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'native-lease-synthetic-'))), state = join(root, '.local-public-images'), path = join(state, '.operation.lock');
   fs.mkdirSync(state, { mode: 0o700 }); let acquisitions = 0;
   const acquire = () => {
     acquisitions++; fs.mkdirSync(path, { mode: 0o700 }); const old = fs.lstatSync(path);

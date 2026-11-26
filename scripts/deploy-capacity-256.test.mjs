@@ -18,11 +18,11 @@ test('exports agree on bounded 256 references and retain independent history and
   assert.deepEqual([DEPLOYMENT_ACTIVE_LIMIT, DEPLOYMENT_ARCHIVE_LIMIT, DEPLOYMENT_TOTAL_LIMIT, DEPLOYMENT_ARCHIVE_BATCH], [32, 16, 48, 8]);
   assert.equal(custody.UNTAGGED_IMAGE_LIMIT, 16);
   assert.equal(custody.IMAGE_INVENTORY_ROW_LIMIT, 272);
-  assert.equal(custody.ADAPTER_HISTORY_LIMIT, 51);
-  custody.assertAdapterHistoryCapacity(50, { reserve: 1 });
-  custody.assertAdapterHistoryCapacity(51);
-  assert.throws(() => custody.assertAdapterHistoryCapacity(51, { reserve: 1 }), /ADAPTER_HISTORY_CAPACITY/);
-  assert.throws(() => custody.assertAdapterHistoryCapacity(52), /ADAPTER_HISTORY_CAPACITY/);
+  assert.equal(custody.ADAPTER_HISTORY_LIMIT, 70);
+  custody.assertAdapterHistoryCapacity(69, { reserve: 1 });
+  custody.assertAdapterHistoryCapacity(70);
+  assert.throws(() => custody.assertAdapterHistoryCapacity(70, { reserve: 1 }), /ADAPTER_HISTORY_CAPACITY/);
+  assert.throws(() => custody.assertAdapterHistoryCapacity(71), /ADAPTER_HISTORY_CAPACITY/);
   assert.equal(custody.DEPLOY_RECORD_LIMIT, 262144);
   assert.equal(custody.RECOVERY_AUTHORITY_RECORD_LIMIT, 8 * 1024 ** 2);
   assert.equal(custody.RECOVERY_FUTURE_RECORD_RESERVE, 4 * 262144 + 65536);
@@ -90,5 +90,5 @@ test('completion origins remain direct original owners above128; earlier evidenc
   assert.throws(() => custody.retainedReferenceHistory({ legacy: retained, completions: [borrower] }), /BORROWED_ORIGIN_MISMATCH/);
   assert.throws(() => custody.retainedReferenceHistory({ legacy: retained, completions: [{ ...owner, sha256: 'd'.repeat(64) }, borrower] }), /BORROWED_ORIGIN_MISMATCH/);
   assert.throws(() => custody.assertImageCapacity(custody.parseImageInventory(inventory(history.slice(1))), history), /IMAGE_REFERENCE_CAPACITY_OR_LOSS/);
-  assert.throws(() => custody.retainedReferenceHistory({ completions: Array(65).fill(owner) }), /REFERENCE_HISTORY_SCOPE/);
+  assert.throws(() => custody.retainedReferenceHistory({ completions: Array(71).fill(owner) }), /REFERENCE_HISTORY_SCOPE/);
 });
