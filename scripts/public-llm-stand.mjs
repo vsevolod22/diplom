@@ -950,10 +950,138 @@ export function publicAuthSchemaWithPreferences(db, classifyBase = publicAuthSch
   return 4;
 }
 
+// SQLite stores this exact text, without the DDL statement terminator.
+export const PUBLIC_AUTH_A5_SQL = `CREATE TABLE account_chat_consent (
+          user_id TEXT NOT NULL PRIMARY KEY REFERENCES users(id),
+          policy_version TEXT CHECK(policy_version IS NULL OR (length(policy_version) = 64 AND policy_version NOT GLOB '*[^0-9a-f]*')),
+          revision TEXT NOT NULL CHECK(length(revision) = 32 AND revision NOT GLOB '*[^0-9a-f]*')
+        )`;
+
+function hasAuthConsentObjects(db) {
+  return Boolean(db.prepare(`SELECT 1 FROM sqlite_master
+    WHERE tbl_name COLLATE NOCASE='account_chat_consent'
+      OR name COLLATE NOCASE IN ('account_chat_consent','sqlite_autoindex_account_chat_consent_1') LIMIT 1`).get());
+}
+
+// Full catalog used only by current admission. Do not change the older serialized
+// classifiers: their narrower checks remain the historical A2/A3/A4 contract.
+export function publicAuthSchemaCurrent(db, strict = true) {
+  const need = v => { if (!v) throw Error('AUTH_SCHEMA_REFUSED'); };
+  const consent = hasAuthConsentObjects(db);
+  const base = publicAuthSchemaWithPreferences(db);
+  if (!consent && (!strict || base !== 4)) return base;
+  need(base === 4);
+  const tables = {
+    account_report_preferences: `CREATE TABLE account_report_preferences (
+          user_id TEXT NOT NULL PRIMARY KEY REFERENCES users(id),
+          language TEXT NOT NULL CHECK(language IN ('original', 'ru')),
+          auto_summary INTEGER NOT NULL CHECK(auto_summary IN (0, 1)),
+          revision TEXT NOT NULL CHECK(revision = 'report-automation-v4-remediation')
+        )`,
+    auth_attempts: `CREATE TABLE auth_attempts (
+          bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL
+        )`,
+    browser_access: `CREATE TABLE browser_access (
+          id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, incarnation TEXT NOT NULL
+        )`,
+    password_resets: `CREATE TABLE password_resets (
+          token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES users(id),
+          generation INTEGER NOT NULL, expires_at INTEGER NOT NULL
+        )`,
+    sessions: `CREATE TABLE sessions (
+          token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+          expires_at INTEGER NOT NULL, revoked_at INTEGER
+        )`,
+    trusted_sessions: `CREATE TABLE trusted_sessions (
+          token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+          session_id TEXT NOT NULL UNIQUE, generation INTEGER NOT NULL CHECK(generation>0)
+        )`,
+    user_auth_state: `CREATE TABLE user_auth_state (
+          user_id TEXT PRIMARY KEY REFERENCES users(id), generation INTEGER NOT NULL CHECK(generation>0)
+        )`,
+    users: `CREATE TABLE users (
+          id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, password_hash BLOB NOT NULL
+        )`,
+  };
+  const expected = [
+    ...Object.entries(tables).map(([name, sql]) => ['table', name, name, sql]),
+    ['index', 'password_resets_expiry', 'password_resets', 'CREATE INDEX password_resets_expiry ON password_resets(expires_at)'],
+    ['index', 'sessions_user', 'sessions', 'CREATE INDEX sessions_user ON sessions(user_id, expires_at)'],
+    ...Object.entries({ account_report_preferences: 1, auth_attempts: 1, password_resets: 2,
+      sessions: 1, trusted_sessions: 2, user_auth_state: 1, users: 2 }).flatMap(([table, count]) =>
+      Array.from({ length: count }, (_, i) => ['index', `sqlite_autoindex_${table}_${i + 1}`, table, null])),
+  ];
+  if (consent) expected.push(
+    ['index', 'sqlite_autoindex_account_chat_consent_1', 'account_chat_consent', null],
+    ['table', 'account_chat_consent', 'account_chat_consent', PUBLIC_AUTH_A5_SQL],
+  );
+  const rows = db.prepare('SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name').raw().all();
+  expected.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
+  need(JSON.stringify(rows) === JSON.stringify(expected));
+  return consent ? 5 : 4;
+}
+
+// The runtime API has a 16 MiB tmpfs. Inspect a bounded stable main+WAL copy
+// there: a SQLite readonly open on /auth itself can still touch WAL sidecars.
+function readCurrentAuthSchema(DB, io, crypto, path, scratch, strict) {
+  const need = v => { if (!v) throw Error('AUTH_SCHEMA_REFUSED'); };
+  const limit = 8 * 1024 ** 2;
+  const optional = p => io.lstatSync(p, { throwIfNoEntry: false });
+  const stamp = s => s && [s.dev, s.ino, s.uid, s.mode, s.nlink, s.size, s.mtimeMs, s.ctimeMs];
+  const same = (a, b) => JSON.stringify(stamp(a)) === JSON.stringify(stamp(b));
+  const source = ['', '-wal'].map(suffix => ({ suffix, path: path + suffix, stat: optional(path + suffix) }));
+  need(source[0].stat?.size > 0 && source.reduce((n, f) => n + (f.stat?.size ?? 0), 0) <= limit);
+  const digestFile = ({ path, stat }, destination) => {
+    if (!stat) { need(!optional(path)); return null; }
+    // Older deployments used 0644 for the live source; the scratch copies stay 0600.
+    const mode = stat.mode & 0o7777;
+    need(stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid() && (mode === 0o600 || mode === 0o644));
+    const fd = io.openSync(path, io.constants.O_RDONLY | io.constants.O_NOFOLLOW | io.constants.O_NONBLOCK);
+    try {
+      need(same(stat, io.fstatSync(fd)));
+      const buffer = Buffer.alloc(stat.size + 1); let size = 0;
+      while (size < buffer.length) {
+        const n = io.readSync(fd, buffer, size, buffer.length - size, null); if (!n) break; size += n;
+      }
+      need(size === stat.size && same(stat, io.fstatSync(fd)) && same(stat, optional(path)));
+      const bytes = buffer.subarray(0, size);
+      if (destination) io.writeFileSync(destination, bytes, { mode: 0o600, flag: 'wx' });
+      return crypto.createHash('sha256').update(bytes).digest('hex');
+    } finally { io.closeSync(fd); }
+  };
+  need(!optional(path + '-journal'));
+  const tmp = io.mkdtempSync(scratch + '/auth-schema-');
+  let db;
+  try {
+    const target = tmp + '/auth.sqlite';
+    const hashes = source.map(f => digestFile(f, target + f.suffix));
+    db = new DB(target, { readonly: true, fileMustExist: true, timeout: 1000 });
+    db.pragma('query_only=ON'); db.exec('BEGIN');
+    const version = publicAuthSchemaCurrent(db, strict);
+    db.exec('ROLLBACK');
+    need(source.every((f, i) => digestFile(f) === hashes[i]) && !optional(path + '-journal'));
+    need(source.every(f => same(f.stat, optional(f.path))));
+    return version;
+  } finally {
+    try { db?.close(); } finally { io.rmSync(tmp, { recursive: true, force: true }); }
+  }
+}
+
+export const PUBLIC_AUTH_CURRENT_SCHEMA_PROBE = `const DB=require('better-sqlite3'),io=require('node:fs'),crypto=require('node:crypto');
+const PUBLIC_AUTH_A5_SQL=${JSON.stringify(PUBLIC_AUTH_A5_SQL)};
+const publicAuthSchema=${publicAuthSchema.toString()};
+const publicAuthSchemaWithPreferences=${publicAuthSchemaWithPreferences.toString()};
+const hasAuthConsentObjects=${hasAuthConsentObjects.toString()};
+const publicAuthSchemaCurrent=${publicAuthSchemaCurrent.toString()};
+const readCurrentAuthSchema=${readCurrentAuthSchema.toString()};
+try{const mode=process.argv[1];if(!['exact','legacy'].includes(mode))throw Error();
+const version=readCurrentAuthSchema(DB,io,crypto,'/auth/auth.sqlite','/tmp',mode==='exact');
+process.stdout.write(JSON.stringify({version}));}catch{process.exitCode=70;}`;
+
 // Only disposable copies are writable. The independent SQL defines the sole
 // permitted delta; the real candidate constructor must produce it twice exactly.
-export function qualifyPublicAuthSnapshot(root, { DB, snapshotPath, environment, migrate, targetAuthVersion = 3 }) {
-  safe([3, 4].includes(targetAuthVersion) && typeof migrate === 'boolean' && resolve(root) === root && fs.realpathSync(root) === root &&
+export function qualifyPublicAuthSnapshot(root, { DB, snapshotPath, environment, migrate, targetAuthVersion = 3, observedAuthVersion }) {
+  safe([3, 4, 5].includes(targetAuthVersion) && typeof migrate === 'boolean' && resolve(root) === root && fs.realpathSync(root) === root &&
     resolve(snapshotPath) === snapshotPath && fs.realpathSync(dirname(snapshotPath)) === dirname(snapshotPath));
   const keys = ['AUTH_ORIGIN', 'AUTH_ALLOW_INSECURE_LOCAL_HTTP', 'SCAN_BROWSER_ALLOWED_USER_IDS', 'SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS'];
   safe(equal(Object.keys(environment).sort(), [...keys].sort()) && keys.every(k => typeof environment[k] === 'string'));
@@ -963,9 +1091,16 @@ export function qualifyPublicAuthSnapshot(root, { DB, snapshotPath, environment,
   guard.verify();
   const SnapshotDB = sealedSnapshotDatabase(DB);
   const before = currentLlmFingerprint(SnapshotDB, fs, crypto, snapshotPath, 'auth');
-  const classify = targetAuthVersion === 4 ? publicAuthSchemaWithPreferences : publicAuthSchema;
+  const classify = targetAuthVersion === 5 ? publicAuthSchemaCurrent :
+    targetAuthVersion === 4 ? publicAuthSchemaWithPreferences : publicAuthSchema;
+  const expectedSource = migrate ? ({ 3: 2, 4: 3, 5: 4 })[targetAuthVersion] : targetAuthVersion;
   const source = new SnapshotDB(snapshotPath, { readonly: true, fileMustExist: true, timeout: 2000 });
-  try { safe(classify(source) === (migrate ? targetAuthVersion - 1 : targetAuthVersion)); } finally { source.close(); }
+  try {
+    safe(classify(source) === expectedSource && (targetAuthVersion === 5 || !hasAuthConsentObjects(source)));
+    if (observedAuthVersion !== undefined) {
+      safe(observedAuthVersion === expectedSource && publicAuthSchemaCurrent(source, targetAuthVersion === 5) === observedAuthVersion);
+    }
+  } finally { source.close(); }
   const temp = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'public-auth-qualification-'))); fs.chmodSync(temp, 0o700);
   try {
     const expectedPath = join(temp, 'expected.sqlite'), actualPath = join(temp, 'actual.sqlite');
@@ -977,7 +1112,10 @@ export function qualifyPublicAuthSnapshot(root, { DB, snapshotPath, environment,
       const expected = new DB(expectedPath, { fileMustExist: true, timeout: 2000 });
       try {
         expected.pragma('foreign_keys=ON');
-        if (targetAuthVersion === 4) {
+        if (targetAuthVersion === 5) {
+          expected.transaction(() => expected.exec(PUBLIC_AUTH_A5_SQL + ';')).immediate();
+          safe(classify(expected) === 5 && expected.prepare('SELECT count(*) n FROM account_chat_consent').get().n === 0);
+        } else if (targetAuthVersion === 4) {
           // Independent of the candidate source. Preserve the exact sqlite_master SQL.
           expected.transaction(() => expected.exec(`CREATE TABLE account_report_preferences (
           user_id TEXT NOT NULL PRIMARY KEY REFERENCES users(id),
@@ -1008,7 +1146,7 @@ export function qualifyPublicAuthSnapshot(root, { DB, snapshotPath, environment,
       safe(currentLlmFingerprint(DB, fs, crypto, actualPath, 'auth') === expected); guard.verify();
     }
     safe(currentLlmFingerprint(SnapshotDB, fs, crypto, snapshotPath, 'auth') === before); guard.verify();
-    const migration = !migrate ? 'none' : targetAuthVersion === 4 ? 'auth-a3-to-a4' : 'auth-a2-to-a3';
+    const migration = !migrate ? 'none' : ({ 3: 'auth-a2-to-a3', 4: 'auth-a3-to-a4', 5: 'auth-a4-to-a5' })[targetAuthVersion];
     return { version: 1, migration, before, expected, constructorPasses: 2 };
   } catch { throw Error('PUBLIC auth snapshot incompatible/HOLD; details withheld.'); }
   finally { fs.rmSync(temp, { recursive: true, force: true }); guard.verify(); }

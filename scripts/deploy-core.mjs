@@ -2,6 +2,7 @@
  * FINAL adapter contract: deploy-adapter.mjs exports async createAdapter(options).
  * Methods take ctx = { options, mode, services, interruptedServices, lease, plan,
  * candidate, recovery, snapshot, qualification, receipt, expectedMigration?,
+ * expectedAuthMigration?,
  * fenceAttempted, switchAttempted, migrationAttempted, historyMigrationAttempted,
  * publishAttempted }.
  * Undefined fields are not yet available. Throw finite DEPLOY_* codes below,
@@ -15,11 +16,13 @@
  * releaseLock(ctx) -> { released: true }; release only this lease, preserve history.
  * preflight(ctx) -> { services: string[], interruptedServices: string[],
  *   migration: boolean (auth only), historyMigration?: 'none'|'history-reservations-v4-to-v5',
- *   historyVersion?: 4|5|null, rollbackSafe: boolean, old: opaque,
+ *   historyVersion?: 4|5|null, authMigration?: 'auth-a3-to-a4'|'auth-a4-to-a5', rollbackSafe: boolean, old: opaque,
  *   availableCapabilities: string[] }. Read-only config/current-state validation.
  *   services = exact requested UPGRADES; interruptedServices = full explicit
  *   interruption set (includes upgrades), e.g. writers fenced for snapshots even
  *   when not upgraded. Web: both sets MUST be ['web'], migration MUST be false.
+ *   authMigration is present only for a named A3->A4 or A4->A5 transition: migration=true,
+ *   app targets exactly web/api, history 'none' at version 5, no operations upgrade.
  *   rollbackSafe attests known OLD immutable image + exact recorded compose recipe.
  * build(ctx) -> opaque non-null candidate; OLD keeps serving, no live mutation.
  * validateCandidate(ctx) -> { valid: true, requiredCapabilities: string[],
@@ -42,7 +45,9 @@
  * qualifyState(ctx) -> { qualified: true, migration: boolean, ...opaque };
  *   EVERY app, COPY ONLY from ctx.snapshot using candidate constructors, including
  *   idempotence checks without migration. ctx.expectedMigration = plan.migration;
- *   result.migration MUST match. NEVER run migration/constructors on live stores.
+ *   For a named transition ctx.expectedAuthMigration = plan.authMigration; otherwise
+ *   the key is absent. The proof MUST match migration and the optional authMigration.
+ *   NEVER run migration/constructors on live stores.
  * switchServices(ctx) -> { switched: true }; upgrade ONLY services; resume other
  *   interruptedServices unchanged. No dependency expansion/build/pull. Actual API
  *   startup/migration happens HERE. Core sets migrationAttempted BEFORE await if
@@ -90,6 +95,7 @@ export const DEPLOY_ERRORS = Object.freeze({
   DEPLOY_SCOPE: ['The adapter plan changes services outside the requested scope.', false, 'Correct the adapter plan; web may change only web.'],
   DEPLOY_OPERATIONS_SCOPE: ['Operations upgrade requires app mode and all six services.', false, 'Use --upgrade-operations with app --services web,api,worker,egress,llm-egress,openai-egress.'],
   DEPLOY_MIGRATION_REQUIRED: ['An auth database migration requires explicit consent.', false, 'Review snapshot/recovery support, then use app --migrate --apply.'],
+  DEPLOY_AUTH_MIGRATION_SCOPE: ['The named auth migration is outside its supported deployment scope.', false, 'Use app with exactly web and api, history at schema5 without history migration, and no operations upgrade.'],
   DEPLOY_HISTORY_MIGRATION_REQUIRED: ['History schema4 requires a separately authorized v5 migration.', false, 'Review B0/B1 preservation and HOLD recovery, then explicitly use --migrate-history-v4-to-v5 with app --apply.'],
   DEPLOY_HISTORY_MIGRATION_SCOPE: ['History migration cannot be combined with auth or operations migration.', false, 'Use an app API-only upgrade on auth A3 with unchanged operations.'], 
   DEPLOY_BUILD: ['Candidate compilation or build failed; OLD was not switched.', true, 'Fix the build/configuration and retry the deployment.'],
@@ -118,6 +124,8 @@ export class DeploymentError extends Error {
     this.code = safeCode;
   }
 }
+const AUTH_A3_TO_A4 = 'auth-a3-to-a4';
+const AUTH_A4_TO_A5 = 'auth-a4-to-a5';
 const fail = code => { throw new DeploymentError(code); };
 const requireValue = (condition, code = 'DEPLOY_ADAPTER') => { if (!condition) fail(code); };
 const hasMethod = (adapter, name) => requireValue(typeof adapter?.[name] === 'function');
@@ -170,6 +178,7 @@ export async function runDeployment(adapter, input = {}) {
   let ctx, phase = 'arguments', fallback = 'DEPLOY_USAGE';
   let state = 'unchanged', lock = 'not-acquired', rollback = 'not-needed';
   let switchAttempted = false, fenceAttempted = false, migrationAttempted = false, historyMigrationAttempted = false, publishAttempted = false;
+  let authMigrationAttempted;
   const attempts = () => ({ fenceAttempted, switchAttempted, migrationAttempted, historyMigrationAttempted, publishAttempted });
   const step = async (name, code, extra = {}) => {
     phase = name; fallback = code; hasMethod(adapter, name);
@@ -224,6 +233,16 @@ export async function runDeployment(adapter, input = {}) {
       interrupted.every(name => typeof name === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(name)) &&
       new Set(interrupted).size === interrupted.length && ctx.services.every(name => interrupted.includes(name)), 'DEPLOY_SCOPE');
     ctx.interruptedServices = Object.freeze([...interrupted]);
+    const authMigration = ctx.plan.authMigration;
+    if ('authMigration' in ctx.plan) {
+      requireValue([AUTH_A3_TO_A4,AUTH_A4_TO_A5].includes(authMigration));
+      if (authMigration === AUTH_A4_TO_A5) requireValue(!options.migrateHistoryV4ToV5 && interrupted.length === 3 &&
+        interrupted.includes('worker') && ctx.plan.rollbackSafe === false, 'DEPLOY_AUTH_MIGRATION_SCOPE');
+      requireValue(ctx.plan.migration && ctx.mode === 'app' && ctx.services.length === 2 &&
+        ctx.services.includes('web') && ctx.services.includes('api') && ctx.plan.historyMigration === 'none' &&
+        ctx.plan.historyVersion === 5 && !options.upgradeOperations &&
+        (ctx.plan.upgradeOperations === undefined || ctx.plan.upgradeOperations === false), 'DEPLOY_AUTH_MIGRATION_SCOPE');
+    }
     requireValue(ctx.mode !== 'web' || (!ctx.plan.migration && interrupted.length === 1 && interrupted[0] === 'web'), 'DEPLOY_SCOPE');
     requireValue(!ctx.plan.rollbackSafe || ctx.plan.old != null);
     const operations = ctx.plan.operations;
@@ -241,6 +260,7 @@ export async function runDeployment(adapter, input = {}) {
       upgradeOperations: options.upgradeOperations, operations: operations ?? null,
       historyMigration, historyVersion: ctx.plan.historyVersion ?? null,
       historyMigrationConsent: options.migrateHistoryV4ToV5,
+      ...(authMigration !== undefined ? { authMigration } : {}),
       nextAction: historyMigration !== 'none'
         ? 'History4 requires --migrate-history-v4-to-v5 separately from auth consent; review B0/B1 preservation and guarded HOLD before --apply.'
         : 'Review upgrades AND interrupted services, then use --apply; auth migration also requires --migrate.' };
@@ -267,18 +287,22 @@ export async function runDeployment(adapter, input = {}) {
       requireValue((await step('fenceAdmissions', 'DEPLOY_FENCE'))?.fenced === true, 'DEPLOY_FENCE');
       ctx.snapshot = await step('snapshot', 'DEPLOY_SNAPSHOT');
       requireValue(ctx.snapshot?.durable === true, 'DEPLOY_SNAPSHOT');
-      ctx.qualification = await step('qualifyState', 'DEPLOY_QUALIFY', { expectedMigration: ctx.plan.migration });
+      ctx.qualification = await step('qualifyState', 'DEPLOY_QUALIFY', { expectedMigration: ctx.plan.migration,
+        ...(authMigration !== undefined ? { expectedAuthMigration: authMigration } : {}) });
       requireValue(ctx.qualification?.qualified === true && ctx.qualification.migration === ctx.plan.migration &&
-        (ctx.qualification.historyMigration ?? 'none') === historyMigration, 'DEPLOY_QUALIFY');
+        (ctx.qualification.historyMigration ?? 'none') === historyMigration &&
+        (authMigration === undefined ? !('authMigration' in ctx.qualification) : ctx.qualification.authMigration === authMigration), 'DEPLOY_QUALIFY');
     }
     // API startup inside switch may migrate live state even if dispatch throws.
     switchAttempted = true; migrationAttempted = ctx.plan.migration;
+    authMigrationAttempted = authMigration;
     historyMigrationAttempted = historyMigration !== 'none'; state = 'recovery-required';
     requireValue((await step('switchServices', 'DEPLOY_SWITCH'))?.switched === true, 'DEPLOY_SWITCH');
     requireValue((await step('health', 'DEPLOY_HEALTH', { target: 'candidate' }))?.healthy === true, 'DEPLOY_HEALTH');
     state = 'new-healthy';
     ctx.receipt = Object.freeze({ version: 1, mode: ctx.mode, services: [...ctx.services],
       interruptedServices: [...ctx.interruptedServices], migration: migrationAttempted, historyMigration,
+      ...(authMigration !== undefined ? { authMigration } : {}),
       verified: options.verify, healthy: true, completedAt: new Date().toISOString() });
     // Config may already be published when receipt publication rejects. HOLD.
     publishAttempted = true;
@@ -313,6 +337,8 @@ export async function runDeployment(adapter, input = {}) {
       result.causePhase = failedPhase;
     }
     if (historyMigrationAttempted) result.nextAction += ' History may be schema5: HOLD; no old-v4 binary, header downgrade, stale snapshot restore or automatic resume. Use independently qualified forward recovery.';
+    if (authMigrationAttempted === AUTH_A3_TO_A4) result.nextAction += ' Auth may be A4: HOLD; do not restart an A3 binary, restore a stale snapshot or roll back the database.';
+    if (authMigrationAttempted === AUTH_A4_TO_A5) result.nextAction += ' Auth may be A5: HOLD; do not restart an A4 binary, downgrade or restore the database, or retry automatically. Use independently qualified forward recovery.';
     return { ...result, ...attempts() };
   }
 }

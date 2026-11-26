@@ -13,7 +13,7 @@ import { readPublicLlmBinding, loadPublicLlmSettings, expectedPublicLlmConfig,
   validatePublicLlmContainer, validatePublicLlmImage, validatePublicLlmRetainedImage, validatePublicLlmTransition,
   capturePublicLlmSource, qualifyPublicAuthSnapshot, capturePublicLlmRetentions,
     publicLlmEnvironmentOverlay, validatePublicLlmConfig,
-    publicAuthSchema, PUBLIC_LLM_GATEWAY_PROBE,
+    publicAuthSchema, publicAuthSchemaWithPreferences, PUBLIC_AUTH_A5_SQL, PUBLIC_AUTH_CURRENT_SCHEMA_PROBE, PUBLIC_LLM_GATEWAY_PROBE,
     reservationPublicLlmHelperArguments, validateReservationPublicLlmHelper, PUBLIC_LLM_RESERVATION_HEADER_PROGRAM,
     reservationLlmFingerprint, verifyHistoryReservationMigration } from './public-llm-stand.mjs';
 import { captureDeploymentCatalog, DEPLOYMENT_RETAINED_REFERENCE_LIMIT } from './public-llm-deployment-catalog.mjs';
@@ -21,12 +21,14 @@ import { assertNoOpenAiDockerSecret, checkPublicLlmSourceBuild, validateOpenAiVo
   assertNoModuleApiDockerSecret, validateModuleApiVolume, selectModuleApiOperations } from './public-llm-source-build.mjs';
 import { writeExclusive, syncDirectory } from './setup-local-cve.mjs';
 import { runExactForward432 } from './deploy-forward-432.mjs';
-import { captureImageRetirements } from './deploy-image-retirements.mjs';
+import { runExactForwardAf1327 } from './deploy-forward-af1327.mjs';
+import { evidenceIndex, captureBuildHistory, legacyReferenceOrigins, deploymentHistoryDiagnostic } from './deploy-history-leaf.mjs';
+export { evidenceIndex, captureBuildHistory, legacyReferenceOrigins } from './deploy-history-leaf.mjs';
 import { PUBLIC_DRAIN_PROBE, PUBLIC_READY_PROBE } from './refresh-public-cve.mjs';
 import { createAdapterSnapshots, qualifyAdapterStoreCopies } from './deploy-adapter-stores.mjs';
 import { requireDeploySupervisor, inspectDeploySupervisor } from './deploy-supervisor.mjs';
 import { deploymentAuthority, deploymentFileIdentity, createEngineJournal, readEngineJournal } from './deploy-authority.mjs';
-import { completionReferences, retainedReferenceHistory, referenceUnion, createReferenceCustody,
+import { completionReferences, referenceUnion, createReferenceCustody,
   validateReferenceCustody, custodyCompletionReferences, parseImageInventory, assertImageCapacity, referenceCustodyDiagnostic,
     boundedDeploymentRecord, deploymentRecordLimit, precheckRecoveryRecordCapacity, candidateSourceEquivalence, assertAdapterHistoryCapacity } from './deploy-reference-custody.mjs';
 
@@ -34,6 +36,9 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const ROLES = Object.freeze(['api','worker','web','egress','llm-egress','openai-egress']);
 const AUTH_SOURCE = Object.freeze(['src/auth/auth.store.ts','src/auth/auth.controller.ts']);
 const RECORDS = 'deploy-adapter-v1';
+const AUTH_PREFERENCES_MIGRATION = 'auth-a3-to-a4';
+const AUTH_CHAT_CONSENT_MIGRATION = 'auth-a4-to-a5';
+const AUTH_CHAT_CONSENT_INTENT = 'auth-chat-consent-migration-intent.json';
 // Prior independently reviewed builder with the mandatory source qualifier.
 // This is code provenance, not an incident/nonce permission or a caller grant.
 const SEALED_CANDIDATE_BUILD_ADAPTER = '0c3d478139d33f1f8d8b2c81649d2141c331971e8402b214647cf8acf2e18742';
@@ -52,6 +57,8 @@ function refuse(code) {
 function need(ok, code) { if (!ok) refuse(code); }
 function safeError(code, error) {
   if (diagnostics.has(error)) return error;
+  const history = deploymentHistoryDiagnostic(error);
+  if (history) { diagnostics.set(error, history); return error; }
   const custodyCode=referenceCustodyDiagnostic(error);if(custodyCode){diagnostics.set(error,Object.freeze({code:custodyCode}));return error;}
   const docker = isolatedDockerDiagnostic(error), failure = new Error(code);
   diagnostics.set(failure, Object.freeze({ code, ...(docker ? {
@@ -60,7 +67,7 @@ function safeError(code, error) {
   } : {}) }));
   return failure;
 }
-export function deployAdapterDiagnostic(error) { return diagnostics.get(error) ?? Object.freeze({ code: 'ADAPTER_REFUSED' }); }
+export function deployAdapterDiagnostic(error) { return diagnostics.get(error) ?? deploymentHistoryDiagnostic(error) ?? Object.freeze({ code: 'ADAPTER_REFUSED' }); }
 export const DEPLOY_ADAPTER_CAPABILITIES = Object.freeze({ version: 2, status: true, prepare: true, buildCandidate: true,
   singleLease: true, webCompatibility: true, applyWeb: true, applyApp: true, recover: false,
     recoverHistoryV5Prestart: true, recoveryCheckpointVersion: 3,
@@ -103,74 +110,11 @@ function captureFile(path, { privateMode = true, limit = 16384 } = {}) {
   };
   verify(); return { bytes, verify };
 }
-export function evidenceIndex(directory, checkDeadline = () => {}) {
-  const entries=[];let total=0;
-  const walk=(dir,prefix='',depth=0)=>{checkDeadline();need(depth<=5,'EVIDENCE_DEPTH');protectedDirectory(dir);
-    for(const name of fs.readdirSync(dir).sort()){
-      checkDeadline();need(/^[a-zA-Z0-9_.-]{1,100}$/.test(name),'EVIDENCE_NAME');
-      if(!prefix&&['complete.json','operation.lock'].includes(name))continue;
-      const path=join(dir,name),relative=prefix+name,s=fs.lstatSync(path);
-      need(!s.isSymbolicLink()&&s.uid===process.getuid(),'EVIDENCE_OWNER');
-      if(s.isDirectory()){entries.push({path:relative,directory:true});walk(path,relative+'/',depth+1);continue;}
-      need(s.isFile()&&s.nlink===1&&(s.mode&0o7777)===0o600&&s.size<=256*1024**2,'EVIDENCE_FILE');
-      total+=s.size;need(total<=4*1024**3&&entries.length<256,'EVIDENCE_CAPACITY');
-      const fd=fs.openSync(path,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW),h=createHash('sha256'),b=Buffer.alloc(65536);
-      try{for(;;){checkDeadline();const n=fs.readSync(fd,b,0,b.length,null);checkDeadline();if(!n)break;h.update(b.subarray(0,n));}}finally{fs.closeSync(fd);}
-      const after=fs.lstatSync(path);need(equal([s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs],[after.dev,after.ino,after.size,after.mtimeMs,after.ctimeMs]),'EVIDENCE_CHANGED');
-      entries.push({path:relative,bytes:s.size,sha256:h.digest('hex')});
-    }};walk(directory);checkDeadline();return entries;
-}
-export function captureBuildHistory(root, own = null, legacy = [], checkDeadline = () => {}) {
-  checkDeadline();
-  const parent=join(root,STATE,RECORDS),present=exists(parent),allNames=present?fs.readdirSync(parent).sort():[];
-  checkDeadline();assertAdapterHistoryCapacity(allNames.length);
-  need(allNames.every(n=>/^[a-f0-9]{32}$/.test(n)),'ADAPTER_HISTORY_CAPACITY_OR_NAMES');
-  const names=allNames.filter(n=>n!==own);
-  const guards=[],completions=[];
-  if(present)guards.push(protectedDirectory(parent));
-  for(const nonce of names){
-    checkDeadline();const dir=join(parent,nonce);guards.push(protectedDirectory(dir));
-    const proof=captureFile(join(dir,'complete.json'),{limit:262144}),r=JSON.parse(proof.bytes);guards.push(proof.verify);
-    need([2,3,4].includes(r.version)&&r.nonce===nonce&&r.project===PROJECT&&['published','old-restored','pre-mutation-aborted'].includes(r.outcome)&&Array.isArray(r.references)&&Array.isArray(r.evidence),'ADAPTER_HISTORY_INCOMPLETE');
-    need(equal(evidenceIndex(dir,checkDeadline),r.evidence),'ADAPTER_HISTORY_EVIDENCE_CHANGED');
-    const owner=captureFile(join(dir,'operation.lock/deploy-adapter-owner.json'));
-    need(equal(JSON.parse(owner.bytes),{version:2,nonce,kind:'preserving-deployment'}),'ADAPTER_HISTORY_OWNER_MISMATCH');guards.push(owner.verify);
-    need(equal(fs.readdirSync(join(dir,'operation.lock')),['deploy-adapter-owner.json']),'ADAPTER_HISTORY_LOCK_ARCHIVE_INVALID');
-    completionReferences(r,nonce);
-        if(r.version>=3&&r.referenceCustody!==null){
-          const custody=captureFile(join(dir,'reference-custody.json'),{limit:262144});guards.push(custody.verify);
-          need(equal(JSON.parse(custody.bytes),r.referenceCustody),'ADAPTER_HISTORY_CUSTODY_CHANGED');
-        }
-        completions.push({nonce,sha256:digest(proof.bytes),record:r,dir});
-    // Capture metadata after full byte validation; retained history is never changed by this attempt.
-    const rootEntries=fs.readdirSync(dir).sort();guards.push(()=>need(equal(fs.readdirSync(dir).sort(),rootEntries),'ADAPTER_HISTORY_CHANGED'));
-        const stamps=r.evidence.map(e=>{checkDeadline();const path=join(dir,e.path),s=fs.lstatSync(path);return {path,stamp:[s.dev,s.ino,s.mode,s.nlink,s.size,s.mtimeMs,s.ctimeMs]};});
-    guards.push(()=>{for(const {path,stamp} of stamps){checkDeadline();const s=fs.lstatSync(path);need(equal(stamp,[s.dev,s.ino,s.mode,s.nlink,s.size,s.mtimeMs,s.ctimeMs]),'ADAPTER_HISTORY_CHANGED');}});
-  }
-  const allReferences=retainedReferenceHistory({legacy,completions});
-  const retirements=captureImageRetirements(root,allReferences);
-  guards.push(retirements.verify);
-  const references=retirements.references;
-    need(references.length<=DEPLOYMENT_RETAINED_REFERENCE_LIMIT,'IMAGE_REFERENCE_CAPACITY');
-  const verify=()=>{checkDeadline();guards.forEach(g=>{checkDeadline();g();checkDeadline();});
-      const currentNames=exists(parent)?fs.readdirSync(parent).sort():[];
-      checkDeadline();assertAdapterHistoryCapacity(currentNames.length);
-      need(equal(currentNames,allNames),'ADAPTER_HISTORY_CHANGED');};
-  verify();return {references,allReferences,retiredTags:retirements.retiredTags,verify,completions,count:names.length};
-}
-export function legacyReferenceOrigins(catalog,retentions) {
-  return retentions.receipts.flatMap(receipt=>{
-    const entry=catalog.entries.find(e=>e.name===receipt.audit);need(entry,'RETENTION_ORIGIN_MISSING');
-    const proof=captureFile(join(entry.path,'image-retention.json'),{limit:262144});
-    retentions.verify();const sha256=digest(proof.bytes);proof.verify();
-    return Object.entries(receipt.images).map(([name,row])=>({name,tag:row.tag,image:row.image.Id,config:row.image.Config,
-      origin:{kind:'llm-retention',audit:receipt.audit,sha256}}));
-  });
-}
 function loadConfiguration(root, home, desired, upgradeOperations = false) {
   need(typeof upgradeOperations === 'boolean' && (!upgradeOperations || desired), 'OPERATIONS_FLAG_INVALID');
   const state = join(root, STATE), verifyDirectory = protectedDirectory(state);
-  need(!fs.readdirSync(state).some(n=>n.startsWith('.adapter-pending-')||n.startsWith('.llm-pending-')),'CONFIG_PUBLICATION_PENDING');
+  const verifyNoPending = () => need(!fs.readdirSync(state).some(n=>n.startsWith('.adapter-pending-')||n.startsWith('.llm-pending-')),'CONFIG_PUBLICATION_PENDING');
+  verifyNoPending();
   const files = ['profile.json','llm-profile.json','compose.images.json','compose.llm-env.json'];
   if (exists(join(state,'compose.cve.json'))) files.push('compose.cve.json');
   const proofs = files.map(name => captureFile(join(state,name)));
@@ -184,7 +128,7 @@ function loadConfiguration(root, home, desired, upgradeOperations = false) {
   const settings = desired ? loadPublicLlmSettings(home,{moduleapi:true}) : null;
   const next = settings ? (settings.selection.version === 7 ? selectModuleApiOperations : selectOpenAiOperations)(settings.selection,selection,upgradeOperations) : selection;
   if (settings) validatePublicLlmTransition(selection,next);
-  const verify = () => { verifyDirectory(); proofs.forEach(p => p.verify()); settings?.verify(); };
+  const verify = () => { verifyDirectory(); verifyNoPending(); proofs.forEach(p => p.verify()); settings?.verify(); };
   verify(); return { profile, selection, model, pins, next, verify,
       rebind(name) {const i=files.indexOf(name);need(['compose.images.json','compose.llm-env.json','llm-profile.json'].includes(name)&&i>=0,'CONFIG_REBIND_SCOPE');
         verifyDirectory();proofs.forEach((p,j)=>{if(j!==i)p.verify();});settings?.verify();proofs[i]=captureFile(join(state,name));verify();} };
@@ -219,7 +163,8 @@ export function assertFourStoreTransition(before, after, authQualification = nul
     (!authQualification || authQualification.migration==='none'), 'HISTORY_MIGRATION_MISMATCH');
   if (!authQualification || authQualification.migration === 'none') need(equal(before.core.auth,after.core.auth), 'AUTH_STORE_MISMATCH');
   else {
-    need(authQualifications.has(authQualification) && authQualification.version === 1 && authQualification.migration === 'auth-a2-to-a3' && authQualification.constructorPasses === 2 &&
+    need(authQualifications.has(authQualification) && authQualification.version === 1 &&
+      ['auth-a2-to-a3',AUTH_PREFERENCES_MIGRATION,AUTH_CHAT_CONSENT_MIGRATION].includes(authQualification.migration) && authQualification.constructorPasses === 2 &&
       id(authQualification.before) && id(authQualification.expected) && authQualification.before !== authQualification.expected &&
       equal(before.core.auth,{logicalSha256:authQualification.before}) && equal(after.core.auth,{logicalSha256:authQualification.expected}), 'AUTH_MIGRATION_MISMATCH');
   }
@@ -238,9 +183,15 @@ export function qualifyAdapterHistoryMigration({DB,before,after,beforeDirectory,
 // Qualification is copy-only; this is NOT a live migration, startup or rollback.
 export function qualifyAdapterAuthCopy(root, options) {
   const prefix = join(root,STATE,RECORDS) + '/';
-  need(typeof options?.snapshotPath === 'string' && options.snapshotPath.startsWith(prefix) &&
+  need(resolve(root) === root && typeof options?.snapshotPath === 'string' && options.snapshotPath.startsWith(prefix) &&
     /^[a-f0-9]{32}\/snapshots\/fenced\/core\/auth\.sqlite$/.test(options.snapshotPath.slice(prefix.length)), 'OWNED_FENCED_SNAPSHOT_REQUIRED');
-  const result = Object.freeze(qualifyPublicAuthSnapshot(root, options)); authQualifications.add(result); return result;
+  const guards = [];
+  if(options.targetAuthVersion===5){
+    for(let dir=dirname(options.snapshotPath);dir!==root;dir=dirname(dir))guards.push(protectedDirectory(dir));
+  }
+  try {
+    const result = Object.freeze(qualifyPublicAuthSnapshot(root, options)); authQualifications.add(result); return result;
+  } finally { guards.forEach(verify => verify()); }
 }
 
 // Stdout is informational after a settled exit-zero dispatch and authoritative
@@ -299,9 +250,25 @@ function sourceContract(root) {
   need(['change-password','revoke-all','password-reset/status'].every(s=>frontend.bytes.toString().includes(s)), 'WEB_CONTRACT_UNKNOWN');
   const files = AUTH_SOURCE.map(name=>captureFile(join(root,'server/api',name),{privateMode:false,limit:1024**2}));
   const sum = createHash('sha256'); for (let i=0;i<files.length;i++) sum.update(AUTH_SOURCE[i]).update('\0').update(files[i].bytes).update('\0');
-  return { name:'auth-a3-source-v1', digest:sum.digest('hex'), verify(){frontend.verify();files.forEach(f=>f.verify());} };
+  const [store,controller] = files.map(f=>f.bytes.toString());
+  let authVersion = store.includes('CREATE TABLE IF NOT EXISTS account_report_preferences (') ? 4 : 3;
+  if(authVersion===4) need(['@Get(\'report-preferences\')','@Put(\'report-preferences\')'].every(s=>controller.includes(s)),'AUTH_PREFERENCES_CONTRACT_UNKNOWN');
+  const nginx = captureFile(join(root,'server/deploy/public-stand.nginx.conf'),{privateMode:false,limit:1024**2});
+  const clientPath = join(root,'src/shared/api/auth/chatConsent.ts');
+  const client = exists(clientPath) ? captureFile(clientPath,{privateMode:false,limit:1024**2}) : null;
+  const endpoint = '/api/v1/auth/chat-consent';
+  if(client || nginx.bytes.includes(endpoint) || /account_chat_consent|chat[-_]?consent/i.test(store+controller)) {
+    const ddl = PUBLIC_AUTH_A5_SQL.replace('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS ') + ';';
+    need(authVersion===4&&store.split(ddl).length===2&&['getChatConsent(', 'putChatConsent('].every(s=>store.includes(s)&&controller.includes(`this.store.${s}`))&&
+      ["@Get('chat-consent')", "@Put('chat-consent')"].every(s=>controller.split(s).length===2)&&
+      client?.bytes.includes(endpoint)&&nginx.bytes.includes(`location = ${endpoint} {`),'AUTH_CHAT_CONSENT_CONTRACT_UNKNOWN');
+    authVersion=5;
+  }
+  return { name:`auth-a${authVersion}-source-v1`, authVersion, digest:sum.digest('hex'), verify(){
+    frontend.verify();files.forEach(f=>f.verify());nginx.verify();client?.verify();need(Boolean(client)===exists(clientPath),'AUTH_CONTRACT_CHANGED');
+  } };
 }
-export const AUTH_SCHEMA_PROBE = `const DB=require('better-sqlite3');const classify=${publicAuthSchema.toString()};let db;try{db=new DB('/auth/auth.sqlite',{readonly:true,fileMustExist:true,timeout:1000});db.pragma('query_only=ON');db.exec('BEGIN');process.stdout.write(JSON.stringify({version:classify(db)}));db.exec('ROLLBACK');}catch{process.exitCode=70;}finally{db?.close();}`;
+export const AUTH_SCHEMA_PROBE = `const DB=require('better-sqlite3');const publicAuthSchema=${publicAuthSchema.toString()};const classify=${publicAuthSchemaWithPreferences.toString()};let db;try{db=new DB('/auth/auth.sqlite',{readonly:true,fileMustExist:true,timeout:1000});db.pragma('query_only=ON');db.exec('BEGIN');process.stdout.write(JSON.stringify({version:classify(db)}));db.exec('ROLLBACK');}catch{process.exitCode=70;}finally{db?.close();}`;
 const READY_FILE_PROBE = "const fs=require('node:fs');try{process.stdout.write(fs.readFileSync('/backup/ready.json','utf8'));}catch{process.stdout.write('{}');}";
 const CVE_READY_CONDITION = "if(e.SCAN_VULN_ENABLED!=='true'||!await chainReady())throw Error('not ready');";
 function cveReadyProbe() {
@@ -419,10 +386,25 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
         networks:observed.networks.length,volumes:observed.volumes.length,capabilities:DEPLOY_ADAPTER_CAPABILITIES});
     } catch(error){throw safeError('STATUS_REFUSED',error);}
   }
+  async function probeAuthSchema(p) {
+    const api=p.peers.get('api');
+    const text=await request(['container','exec',api.Id,'node','-e',PUBLIC_AUTH_CURRENT_SCHEMA_PROBE,p.targetAuthVersion===5?'exact':'legacy'],p.connection.options,'AUTH_SCHEMA_PROBE_FAILED',5000);
+    let schema;try{schema=JSON.parse(text);}catch{refuse('AUTH_SCHEMA_UNSUPPORTED');}
+    need(plain(schema)&&[2,3,4,5].includes(schema.version)&&text===JSON.stringify({version:schema.version}),'AUTH_SCHEMA_UNSUPPORTED');
+    return schema.version;
+  }
+  async function proveWebBackend(p) {
+    const api=p.peers.get('api');
+    const proof=JSON.parse(await request(['container','exec',api.Id,'node','-e',WEB_BACKEND_SOURCE_PROBE],p.connection.options,'BACKEND_SOURCE_PROBE_FAILED',5000));
+    need(plain(proof)&&equal(Object.keys(proof).sort(),['source','version'])&&proof.version===1&&proof.source===p.contract.digest,
+      p.targetAuthVersion===5?'WEB_BACKEND_A5_COMPATIBILITY_UNPROVEN':'WEB_BACKEND_A3_COMPATIBILITY_UNPROVEN');
+    const version=await probeAuthSchema(p);
+    need(p.targetAuthVersion===5?version===5:version!==5,'WEB_BACKEND_AUTH_SCHEMA_UNSUPPORTED');
+  }
   async function prepare({mode,services,lease,upgradeOperations=false,migrateHistoryV4ToV5=false,migrate=false}={}) {
     try {rootCheck();const owned=lease?ownedLease(lease):null;if(!owned)noLock();else {need(!owned.plan,'PREFLIGHT_ALREADY_PREPARED');need(mode!=='app'||owned.supervisor,'APP_SUPERVISOR_REQUIRED');}const targets=deploymentTargets(mode,services);
-      need(typeof upgradeOperations === 'boolean' && typeof migrateHistoryV4ToV5 === 'boolean', 'OPERATIONS_FLAG_INVALID');
-      need(!migrateHistoryV4ToV5 || mode==='app' && !upgradeOperations && targets.includes('api') && targets.every(n=>['web','api'].includes(n)), 'HISTORY_MIGRATION_SCOPE');
+      need([upgradeOperations,migrateHistoryV4ToV5,migrate].every(flag=>typeof flag==='boolean'), 'OPERATIONS_FLAG_INVALID');
+      need(!migrateHistoryV4ToV5 || mode==='app' && !migrate && !upgradeOperations && targets.includes('api') && targets.every(n=>['web','api'].includes(n)), 'HISTORY_MIGRATION_SCOPE');
       need(!upgradeOperations || mode === 'app' && equal(targets,[...ROLES].sort()), 'OPERATIONS_UPGRADE_REQUIRES_ALL_APP_TARGETS');
       const config=loadConfiguration(root,home,true,upgradeOperations);
       need(mode!=='web'||equal(config.selection,config.next),'WEB_REQUIRES_UNCHANGED_RUNTIME_CONFIG');
@@ -459,21 +441,33 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
               ...(owned?{lease,lock:owned.lock,nonce:owned.nonce,audit:owned.audit,record:owned.record,proofs:owned.proofs,owner:owned.owner}:{}),
               peers:new Map(before.containers.map(c=>[role(c),c])),authorities:new Map(before.containers.map(c=>[role(c),{model:config.model,selection:config.selection}]))};
             if(owned)owned.plan=plan;
-            let authVersion=3;
+            const targetAuthVersion=contract.authVersion;
+            plan.targetAuthVersion=targetAuthVersion;
+            plan.migration=false;
+            plan.authConsent=migrate;
             if(mode==='app'){
-              const text=await request(['container','exec',plan.peers.get('api').Id,'node','-e',AUTH_SCHEMA_PROBE],connection.options,'AUTH_SCHEMA_PROBE_FAILED',5000);
-              const schema=JSON.parse(text);need(plain(schema)&&equal(Object.keys(schema),['version'])&&[2,3].includes(schema.version),'AUTH_SCHEMA_UNSUPPORTED');authVersion=schema.version;
+              const observed=await probeAuthSchema(plan);
+              const from=({3:2,4:3,5:4})[targetAuthVersion];
+              need(observed===targetAuthVersion||observed===from,'AUTH_SCHEMA_UNSUPPORTED');
+              plan.observedAuthVersion=observed;
+              plan.migration=observed!==targetAuthVersion;
+              if(plan.migration&&targetAuthVersion>=4){
+                need(equal(targets,['api','web'])&&!upgradeOperations&&!migrateHistoryV4ToV5&&equal(config.selection,config.next),
+                  targetAuthVersion===5?'AUTH_CHAT_CONSENT_MIGRATION_SCOPE':'AUTH_PREFERENCES_MIGRATION_SCOPE');
+                plan.authMigration=targetAuthVersion===5?AUTH_CHAT_CONSENT_MIGRATION:AUTH_PREFERENCES_MIGRATION;
+              }
             }
-            plan.migration=mode==='app'&&authVersion===2;
             plan.historyMigration='none';plan.historyVersion=null;plan.historyConsent=migrateHistoryV4ToV5;
             if(mode==='app') {
               const text=await request(['container','exec',plan.peers.get('api').Id,'node','-e',PUBLIC_LLM_RESERVATION_HEADER_PROGRAM],connection.options,'HISTORY_SCHEMA_PROBE_FAILED',5000);
               const schema=JSON.parse(text);need(plain(schema)&&equal(Object.keys(schema).sort(),['historyVersion','ready'])&&schema.ready===true&&[4,5].includes(schema.historyVersion),'HISTORY_SCHEMA_UNSUPPORTED');
               plan.historyVersion=schema.historyVersion;
               plan.historyMigration=schema.historyVersion===4?'history-reservations-v4-to-v5':'none';
+              if(plan.authMigration===AUTH_CHAT_CONSENT_MIGRATION)need(plan.historyVersion===5,'AUTH_CHAT_CONSENT_MIGRATION_SCOPE');
               need(!migrateHistoryV4ToV5 || !plan.migration,'HISTORY_AUTH_MIGRATION_CONFLICT');
               if(plan.historyMigration!=='none') need(!plan.migration&&!upgradeOperations&&equal(config.selection,config.next)&&targets.every(n=>['web','api'].includes(n)),'HISTORY_MIGRATION_SCOPE');
             }
+
             if(moduleApiChange)need(!plan.migration&&plan.historyMigration==='none','MODULEAPI_TRANSITION_MIGRATION');
             for(const n of ROLES.filter(n=>!targets.includes(n)))need(equal(config.model.services[n],next.services[n]),'NON_TARGET_CONFIG_CHANGE');
             need(equal(config.model.networks,next.networks),'TOPOLOGY_CHANGE_UNSUPPORTED');
@@ -481,11 +475,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
               need(Object.entries(config.model.volumes).every(([n,s])=>equal(next.volumes[n],s))&&
                 Object.entries(next.volumes).every(([n,s])=>Object.hasOwn(config.model.volumes,n)||n==='moduleapi-secrets'&&s.external===true&&s.name===config.next.credentialVolume),'TOPOLOGY_CHANGE_UNSUPPORTED');
             }else need(equal(config.model.volumes,next.volumes),'TOPOLOGY_CHANGE_UNSUPPORTED');
-      if(mode==='web'){
-        const api=before.containers.find(c=>role(c)==='api');
-        const proof=JSON.parse(await request(['container','exec',api.Id,'node','-e',WEB_BACKEND_SOURCE_PROBE],connection.options,'BACKEND_SOURCE_PROBE_FAILED',5000));
-        need(plain(proof)&&equal(Object.keys(proof).sort(),['source','version'])&&proof.version===1&&proof.source===contract.digest,'WEB_BACKEND_A3_COMPATIBILITY_UNPROVEN');
-      }
+      if(mode==='web')await proveWebBackend(plan);
       plan.candidateReuse=await selectCandidateReuse(plan);
             if(plan.candidateReuse){referenceCustody=createReferenceCustody({nonce:custodyNonce,targets,
               published:Object.fromEntries(targets.map(n=>[n,config.pins.services[n].image])),
@@ -496,7 +486,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
             if(plan.historyMigration!=='none')plan.recoveryRecordCapacity=recoveryRecordPrecheck(plan);
             await stable(plan);const token=Object.freeze({version:2,mode,services:targets,interruptedServices:Object.freeze(mode==='web'?['web']:[...new Set([...targets,'web','api','worker'])].sort()),
               referenceCustody:structuredClone(referenceCustody),newReferenceCount:referenceCustody.candidates.filter(r=>r.ownership!=='borrowed').length+referenceCustody.old.filter(r=>r.ownership==='owned').length,
-                            migration:plan.migration,historyMigration:plan.historyMigration,historyVersion:plan.historyVersion,...(config.next.operations?{operations:config.next.operations}:{}),upgradeOperations,rollbackSafe:mode==='web',old:Object.freeze({images:Object.fromEntries(targets.map(n=>[n,before.images[n].Id]))}),
+                            migration:plan.migration,...(plan.authMigration?{authMigration:plan.authMigration}:{}),historyMigration:plan.historyMigration,historyVersion:plan.historyVersion,...(config.next.operations?{operations:config.next.operations}:{}),upgradeOperations,rollbackSafe:mode==='web',old:Object.freeze({images:Object.fromEntries(targets.map(n=>[n,before.images[n].Id]))}),
               availableCapabilities:Object.freeze([contract.name]),backendContract:contract.name,lifecycleSupported:true});plans.set(token,plan);plan.token=token;return token;
     }catch(error){throw safeError('PREFLIGHT_REFUSED',error);}
   }
@@ -709,6 +699,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
   }
   async function prepareRecovery(ctx) {
     const p=contextPlan(ctx);need(p.phase==='validated','CANDIDATE_NOT_VALIDATED');await stable(p);
+    if(p.mode==='web'&&p.targetAuthVersion===5)await proveWebBackend(p);
     if(p.mode==='app'){
       p.jwt=captureFile(join(root,STATE,'scan-jwt'),{limit:96});need(/^[a-f0-9]{96}$/.test(p.jwt.bytes.toString()),'JWT_FORMAT');
       need(p.peers.get('api').Config.Env.includes('SCAN_JWT_SECRET='+p.jwt.bytes.toString()),'JWT_BINDING_CHANGED');
@@ -849,15 +840,17 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     return {durable:true,attempt:p.nonce,stores:structuredClone(p.baseline)};
   }
   async function qualifyState(ctx) {
-    const p=contextPlan(ctx);need(p.phase==='snapshotted'&&ctx.snapshot?.attempt===p.nonce&&ctx.expectedMigration===p.migration,'QUALIFICATION_STAGE');
+    const p=contextPlan(ctx);need(p.phase==='snapshotted'&&ctx.snapshot?.attempt===p.nonce&&ctx.expectedMigration===p.migration&&ctx.expectedAuthMigration===p.authMigration,'QUALIFICATION_STAGE');
     await boundary(p);p.snapshots.verify();const dir=join(p.audit,'snapshots/fenced');
 
     const environment=Object.fromEntries(['AUTH_ORIGIN','AUTH_ALLOW_INSECURE_LOCAL_HTTP','SCAN_BROWSER_ALLOWED_USER_IDS','SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS'].map(k=>[k,p.next.services.api.environment[k]]));
-    p.auth=qualifyAdapterAuthCopy(root,{DB:database(),snapshotPath:join(dir,'core/auth.sqlite'),environment,migrate:p.migration});
-    need(p.auth.before===p.baseline.core.auth.logicalSha256&&(p.auth.migration==='auth-a2-to-a3')===p.migration,'AUTH_COPY_EXPECTATION');
+    p.auth=qualifyAdapterAuthCopy(root,{DB:database(),snapshotPath:join(dir,'core/auth.sqlite'),environment,migrate:p.migration,
+      targetAuthVersion:p.targetAuthVersion,observedAuthVersion:p.observedAuthVersion});
+    const migration=p.authMigration??(p.migration?'auth-a2-to-a3':'none');
+    need(p.auth.before===p.baseline.core.auth.logicalSha256&&p.auth.migration===migration,'AUTH_COPY_EXPECTATION');
     const stores=qualifyAdapterStoreCopies({root,DB:database(),directory:dir,environment:p.config.next.environment,baseline:p.baseline,verify:()=>p.snapshots.verify(),migrateHistory:p.historyMigration!=='none'});
     p.expectedHistory=stores.historyProof;
-    p.snapshots.verify();save(p,'qualification.json',{auth:p.auth,...stores,liveMigration:false});p.phase='qualified';return {qualified:true,migration:p.migration,historyMigration:p.historyMigration};
+    p.snapshots.verify();save(p,'qualification.json',{auth:p.auth,...stores,liveMigration:false});p.phase='qualified';return {qualified:true,migration:p.migration,...(p.authMigration?{authMigration:p.authMigration}:{}),historyMigration:p.historyMigration};
   }
   function recoveryFileSet(p) {
     const files=['profile.json','llm-profile.json','compose.images.json','compose.llm-env.json',...(p.config.profile.cve?['compose.cve.json']:[])];
@@ -934,6 +927,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
   async function startService(p,name,{old=false}={}) {
     await boundary(p);const previous=p.peers.get(name),replace=p.targets.includes(name);
     need(replace||cleanStopped(previous),'RESUME_REQUIRES_CLEAN_STOP');
+    if(p.authMigration===AUTH_CHAT_CONSENT_MIGRATION&&['api','web'].includes(name))p.snapshots.verify();
     save(p,(old?'restore-':'start-')+name+'-submission.json',{role:name,previous:previous.Id,image:(old?p.before.images:p.candidateImages)[name].Id,recreate:replace});
     p.pending={name,previous,old,settled:false};let resumeObservation;
     if(replace){const recipePath=old?p.oldRecipe:p.newRecipe;
@@ -961,6 +955,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     const p=contextPlan(ctx);need(ctx.recovery?.attempt===p.nonce,'RECOVERY_NOT_OWNED');
     if(p.mode==='web'){need(p.phase==='recovery','WEB_SWITCH_STAGE');await stable(p);p.mutated=true;p.phase='switching';await startService(p,'web');}
     else {need(p.phase==='qualified'&&ctx.qualification?.qualified===true&&ctx.migrationAttempted===p.migration&&
+      ctx.qualification.authMigration===p.authMigration&&(!p.authMigration||ctx.options?.migrate===true)&&
       ctx.historyMigrationAttempted===(p.historyMigration!=='none'),'APP_SWITCH_STAGE');p.phase='switching';
       if(p.historyMigration!=='none') {
         need(p.historyConsent===true&&ctx.options?.migrateHistoryV4ToV5===true&&p.expectedHistory&&['web','api','worker'].every(n=>cleanStopped(p.peers.get(n))),'HISTORY_MIGRATION_NOT_AUTHORIZED');
@@ -984,6 +979,18 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     const baseline=p.postMigration??p.baseline;
     for(const n of ['egress','llm-egress','openai-egress'].filter(n=>p.targets.includes(n))){await stop(p,n);await startService(p,n);}
     await startService(p,'worker');const beforeApi=await p.snapshots.capture('before-api');assertFourStoreTransition(baseline,beforeApi);
+    if(p.authMigration===AUTH_PREFERENCES_MIGRATION){
+      await boundary(p);p.snapshots.verify();
+      save(p,'auth-preferences-migration-intent.json',{version:1,migration:p.authMigration,from:3,to:4,
+        candidateImage:p.candidateImages.api.Id,before:beforeApi,qualification:p.auth,automaticDatabaseRollback:false});
+    }
+    if(p.authMigration===AUTH_CHAT_CONSENT_MIGRATION){
+      await boundary(p);p.snapshots.verify();
+      need(p.authConsent===true&&p.auth.migration===p.authMigration&&p.historyMigration==='none'&&
+        ['web','api'].every(n=>cleanStopped(p.peers.get(n))),'AUTH_CHAT_CONSENT_START_SCOPE');
+      save(p,AUTH_CHAT_CONSENT_INTENT,{version:1,nonce:p.nonce,migration:p.authMigration,from:4,to:5,
+        candidateImage:p.candidateImages.api.Id,before:beforeApi,qualification:p.auth,automaticDatabaseRollback:false});
+    }
     await startService(p,'api');const afterApi=await p.snapshots.capture('after-api');assertFourStoreTransition(baseline,afterApi,p.auth);p.after=afterApi;
     save(p,'preservation.json',{version:2,before:p.baseline,postMigration:p.postMigration??null,historyProof:p.historyProof??null,after:afterApi,auth:p.auth,allFourStores:true});
     await startService(p,'web');
@@ -992,13 +999,16 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     const p=contextPlan(ctx);need(['switched','restored'].includes(p.phase),'HEALTH_STAGE');await boundary(p);
     const rows=JSON.parse(await request(['container','inspect',...[...p.peers.values()].map(c=>c.Id)],p.connection.options,'FINAL_HEALTH_INSPECT_FAILED'));
     need(rows.length===p.peers.size&&new Set(rows.map(c=>c.Id)).size===rows.length&&equal(rows.map(c=>c.Id).sort(),[...p.peers.values()].map(c=>c.Id).sort())&&rows.filter(c=>!role(c).endsWith('volume-init')).every(healthy),'FINAL_HEALTH_INVALID');
-    for(const [path,status]of [['/',200],['/api/v1/auth/me',401],['/api/v1/browser/scans/00000000-0000-0000-0000-000000000000/llm/readiness',401]]){
+    const probes=[['/',200],['/api/v1/auth/me',401],['/api/v1/browser/scans/00000000-0000-0000-0000-000000000000/llm/readiness',401]];
+    if(p.targetAuthVersion>=4&&p.targets.includes('web')&&ctx.target==='candidate')probes.push(['/api/v1/auth/report-preferences',401]);
+    if(p.targetAuthVersion===5&&p.targets.includes('web')&&ctx.target==='candidate')probes.push(['/api/v1/auth/chat-consent',401]);
+    for(const [path,status]of probes){
       guard(p);const r=await http(ORIGIN+path,{redirect:'error',signal:AbortSignal.timeout(5000)});await r.body?.cancel();need(r.status===status,'HTTP_READINESS_FAILED');}
     if(p.mode==='app'){p.snapshots.verify();assertFourStoreTransition(p.postMigration??p.baseline,p.after,p.auth);}await boundary(p);
     p.healthTarget=ctx.target;p.phase=ctx.target==='old'?'restored-healthy':'healthy';return {healthy:true};
   }
   async function publishReceipt(ctx) {
-    const p=contextPlan(ctx);need(p.phase==='healthy'&&ctx.publishAttempted===true&&ctx.receipt?.historyMigration===p.historyMigration,'PUBLICATION_STAGE');await boundary(p);
+    const p=contextPlan(ctx);need(p.phase==='healthy'&&ctx.publishAttempted===true&&ctx.receipt?.historyMigration===p.historyMigration&&ctx.receipt.authMigration===p.authMigration,'PUBLICATION_STAGE');await boundary(p);
     if(p.mode==='app'){p.snapshots.verify();assertFourStoreTransition(p.postMigration??p.baseline,p.after,p.auth);}
     p.phase='publishing';
     const pins={services:Object.fromEntries([...p.peers].map(([name,c])=>[name,{image:c.Image}]))};
@@ -1012,7 +1022,8 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     p.config=loadConfiguration(root,home,false);need(equal(p.config.selection,p.nextSelection??p.authorities.get('api').selection),'PUBLISHED_SELECTION_MISMATCH');
     await boundary(p);need(ctx.receipt?.healthy===true&&typeof ctx.receipt.verified==='boolean'&&Number.isFinite(Date.parse(ctx.receipt.completedAt)),'RECEIPT_INVALID');
         save(p,'published.json',{version:2,project:PROJECT,nonce:p.nonce,mode:p.mode,services:p.targets,interruptedServices:p.token.interruptedServices,referenceCustody:p.referenceCustody,...(p.candidateReuse?{candidateReuse:p.candidateReuse.source,reuseOrigin:p.candidateReuse.origin}:{}),
-          migration:p.migration,historyMigration:p.historyMigration,historyProof:p.historyProof??null,verified:ctx.receipt.verified,healthy:true,completedAt:ctx.receipt.completedAt,pins,stores:p.after??null});p.phase='published';return {published:true};
+          migration:p.migration,...(p.authMigration===AUTH_CHAT_CONSENT_MIGRATION?{authMigration:p.authMigration}:{}),historyMigration:p.historyMigration,
+          historyProof:p.historyProof??null,verified:ctx.receipt.verified,healthy:true,completedAt:ctx.receipt.completedAt,pins,stores:p.after??null});p.phase='published';return {published:true};
   }
   async function reconcileWebRollback(p) {
     guard(p);const identified=p.webCandidate;
@@ -1250,13 +1261,44 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
       return {options:{},mode:'app',services:p.targets,interruptedServices:token.interruptedServices,lease,plan:token,fenceAttempted:true,switchAttempted:true,migrationAttempted:false,historyMigrationAttempted:false,publishAttempted:false};
     },
   },options);
+  // Separate incident seam: reuse the existing validators, namespace/lease guards,
+  // snapshots and publication/custody implementation; never retarget forward432.
+  const exactForwardAf1327=options=>runExactForwardAf1327({
+    root,home,STATE,PROJECT,now,rootCheck,captureFile,protectedDirectory,evidenceIndex,assertFourStoreTransition,
+    requireSupervisor:()=>requireDeploySupervisor(root),inspectSupervisor:()=>inspectDeploySupervisor(root),
+    loadConfiguration:desired=>loadConfiguration(root,home,desired),expectedConfig:(cve,s)=>expectedPublicLlmConfig(root,cve,s),
+    captureSource:()=>capturePublicLlmSource(root,{moduleapi:true}),captureSelf:()=>captureFile(fileURLToPath(import.meta.url),{privateMode:false,limit:1024**2}),
+    captureEntries:()=>['deploy.mjs','deploy-core.mjs','deploy-adapter-stores.mjs','public-llm-stand.mjs','deploy-supervisor.mjs','deploy-authority.mjs','deploy-reference-custody.mjs','deploy-image-retirements.mjs'].map(n=>captureFile(join(root,'scripts',n),{privateMode:false,limit:1024**2})),
+    sourceContract:()=>sourceContract(root),catalog:()=>captureDeploymentCatalog(root),retentions:()=>capturePublicLlmRetentions(root),
+    history:(nonce,catalog,retentions)=>captureBuildHistory(root,nonce,legacyReferenceOrigins(catalog,retentions),checkHistoryDeadline),
+    validateCustody:validateReferenceCustody,custodyCompletion:custodyCompletionReferences,connect,request,namespace,retained,
+    validateImage:validatePublicLlmImage,recipe,cleanStopped,healthy,operationIdentity,authority:deploymentAuthority,
+    qualifyAuth:options=>qualifyAdapterAuthCopy(root,{DB:database(),...options}),qualifyStores:options=>qualifyAdapterStoreCopies({root,DB:database(),...options}),
+    writeExclusive,syncDirectory,boundedRecord:boundedDeploymentRecord,recordLimit:deploymentRecordLimit,diagnostic:deployAdapterDiagnostic,
+    boundary,ready,health,publish:publishReceipt,release,
+    startService:(p,name)=>{need(['api','web'].includes(name),'FORWARD_AF1327_START_SCOPE');return startService(p,name);},
+    snapshots:(p,directory,record)=>createAdapterSnapshots({DB:database(),directory,helper:(phase,work)=>backupHelper(p,phase,work),guard:()=>guard(p),record,historyVersion:5,migrateHistory:false}),
+    installForward(p,{original,child,owner,lockGuard,supervisor,record,verifyOriginal,writeCompletion}){
+      need(engineJournal===null,'FORWARD_FRESH_EXECUTOR');
+      const lock={path:join(root,STATE,'.operation.lock'),verify:lockGuard};
+      engineJournal=createEngineJournal(join(child,'engine.jsonl'),()=>{supervisor.verify();lock.verify();owner.verify();verifyOriginal();});
+      const lease=Object.freeze({version:3,nonce:p.nonce,exactForwardAf1327:true});leaseDeadline=now()+3600000;
+      leases.set(lease,{lock,nonce:p.nonce,audit:original,owner,proofs:p.proofs,supervisor,engineJournal,released:false,plan:p,record:writeCompletion});
+      Object.assign(p,{lease,lock,owner,record,audit:child,phase:'qualified'});
+      const token=Object.freeze({version:3,mode:'app',services:p.targets,interruptedServices:['api','web','worker']});p.token=token;plans.set(token,p);
+      return {options:{},mode:'app',services:p.targets,interruptedServices:token.interruptedServices,lease,plan:token,fenceAttempted:true,switchAttempted:true,migrationAttempted:false,historyMigrationAttempted:false,publishAttempted:false};
+    },
+  },options);
   const methods={acquireLock:acquire,releaseLock:release,
     preflight:ctx=>prepare({mode:ctx.mode,services:ctx.services,lease:ctx.lease,upgradeOperations:ctx.options?.upgradeOperations,migrateHistoryV4ToV5:ctx.options?.migrateHistoryV4ToV5,migrate:ctx.options?.migrate}),
-    build:ctx=>{contextPlan(ctx);return buildCandidate(ctx.plan);},validateCandidate:validate,
+    build:ctx=>{const p=contextPlan(ctx);
+      if(p.authMigration===AUTH_CHAT_CONSENT_MIGRATION)need(p.authConsent===true&&ctx.options?.migrate===true,'AUTH_CHAT_CONSENT_MIGRATION_NOT_AUTHORIZED');
+      return buildCandidate(ctx.plan);},validateCandidate:validate,
     verify:async ctx=>{const p=contextPlan(ctx);need(p.phase==='validated','VERIFY_STAGE');await stable(p);return {valid:true};},
     waitForIdle,prepareRecovery,fenceAdmissions,snapshot,qualifyState,switchServices,health,publishReceipt,restoreOld};
   return Object.freeze({capabilities:()=>DEPLOY_ADAPTER_CAPABILITIES,status:bounded(status,120000),prepare:bounded(prepare,300000),
       exactForward432:bounded(exactForward432,1800000),
+      exactForwardAf1327:bounded(exactForwardAf1327,1800000),
     planRecovery:bounded(planRecovery,300000),applyRecovery:bounded(applyRecovery,1800000),
     ...Object.fromEntries(Object.entries(methods).map(([name,fn])=>[name,bounded(async ctx=>{
       try{return await fn(ctx);}catch(error){const failure=safeError('ADAPTER_'+name.toUpperCase()+'_FAILED',error);
@@ -1273,7 +1315,8 @@ export async function createAdapter(options = {}) {
     try { return await work(); } catch (error) {
       const { code } = deployAdapterDiagnostic(error);
       const mapped = code === 'SHARED_OPERATION_HOLD' ? 'DEPLOY_LOCKED' :
-        code === 'WEB_BACKEND_A3_COMPATIBILITY_UNPROVEN' ? 'DEPLOY_COMPATIBILITY' :
+        ['WEB_BACKEND_A3_COMPATIBILITY_UNPROVEN','WEB_BACKEND_A5_COMPATIBILITY_UNPROVEN','WEB_BACKEND_AUTH_SCHEMA_UNSUPPORTED'].includes(code) ? 'DEPLOY_COMPATIBILITY' :
+        code === 'AUTH_CHAT_CONSENT_MIGRATION_SCOPE' ? 'DEPLOY_AUTH_MIGRATION_SCOPE' :
         ['HISTORY_MIGRATION_SCOPE','HISTORY_AUTH_MIGRATION_CONFLICT'].includes(code) ? 'DEPLOY_HISTORY_MIGRATION_SCOPE' :
         code === 'TARGETS_INVALID' || code === 'WEB_ONLY_TARGET_REQUIRED' || code === 'APP_API_REQUIRED' || code === 'OPERATIONS_UPGRADE_REQUIRES_ALL_APP_TARGETS' || code === 'OPERATIONS_FLAG_INVALID' ? 'DEPLOY_SCOPE' : fallback;
       throw coreError(mapped);

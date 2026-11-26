@@ -27,7 +27,7 @@ export function precheckRecoveryRecordCapacity(authority,checkpoint) {
 export const IMAGE_REFERENCE_LIMIT = 256;
 export const UNTAGGED_IMAGE_LIMIT = 16;
 export const IMAGE_INVENTORY_ROW_LIMIT = IMAGE_REFERENCE_LIMIT + UNTAGGED_IMAGE_LIMIT;
-export const ADAPTER_HISTORY_LIMIT = 50;
+export const ADAPTER_HISTORY_LIMIT = 51;
 export function assertAdapterHistoryCapacity(count,{reserve=0}={}) {
   need(Number.isSafeInteger(count) && count >= 0 && (reserve === 0 || reserve === 1) &&
     count + reserve <= ADAPTER_HISTORY_LIMIT,'ADAPTER_HISTORY_CAPACITY');
