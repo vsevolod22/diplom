@@ -149,7 +149,7 @@ const status: ScanStatus = {
     config: { check: 'config', coverage: 'image', outcome: 'checked', findingCount: 1 },
   },
 };
-function transport(): ScanTransport {
+function transport(vulnerabilities = [first, second, uncited]): ScanTransport {
   return {
     ...sourceTransport(),
     results: vi.fn<ScanTransport['results']>(async () => ({
@@ -174,7 +174,7 @@ function transport(): ScanTransport {
       findingCount: 3,
       scannerVersion: '0.69.3',
       checkedAt: '2026-01-02T00:00:00.000Z',
-      findings: [first, second, uncited].map((f) => ({
+      findings: vulnerabilities.map((f) => ({
         findingId: f.findingId,
         cveId: f.cveId,
         ecosystem: f.ecosystem,
@@ -246,14 +246,14 @@ function summaryApi(provider: 'OpenAI' | 'OpenRouter', value: unknown = reply) {
   return { calls, fetcher };
 }
 const navigateSource = vi.fn(() => true);
-function mountSummary(provider: 'OpenAI' | 'OpenRouter', value: unknown = reply) {
+function mountSummary(provider: 'OpenAI' | 'OpenRouter', value: unknown = reply, report = transport()) {
   const api = summaryApi(provider, value);
   const view = render(
     <ScanSummaryPanel
       status={status}
-      transport={transport()}
+      transport={report}
       client={createSummaryClient(scanSession(), api.fetcher)}
-        onNavigateSource={navigateSource}
+      onNavigateSource={navigateSource}
     />,
   );
   return { api, view };
@@ -343,7 +343,7 @@ it.each(['OpenAI', 'OpenRouter'] as const)(
     expect(output).not.toHaveTextContent('not-cited-package');
     expect(within(a).getByText(first.installedVersion!, { selector: 'code' })).toBeVisible();
     expect(within(a).getByText(first.fixedVersion!, { selector: 'code' })).toBeVisible();
-    expect(a).toHaveTextContent('Источники расходятся. Сверьте отдельные оценки в отчёте');
+    expect(a).toHaveTextContent('Источники расходятся: CVSS.');
     expect(b).toHaveTextContent('Исправленная версия неизвестна');
     const vulnLink = within(again).getByRole('link', { name: 'Открыть раздел «Уязвимости пакетов»' });
     expect(vulnLink).toHaveAttribute('href', '#scan-report-vulnerabilities');
@@ -352,6 +352,41 @@ it.each(['OpenAI', 'OpenRouter'] as const)(
     expect(api.calls.every((call) => call.method === 'GET')).toBe(true);
   },
 );
+
+it('renders exact package names only when the particular paragraph cites them, without regenerating saved prose', async () => {
+  const perl = vulnerability('a', 'perl-base', first.fixedVersion!);
+  const zlib = vulnerability('b', 'zlib1g', null);
+  const sample = {
+    ...reply,
+    hypotheses: [
+      { kind: 'hypothesis', text: 'Проверьте пэрл и злиб.', citations: [perl.findingId, zlib.findingId] },
+      { kind: 'hypothesis', text: 'Проверьте злиб отдельно.', citations: [perl.findingId] },
+    ],
+    scannerFacts: [perl, zlib],
+  };
+  const { api } = mountSummary('OpenAI', sample, transport([perl, zlib, uncited]));
+  await screen.findByText('Проверьте perl-base и zlib1g.');
+  expect(screen.getByText('Проверьте злиб отдельно.')).toBeInTheDocument();
+  expect(sample.hypotheses[0].text).toBe('Проверьте пэрл и злиб.');
+  expect(api.calls.every(({ method }) => method === 'GET')).toBe(true);
+});
+
+it('restores the report spelling in a chat reply without rewriting the user question', async () => {
+  const perl = vulnerability('a', 'perl', first.fixedVersion!);
+  const zlib = vulnerability('b', 'zlib', null);
+  const api = storedChat({
+    ...chatReply(),
+    text: 'Проверьте `пэрл` и `злиб`.',
+    sources: [perl, zlib].map((finding) => ({ ...binding, finding })),
+  });
+  api.head = { ...api.head, turns: api.head.turns.map((turn) => ({ ...turn, question: 'Что такое пэрл?' })) };
+  render(<ScanChatPanel status={status} transport={transport([perl, zlib, uncited])}
+    client={createChatClient(scanSession(), api.fetcher)} />);
+  await screen.findByText('perl', { selector: '.scan-markdown code' });
+  expect(screen.getByText('zlib', { selector: '.scan-markdown code' })).toBeVisible();
+  expect(screen.getByText('Что такое пэрл?')).toBeVisible();
+  expect(api.requests.every(({ init }) => init.method === 'GET')).toBe(true);
+});
 
 it('verification preserves full validated server findings rather than only pooled labels/IDs', async () => {
   const sources = await collectSummarySources(transport(), status, new AbortController().signal);
@@ -428,17 +463,25 @@ it('OpenRouter chat retains whole-answer attribution without inventing paragraph
   await screen.findByRole('heading', { name: 'Ответ · проверьте по источникам' });
   expect(screen.queryByLabelText(/^Источники абзаца /)).toBeNull();
   const details = screen.getByLabelText('Источники ответа');
+  expect(details).not.toHaveAttribute('open');
+  fireEvent.click(within(details).getByText('Источники (4)'));
+  expect(details).toHaveAttribute('open');
   expect(details.querySelectorAll(':scope > ul > li')).toHaveLength(4);
   for (const fact of facts) {
     const row = document.getElementById(`chat-${turnId}-${fact.findingId}`);
     expect(row).not.toBeNull();
     expect(details.contains(row)).toBe(true);
-    expect(row).toHaveTextContent('Источник текущего отчёта, проверен по результатам сканирования');
+    const sourceDetails = row!.querySelector('details')!;
+    expect(sourceDetails).not.toHaveAttribute('open');
+    fireEvent.click(sourceDetails.querySelector('summary')!);
+    expect(sourceDetails).toHaveAttribute('open');
+    expect(row!.querySelector('.scan-chat-source__provenance'))
+      .toHaveTextContent('Подтверждено текущим отчётом, не текстом ИИ.');
     if (fact.check === 'vuln') {
       expect(within(row!).getByText(fact.packageName!, { selector: 'code' })).toBeVisible();
       expect(row).toHaveTextContent(fact.installedVersion!);
       expect(within(row!).getByRole('link', { name: 'Открыть раздел «Уязвимости пакетов»' })).toHaveAttribute('href', '#scan-report-vulnerabilities');
-      expect(row).toHaveTextContent('Подходящий тег и безопасность образа не установлены');
+      expect(row).not.toHaveTextContent(/Подходящий тег|гарантированно безопасная версия/);
     } else {
       const category = fact.check === 'secret' ? 'Возможные секреты' : 'Настройки образа';
       const link = within(row!).getByRole('link', { name: `Открыть раздел «${category}»` });

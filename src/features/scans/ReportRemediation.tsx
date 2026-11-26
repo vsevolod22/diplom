@@ -46,6 +46,12 @@ const labels: Record<string, string> = {
   'Debian DLA advisory (не CVE)': 'Бюллетень Debian DLA (не CVE)',
 };
 
+const relevantConflicts = [
+  ['fixedVersion', 'версия исправления'],
+  ['severity', 'уровень опасности'],
+  ['cvss', 'CVSS'],
+] as const;
+
 export function ReportRemediation({
   source,
   onNavigate,
@@ -63,6 +69,10 @@ export function ReportRemediation({
       ? parsed.data
       : undefined;
   const facts = reportRemediationFacts(finding);
+  const conflicts = finding && 'conflicts' in finding ? finding.conflicts : [];
+  const conflictLabels = relevantConflicts
+    .filter(([field]) => conflicts.includes(field))
+    .map(([, label]) => label);
   const heading = (
     <strong>
       {source.label
@@ -84,21 +94,16 @@ export function ReportRemediation({
       {finding && finding.check !== 'vuln' ? <LlmFindingDetails finding={finding} /> : null}
       {facts ? (
         <>
-          {finding?.check === 'vuln' ? (
-            <p>
-              Экосистема: <code>{finding.ecosystem}</code>.
-            </p>
-          ) : null}
           <dl className="report-remediation__versions">
             <div>
               <dt>Пакет</dt>
-              <dd>{facts.packageName ? <code>{facts.packageName}</code> : 'Не включён в источник'}</dd>
+              <dd>{facts.packageName ? <code translate="no">{facts.packageName}</code> : 'Не включён в источник'}</dd>
             </div>
             <div>
               <dt>Установлено</dt>
               <dd>
                 {facts.installedVersion ? (
-                  <code>{facts.installedVersion}</code>
+                  <code translate="no">{facts.installedVersion}</code>
                 ) : (
                   'Версия не включена в источник'
                 )}
@@ -108,57 +113,37 @@ export function ReportRemediation({
               <dt>Исправление по данным сканера</dt>
               <dd>
                 {facts.reportedFixedVersion ? (
-                  <code>{facts.reportedFixedVersion}</code>
+                  <code translate="no">{facts.reportedFixedVersion}</code>
                 ) : facts.fixedVersionState === 'not-included' ? (
-                  'Исправление сообщено, точная версия не включена'
+                  'Исправление сообщено без версии'
                 ) : (
                   'Исправленная версия неизвестна'
                 )}
               </dd>
             </div>
           </dl>
-          <p className={presentation === 'summary' ? 'report-remediation__caveat' : undefined}>
-            Это точные поля одной находки, не текст модели. Сообщённое исправление сохранено целиком: это не
-            выбранная минимальная или гарантированно безопасная версия.
-          </p>
-          {facts.conflictState === 'present' ? (
-            <p>Источники расходятся. Сверьте отдельные оценки в отчёте перед выбором обновления.</p>
-          ) : facts.conflictState === 'unknown' ? (
-            <p>Согласованность источников неизвестна; отсутствие расхождений не подтверждено.</p>
+          {conflictLabels.length > 0 ? (
+            <p className="report-remediation__conflict">Источники расходятся: {conflictLabels.join(', ')}.</p>
           ) : null}
-          {facts.advisoryState !== 'available' ? (
-            <p>
-              Подробности advisory{' '}
-              {facts.advisoryState === 'omitted' ? 'не включены полностью' : 'неизвестны'}. Эти данные не
-              восстанавливаются из текста ИИ.
-            </p>
-          ) : null}
-          {finding?.check === 'vuln' && 'limitations' in finding && finding.limitations.length > 0 ? (
-            <p>Источник содержит ограничения полноты данных. Проверьте их в исходном отчёте.</p>
-          ) : null}
-          <p className={presentation === 'summary' ? 'report-remediation__action' : undefined}>
-            {facts.fixedVersionState === 'reported'
-              ? 'Что сделать: проверьте применимость сообщённого исправления для этого пакета и совместимость обновления, затем пересоберите образ и повторно проверьте результат.'
-              : 'Что сделать: сначала найдите подтверждённое исправление для этого пакета в источниках отчёта — подходящая версия здесь не установлена. После проверки совместимости обновления пересоберите образ и повторно проверьте результат.'}
-          </p>
-          <p>
-            Подтверждённого соответствия «исправленная версия пакета → Docker-тег образа» в этих данных нет.
-            Подходящий тег и безопасность образа не установлены.
-          </p>
         </>
       ) : (
         <p>
           {source.check === 'vuln'
-            ? 'Точные пакет, установленная и исправленная версии не подтверждены этим источником сохранённого ответа. Не выводите их из текста ИИ; проверьте находку в отчёте. Подходящий Docker-тег неизвестен.'
+            ? 'Пакет и версии недоступны в этом источнике.'
             : source.check === 'secret'
               ? 'Проверьте совпадение в исходном отчёте. Если это действующий ключ или пароль, отзовите его, удалите из сборки и пересоберите образ; само удаление не отзывает ключ.'
               : 'Проверьте настройки пользователя в исходном отчёте и права при запуске контейнера. Результат проверки настроек образа не подтверждает безопасность запущенного контейнера.'}
         </p>
       )}
-      <p className={presentation === 'summary' ? 'report-remediation__navigation' : undefined}>
+      <div className="report-remediation__navigation">
         <ReportSourceLink category={source.check} onNavigate={onNavigate} disabled={disabled} />
-      </p>
-      <small>Переход к разделу, не к точной находке: проверьте фильтры и страницы списка.</small>
+        {onNavigate && !disabled ? (
+          <small>
+            Переход к разделу, не к точной находке.
+            {facts?.packageName ? ' Сверьте пакет и идентификатор.' : ''}
+          </small>
+        ) : null}
+      </div>
     </div>
   );
 }

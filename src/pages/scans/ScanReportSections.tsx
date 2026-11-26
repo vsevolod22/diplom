@@ -1,4 +1,6 @@
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useContext, useId, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { hashKey, QueryClientContext } from '@tanstack/react-query';
+import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import '@/features/scans/scan-journey-motion.css';
 import { scanReasonLabel } from '@/features/scans/scanProgressPresentation';
 import { ScanCheckFailure } from '@/features/scans/ScanCheckFailure';
@@ -26,6 +28,7 @@ import { CursorReportPager, ReportIdentityError } from './CursorReportPager';
 import { fingerprintReportRows } from './reportRowFingerprint';
 import type { PageDescription } from './CursorReportPager';
 import { VulnAdvisoryCard } from './VulnAdvisoryCard';
+import { ScanDependencyPath, type ScanDependencyPathSource } from './ScanDependencyPath';
 import { ReportCount } from './ScanReportOverview';
 import {
   countVulnerabilityIdentifiers,
@@ -74,6 +77,56 @@ function checkVersion(
     throw new ReportIdentityError();
 }
 
+function useDependencySource(
+  { status, transport, demo, scope }: Props,
+  identity: string,
+): ScanDependencyPathSource | null {
+  const client = useContext(QueryClientContext);
+  const reportInstance = useId();
+  const statusKey = useMemo(
+    () => (demo ? ['scan', 'fixture', status.scanId] : [...scope, 'scan', status.scanId]),
+    [demo, scope, status.scanId],
+  );
+  const read = transport.dependencies;
+  const getCurrent = useCallback(() => {
+    if (!read || !client) return false;
+    if (!demo && scope[0] === 'live-scans') {
+      const session = scanSession();
+      if (session.generation !== scope[1] || session.subject !== scope[2]) return false;
+    }
+    const current = client.getQueryState<ScanStatus>(statusKey);
+    return (
+      current?.data === status && current.status === 'success' &&
+      current.fetchStatus === 'idle' && !current.isInvalidated
+    );
+  }, [client, demo, read, scope, status, statusKey]);
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!read || !client) return () => {};
+      const statusHash = hashKey(statusKey);
+      const unsubscribeCache = client.getQueryCache().subscribe(({ query }) => {
+        if (query.queryHash === statusHash) notify();
+      });
+      const unsubscribeSession = demo ? undefined : subscribeScanSession(notify);
+      return () => {
+        unsubscribeCache();
+        unsubscribeSession?.();
+      };
+    },
+    [client, demo, read, statusKey],
+  );
+  // The parent can retain its last report for reading after a status refresh fails.
+  // Observe that exact status query without starting a second status read.
+  const current = useSyncExternalStore(subscribe, getCurrent, () => false);
+  if (!read || !current) return null;
+  return {
+    status,
+    read: (id, signal) => read.call(transport, id, signal),
+    isCurrent: getCurrent,
+    queryKey: [...scope, 'report-dependencies', status.scanId, identity, reportInstance],
+  };
+}
+
 export function ScanReportSections(props: Props) {
   const { status, demo, scope, filter } = props;
   const checks = status.checks ?? (status.check ? [status.check] : []);
@@ -89,6 +142,7 @@ export function ScanReportSections(props: Props) {
     status.checks,
     status.perCheck,
   ]);
+  const dependencySource = useDependencySource(props, identity);
   const secretsFirst =
     status.perCheck?.secret?.outcome === 'checked' && (status.perCheck.secret.findingCount ?? 0) > 0;
   const secrets =
@@ -102,11 +156,17 @@ export function ScanReportSections(props: Props) {
       {secretsFirst ? secrets : null}
       {checks.includes('vuln') ? (
         <div key="vulnerabilities" hidden={filter === 'secret'}>
-          <VulnReport {...props} reportKey={`${identity}:vuln`} />
+          <VulnReport
+            {...props}
+            reportKey={`${identity}:vuln`}
+            dependencySource={filter === 'secret' ? null : dependencySource}
+          />
         </div>
       ) : null}
       {!secretsFirst ? secrets : null}
-      {checks.includes('sbom') ? <SbomReport {...props} reportKey={`${identity}:sbom`} /> : null}
+      {checks.includes('sbom') ? (
+        <SbomReport {...props} reportKey={`${identity}:sbom`} dependencySource={dependencySource} />
+      ) : null}
       {checks.length > 0 && filter === 'cve' && !checks.includes('vuln') ? (
         <p>Проверка уязвимостей не запрашивалась для этого образа.</p>
       ) : null}
@@ -120,7 +180,7 @@ export function ScanReportSections(props: Props) {
   );
 }
 
-type SectionProps = Props & { reportKey: string };
+type SectionProps = Props & { reportKey: string; dependencySource?: ScanDependencyPathSource | null };
 function useReportSelection<Q>(initial: Q) {
   const [selection, setSelection] = useState({ query: initial, revision: 0 });
   const select = (query: Q) => setSelection((previous) => ({ query, revision: previous.revision + 1 }));
@@ -158,7 +218,7 @@ function viewRowFingerprint(rows: Parameters<typeof fingerprintReportRows>[0], r
     throw error;
   }
 }
-function VulnReport({ status, transport, reportKey, demo, scope }: SectionProps) {
+function VulnReport({ status, transport, reportKey, demo, scope, dependencySource }: SectionProps) {
   const label = 'Уязвимости';
   const [query, setQuery, revision] = useReportSelection<VulnReportQuery>({
     view: 'report-v1',
@@ -336,7 +396,12 @@ function VulnReport({ status, transport, reportKey, demo, scope }: SectionProps)
               ) : null}
               <ul className="scan-vuln-list" aria-label={`Находки ${label}`}>
                 {page.findings.map((finding) => (
-                  <VulnAdvisoryCard key={finding.findingId} finding={finding} />
+                  <VulnAdvisoryCard
+                    key={finding.findingId}
+                    finding={finding}
+                    comparisonOrigin={{ scanId: status.scanId, demo }}
+                    dependencySource={dependencySource}
+                  />
                 ))}
               </ul>
             </>
@@ -421,7 +486,8 @@ function SbomCurrentPage({ components, onPage }: {
   return null;
 }
 
-function SbomReport({ status, transport, reportKey, demo, scope }: SectionProps) {
+function SbomReport({ status, transport, reportKey, demo, scope, dependencySource }: SectionProps) {
+  const [open, setOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState<ScanSbom['components'] | null>(null);
   const [query, setQuery, revision] = useReportSelection<SbomReportQuery>({
     view: 'report-v1',
@@ -473,7 +539,11 @@ function SbomReport({ status, transport, reportKey, demo, scope }: SectionProps)
     [status, supported],
   );
   return (
-    <details aria-label="Пакеты SBOM" className="scan-report-section report-v2__sbom">
+    <details
+      aria-label="Пакеты SBOM"
+      className="scan-report-section report-v2__sbom"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary>
         Состав образа · найти пакет и его версию
         {status.perCheck?.sbom?.outcome === 'checked' && status.perCheck.sbom.componentCount != null ? (
@@ -539,6 +609,9 @@ function SbomReport({ status, transport, reportKey, demo, scope }: SectionProps)
                     <span>
                       {component.ecosystem} · версия {component.version}
                     </span>
+                    {open && dependencySource ? (
+                      <ScanDependencyPath source={dependencySource} target={component} />
+                    ) : null}
                   </li>
                 ))}
               </ul>

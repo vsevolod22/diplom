@@ -54,7 +54,7 @@ function mount(api = translationApi(), value = finding, fetcher: typeof fetch = 
   return view;
 }
 const translated = () => screen.findByText('Пакет содержит уязвимость.');
-const retry = () => screen.getByRole('button', { name: 'Повторить перевод' });
+
 function direct(client: ReturnType<typeof createAdvisoryTranslationClient>) {
   return (
     <AdvisoryTranslationScope status={status}>
@@ -99,7 +99,7 @@ it.each(['before-post', 'before-publication'] as const)(
       if (++reads === 2 && phase === 'before-post') revoke(signal);
       return read(id, selection, signal);
     });
-    const translate = vi.spyOn(client, 'translate').mockImplementation(async (_context, _consent, signal) => {
+    const translate = vi.spyOn(client, 'translate').mockImplementation(async (_context, _consent, _intent, signal) => {
       if (phase === 'before-publication') revoke(signal);
       return { ...replyFor(), machineTranslated: true, provider: 'OpenRouter' };
     });
@@ -314,6 +314,25 @@ it('collapsed cards do no I/O; opening translates automatically once and focus/r
   expect(posts(api)).toHaveLength(1);
 });
 
+it('translates at most one source per finding and preserves the other originals', async () => {
+  const advisory = finding.advisory!;
+  const additional = {
+    ...advisory.assessments[0],
+    provenanceRef: `target-${'f'.repeat(64)}`,
+    description: { value: 'Original from the second source.', state: 'available' as const, redacted: false },
+  };
+  const value = { ...finding, advisory: { ...advisory, assessments: [...advisory.assessments, additional] } };
+  const api = translationApi(value);
+  mount(api, value);
+  await translated();
+  expect(screen.getAllByRole('region', { name: /Перевод / })).toHaveLength(1);
+  expect(screen.getByText(additional.description.value)).toBeVisible();
+  expect(posts(api)).toHaveLength(1);
+  expect(api.requests.filter((request) => request.path.includes('/context?')).every(
+    (request) => new URL(request.path, 'http://fixture.invalid').searchParams.get('assessmentIndex') === '0',
+  )).toBe(true);
+});
+
 it.each(['unsaved', 'original', 'anonymous'] as const)(
   '%s settings never invoke translation and explain account opt-in',
   async (setting) => {
@@ -324,6 +343,7 @@ it.each(['unsaved', 'original', 'anonymous'] as const)(
     mount(api);
     await act(async () => {});
     expect(api.requests).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Обновить условия перевода' })).not.toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'настройках аккаунта' })).toHaveAttribute(
       'href',
       '/account',
@@ -367,6 +387,7 @@ it('automatic translation keeps exact per-POST consent, provenance and original 
     assessmentIndex: 0,
     sourceVersion: api.context.sourceVersion,
     targetLanguage: 'ru',
+    intent: 'automatic',
     consent: { accepted: true, policyVersion: api.context.policyVersion },
   });
   expect(screen.queryByRole('checkbox')).toBeNull();
@@ -424,32 +445,178 @@ it('closing native details aborts translation and reopening cannot replay or pub
   expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
 });
 
-it('a failed attempt remains failed on focus and remount; retry requires an explicit action and fresh consent', async () => {
+it.each([
+  [503, 'LLM_PROVIDER_UNAVAILABLE'],
+  [403, 'LLM_CONSENT_REQUIRED'],
+] as const)('HTTP %s never falls back to another POST; only an explicit retry sends manual intent', async (status, errorCode) => {
   const api = translationApi();
-  api.post = async () => json({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' }, 503);
+  api.post = async () => json({ errorCode }, status);
   const view = mount(api);
-  await screen.findByRole('alert');
+  const alert = await screen.findByRole('alert');
+  if (errorCode === 'LLM_CONSENT_REQUIRED') {
+    expect(alert).toHaveTextContent('Сервер не подтвердил согласие на перевод');
+    expect(alert).toHaveTextContent('Передача провайдеру уже могла начаться');
+    expect(alert).toHaveTextContent('автоматического повтора нет');
+    expect(alert).not.toHaveTextContent(/ключ/i);
+  }
+  expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
+  expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
   fireEvent.focus(window);
   fireEvent(window, new Event('online'));
   view.unmount();
   mount(api);
   await screen.findByRole('alert');
   expect(posts(api)).toHaveLength(1);
+  const automaticBody = JSON.parse(String(posts(api)[0].init.body));
+  expect(automaticBody.intent).toBe('automatic');
+
+  if (errorCode === 'LLM_CONSENT_REQUIRED')
+    api.context = { ...api.context, policyVersion: 'f'.repeat(64) };
   api.post = async () => json(replyFor(api.context));
-  const button = retry();
+  fireEvent.click(screen.getByRole('button', { name: 'Обновить условия перевода' }));
+  const button = await screen.findByRole('button', { name: 'Повторить перевод' });
+  expect(posts(api)).toHaveLength(1);
+
   fireEvent.click(button);
   fireEvent.click(button);
   await translated();
   expect(posts(api)).toHaveLength(2);
+  expect(JSON.parse(String(posts(api)[1].init.body))).toEqual({
+    ...automaticBody,
+    intent: 'manual',
+    consent: { accepted: true, policyVersion: api.context.policyVersion },
+  });
 });
 
 it('missing-key readiness blocks translation without claiming provider success', async () => {
   const api = translationApi();
   api.ready = translationReadinessWire('missing');
   mount(api);
-  await screen.findByText(/Серверный ключ не настроен или отсутствует/);
+  expect(await screen.findByText('Перевод недоступен. Показан оригинал.')).toBeVisible();
+  expect(screen.getAllByRole('status')).toHaveLength(1);
   expect(posts(api)).toHaveLength(0);
   expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
+});
+
+it.each(['failed', 'not ready'] as const)(
+  'refresh recovers a %s first read with GETs, then only an explicit click translates',
+  async (firstRead) => {
+    const api = translationApi();
+    api.ready = translationReadinessWire('missing');
+    let failReadiness = firstRead === 'failed';
+    const fetcher: typeof fetch = async (input, init) => {
+      const response = await api.fetcher(input, init);
+      return failReadiness && String(input).endsWith('/translation/readiness') ? json({}, 503) : response;
+    };
+    mount(api, finding, fetcher);
+    const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
+    expect(refresh).toBeDisabled();
+    if (firstRead === 'failed') await screen.findByRole('alert');
+    else await screen.findByText('Перевод недоступен. Показан оригинал.');
+    expect(refresh).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /^(Перевести|Повторить перевод)$/ })).not.toBeInTheDocument();
+
+    const initialReads = api.requests.length;
+    failReadiness = false;
+    api.ready = translationReadinessWire();
+    fireEvent.click(refresh);
+    const translate = await screen.findByRole('button', { name: 'Перевести' });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(api.requests.slice(initialReads).map(({ init }) => init.method)).toEqual(['GET', 'GET']);
+    expect(posts(api)).toHaveLength(0);
+
+    fireEvent.click(translate);
+    await translated();
+    expect(posts(api)).toHaveLength(1);
+    expect(JSON.parse(String(posts(api)[0].init.body))).toMatchObject({
+      intent: 'manual',
+      consent: { accepted: true, policyVersion: api.context.policyVersion },
+    });
+  },
+);
+
+it('refresh after cancelling the first read does not dispatch automatic translation', async () => {
+  const api = translationApi();
+  const client = createAdvisoryTranslationClient(scanSession(), api.fetcher);
+  let finish!: (value: TranslationContext) => void;
+  const read = vi.spyOn(client, 'context').mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  render(direct(client));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить ожидание перевода' }));
+  const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
+  expect(refresh).toBeEnabled();
+  fireEvent.click(refresh);
+  expect(await screen.findByRole('button', { name: 'Перевести' })).toBeEnabled();
+  await act(async () => finish(api.context));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls[0][2].aborted).toBe(true);
+  expect(posts(api)).toHaveLength(0);
+});
+
+it('cancel leaves refresh available without replaying the POST or accepting its late reply', async () => {
+  const api = translationApi();
+  let finish!: () => void;
+  api.post = () =>
+    new Promise((resolve) => {
+      finish = () => resolve(json(replyFor()));
+    });
+  mount(api);
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
+  expect(refresh).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить ожидание перевода' }));
+  expect(posts(api)[0].init.signal?.aborted).toBe(true);
+  expect(refresh).toBeEnabled();
+  const requestCount = api.requests.length;
+
+  fireEvent.click(refresh);
+  const retry = await screen.findByRole('button', { name: 'Повторить перевод' });
+  await act(async () => finish());
+  expect(api.requests.slice(requestCount).map(({ init }) => init.method)).toEqual(['GET', 'GET']);
+  expect(screen.queryByText('Пакет содержит уязвимость.')).not.toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('Ожидание перевода остановлено');
+
+  api.post = async () => json(replyFor(api.context));
+  fireEvent.click(retry);
+  await translated();
+  expect(posts(api)).toHaveLength(2);
+  expect(JSON.parse(String(posts(api)[1].init.body)).intent).toBe('manual');
+});
+
+it('a refresh with a mismatched source clears the old result and cannot enable translation', async () => {
+  const api = translationApi();
+  mount(api);
+  await translated();
+  api.context = { ...api.context, sourceVersion: 'f'.repeat(64) };
+
+  const requestCount = api.requests.length;
+  const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
+  fireEvent.click(refresh);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Отчёт, источник или политика изменились');
+  expect(refresh).toBeEnabled();
+  expect(api.requests.slice(requestCount).map(({ init }) => init.method)).toEqual(['GET', 'GET']);
+  expect(screen.queryByRole('button', { name: /^(Перевести|Повторить перевод)$/ })).not.toBeInTheDocument();
+  expect(screen.queryByText('Пакет содержит уязвимость.')).not.toBeInTheDocument();
+  expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
+});
+
+it('silent account preference revocation blocks a rendered refresh from issuing GETs', async () => {
+  const api = translationApi();
+  api.ready = translationReadinessWire('missing');
+  mount(api);
+  await screen.findByText('Перевод недоступен. Показан оригинал.');
+  const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
+  const requestCount = api.requests.length;
+
+  localStorage.removeItem('report-preferences:v1:alice');
+  await act(async () => fireEvent.click(refresh));
+  expect(api.requests).toHaveLength(requestCount);
+  expect(posts(api)).toHaveLength(0);
 });
 
 it.each(['policy', 'source', 'report', 'readiness'] as const)(
@@ -554,14 +721,15 @@ it('noncooperative translation times out at 120 seconds; late completion is neve
   await act(async () => {
     await vi.waitFor(() => expect(translate).toHaveBeenCalledTimes(1));
   });
+  const signal = translate.mock.calls[0][3];
   await act(async () => vi.advanceTimersByTimeAsync(45_001));
-  expect(translate.mock.calls[0][2].aborted).toBe(false);
+  expect(signal.aborted).toBe(false);
   expect(screen.queryByRole('alert')).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
-  expect(translate.mock.calls[0][2].aborted).toBe(false);
+  expect(signal.aborted).toBe(false);
   await act(async () => vi.advanceTimersByTimeAsync(15_000));
   expect(screen.getByRole('alert')).toBeTruthy();
-  expect(translate.mock.calls[0][2].aborted).toBe(true);
+  expect(signal.aborted).toBe(true);
   await act(async () => finish());
   expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
   expect(translate).toHaveBeenCalledTimes(1);
@@ -610,7 +778,7 @@ it('missing/omitted/redacted/invalid text never schedules any request', () => {
         />
       </AdvisoryTranslationScope>,
     );
-    expect(screen.getByRole('button', { name: 'Обновить условия перевода' })).toBeDisabled();
+    expect(screen.queryByRole('region', { name: /Перевод / })).toBeNull();
     view.unmount();
   }
   expect(api.requests).toHaveLength(0);

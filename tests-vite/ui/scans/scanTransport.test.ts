@@ -52,6 +52,16 @@ describe('scan transport boundary', () => {
     expect(JSON.stringify(scans)).not.toContain('idempotencyKey');
     expect(() => parseCurrentList({ scans: [{ scanId, state: 'safe', digest, platform: 'linux/amd64', targetLabel: 'x' }], nextCursor: null })).toThrow();
   });
+  it('projects the optional UTC creation date without exposing private list row fields', () => {
+    const digest = `sha256:${'b'.repeat(64)}`;
+    const row = { scanId: '00000000-0000-4000-8000-000000000001', state: 'completed', digest,
+      platform: 'linux/amd64', targetLabel: `registry-1.docker.io/library/alpine@${digest}` };
+    const parse = (fields: Record<string, unknown>) => parseCurrentList({ scans: [{ ...row, ...fields }], nextCursor: null }).scans[0];
+    expect(parse({})).toEqual({ ...row, percent: null });
+    const createdAt = '2026-10-01T12:34:56.000Z';
+    expect(parse({ createdAt, createdSeq: 42, eventId: 'internal' })).toEqual({ ...row, percent: null, createdAt });
+    expect(() => parse({ createdAt: '2026-10-01 12:34:56' })).toThrow();
+  });
   it('loads every authorized page and rejects a subject change while the response is pending', async () => {
     const digest = `sha256:${'a'.repeat(64)}`;
     const row = (id: string) => ({ scanId: id, state: 'queued', digest, platform: 'linux/amd64', targetLabel: `library/alpine@${digest}` });

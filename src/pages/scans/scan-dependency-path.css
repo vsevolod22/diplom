@@ -1,0 +1,55 @@
+.scan-dependency-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.scan-dependency-path__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  max-width: 100%;
+  text-align: start;
+  cursor: pointer;
+}
+
+.scan-dependency-path__toggle svg {
+  flex: none;
+}
+
+.scan-dependency-path__toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.scan-dependency-path__toggle:focus-visible {
+  outline: 2px solid var(--a1-accent, currentColor);
+  outline-offset: 3px;
+}
+
+.scan-dependency-path__result {
+  min-width: 0;
+  padding: 8px 12px;
+  border-inline-start: 2px solid var(--a1-line, currentColor);
+  font-size: 0.875rem;
+}
+
+.scan-dependency-path__chain {
+  margin: 8px 0 0;
+  padding-inline-start: 1.75rem;
+  list-style: decimal;
+}
+
+.scan-dependency-path .scan-dependency-path__chain > li {
+  display: list-item;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.scan-dependency-path__chain > li + li {
+  margin-block-start: 4px;
+}
+
+.scan-dependency-path__chain > li::marker {
+  color: var(--a1-accent, currentColor);
+}

@@ -32,6 +32,7 @@ const check = (v, code) => { if (!v) throw new Refused(code); };
 export function modeOf(args) {
   if (!args.length) return 'inert';
   if (JSON.stringify(args) === JSON.stringify(['--readonly'])) return 'readonly';
+  if (JSON.stringify(args) === JSON.stringify(['--verify-existing'])) return 'verify-existing';
   if (JSON.stringify(args) === JSON.stringify(['--generate-one', AUTH_FLAG])) return 'generate-one';
   throw new Refused('INVALID_ARGUMENTS');
 }
@@ -96,7 +97,7 @@ export class SummaryGate {
     const c = this.context;
     const valid = this.mode === 'generate-one' && this.armed && !this.spent && !this.blocked &&
       this.now() >= this.at && this.now() - this.at <= LIMITS.armMs && path === BASE + '/llm/summary' &&
-      exact(body, ['reportVersion', 'consent']) && body.reportVersion === c.reportVersion &&
+      exact(body, ['reportVersion', 'consent', 'intent']) && body.intent === 'automatic' && body.reportVersion === c.reportVersion &&
       exact(body.consent, ['accepted', 'policyVersion']) && body.consent.accepted === true && body.consent.policyVersion === c.policyVersion;
     this.armed = false;
     if (!valid) { this.blocked = true; return false; }
@@ -132,8 +133,55 @@ export function assertReload(before, after, attempts, dispatched, expected) {
   check(attempts === dispatched && dispatched === expected, 'RELOAD_EXTRA_POST');
 }
 
+// Never emit error messages, stacks, Zod inputs/expected values or arbitrary path keys.
+const DIAGNOSTIC_FIELDS = new Set(('scanId digest platform reportVersion enabled policyVersion disclosure provider model retention tariffVerified operatorApprovedRouting providerComplianceNotProvenByDeclaration zeroDataRetentionVerified costBasis monetaryLimit lifetimeUserCostMicros requestBudgetMicros userBudgetMicros scanBudgetMicros estimatedPrice unit input output data hypotheses kind text citations scannerFacts findingId check severity cveId identifierKind ecosystem severitySources provenanceRef fixedVersionReported packageName installedVersion fixedVersion ruleId classification configDigest manifestDigest location advisoryState conflictState conflicts limitations assessments source cvss family version versionState reportedScore scoreState vectorState findingCount findingCounts byCheck bySeverity UNKNOWN LOW MEDIUM HIGH CRITICAL coverage secret sbom vuln config outcome scope reason errorCode componentCount scannerVersion checkedAt os node db dbPolicy history dockerfile iac rules checksVersion resourcePolicyVersion supportedRuleIds completedRuleIds contextSelection totalFindings selectedFindings omittedFindings strategy selectedFindingIds available integrationEnabled quotaEnabled lifetimeBudget limitMicros usedMicros heldMicros remainingMicros admission status reserve signals window start end user scan limits used held carried remaining warning exhausted localReady blockers credential accounting name liveVerified generationVerified requiresConsent acceptsCredentials setupAction turns decisions pending epoch revision').split(' '));
+const ZOD_CODES = new Set(['invalid_type', 'invalid_value', 'invalid_union', 'unrecognized_keys', 'too_big', 'too_small', 'invalid_format', 'not_multiple_of', 'custom']);
+export function finiteRunnerError(error) {
+  if (error instanceof Refused) return { kind: 'runner-check', code: error.code };
+  if (error?.name === 'ZodError' && Array.isArray(error.issues)) {
+    const issues = [];
+    const visit = (items, depth = 0) => {
+      if (depth > 6 || !Array.isArray(items)) return;
+      for (const issue of items.slice(0, 16)) {
+        if (issues.length >= 16) break;
+        const path = Array.isArray(issue?.path) ? issue.path.slice(0, 12).map(k =>
+          typeof k === 'number' && Number.isSafeInteger(k) && k >= 0 && k <= 1000 ? k : DIAGNOSTIC_FIELDS.has(k) ? k : '_other') : [];
+        issues.push({ code: ZOD_CODES.has(issue?.code) ? issue.code : 'other', path });
+        if (Array.isArray(issue?.errors)) for (const branch of issue.errors.slice(0, 4)) visit(branch, depth + 1);
+      }
+    };
+    visit(error.issues); return { kind: 'schema', code: 'ZOD_REJECTED', issues };
+  }
+  if (error?.name === 'TimeoutError') return { kind: 'playwright', code: 'PLAYWRIGHT_TIMEOUT' };
+  // Inspect only to classify; never publish the message, which can include DOM/report text.
+  if (typeof error?.message === 'string' && error.message.includes('strict mode violation')) return { kind: 'playwright', code: 'STRICT_LOCATOR' };
+  if (error?.name === 'TypeError') return { kind: 'runtime', code: 'TYPE_ERROR' };
+  if (error?.name === 'SyntaxError') return { kind: 'runtime', code: 'JSON_OR_SYNTAX_ERROR' };
+  if (['EEXIST', 'ENOENT', 'EACCES', 'EPERM', 'ENOSPC', 'EIO'].includes(error?.code)) return { kind: 'filesystem', code: error.code };
+  return { kind: 'unknown', code: 'UI_SCHEMA_OR_IO_FAILURE' };
+}
+export const normalizedText = value => value.replace(/\s+/gu, ' ').trim();
+export async function verifySummaryDom(page, reply, language, step = () => {}) {
+  step('output-visible');
+  const output = page.getByLabel('ИИ-разбор отчёта', { exact: true }); await output.waitFor({ state: 'visible', timeout: 45_000 });
+  step('explanation-open');
+  const details = output.locator('details.scan-summary-explanation');
+  if (await details.getAttribute('open') === null) await details.locator(':scope > summary').click();
+  // Scope the direct paragraph elements once; source-card paragraphs are not narrative.
+  const paragraphs = details.locator(':scope > div > p');
+  step('paragraph-count'); check(await paragraphs.count() === reply.hypotheses.length, 'SUMMARY_PARAGRAPH_COUNT');
+  for (let i = 0; i < reply.hypotheses.length; i++) {
+    step('language', i);
+    const p = reply.hypotheses[i], facts = reply.scannerFacts.filter(f => p.citations.includes(f.findingId));
+    check(!language.publicReportLanguageFailure(p.text, facts), 'RUSSIAN_LANGUAGE_GUARD');
+    step('paragraph-visible', i); const paragraph = paragraphs.nth(i); await paragraph.waitFor({ state: 'visible' });
+    step('paragraph-text', i); check(normalizedText(await paragraph.innerText()) === normalizedText(p.text), 'SUMMARY_TEXT_NOT_VISIBLE');
+    step('sources-visible', i); const sources = details.getByLabel(`Источники абзаца ${i + 1}`, { exact: true }); await sources.waitFor({ state: 'visible' });
+    step('sources-count', i); check(await sources.locator(':scope > ul > li').count() === p.citations.length, 'SUMMARY_SOURCES_NOT_VISIBLE');
+  }
+}
 export async function run(mode) {
-  check(['readonly', 'generate-one'].includes(mode), 'INVALID_ARGUMENTS');
+  check(['readonly', 'verify-existing', 'generate-one'].includes(mode), 'INVALID_ARGUMENTS');
   process.umask(0o077);
   await mkdir(DIR, { recursive: true, mode: 0o700 });
   const dir = await lstat(DIR); check(dir.isDirectory() && !dir.isSymbolicLink() && dir.uid === process.getuid() && (dir.mode & 0o777) === 0o700, 'UNSAFE_RUNNER_DIRECTORY');
@@ -141,7 +189,7 @@ export async function run(mode) {
   const id = fingerprint(randomUUID()), record = join(DIR, id + '.json');
   const log = { intent: INTENT, mode, status: 'PREPARING', phase: 'prepare', requests: 0, manualGets: 0, attempts: 0, dispatched: 0, denied: 0, pageErrors: 0 };
   const deadline = Date.now() + LIMITS.totalMs;
-    let browser, page, timer, pendingProof, timedOut = false, cleanupNeeded = false, recordCreated = false;
+  let browser, page, timer, pendingProof, timedOut = false, cleanupNeeded = false, recordCreated = false;
   const save = async () => {
     if (!recordCreated) return;
     const f = await open(record, 'r+'); try { await f.truncate(0); await f.writeFile(JSON.stringify(log)); await f.sync(); } finally { await f.close(); }
@@ -154,7 +202,9 @@ export async function run(mode) {
       prior = await readProof(join(DIR, 'readonly-ready.json'));
       await exclusiveRecord(join(DIR, INTENT + '.authorization-spent.json'), { intent: INTENT, status: 'AUTHORIZATION_SPENT_NO_RETRY', at: Date.now(), hash: id });
     }
+    log.phase = 'load-public-contracts';
     const [tools, usage] = await Promise.all([contracts(), usageContract()]);
+    log.phase = 'browser-launch';
     const { chromium } = await import('@playwright/test');
     const env = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'LANG', 'TZ', 'SystemRoot'].filter(k => process.env[k] !== undefined).map(k => [k, process.env[k]]));
     browser = await chromium.launchPersistentContext(join(ROOT, 'test-results/native-h7v3-sol/browser'), {
@@ -192,12 +242,16 @@ export async function run(mode) {
           return { status: response.status, value: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(all)) };
         } finally { await reader.cancel().catch(() => {}); }
       }, path);
+      log.lastGet = { status: result.status, errorCode: ['LLM_HISTORY_CAPACITY', 'LLM_SUMMARY_MISSING', 'LLM_HISTORY_UNAVAILABLE', 'LLM_HISTORY_CONFLICT', 'LLM_UNAVAILABLE', 'LLM_QUOTA_UNAVAILABLE', 'LLM_CONFIGURATION_UNAVAILABLE', 'UNAUTHORIZED', 'SCAN_ACCESS_DENIED'].includes(result.value?.errorCode) ? result.value.errorCode : null };
       clean(); return result;
     };
     const ok = async suffix => { const r = await get(BASE + suffix); check(r.status === 200, 'CURRENT_GET_FAILED'); return r.value; };
     const session = async () => { const r = await get('/api/v1/auth/me'); check(r.status === 200 && typeof r.value?.id === 'string' && r.value.id.length > 0, 'AUTHENTICATED_OWN_SESSION_REQUIRED'); return r.value.id; };
     const preferencesOff = async () => {
-      await disableAutomationUi(page); await page.reload();
+      log.phase = 'preferences-off';
+      await disableAutomationUi(page, step => { log.phase = 'preferences-' + step; });
+      log.phase = 'preferences-reload'; await page.reload();
+      log.phase = 'preferences-persisted-check';
       const d = page.locator('details.demo-auth__preferences'); await d.waitFor({ state: 'visible' });
       if (await d.getAttribute('open') === null) await d.locator(':scope > summary').click();
       const p = d.getByRole('region', { name: 'Настройки отчётов', exact: true });
@@ -205,34 +259,41 @@ export async function run(mode) {
         await p.getByLabel('Язык исходных описаний уязвимостей', { exact: true }).inputValue() === 'original', 'AUTOMATION_NOT_OFF');
       clean(); cleanupNeeded = false; log.automation = 'OFF_ORIGINAL_PERSISTED';
     };
-    log.phase = 'automation-off'; await preferencesOff(); const owner = await session();
-    await page.goto(`${ORIGIN}/scans/${SCAN}`); await page.locator('.scan-report-overview').waitFor({ state: 'visible' });
+    await preferencesOff(); log.phase = 'session-initial-get'; const owner = await session();
+    log.phase = 'report-navigation'; await page.goto(`${ORIGIN}/scans/${SCAN}`);
+    log.phase = 'report-overview-visible'; await page.locator('.scan-report-overview').waitFor({ state: 'visible' });
     const panel = page.locator('.scan-a1__ai'); await panel.waitFor({ state: 'visible' });
-    const state = await ok('');
+    log.phase = 'report-status-get'; const state = await ok('');
     check(state.state === 'completed' && state.scanId === SCAN && state.digest === DIGEST && state.platform === 'linux/amd64' &&
       state.perCheck?.vuln?.findingCount === 440 && state.perCheck?.config?.findingCount === 1 &&
       state.perCheck?.secret?.findingCount === 0 && state.config?.findings?.length === 1, 'OWN_NODE440_CONFIG1_REQUIRED');
     const current = async (requireAdmission = true) => {
-      const c = tools.summary.summaryContextSchema.parse(await ok('/llm/context'));
-      const r = tools.chat.chatReadinessSchema.parse(await ok('/llm/readiness'));
-      const u = usage.usageSchema.parse(await ok('/llm/usage'));
-      const h = tools.chat.chatHistorySchema.parse(await ok('/llm/history'));
+      const parseGet = async (suffix, schema, phase) => {
+        log.phase = phase + '-get'; const raw = await ok(suffix); log.phase = phase + '-schema'; return schema.parse(raw);
+      };
+      const c = await parseGet('/llm/context', tools.summary.summaryContextSchema, 'context');
+      const r = await parseGet('/llm/readiness', tools.chat.chatReadinessSchema, 'readiness');
+      const u = await parseGet('/llm/usage', usage.usageSchema, 'usage');
+      const h = await parseGet('/llm/history', tools.chat.chatHistorySchema, 'history');
+      log.phase = 'current-policy-admission';
       check(currentPolicy(c) && readinessMatches(r, c) && same(u, c) && u.available && u.integrationEnabled && u.quotaEnabled &&
               (!requireAdmission || summaryAdmission(u, c)) && usage.usageMatchesDisclosure(u, c.disclosure) && same(h, c) && !h.pending, 'CURRENT_MODULEAPI_POLICY_OR_ADMISSION');
       return { c, u, h };
     };
     const first = await current(false), initialHash = proofHash(first.c, first.h, first.u, owner);
     const readSummary = async () => {
-      const r = await get(BASE + '/llm/summary');
-      if (r.status === 200) return tools.summary.summaryReplySchema.parse(r.value);
+      log.phase = 'summary-get'; const r = await get(BASE + '/llm/summary');
+      if (r.status === 200) { log.phase = 'summary-schema'; return tools.summary.summaryReplySchema.parse(r.value); }
       check(r.status === 404 && r.value?.errorCode === 'LLM_SUMMARY_MISSING', 'SUMMARY_GET_UNAVAILABLE'); return null;
     };
     let summary = await readSummary();
-        if (!summary) check(summaryAdmission(first.u, first.c), 'SUMMARY_SNAPSHOT_DOES_NOT_FIT');
+    if (mode === 'verify-existing') check(summary, 'EXISTING_SUMMARY_REQUIRED_NO_GENERATION');
+    if (!summary) check(summaryAdmission(first.u, first.c), 'SUMMARY_SNAPSHOT_DOES_NOT_FIT');
     const corpus = new Map(state.config.findings.map(f => [f.findingId, { ...f, check: 'config' }]));
-    const native = await collectVulnCorpus(ok, 440);
+    log.phase = 'native-corpus-get'; const native = await collectVulnCorpus(ok, 440);
     for (const [id, f] of native.findings) { check(!corpus.has(id), 'CORPUS_DUPLICATE'); corpus.set(id, { ...f, check: 'vuln' }); }
-    const render = async reply => {
+    const render = async (reply, stage) => {
+      log.phase = stage + '-binding';
       check(same(reply, first.c) && reply.findingCount === 441 && reply.contextSelection?.totalFindings === corpus.size &&
         reply.contextSelection.selectedFindingIds.every(id => corpus.has(id)) && reply.scannerFacts.length > 0, 'SUMMARY_BINDING_OR_CITATIONS');
       for (const f of reply.scannerFacts) {
@@ -240,22 +301,15 @@ export async function run(mode) {
         for (const k of ['check', 'cveId', 'ecosystem', 'severity', 'packageName', 'installedVersion', 'fixedVersion', 'provenanceRef', 'ruleId', 'classification', 'location'])
           if (k in f) check(f[k] === raw[k], 'CITED_SCANNER_FACT_MISMATCH');
       }
-      const output = page.getByLabel('ИИ-разбор отчёта', { exact: true }); await output.waitFor({ state: 'visible' });
-      const details = output.locator('details.scan-summary-explanation');
-      if (await details.getAttribute('open') === null) await details.locator(':scope > summary').click();
-      for (let i = 0; i < reply.hypotheses.length; i++) {
-        const p = reply.hypotheses[i], facts = reply.scannerFacts.filter(f => p.citations.includes(f.findingId));
-        check(!tools.language.publicReportLanguageFailure(p.text, facts), 'RUSSIAN_LANGUAGE_GUARD');
-        const text = details.locator(':scope > div').nth(i).locator(':scope > p'); await text.waitFor({ state: 'visible' });
-        check((await text.innerText()).trim() === p.text.trim(), 'SUMMARY_TEXT_NOT_VISIBLE');
-        const sources = details.getByLabel(`Источники абзаца ${i + 1}`, { exact: true }); await sources.waitFor({ state: 'visible' });
-        check(await sources.locator(':scope > ul > li').count() === p.citations.length, 'SUMMARY_SOURCES_NOT_VISIBLE');
-      }
-      clean();
+      await verifySummaryDom(page, reply, tools.language, (part, index) => {
+        log.phase = stage + '-' + part;
+        if (index === undefined) delete log.paragraphIndex; else log.paragraphIndex = index;
+      });
+      delete log.paragraphIndex; clean();
     };
-    if (summary) await render(summary);
+    if (summary) await render(summary, 'render-existing');
     else await panel.getByRole('status').filter({ hasText: 'Сохранённого ИИ-разбора пока нет.' }).waitFor({ state: 'visible' });
-    await paidDisclosureUi(panel); clean(); check(log.attempts === 0, 'INITIAL_AUTOMATIC_SEND_FORBIDDEN');
+    log.phase = 'paid-disclosure-ui'; await paidDisclosureUi(panel); clean(); check(log.attempts === 0, 'INITIAL_AUTOMATIC_SEND_FORBIDDEN');
     if (mode === 'generate-one') {
       log.phase = 'fresh-moduleapi-consent';
       check(freshProof(prior) && prior.hash === initialHash && !summary, 'READONLY_PROOF_CHANGED_OR_SUMMARY_EXISTS');
@@ -271,15 +325,17 @@ export async function run(mode) {
       const response = await pending; gate.armed = false;
       check(response, 'DISPATCH_UNKNOWN_NO_RETRY'); log.summaryHttpStatus = response.status(); await save();
       check(response.status() === 200, 'SUMMARY_HTTP_FAILED_NO_RETRY');
-      const raw = await response.text(); check(Buffer.byteLength(raw) <= 196_608, 'SUMMARY_WIRE_BOUND');
-      summary = tools.summary.summaryReplySchema.parse(JSON.parse(raw)); await render(summary);
+      log.phase = 'summary-post-body'; const raw = await response.text(); check(Buffer.byteLength(raw) <= 196_608, 'SUMMARY_WIRE_BOUND');
+      log.phase = 'summary-post-json'; const value = JSON.parse(raw);
+      log.phase = 'summary-post-schema'; summary = tools.summary.summaryReplySchema.parse(value);
+      await render(summary, 'render-generated');
       check(fingerprint(await readSummary()) === fingerprint(summary), 'SUMMARY_NOT_DURABLE');
-      await preferencesOff(); await page.goto(`${ORIGIN}/scans/${SCAN}`); await render(summary);
+      await preferencesOff(); log.phase = 'report-after-generation'; await page.goto(`${ORIGIN}/scans/${SCAN}`); await render(summary, 'render-after-generation');
     }
     log.phase = 'reload'; gate.armed = false;
     await page.reload(); await page.locator('.scan-report-overview').waitFor({ state: 'visible' });
     assertReload(summary, await readSummary(), log.attempts, log.dispatched, mode === 'generate-one' ? 1 : 0);
-    if (summary) await render(summary);
+    if (summary) await render(summary, 'render-reload');
     const final = await current(false);
     check(fingerprint(final.h) === fingerprint(first.h) && proofHash(final.c, final.h, first.u, await session()) === initialHash, 'POLICY_HISTORY_OR_SESSION_CHANGED');
     check(final.u.lifetimeBudget.usedMicros >= first.u.lifetimeBudget.usedMicros &&
@@ -296,7 +352,8 @@ export async function run(mode) {
     await Promise.race([work(), new Promise((_, reject) => { timer = setTimeout(() => { timedOut = true; gate.blocked = true; reject(new Refused('TOTAL_TIMEOUT')); }, LIMITS.totalMs); })]);
   } catch (e) {
     gate.armed = false; gate.blocked = true; log.status = 'BLOCKED_OR_PARTIAL';
-    log.failure = e instanceof Refused ? e.code : e?.code === 'EEXIST' ? 'MODULEAPI_INTENT_ALREADY_SPENT' : 'UI_SCHEMA_OR_IO_FAILURE';
+    log.failurePhase = log.phase; log.error = finiteRunnerError(e);
+        log.failure = e instanceof Refused ? e.code : e?.code === 'EEXIST' ? 'MODULEAPI_INTENT_ALREADY_SPENT' : log.error.code;
     // No failure cleanup can generate: permit is permanently closed. No retry/recovery.
     if (cleanupNeeded && page && !timedOut) {
       let cleanupTimer;
@@ -328,7 +385,7 @@ export async function run(mode) {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try { const mode = modeOf(process.argv.slice(2));
-    if (mode === 'inert') console.log('INERT: --readonly first; then --generate-one ' + AUTH_FLAG + '. Never reset markers; failures/uncertain dispatch are no-retry.');
+    if (mode === 'inert') console.log('INERT: --readonly first; --verify-existing is GET-only and requires a stored result. Generation requires --generate-one ' + AUTH_FLAG + ' and a fresh proof. Never reset markers; failures/uncertain dispatch are no-retry.');
     else process.exit(await run(mode));
   } catch { console.log(JSON.stringify({ status: 'BLOCKED', reason: 'ARGUMENT_OR_EXCLUSIVE_RECORD_FAILURE' })); process.exitCode = 1; }
 }

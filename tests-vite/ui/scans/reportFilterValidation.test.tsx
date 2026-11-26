@@ -8,6 +8,7 @@ const scenarios = [
   {
     kind: 'sbom',
     field: 'Название пакета',
+    role: 'combobox',
     submit: 'Найти пакет',
     reset: 'Сбросить название',
     valid: '@scope/package',
@@ -16,6 +17,7 @@ const scenarios = [
   {
     kind: 'secret',
     field: 'Код правила',
+    role: 'textbox',
     submit: 'Найти по правилу',
     reset: 'Сбросить правило',
     valid: 'rule.with-dashes_1',
@@ -62,7 +64,7 @@ describe.each(scenarios)('$kind filter validation through native interactions', 
     async (method) => {
       const onChange = mount(scenario.kind);
       const user = await open(scenario.kind);
-      const input = screen.getByRole('textbox', { name: scenario.field });
+      const input = screen.getByRole(scenario.role, { name: scenario.field });
       await user.clear(input);
       await user.type(input, scenario.invalid);
       if (method === 'click') await user.click(screen.getByRole('button', { name: scenario.submit }));
@@ -98,7 +100,7 @@ describe.each(scenarios)('$kind filter validation through native interactions', 
   it('clears invalid feedback and only its own applied text filter on reset', async () => {
     const onChange = mount(scenario.kind);
     const user = await open(scenario.kind);
-    const input = screen.getByRole('textbox', { name: scenario.field });
+    const input = screen.getByRole(scenario.role, { name: scenario.field });
     await user.clear(input);
     await user.type(input, scenario.invalid);
     await user.click(screen.getByRole('button', { name: scenario.submit }));
@@ -124,7 +126,7 @@ describe.each(scenarios)('$kind filter validation through native interactions', 
       ),
     );
     const user = await open(scenario.kind);
-    const input = screen.getByRole('textbox', { name: scenario.field });
+    const input = screen.getByRole(scenario.role, { name: scenario.field });
     expect(input).toBeDisabled();
     for (const button of within(input.closest('form')!).getAllByRole('button')) {
       expect(button).toBeDisabled();

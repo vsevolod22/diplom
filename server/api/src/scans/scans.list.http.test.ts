@@ -51,10 +51,12 @@ test('authenticated HTTP list and snapshot isolate subjects and retain pinned ta
       assert.deepEqual(await status.json(), { scanId: a, state: 'queued', digest, platform: 'linux/amd64', result: null });
       const first = await fetch(`${url}?limit=1`, { headers: auth('alice') });
       assert.equal(first.status, 200);
-      const page = await first.json() as { scans: Array<{ scanId: string; targetLabel: string }>; nextCursor: string };
+      const page = await first.json() as { scans: Array<{ scanId: string; targetLabel: string; createdAt: string }>; nextCursor: string };
       assert.equal(page.scans.length, 1);
       assert.match(page.nextCursor, /^[1-9]\d*:[1-9]\d*$/);
       assert.equal(page.scans[0].targetLabel, `registry-1.docker.io/library/alpine@${digest}`);
+      assert.equal(new Date(page.scans[0].createdAt).toISOString(), page.scans[0].createdAt);
+      assert.deepEqual(Object.keys(page.scans[0]).sort(), ['createdAt', 'digest', 'platform', 'scanId', 'state', 'targetLabel']);
       const next = await fetch(`${url}?limit=1&cursor=${page.nextCursor}`, { headers: auth('alice') });
       const second = await next.json() as { scans: Array<{ scanId: string }>; nextCursor: null };
       assert.equal(second.scans.length, 1);

@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { AdvisoryTranslationPanel } from '@/features/scans/AdvisoryTranslationPanel';
 import { hasTranslationText } from '@/shared/api/scans/advisoryTranslationContract';
-import type { VulnFinding } from '@/shared/api/scans/scanTransport';
+import { isComparisonFindingId, type VulnFinding } from '@/shared/api/scans/scanTransport';
 import { canonicalReferences, FIRST_CALCULATOR, validCvssVector } from '@/shared/api/scans/vulnAdvisory';
 import {
   identifierLabel,
   vulnerabilityIdentifierKind,
 } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { AdvisoryV1 } from '@/shared/api/scans/vulnAdvisory';
+import { ScanDependencyPath, type ScanDependencyPathSource } from './ScanDependencyPath';
+import './scan-finding-followup.css';
 
 const severityLabels = {
   CRITICAL: 'Критическая оценка',
@@ -58,7 +60,15 @@ function CopyVector({ vector }: { vector: string }) {
     </>
   );
 }
-export function VulnAdvisoryCard({ finding }: { finding: VulnFinding }) {
+export function VulnAdvisoryCard({
+  finding,
+  comparisonOrigin,
+  dependencySource,
+}: {
+  finding: VulnFinding;
+  comparisonOrigin?: { scanId: string; demo: boolean };
+  dependencySource?: ScanDependencyPathSource | null;
+}) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const advisory = finding.advisory;
   const hasRussianSource = advisory?.assessments.some(
@@ -73,6 +83,13 @@ export function VulnAdvisoryCard({ finding }: { finding: VulnFinding }) {
         ? 'Уведомление Debian (не CVE)'
         : identifierLabel(finding.cveId);
   const references = identifierKind === 'cve' ? canonicalReferences(finding.cveId) : [];
+  const comparisonHref =
+    identifierKind === 'cve' && comparisonOrigin && isComparisonFindingId(finding.findingId)
+      ? `${comparisonOrigin.demo ? '/demo/scans/compare' : '/scans/compare'}?${new URLSearchParams({
+          a: comparisonOrigin.scanId,
+          finding: finding.findingId,
+        })}`
+      : null;
   const incompleteAssessments =
     !advisory || advisory.state === 'omitted' || advisory.conflictState === 'unknown';
   const representativeSeverity = incompleteAssessments || advisory.conflicts.includes('severity');
@@ -136,7 +153,24 @@ export function VulnAdvisoryCard({ finding }: { finding: VulnFinding }) {
               ? 'Проверьте совместимость и обновите пакет или базовый образ до подходящей исправленной версии. Затем пересоберите образ и повторите проверку.'
               : 'Уточните исправление у поставщика. Неуказанная версия не доказывает, что исправления нет; при его отсутствии оцените замену или ограничение использования пакета.'}
         </p>
+        {comparisonHref ? (
+          <a
+            className="scan-a1__link scan-vuln-row__followup"
+            href={comparisonHref}
+            aria-label={`Сравнить находку ${finding.cveId}: ${finding.ecosystem} / ${finding.packageName}`}
+          >
+            Сравнить находку
+          </a>
+        ) : null}
       </div>
+
+      {identifierKind === 'cve' && dependencySource ? (
+        <ScanDependencyPath
+          source={dependencySource}
+          target={{ ecosystem: finding.ecosystem, name: finding.packageName, version: finding.installedVersion }}
+          rowLabel={finding.cveId}
+        />
+      ) : null}
 
       <details
         className="scan-vuln-row__details"

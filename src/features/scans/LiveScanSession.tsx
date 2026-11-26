@@ -34,8 +34,10 @@ export function LiveScanSession({ children }: { children: ReactNode }) {
   const location = useLocation();
   const pathname = location.pathname.replace(/\/+$/, '');
   const isHistory = pathname === '/scans';
+  const isTimeline = pathname === '/scans/timeline';
   const isCreate = pathname === '/scans/new';
-  const title = isHistory ? 'Мои проверки' : isCreate ? 'Новая проверка' : 'Отчёт по образу';
+  const title = isHistory ? 'Мои проверки' : isTimeline ? 'Хронология проверок' : isCreate ? 'Новая проверка' :
+    pathname === '/scans/compare' ? 'Сравнение проверок' : 'Отчёт по образу';
   const authState = { returnTo: safeAuthReturnTo(pathname) };
   const session = useQuery({
     queryKey: ['demo-auth', 'me'],
@@ -97,7 +99,7 @@ export function LiveScanSession({ children }: { children: ReactNode }) {
     <ProtectedScanShell title={title}>
       <p role="status">Вход не выполнен или сессия истекла.</p>
       <p>
-        {isHistory
+        {isHistory || isTimeline
           ? 'Войдите, чтобы увидеть историю проверок и открыть сохранённые отчёты. История доступна только владельцу аккаунта.'
           : isCreate
             ? 'Войдите, чтобы создать проверку образа. Для запуска требуется разрешение сервера.'
@@ -110,7 +112,7 @@ export function LiveScanSession({ children }: { children: ReactNode }) {
         {isHistory ? (
           <Link to="/register" state={authState}>Создать аккаунт</Link>
         ) : (
-          <Link to="/demo/scans">Демо без входа</Link>
+          <Link to={isTimeline ? '/demo/scans/timeline' : '/demo/scans'}>Демо без входа</Link>
         )}
       </div>
     </ProtectedScanShell>

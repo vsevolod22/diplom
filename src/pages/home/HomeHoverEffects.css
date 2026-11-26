@@ -1,0 +1,99 @@
+.home__magic-card {
+  position: relative;
+  isolation: isolate;
+}
+
+.home__magic-card-light,
+.home__lens-hit-area,
+.home__lens-beam {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .home__magic-card-light {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    display: block;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms ease-out;
+  }
+
+  .home__magic-card:hover .home__magic-card-light {
+    opacity: 1;
+  }
+
+  .home__feature-art--layers span,
+  .home__feature-art--rings i {
+    transition: transform 260ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  .home__feature--lime:hover .home__feature-art--layers span:first-child {
+    transform: translate(-50%, calc(-50% - 9px)) rotate(-30deg) skew(22deg);
+  }
+
+  .home__feature--lime:hover .home__feature-art--layers span:last-child {
+    transform: translate(-50%, calc(-50% + 9px)) rotate(-26deg) skew(22deg);
+  }
+
+  .home__feature--violet:hover .home__feature-art--rings i {
+    transform: translate(-50%, -50%) rotate(24deg);
+  }
+}
+
+@media (min-width: 1001px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .home__outro h2 {
+    /* The heading should only intercept the pointer where it has text. */
+    width: fit-content;
+  }
+
+  .home__lens-hit-area {
+    position: absolute;
+    inset: 15%;
+    display: block;
+    clip-path: circle(50%);
+    pointer-events: auto;
+  }
+
+  .home__outro-lens .home__lens-aperture {
+    transition: transform 280ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  .home__outro-lens:hover .home__lens-aperture {
+    transform: rotate(9deg) scale(1.045);
+  }
+
+  @supports (offset-path: circle(50%)) and (mask-composite: exclude) {
+    .home__lens-beam {
+      position: absolute;
+      inset: 15.25%;
+      display: block;
+      border: 2px solid transparent;
+      border-radius: 50%;
+      mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0);
+      mask-composite: exclude;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease-out;
+    }
+
+    .home__lens-beam-segment {
+      position: absolute;
+      width: 82px;
+      aspect-ratio: 1;
+      background: linear-gradient(90deg, transparent 8%, #a58aff 54%, #e8ffa1 74%, transparent);
+      offset-path: circle(50% at 50% 50%) border-box;
+      offset-distance: 78%;
+      transition: offset-distance 420ms cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    .home__outro-lens:hover .home__lens-beam {
+      opacity: 1;
+    }
+
+    .home__outro-lens:hover .home__lens-beam-segment {
+      offset-distance: 94%;
+    }
+  }
+}

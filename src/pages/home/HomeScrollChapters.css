@@ -1,0 +1,36 @@
+.home__chapter-meter {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home__chapter-stage {
+    inset-block-start: clamp(12px, 6svh, 48px);
+  }
+
+  .home__chapter-track[data-chapters-pinned] > .home__chapter-stage {
+    position: sticky;
+  }
+
+  .home__chapter-track[data-chapters-pinned]::after {
+    content: '';
+    display: block;
+    block-size: clamp(285px, 56svh, 456px);
+  }
+
+  .home__chapter-track[data-chapters-pinned] .home__chapter-meter {
+    position: absolute;
+    inset: auto 0 -9px;
+    display: block;
+    height: 1px;
+    background: #454152;
+    pointer-events: none;
+  }
+
+  .home__chapter-meter span {
+    display: block;
+    height: 100%;
+    transform: scaleX(0);
+    transform-origin: left center;
+    background: linear-gradient(90deg, var(--home-violet), var(--home-acid));
+  }
+}

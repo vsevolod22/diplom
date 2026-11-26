@@ -103,8 +103,12 @@
   background: currentColor;
   transform-origin: left center;
 }
+/* A stationary partial-width fill would imply a measurement. */
+.scan-progress-panel__track[data-indeterminate='true'] .scan-progress-panel__visual {
+  background-image: repeating-linear-gradient(135deg, transparent 0 8px, currentColor 8px 10px);
+}
 .scan-progress-panel__track[data-indeterminate='true'] .scan-progress-panel__fill {
-  width: 32%;
+  opacity: 0;
 }
 @media (forced-colors: active) {
   .scan-progress-panel__track > .scan-progress-panel__bar {

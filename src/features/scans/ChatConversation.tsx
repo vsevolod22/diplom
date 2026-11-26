@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Message, TypingIndicator } from '@chatscope/chat-ui-kit-react';
 import '@chatscope/chat-ui-kit-styles/dist/default/styles.min.css';
+import type { ChatRequestPhase } from './chat/chatPresentation';
 import './chat-conversation.css';
 
 export function ChatBubble({
@@ -17,18 +18,17 @@ export function ChatBubble({
   );
 }
 
-export function ChatThinking() {
+export function ChatThinking({ phase }: { phase: ChatRequestPhase }) {
+  const isVerifying = phase === 'verifying';
+
   return (
     <div className="scan-chat-thinking" role="status" aria-live="polite" aria-atomic="true">
-      <span aria-hidden="true">
-        <TypingIndicator content="" />
-      </span>
-      <span>
-        ИИ готовит ответ
-        <span className="scan-chat-thinking__hint">
-          Ответ появится после проверки и сохранения. Можно продолжать читать отчёт.
+      {isVerifying ? null : (
+        <span aria-hidden="true">
+          <TypingIndicator content="" />
         </span>
-      </span>
+      )}
+      <span>{isVerifying ? 'Сверяем переписку…' : 'ИИ готовит ответ'}</span>
     </div>
   );
 }

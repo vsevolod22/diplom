@@ -38,15 +38,22 @@ async function mount(paid = false, exhausted = false) {
   });
   render(<ScanChatWidget status={status} transport={sourceTransport()} client={createChatClient(scanSession(), fetcher)} />);
   fireEvent.click(screen.getByRole('button', { name: 'Открыть чат по отчёту' }));
-  await screen.findByRole('heading', { name: 'Напишите первое сообщение' });
+  await screen.findByRole('heading', { name: paid ? 'Сообщений пока нет' : 'Напишите первое сообщение' });
   return { api, fetcher };
 }
 
-it('keeps quota and free-profile conditions inline, with dialog Escape returning to trigger without minimizing chat or losing draft', async () => {
+it('keeps provider terms inline and restores focus after Escape without minimizing chat or losing draft', async () => {
   const { fetcher } = await mount(false, true);
   const user = userEvent.setup();
-  expect(screen.getByLabelText('Состояние квот чата')).toHaveTextContent('Квота исчерпана');
-  expect(document.getElementById('scan-chat-send-help')).toHaveTextContent('Бесплатный профиль OpenRouter');
+  expect(screen.queryByLabelText('Состояние квот чата')).toBeNull();
+  const notice = document.getElementById('scan-chat-send-help');
+  expect(notice).toHaveTextContent('провайдеру OpenRouter');
+  expect(notice).toHaveTextContent('Тариф провайдера — $0.');
+  expect(notice).toHaveTextContent('Не вводите секреты');
+  const send = screen.getByRole('button', { name: 'Отправить вопрос' });
+  expect(notice?.closest('form')).toBe(send.closest('form'));
+  expect(send).toHaveAccessibleDescription(/кнопкой или Enter.*OpenRouter.*\$0.*хранения и обучения/);
+  expect(document.body.textContent).not.toMatch(/Бесплатный профиль|Платный запрос|стоимост|бюджет/);
   const editor = screen.getByRole('textbox', { name: 'Вопрос чату' });
   fireEvent.change(editor, { target: { value: 'Что исправить сначала?' } });
   const calls = fetcher.mock.calls.length;
@@ -54,6 +61,7 @@ it('keeps quota and free-profile conditions inline, with dialog Escape returning
   await user.click(trigger);
   const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
   expect(dialog).toHaveTextContent(binding.reportVersion);
+  expect(dialog).not.toHaveTextContent(/novita\/bf16|Тариф провайдера|Не вводите секреты/);
   expect(within(dialog).queryByRole('textbox')).toBeNull();
   await user.keyboard('{Escape}');
   expect(trigger).toHaveFocus();
@@ -62,23 +70,23 @@ it('keeps quota and free-profile conditions inline, with dialog Escape returning
   expect(document.getElementById('scan-chat-input-help')).toBeVisible();
   expect(fetcher).toHaveBeenCalledTimes(calls);
   expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
-  expect(screen.getByText('Решения · 0').closest('details')).not.toHaveAttribute('open');
+  expect(document.querySelector('.scan-chat-decisions')).toBeNull();
 });
 
-it('keeps paid lifetime budget, transfer, unknown retention and send blocker visible; closes portaled data on owner loss', async () => {
+it('shows the paid provider and unverified tariff without lifetime counters and closes the data dialog on owner loss', async () => {
   const { fetcher } = await mount(true);
   const notice = document.getElementById('scan-chat-send-help');
-  expect(notice).toHaveTextContent('платный запрос через ModuleAPI');
-  expect(notice).toHaveTextContent('Бюджет аккаунта $5 за всё время');
-  expect(notice).not.toHaveTextContent('Без локального денежного лимита');
-  expect(notice).toHaveTextContent('вопрос, историю и контекст отчёта');
-  expect(notice).toHaveTextContent('Хранение и обучение у провайдера не подтверждены');
+  expect(notice).toBeVisible();
+  expect(notice).toHaveTextContent('провайдеру ModuleAPI');
+  expect(notice).toHaveTextContent('выбранные находки и полное покрытие проверок');
+  expect(notice).toHaveTextContent('Условия хранения и обучения неизвестны.');
+  expect(notice).toHaveTextContent('Запрос платный; тариф провайдера не подтверждён.');
   expect(screen.getByLabelText('Состояние подключения чата')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
-  expect(screen.getByLabelText('Состояние квот чата')).not.toHaveTextContent('Квота исчерпана');
+  expect(screen.queryByLabelText('Состояние квот чата')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
-  expect(screen.getByRole('dialog', { name: 'Данные и использование' })).toHaveTextContent('Оконные счётчики — статистика');
-  expect(within(screen.getByRole('dialog', { name: 'Данные и использование' })).getByText(/Условия хранения и использования данных для обучения неизвестны/)).toBeVisible();
+  expect(screen.getByRole('dialog', { name: 'Данные и использование' })).not.toHaveTextContent(/Оконные счётчики|стоимост|бюджет|токен|\$/);
+  expect(within(screen.getByRole('dialog', { name: 'Данные и использование' })).getByRole('link', { name: 'Лимиты ИИ — в аккаунте' })).toHaveAttribute('href', '/account#account-ai-limits');
   act(() => transitionScanSession(null, new QueryClient(), true));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Данные и использование' })).not.toBeInTheDocument());
   expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);

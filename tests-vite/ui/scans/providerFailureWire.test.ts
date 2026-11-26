@@ -89,7 +89,7 @@ it.each([401, 429, 503, 403])(
     const errors = [
       await chat.chat(context, 'Что проверить?', crypto.randomUUID(), signal()).catch((error) => error),
       await translation
-        .translate(selected, { accepted: true, policyVersion: selected.policyVersion! }, signal())
+        .translate(selected, { accepted: true, policyVersion: selected.policyVersion! }, 'automatic', signal())
         .catch((error) => error),
       await translation.readiness(binding.scanId, signal()).catch((error) => error),
     ];
@@ -125,7 +125,7 @@ it.each(['LLM_PROVIDER_RATE_LIMITED', 'LLM_PROVIDER_AUTH_FAILED', 'LLM_PROVIDER_
     const failures = [
       await chat.chat(context, 'Что проверить?', crypto.randomUUID(), signal()).catch((error) => error),
       await translation
-        .translate(selected, { accepted: true, policyVersion: selected.policyVersion! }, signal())
+        .translate(selected, { accepted: true, policyVersion: selected.policyVersion! }, 'automatic', signal())
         .catch((error) => error),
     ];
     for (const failure of failures) {
@@ -152,7 +152,7 @@ it.each([
   const failures = [
     await chat.chat(context, 'Что проверить?', crypto.randomUUID(), signal()).catch((error) => error),
     await translation
-      .translate(selected, { accepted: true, policyVersion: selected.policyVersion! }, signal())
+      .translate(selected, { accepted: true, policyVersion: selected.policyVersion! }, 'automatic', signal())
       .catch((error) => error),
   ];
   for (const failure of failures) {
@@ -208,7 +208,7 @@ it.each(malformed.map((body, index) => [index, body] as const))(
     for (const failure of [
       await chat.chat(context, 'Что проверить?', crypto.randomUUID(), signal()).catch((error) => error),
       await translation
-        .translate(selected, { accepted: true, policyVersion: selected.policyVersion! }, signal())
+        .translate(selected, { accepted: true, policyVersion: selected.policyVersion! }, 'automatic', signal())
         .catch((error) => error),
     ]) {
       expect(failure).toMatchObject({ code: 'INVALID' });

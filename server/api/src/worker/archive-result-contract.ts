@@ -8,10 +8,12 @@ import { ARCHIVE_LIMITS as L } from '../oci/layer-tar-validator.js';
 import { assertDbFreshness } from './vuln-db-bundle.js';
 import { CURRENT_DB_POLICY, LEGACY_DB_POLICY, validateDbPolicyReceipt, type CveDbPolicy } from './cve-db-policy.mjs';
 import type { ArchiveScanReport } from './archive-scan-worker.js';
+import { isSbomDependencyGraph } from './sbom-dependency-graph.js';
 import { isImageFailureDetail } from '../oci/image-failure.js';
 const object = (value: unknown): value is Record<string, unknown> => plainObject(value);
 const exact = (value: unknown, keys: string[]): value is Record<string, unknown> => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const invalid = (): never => { throw new TypeError('Invalid archive result'); };
+const sbomKeys = ['image', 'platform', 'os', 'components'];
 function boundedArray(value: unknown, maximum = 1000): value is unknown[] {
   return Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype && value.length <= maximum &&
       Reflect.ownKeys(value).length === value.length + 1 && Object.keys(value).length === value.length &&
@@ -20,10 +22,13 @@ function boundedArray(value: unknown, maximum = 1000): value is unknown[] {
 function validatePublicPayload(check: string, item: Record<string, unknown>, report: ArchiveScanReport): void {
   if (check === 'sbom') {
     const sbom = item.sbom;
-    if (!exact(sbom, ['image', 'platform', 'os', 'components']) ||
+    const hasGraph = object(sbom) && Object.hasOwn(sbom, 'dependencyGraph');
+    const keys = hasGraph ? [...sbomKeys, 'dependencyGraph'] : sbomKeys;
+    if (!exact(sbom, keys) || Reflect.ownKeys(sbom).length !== keys.length ||
         sbom.image !== `${report.receipt.registry}/${report.receipt.repository}@${report.receipt.digest}` ||
         sbom.platform !== 'linux/amd64' || !exact(sbom.os, ['name', 'version']) ||
-        !publicOs({ Family: sbom.os.name, Name: sbom.os.version }) || !boundedArray(sbom.components) || !sbom.components.length) invalid();
+        !publicOs({ Family: sbom.os.name, Name: sbom.os.version }) || !boundedArray(sbom.components) || !sbom.components.length ||
+        hasGraph && !isSbomDependencyGraph(sbom.dependencyGraph, sbom.components.length)) invalid();
     const seen = new Set<string>();
     for (const component of (sbom as Record<string, unknown>).components as unknown[]) {
       if (!exact(component, ['ecosystem', 'name', 'version']) || !(PUBLIC_ECOSYSTEMS as readonly unknown[]).includes(component.ecosystem) ||
@@ -104,7 +109,8 @@ export function validateArchiveReport(report: ArchiveScanReport, requested: stri
     if (item.outcome === 'checked') {
       if (publicImage) validatePublicPayload(check, item, report);
       if (check === 'secret' && !exact(item, ['outcome', 'findings'])) invalid();
-      if (check === 'sbom' && !exact(item, ['outcome', 'sbom'])) invalid();
+      if (check === 'sbom' && (!exact(item, ['outcome', 'sbom']) || Reflect.ownKeys(item).length !== 2 ||
+          !publicImage && (!exact(item.sbom, sbomKeys) || Reflect.ownKeys(item.sbom).length !== sbomKeys.length))) invalid();
       if (check === 'vuln' && (!exact(item.os, ['outcome']) || item.os.outcome !== 'checked' ||
           !(exact(item.node, ['outcome']) && item.node.outcome === 'checked' ||
             exact(item.node, ['outcome', 'reason']) && item.node.outcome === 'unsupported' && item.node.reason === (publicImage ? 'NODE_INVENTORY_UNKNOWN' : 'NODE_INVENTORY_ABSENT')))) invalid();

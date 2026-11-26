@@ -21,7 +21,8 @@ const endpoints = { vuln: 'vuln', sbom: 'sbom', secret: 'results' };
 const labels = { vuln: 'Уязвимости', sbom: 'Пакеты', secret: 'Возможные секреты' };
 const regions = { vuln: 'Результаты Уязвимости', sbom: 'Пакеты SBOM', secret: 'Возможные секреты' };
 const firstText = { vuln: 'CVE-2026-1000', sbom: 'package-00', secret: 'ID: secret-0' };
-const tailText = { vuln: 'CVE-2026-1025', sbom: 'package-25', secret: 'ID: secret-25' };
+const tailText = { vuln: 'CVE-2026-1007', sbom: 'package-25', secret: 'ID: secret-25' };
+const pageSize = (kind: ReportKind) => kind === 'vuln' ? 7 : 25;
 const changedAt = '2026-01-03T00:00:00.000Z';
 const json = (body: unknown, code = 200) => new Response(JSON.stringify(body), { status: code });
 let queryClient: QueryClient;
@@ -51,9 +52,13 @@ function responses(kind: ReportKind, replies: Response[]) {
     return reply;
   }));
 }
-function wire(kind: ReportKind, offset = 0, limit = 25): Wire {
+function wire(kind: ReportKind, offset = 0, limit = pageSize(kind)): Wire {
   const rows = (kind === 'vuln' ? vulnRows : kind === 'sbom' ? sbomRows : secretRows).slice(offset, offset + limit);
-  const nextCursor = offset + rows.length < 30 ? `r2-cursor:${offset + rows.length}` : null;
+  const nextOffset = offset + rows.length;
+  const nextCursor = nextOffset >= 30 ? null : kind === 'vuln'
+    ? btoa(JSON.stringify({ v: 1, q: 'c'.repeat(64), r: 'd'.repeat(64), o: nextOffset }))
+        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    : `r2-cursor:${nextOffset}`;
   const page = { ...meta(), limit, offset, returnedCount: rows.length, sort: kind === 'vuln' ? 'severity:desc' : kind === 'sbom' ? 'name:asc' : 'ruleId:asc',
     filters: kind === 'vuln' ? { severity: null } : kind === 'sbom' ? { ecosystem: null, name: null } : { ruleId: null, linePresence: null } };
   return kind === 'vuln' ? vulnWire({ findings: rows, nextCursor, page }) : kind === 'sbom' ? sbomWire({ components: rows, nextCursor, page }) : secretWire({ findings: rows, nextCursor, page });
@@ -74,7 +79,12 @@ function mount(kind: ReportKind, authorizedStatus: ScanStatus = status) {
   return render(<ScanReportSections status={{ ...authorizedStatus, checks: [kind] }} transport={transport()} scope={['r2-synthetic']} demo={false} filter="all" onResetFilter={vi.fn()} />);
 }
 const section = (kind: ReportKind) => within(kind === 'sbom' ? screen.getByLabelText(regions[kind]) : screen.getByRole('region', { name: regions[kind] }));
-const navigate = (kind: ReportKind, direction: 'Назад' | 'Далее') => fireEvent.click(section(kind).getByRole('button', { name: `${direction} · ${labels[kind]} · сверху` }));
+const nextButton = (kind: ReportKind, direction: 'Назад' | 'Далее') => kind === 'vuln'
+  ? within(section(kind).getByRole('navigation', { name: 'Пагинация Уязвимости · сверху' })).getByRole('button', {
+      name: direction === 'Далее' ? 'Следующая страница' : 'Предыдущая страница',
+    })
+  : section(kind).getByRole('button', { name: `${direction} · ${labels[kind]} · сверху` });
+const navigate = (kind: ReportKind, direction: 'Назад' | 'Далее') => fireEvent.click(nextButton(kind, direction));
 const retry = (kind: ReportKind) => fireEvent.click(section(kind).getByRole('button', { name: `Повторить загрузку ${labels[kind]}` }));
 const expectCleared = (kind: ReportKind) => {
   expect(section(kind).queryByText(firstText[kind])).not.toBeInTheDocument();
@@ -143,6 +153,43 @@ describe('R2 canonical query seam with explicit backend-normalized echoes', () =
 });
 
 describe('R2 deterministic HTTP errors and corrupt pagination strictly reset report-v1 only', () => {
+  it('CVE7 keeps exact row counts, numbered page identity and server-issued cursor hashes across pages', async () => {
+    responses('vuln', [json(wire('vuln')), json(wire('vuln', 7))]);
+    mount('vuln');
+    await section('vuln').findByText(firstText.vuln);
+    const rows = () => section('vuln').getByRole('list', { name: 'Находки Уязвимости' }).querySelectorAll(':scope > li');
+    const navigation = () => within(section('vuln').getByRole('navigation', { name: 'Пагинация Уязвимости · сверху' }));
+    expect(rows()).toHaveLength(7);
+    expect(section('vuln').getByText('Строки 1–7')).toBeVisible();
+    expect(navigation().getByRole('button', { name: 'Страница 1' })).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(navigation().getByRole('button', { name: 'Страница 2' }));
+    await section('vuln').findByText(tailText.vuln);
+    expect(rows()).toHaveLength(7);
+    expect(section('vuln').queryByText(firstText.vuln)).not.toBeInTheDocument();
+    expect(section('vuln').getByText('Строки 8–14')).toBeVisible();
+    expect(navigation().getByRole('button', { name: 'Страница 2' })).toHaveAttribute('aria-current', 'page');
+    expect(navigation().getByRole('button', { name: 'Страница 5' })).toBeEnabled();
+    expect(requests).toHaveLength(2);
+    expect(requests.every(url => url.searchParams.get('limit') === '7' && url.searchParams.get('view') === 'report-v1')).toBe(true);
+    expect(requests[0].searchParams.has('cursor')).toBe(false);
+    const cursor = requests[1].searchParams.get('cursor')!;
+    expect(JSON.parse(atob(cursor.replace(/-/g, '+').replace(/_/g, '/')))).toEqual({
+      v: 1, q: 'c'.repeat(64), r: 'd'.repeat(64), o: 7,
+    });
+  });
+
+  it('CVE7 rejects a mismatched echoed page limit rather than accepting or relabelling 25 rows', async () => {
+    responses('vuln', [json(wire('vuln', 0, 25)), json(wire('vuln'))]);
+    mount('vuln');
+    await section('vuln').findByRole('alert');
+    expectCleared('vuln');
+    retry('vuln');
+    await section('vuln').findByText(firstText.vuln);
+    expect(section('vuln').getByRole('list', { name: 'Находки Уязвимости' }).querySelectorAll(':scope > li')).toHaveLength(7);
+    expect(requests).toHaveLength(2);
+    expect(requests.every(url => url.searchParams.get('limit') === '7' && !url.searchParams.has('cursor'))).toBe(true);
+  });
+
   for (const kind of ['vuln', 'sbom', 'secret'] as const) {
     it(`${kind}: duplicate first page cannot establish confirmation and recovery omits cursor`, async () => {
       responses(kind, [json(corruptRows(kind, wire(kind), 'duplicate')), json(wire(kind))]);
@@ -161,7 +208,7 @@ describe('R2 deterministic HTTP errors and corrupt pagination strictly reset rep
       expect(requests[2].searchParams.has('cursor')).toBe(false);
     });
     it.each(['duplicate', 'overlap'] as const)(`${kind}: %s on unseen next page clears and first-resets`, async mode => {
-      responses(kind, [json(wire(kind)), json(corruptRows(kind, wire(kind, 25), mode)), json(wire(kind))]);
+      responses(kind, [json(wire(kind)), json(corruptRows(kind, wire(kind, pageSize(kind)), mode)), json(wire(kind))]);
       mount(kind); await section(kind).findByText(firstText[kind]);
       navigate(kind, 'Далее'); await section(kind).findByRole('alert');
       expectCleared(kind);
@@ -172,7 +219,7 @@ describe('R2 deterministic HTTP errors and corrupt pagination strictly reset rep
   for (const kind of ['vuln', 'secret'] as const) {
     it.each([...errors, 'duplicate'])(`${kind}: retained C4 → %s clears historical data as well`, async mode => {
       const failure = mode === 'duplicate' ? json(corruptRows(kind, wire(kind), 'duplicate')) : json({ errorCode: mode }, 400);
-      responses(kind, [json(wire(kind)), json(wire(kind, 25)), json(corruptRows(kind, wire(kind), 'content')), failure, json(wire(kind))]);
+      responses(kind, [json(wire(kind)), json(wire(kind, pageSize(kind))), json(corruptRows(kind, wire(kind), 'content')), failure, json(wire(kind))]);
       mount(kind); await section(kind).findByText(firstText[kind]);
       navigate(kind, 'Далее'); await section(kind).findByText(tailText[kind]);
       navigate(kind, 'Назад'); await section(kind).findByText(/Сохранён прежний подтверждённый снимок/);
@@ -195,7 +242,7 @@ describe('R2 deterministic HTTP errors and corrupt pagination strictly reset rep
     await expect(transport().vuln(scanId, undefined, undefined, { view: 'report-v1' })).rejects.toBeInstanceOf(ScanHttpError);
   });
   it('ordinary503 and C4 failed recovery still retain their permitted snapshots', async () => {
-    responses('vuln', [json(wire('vuln')), json({}, 503), json(wire('vuln', 25)), json(corruptRows('vuln', wire('vuln'), 'content')), json({}, 503), json(wire('vuln'))]);
+    responses('vuln', [json(wire('vuln')), json({}, 503), json(wire('vuln', 7)), json(corruptRows('vuln', wire('vuln'), 'content')), json({}, 503), json(wire('vuln'))]);
     mount('vuln'); await section('vuln').findByText(firstText.vuln);
     navigate('vuln', 'Далее'); await section('vuln').findByRole('alert');
     expect(section('vuln').getByText(firstText.vuln)).toBeVisible();
@@ -204,7 +251,7 @@ describe('R2 deterministic HTTP errors and corrupt pagination strictly reset rep
     navigate('vuln', 'Назад'); await section('vuln').findByText(/Сохранён прежний подтверждённый снимок/);
     retry('vuln'); await section('vuln').findByRole('alert');
     expect(section('vuln').getByText(tailText.vuln)).toBeVisible();
-    expect(section('vuln').getByRole('button', { name: 'Далее · Уязвимости · сверху' })).toBeDisabled();
+    expect(nextButton('vuln', 'Далее')).toBeDisabled();
     retry('vuln'); await section('vuln').findByText(firstText.vuln);
     expect(requests[4].searchParams.has('cursor')).toBe(false);
     expect(requests[5].searchParams.has('cursor')).toBe(false);

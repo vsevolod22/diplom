@@ -41,24 +41,43 @@ afterEach(() => {
 function mount(api = chatApi(), fetcher: typeof fetch = api.fetcher, onNavigateSource?: ReportSourceNavigate) {
   const transport = sourceTransport();
   const client = createChatClient(scanSession(), fetcher);
-  return {
-    api,
-    client,
-    transport,
-    view: render(
-      <>
-        <p>Исходный отчёт · UNKNOWN coverage · findings сохранны</p>
-        <ScanChatPanel status={status} transport={transport} client={client} onNavigateSource={onNavigateSource} />
-      </>,
-    ),
-  };
+  const element = (injected = client) => <>
+    <p>Исходный отчёт · UNKNOWN coverage · findings сохранны</p>
+    <ScanChatPanel status={status} transport={transport} client={injected} onNavigateSource={onNavigateSource} />
+  </>;
+  const view = render(element());
+  // Same mounted scope, real GET effect and real cleanup abort; not a restored UI control.
+  const reconnect = () => view.rerender(element({ ...client }));
+  return { api, client, transport, view, reconnect };
 }
 async function open() {
-  await waitFor(() =>
-    expect((screen.getByRole('button', { name: 'Обновить историю' }) as HTMLButtonElement).disabled).toBe(
-      false,
-    ),
-  );
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
+  expect(screen.queryByRole('button', { name: /Обновить историю|Отменить обновление истории|Отменить ожидание чата/ })).toBeNull();
+}
+
+function inspectData(assertions: (dialog: HTMLElement) => void) {
+  fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
+  const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
+  try { assertions(dialog); } finally { fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' })); }
+}
+async function receipt() {
+  await open();
+  expect(await screen.findByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeVisible();
+  noReceipt();
+}
+function noReceipt() {
+  inspectData(dialog => expect(dialog).not.toHaveTextContent(/Последний ответ|остаток входных токенов|стоимост|Платный запрос|Бесплатный профиль/));
+}
+function sources() {
+  const list = screen.getByLabelText('Источники ответа');
+  expect(list.tagName).toBe('DETAILS');
+  expect(list).not.toHaveAttribute('open');
+  fireEvent.click(list.querySelector(':scope > summary')!);
+  const item = list.querySelector<HTMLDetailsElement>('li > details')!;
+  expect(item).not.toHaveAttribute('open');
+  fireEvent.click(item.querySelector(':scope > summary')!);
+  expect(item).toBeVisible();
+  return list;
 }
 function send(question = 'Что проверить?') {
   fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: question } });
@@ -89,32 +108,48 @@ it('does not recover another mutation after uncertain delivery and never resends
     return response;
   });
   mount(api, fetcher); await open(); send();
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Обновить историю' })).not.toBeDisabled());
+  await open();
   expect(screen.queryByText(/Ответ сохранён. Соединение прервалось/)).not.toBeInTheDocument();
   expect(screen.queryByText(/исходную находку/)).not.toBeInTheDocument();
   expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(1);
 });
 
 it('shows an honest thinking indicator while the explicit chat request is pending', async () => {
-  const api = chatApi(); let complete!: () => void;
-  const gate = new Promise<void>(resolve => { complete = resolve; });
+  const api = chatApi();
+  let releasePost!: () => void;
+  let releaseHistory!: () => void;
+  const post = new Promise<void>(resolve => { releasePost = resolve; });
+  const verifyHistory = new Promise<void>(resolve => { releaseHistory = resolve; });
+  let postReturned = false;
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).endsWith('/chat')) await gate;
+    if (init?.method === 'POST') {
+      await post;
+      const response = await api.fetcher(input, init);
+      postReturned = true;
+      return response;
+    }
+    if (postReturned && String(input).endsWith('/history')) await verifyHistory;
     return api.fetcher(input, init);
   });
   mount(api, fetcher); await open(); send();
-  await screen.findByText('ИИ готовит ответ');
-  expect(screen.getByText(/Ответ появится после проверки и сохранения/)).toBeVisible();
-  await act(async () => complete());
-  await waitFor(() => expect(screen.queryByText('ИИ готовит ответ')).not.toBeInTheDocument());
+  const outgoing = screen.getByRole('article', { name: 'Текущий вопрос' });
+  expect(within(outgoing).getByText('Что проверить?')).toBeVisible();
+  await within(outgoing).findByText('ИИ готовит ответ');
+  expect(screen.getByRole('status', { name: 'Состояние подключения чата' })).toBeEmptyDOMElement();
+  await act(async () => releasePost());
+  expect(within(outgoing).getByRole('status')).toHaveTextContent('Сверяем переписку…');
+  expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
+  await act(async () => releaseHistory());
+  await waitFor(() => expect(screen.queryByRole('article', { name: 'Текущий вопрос' })).not.toBeInTheDocument());
+  expect(screen.getAllByText('Что проверить?')).toHaveLength(1);
 });
 
-it.each(['partial', 'failed', 'cancelled'] as const)('B2 %s explains summary/translation limitation without claiming unchecked results are safe', async state => {
+it.each(['partial', 'failed', 'cancelled'] as const)('B2 %s explains saved-result scope without claiming unchecked results are safe', async state => {
   const api = chatApi();
   render(<ScanChatPanel status={{ ...status, state }} transport={sourceTransport()} client={createChatClient(scanSession(), api.fetcher)} />);
   await open();
-  expect(screen.getByText(/Авторазбор и отдельный перевод описаний доступны только/)).toBeVisible();
-  expect(screen.getByText(/непроверенное не означает отсутствие проблем/)).toBeVisible();
+  const stateText = { partial: 'частичная', failed: 'с ошибкой', cancelled: 'отменена' };
+  expect(screen.getByText(`Проверка ${stateText[state]}: чат использует только сохранённые результаты. Непроверенное — не отсутствие проблем.`)).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toBeVisible();
   expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(0);
 });
@@ -127,19 +162,16 @@ it.each([
   ['A'.repeat(40), 'Уберите длинные непрерывные последовательности'],
   ['CANARY', 'Уберите служебный маркер'],
   ['Вопрос\u202e', 'Уберите управляющие символы'],
-])('B2 invalid question/decision explains rejection, keeps draft and sends no POST: %s', async (draft, message) => {
+])('B2 invalid question explains rejection, keeps draft and sends no POST: %s', async (draft, message) => {
   const { api } = mount(); await open();
-  fireEvent.click(screen.getByText('Подробности · история решений, условия и использование', { selector: 'summary' }));
-  for (const label of ['Вопрос чату', 'Текст решения']) {
-    const input = screen.getByLabelText(label);
-    fireEvent.change(input, { target: { value: draft } });
-    expect(input).toHaveValue(draft); expect(input).toHaveAttribute('aria-invalid', 'true');
-    const descriptionIds = input.getAttribute('aria-describedby')!.split(' ');
-    expect(descriptionIds.every(id => document.getElementById(id))).toBe(true);
-    expect(document.getElementById(label === 'Вопрос чату' ? 'scan-chat-input-error' : 'scan-chat-decision-error')).toHaveTextContent(message);
-  }
+  const input = screen.getByLabelText('Вопрос чату');
+  fireEvent.change(input, { target: { value: draft } });
+  expect(input).toHaveValue(draft); expect(input).toHaveAttribute('aria-invalid', 'true');
+  const descriptionIds = input.getAttribute('aria-describedby')!.split(' ');
+  expect(descriptionIds.every(id => document.getElementById(id))).toBe(true);
+  expect(document.getElementById('scan-chat-input-error')).toHaveTextContent(message);
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Сохранить решение' })).toBeDisabled();
+  expect(screen.queryByLabelText('Текст решения')).toBeNull();
   expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(0);
   fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: 'я'.repeat(1024) } });
   expect(screen.getByLabelText('Вопрос чату')).toHaveAttribute('aria-invalid', 'false');
@@ -151,6 +183,7 @@ it('cross-tab preference replacement aborts an explicit POST preflight synchrono
   const { client, api } = mount();
   await open();
   const accepted = readReportPreferences();
+  const reads = api.requests.length;
   let abortedImmediately: boolean | undefined;
   let observedRevision: typeof accepted.revision | undefined;
   const context = api.policy;
@@ -175,8 +208,9 @@ it('cross-tab preference replacement aborts an explicit POST preflight synchrono
   await waitFor(() => expect(abortedImmediately).toBeDefined());
   expect(abortedImmediately).toBe(true);
   expect(observedRevision).toBe(accepted.revision);
-  expect(api.requests.filter((request) => request.init.method === 'POST')).toHaveLength(0);
-  expect((screen.getByLabelText('Вопрос чату') as HTMLTextAreaElement).value).toBe('');
+  expect(api.requests).toHaveLength(reads);
+  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+  expect(screen.getByLabelText('Вопрос чату')).toHaveValue('');
 });
 
 it('opens history and composer automatically, exposes disclosure and never dispatches a question on mount or focus', async () => {
@@ -186,53 +220,63 @@ it('opens history and composer automatically, exposes disclosure and never dispa
   expect(screen.queryByRole('button', { name: 'Открыть чат' })).toBeNull();
   await open();
   expect(api.requests.every((r) => r.init.method === 'GET')).toBe(true);
-  expect(screen.getByRole('heading', { name: 'Задать вопрос по отчёту' })).toBeVisible();
-  expect(screen.getByText('Подробности · история решений, условия и использование').closest('details')).not.toHaveAttribute('open');
-  expect(screen.getByText(/apodex\/apodex-1.1-mini:free/)).not.toBeVisible();
-  expect(screen.getByLabelText('Текст решения')).not.toBeVisible();
-  for (const usage of screen.getAllByText(/остаток входных токенов 9850/)) expect(usage).not.toBeVisible();
-  expect(screen.getByText(new RegExp(binding.scanId))).not.toBeVisible();
-  expect(screen.getByText(/Нажимая «Отправить вопрос»/)).not.toBeVisible();
+  expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Напишите первое сообщение' })).toBeVisible();
+  expect(document.querySelector('.scan-chat-decisions')).toBeNull();
+  expect(screen.queryByText(/apodex\/apodex-1.1-mini:free/)).toBeNull();
+  expect(screen.queryByLabelText('Текст решения')).toBeNull();
+  expect(screen.queryByText(/остаток входных токенов 9850/)).toBeNull();
+  expect(screen.queryByText(new RegExp(binding.scanId))).toBeNull();
   expect(document.getElementById('scan-chat-input-count')).not.toBeVisible();
-  expect(document.getElementById('scan-chat-send-help')).toBeVisible();
-  fireEvent.click(screen.getByText('Об использовании ИИ', { selector: 'summary' }));
-  expect(screen.getByText(/Нажимая «Отправить вопрос»/)).toBeVisible();
-  expect(screen.getByText(/Нажимая «Отправить вопрос»/)).toHaveTextContent(
-    'внешнему ИИ вопрос и контекст отчёта',
-  );
-  expect(screen.getByText(/Нажимая «Отправить вопрос»/)).toHaveTextContent(
-    'Запрет обучения не гарантирует отсутствие хранения',
-  );
-  expect(document.body.textContent).toContain('apodex/apodex-1.1-mini:free');
-  expect(document.body.textContent).toContain('novita/bf16');
-  expect(document.body.textContent).toContain('остаток входных токенов 9850, выходных токенов 9940');
-  expect(document.body.textContent).toContain('Допуск запроса неизвестен');
-  expect(document.body.textContent).toContain('без автоматического срока удаления');
+  const notice = document.getElementById('scan-chat-send-help');
+  expect(notice).toBeVisible();
+  expect(notice).toHaveTextContent('Отправка кнопкой или Enter — согласие на передачу провайдеру OpenRouter (novita/bf16)');
+  expect(notice).toHaveTextContent('история сообщений пользователя и принятые решения');
+  expect(notice).toHaveTextContent('Отсутствие хранения и обучения заявлено, но не подтверждено.');
+  expect(notice).toHaveTextContent('Тариф провайдера — $0.');
+  expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toHaveAccessibleDescription(/OpenRouter \(novita\/bf16\)/);
+  inspectData(dialog => {
+    expect(within(dialog).getByText(/apodex\/apodex-1.1-mini:free/)).toBeVisible();
+    expect(dialog).not.toHaveTextContent('novita/bf16');
+    expect(dialog).toHaveTextContent(binding.scanId);
+    expect(dialog).not.toHaveTextContent(/остаток входных токенов|стоимост|Бесплатный профиль/);
+    expect(dialog).toHaveTextContent(context.policyVersion!);
+    expect(dialog).toHaveTextContent('без автоматического срока удаления');
+    expect(dialog).not.toHaveTextContent('Отсутствие хранения и обучения заявлено');
+    expect(dialog).toHaveTextContent('Согласие действует для указанного провайдера и версии условий.');
+  });
   expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
   expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(true);
 });
-it('supports a labelled keyboard composer without sending on typing, and disables send while waiting', async () => {
+it('supports a labelled keyboard composer; pending draft survives a dependency reconnect that aborts its single send', async () => {
   const user = userEvent.setup();
-  const { client, api } = mount();
+  const { client, api, reconnect } = mount();
   await open();
   const chat = vi.spyOn(client, 'chat').mockImplementation(() => new Promise(() => {}));
   const input = screen.getByRole('textbox', { name: 'Вопрос чату' });
   await user.click(input);
-  await user.type(input, 'Что проверить?{Enter}');
+  await user.type(input, 'Что проверить?{Shift>}{Enter}{/Shift}');
   expect(chat).not.toHaveBeenCalled();
   expect(api.requests.every((request) => request.init.method === 'GET')).toBe(true);
+  const pendingDraft = (input as HTMLTextAreaElement).value;
   await user.tab();
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toHaveFocus();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(input).toBeDisabled();
-  expect(screen.getByRole('status', { name: 'Состояние подключения чата' })).toHaveTextContent(
-    'Ожидаем ответ',
-  );
-  await user.click(screen.getByRole('button', { name: 'Отменить ожидание чата' }));
-  expect(screen.getByRole('alert')).toHaveTextContent('Ожидание остановлено');
+  expect(input).toHaveValue('');
+  expect(screen.getByRole('status', { name: 'Состояние подключения чата' })).toBeEmptyDOMElement();
+  expect(screen.getByRole('article', { name: 'Текущий вопрос' })).toHaveTextContent('ИИ готовит ответ');
+  reconnect();
+  expect(chat.mock.calls[0][3].aborted).toBe(true);
+  expect(screen.getByLabelText('Вопрос чату')).toBe(input);
+  expect(input).toHaveValue(pendingDraft);
+  await open();
+  expect(screen.getByLabelText('Вопрос чату')).toBe(input);
+  expect(input).toHaveValue(pendingDraft);
   expect(chat).toHaveBeenCalledTimes(1);
+  expect(api.requests.every(request => request.init.method === 'GET')).toBe(true);
 });
 
 it('uses the current question without a consent checkbox, submits once, verifies late-page citations and rereads durable completion', async () => {
@@ -243,25 +287,23 @@ it('uses the current question without a consent checkbox, submits once, verifies
   expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
   send();
   fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
-  await screen.findByText(/Последний ответ: входных токенов 100/);
+  await receipt();
   expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(1);
-  const sources = screen.getByLabelText('Источники ответа');
-  expect(within(sources).getByText('Источники (1)')).toBeVisible();
-  expect(sources.closest('details')).toBeNull();
-  expect(sources.querySelector('details')).toBeNull();
-  expect(screen.getByText(/Источник текущего отчёта/)).toBeVisible();
+  const list = sources();
+  expect(within(list).getByText(/^Источники \(1\)/, { selector: 'summary' })).toBeVisible();
+  expect(screen.getByText('Подтверждено текущим отчётом, не текстом ИИ.')).toBeVisible();
   const row = document.getElementById(`chat-${turnId}-${source.finding.findingId}`)!;
-  expect(sources.querySelectorAll(':scope > ul > li')).toHaveLength(1);
-  expect(sources.contains(row)).toBe(true);
+  expect(list.querySelectorAll(':scope > ul > li')).toHaveLength(1);
+  expect(list.contains(row)).toBe(true);
   expect(row).toBeVisible();
   if (source.finding.check !== 'secret') throw new Error('Expected secret source fixture');
   expect([...row.querySelectorAll('code')].map(code => code.textContent)).toEqual([
     source.finding.ruleId, source.finding.evidenceRef,
   ]);
   expect(row).toHaveTextContent(`Строка: ${source.finding.line}`);
-  expect(screen.getByText(/Источник текущего отчёта/)).toBeVisible();
-  expect(screen.getByText(/Последний ответ: входных токенов 100/)).not.toBeVisible();
-  expect(row).toHaveTextContent('Источник текущего отчёта');
+  expect(screen.getByText('Подтверждено текущим отчётом, не текстом ИИ.')).toBeVisible();
+  expect(screen.queryByText(/Последний ответ: входных токенов 100/)).toBeNull();
+  expect(row).toHaveTextContent('Подтверждено текущим отчётом, не текстом ИИ.');
   expect(transport.results).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
   expect(api.head.turns).toHaveLength(1);
@@ -293,23 +335,16 @@ it('does not resend after an error or refreshed context; a new send builds fresh
   fireEvent(window, new Event('online'));
   await act(async () => {});
   expect(postBodies()).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
   await open();
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Что подтверждено отчётом?');
   expect(postBodies()).toHaveLength(1);
   const sendButton = screen.getByRole('button', { name: 'Отправить вопрос' });
-  expect(sendButton.getAttribute('aria-describedby')?.split(/\s+/)).toEqual([
-      'scan-chat-send-help',
-      'scan-chat-input-help',
-      'scan-chat-input-count',
-      'scan-chat-connection',
-    ]);
-    for (const id of sendButton.getAttribute('aria-describedby')!.split(/\s+/)) {
-      expect(document.getElementById(id)).toBeInTheDocument();
-    }
-  expect(screen.getByText(/Нажимая «Отправить вопрос»/).textContent).toContain('внешнему ИИ');
-  expect(screen.getByText(/Нажимая «Отправить вопрос»/).textContent).toContain('отсутствие хранения');
+  expect(sendButton).toHaveAccessibleDescription(/кнопкой или Enter.*OpenRouter.*очищенный вопрос.*хранения и обучения/);
+  for (const id of sendButton.getAttribute('aria-describedby')!.split(/\s+/)) {
+    expect(document.getElementById(id)).toBeInTheDocument();
+  }
   fireEvent.click(sendButton);
   fireEvent.click(sendButton);
   await screen.findByRole('heading', { name: 'Ответ · проверьте по источникам' });
@@ -317,7 +352,7 @@ it('does not resend after an error or refreshed context; a new send builds fresh
   expect(postBodies()[1].consent).toEqual({ accepted: true, policyVersion: api.policy.policyVersion });
   expect(postBodies()[1].mutationId).not.toBe(postBodies()[0].mutationId);
   expect(screen.getByRole('heading', { name: 'Вопрос · ответ сохранён' })).toBeTruthy();
-  expect(screen.getByRole('heading', { name: 'Задать вопрос по отчёту' })).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toBeVisible();
 });
 
 it('keeps historical English answers verbatim under Russian UI labels without pretending to translate or generating again', async () => {
@@ -341,7 +376,7 @@ it('keeps historical English answers verbatim under Russian UI labels without pr
   await open();
   expect(screen.getByText(text).textContent).toBe(text);
   expect(screen.getByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeTruthy();
-  expect(screen.getByText('Источники (1)')).toBeVisible();
+  expect(screen.getByText(/^Источники \(1\)/, { selector: 'summary' })).toBeVisible();
   expect(screen.queryByText(/Гипотеза ·/)).toBeNull();
   expect(api.requests.every((request) => request.init.method === 'GET')).toBe(true);
 });
@@ -350,7 +385,7 @@ it('reopens same-owner durable history after reauthentication, while never borro
   const { api } = mount();
   await open();
   send();
-  await screen.findByText(/Последний ответ/);
+  await receipt();
   act(() => transitionScanSession('alice', new QueryClient(), true));
   expect(screen.queryByText('Что проверить?')).toBeNull();
   cleanup();
@@ -360,19 +395,16 @@ it('reopens same-owner durable history after reauthentication, while never borro
   expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(1);
   expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
 });
-it('allows provider-disabled history and an explicit user decision with current sources, CAS and zero chat calls', async () => {
+it('keeps the legacy decision client/CAS contract with zero chat calls while its product UI is removed', async () => {
   const api = chatApi();
   api.policy = { ...context, enabled: false, disclosure: null, policyVersion: null };
-  mount(api);
+  const { client } = mount(api);
   await open();
-  fireEvent.click(screen.getByText('Подробности · история решений, условия и использование'));
-  fireEvent.click(screen.getByText('Основания решения'));
-  fireEvent.change(screen.getByLabelText('Текст решения'), {
-    target: { value: 'Сначала проверить конфигурацию' },
-  });
-  fireEvent.click(screen.getByRole('checkbox', { name: /secret-0-1/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Сохранить решение' }));
-  await screen.findByText('Решение пользователя · не вывод сканера');
+  expect(screen.queryByLabelText('Текст решения')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Сохранить решение' })).toBeNull();
+  const signal = new AbortController().signal;
+  const accepted = await client.context(status.scanId, signal);
+  await client.decision(accepted, 'Сначала проверить конфигурацию', ['secret-0-1'], crypto.randomUUID(), signal);
   const posts = api.requests.filter((r) => r.init.method === 'POST');
   expect(posts).toHaveLength(1);
   expect(posts[0].path.endsWith('/history/decision')).toBe(true);
@@ -479,7 +511,7 @@ it.each([429, 503, 401])(
         { headers: { 'Content-Type': 'application/x-ndjson' } },
       );
     });
-    mount(api, fetcher);
+    const { reconnect } = mount(api, fetcher);
     await open();
     send();
     const alert = await screen.findByRole('alert');
@@ -496,7 +528,7 @@ it.each([429, 503, 401])(
     });
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
     vi.useRealTimers();
-    fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
+    reconnect();
     await open();
     await screen.findByText('Вопрос · ошибка');
     expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
@@ -531,14 +563,13 @@ it('discard invalid current-report citation; historical sources are marked unres
   const onNavigateSource = vi.fn(() => true);
   const { view, transport, client } = mount(api, api.fetcher, onNavigateSource);
   await open();
-  await screen.findByText('Источники (1)');
-  const sources = screen.getByLabelText('Источники ответа');
+  const list = sources();
   const historical = document.getElementById(`chat-${turnId}-${source.finding.findingId}`)!;
-  expect(sources.closest('details')).toBeNull();
-  expect(sources.contains(historical)).toBe(true);
+  expect(list).toHaveAttribute('open');
+  expect(list.contains(historical)).toBe(true);
   expect(historical).toBeVisible();
   expect(within(historical).getByText(/Исторический источник/)).toBeVisible();
-  expect(historical).not.toHaveTextContent('Источник текущего отчёта, проверен по результатам сканирования.');
+  expect(historical).not.toHaveTextContent('Подтверждено текущим отчётом, не текстом ИИ.');
   expect(within(historical).queryByRole('link')).toBeNull();
   const unavailable = within(historical).getByText('Открыть раздел «Возможные секреты» · переход сейчас недоступен');
   fireEvent.click(unavailable);
@@ -564,36 +595,45 @@ it('discard invalid current-report citation; historical sources are marked unres
   expect(screen.queryByText('Исторический вопрос')).toBeNull();
   expect(onNavigateSource).not.toHaveBeenCalled();
 });
-it('cancel suppresses a late response, requires history refresh and never resends automatically', async () => {
+it('dependency reconnect aborts the pending request and suppresses its late response while authoritative history still reports pending', async () => {
   const api = chatApi();
   let resolve!: (value: Response) => void;
-  const fetcher: typeof fetch = vi.fn((input, init) =>
-    init?.method === 'POST'
-      ? new Promise<Response>((r) => {
-          resolve = r;
-        })
-      : api.fetcher(input, init),
-  );
-  mount(api, fetcher);
+  let requestSignal: AbortSignal | null | undefined;
+  const fetcher = vi.fn<typeof fetch>((input, init) => {
+    if (init?.method !== 'POST') return api.fetcher(input, init);
+    requestSignal = init.signal;
+    const body = JSON.parse(String(init.body));
+    // A dispatched server operation can remain pending after this client stops waiting.
+    api.head = { ...history, revision: 1, pending: { turnId, state: 'pending' }, turns: [{
+      id: turnId, mutationId: body.mutationId, state: 'pending', question: body.question,
+      report: binding, createdAt: 0,
+    }] };
+    return new Promise<Response>(done => { resolve = done; });
+  });
+  const { reconnect } = mount(api, fetcher);
   await open();
+  const input = screen.getByLabelText('Вопрос чату');
   send();
   await waitFor(() => expect(resolve).toBeTypeOf('function'));
-  fireEvent.click(screen.getByRole('button', { name: 'Отменить ожидание чата' }));
-  await screen.findByText(/Ответ ещё может сохраниться/);
-  resolve(
-    json({
-      ...binding,
-      epoch: context.epoch,
-      revision: 2,
-      turnId,
-      deliveryMode: 'completed-response',
-      reply,
-      usage: { input: 1, output: 1, costMicros: 0, source: 'server-validated-provider-reported-not-invoice' },
-    }),
-  );
-  await act(async () => {});
-  expect(screen.queryByText(/Последний ответ/)).toBeNull();
-  expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(requestSignal?.aborted).toBe(false);
+  reconnect();
+  expect(requestSignal?.aborted).toBe(true);
+  expect(screen.getByLabelText('Вопрос чату')).toBe(input);
+  expect(input).toHaveValue('Что проверить?');
+  await open();
+  expect(screen.getByRole('status', { name: 'Состояние подключения чата' })).toBeEmptyDOMElement();
+  expect(screen.getByText('Запрос ещё выполняется. Обновите историю позже.')).toBeVisible();
+  expect(screen.queryByRole('article', { name: 'Текущий вопрос' })).toBeNull();
+  await act(async () => resolve(json({
+    ...binding, epoch: context.epoch, revision: 2, turnId, deliveryMode: 'completed-response', reply,
+    usage: { input: 1, output: 1, costMicros: 0, source: 'server-validated-provider-reported-not-invoice' },
+  })));
+  noReceipt();
+  expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+  expect(input).toHaveValue('Что проверить?');
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+  expect(api.head.pending).toEqual({ turnId, state: 'pending' });
   expect(screen.getByText(/Исходный отчёт/)).toBeTruthy();
 });
 it('whole chat operation is bounded at 120 seconds even when an injected client ignores abort', async () => {
@@ -650,17 +690,24 @@ it('preflight and postflight reads share the same 120-second generation budget',
   expect(chat).toHaveBeenCalledTimes(1);
 });
 
-it('passive chat refresh still stops at 45 seconds', async () => {
-  const { client } = mount();
+it('passive dependency reconnect still stops at 45 seconds without losing its pending draft', async () => {
+  const { client, api, reconnect } = mount();
   await open();
   const read = vi.spyOn(client, 'context').mockImplementation(() => new Promise(() => {}));
+  const input = screen.getByLabelText('Вопрос чату');
+  fireEvent.change(input, { target: { value: 'Не отправлять черновик' } });
   vi.useFakeTimers();
-  fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
+  reconnect();
+  expect(screen.getByLabelText('Вопрос чату')).toBe(input);
+  expect(input).toHaveValue('Не отправлять черновик');
   await act(async () => vi.advanceTimersByTimeAsync(44_999));
   expect(read.mock.calls[0][1].aborted).toBe(false);
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(read.mock.calls[0][1].aborted).toBe(true);
-  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(screen.getByRole('alert')).toHaveTextContent('Это было только чтение: новый вопрос не отправлялся');
+  expect(input).toHaveValue('Не отправлять черновик');
+  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+  expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(0);
 });
 
 it('scan A→B→A, owner switch and same-owner reauth never carry draft, consent or late answer', async () => {
@@ -690,18 +737,19 @@ it('scan A→B→A, owner switch and same-owner reauth never carry draft, consen
   act(() => transitionScanSession('bob', new QueryClient(), true));
   expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(true);
 });
-it('a cancelled noncooperative snapshot cannot overwrite a newer refresh generation', async () => {
+it('a dependency-aborted noncooperative snapshot cannot overwrite a newer reconnect generation', async () => {
   const api = chatApi();
   const client = createChatClient(scanSession(), api.fetcher);
   let resolve!: (value: ChatContext) => void;
+  let oldSignal!: AbortSignal;
   const next = { ...context, epoch: turnId };
   client.context = vi
     .fn()
     .mockImplementationOnce(
-      () =>
-        new Promise<ChatContext>((r) => {
-          resolve = r;
-        }),
+      (_id: string, signal: AbortSignal) => {
+        oldSignal = signal;
+        return new Promise<ChatContext>((r) => { resolve = r; });
+      },
     )
     .mockResolvedValueOnce(next)
     .mockResolvedValueOnce(next)
@@ -723,16 +771,19 @@ it('a cancelled noncooperative snapshot cannot overwrite a newer refresh generat
     };
     return captured.epoch === next.epoch ? { ...history, epoch: next.epoch } : old;
   });
-  render(<ScanChatPanel status={status} transport={sourceTransport()} client={client} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Отменить обновление истории' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
+  const transport = sourceTransport();
+  const view = render(<ScanChatPanel status={status} transport={transport} client={client} />);
+  expect(oldSignal.aborted).toBe(false);
+  view.rerender(<ScanChatPanel status={status} transport={transport} client={{ ...client }} />);
+  expect(oldSignal.aborted).toBe(true);
   await open();
   resolve(context);
   await act(async () => {});
   expect(screen.queryByText('Старый снимок')).toBeNull();
-  expect(document.body.textContent).toContain(`поколение ${next.epoch}`);
+  expect(client.history).toHaveBeenCalledTimes(2);
+  inspectData(dialog => expect(dialog).toHaveTextContent(`поколение ${next.epoch}`));
 });
-it('public pending state prevents overlapping chat/decision and is reread manually, never polled or resent', async () => {
+it('persisted pending state prevents overlapping chat/decision and is not polled or resent', async () => {
   const api = chatApi();
   api.head = {
     ...history,
@@ -753,16 +804,13 @@ it('public pending state prevents overlapping chat/decision and is reread manual
   await open();
   expect(screen.getByText('Чужая вкладка')).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(screen.getByText('Подробности · история решений, условия и использование'));
-  expect((screen.getByRole('button', { name: 'Сохранить решение' }) as HTMLButtonElement).disabled).toBe(
-    true,
-  );
+  expect(screen.queryByRole('button', { name: 'Сохранить решение' })).toBeNull();
   expect(api.requests.every((r) => r.init.method === 'GET')).toBe(true);
   const count = api.requests.length;
   await act(async () => {});
   expect(api.requests).toHaveLength(count);
 });
-it('policy change after completion withholds publication but recovers committed history on manual refresh', async () => {
+it('policy change after completion withholds publication but recovers committed history through error-only GET retry', async () => {
   const api = chatApi();
   const fetcher: typeof fetch = vi.fn(async (input, init) => {
     const result = await api.fetcher(input, init);
@@ -775,7 +823,7 @@ it('policy change after completion withholds publication but recovers committed 
   await screen.findByRole('alert');
   expect(api.head.turns).toHaveLength(1);
   expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
   await screen.findByRole('heading', { name: 'Ответ · проверьте по источникам' });
   expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
 });
@@ -822,14 +870,14 @@ it('framed panel keeps partial nested fence inert/unpublished until done, EOF an
   await waitFor(() => expect(writer).toBeTruthy());
   await act(async () => {});
   expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
-  expect(screen.queryByText(/Последний ответ/)).toBeNull();
+  noReceipt();
   expect(view.container.querySelector('pre')).toBeNull();
   await act(async () => {
     writer.enqueue(new TextEncoder().encode(done));
   });
   expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
   await act(async () => writer.close());
-  await screen.findByText(/Последний ответ: входных токенов 100/);
+  await receipt();
   expect(view.container.querySelector('pre')?.textContent).toBe(text);
   for (const markdown of view.container.querySelectorAll('.scan-chat-conversation .scan-markdown')) {
     expect(markdown.querySelector('script,img,iframe')).toBeNull();
@@ -874,18 +922,23 @@ it.each(['reply', 'source', 'question', 'revision'])(
     send();
     await screen.findByRole('alert');
     expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
-    expect(screen.queryByText(/Последний ответ/)).toBeNull();
+    noReceipt();
     expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(1);
     expect(screen.getByText(/Исходный отчёт/)).toBeTruthy();
   },
 );
-it.each(['cancel', 'scan', 'session', 'error'])(
-  'framed panel %s after partial usage/delta hides delivery without resend or refund claims',
+it.each(['reconnect', 'scan', 'session', 'error'])(
+  'framed panel %s after partial usage/delta fences old delivery; only independent durable GET can recover it',
   async (mode) => {
     const api = chatApi();
     let writer!: ReadableStreamDefaultController<Uint8Array>;
     let errorFrame = '';
+    let postSignal: AbortSignal | null | undefined;
+    let readGate: Promise<void> | undefined;
+    let resumeRead!: () => void;
     const fetcher: typeof fetch = vi.fn(async (input, init) => {
+      if (String(input).endsWith('/chat/context') && readGate) await readGate;
+      if (init?.method === 'POST') postSignal = init.signal;
       const response = await api.fetcher(input, init);
       if (init?.method !== 'POST') return response;
       const frames = (await response.text())
@@ -919,11 +972,24 @@ it.each(['cancel', 'scan', 'session', 'error'])(
         { headers: { 'Content-Type': 'application/x-ndjson' } },
       );
     });
-    const { view, transport, client } = mount(api, fetcher);
+    const { view, transport, client, reconnect } = mount(api, fetcher);
     await open();
     send();
     await waitFor(() => expect(writer).toBeTruthy());
-    if (mode === 'cancel') fireEvent.click(screen.getByRole('button', { name: 'Отменить ожидание чата' }));
+    if (mode === 'reconnect') {
+      const draft = screen.getByLabelText('Вопрос чату');
+      expect(draft).toHaveValue('');
+      expect(screen.getByRole('article', { name: 'Текущий вопрос' })).toHaveTextContent('Что проверить?');
+      readGate = new Promise<void>(resolve => { resumeRead = resolve; });
+      reconnect();
+      expect(postSignal?.aborted).toBe(true);
+      expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'true');
+      expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
+      expect(screen.getByLabelText('Вопрос чату')).toBe(draft);
+      expect(draft).toHaveValue('Что проверить?');
+      expect(screen.queryByRole('article', { name: 'Текущий вопрос' })).toBeNull();
+      await act(async () => resumeRead());
+    }
     else if (mode === 'scan') {
       view.rerender(
         <ScanChatPanel status={{ ...status, scanId: turnId }} transport={transport} client={client} />,
@@ -936,11 +1002,11 @@ it.each(['cancel', 'scan', 'session', 'error'])(
         writer.close();
       });
     await act(async () => {});
-    if (mode === 'scan') {
+    if (mode === 'scan' || mode === 'reconnect') {
       // Returning to the report automatically recovers independently validated durable history.
       await screen.findByRole('heading', { name: 'Ответ · проверьте по источникам' });
     } else expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
-    expect(screen.queryByText(/Последний ответ/)).toBeNull();
+    noReceipt();
     expect(api.head.turns).toHaveLength(1);
     expect(api.head.turns[0].state).toBe('completed');
     expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(1);

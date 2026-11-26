@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
 import { QueryClient } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanChatWidget } from '@/features/scans/ScanChatWidget';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -50,17 +50,33 @@ function mount(fetcher?: typeof fetch, onNavigateSource?: ReportSourceNavigate) 
 }
 async function open() {
   fireEvent.click(screen.getByRole('button', { name: 'Открыть чат по отчёту' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Обновить историю' })).not.toBeDisabled());
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
+  expect(screen.queryByRole('button', { name: 'Обновить историю' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Отменить обновление|Остановить/ })).toBeNull();
   return screen.findByRole('textbox', { name: 'Вопрос чату' });
 }
 
-it('does not mount the panel or read chat until first open; opening only reads', async () => {
+async function citationLink() {
+  const sources = await screen.findByLabelText('Источники ответа');
+  if (!sources.hasAttribute('open')) fireEvent.click(sources.querySelector(':scope > summary')!);
+  const item = sources.querySelector<HTMLDetailsElement>('li > details')!;
+  if (!item.hasAttribute('open')) fireEvent.click(item.querySelector(':scope > summary')!);
+  const link = within(item).getByRole('link', { name: 'Открыть раздел «Возможные секреты»' });
+  expect(link).toBeVisible();
+  return link;
+}
+
+it('preloads the mounted hidden panel with GET only; opening the ready chat performs no extra reads', async () => {
   const { api, transport } = mount();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('Вопрос чату')).not.toBeInTheDocument();
-  expect(api.requests).toHaveLength(0);
-  expect(transport.results).not.toHaveBeenCalled();
+  await waitFor(() => expect(document.getElementById('scan-report-chat')).toHaveAttribute('aria-busy', 'false'));
+  expect(await screen.findByLabelText('Вопрос чату')).not.toBeVisible();
+  expect(api.requests.filter(request => request.path.endsWith('/history'))).toHaveLength(1);
+  expect(transport.results).toHaveBeenCalledTimes(2);
+  expect(api.requests.every(request => request.init.method === 'GET')).toBe(true);
+  const reads = api.requests.length;
   await open();
+  expect(api.requests).toHaveLength(reads);
   expect(screen.getByRole('dialog', { name: 'Ассистент отчёта' })).toBeVisible();
   await waitFor(() => expect(screen.getByLabelText('Вопрос чату')).toHaveFocus());
   expect(api.requests.length).toBeGreaterThan(0);
@@ -125,13 +141,14 @@ it('keeps one in-flight POST alive while minimized, publishes its reply and neve
   expect(signal?.aborted).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Открыть чат по отчёту' }));
   expect(screen.getByText('ИИ готовит ответ')).toBeVisible();
-  expect(input).toHaveValue('Что проверить?');
+  expect(screen.getByRole('article', { name: 'Текущий вопрос' })).toHaveTextContent('Что проверить?');
+  expect(input).toHaveValue('');
   expect(input).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Свернуть чат' }));
   await act(async () => release());
-  await waitFor(() => expect(input).toHaveValue(''));
   await open();
-  expect(screen.getByText(/исходную находку/)).toBeVisible();
+  expect(await screen.findByText(/исходную находку/)).toBeVisible();
+  expect(screen.queryByRole('article', { name: 'Текущий вопрос' })).toBeNull();
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
   expect(api.requests.filter((request) => request.init.method === 'POST')).toHaveLength(1);
 });
@@ -149,7 +166,7 @@ it('dismisses on source navigation without stealing report focus', async () => {
     await open();
     fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: 'Что проверить?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
-    fireEvent.click(await screen.findByRole('link', { name: 'Открыть раздел «Возможные секреты»' }));
+    fireEvent.click(await citationLink());
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() => expect(target).toHaveFocus());
@@ -163,7 +180,7 @@ it('keeps the window open when source navigation is refused', async () => {
   mount(undefined, navigate); await open();
   fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: 'Что проверить?' } });
   fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
-  fireEvent.click(await screen.findByRole('link', { name: 'Открыть раздел «Возможные секреты»' }));
+  fireEvent.click(await citationLink());
   expect(navigate).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('dialog', { name: 'Ассистент отчёта' })).toBeVisible();
 });
@@ -195,9 +212,242 @@ it('enforces the panel UTF-8 limit on controlled drafts and sends Markdown uncha
 
 it('a new parent scope key resets the window and discards the old mounted draft', async () => {
   const { view, client, transport } = mount();
-  await open();
-  fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: 'Старый черновик' } });
+  const oldInput = await open();
+  fireEvent.change(oldInput, { target: { value: 'Старый черновик' } });
   view.rerender(<ScanChatWidget key="new-scope" status={status} client={client} transport={transport} />);
-  expect(screen.queryByLabelText('Вопрос чату')).not.toBeInTheDocument();
+  expect(oldInput).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(await open()).toHaveValue('');
+});
+
+// Explicit Tiptap OverrideEscape stand-in: native target handling queues a blur,
+// and the callback keeps the same retained DOM node. No real frames or sleeps.
+function deferredEditorBlur(input: HTMLElement, stopPropagation = false) {
+  const frames: FrameRequestCallback[] = [];
+  const schedule = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+    frames.push(callback);
+    return frames.length;
+  });
+  const overrideEscape = vi.fn((event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+    window.requestAnimationFrame(() => {
+      input.blur();
+      window.getSelection()?.removeAllRanges();
+    });
+    event.preventDefault();
+    if (stopPropagation) event.stopPropagation();
+  });
+  input.addEventListener('keydown', overrideEscape);
+  return {
+    schedule, overrideEscape,
+    flush: () => act(() => { for (const frame of frames.splice(0)) frame(0); }),
+  };
+}
+async function editorEscape(input: HTMLElement, options: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...options });
+  await act(async () => { input.dispatchEvent(event); });
+  return event;
+}
+
+it('the deferred-blur stand-in really blurs the same refocused node when no widget owns Escape', async () => {
+  const input = document.createElement('textarea');
+  document.body.append(input);
+  try {
+    input.focus();
+    const engine = deferredEditorBlur(input);
+    await editorEscape(input);
+    expect(engine.overrideEscape).toHaveBeenCalledTimes(1);
+    expect(engine.schedule).toHaveBeenCalledTimes(1);
+    input.blur(); input.focus();
+    expect(input).toHaveFocus();
+    engine.flush();
+    expect(document.body).toHaveFocus();
+  } finally { input.remove(); }
+});
+
+it.each([false, true])('owns bare editor Escape before deferred blur can schedule, even if the engine stops propagation=%s', async stopPropagation => {
+  const { api } = mount();
+  const input = await open();
+  await waitFor(() => expect(input).toHaveFocus());
+  fireEvent.change(input, { target: { value: '**Retained** immediate-reopen draft' } });
+  const reads = api.requests.length;
+  const engine = deferredEditorBlur(input, stopPropagation);
+  for (let cycle = 0; cycle < 15; cycle++) {
+    const event = await editorEscape(input);
+    expect(event.defaultPrevented).toBe(true);
+    const launcher = screen.getByRole('button', { name: 'Открыть чат по отчёту' });
+    expect(launcher).toHaveFocus();
+    expect(input).not.toBeVisible();
+    // Commit reopening immediately, before flushing any of the engine's queued frames.
+    fireEvent.click(launcher);
+    expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toBe(input);
+    expect(input).toHaveFocus();
+    engine.flush();
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('**Retained** immediate-reopen draft');
+  }
+  expect(engine.overrideEscape).not.toHaveBeenCalled();
+  expect(engine.schedule).not.toHaveBeenCalled();
+  expect(api.requests).toHaveLength(reads);
+  expect(api.requests.every(request => request.init.method === 'GET')).toBe(true);
+});
+
+it('does not claim already-prevented editor Escape or override the earlier event owner', async () => {
+  mount();
+  const input = await open();
+  await waitFor(() => expect(input).toHaveFocus());
+  const engine = deferredEditorBlur(input);
+  const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  event.preventDefault();
+  await act(async () => { input.dispatchEvent(event); });
+  expect(engine.overrideEscape).toHaveBeenCalledTimes(1);
+  expect(engine.schedule).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog', { name: 'Ассистент отчёта' })).toBeVisible();
+  expect(input).toHaveFocus();
+});
+
+it('leaves composing Escape to the editor without closing the window or swallowing the event', async () => {
+  mount();
+  const input = await open();
+  await waitFor(() => expect(input).toHaveFocus());
+  const engine = deferredEditorBlur(input);
+  const event = await editorEscape(input, { isComposing: true });
+  expect(engine.overrideEscape).toHaveBeenCalledTimes(1);
+  expect(engine.schedule).not.toHaveBeenCalled();
+  expect(event.defaultPrevented).toBe(false);
+  expect(screen.getByRole('dialog', { name: 'Ассистент отчёта' })).toBeVisible();
+  expect(input).toHaveFocus();
+});
+
+it('leaves Escape to the IME when the browser reports key code 229 without isComposing', async () => {
+  mount();
+  const input = await open();
+  await waitFor(() => expect(input).toHaveFocus());
+  const targetHandler = vi.fn();
+  input.addEventListener('keydown', targetHandler);
+  const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'keyCode', { value: 229 });
+  await act(async () => { input.dispatchEvent(event); });
+  expect(targetHandler).toHaveBeenCalledOnce();
+  expect(event.defaultPrevented).toBe(false);
+  expect(input).toHaveFocus();
+});
+
+it.each(['altKey', 'ctrlKey', 'metaKey', 'shiftKey'] as const)('does not turn modified %s+Escape into widget dismissal', async modifier => {
+  mount();
+  const input = await open();
+  await waitFor(() => expect(input).toHaveFocus());
+  const targetHandler = vi.fn();
+  input.addEventListener('keydown', targetHandler);
+  const event = await editorEscape(input, { [modifier]: true });
+  expect(targetHandler).toHaveBeenCalledTimes(1);
+  expect(event.defaultPrevented).toBe(false);
+  expect(screen.getByRole('dialog', { name: 'Ассистент отчёта' })).toBeVisible();
+  expect(input).toHaveFocus();
+});
+
+it.each([
+  { location: 'inline suggestion', className: 'bn-suggestion-menu', role: 'listbox', portal: false },
+  { location: 'inline formatting', className: 'bn-formatting-toolbar', role: 'menu', portal: false },
+  { location: 'controlled portal listbox', className: '', role: 'listbox', portal: true },
+  { location: 'controlled portal menu', className: '', role: 'menu', portal: true },
+])('retains $location ownership even if its target handler removes the menu before bubbling', async ({ className, role, portal }) => {
+  mount();
+  const input = await open();
+  await waitFor(() => expect(input).toHaveFocus());
+  const widget = screen.getByRole('dialog', { name: 'Ассистент отчёта' });
+  const menu = document.createElement('div');
+  menu.id = 'synthetic-editor-menu'; menu.className = className; menu.setAttribute('role', role);
+  (portal ? document.body : widget).append(menu);
+  if (portal) input.setAttribute('aria-controls', menu.id);
+  const dismissMenu = vi.fn(() => { menu.remove(); input.removeAttribute('aria-controls'); });
+  input.addEventListener('keydown', dismissMenu);
+  try {
+    const event = await editorEscape(input);
+    expect(dismissMenu).toHaveBeenCalledTimes(1);
+    // Intentionally not prevented/stopped by this adapter: capture must remember ownership.
+    expect(event.defaultPrevented).toBe(false);
+    expect(widget).toBeVisible();
+    expect(input).toHaveFocus();
+  } finally { menu.remove(); }
+});
+
+it.each(['hidden', 'aria-hidden', 'display-none', 'visibility-hidden'])('ignores a %s menu when claiming bare editor Escape', async visibility => {
+  mount();
+  const input = await open();
+  await waitFor(() => expect(input).toHaveFocus());
+  const menu = document.createElement('div');
+  menu.className = 'bn-suggestion-menu';
+  if (visibility === 'hidden') menu.hidden = true;
+  if (visibility === 'aria-hidden') menu.setAttribute('aria-hidden', 'true');
+  if (visibility === 'display-none') menu.style.display = 'none';
+  if (visibility === 'visibility-hidden') menu.style.visibility = 'hidden';
+  screen.getByRole('dialog', { name: 'Ассистент отчёта' }).append(menu);
+  const engine = deferredEditorBlur(input);
+  await editorEscape(input);
+  expect(engine.overrideEscape).not.toHaveBeenCalled();
+  expect(engine.schedule).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Открыть чат по отчёту' })).toHaveFocus();
+});
+
+it('does not claim Escape while focus belongs to the report outside the retained widget', async () => {
+  mount();
+  const input = await open();
+  const report = document.createElement('button');
+  document.body.append(report);
+  try {
+    report.focus();
+    const event = await editorEscape(report);
+    expect(event.defaultPrevented).toBe(false);
+    const staleTargetEvent = await editorEscape(input);
+    expect(staleTargetEvent.defaultPrevented).toBe(false);
+    expect(screen.getByRole('dialog', { name: 'Ассистент отчёта' })).toBeVisible();
+    expect(report).toHaveFocus();
+  } finally { report.remove(); }
+});
+
+it('leaves Alt+F10 and toolbar-owned Escape-to-text with the composer instead of closing the widget', async () => {
+  const { api } = mount();
+  const input = await open();
+  await waitFor(() => expect(input).toHaveFocus());
+  fireEvent.change(input, { target: { value: 'Keep formatting draft' } });
+  const reads = api.requests.length;
+  const tool = document.createElement('button');
+  tool.type = 'button'; tool.textContent = 'Synthetic composer tool';
+  input.parentElement!.append(tool);
+  const enterToolbar = vi.fn((event: KeyboardEvent) => {
+    if (event.key === 'F10' && event.altKey) { event.preventDefault(); tool.focus(); }
+  });
+  const returnToText = vi.fn((event: KeyboardEvent) => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); input.focus(); }
+  });
+  input.addEventListener('keydown', enterToolbar);
+  tool.addEventListener('keydown', returnToText);
+  fireEvent.keyDown(input, { key: 'F10', altKey: true });
+  expect(enterToolbar).toHaveBeenCalledTimes(1);
+  expect(tool).toHaveFocus();
+  await editorEscape(tool);
+  expect(returnToText).toHaveBeenCalledTimes(1);
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue('Keep formatting draft');
+  expect(screen.getByRole('dialog', { name: 'Ассистент отчёта' })).toBeVisible();
+  expect(api.requests).toHaveLength(reads);
+});
+
+it('leaves Escape in the actual info-dialog portal to its owner, retaining the widget and draft', async () => {
+  const { api } = mount();
+  const input = await open();
+  fireEvent.change(input, { target: { value: 'Retained across info dialog' } });
+  const reads = api.requests.length;
+  const user = userEvent.setup();
+  const trigger = screen.getByRole('button', { name: 'Данные и использование' });
+  await user.click(trigger);
+  const info = screen.getByRole('dialog', { name: 'Данные и использование' });
+  expect(info).toBeVisible();
+  await user.keyboard('{Escape}');
+  expect(info).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+  expect(screen.getByRole('dialog', { name: 'Ассистент отчёта' })).toBeVisible();
+  expect(input).toHaveValue('Retained across info dialog');
+  expect(api.requests).toHaveLength(reads);
 });

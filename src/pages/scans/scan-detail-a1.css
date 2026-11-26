@@ -972,6 +972,66 @@
 .report-v2 .scan-a1__report-nav a:first-child { background: var(--a1-surface); color: var(--a1-ink); }
 .report-v2 .scan-a1__report-nav a:hover { background: #29263c; color: var(--a1-ink); }
 
+.report-v2 .scan-a1__tab-bar,
+.report-v2 .scan-a1__tab-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.report-v2 .scan-a1__tab-bar {
+  justify-content: space-between;
+  margin: 20px 0 24px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--a1-line);
+}
+.report-v2 .scan-a1__tab,
+.report-v2 .scan-a1__tab-bar .scan-a1__chat-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 1px solid var(--report-control-line);
+  border-radius: 10px;
+  color: var(--a1-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+}
+.report-v2 .scan-a1__tab-bar .scan-a1__chat-action {
+  border-color: transparent;
+  color: var(--a1-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.report-v2 .scan-a1__tab:hover,
+.report-v2 .scan-a1__tab-bar .scan-a1__chat-action:hover {
+  background: var(--a1-surface);
+}
+.report-v2 .scan-a1__tab[data-state='active'] {
+  background: var(--a1-accent);
+  border-color: var(--a1-accent);
+  color: var(--a1-bg);
+}
+@media (forced-colors: active) {
+  .report-v2 .scan-a1__tab[data-state='active'] {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+.report-v2 .scan-a1__tab-panel { min-width: 0; }
+.report-v2 .scan-a1__tab-panel[hidden] { display: none; }
+.report-v2 .scan-a1__tab-panel:focus-visible {
+  outline: 2px solid var(--a1-accent);
+  outline-offset: 3px;
+}
+.report-v2 .scan-a1__tab-panels .scan-a1__coverage {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  column-gap: 24px;
+}
 .report-v2 .scan-a1__grid {
   grid-template-columns: minmax(0, 1fr) 280px;
   align-items: start;
@@ -1104,7 +1164,7 @@
 .report-v2 .scan-a1__terminal-progress { margin-bottom: 8px; }
 .report-v2 :is(a, button, select, input, summary):focus-visible { outline: 2px solid var(--a1-accent); outline-offset: 3px; }
 .report-v2 :is(.report-v2__new-scan, .scan-report-quick-filters button, .scan-report-numbered-pages button):hover:not(:disabled):not([aria-disabled='true']):not([aria-pressed='true']):not([aria-current='page']) { background: #29263c; border-color: #c8b5eb; }
-.report-v2 :is(#scan-a1-findings, #scan-a1-coverage, #scan-report-config, #scan-report-vulnerabilities, #scan-report-secrets) { scroll-margin-top: 24px; }
+.report-v2 :is(#scan-a1-findings, #scan-a1-coverage, #report-coverage-heading, #scan-report-config, #scan-report-config-heading, #scan-report-vulnerabilities, #scan-report-vulnerabilities-heading, #scan-report-secrets, #scan-report-secrets-heading) { scroll-margin-top: 24px; }
 @media (max-width: 1023px) {
   .report-v2 .scan-a1__grid { grid-template-columns: minmax(0, 1fr); }
   .report-v2 .report-v2__coverage { padding: 20px; }

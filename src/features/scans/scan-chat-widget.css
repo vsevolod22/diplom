@@ -165,6 +165,10 @@
   cursor: pointer;
 }
 .scan-chat-widget .scan-a1__chat .scan-chat-send:hover:not(:disabled) { background: #e0ff98; }
+.scan-chat-widget .scan-a1__chat .scan-chat-send:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
 .scan-chat-widget .scan-a1__chat .scan-chat-send:disabled { background: #414054; color: #c2bfd1; cursor: not-allowed; }
 .scan-chat-widget :is(.bn-suggestion-menu, .bn-grid-suggestion-menu, .bn-menu-dropdown, .bn-popover-content) { box-sizing: border-box; max-width: calc(100vw - 32px); max-height: min(300px, 40dvh); overflow: auto; overscroll-behavior: contain; }
 .scan-chat-widget .bn-formatting-toolbar { flex-wrap: wrap; max-width: calc(100vw - 32px); }

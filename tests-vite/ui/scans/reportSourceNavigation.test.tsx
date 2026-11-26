@@ -1,8 +1,10 @@
+import { chooseScanSelect } from './scanSelectTestUtils';
 import '@testing-library/jest-dom/vitest';
-import { Profiler } from 'react';
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
@@ -84,6 +86,9 @@ const completed: ScanStatus = {
     vuln: { check: 'vuln', coverage: 'image', outcome: 'checked', findingCount: 1 },
   },
 };
+const findingsName = 'Находки и исправления';
+const aiName = 'Объяснение ИИ';
+const filterName = 'Показать находки';
 const prose = 'Сверьте находки с исходным отчётом перед обновлением пакетов.';
 const recovered = summaryReplySchema.parse({
   ...binding,
@@ -146,7 +151,7 @@ function transportFor(): ScanTransport {
     ),
   };
 }
-function mount(commitProbe?: () => void) {
+function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   clients.push(client);
   transitionScanSession('navigation-owner', client, true);
@@ -154,36 +159,44 @@ function mount(commitProbe?: () => void) {
   const session = scanSession();
   const scope: LiveContext['scope'] = ['live-scans', session.generation, session.subject!];
   const transport = transportFor();
+  const router = createMemoryRouter([{ path: '/scans/:scanId', element: <ScanDetailPage /> }], {
+    initialEntries: [`/scans/${binding.scanId}`],
+  });
   const view = render(
     <QueryClientProvider client={client}>
       <LiveScanContext.Provider value={{ scope, transport }}>
-        <MemoryRouter initialEntries={[`/scans/${binding.scanId}`]}>
-          <Routes>
-            <Route
-              path="/scans/:scanId"
-              element={
-                commitProbe ? (
-                  <Profiler id="source-navigation-race" onRender={commitProbe}>
-                    <ScanDetailPage />
-                  </Profiler>
-                ) : (
-                  <ScanDetailPage />
-                )
-              }
-            />
-          </Routes>
-        </MemoryRouter>
+        <RouterProvider router={router} />
       </LiveScanContext.Provider>
     </QueryClientProvider>,
   );
-  return { ...view, client, scope, transport };
+  return { ...view, client, scope, transport, router };
 }
+
+async function chooseFindingCategory(label: string) {
+  const panel = await screen.findByRole('tabpanel', { name: findingsName });
+  const select = within(panel).getByRole('combobox', { name: filterName });
+  await chooseScanSelect(select, label);
+  expect(select).toHaveTextContent(label);
+  return panel;
+}
+
+async function selectTab(name: string) {
+  await userEvent.setup({ skipHover: true }).click(await screen.findByRole('tab', { name }));
+  const panel = screen.getByRole('tabpanel', { name });
+  expect(panel).toBeVisible();
+  return panel;
+}
+
 async function explanation() {
-  await screen.findByText(prose);
-  const summary = screen.getByText('Прочитать объяснение и проверить его источники', { selector: 'summary' });
+  const panel = await selectTab(aiName);
+  const summary = await within(panel).findByText('Прочитать объяснение и проверить его источники', {
+    selector: 'summary',
+  });
+  expect(summary).toBeVisible();
   expect(summary.closest('details')).not.toHaveAttribute('open');
   fireEvent.click(summary);
-  return screen.getByLabelText('Источники абзаца 1');
+  expect(within(panel).getByText(prose)).toBeVisible();
+  return panel;
 }
 function assertNoDispatch() {
   expect(requests.some((call) => call.method !== 'GET')).toBe(false);
@@ -260,65 +273,84 @@ it('category allowlist and links are fixed local sections, with no usable anchor
 
 it.each([
   {
-    from: 'secret',
+    from: 'Возможные секреты',
     category: 'vuln',
-    value: 'cve',
     label: 'Уязвимости пакетов',
     id: 'scan-report-vulnerabilities-heading',
   },
   {
-    from: 'cve',
+    from: 'Уязвимости пакетов',
     category: 'secret',
-    value: 'secret',
     label: 'Возможные секреты',
     id: 'scan-report-secrets-heading',
   },
-])(
-  'recovered AI citation reveals hidden $category section THEN focuses its real canonical heading without auto POST/translation',
+] as const)(
+  'recovered AI citation reveals the $category section in findings and focuses its canonical heading without auto POST/translation',
   async (test) => {
-    mount();
-    const sources = await explanation();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Показать находки' }), {
-      target: { value: test.from },
-    });
+    const view = mount();
+    const findings = await chooseFindingCategory(test.from);
     const heading = document.getElementById(test.id)!;
+    expect(heading).toBeInTheDocument();
     expect(heading).not.toBeVisible();
+    const ai = await explanation();
+    expect(findings).not.toBeVisible();
+    scroll.mockClear();
+    const sources = within(ai).getByLabelText('Источники абзаца 1');
     const link = within(sources).getByRole('link', { name: `Открыть раздел «${test.label}»` });
-    expect(link).toHaveAttribute('href', `#${reportSourceTargets[test.category as 'secret' | 'vuln']}`);
+    const anchor = `#${reportSourceTargets[test.category]}`;
+    expect(link).toBeVisible();
+    expect(link).toHaveAttribute('href', anchor);
     expect(sources).toHaveTextContent('Переход к разделу, не к точной находке');
     expect(sources.querySelector('details')).toBeNull();
     fireEvent.click(link);
     await waitFor(() => expect(heading).toHaveFocus());
+    expect(view.router.state.location.hash).toBe(anchor);
+    expect(screen.getByRole('tabpanel', { name: findingsName })).toBe(findings);
     expect(heading).toBeVisible();
-    expect(screen.getByRole('combobox', { name: 'Показать находки' })).toHaveValue(test.value);
+    expect(within(findings).getByRole('combobox', { name: filterName })).toHaveTextContent(test.label);
     expect(scroll).toHaveBeenCalled();
-    expect(document.querySelectorAll('.scan-vuln-row details[open]')).toHaveLength(0);
+    expect(findings.querySelectorAll('.scan-vuln-row details[open]')).toHaveLength(0);
+
+    const settledRequests = requests.slice();
+    await act(async () => view.router.navigate(-1));
+    expect(screen.getByRole('tabpanel', { name: aiName })).toBe(ai);
+    expect(link).toBeVisible();
+    expect(findings).not.toBeVisible();
+    await act(async () => view.router.navigate(1));
+    expect(screen.getByRole('tabpanel', { name: findingsName })).toBe(findings);
+    expect(heading).toBeVisible();
+    expect(heading).toHaveFocus();
+    expect(requests).toEqual(settledRequests);
+    expect(requests.filter(({ path }) => path.endsWith('/llm/summary'))).toHaveLength(1);
     assertNoDispatch();
   },
 );
 
 it('configuration citation resets the category and focuses the real configuration heading, not AI duplicate details', async () => {
   mount();
-  const sources = await explanation();
-  fireEvent.change(screen.getByRole('combobox', { name: 'Показать находки' }), {
-    target: { value: 'secret' },
-  });
+  const findings = await chooseFindingCategory('Возможные секреты');
+  const ai = await explanation();
+  const sources = within(ai).getByLabelText('Источники абзаца 1');
+  scroll.mockClear();
   fireEvent.click(within(sources).getByRole('link', { name: 'Открыть раздел «Настройки образа»' }));
   await waitFor(() => expect(document.getElementById('scan-report-config-heading')).toHaveFocus());
-  expect(screen.getByRole('combobox', { name: 'Показать находки' })).toHaveValue('all');
+  expect(screen.getByRole('tabpanel', { name: findingsName })).toBe(findings);
+  expect(within(findings).getByRole('combobox', { name: filterName })).toHaveTextContent('Все категории');
   expect(document.getElementById('scan-report-config-heading')).toBeVisible();
   assertNoDispatch();
 });
 
 it('full-report source link resets a hidden category and focuses findings, not an exact off-page finding', async () => {
   mount();
-  await explanation();
-  fireEvent.change(screen.getByRole('combobox', { name: 'Показать находки' }), {
-    target: { value: 'secret' },
-  });
-  fireEvent.click(screen.getByRole('link', { name: 'Полный отчёт сканеров · находки и исправления' }));
-  await waitFor(() => expect(screen.getByRole('heading', { name: 'Находки и исправления' })).toHaveFocus());
-  expect(screen.getByRole('combobox', { name: 'Показать находки' })).toHaveValue('all');
+  const findings = await chooseFindingCategory('Возможные секреты');
+  const ai = await explanation();
+  scroll.mockClear();
+  fireEvent.click(within(ai).getByRole('link', { name: 'Полный отчёт сканеров · находки и исправления' }));
+  expect(screen.getByRole('tabpanel', { name: findingsName })).toBe(findings);
+  const heading = within(findings).getByRole('heading', { name: findingsName });
+  await waitFor(() => expect(heading).toHaveFocus());
+  expect(heading).toBeVisible();
+  expect(within(findings).getByRole('combobox', { name: filterName })).toHaveTextContent('Все категории');
   expect(document.getElementById('scan-report-vulnerabilities-heading')).toBeVisible();
   assertNoDispatch();
 });
@@ -327,14 +359,13 @@ it.each(['snapshot', 'session'] as const)(
   'click-time %s replacement fences an already rendered citation before category change/focus',
   async (change) => {
     const view = mount();
-    const sources = await explanation();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Показать находки' }), {
-      target: { value: 'secret' },
-    });
-    const select = screen.getByRole('combobox', { name: 'Показать находки' });
-    select.focus();
+    await chooseFindingCategory('Возможные секреты');
+    const ai = await explanation();
+    const sources = within(ai).getByLabelText('Источники абзаца 1');
+    scroll.mockClear();
     const heading = document.getElementById('scan-report-vulnerabilities-heading')!;
     const link = within(sources).getByRole('link', { name: 'Открыть раздел «Уязвимости пакетов»' });
+    expect(link).toBeVisible();
     link.addEventListener(
       'click',
       () => {
@@ -348,24 +379,27 @@ it.each(['snapshot', 'session'] as const)(
       { once: true },
     );
     fireEvent.click(link);
+    expect(view.router.state.location.hash).toBe('#scan-tab-ai');
+    expect(screen.getByRole('tabpanel', { name: aiName })).toBe(ai);
     expect(heading).not.toHaveFocus();
-    expect(select).toHaveValue('secret');
     expect(scroll).not.toHaveBeenCalled();
+    const findings = await selectTab(findingsName);
+    expect(within(findings).getByRole('combobox', { name: filterName })).toHaveTextContent('Возможные секреты');
+    expect(heading).not.toBeVisible();
     assertNoDispatch();
   },
 );
 
 it('query error retaining identical data before the old link handler cannot change category or focus', async () => {
   const view = mount();
-  const sources = await explanation();
-  fireEvent.change(screen.getByRole('combobox', { name: 'Показать находки' }), {
-    target: { value: 'secret' },
-  });
-  const select = screen.getByRole('combobox', { name: 'Показать находки' });
-  select.focus();
+  await chooseFindingCategory('Возможные секреты');
+  const ai = await explanation();
+  const sources = within(ai).getByLabelText('Источники абзаца 1');
+  scroll.mockClear();
   const heading = document.getElementById('scan-report-vulnerabilities-heading')!;
   const focus = vi.spyOn(heading, 'focus');
   const link = within(sources).getByRole('link', { name: 'Открыть раздел «Уязвимости пакетов»' });
+  expect(link).toBeVisible();
   const queryKey = [...view.scope, 'scan', binding.scanId];
   const query = view.client.getQueryCache().find({ queryKey, exact: true })!;
   const identicalData = query.state.data;
@@ -385,58 +419,72 @@ it('query error retaining identical data before the old link handler cannot chan
         query.state.status === 'error' &&
         query.state.data === identicalData &&
         link.isConnected &&
-        (select as HTMLSelectElement).value === 'secret' &&
-        !select.matches(':disabled');
+        !link.closest('[hidden]') &&
+        view.router.state.location.hash === '#scan-tab-ai';
     },
     { once: true },
   );
   fireEvent.click(link);
   expect(oldRenderedLinkObserved).toBe(true);
   expect(view.client.getQueryState(queryKey)?.data).toBe(identicalData);
-  expect(select).toHaveValue('secret');
+  expect(view.router.state.location.hash).toBe('#scan-tab-ai');
+  const select = await screen.findByRole('combobox', { name: filterName });
+  expect(select).toBeDisabled();
+  expect(select).toHaveTextContent('Возможные секреты');
   expect(focus).not.toHaveBeenCalled();
   expect(heading).not.toHaveFocus();
   expect(scroll).not.toHaveBeenCalled();
   assertNoDispatch();
 });
 
-it('query error retaining identical data after category commit fences the pending passive focus effect', async () => {
-  let beforeFocus: (() => void) | undefined;
-  const view = mount(() => beforeFocus?.());
-  const sources = await explanation();
-  fireEvent.change(screen.getByRole('combobox', { name: 'Показать находки' }), {
-    target: { value: 'secret' },
-  });
-  const select = screen.getByRole('combobox', { name: 'Показать находки' });
-  select.focus();
+it('query error retaining identical data after tab and category reveal fences the pending focus effect', async () => {
+  const view = mount();
+  const findings = await chooseFindingCategory('Возможные секреты');
   const heading = document.getElementById('scan-report-vulnerabilities-heading')!;
+  const previousHeading = document.getElementById('scan-report-secrets-heading')!;
+  expect(previousHeading).toBeVisible();
+  expect(heading).not.toBeVisible();
+  const ai = await explanation();
+  const sources = within(ai).getByLabelText('Источники абзаца 1');
+  scroll.mockClear();
   const focus = vi.spyOn(heading, 'focus');
+  expect(findings).not.toBeVisible();
+  expect(heading).not.toHaveFocus();
   const queryKey = [...view.scope, 'scan', binding.scanId];
   const query = view.client.getQueryCache().find({ queryKey, exact: true })!;
   const identicalData = query.state.data;
   expect(query.state.status).toBe('success');
   let admittedCommitObserved = false;
-  beforeFocus = () => {
-    // Profiler fires during commit, after category reveal but before passive navigation focus.
-    if ((select as HTMLSelectElement).value !== 'cve') return;
-    beforeFocus = undefined;
+  const removeAttribute = findings.removeAttribute.bind(findings);
+  vi.spyOn(findings, 'removeAttribute').mockImplementation((name) => {
+    const revealsPanel = name === 'hidden' && findings.hasAttribute('hidden');
+    removeAttribute(name);
+    if (!revealsPanel) return;
+    // The DOM reveal happens after category visibility changes, before passive focus or observer delivery.
     admittedCommitObserved =
       query.state.status === 'success' &&
       query.state.data === identicalData &&
       heading.isConnected &&
       !heading.closest('[hidden]') &&
-      document.activeElement === select;
+      !!previousHeading.closest('[hidden]') &&
+      document.activeElement !== heading &&
+      focus.mock.calls.length === 0;
     query.setState({
       status: 'error',
       error: new ScanHttpError(503, 'SCANNER_UNAVAILABLE'),
       fetchStatus: 'idle',
     });
-  };
-  fireEvent.click(within(sources).getByRole('link', { name: 'Открыть раздел «Уязвимости пакетов»' }));
+  });
+  const link = within(sources).getByRole('link', { name: 'Открыть раздел «Уязвимости пакетов»' });
+  expect(link).toBeVisible();
+  await act(async () => {
+    fireEvent.click(link);
+  });
   expect(admittedCommitObserved).toBe(true);
   expect(query.state.status).toBe('error');
   expect(query.state.data).toBe(identicalData);
-  expect(select).toHaveValue('cve');
+  expect(view.router.state.location.hash).toBe('#scan-report-vulnerabilities');
+  expect(screen.getByRole('combobox', { name: filterName })).toHaveTextContent('Уязвимости пакетов');
   expect(focus).not.toHaveBeenCalled();
   expect(heading).not.toHaveFocus();
   expect(scroll).not.toHaveBeenCalled();
@@ -445,7 +493,10 @@ it('query error retaining identical data after category commit fences the pendin
 
 it('recoverable stale status removes AI navigation and leaves retained scanner controls disabled', async () => {
   const view = mount();
-  await explanation();
+  const ai = await explanation();
+  const sources = within(ai).getByLabelText('Источники абзаца 1');
+  const link = within(sources).getByRole('link', { name: 'Открыть раздел «Уязвимости пакетов»' });
+  expect(link).toBeVisible();
   vi.mocked(view.transport.get).mockRejectedValueOnce(new ScanHttpError(503, 'SCANNER_UNAVAILABLE'));
   await act(async () => {
     await view.client.invalidateQueries({ queryKey: [...view.scope, 'scan', binding.scanId] });
@@ -453,8 +504,13 @@ it('recoverable stale status removes AI navigation and leaves retained scanner c
   await waitFor(() =>
     expect(view.client.getQueryState([...view.scope, 'scan', binding.scanId])?.status).toBe('error'),
   );
-  expect(screen.queryByRole('link', { name: 'Открыть раздел «Уязвимости пакетов»' })).not.toBeInTheDocument();
-  expect(screen.getByRole('combobox', { name: 'Показать находки' })).toBeDisabled();
+  expect(ai).not.toBeInTheDocument();
+  expect(link).not.toBeInTheDocument();
+  expect(screen.queryByRole('tablist', { name: 'Разделы отчёта' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: findingsName })).toBeVisible();
+  const select = screen.getByRole('combobox', { name: filterName });
+  expect(select).toBeVisible();
+  expect(select).toBeDisabled();
   expect(
     screen
       .getAllByRole('alert')

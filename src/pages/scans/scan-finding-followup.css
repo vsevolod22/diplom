@@ -1,0 +1,27 @@
+/* The retained report disables its fieldset when the scan status becomes stale. */
+.scan-report-interactions:disabled .scan-vuln-row__followup {
+  display: none;
+}
+
+.scan-vuln-row__followup:focus-visible {
+  outline: 2px solid var(--a1-accent, currentColor);
+  outline-offset: 3px;
+}
+
+.scan-finding-followup {
+  overflow-wrap: anywhere;
+}
+
+.scan-finding-followup h3 {
+  font-weight: 650;
+}
+
+.scan-finding-followup__versions {
+  display: grid;
+  gap: 8px;
+}
+
+.scan-finding-followup__versions dt {
+  color: var(--wb-muted);
+  font-size: 0.875rem;
+}

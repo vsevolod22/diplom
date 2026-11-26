@@ -29,7 +29,7 @@ async function read<T>(client: QueryClient, key: QueryKey, controller: AbortCont
 }
 
 /** Mounted inside an owner/session-keyed list; no observer can refetch a whole cursor chain. */
-export function useScanListPages(transport: ScanTransport, scope: readonly unknown[], demo: boolean) {
+export function useScanListPages(transport: ScanTransport, scope: readonly unknown[], demo: boolean, refreshActive = !demo) {
   const client = useQueryClient();
   const instance = useId();
   const baseKey = useRef([...scope, 'list-pages', instance]).current;
@@ -96,7 +96,7 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
   }, [load]);
 
   useEffect(() => {
-    if (demo || !snapshot || pending || error instanceof ScanAccessError || error instanceof ScanListIdentityError ||
+    if (!refreshActive || !snapshot || pending || error instanceof ScanAccessError || error instanceof ScanListIdentityError ||
         refreshError || !transport.capabilities.list || !snapshot.scans.some(isActive)) return;
     const controller = new AbortController();
     refreshRequest.current = controller;
@@ -138,7 +138,7 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
       controller.abort();
       if (refreshRequest.current === controller) refreshRequest.current = null;
     };
-  }, [baseKey, client, demo, error, pending, refreshError, snapshot, transport]);
+  }, [baseKey, client, refreshActive, error, pending, refreshError, snapshot, transport]);
 
   return {
     snapshot, pending, error, refreshError, refreshPending,

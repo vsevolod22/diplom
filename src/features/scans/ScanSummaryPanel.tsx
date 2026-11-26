@@ -1,6 +1,8 @@
 import {
   useCallback,
+  useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -8,6 +10,7 @@ import {
   useSyncExternalStore,
   type MouseEvent,
 } from 'react';
+import { UNSAFE_LocationContext } from 'react-router-dom';
 import {
   REPORT_AUTOMATION_REVISION,
   persistReportPreferences,
@@ -58,7 +61,9 @@ import {
 } from '@/shared/api/scans/llmSummaryClient';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
-import { Alert, Button } from '@/shared/ui/scan-primitives';
+import { Alert, Button, Skeleton } from '@/shared/ui/scan-primitives';
+import { clarifyCitedPackageNames } from './citedPackageNames';
+import { summaryContextId, summaryFragmentId, summaryParagraphId, summarySourcesId } from './summaryFragment';
 import './scan-summary-panel.css';
 
 const summaryPhases = {
@@ -70,7 +75,7 @@ const summaryPhases = {
 } as const;
 type SummaryPhase = keyof typeof summaryPhases;
 
-function SummaryProgress({ phase }: { phase: SummaryPhase }) {
+function SummaryProgress({ phase, lookup }: { phase: SummaryPhase; lookup: boolean }) {
   const [startedAt] = useState(() => Date.now());
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -81,20 +86,31 @@ function SummaryProgress({ phase }: { phase: SummaryPhase }) {
     return () => window.clearInterval(timer);
   }, [startedAt]);
   return (
-    <div className="scan-summary-progress" data-phase={phase}>
-      <p role="status" aria-atomic="true">
-        <span className="scan-summary-progress__indicator" aria-hidden="true">
-          <Activity size={18} />
-        </span>
+    <div className="scan-summary-progress" data-phase={phase} data-lookup={lookup || undefined}>
+      {lookup ? (
+        <div className="grid gap-3" aria-hidden="true" data-summary-loading="">
+          <Skeleton className="h-4 w-40 max-w-full" />
+          <Skeleton className="h-3 w-full max-w-lg" />
+          <Skeleton className="h-3 w-3/4 max-w-sm" />
+        </div>
+      ) : null}
+      <p role="status" aria-atomic="true" className={lookup ? 'sr-only' : undefined}>
+        {!lookup ? (
+          <span className="scan-summary-progress__indicator" aria-hidden="true">
+            <Activity size={18} />
+          </span>
+        ) : null}
         <span>
           <span className="sr-only">Готовим разбор… </span>
           {summaryPhases[phase]}
         </span>
       </p>
       <progress aria-label="Подготовка ИИ-отчёта" />
-      <small>
-        Точный процент пока неизвестен. Исходные находки доступны в разделе «Находки и исправления».
-      </small>
+      {!lookup ? (
+        <small>
+          Точный процент пока неизвестен. Исходные находки доступны в разделе «Находки и исправления».
+        </small>
+      ) : null}
       {seconds >= 10 ? <small className="scan-summary-progress__elapsed">Ожидание: {seconds} с</small> : null}
     </div>
   );
@@ -107,6 +123,13 @@ type Props = {
   onNavigateSource?: ReportSourceNavigate;
 };
 const sessionKey = () => JSON.stringify(scanSession());
+const contextTitle = 'На каких данных построен разбор';
+
+function summaryFailure(error: unknown): SummaryError | string {
+  if (error instanceof SummaryError) return error;
+  if (error instanceof UsageError) return new SummaryError('LLM_QUOTA_UNAVAILABLE');
+  return summaryErrorMessage(error);
+}
 export function ScanSummaryPanel(props: Props) {
   const session = useSyncExternalStore(subscribeScanSession, sessionKey, sessionKey);
   const preferences = useReportPreferences();
@@ -167,6 +190,31 @@ export function ScanSummaryPanel(props: Props) {
     />
   );
 }
+
+function jumpToSummarySection(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+    return;
+
+  const link = event.currentTarget;
+  const id = summaryFragmentId(link.hash);
+  const target = id ? link.ownerDocument.getElementById(id) : null;
+  if (!target) return;
+
+  event.preventDefault();
+  revealSummarySection(target, true);
+}
+
+function revealSummarySection(target: HTMLElement, focus: boolean) {
+  const details = target.closest<HTMLDetailsElement>('.scan-summary-explanation');
+  if (details) {
+    // Also interrupt a manual reveal in progress so the jump lands at the final position.
+    details.dataset.contentsJump = '';
+    details.open = true;
+  }
+  if (focus) target.focus({ preventScroll: true });
+  target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+}
+
 function SummaryScope({
   status,
   transport,
@@ -196,9 +244,10 @@ function SummaryScope({
     allowSummaryAutomation(preferences, accepted);
   const [context, setContext] = useState<SummaryContext | null>(null);
 
-  const [pending, setPending] = useState(false);
+  const [operation, setOperation] = useState<'lookup' | 'generation' | null>(() => current() ? 'lookup' : null);
+  const pending = operation !== null;
   const [phase, setPhase] = useState<SummaryPhase>('context');
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<string | SummaryError>('');
   const [postFailure, setPostFailure] = useState<SummaryFailureDiagnostic | null>(null);
   const [quotaBlock, setQuotaBlock] = useState<Extract<LlmUsage, { available: true }> | null>(null);
   const [unsupportedReport, setUnsupportedReport] = useState(false);
@@ -211,6 +260,21 @@ function SummaryScope({
   const generation = useRef(0);
   const contextRef = useRef<SummaryContext | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const contentsLabelId = useId();
+  // The report supplies router context, but the summary can also render on its own.
+  const location = useContext(UNSAFE_LocationContext)?.location;
+  const initialIntent = useRef<SummaryIntent | undefined>(
+    summaryFragmentId(location?.hash ?? '') ? undefined : 'automatic',
+  );
+  const resultReady = !!result && !pending;
+  useEffect(() => {
+    const id = summaryFragmentId(location?.hash ?? '');
+    const section = panel.current;
+    if (!id || !resultReady || !section || section.closest('[hidden], [inert]')) return;
+    const target = section.ownerDocument.getElementById(id);
+    if (target && section.contains(target)) revealSummarySection(target, false);
+  }, [location, resultReady]);
   const explanationToggle = useRef<HTMLElement>(null);
   const retryOrCancel = useRef<HTMLButtonElement | null>(null);
   const restoreActionFocus = useRef(false);
@@ -250,7 +314,7 @@ function SummaryScope({
   }
   function stop() {
     invalidateRequest();
-    setPending(false);
+    setOperation(null);
     setResult(null);
     setPostFailure(null);
     setQuotaBlock(null);
@@ -300,7 +364,7 @@ function SummaryScope({
     const controller = new AbortController();
     request.current = controller;
     const version = ++generation.current;
-    setPending(true);
+    setOperation('lookup');
     setPhase('context');
     setMissingResult(false);
     setMessage('');
@@ -393,15 +457,13 @@ function SummaryScope({
       setContext(null);
       setResult(null);
       setPostFailure(null);
-      setMessage(
-        summaryErrorMessage(error instanceof UsageError ? new SummaryError('LLM_QUOTA_UNAVAILABLE') : error),
-      );
+      setMessage(summaryFailure(error));
     } finally {
       clearTimeout(deadline);
       controller.abort();
       if (generation.current === version) {
         request.current = null;
-        setPending(false);
+        setOperation(null);
       }
     }
     if (
@@ -444,7 +506,8 @@ function SummaryScope({
       setUnsupportedReport(false);
       setMessage('Сессия изменилась. Откройте отчёт заново.');
     });
-    void refresh('automatic');
+    // A copied link is a passive saved-result lookup, even on a cache miss.
+    void refresh(initialIntent.current);
     // Focus and reconnect never create generation intent or discard a verified cached reply.
     return () => {
       invalidateRequest();
@@ -474,7 +537,7 @@ function SummaryScope({
     const version = ++generation.current;
     request.current = controller;
 
-    setPending(true);
+    setOperation('generation');
     setMissingResult(false);
     setPhase('waiting');
     setResult(null);
@@ -578,9 +641,7 @@ function SummaryScope({
             ? error.code === 'DISCLOSURE'
               ? 'Условия ИИ-разбора изменились. Проверьте настройки аккаунта.'
               : 'Не удалось подготовить разбор. Отчёт сканеров доступен; можно повторить вручную.'
-            : summaryErrorMessage(
-                error instanceof UsageError ? new SummaryError('LLM_QUOTA_UNAVAILABLE') : error,
-              ),
+            : summaryFailure(error),
         );
       }
     } finally {
@@ -588,7 +649,7 @@ function SummaryScope({
       controller.abort();
       if (generation.current === version) {
         request.current = null;
-        setPending(false);
+        setOperation(null);
       }
     }
   }
@@ -615,19 +676,35 @@ function SummaryScope({
   const showConsent = !authorized && !result && !unsupportedReport && status.state === 'completed' &&
     !!context?.enabled && !!(paidDisclosure || freeDisclosure);
   const showSavedCheck = !!client.existing && canReadSummary(context);
+  const capacityFailure = message instanceof SummaryError && message.code === 'LLM_HISTORY_CAPACITY' ? message : null;
+  const failureMessage = capacityFailure
+    ? 'Хранилище ИИ-разборов заполнено. Находки сканеров доступны.'
+    : typeof message === 'string' ? message : summaryErrorMessage(message);
   const failure = unsupportedReport
     ? 'ИИ-разбор недоступен для этого формата отчёта. Исходные результаты доступны в разделе «Находки и исправления».'
     : optInFailed
       ? 'Не удалось сохранить настройку. Авторазбор не включён.'
-      : message ||
+      : failureMessage ||
         (status.state !== 'completed'
           ? 'ИИ-разбор доступен только для полностью завершённой проверки. Сохранённые находки доступны в отчёте.'
           : context && !context.enabled
             ? 'ИИ-разбор сейчас недоступен. Отчёт сканеров доступен.'
             : '');
+  const paragraphs =
+    result?.reply.hypotheses.map((paragraph, index) => {
+      const sources = result.sources.filter((source) => paragraph.citations.includes(source.findingId));
+      return {
+        number: index + 1,
+        id: summaryParagraphId(index + 1),
+        text: clarifyCitedPackageNames(paragraph.text, sources.map((source) => source.finding)),
+        sources,
+      };
+    }) ?? [];
+  const sourcedParagraphs = paragraphs.filter((paragraph) => paragraph.sources.length > 0);
 
   return (
     <section
+      ref={panel}
       className="scan-a1__ai scan-summary-panel"
       data-state={pending ? 'loading' : result ? 'result' : failure ? 'error' : 'empty'}
       aria-labelledby="scan-a1-ai"
@@ -649,7 +726,47 @@ function SummaryScope({
           Разбор ИИ — не заключение о безопасности. Сверяйте выводы с отчётом сканеров.
         </p>
       </header>
-      {paidDisclosure ? (
+      {result ? (
+        <nav className="scan-summary-panel__contents" aria-labelledby={contentsLabelId}>
+          <h4 id={contentsLabelId}>Содержание</h4>
+          <a href={`#${summaryContextId}`} onClick={jumpToSummarySection}>
+            {contextTitle}
+          </a>
+          {paragraphs.length > 0 ? (
+            <div className="scan-summary-panel__contents-row">
+              <span>Абзацы объяснения</span>
+              <ul role="list" aria-label="Абзацы объяснения">
+                {paragraphs.map(({ id, number }) => (
+                  <li key={id}>
+                    <a href={`#${id}`} aria-label={`К абзацу ${number}`} onClick={jumpToSummarySection}>
+                      {number}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {sourcedParagraphs.length > 0 ? (
+            <div className="scan-summary-panel__contents-row">
+              <span>Источники по абзацам</span>
+              <ul role="list" aria-label="Источники по абзацам">
+                {sourcedParagraphs.map(({ id, number }) => (
+                  <li key={id}>
+                    <a
+                      href={`#${summarySourcesId(number)}`}
+                      aria-label={`К источникам абзаца ${number}`}
+                      onClick={jumpToSummarySection}
+                    >
+                      {number}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </nav>
+      ) : null}
+      {paidDisclosure && operation !== 'lookup' && !capacityFailure ? (
         <div className="scan-summary-panel__terms" id="scan-summary-provider-terms">
           <OpenAiDisclosure disclosure={paidDisclosure} />
           <p className="scan-summary-panel__limits">
@@ -685,7 +802,7 @@ function SummaryScope({
           </div>
         </div>
       ) : null}
-      {showConsent ? (
+      {showConsent && !pending ? (
         <div className="scan-summary-panel__consent">
           {freeDisclosure ? (
             <div className="scan-summary-panel__terms" id="scan-summary-provider-terms">
@@ -723,7 +840,7 @@ function SummaryScope({
       ) : null}
       {pending ? (
         <div className="scan-summary-panel__pending">
-          <SummaryProgress phase={phase} />
+          <SummaryProgress phase={phase} lookup={operation === 'lookup'} />
           <button
             ref={trackAction}
             className="scan-button scan-button--secondary"
@@ -739,11 +856,11 @@ function SummaryScope({
       ) : null}
 
       {failure && !pending && !result ? (
-        <div className="scan-summary-panel__failure">
+        <div className="scan-summary-panel__failure" data-capacity={!!capacityFailure || undefined}>
           <Alert role="alert" tone="warning">
             {failure}
           </Alert>
-          {!quotaBlock && !unsupportedReport && (showSavedCheck || postFailure) ? (
+          {!capacityFailure && !quotaBlock && !unsupportedReport && (showSavedCheck || postFailure) ? (
             <p id="scan-summary-retry-help">
               {showSavedCheck ? 'Сначала проверьте сохранённый разбор: эта проверка не отправляет запрос провайдеру. ' : null}
               Кнопка «Повторить разбор» может отправить новый запрос.{' '}
@@ -752,7 +869,15 @@ function SummaryScope({
                 : postFailure ? 'Предыдущий запрос уже мог быть обработан.' : null}
             </p>
           ) : null}
-          {quotaBlock && current() ? (
+          {capacityFailure ? (
+            client.existing ? (
+              <div className="scan-summary-panel__actions">
+                <button ref={trackAction} className="scan-button scan-button--secondary" type="button" disabled={!current()} onClick={() => void refresh()}>
+                  Проверить сохранённый разбор
+                </button>
+              </div>
+            ) : null
+          ) : quotaBlock && current() ? (
             <>
               <p>
                 <a href="/account#account-ai-limits">Лимиты ИИ — в аккаунте</a>
@@ -795,37 +920,56 @@ function SummaryScope({
         </div>
       ) : null}
 
-      {postFailure && !pending && !result && current() ? (
+      {(postFailure || capacityFailure) && !pending && !result && current() ? (
         <details className="scan-summary-panel__diagnostics">
           <summary>Технические сведения запроса summary</summary>
-          <p>Ответ на POST /llm/summary: HTTP {postFailure.httpStatus}</p>
-          {postFailure.errorCode ? <p>Код сервера: {postFailure.errorCode}</p> : null}
-          {postFailure.providerStatus !== undefined ? (
+          {postFailure ? <p>Ответ на POST /llm/summary: HTTP {postFailure.httpStatus}</p> : null}
+          {postFailure?.errorCode || capacityFailure ? <p>Код сервера: {postFailure?.errorCode ?? capacityFailure?.code}</p> : null}
+          {capacityFailure ? <p>{summaryErrorMessage(capacityFailure)}</p> : null}
+          {postFailure?.providerStatus !== undefined ? (
             <p>HTTP провайдера: {postFailure.providerStatus}</p>
           ) : null}
-          {postFailure.providerErrorCode ? <p>Код провайдера: {postFailure.providerErrorCode}</p> : null}
-          {postFailure.providerErrorParam ? <p>Параметр запроса: {postFailure.providerErrorParam}</p> : null}
-          {postFailure.phase && postFailure.reason ? (
+          {postFailure?.providerErrorCode ? <p>Код провайдера: {postFailure.providerErrorCode}</p> : null}
+          {postFailure?.providerErrorParam ? <p>Параметр запроса: {postFailure.providerErrorParam}</p> : null}
+          {postFailure?.phase && postFailure.reason ? (
             <p>
               Этап и причина: {postFailure.phase} / {postFailure.reason}
             </p>
           ) : null}
-          <p>
+          {postFailure ? <p>
             Проверенный результат не получен. Запрос уже мог быть обработан. Браузер не повторяет POST
             автоматически. Для ModuleAPI сервер может выполнить одну автоматическую попытку исправления
             формата только при content / invalid_json, но не при HTTP-ошибках (включая 429), сетевых или
             других сбоях. Эти сведения не подтверждают, была ли такая попытка. Проверка сохранённого разбора
             через GET не восстанавливает причину этой ошибки.
-          </p>
+          </p> : null}
+          {capacityFailure && authorized && context?.enabled ? (
+            <div className="scan-summary-panel__capacity-retry">
+              <p id="scan-summary-capacity-retry-help">
+                Кнопка «Повторить разбор» может отправить новый запрос. Предыдущий запрос уже мог быть обработан.
+              </p>
+              {paidDisclosure ? (
+                <div id="scan-summary-provider-terms"><OpenAiDisclosure disclosure={paidDisclosure} /></div>
+              ) : null}
+              <button
+                ref={trackSavedCheck}
+                className="scan-button scan-button--secondary"
+                type="button"
+                aria-describedby={paidDisclosure ? 'scan-summary-capacity-retry-help scan-summary-provider-terms' : 'scan-summary-capacity-retry-help'}
+                onClick={() => void refresh('explicit')}
+              >
+                Повторить разбор
+              </button>
+            </div>
+          ) : null}
         </details>
       ) : null}
 
       {result ? (
         <div className="scan-summary-panel__result" aria-label="ИИ-разбор отчёта">
-
           <div className="scan-summary-panel__context" aria-label="Объём контекста модели">
-            <h4>
-              <FileText size={18} aria-hidden="true" /> На каких данных построен разбор
+            <h4 id={summaryContextId} tabIndex={-1} className="scan-summary-panel__jump-target">
+              <FileText size={18} aria-hidden="true" /> {contextTitle}
             </h4>
             {result.reply.contextSelection ? (
               <>
@@ -867,25 +1011,37 @@ function SummaryScope({
               страницы.
             </p>
           </div>
-          <details className="scan-summary-explanation">
+          <details
+            className="scan-summary-explanation"
+            onToggle={(event) => {
+              if (!event.currentTarget.open) delete event.currentTarget.dataset.contentsJump;
+            }}
+          >
             <summary ref={explanationToggle}>
               Прочитать объяснение и проверить его источники
               <ChevronDown size={20} aria-hidden="true" />
             </summary>
-            {result.reply.hypotheses.map((paragraph, index) => (
-              <div className="scan-summary-panel__recommendation" key={index}>
-                <h4 className="scan-summary-panel__paragraph-heading">
-                  <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span> Абзац объяснения
+            {paragraphs.map(({ id, number, text, sources }) => (
+              <div className="scan-summary-panel__recommendation" key={id}>
+                <h4
+                  id={id}
+                  tabIndex={-1}
+                  className="scan-summary-panel__paragraph-heading scan-summary-panel__jump-target"
+                >
+                  <span>{String(number).padStart(2, '0')}</span> Абзац объяснения
                 </h4>
-                <p className="scan-summary-panel__prose">{paragraph.text}</p>
-                <div className="scan-summary-panel__sources" aria-label={`Источники абзаца ${index + 1}`}>
-                  <p className="scan-summary-panel__sources-label">
-                    На чём основан абзац {index + 1} · находок: {paragraph.citations.length}
-                  </p>
-                  <ul>
-                    {result.sources
-                      .filter((source) => paragraph.citations.includes(source.findingId))
-                      .map((source) => (
+                <p className="scan-summary-panel__prose">{text}</p>
+                {sources.length > 0 ? (
+                  <div className="scan-summary-panel__sources" aria-label={`Источники абзаца ${number}`}>
+                    <h5
+                      id={summarySourcesId(number)}
+                      tabIndex={-1}
+                      className="scan-summary-panel__sources-label scan-summary-panel__jump-target"
+                    >
+                      На чём основан абзац {number} · находок: {sources.length}
+                    </h5>
+                    <ul>
+                      {sources.map((source) => (
                         <li key={source.findingId}>
                           <ReportRemediation
                             presentation="summary"
@@ -899,8 +1055,9 @@ function SummaryScope({
                           />
                         </li>
                       ))}
-                  </ul>
-                </div>
+                    </ul>
+                  </div>
+                ) : null}
               </div>
             ))}
           </details>

@@ -2,7 +2,12 @@ import { QueryClient } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { createChatClient } from '@/shared/api/scans/llmChatClient';
-import { chatContextSchema, chatReadinessSchema, chatResultSchema } from '@/shared/api/scans/llmChatContract';
+import {
+  chatContextSchema,
+  chatReadinessSchema,
+  chatResultSchema,
+  PUBLIC_CHAT_SENT_DATA,
+} from '@/shared/api/scans/llmChatContract';
 import { binding, context, epoch, history, json, receipt, reply, turnId } from './llmChatFixtures';
 import {
   publicDisclosure,
@@ -27,14 +32,15 @@ const { HistoryService } = await import(
 
 beforeEach(() => transitionScanSession('alice', new QueryClient(), true));
 function backendContext(metadata: object = publicMetadata, policy: unknown = publicPolicy) {
-  const scope = {
+  const scope = Object.assign(Object.create(HistoryService.prototype), {
+    localOrigin: 'http://127.0.0.1:8081',
     reports: { read: () => ({ ...binding, profile: 'public-hub-amd64-v1', ...metadata }) },
     runtime: { readStore: () => ({ readSnapshot: () => history }) },
     providerRuntime: { policy: () => policy },
     access: () => ({ identity: { subject: 'alice' } }),
     guard: (_access: unknown, action: () => unknown) => action(),
     result: (_access: unknown, _report: unknown, _head: unknown, value: unknown) => ({ value }),
-  };
+  });
   return HistoryService.prototype.context.call(scope, {}, binding.scanId).value;
 }
 
@@ -43,13 +49,33 @@ it('accepts the actual HistoryService.context public wire via the real cookie cl
   const fetcher = vi.fn(async () => json(wire));
   const client = createChatClient(scanSession(), fetcher);
   const result = await client.context(binding.scanId, new AbortController().signal);
-  expect(result).toMatchObject({ ...publicMetadata, disclosure: publicDisclosure });
+  expect(result).toMatchObject({
+    ...publicMetadata,
+    requiresSavedConsent: true,
+    disclosure: { ...publicDisclosure, sentData: PUBLIC_CHAT_SENT_DATA },
+  });
+  expect(result.policyVersion).toMatch(/^[a-f0-9]{64}$/);
+  expect(result.policyVersion).not.toEqual(publicPolicy.version);
   expect(result.disclosure?.model).toBe('dots-studio/dots-3-note-preview:free');
   if (result.disclosure?.provider !== 'OpenRouter') throw new Error('Expected OpenRouter wire');
   expect(result.disclosure.providers).toEqual(['atlas-cloud/fp8']);
   expect(result.disclosure?.retention).toBe('no-training');
   expect(fetcher.mock.calls).toHaveLength(1);
   expect(chatContextSchema.parse(wire)).toEqual(wire);
+});
+
+it('consumes the server policy hash for the full disclosure, not the provider runtime version', () => {
+  const first = chatContextSchema.parse(backendContext());
+  const other = chatContextSchema.parse(
+    backendContext(publicMetadata, {
+      ...publicPolicy,
+      model: 'apodex/apodex-1.1-mini:free',
+      providers: ['novita/bf16'],
+      retention: 'no-storage',
+    }),
+  );
+  expect(chatContextSchema.parse(backendContext()).policyVersion).toBe(first.policyVersion);
+  expect(other.policyVersion).not.toBe(first.policyVersion);
 });
 
 it('accepts only the two exact approved pairs, never mixed pairs, extra providers, paid caps or arbitrary profiles', () => {
@@ -73,8 +99,10 @@ it('accepts only the two exact approved pairs, never mixed pairs, extra provider
     { freeOnly: false },
   ])
     expect(
-      chatContextSchema.safeParse({ ...backendContext(), disclosure: { ...publicDisclosure, ...patch } })
-        .success,
+      chatContextSchema.safeParse({
+        ...backendContext(),
+        disclosure: { ...publicDisclosure, sentData: PUBLIC_CHAT_SENT_DATA, ...patch },
+      }).success,
     ).toBe(false);
 });
 

@@ -1,0 +1,198 @@
+import '@testing-library/jest-dom/vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, expect, it, vi } from 'vitest';
+import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
+import { ScanTimelinePage } from '@/pages/scans/ScanTimelinePage';
+import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
+import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
+import { compareDemoIds } from '@/shared/api/scans/scanComparisonFixture';
+import type { ScanListPage, ScanSummary } from '@/shared/api/scans/scanTransport';
+
+const repo = 'registry-1.docker.io/example/timeline';
+const otherRepo = 'registry-1.docker.io/example/other';
+const digestA = `sha256:${'a'.repeat(64)}`;
+const digestB = `sha256:${'b'.repeat(64)}`;
+const createdAt = '2026-10-01T12:34:56.000Z';
+const id = (suffix: number) => `00000000-0000-4000-8000-${String(suffix).padStart(12, '0')}`;
+const scan = (suffix: number, options: Partial<ScanSummary> = {}): ScanSummary => ({
+  scanId: id(suffix),
+  state: 'completed',
+  digest: digestA,
+  platform: 'linux/amd64',
+  targetLabel: `${repo}@${options.digest ?? digestA}`,
+  createdAt,
+  ...options,
+});
+const page = (scans: ScanSummary[], nextCursor: string | null = null): ScanListPage => ({
+  scans,
+  nextCursor,
+});
+const live = (listPage: LiveContext['transport']['listPage'], owner = 'alice'): LiveContext => ({
+  scope: ['live-scans', 1, owner],
+  transport: {
+    ...fixtureScanTransport,
+    kind: 'live',
+    listPage,
+    list: vi.fn(),
+    get: vi.fn(),
+    create: vi.fn(),
+    cancel: vi.fn(),
+    sbom: vi.fn(),
+    vuln: vi.fn(),
+  },
+});
+function mount(value: LiveContext | null = null, demo = false) {
+  const client = new QueryClient();
+  const tree = (session: LiveContext | null) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[demo ? '/demo/scans/timeline' : '/scans/timeline']}>
+        <LiveScanContext.Provider value={session}>
+          <ScanTimelinePage demo={demo} />
+        </LiveScanContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const view = render(tree(value));
+  return { owner: (session: LiveContext) => view.rerender(tree(session)) };
+}
+const track = () => screen.getByRole('list', { name: 'Сохранённые проверки' });
+const rows = () => within(track()).getAllByRole('listitem');
+function deferred() {
+  let resolve!: (value: ScanListPage) => void;
+  const promise = new Promise<ScanListPage>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+afterEach(cleanup);
+
+it('uses pinned fixture references for demo grouping, shows fixture dates, and links to demo comparisons', async () => {
+  const session = live(vi.fn());
+  mount(session, true);
+  await screen.findByRole('list', { name: 'Сохранённые проверки' });
+  expect(screen.getByRole('combobox', { name: 'Репозиторий' })).toHaveValue(
+    'registry-1.docker.io/example/compare-demo',
+  );
+  expect(rows().some((entry) => entry.textContent?.includes(compareDemoIds.a))).toBe(true);
+  expect(rows().some((entry) => entry.querySelector('time')?.dateTime.startsWith('2026-'))).toBe(true);
+  expect(
+    within(track())
+      .getAllByRole('link', { name: /^Сравнить/ })
+      .every((link) => link.getAttribute('href')?.startsWith('/demo/scans/compare?a=')),
+  ).toBe(true);
+  expect(session.transport.listPage).not.toHaveBeenCalled();
+});
+
+it('preserves live order and changes builds by exact digest, including repeat and return links across pages', async () => {
+  const continuation = deferred();
+  const listPage = vi
+    .fn()
+    .mockResolvedValueOnce(
+      page(
+        [
+          scan(6, { state: 'queued' }),
+          scan(5),
+          scan(4, { state: 'partial' }),
+          scan(3, { digest: digestB, createdAt: undefined }),
+          scan(7, { platform: 'linux/arm64' }),
+          scan(8, { targetLabel: `${otherRepo}@${digestA}` }),
+          scan(9, { targetLabel: `${repo}:latest`, imageReference: `${repo}@${digestA}` }),
+          scan(10, { targetLabel: `${repo}:latest@${digestA}` }),
+          scan(11, { targetLabel: `${repo}@${digestB}` }),
+        ],
+        '10:2',
+      ),
+    )
+    .mockRejectedValueOnce(new Error('network'))
+    .mockReturnValueOnce(continuation.promise);
+  const session = live(listPage);
+  const user = userEvent.setup();
+  mount(session);
+  await screen.findByRole('list', { name: 'Сохранённые проверки' });
+  expect(rows()).toHaveLength(3);
+  expect(rows()[0]).toHaveTextContent(id(5));
+  expect(rows()[1]).toHaveTextContent(id(4));
+  expect(rows()[2]).toHaveTextContent('Дата недоступна');
+  expect(rows()[0].querySelector('time')).toHaveAttribute('datetime', createdAt);
+  expect(screen.getByText(/Не удалось подтвердить точную сборку у записей: 3\./)).toBeVisible();
+  expect(within(rows()[0]).getByRole('link')).toHaveAttribute('href', `/scans/compare?a=${id(4)}&b=${id(5)}`);
+  expect(within(rows()[1]).getByRole('link')).toHaveAttribute('href', `/scans/compare?a=${id(3)}&b=${id(4)}`);
+  expect(screen.getByText(/Есть более ранние страницы/)).toBeVisible();
+
+  const older = screen.getByRole('button', { name: 'Загрузить более ранние записи' });
+  older.focus();
+  await user.keyboard('{Enter}');
+  await screen.findByRole('alert', { name: '' });
+  expect(older).toHaveAccessibleName('Повторить загрузку страницы');
+  expect(older).toHaveFocus();
+  expect(rows()).toHaveLength(3);
+  await user.keyboard('{Enter}');
+  expect(older).toHaveAttribute('aria-disabled', 'true');
+  await user.keyboard('{Enter}');
+  expect(listPage.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, '10:2', '10:2']);
+  await act(async () => continuation.resolve(page([scan(1, { createdAt: '2026-09-01T00:00:00Z' })])));
+  expect(older).toHaveFocus();
+  expect(older).toHaveAccessibleName('Более ранних страниц нет');
+  expect(screen.getByText(/2 сборок, 4 проверок/)).toBeVisible();
+  expect(rows()[1]).toHaveTextContent('Возврат к прежней сборке');
+  expect(rows()[1]).toHaveTextContent(digestA);
+  expect(rows()[2]).toHaveTextContent(digestB);
+  expect(within(rows()[1]).getByRole('link', { name: /^Сравнить проверки этой сборки/ })).toHaveAttribute(
+    'href',
+    `/scans/compare?a=${id(1)}&b=${id(4)}`,
+  );
+  expect(within(rows()[2]).getByRole('link')).toHaveAttribute('href', `/scans/compare?a=${id(1)}&b=${id(3)}`);
+
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Платформа' }), 'linux/arm64');
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]).toHaveTextContent(id(7));
+  expect(within(track()).queryAllByRole('link')).toHaveLength(0);
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Репозиторий' }), otherRepo);
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]).toHaveTextContent(id(8));
+  for (const method of ['list', 'get', 'sbom', 'vuln', 'create', 'cancel'] as const) {
+    expect(session.transport[method]).not.toHaveBeenCalled();
+  }
+});
+
+it('distinguishes unconfirmed history from empty history and discards records across owner changes or denial', async () => {
+  const firstPage = deferred();
+  const continuation = deferred();
+  const listPage = vi.fn().mockReturnValueOnce(firstPage.promise).mockReturnValueOnce(continuation.promise);
+  const user = userEvent.setup();
+  const view = mount(live(listPage));
+  expect(screen.getByText('Загружаем историю…')).toBeVisible();
+  expect(screen.queryByText(/В истории пока нет/)).toBeNull();
+  await act(async () => firstPage.resolve(page([scan(1)], '2:1')));
+  expect(rows()[0]).toHaveTextContent(id(1));
+  await user.click(screen.getByRole('button', { name: 'Загрузить более ранние записи' }));
+
+  const newOwnerPage = deferred();
+  view.owner(live(vi.fn().mockReturnValueOnce(newOwnerPage.promise), 'bob'));
+  expect(listPage.mock.calls[1][1].aborted).toBe(true);
+  await act(async () => continuation.resolve(page([scan(9)])));
+  expect(screen.queryByText(id(1))).toBeNull();
+  expect(screen.queryByText(id(9))).toBeNull();
+  expect(screen.queryByText(/В истории пока нет/)).toBeNull();
+  await act(async () => newOwnerPage.resolve(page([])));
+  expect(screen.getByText('В истории пока нет сохранённых проверок.')).toBeVisible();
+
+  view.owner(
+    live(
+      vi
+        .fn()
+        .mockResolvedValueOnce(page([scan(2)], '2:1'))
+        .mockRejectedValueOnce(new ScanAccessError(403)),
+      'carol',
+    ),
+  );
+  await screen.findByRole('list', { name: 'Сохранённые проверки' });
+  await user.click(screen.getByRole('button', { name: 'Загрузить более ранние записи' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('История недоступна этому аккаунту.');
+  expect(screen.queryByText(id(2))).toBeNull();
+  expect(screen.queryByText(/В истории пока нет/)).toBeNull();
+});

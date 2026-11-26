@@ -72,12 +72,16 @@ function server(uncertain = false) {
   return { posts, first, replay, fetchMock, setAuth: (next: typeof auth) => { auth = next; }, reads: () => eligibilityReads };
 }
 const pause = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+function openManualReference(form: HTMLElement) {
+  const summary = within(form).getByText('Указать адрес вручную', { selector: 'summary' });
+  if (!summary.closest('details')!.open) fireEvent.click(summary);
+  return within(form).getByRole('textbox', { name: 'Адрес образа в Docker Hub' });
+}
 async function prepare(targetReference = target, config = true) {
   const form = await screen.findByRole('form', { name: 'Параметры скана' });
-  fireEvent.click(within(form).getByText('Указать адрес вручную'));
-  fireEvent.change(within(form).getByLabelText('Адрес образа в Docker Hub'), { target: { value: targetReference } });
-  if (config) fireEvent.click(within(form).getByRole('checkbox', { name: /Настройки ·/ }));
-  await within(form).findByText('Сервер разрешает выбранные проверки. Перед запуском проверим доступность ещё раз.');
+  fireEvent.change(openManualReference(form), { target: { value: targetReference } });
+  if (config) fireEvent.click(within(form).getByRole('checkbox', { name: /^Настройки/ }));
+  await within(form).findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.');
   fireEvent.click(within(form).getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
   const launch = within(form).getByRole('button', { name: 'Запустить проверку' });
   await waitFor(() => expect(launch).toBeEnabled());
@@ -125,9 +129,9 @@ describe('pending create survives a real private form remount, not consent or au
     await user.click(screen.getByRole('button', { name: 'Повторить проверку сессии' }));
     const restored = await screen.findByRole('form', { name: 'Параметры скана' });
     expect(restored).not.toBe(oldForm);
-    expect(within(restored).getByLabelText('Адрес образа в Docker Hub')).toHaveValue(sent.imageReference);
-    expect(within(restored).getByRole('checkbox', { name: /Возможные секреты ·/ })).toBeChecked();
-    expect(within(restored).getByRole('checkbox', { name: /Настройки ·/ })).toBeChecked();
+    expect(openManualReference(restored)).toHaveValue(sent.imageReference);
+    expect(within(restored).getByRole('checkbox', { name: /^Возможные секреты/ })).toBeChecked();
+    expect(within(restored).getByRole('checkbox', { name: /^Настройки/ })).toBeChecked();
     const consent = within(restored).getByRole('checkbox', { name: /Подтверждаю выбранную цель/ });
     expect(consent).not.toBeChecked();
     expect(within(restored).getByRole('button', { name: 'Запустить проверку' })).toBeDisabled();
@@ -151,9 +155,9 @@ describe('pending create survives a real private form remount, not consent or au
     await pause();
     expect(api.posts).toHaveLength(1);
     await user.click(consent);
-    await user.click(within(restored).getByRole('button', { name: 'Проверить допуск снова' }));
+    await user.click(within(restored).getByRole('button', { name: 'Проверить доступность снова' }));
     await waitFor(() => expect(api.reads()).toBe(reads + 1));
-    await waitFor(() => expect(within(restored).getByRole('button', { name: 'Проверить допуск снова' })).toBeEnabled());
+    await waitFor(() => expect(within(restored).getByRole('button', { name: 'Проверить доступность снова' })).toBeEnabled());
     expect(consent).not.toBeChecked();
     expect(api.posts).toHaveLength(1);
     await user.click(consent);
@@ -167,7 +171,9 @@ describe('pending create survives a real private form remount, not consent or au
       await act(async () => api.first.resolve(response(202, { scanId: oldScanId })));
       expect(screen.getByLabelText('Route').textContent).toBe('/scans/new');
       expect(retained()?.key).toBe(sent.idempotencyKey);
-      expect(restored).toHaveAttribute('aria-busy', 'true');
+      expect(within(restored).getByText('Ждём подтверждения запроса на запуск…')).toBeVisible();
+      expect(launch).toHaveFocus();
+      expect(launch).toHaveAttribute('aria-disabled', 'true');
     }
     await act(async () => api.replay.resolve(response(202, { scanId })));
     expect(await screen.findByText('Accepted report route')).toBeVisible();
@@ -188,7 +194,7 @@ describe('pending create survives a real private form remount, not consent or au
       api.setAuth(other);
       await user.click(screen.getByRole('button', { name: 'Повторить проверку сессии' }));
       const foreign = await screen.findByRole('form', { name: 'Параметры скана' });
-      expect(within(foreign).getByLabelText('Адрес образа в Docker Hub')).toHaveValue('');
+      expect(openManualReference(foreign)).toHaveValue('');
       expect(readPendingCreateIntent(scanSession())).toBeNull();
       api.setAuth(owner);
       await act(async () => { await client.refetchQueries({ queryKey: ['demo-auth', 'me'] }); });
@@ -211,9 +217,9 @@ describe('pending create survives a real private form remount, not consent or au
     const fresh = await screen.findByRole('form', { name: 'Параметры скана' });
     expect(scanSession().subject).toBe(owner.id);
     expect(readPendingCreateIntent(scanSession())).toBeNull();
-    expect(within(fresh).getByLabelText('Адрес образа в Docker Hub')).toHaveValue('');
+    expect(openManualReference(fresh)).toHaveValue('');
     expect(within(fresh).getByRole('checkbox', { name: /Подтверждаю выбранную цель/ })).not.toBeChecked();
-    expect(screen.queryByText(/Восстановлены параметры неподтверждённого запуска/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Предыдущий запуск не подтверждён\. Сначала/)).not.toBeInTheDocument();
     await act(async () => api.first.resolve(response(202, { scanId: oldScanId })));
     await pause();
     expect(screen.getByLabelText('Route').textContent).toBe('/scans/new');
@@ -240,7 +246,7 @@ describe('pending create survives a real private form remount, not consent or au
     api.setAuth(owner);
     fireEvent.click(screen.getByRole('button', { name: 'Повторить проверку сессии' }));
     const restored = await screen.findByRole('form', { name: 'Параметры скана' });
-    expect(within(restored).getByLabelText('Адрес образа в Docker Hub')).toHaveValue(saved[7].target);
+    expect(openManualReference(restored)).toHaveValue(saved[7].target);
     for (const intent of saved) expect(readPendingCreateIntent(scanSession(), intent)).toEqual(intent);
     await pause();
     expect(api.posts).toHaveLength(8);

@@ -30,6 +30,7 @@ it('traps forward/backward focus, closes with Escape and returns focus without s
   const trigger = screen.getByRole('button', { name: 'Ограничения проверки' });
   await user.click(trigger);
   const dialog = screen.getByRole('dialog', { name: 'Ограничения проверки' });
+  expect(dialog).toHaveAttribute('data-presentation', 'dialog');
   expect(dialog).toHaveAccessibleDescription('Дополнительные сведения, без запуска.');
   const close = within(dialog).getByRole('button', { name: 'Закрыть' });
   expect(close).toHaveFocus();
@@ -46,11 +47,11 @@ it('traps forward/backward focus, closes with Escape and returns focus without s
   expect(trigger).toHaveFocus();
 });
 
-it('shows compact history with report links and one row status, without decorative scene or record indices', async () => {
+it('shows compact history with one action and status per row, without decorative scene or record indices', async () => {
   const { container } = page('/demo/scans', '/demo/scans', <ScanListPage demo />);
-  expect(screen.getByRole('heading', { name: 'Мои проверки', level: 2 })).toBeVisible();
-  const links = await screen.findAllByRole('link', { name: /^Открыть отчёт:/ });
-  expect(links.length).toBeGreaterThan(0);
+  expect(screen.getByRole('heading', { name: 'Мои проверки', level: 1 })).toBeVisible();
+  const links = await screen.findAllByRole('link', { name: /^(Открыть отчёт|Ход проверки):/ });
+  expect(links).toHaveLength(4);
   expect(container.querySelector('.scan-shell--compact')).toBeInTheDocument();
   expect(container.querySelector('.scan-a1__scene, .scan-a1__index')).toBeNull();
   for (const link of links) expect(link.querySelectorAll('.scan-badge')).toHaveLength(1);
@@ -59,17 +60,21 @@ it('shows compact history with report links and one row status, without decorati
 it('keeps launch blockers visible and test presets collapsed; the limits dialog never sends a request', async () => {
   const fetcher = vi.spyOn(globalThis, 'fetch');
   page('/demo/scans/new', '/demo/scans/new', <ScanCreatePage demo />);
-  expect(screen.getByRole('heading', { name: 'Новая проверка', level: 2 })).toBeVisible();
-  expect(screen.getByText('1. Образ')).toBeVisible();
-  expect(screen.getByText('2. Что проверить')).toBeVisible();
-  expect(screen.getByText('3. Подтверждение')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Новая проверка', level: 1 })).toBeVisible();
+  expect(screen.getByRole('heading', { name: '1 Образ', level: 2 })).toBeVisible();
+  expect(screen.getByRole('group', { name: '2 Проверки' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: '3 Подтверждение', level: 2 })).toBeVisible();
   expect(screen.getByText('Демо: запуск реальной проверки отключён.')).toBeVisible();
   const examples = screen.getByText('Тестовые образы').closest('details');
   expect(examples).not.toHaveAttribute('open');
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Ограничения проверки' }));
+  expect(screen.getByRole('dialog')).toHaveAttribute('data-presentation', 'sheet');
   expect(screen.getByRole('dialog')).toHaveTextContent('число слоёв');
-  expect(screen.getByRole('dialog')).toHaveTextContent('запрос может быть платным');
+  expect(screen.getByRole('dialog')).toHaveTextContent('Перед передачей данных внешнему провайдеру запросим согласие.');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('запрос может быть платным');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('отдельный сценарий');
+    expect(screen.queryByText('Отдельная проверка работающего контейнера')).toBeNull();
   await user.keyboard('{Escape}');
   expect(screen.getByRole('button', { name: 'Ограничения проверки' })).toHaveFocus();
   expect(fetcher).not.toHaveBeenCalled();

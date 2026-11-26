@@ -86,7 +86,7 @@
   overflow-wrap: anywhere;
 }
 
-.scan-summary-panel :is(a, button, summary, h3[tabindex]):focus-visible {
+.scan-summary-panel :is(a, button, summary, h3[tabindex], .scan-summary-panel__jump-target):focus-visible {
   outline: 2px solid var(--summary-lime);
   outline-offset: 4px;
 }
@@ -269,6 +269,21 @@
   background: #272016;
 }
 
+.scan-summary-panel .scan-summary-panel__failure[data-capacity] {
+  border-color: var(--summary-line);
+  background: var(--summary-inset);
+}
+
+.scan-summary-panel .scan-summary-panel__failure[data-capacity] .scan-alert {
+  color: var(--summary-ink);
+}
+
+.scan-summary-panel__capacity-retry {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
 
 .scan-summary-panel .scan-alert {
   margin: 0;
@@ -308,6 +323,64 @@
   display: grid;
   gap: 16px;
   min-width: 0;
+}
+
+.scan-summary-panel .scan-summary-panel__contents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  min-width: 0;
+  padding: 6px 14px;
+  border: 1px solid var(--summary-line);
+  border-radius: 8px;
+  background: var(--summary-inset);
+  font-size: 0.875rem;
+}
+
+.scan-summary-panel .scan-summary-panel__contents h4 {
+  font-size: inherit;
+}
+
+.scan-summary-panel .scan-summary-panel__contents-row {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-width: 0;
+  color: var(--summary-muted);
+  overflow-wrap: anywhere;
+}
+
+.scan-summary-panel .scan-summary-panel__contents ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scan-summary-panel .scan-summary-panel__contents a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding-inline: 4px;
+  border-radius: 6px;
+  text-decoration: underline;
+}
+
+.scan-summary-panel .scan-summary-panel__contents a:focus-visible {
+  outline-offset: -2px;
+}
+
+.scan-summary-panel .scan-summary-panel__jump-target {
+  scroll-margin-block-start: 90px;
 }
 
 .scan-summary-panel .scan-summary-ready {
@@ -421,9 +494,12 @@
 }
 
 .scan-summary-panel .scan-summary-panel__sources-label {
-  margin-bottom: 12px;
+  margin: 0 0 12px;
   color: var(--summary-muted);
   font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .scan-summary-panel .scan-summary-panel__sources > ul {
@@ -443,7 +519,8 @@
     background: #e2ff8a;
   }
   .scan-summary-panel .scan-button--secondary:not(:disabled):hover,
-  .scan-summary-panel .scan-summary-explanation > summary:hover {
+  .scan-summary-panel .scan-summary-explanation > summary:hover,
+  .scan-summary-panel .scan-summary-panel__contents a:hover {
     background: #2a2336;
     border-color: var(--summary-violet);
   }
@@ -475,13 +552,13 @@
   }
 
   /* Older engines reveal only the first block, not every card in a long explanation. */
-  .scan-summary-panel .scan-summary-explanation[open] > .scan-summary-panel__recommendation:first-of-type {
+  .scan-summary-panel .scan-summary-explanation[open]:not([data-contents-jump]) > .scan-summary-panel__recommendation:first-of-type {
     animation: summary-disclosure-enter 220ms ease-out;
   }
 
   @supports (interpolate-size: allow-keywords) and selector(details::details-content) and
     (transition-behavior: allow-discrete) {
-    .scan-summary-panel .scan-summary-explanation::details-content {
+    .scan-summary-panel .scan-summary-explanation:not([data-contents-jump])::details-content {
       interpolate-size: allow-keywords;
       height: 0;
       opacity: 0;
@@ -492,7 +569,7 @@
         content-visibility 280ms allow-discrete;
     }
 
-    .scan-summary-panel .scan-summary-explanation[open]::details-content {
+    .scan-summary-panel .scan-summary-explanation[open]:not([data-contents-jump])::details-content {
       height: auto;
       opacity: 1;
     }

@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import './mockChatEditor';
 import { QueryClient } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanChatPanel } from '@/features/scans/ScanChatPanel';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -54,11 +54,13 @@ function mount(historical = false) {
     return api.fetcher(input, init);
   };
   const navigate = vi.fn(() => true);
+  const client = createChatClient(scanSession(), fetcher);
+  const transport = sourceTransport();
   const view = render(
     <ScanChatPanel
       status={status}
-      transport={sourceTransport()}
-      client={createChatClient(scanSession(), fetcher)}
+      transport={transport}
+      client={client}
       onNavigateSource={navigate}
     />,
   );
@@ -67,6 +69,8 @@ function mount(historical = false) {
     api,
     navigate,
     calls,
+    // Same mounted scope: dependency-level GET reconnect, not a restored UI button.
+    reconnect: () => view.rerender(<ScanChatPanel status={status} transport={transport} client={{ ...client }} onNavigateSource={navigate} />),
     block: (promise: Promise<Response>) => {
       blocked = promise;
     },
@@ -77,11 +81,25 @@ function noDispatch(calls: ReturnType<typeof mount>['calls']) {
   expect(calls.some((call) => call.path.includes('/translation'))).toBe(false);
   expect(fetch).not.toHaveBeenCalled();
 }
-it('saved current chat citations expose canonical section navigation with no duplicate technical accordion or automatic send/translation', async () => {
+async function citation() {
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
+  const sources = screen.getByLabelText('Источники ответа');
+  expect(sources.tagName).toBe('DETAILS');
+  expect(sources).not.toHaveAttribute('open');
+  fireEvent.click(sources.querySelector(':scope > summary')!);
+  const item = sources.querySelector<HTMLDetailsElement>('li > details')!;
+  expect(item).not.toHaveAttribute('open');
+  fireEvent.click(item.querySelector(':scope > summary')!);
+  expect(item).toBeVisible();
+  return item;
+}
+
+it('saved current chat citations expose canonical section navigation through native outer and per-item disclosures without automatic send/translation', async () => {
   const view = mount();
-  const link = await screen.findByRole('link', { name: 'Открыть раздел «Возможные секреты»' });
+  const item = await citation();
+  const link = within(item).getByRole('link', { name: 'Открыть раздел «Возможные секреты»' });
   expect(link).toHaveAttribute('href', '#scan-report-secrets');
-  expect(link.closest('details')).toBeNull();
+  expect(link.closest('details')).toBe(item);
   fireEvent.click(link);
   expect(view.navigate).toHaveBeenCalledExactlyOnceWith('secret');
   expect(screen.getByText(/Переход к разделу, не к точной находке/)).toBeVisible();
@@ -89,46 +107,60 @@ it('saved current chat citations expose canonical section navigation with no dup
 });
 it('historical source remains readable but never authorizes navigation into current report', async () => {
   const view = mount(true);
-  await screen.findByText(/Исторический источник — не разрешён как находка текущего отчёта/);
+  const item = await citation();
+  expect(within(item).getByText('Исторический источник, не находка текущего отчёта. Переход к текущему образу недоступен.')).toBeVisible();
+  expect(item.closest('li')).toHaveAttribute('id', `chat-${turnId}-${reply.sources[0].finding.findingId}`);
   expect(screen.queryByRole('link', { name: 'Открыть раздел «Возможные секреты»' })).not.toBeInTheDocument();
   expect(screen.getByText(/Открыть раздел «Возможные секреты».*переход сейчас недоступен/)).toBeVisible();
   expect(view.navigate).not.toHaveBeenCalled();
   noDispatch(view.calls);
 });
-it('same-scope chat refresh disables source navigation and preserves draft until successful read without auto POST', async () => {
+it('same-scope client reconnect disables source navigation and preserves the same focused draft until successful read without auto POST', async () => {
   const view = mount();
-  await screen.findByRole('link', { name: 'Открыть раздел «Возможные секреты»' });
+  const item = await citation();
+  const oldLink = within(item).getByRole('link', { name: 'Открыть раздел «Возможные секреты»' });
   const question = screen.getByRole('textbox', { name: 'Вопрос чату' });
   fireEvent.change(question, { target: { value: 'Не отправлять этот черновик' } });
+  question.focus();
   let resolve!: (response: Response) => void;
   view.block(
     new Promise<Response>((done) => {
       resolve = done;
     }),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
-  await screen.findByRole('button', { name: 'Отменить обновление истории' });
+  view.reconnect();
+  expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'true');
+  expect(screen.queryByRole('button', { name: /Обновить историю|Отменить обновление истории/ })).toBeNull();
+  expect(screen.getByLabelText('Вопрос чату')).toBe(question);
+  expect(question).toHaveFocus();
+  fireEvent.click(oldLink);
   expect(screen.queryByRole('link', { name: 'Открыть раздел «Возможные секреты»' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(question).toHaveValue('Не отправлять этот черновик');
   expect(view.navigate).not.toHaveBeenCalled();
   await act(async () => resolve(json(view.api.policy)));
-  await screen.findByRole('link', { name: 'Открыть раздел «Возможные секреты»' });
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
+  expect(within(item).getByRole('link', { name: 'Открыть раздел «Возможные секреты»' })).toBeVisible();
+  expect(screen.getByLabelText('Вопрос чату')).toBe(question);
+  expect(question).toHaveFocus();
   expect(question).toHaveValue('Не отправлять этот черновик');
   noDispatch(view.calls);
 });
-it('failed refresh clears source navigation instead of treating a prior source as fresh', async () => {
+it('failed client reconnect clears source navigation instead of treating a prior source as fresh', async () => {
   const view = mount();
-  await screen.findByRole('link', { name: 'Открыть раздел «Возможные секреты»' });
+  const item = await citation();
+  const oldLink = within(item).getByRole('link', { name: 'Открыть раздел «Возможные секреты»' });
   view.block(Promise.resolve(json({ errorCode: 'LLM_UNAVAILABLE' }, 503)));
-  fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
+  view.reconnect();
+  await screen.findByRole('alert');
+  fireEvent.click(oldLink);
   await waitFor(() =>
     expect(
       screen.queryByRole('link', { name: 'Открыть раздел «Возможные секреты»' }),
     ).not.toBeInTheDocument(),
   );
   await waitFor(() =>
-    expect(screen.queryByText(/Источник текущего отчёта, проверен/)).not.toBeInTheDocument(),
+    expect(screen.queryByText('Подтверждено текущим отчётом, не текстом ИИ.')).not.toBeInTheDocument(),
   );
   expect(view.navigate).not.toHaveBeenCalled();
   noDispatch(view.calls);

@@ -87,3 +87,29 @@ it('B4 titles/route focus/skip update only on pathname, never polling or filter 
   await act(async () => {}); expect(screen.getByRole('heading', { name: '/scans/new' })).toHaveFocus();
   expect(screen.getByRole('contentinfo')).toHaveTextContent('не гарантирует безопасность');
 });
+
+it('skip prioritizes the page title over an earlier secondary intro', () => {
+  render(<MemoryRouter initialEntries={['/login']}><SiteLayout><main>
+    <aside><h2>Intro</h2></aside><h1>Visible form title</h1>
+  </main></SiteLayout></MemoryRouter>);
+  fireEvent.click(screen.getByRole('link', { name: 'Перейти к содержимому' }));
+  expect(screen.getByRole('heading', { name: 'Visible form title' })).toHaveFocus();
+});
+
+it('skip ignores hidden responsive focus hooks and uses a visible heading fallback', () => {
+  render(<MemoryRouter initialEntries={['/login']}><SiteLayout><main>
+    <aside style={{ display: 'none' }}><h2 data-page-focus>Hidden intro</h2></aside>
+    <div aria-hidden="true"><h1 data-page-focus>Hidden page title</h1></div>
+    <h1 hidden>Hidden form title</h1><h2>Visible content</h2>
+  </main></SiteLayout></MemoryRouter>);
+  fireEvent.click(screen.getByRole('link', { name: 'Перейти к содержимому' }));
+  expect(screen.getByRole('heading', { name: 'Visible content' })).toHaveFocus();
+});
+
+it('skip falls back to the content region when every heading is hidden', () => {
+  render(<MemoryRouter initialEntries={['/login']}><SiteLayout><main>
+    <div style={{ visibility: 'hidden' }}><h1>Hidden title</h1></div>
+  </main></SiteLayout></MemoryRouter>);
+  fireEvent.click(screen.getByRole('link', { name: 'Перейти к содержимому' }));
+  expect(screen.getByRole('region', { name: 'Вход' })).toHaveFocus();
+});

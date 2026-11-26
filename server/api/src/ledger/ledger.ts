@@ -181,7 +181,13 @@ function validateStoredArchive(report: ArchiveScanReport, policy: CveDbPolicy = 
   const image = `${report.receipt.registry}/${report.receipt.repository}@${report.receipt.digest}`;
   const checked: CombinedOutcome[] = [];
   if (report.secret?.outcome === 'checked') checked.push({ check: 'secret', outcome: 'checked', findings: report.secret.findings, scannerVersion: report.scannerVersion });
-  if (report.sbom?.outcome === 'checked') checked.push({ check: 'sbom', outcome: 'checked', sbom: report.sbom.sbom, scannerVersion: report.scannerVersion });
+  if (report.sbom?.outcome === 'checked') {
+    const sbom = report.sbom.sbom;
+    const { image, platform, os, components } = sbom;
+    // Validate the ordinary SBOM projection without changing the archive payload that gets serialized.
+    checked.push({ check: 'sbom', outcome: 'checked', scannerVersion: report.scannerVersion,
+      sbom: Object.hasOwn(sbom, 'dependencyGraph') ? { image, platform, os, components } : sbom });
+  }
   if (report.vuln?.outcome === 'checked') {
     if (!sbomObject(report.vuln, ['outcome', 'findings', 'db', 'os', 'node', ...(policy === CURRENT_DB_POLICY ? ['dbPolicy'] : [])]) ||
       !sbomObject(report.vuln.os, ['outcome']) || report.vuln.os.outcome !== 'checked' ||
@@ -1459,7 +1465,7 @@ export class ScanLedger {
     return row;
   }
 
-  list(subject: string, cursor: string | undefined = undefined, limit = 50): { scans: Array<{ scanId: string; state: string; digest: string; platform: string; targetLabel: string }>; nextCursor: string | null } {
+  list(subject: string, cursor: string | undefined = undefined, limit = 50): { scans: Array<{ scanId: string; state: string; digest: string; platform: string; targetLabel: string; createdAt?: string }>; nextCursor: string | null } {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
         cursor !== undefined && !/^[1-9]\d{0,14}:[1-9]\d{0,14}$/.test(cursor)) throw new TypeError('Invalid pagination');
     const bound = cursor ? Number(cursor.split(':')[0]) :
@@ -1469,14 +1475,15 @@ export class ScanLedger {
     // The first event is an AUTOINCREMENT sequence, unlike SQLite's reusable rowid.
     // A scan accepted during pagination cannot enter a prior snapshot, even after prune.
     const rows = this.db.prepare(`SELECT e.seq AS createdSeq, s.id AS scanId, s.state, s.digest, s.platform,
+      strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at) AS createdAt,
       s.registry || '/' || s.repository || '@' || s.digest AS targetLabel
       FROM scans s JOIN scan_events e ON e.seq =
         (SELECT min(seq) FROM scan_events WHERE scan_id = s.id)
       WHERE s.subject = ? AND e.seq <= ? AND e.seq < ? ORDER BY e.seq DESC LIMIT ?`)
-      .all(subject, bound, last, limit + 1) as Array<{ createdSeq: number; scanId: string; state: string; digest: string; platform: string; targetLabel: string }>;
+      .all(subject, bound, last, limit + 1) as Array<{ createdSeq: number; scanId: string; state: string; digest: string; platform: string; targetLabel: string; createdAt: string | null }>;
     for (const row of rows.slice(0, limit)) this.cvePolicy(row.scanId);
     return { scans: rows.slice(0, limit).map(row => ({ scanId: row.scanId, state: row.state, digest: row.digest,
-          platform: row.platform, targetLabel: row.targetLabel })),
+          platform: row.platform, targetLabel: row.targetLabel, ...(row.createdAt === null ? {} : { createdAt: row.createdAt }) })),
       nextCursor: rows.length > limit ? `${bound}:${rows[limit - 1].createdSeq}` : null };
   }
 

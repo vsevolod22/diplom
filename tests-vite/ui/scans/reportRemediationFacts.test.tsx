@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReportRemediation, reportRemediationFacts } from '@/features/scans/ReportRemediation';
 import { publicSafeFinding, type LlmFinding } from '@/shared/api/scans/llmFindingContract';
@@ -92,13 +93,15 @@ describe('independent deterministic same-finding remediation', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('retains composite fix evidence verbatim, without selecting, sorting or calling a minimum version safe', () => {
+  it('shows composite fix evidence verbatim and labels it as scanner data', () => {
     const exact = '9.0-1,1:3.0.9-2+deb12u3';
     const value = finding({ fixedVersion: exact });
     render(<ReportRemediation source={source(value)} />);
     expect(screen.getByText(exact, { selector: 'code', exact: true })).toBeVisible();
     expect(reportRemediationFacts(value)?.reportedFixedVersion).toBe(exact);
-    expect(screen.getByText(/не выбранная минимальная или гарантированно безопасная версия/)).toBeVisible();
+    expect(screen.getByText('Исправление по данным сканера')).toBeVisible();
+
+    expect(screen.queryByText(/безопасн|подтвержден|проверен/i)).not.toBeInTheDocument();
     expect(screen.queryByText('1:3.0.9-2+deb12u3', { exact: true })).not.toBeInTheDocument();
     expect(screen.queryByText('9.0-1', { exact: true })).not.toBeInTheDocument();
   });
@@ -111,14 +114,8 @@ describe('independent deterministic same-finding remediation', () => {
       fixedVersionState: 'unknown',
     });
     expect(screen.getByText('Исправленная версия неизвестна')).toBeVisible();
-    expect(screen.getByText(/Подтверждённого соответствия.*Docker-тег образа/)).toBeVisible();
-    expect(
-      screen.getByText(
-        /сначала найдите подтверждённое исправление.*подходящая версия здесь не установлена.*После проверки совместимости обновления пересоберите образ и повторно проверьте/,
-      ),
-    ).toBeVisible();
     expect(document.body).not.toHaveTextContent(
-      /docker pull|docker build|alpine:latest|debian:bookworm|исправления нет|образ безопасен/,
+      /Docker|Что сделать|alpine:latest|debian:bookworm|исправления нет|образ безопасен/i,
     );
   });
 
@@ -148,7 +145,7 @@ describe('independent deterministic same-finding remediation', () => {
       expect(cell(root, 'Пакет')).toHaveTextContent('Не включён в источник');
       expect(cell(root, 'Установлено')).toHaveTextContent('Версия не включена в источник');
       expect(cell(root, 'Исправление по данным сканера')).toHaveTextContent(
-        reported ? 'Исправление сообщено, точная версия не включена' : 'Исправленная версия неизвестна',
+        reported ? 'Исправление сообщено без версии' : 'Исправленная версия неизвестна',
       );
       expect(root.querySelectorAll('dl code')).toHaveLength(0);
       expect(cell(root, 'Пакет')).not.toHaveTextContent('pretend-package');
@@ -157,31 +154,40 @@ describe('independent deterministic same-finding remediation', () => {
   );
 
   it.each(['present', 'unknown'] as const)(
-    'keeps %s source agreement explicit beside the exact representative fix',
+    'shows concrete remediation and risk conflicts even when overall agreement is %s',
     (conflictState) => {
       const value = finding({
         conflictState,
-        conflicts: ['fixedVersion'],
+        conflicts: ['cvss', 'fixedVersion', 'title', 'severity', 'description'],
         limitations: ['assessment_limit'],
       });
       render(<ReportRemediation source={source(value)} />);
       expect(screen.getByText('1:3.0.2-1+deb12u2', { selector: 'code' })).toBeVisible();
       expect(
-        screen.getByText(
-          conflictState === 'present' ? /Источники расходятся/ : /Согласованность источников неизвестна/,
-        ),
+        screen.getByText('Источники расходятся: версия исправления, уровень опасности, CVSS.'),
       ).toBeVisible();
-      expect(screen.getByText(/Источник содержит ограничения полноты данных/)).toBeVisible();
+      expect(document.body).not.toHaveTextContent(/Согласованность|ограничения полноты/);
     },
   );
 
+  it('does not flag differences only in advisory wording as actionable conflicts', () => {
+    const value = finding({ conflictState: 'present', conflicts: ['title', 'description'] });
+    render(<ReportRemediation source={source(value)} />);
+    expect(screen.queryByText(/Источники расходятся/)).not.toBeInTheDocument();
+  });
+
   it.each(['omitted', 'unknown'] as const)(
-    'keeps %s advisory evidence honest without borrowing model prose',
+    'omits boilerplate for %s advisory metadata without claiming agreement or safety',
     (advisoryState) => {
       const full = finding() as Extract<LlmFinding, { check: 'vuln' }>;
       const value =
         advisoryState === 'omitted'
-          ? finding({ advisoryState })
+          ? finding({
+              advisoryState,
+              conflictState: 'unknown',
+              limitations: ['finding_budget'],
+              assessments: [],
+            })
           : publicSafeFinding.parse({
               check: full.check,
               findingId: full.findingId,
@@ -195,10 +201,39 @@ describe('independent deterministic same-finding remediation', () => {
               advisoryState,
             });
       render(<ReportRemediation source={source(value)} />);
-      expect(
-        screen.getByText(/Подробности advisory.*Эти данные не восстанавливаются из текста ИИ/),
-      ).toBeVisible();
+      expect(document.body).not.toHaveTextContent(
+        /Это точные поля|Согласованность|advisory|Экосистема|Что сделать|Docker|безопасн|Источники расходятся/i,
+      );
       expect(reportRemediationFacts(value)?.advisoryState).toBe(advisoryState);
+    },
+  );
+
+  it.each(['default', 'summary'] as const)(
+    'offers only section navigation in %s presentation and never links an unavailable source',
+    async (presentation) => {
+      const user = userEvent.setup();
+      const onNavigate = vi.fn(() => true);
+      const value = source(finding());
+      const { rerender } = render(
+        <ReportRemediation source={value} onNavigate={onNavigate} presentation={presentation} />,
+      );
+      const name = 'Открыть раздел «Уязвимости пакетов»';
+      const link = screen.getByRole('link', { name });
+      expect(link).toHaveAttribute('href', '#scan-report-vulnerabilities');
+      expect(screen.getByText(/Сверьте пакет и идентификатор/)).toBeVisible();
+      expect(document.querySelector('details, [role="dialog"]')).toBeNull();
+      await user.tab();
+      expect(link).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(onNavigate).toHaveBeenCalledExactlyOnceWith('vuln');
+
+      rerender(
+        <ReportRemediation source={value} onNavigate={onNavigate} presentation={presentation} disabled />,
+      );
+      expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
+      expect(screen.getByText(/переход сейчас недоступен/)).toBeVisible();
+      expect(screen.queryByText(/Сверьте пакет и идентификатор/)).not.toBeInTheDocument();
+      expect(fetch).not.toHaveBeenCalled();
     },
   );
 
@@ -216,6 +251,9 @@ describe('independent deterministic same-finding remediation', () => {
       expect(screen.queryByText('libssl3', { selector: 'code' })).not.toBeInTheDocument();
       expect(screen.queryByText('1:3.0.2-1+deb12u2', { selector: 'code' })).not.toBeInTheDocument();
       expect(document.querySelectorAll('dl')).toHaveLength(0);
+      if (value.check === 'vuln') {
+        expect(screen.getByText('Пакет и версии недоступны в этом источнике.')).toBeVisible();
+      }
       expect(fetch).not.toHaveBeenCalled();
     },
   );

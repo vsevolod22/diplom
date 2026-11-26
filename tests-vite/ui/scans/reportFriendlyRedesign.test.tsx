@@ -108,11 +108,12 @@ describe('friendly whole-report overview: published evidence, not loaded-page co
     expect(countCell('Возможные секреты')).toHaveTextContent('2 находки');
     expect(countCell('Состав образа')).toHaveTextContent('500 пакетов');
     expect(countCell('Настройки образа')).toHaveTextContent('Не запрашивалось');
-    expect(screen.getByText(/Числа по всему отчёту выбранных проверок/)).toBeVisible();
+    expect(screen.getByText(/Итоги по всему отчёту/)).toBeVisible();
     const actions = screen.getByRole('region', { name: 'Что требует внимания' });
     const items = within(actions).getAllByRole('listitem');
-    expect(items[0]).toHaveTextContent('Проверьте ключи и пароли');
-    expect(items[1]).toHaveTextContent('Обновите уязвимые зависимости');
+    expect(items).toHaveLength(2);
+    expect(within(items[0]).getByRole('link', { name: 'Посмотреть возможные секреты' })).toBeVisible();
+    expect(within(items[1]).getByRole('link', { name: 'Открыть пакеты и исправления' })).toBeVisible();
     expect(items[0]).toHaveTextContent('Действующий ключ может дать посторонним доступ.');
     expect(items[1]).toHaveTextContent('Начните с высоких и критических оценок.');
     expect(actions).not.toHaveTextContent('срочно');
@@ -141,7 +142,11 @@ describe('friendly whole-report overview: published evidence, not loaded-page co
     rerender(
       <ScanReportOverview status={partial} onShowFindings={onShowFindings} onShowCoverage={onShowCoverage} />,
     );
-    fireEvent.click(screen.getByRole('link', { name: 'Что осталось непроверенным' }));
+    const coverageLink = screen.getByRole('link', { name: 'Что осталось непроверенным' });
+    expect(
+      screen.getAllByRole('link').filter((link) => link.getAttribute('href') === '#scan-a1-coverage'),
+    ).toEqual([coverageLink]);
+    fireEvent.click(coverageLink);
     expect(onShowCoverage).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/Результаты неполны\./)).toBeVisible();
   });
@@ -160,7 +165,8 @@ describe('friendly whole-report overview: published evidence, not loaded-page co
       expect(countCell('Уязвимости пакетов')).not.toHaveTextContent('0 находок');
       expect(countCell('Возможные секреты')).toHaveTextContent('Не запрашивалось');
       expect(screen.queryByRole('link', { name: 'Открыть пакеты и исправления' })).not.toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: 'Данных недостаточно для полного вывода' })).toBeVisible();
+      expect(screen.getByRole('heading', { name: 'Результаты неполны.' })).toBeVisible();
+      expect(screen.getAllByText('Результаты неполны.')).toHaveLength(1);
       expect(screen.getByText(/отсутствие находок не гарантирует безопасность/)).toBeVisible();
     },
   );

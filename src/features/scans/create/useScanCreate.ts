@@ -83,12 +83,14 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
   const focusHandoff = useRef<{ activation: FocusActivation; generation: number; subject: string; epoch: number } | null>(null);
   const discovery = useRef<{ generation: string; cursor: string | null; identity: string; query: string; repository: string | null; pages: number }>({ generation: '', cursor: null, identity: '', query: '', repository: null, pages: 0 });
   const [confirmed, setConfirmed] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [submissionPhase, setSubmissionPhase] = useState<ScanCreateViewProps['submissionPhase']>(null);
+  const busy = submissionPhase !== null;
   const submitting = useRef(false);
   const [error, setError] = useState('');
   const selectedTarget = useRef<ImageSuggestion | null>(null);
   const [localEligibility, setLocalEligibility] = useState<z.infer<typeof eligibilitySchema> | null>(null);
   const [eligibilityBusy, setEligibilityBusy] = useState(false);
+  const [eligibilityPending, setEligibilityPending] = useState(false);
   const [eligibilityRefresh, setEligibilityRefresh] = useState(0);
   const manualEligibilityRefresh = useRef(false);
   const [eligibilityAccessError, setEligibilityAccessError] = useState<401 | 403 | null>(null);
@@ -110,7 +112,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     eligibilityClient?.activate();
     manualEligibilityRefresh.current = false;
     setEligibilityAccessError(null);
-    setLocalEligibility(null); setEligibilityWait(null); setAdmissionWait(null); setEligibilityError(''); setError(''); setBusy(false);
+    setLocalEligibility(null); setEligibilityWait(null); setAdmissionWait(null); setEligibilityError(''); setError(''); setSubmissionPhase(null);
     return () => eligibilityClient?.retire();
   }, [eligibilityClient]);
   const wait = admissionWait ?? eligibilityWait;
@@ -151,6 +153,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
   const checkIdentity = canonicalSelected.join(',');
   useEffect(() => {
     setRecoveryApproval('');
+    setEligibilityPending(false);
     if (!eligibilityClient || !eligibilityReference) {
       setLocalEligibility(null); setEligibilityBusy(false);
       return;
@@ -174,6 +177,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
         const manual = manualEligibilityRefresh.current;
         manualEligibilityRefresh.current = false;
         const selectedChecks = checkIdentity ? checkIdentity.split(',') : ['secret'];
+        setEligibilityPending(true);
         const result = manual
           ? await eligibilityClient.retryAuthorization(eligibilityReference, selectedChecks, validate, current)
           : validate(await eligibilityClient.request(eligibilityReference, selectedChecks, false, current));
@@ -192,7 +196,12 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
           setEligibilityError(imageFailureMessage(reason) ?? (reason instanceof ScanAccessError ? reason.status === 401 ? 'Сессия недействительна. Войдите заново.' : 'Аккаунту не выдан доступ к сканированию.' : 'Не удалось проверить доступность. Повторите проверку вручную.'));
         }
       }
-      finally { if (current()) setEligibilityBusy(false); }
+      finally {
+        if (current()) {
+          setEligibilityPending(false);
+          setEligibilityBusy(false);
+        }
+      }
     }, 150);
     return () => { mounted = false; window.clearTimeout(timer); };
   }, [eligibilityClient, subject, epoch, eligibilityReference, checkIdentity, eligibilityRefresh, restoredAttempt]);
@@ -426,10 +435,10 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     };
     if (!current()) return;
     submitting.current = true;
-    setBusy(true);
     setError('');
     try {
       if (!sameAttempt || restoredAttempt) {
+        if (eligibilityClient) setSubmissionPhase('rechecking');
         const result = eligibilityClient ? eligibilitySchema.parse(await eligibilityClient.request(values.imageReference, selected, true, current)) : null;
         if (!current()) return;
         if (!result?.eligible || result.imageReference !== values.imageReference ||
@@ -447,6 +456,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
         setError('Не удалось сохранить безопасный повтор: слишком много неподтверждённых запусков или сессия изменилась. Проверьте список сканов; новый запрос не отправлен.');
         return;
       }
+      setSubmissionPhase('launching');
       const receipt = await live.transport.create({ imageReference: values.imageReference, scope: 'image', checks: selected, idempotencyKey: sentIntent.key });
       if (current()) {
         acknowledgePendingCreateIntent(sentSession, sentIntent.key);
@@ -476,13 +486,14 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
       if (failureMessage) setError(`${failureMessage} Запуск не подтверждён: перед повтором проверьте список проверок.`);
     } finally {
       submitting.current = false;
-      if (scanSession().subject === subject && scanSession().generation === epoch) setBusy(false);
+      if (scanSession().subject === subject && scanSession().generation === epoch) setSubmissionPhase(null);
     }
   }
   return {
     demo,
     live: !!live,
     busy,
+    submissionPhase,
     restoredAttempt,
     repository,
     search,
@@ -517,6 +528,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     checks,
     eligibilityAccessError,
     eligibilityBusy,
+    eligibilityPending,
     admissionWaiting,
     eligibilityWaiting,
     recoveryEligible,
@@ -529,7 +541,10 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     waitSeconds,
     samePendingAttempt,
     error,
-    onSubmit: handleSubmit(create),
+    onSubmit: event => {
+      if (submitting.current) { event.preventDefault(); return; }
+      void handleSubmit(create)(event);
+    },
     changeDiscovery,
     selectTarget,
     normalizeManualReference,

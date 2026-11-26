@@ -12,13 +12,31 @@ import {
 } from '@/shared/api/preferences/reportPreferences';
 
 const fetchMock = vi.fn<typeof fetch>();
-vi.stubGlobal('fetch', fetchMock);
+const accountUsageMock = vi.fn<typeof fetch>(
+  async () =>
+    new Response(
+      JSON.stringify({
+        subject: scanSession().subject,
+        available: false,
+        reason: 'unavailable',
+      }),
+      { headers: { 'content-type': 'application/json' } },
+    ),
+);
+vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+  if (String(input) === '/api/v1/auth/ai-usage') return accountUsageMock(input, init);
+  if (String(input) === '/api/v1/auth/chat-consent' && init?.method === 'GET') {
+    return Promise.resolve(new Response(null, { status: 404 }));
+  }
+  return fetchMock(input, init);
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   transitionScanSession(null, new QueryClient(), true);
   localStorage.clear();
   fetchMock.mockReset();
+  accountUsageMock.mockClear();
 });
 
 function setup(path: string) {
@@ -45,7 +63,9 @@ async function openPreferences() {
   });
   expect(disclosure.closest('details')).not.toHaveAttribute('open');
   fireEvent.click(disclosure.closest('summary')!);
-  return screen.getByRole('region', { name: 'Настройки отчётов' });
+  const panel = screen.getByRole('region', { name: 'Настройки отчётов' });
+  expect(panel).toBeVisible();
+  return panel;
 }
 
 describe('batch4 regression: obsolete auth operations', () => {
@@ -107,7 +127,10 @@ describe('batch4 regression: obsolete auth operations', () => {
       await waitFor(() =>
         expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1),
       );
-      await user.click(screen.getByRole('link', { name: 'На главную' }));
+      const home = screen.getByRole('link', { name: 'OCI / VISION — на главную' });
+      expect(home).toBeVisible();
+      expect(home).toHaveAttribute('href', '/');
+      await user.click(home);
       await screen.findByText('Unchanged public route');
       const accepted = scanSession();
       client.setQueryData(['private-sentinel'], { untouched: true });
@@ -137,6 +160,45 @@ describe('batch4 regression: obsolete auth operations', () => {
 });
 
 describe('optional demo account', () => {
+  it('loads real account AI usage after confirmed login without report access or granting consent', async () => {
+    fetchMock.mockResolvedValueOnce(
+      response(200, { id: 'budget-profile-owner', email: 'budget@example.org' }),
+    );
+    accountUsageMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          subject: 'budget-profile-owner',
+          available: true,
+          lifetimeBudget: {
+            limitMicros: 10_000_000,
+            usedMicros: 1_000_000,
+            heldMicros: 500_000,
+            remainingMicros: 8_500_000,
+          },
+        }),
+        { headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    setup('/account');
+    const budget = await screen.findByRole('region', { name: 'Лимиты ИИ' });
+    expect(budget).toHaveAttribute('id', 'account-ai-limits');
+    expect(await within(budget).findByRole('progressbar')).toHaveAttribute('aria-valuenow', '85');
+    expect(within(budget).getByText(/≈ 1\s275 ₽/)).toBeVisible();
+    expect(within(budget).getByText('$10', { exact: true })).not.toBeVisible();
+    expect(accountUsageMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/v1/auth/ai-usage',
+      expect.objectContaining({
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+      }),
+    );
+    expect(screen.getByRole('button', { name: 'Выйти из аккаунта' })).toBeVisible();
+    expect(fetchMock.mock.calls.map(([path]) => String(path))).toEqual(['/api/v1/auth/me']);
+    expect(readReportPreferences()).toMatchObject({ autoSummary: false, authorized: false });
+    expect(localStorage.length).toBe(0);
+  });
   it('saves report language without automatic summary only after explicit account confirmation', async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(response(200, { id: 'preferences-owner', email: 'owner@example.org' }));
@@ -146,7 +208,7 @@ describe('optional demo account', () => {
     expect(language).toHaveProperty('value', 'original');
     expect(language).toHaveAttribute('id', 'report-preferences-language');
     expect(language).toHaveAccessibleDescription(
-      'Эта настройка относится только к заголовкам и описаниям уязвимостей из источников. ИИ-отчёт и ответы в чате сразу формируются на русском — отдельный перевод для них не нужен.',
+      'Переводятся только описания уязвимостей из источников, не ответы ИИ.',
     );
     expect(
       within(language)
@@ -158,10 +220,7 @@ describe('optional demo account', () => {
     const terms = within(panel).getByText('Условия ИИ-разбора и перевода');
     expect(terms.closest('details')).not.toHaveAttribute('open');
     expect(within(panel).getByText(/dots-studio\/dots-3-note-preview:free/)).not.toBeVisible();
-    expect(within(panel).getByText(/Сохраняя «Русский»/)).toBeVisible();
-    expect(within(panel).getByText(/Сохраняя «Русский»/)).toHaveTextContent(
-      'передать внешнему ИИ только исходные заголовок и описание выбранной уязвимости для перевода. Данные могут сохраняться.',
-    );
+    expect(within(panel).queryByText(/Сохраняя «Русский»/)).not.toBeInTheDocument();
     expect(within(panel).queryByRole('checkbox')).toBeNull();
     expect(panel.textContent).toContain('для аккаунта в этом браузере');
     expect(
@@ -179,16 +238,20 @@ describe('optional demo account', () => {
       'могут сохраняться',
       'не Zero Data Retention (ZDR)',
       'качество в продукте ещё не проверено',
-      'бесплатном режиме',
+      'согласованном режиме',
       'заголовка и',
       'машинная интерпретация',
-      'квоты пользователя и отчёта',
+      'лимиты ИИ показаны в аккаунте',
       'новой версии согласия',
     ]) {
       expect(panel.textContent).toContain(disclosure);
     }
     expect(localStorage.length).toBe(0);
     await user.selectOptions(language, 'ru');
+    expect(within(panel).getByText(/Сохраняя «Русский»/)).toBeVisible();
+    expect(within(panel).getByText(/Сохраняя «Русский»/)).toHaveTextContent(
+      'передать внешнему ИИ только исходные заголовок и описание выбранной уязвимости для перевода. Данные могут сохраняться.',
+    );
     expect(localStorage.length).toBe(0);
     expect(readReportPreferences()).toMatchObject({
       language: 'original',
@@ -285,7 +348,7 @@ describe('optional demo account', () => {
     await user.click(screen.getByRole('button', { name: 'Сохранить настройки отчётов' }));
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
-      'Не удалось сохранить настройки. Автоматические функции отключены; проверьте доступ к хранилищу браузера.',
+      'Не удалось сохранить настройки.',
     );
     expect(readReportPreferences()).toMatchObject({
       language: 'original',
@@ -300,6 +363,8 @@ describe('optional demo account', () => {
     fetchMock.mockResolvedValueOnce(response(200, { id: 'session-owner', email: 'owner@example.org' }));
     const client = setup('/account');
     await openPreferences();
+    expect(screen.getByRole('heading', { level: 1, name: 'Аккаунт' })).toBeVisible();
+    expect(screen.getByText('owner@example.org')).toBeVisible();
     const language = await screen.findByRole('combobox', { name: 'Язык исходных описаний уязвимостей' });
     await user.selectOptions(language, 'ru');
 
@@ -307,6 +372,7 @@ describe('optional demo account', () => {
     expect(language).toHaveProperty('value', 'original');
     expect(screen.queryByRole('combobox', { name: 'Краткая ИИ-сводка' })).toBeNull();
     act(() => transitionScanSession('other-owner', client, true));
+    expect(screen.queryByText('owner@example.org')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Сохранить настройки отчётов' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Настройки отчётов' })).not.toBeInTheDocument();
     expect(localStorage.length).toBe(0);
@@ -332,13 +398,16 @@ describe('optional demo account', () => {
     const privateKey = ['live-scans', scanSession().generation, identity.id, 'private-snapshot'];
     client.setQueryData(privateKey, { secret: 'must clear' });
     client.setQueryData(['unrelated-preference'], { keep: true });
-    expect(screen.getByRole('link', { name: /Смотреть демо без регистрации/ }).getAttribute('href')).toBe(
-      '/demo/scans',
-    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Создать аккаунт' })).toBeVisible();
+    const demo = screen.getByRole('link', { name: 'Посмотреть пример без входа' });
+    expect(demo).toBeVisible();
+    expect(demo).toHaveAttribute('href', '/demo/scans');
+    expect(screen.getByLabelText('Пароль')).toHaveAttribute('autocomplete', 'new-password');
     await user.type(screen.getByLabelText('Email'), identity.email);
     await user.type(screen.getByLabelText('Пароль'), 'long-unique-password');
     await user.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
-    expect(await screen.findByText(identity.email)).toBeTruthy();
+    expect(await screen.findByText(identity.email)).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'Аккаунт' })).toBeVisible();
     expect(screen.queryByText(identity.id)).not.toBeInTheDocument();
     expect(scanSession().subject).toBe(identity.id);
     expect(client.getQueryData(privateKey)).toBeUndefined();
@@ -357,7 +426,10 @@ describe('optional demo account', () => {
     const logoutPrivateKey = ['live-scans', scanSession().generation, identity.id, 'another-snapshot'];
     client.setQueryData(logoutPrivateKey, 1);
     await user.click(screen.getByRole('button', { name: 'Выйти из аккаунта' }));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Вход' })).toBeTruthy());
+    expect(await screen.findByRole('heading', { level: 1, name: 'Вход' })).toBeVisible();
+    expect(screen.queryByText(identity.email)).not.toBeInTheDocument();
+    expect(scanSession().subject).toBeNull();
+    expect(screen.getByLabelText('Пароль')).toHaveAttribute('autocomplete', 'current-password');
     expect(client.getQueryData(logoutPrivateKey)).toBeUndefined();
     expect(client.getQueryData(['unrelated-preference'])).toEqual({ keep: true });
     expect(fetchMock.mock.calls[2][0]).toBe('/api/v1/auth/me');
@@ -367,15 +439,61 @@ describe('optional demo account', () => {
     expect(fetchMock.mock.calls.at(-1)![0]).toBe('/api/v1/auth/me');
     expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(2);
   });
+  it('describes the login password byte limits before rejecting an out-of-range password locally', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(response(401));
+    setup('/login');
+
+    const password = screen.getByLabelText('Пароль');
+    expect(password).toHaveAccessibleDescription(/От 12 до 128 байт UTF-8/);
+    await user.type(screen.getByLabelText('Email'), 'login@example.test');
+    await user.type(password, 'too-short');
+    await user.click(screen.getByRole('button', { name: 'Войти' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/От 12 до 128 байт UTF-8/);
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+  });
+  it.each([
+    ['/login', 'Войти'],
+    ['/register', 'Создать аккаунт'],
+  ])('clears local validation on either field edit at %s without hiding the password hint', async (path, buttonName) => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(response(401));
+    setup(path);
+
+    const email = screen.getByLabelText('Email');
+    const password = screen.getByLabelText('Пароль');
+    const submit = screen.getByRole('button', { name: buttonName });
+    await user.type(email, 'entry@example.test');
+    await user.type(password, 'short');
+    await user.click(submit);
+    expect(screen.getByRole('alert')).toHaveTextContent(/От 12 до 128 байт UTF-8/);
+
+    await user.type(email, 'x');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(submit);
+    expect(screen.getByRole('alert')).toHaveTextContent(/От 12 до 128 байт UTF-8/);
+
+    await user.type(password, 'x');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(password).toHaveAccessibleDescription(/От 12 до 128 байт UTF-8/);
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+  });
   it('shows invalid credentials without storing the password and offers guest demo', async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(response(401)).mockResolvedValueOnce(response(401));
     setup('/login');
+    expect(screen.getByRole('heading', { level: 1, name: 'Вход' })).toBeVisible();
+    expect(screen.getByLabelText('Пароль')).toHaveAttribute('type', 'password');
+    expect(screen.getByLabelText('Пароль')).toHaveAttribute('autocomplete', 'current-password');
     await user.type(screen.getByLabelText('Email'), 'test@example.org');
     await user.type(screen.getByLabelText('Пароль'), 'long-unique-password');
     await user.click(screen.getByRole('button', { name: 'Войти' }));
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Неверный email или пароль.');
-    expect(screen.getByRole('link', { name: /Смотреть демо без регистрации/ })).toBeTruthy();
+    const demo = screen.getByRole('link', { name: 'Посмотреть пример без входа' });
+    expect(demo).toBeVisible();
+    expect(demo).toHaveAttribute('href', '/demo/scans');
+    expect(localStorage.length).toBe(0);
     expect(screen.queryByRole('combobox')).toBeNull();
   });
   it.each(['network', '503'])(
@@ -391,7 +509,8 @@ describe('optional demo account', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'Данные скрыты до успешной проверки. Выход из аккаунта не выполнялся.',
       );
-      expect(screen.getByRole('heading', { name: 'Не удалось проверить вход' })).toBeVisible();
+      expect(screen.getByRole('heading', { level: 1, name: 'Аккаунт' })).toBeVisible();
+      expect(screen.getByRole('heading', { level: 2, name: 'Не удалось проверить вход' })).toBeVisible();
       expect(screen.queryByText(identity.email)).not.toBeInTheDocument();
       expect(
         screen.queryByRole('combobox', { name: 'Язык исходных описаний уязвимостей' }),
@@ -401,6 +520,9 @@ describe('optional demo account', () => {
       expect(scanSession().subject).toBeNull();
       await user.click(screen.getByRole('button', { name: 'Повторить проверку сессии' }));
       expect(await screen.findByText(identity.email)).toBeVisible();
+      expect(screen.queryByText(identity.id)).not.toBeInTheDocument();
+      expect(scanSession().subject).toBe(identity.id);
+      await openPreferences();
       expect(client.getQueryData(['live-scans', 0, 'retry-owner', 'private-snapshot'])).toBeUndefined();
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(

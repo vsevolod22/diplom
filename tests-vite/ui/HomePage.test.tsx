@@ -38,18 +38,27 @@ describe('HomePage', () => {
     expect(scan).toHaveAttribute('href', '/scans/new');
     expect(scan.closest('.home__hero-bottom')).not.toHaveAttribute('style');
     expect(hero.getByRole('link', { name: 'Пример отчёта' })).toHaveAttribute('href', '/demo/scans/partial-demo');
-    expect(hero.getByRole('link', { name: 'входа' })).toHaveAttribute('href', '/login');
+    expect(hero.queryByText(/Запуск — после/)).not.toBeInTheDocument();
   });
 
-  it('keeps the original approach disclosure and interactive explorer tabs', async () => {
+  it('keeps the explorer tabs interactive without duplicating setup guidance', async () => {
     const user = userEvent.setup();
-    renderHome();
-    await user.click(screen.getByText('Поддерживаемые образы'));
-    expect(screen.getByText(/Публичные образы Docker Hub для Linux amd64/)).toBeVisible();
+    const { container } = renderHome();
+    const diagram = container.querySelector('.layer-model');
+    expect(diagram).toHaveAttribute('data-mode', 'image');
+    expect(screen.queryByText('Поддерживаемые образы')).not.toBeInTheDocument();
+    expect(screen.queryByText(/ИИ-разбор необязателен/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Секреты' }));
     expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent(
-      'Секретам не место в образе.',
+      'Совпадение — не утечка.',
     );
+    expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent(/alpine:latest.*одно совпадение/);
+    expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
+    expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveAccessibleDescription(
+      'Совпадение · схема',
+    );
+    expect(container.querySelector('.layer-model')).toBe(diagram);
+    expect(diagram).toHaveAttribute('data-mode', 'secrets');
   });
 
   it('renders a decorative hero beam and four slogan groups without introducing a button', () => {
@@ -73,24 +82,54 @@ describe('HomePage', () => {
     expect(container.querySelector('.home__hero-beam')).not.toBeInTheDocument();
     expect(container.querySelector('.home__visual-shift')).not.toHaveAttribute('style');
     expect(container.querySelector('.home__visual-intro')).not.toBeInTheDocument();
+    expect(container.querySelector('.home__stack-sweep')).not.toBeInTheDocument();
+    expect(container.querySelector('.home__report-exposure-track')).not.toBeInTheDocument();
+    expect(container.querySelector('.home__lens-aperture-track')).not.toBeInTheDocument();
+    expect(container.querySelector('.home__lens-aperture')).toBeInTheDocument();
     const ribbon = container.querySelector('.home__ticker');
     expect(ribbon).toHaveTextContent('KNOW YOUR IMAGE');
     expect(ribbon).not.toHaveTextContent('LOOK UNDER THE TAG');
     expect(ribbon?.querySelector('.home__ticker-swap')).not.toBeInTheDocument();
   });
 
-  it('explains coverage, image and package versions, and finding sources', () => {
+  it('shows a readable tag example and a manual next-steps rail in reduced motion', () => {
+    setReducedMotion(true);
+    const { container } = renderHome();
+    const example = within(screen.getByRole('region', { name: 'Один тег. Две сборки.' }));
+    expect(example.getByText('Вымышленный пример · тег :stable')).toBeVisible();
+    expect(example.getAllByRole('listitem')).toHaveLength(2);
+    expect(container.querySelector('.home__tag-shuttle')).not.toBeInTheDocument();
+
+    const steps = within(screen.getByRole('region', { name: /^после проверки$/i }));
+    expect(steps.getAllByRole('listitem')).toHaveLength(3);
+    expect(steps.getByRole('button', { name: 'Предыдущий шаг' })).toHaveAttribute('aria-disabled', 'true');
+    expect(steps.getByRole('button', { name: 'Следующий шаг' })).toHaveAttribute('aria-disabled', 'false');
+  });
+
+  it('lets readers compare a possible finding, coverage gaps, and image identity in the demo excerpt', async () => {
+    const user = userEvent.setup();
     renderHome();
     const guide = within(screen.getByRole('region', { name: 'КАК ЧИТАТЬ ОТЧЁТ.' }));
-    const rows = within(guide.getByRole('list')).getAllByRole('listitem');
-    expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveTextContent('«Не проверено» не означает «находок нет».');
-    expect(rows[1]).toHaveTextContent(/дайджест образа и платформа.*если её указал источник/);
-    expect(rows[2]).toHaveTextContent(/данными источников, если они доступны.*известные расхождения/);
+    const finding = guide.getByRole('button', { name: /Что нашли.*1 возможный секрет/ });
+    const coverage = guide.getByRole('button', { name: /Что не удалось проверить.*2 проверки без результата/ });
+    const target = guide.getByRole('button', { name: /Какую сборку проверяли.*Только тег/ });
+    expect(finding).toHaveAttribute('aria-expanded', 'true');
+    expect(coverage).toHaveAttribute('aria-expanded', 'false');
+    expect(target).toHaveAttribute('aria-expanded', 'false');
     expect(guide.getByText(/частичный результат на вымышленных данных/)).toBeInTheDocument();
-    expect(guide.getByRole('link', { name: 'Открыть демо-отчёт' })).toHaveAttribute(
-      'href',
-      '/demo/scans/partial-demo',
+    expect(guide.getByRole('link', { name: 'К находке' })).toHaveAttribute(
+      'href', '/demo/scans/partial-demo#scan-report-secrets',
     );
+    await user.click(coverage);
+    expect(finding).toHaveAttribute('aria-expanded', 'true');
+    expect(coverage).toHaveAttribute('aria-expanded', 'true');
+    expect(guide.getByText(/«Не проверено» не означает «находок нет»/)).toBeVisible();
+    expect(guide.getByRole('link', { name: 'К покрытию проверки' })).toHaveAttribute(
+      'href', '/demo/scans/partial-demo#report-coverage-heading',
+    );
+    await user.click(target);
+    expect(guide.getByText(/нет подтверждённых дайджеста и платформы/)).toBeVisible();
+    await user.click(coverage);
+    expect(guide.queryByRole('link', { name: 'К покрытию проверки' })).not.toBeInTheDocument();
   });
 });

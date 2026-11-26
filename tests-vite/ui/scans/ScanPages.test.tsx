@@ -1,3 +1,5 @@
+import { chooseScanSelect } from './scanSelectTestUtils';
+import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -46,6 +48,8 @@ function page(path: string, element: React.ReactNode) {
   );
   return { ...view, client };
 }
+const reportStatus = () => document.querySelector('.scan-a1__summary > .scan-badge');
+
 describe('list-level active scan polling', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
@@ -82,12 +86,14 @@ describe('list-level active scan polling', () => {
     const get = vi.fn<ScanTransport['get']>().mockReturnValueOnce(pending);
     const { transport } = mountList(list, false, get);
     await advance(1);
-    const link = screen.getByRole('link', { name: 'Открыть отчёт: image/list-scan, ID list-scan' });
+    const link = screen.getByRole('link', { name: 'Ход проверки: image/list-scan, ID list-scan' });
+    expect(link).toHaveAccessibleDescription(/^Выполняется\s*Проверка продолжается$/);
     expect(link.querySelector('a, button, input, select, textarea, details, summary, [tabindex]')).toBeNull();
     link.focus();
-    const progress = within(link).getByRole('progressbar');
-    expect(progress.hasAttribute('value')).toBe(false);
-    expect(within(link).getByText('Процент выполнения пока неизвестен.')).toBeTruthy();
+    expect(within(link).queryByRole('progressbar')).toBeNull();
+    expect(within(link).getByText('Выполняется')).toBeVisible();
+    expect(link.querySelector('.workbench-v2__state-detail')).toHaveTextContent(/^Проверка продолжается$/);
+    expect(link).not.toHaveTextContent(/\d+%|Оценка прогресса|осталось\s+\d+/i);
     expect(intervals.mock.calls.some(([, delay]) => delay === 1000)).toBe(false);
     await advance(1998);
     expect(list).toHaveBeenCalledTimes(1);
@@ -99,7 +105,9 @@ describe('list-level active scan polling', () => {
     await advance(12_000);
     expect(list).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledTimes(1);
-    expect(progress.hasAttribute('value')).toBe(false);
+    expect(within(link).queryByRole('progressbar')).toBeNull();
+    expect(link.querySelector('.workbench-v2__state-detail')).toHaveTextContent(/^Проверка продолжается$/);
+    expect(link).not.toHaveTextContent(/\d+%|Оценка прогресса|осталось\s+\d+/i);
     await act(async () => {
       finish(scan('completed'));
       await vi.advanceTimersByTimeAsync(1);
@@ -107,8 +115,9 @@ describe('list-level active scan polling', () => {
     expect(screen.getByRole('link', { name: 'Открыть отчёт: image/list-scan, ID list-scan' })).toBe(link);
     expect(document.activeElement).toBe(link);
     expect(within(link).queryByRole('progressbar')).toBeNull();
-    expect(within(link).getByText('100% — проверка завершена.')).toBeTruthy();
-    expect(within(link).queryByText(/^Оценка прогресса:/)).toBeNull();
+    expect(within(link).getByText('Завершён')).toBeVisible();
+    expect(link.querySelector('.workbench-v2__state-detail')).toBeNull();
+    expect(link).not.toHaveTextContent(/\d+%|Оценка прогресса/);
     expect(intervals.mock.calls.some(([, delay]) => delay === 1000)).toBe(false);
     const finalText = link.textContent;
     await advance(60_000);
@@ -124,11 +133,13 @@ describe('list-level active scan polling', () => {
     const get = vi.fn<ScanTransport['get']>().mockResolvedValue(scan('completed'));
     mountList(list, false, get);
     await advance(1);
-    expect(screen.getByRole('group', { name: 'Ход сканирования list-scan' })).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'Ход проверки: image/list-scan, ID list-scan' });
+    expect(link.querySelector('.workbench-v2__state-detail')).toHaveTextContent(state === 'queued' ? /^В очереди$/ : /^Отменяем проверку$/);
+    expect(within(link).queryByRole('progressbar')).toBeNull();
     await advance(2001);
     expect(get).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledWith('list-scan', expect.any(AbortSignal));
-    fireEvent.click(screen.getByRole('button', { name: 'Обновить список сначала' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Обновить список' }));
     await advance(1);
     expect(screen.getByText(/Проверок пока нет/)).toBeTruthy();
     await advance(60_000);
@@ -140,7 +151,11 @@ describe('list-level active scan polling', () => {
     const list = vi.fn<ScanTransport['list']>().mockResolvedValue([scan(state)]);
     const { transport } = mountList(list);
     await advance(1);
-    expect(screen.getByRole('group', { name: 'Ход сканирования list-scan' })).toBeTruthy();
+    const labels = { completed: 'Завершён', partial: 'Частичный результат', failed: 'Ошибка', cancelled: 'Отменён' };
+    const link = screen.getByRole('link', { name: 'Открыть отчёт: image/list-scan, ID list-scan' });
+    expect(within(link).getByText(labels[state])).toBeVisible();
+    expect(within(link).queryByRole('progressbar')).toBeNull();
+    expect(link).not.toHaveTextContent(/\d+%/);
     await advance(60_000);
     expect(list).toHaveBeenCalledTimes(1);
     expect(transport.get).not.toHaveBeenCalled();
@@ -151,9 +166,11 @@ describe('list-level active scan polling', () => {
     const get = vi.fn<ScanTransport['get']>().mockRejectedValue(new ScanAccessError(status));
     const { transport } = mountList(list, false, get);
     await advance(1);
-    expect(screen.getByRole('progressbar')).toBeTruthy();
+    const name = 'Ход проверки: image/list-scan, ID list-scan';
+    expect(within(screen.getByRole('link', { name })).getByText('Выполняется')).toBeVisible();
     await advance(2001);
-    expect(screen.getByRole('alert').textContent).toMatch(status === 401 ? /Сессия больше не действует/ : /не выдано разрешение/);
+    expect(screen.getByRole('alert').textContent).toMatch(status === 401 ? /Сессия больше не действует/ : /Проверки пока недоступны этому аккаунту/);
+    expect(screen.queryByRole('link', { name })).toBeNull();
     expect(screen.queryByRole('progressbar')).toBeNull();
     await advance(60_000);
     expect(list).toHaveBeenCalledTimes(1);
@@ -164,10 +181,12 @@ describe('list-level active scan polling', () => {
     const list = vi.fn<ScanTransport['list']>().mockResolvedValue([scan('running')]);
     const view = mountList(list);
     await advance(1);
-    expect(screen.getByRole('progressbar')).toBeTruthy();
+    const name = 'Ход проверки: image/list-scan, ID list-scan';
+    expect(within(screen.getByRole('link', { name })).getByText('Выполняется')).toBeVisible();
     view.rerender(view.content({ ...view.transport, capabilities: { ...view.transport.capabilities, list: false } }));
     expect(screen.getByText(/Список недоступен без подтверждённой сессии/)).toBeTruthy();
-    expect(screen.queryByRole('group', { name: 'Ход сканирования list-scan' })).toBeNull();
+    expect(screen.queryByRole('link', { name })).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
     await advance(60_000);
     expect(list).toHaveBeenCalledTimes(1);
     expect(view.transport.get).not.toHaveBeenCalled();
@@ -178,7 +197,11 @@ describe('list-level active scan polling', () => {
     const list = vi.fn<ScanTransport['list']>();
     mountList(list, true);
     await advance(1);
-    expect(screen.getByRole('group', { name: 'Ход сканирования running-demo' })).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'Ход проверки: library/alpine:3 (демо), ID running-demo' });
+    expect(link).toHaveAttribute('href', '/demo/scans/running-demo');
+    expect(within(link).getByText('Выполняется')).toBeVisible();
+    expect(link.querySelector('.workbench-v2__state-detail')).toHaveTextContent(/^Поиск секретов$/);
+    expect(within(link).queryByRole('progressbar')).toBeNull();
     await advance(60_000);
     expect(fixtures).toHaveBeenCalledTimes(1);
     expect(list).not.toHaveBeenCalled();
@@ -197,10 +220,16 @@ describe('scan UI fixture versus unavailable production', () => {
     expect(screen.getByText('Выполнено')).toBeTruthy();
     expect(screen.getAllByText(/«Выполнено» означает завершение проверки/)).toHaveLength(1);
     expect(screen.queryByText(/Выполнено \(не гарантия безопасности\)/)).toBeNull();
-    expect(screen.getByText(/ДЕМО · вымышленные данные/)).toBeTruthy();
+    expect(screen.getByRole('note')).toHaveTextContent(/^Демо: вымышленные данные, не результат проверки вашего образа$/);
+    const terminal = screen.getByText('Подробности · ход завершённой проверки', { selector: 'summary' });
+    expect(terminal.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(terminal);
     const progress = screen.getByRole('group', { name: 'Ход сканирования partial-demo' });
     expect(within(progress).getByText('Смотрите результаты отдельных проверок.')).toBeTruthy();
-    expect(screen.getByText(/ожидаем подтверждения digest\/platform/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Данные проверки' }));
+    const dialog = screen.getByRole('dialog', { name: 'Данные проверки' });
+    expect(within(dialog).getByText('Подтверждение цели').nextElementSibling).toHaveTextContent(/^Закреплённая цель: Ещё не подтверждено$/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
     expect(screen.queryByRole('button', { name: 'Отменить скан' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Отменить скан' })).toBeNull();
     expect(screen.queryByText(/0 CVE/)).toBeNull();
@@ -209,11 +238,12 @@ describe('scan UI fixture versus unavailable production', () => {
   });
   it('distinguishes filtered-zero from fully checked empty and unsupported coverage', async () => {
     const view = page('/demo/scans/partial-demo', <ScanDetailPage demo />);
-    await screen.findByText(/SECRET_DETECTED/);
-    fireEvent.change(screen.getByLabelText('Показать находки'), { target: { value: 'vulnerability' } });
+    const secrets = await screen.findByRole('region', { name: 'Возможные секреты' });
+    expect(await within(secrets).findByText('SECRET_DETECTED', { selector: 'code' })).toBeVisible();
+    await chooseScanSelect(screen.getByLabelText('Показать находки'), 'Уязвимости пакетов');
     expect(await screen.findByText(/Нет совпадений фильтра/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтр' }));
-    expect(await screen.findByText(/SECRET_DETECTED/)).toBeTruthy();
+    expect(await within(secrets).findByText('SECRET_DETECTED', { selector: 'code' })).toBeVisible();
     view.unmount();
     page('/demo/scans/unsupported-demo', <ScanDetailPage demo />);
     expect(
@@ -234,33 +264,36 @@ describe('scan UI fixture versus unavailable production', () => {
   it('shows demo records only in the explicitly marked demo list', async () => {
     page('/demo/scans', <ScanListPage demo />);
     expect(await screen.findByText(/library\/alpine:latest \(демо\)/)).toBeTruthy();
-    expect(screen.getByText(/ДЕМО · вымышленные данные/)).toBeTruthy();
+    expect(screen.getByRole('note')).toHaveTextContent(/^Демо: вымышленные данные, не результат проверки вашего образа$/);
   });
   it('keeps ordered records, keys, links and scan facts outside decorative animation', async () => {
     page('/demo/scans', <ScanListPage demo />);
     await screen.findByText(/library\/alpine:latest \(демо\)/);
-    const list = document.querySelector<HTMLElement>('.scan-a1__records');
+    const list = document.querySelector<HTMLElement>('.workbench-v2__records');
     if (!list) throw new Error('Missing scan records');
     const records = [...list.querySelectorAll<HTMLElement>(':scope > li')];
     expect(records.length).toBeGreaterThan(1);
     for (const record of records) {
       expect(record.getAttribute('aria-hidden')).not.toBe('true');
-      const link = within(record).getByRole('link', { name: /Открыть отчёт:/ });
+      const action = within(record).queryByText('Выполняется') ? 'Ход проверки' : 'Открыть отчёт';
+      const link = within(record).getByRole('link', { name: new RegExp(`^${action}:`) });
       expect(link.tagName).toBe('A');
       expect(link.getAttribute('href')).toMatch(/^\/demo\/scans\//);
       expect(link.getAttribute('aria-label')).toContain(within(record).getByRole('heading').textContent);
-      expect(link.classList.contains('scan-a1__record-content')).toBe(true);
+      expect(link.classList.contains('workbench-v2__record')).toBe(true);
       expect(within(link).getByRole('heading')).toBeTruthy();
-      expect(within(link).getByRole('group', { name: /Ход сканирования/ })).toBeTruthy();
+      expect(link.querySelector('.workbench-v2__state > .scan-badge')).toHaveTextContent(/^(Частичный результат|Завершён|Выполняется)$/);
       expect(within(record).getAllByRole('link')).toHaveLength(1);
       expect(link.querySelector('a, button, input, select, textarea, details, summary, [tabindex]')).toBeNull();
-      expect(link.querySelector('.scan-progress-panel__stage')?.textContent).toBeTruthy();
-      expect(record.textContent).toContain('Вымышленные данные');
+      expect(link.querySelector('.workbench-v2__metadata')).toHaveTextContent(/ID (partial|empty|unsupported|running)-demo/);
+      expect(within(link).queryByRole('progressbar')).toBeNull();
+      expect(link).not.toHaveTextContent(/\d+%/);
+      expect(record).not.toHaveTextContent('Вымышленные данные');
     }
     expect(list.querySelectorAll(':scope > li')).toHaveLength(records.length);
     expect(list.querySelector('[style*="opacity: 0"]')).toBeNull();
   });
-  it.each(['title', 'progress', 'keyboard'])('opens the whole record via %s', async (activation) => {
+  it.each(['title', 'state', 'keyboard'])('opens the whole record via %s', async (activation) => {
     vi.stubGlobal('matchMedia', vi.fn((media: string) => ({
       matches: false, media, onchange: null,
       addListener: vi.fn(), removeListener: vi.fn(),
@@ -286,7 +319,7 @@ describe('scan UI fixture versus unavailable production', () => {
     } else {
       await user.click(activation === 'title'
         ? within(link).getByRole('heading')
-        : within(link).getByRole('group', { name: /Ход сканирования/ }));
+        : within(link).getByText('Частичный результат'));
     }
     expect(await screen.findByText('Открыта запись скана')).toBeTruthy();
   });
@@ -334,7 +367,7 @@ describe('scan UI fixture versus unavailable production', () => {
       })),
     });
     page('/demo/scans/partial-demo', <ScanDetailPage demo />);
-    fireEvent.click(await screen.findByText('Подробности · что удалось проверить'));
+    expect((await screen.findByText('Исходы и ограничения проверок', { selector: 'summary' })).closest('details')).toHaveAttribute('open');
     const coverage = await screen.findByRole('list', { name: 'Исходы проверок' });
     const tiles = within(coverage).getAllByRole('listitem');
     expect(tiles).toHaveLength(outcomes.length);
@@ -370,30 +403,32 @@ describe('scan UI fixture versus unavailable production', () => {
   });
   it('keeps the report compact without decorative reading cards or AI sections', async () => {
     page('/demo/scans/partial-demo', <ScanDetailPage demo />);
-    expect(await screen.findByRole('heading', { name: 'Результат проверки образа' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Отчёт по образу' })).toBeVisible();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(document.querySelector('.scan-a1__reading-card')).toBeNull();
     expect(document.querySelector('.scan-a1__detail-divider')).toBeNull();
     expect(screen.queryByRole('heading', { name: /Сводка/ })).toBeNull();
     expect(await screen.findByText('Результаты неполны.')).toBeTruthy();
     const coverage = await screen.findByRole('list', { name: 'Исходы проверок', hidden: true });
-    await userEvent.setup().click(screen.getByText('Подробности · что удалось проверить'));
-    await waitFor(() => expect(coverage.closest('details')?.open).toBe(true));
+    expect(coverage.closest('details')).toHaveAttribute('open');
+    expect(screen.getByText('Исходы и ограничения проверок', { selector: 'summary' })).toBeVisible();
     expect(within(coverage).getByText(/Сканер недоступен/).closest('details')?.open).toBe(true);
   });
-  it('keeps the native category filter keyboard-accessible and retains focus/selection across filtering', async () => {
+  it('keeps the themed category filter keyboard-accessible and retains focus/selection across filtering', async () => {
     const user = userEvent.setup();
     page('/demo/scans/partial-demo', <ScanDetailPage demo />);
-    await screen.findByText(/SECRET_DETECTED/);
+    const secrets = await screen.findByRole('region', { name: 'Возможные секреты' });
+    expect(await within(secrets).findByText('SECRET_DETECTED', { selector: 'code' })).toBeVisible();
     const select = screen.getByLabelText('Показать находки');
     select.focus();
-    await user.selectOptions(select, 'vulnerability');
+    await user.keyboard('{Enter}{ArrowDown}{Enter}');
     expect(await screen.findByText(/Нет совпадений фильтра/)).toBeTruthy();
     expect(document.activeElement).toBe(select);
-    expect((select as HTMLSelectElement).value).toBe('vulnerability');
+    expect(select).toHaveTextContent('Уязвимости пакетов');
     await user.keyboard('{Escape}');
     expect(document.activeElement).toBe(select);
-    await user.selectOptions(select, 'all');
-    expect(await screen.findByText(/SECRET_DETECTED/)).toBeTruthy();
+    await chooseScanSelect(select, 'Все категории', user);
+    expect(await within(secrets).findByText('SECRET_DETECTED', { selector: 'code' })).toBeVisible();
     expect(document.activeElement).toBe(select);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -406,6 +441,7 @@ describe('scan UI fixture versus unavailable production', () => {
     expect(region.textContent).toBe('');
     const select = screen.getByLabelText('Показать находки');
     await user.click(select);
+    await user.keyboard('{Escape}');
     const pageScroll = window.scrollY;
     for (let i = 0; i < 100; i++) {
       act(() => view.client.setQueryData<ScanStatus>(key, (old) => ({ ...old!, percent: i })));
@@ -414,9 +450,9 @@ describe('scan UI fixture versus unavailable production', () => {
     expect(document.activeElement).toBe(select);
     expect(window.scrollY).toBe(pageScroll);
     act(() => view.client.setQueryData<ScanStatus>(key, (old) => ({ ...old!, stage: 'report' })));
-    await waitFor(() => expect(region.textContent).toBe('Этап скана: report'));
+    await waitFor(() => expect(region.textContent).toBe('Этап скана: Проверка продолжается'));
     act(() => view.client.setQueryData<ScanStatus>(key, (old) => ({ ...old!, percent: 99 })));
-    expect(region.textContent).toBe('Этап скана: report');
+    expect(region.textContent).toBe('Этап скана: Проверка продолжается');
     act(() => view.client.setQueryData<ScanStatus>(key, (old) => ({ ...old!, state: 'partial' })));
     const currentAnnouncement = () => document.querySelector('.scan-a1-detail > [aria-live="polite"][aria-atomic="true"]');
     await screen.findByText('Результаты неполны.');
@@ -434,7 +470,7 @@ describe('scan UI fixture versus unavailable production', () => {
     const region = screen.getByText('', { selector: '[aria-live="polite"]' });
     expect(region.textContent).toBe('');
     view.rerender(<ScanStatusAnnouncement scan={{ ...initial, stage: 'report' }} />);
-    expect(region.textContent).toBe('Этап скана: report');
+    expect(region.textContent).toBe('Этап скана: Проверка продолжается');
     view.rerender(<ScanStatusAnnouncement scan={{ scanId: 'fixture-b', state: 'partial', percent: null }} />);
     expect(region.textContent).toBe('');
     view.rerender(<ScanStatusAnnouncement scan={{ scanId: 'fixture-b', state: 'partial', percent: 10 }} />);
@@ -452,47 +488,76 @@ describe('scan UI fixture versus unavailable production', () => {
     ).toBe('/demo/scans/new');
     cleanup();
     page('/demo/scans/new', <ScanCreatePage demo />);
-    expect(screen.getByRole('searchbox', { name: 'Репозиторий Docker Hub' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('combobox', { name: 'Репозиторий Docker Hub' }).hasAttribute('disabled')).toBe(true);
+    await user.click(screen.getByText('Тестовые образы', { selector: 'summary' }));
     await user.click(screen.getByRole('button', { name: /Alpine 3.16/ }));
     await user.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
-    expect(screen.getByText(/Демо не отправляет запросы/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Запуск недоступен' }).hasAttribute('disabled')).toBe(true);
+    const launch = screen.getByRole('button', { name: 'Запуск недоступен' });
+    expect(launch).toBeDisabled();
+    expect(launch).toHaveAccessibleDescription('Демо: запуск реальной проверки отключён.');
     expect(within(screen.getByRole('form', { name: 'Параметры скана' })).getByRole('link', { name: /Посмотреть пример отчёта/ }).getAttribute('href')).toBe(
       '/demo/scans/partial-demo',
     );
   });
-  it('keeps scope and launch limits in a native disclosure without enabling demo launch', async () => {
+  it('shows one confirmation summary and keeps technical scope in the limits dialog without enabling demo launch', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
     page('/demo/scans/new', <ScanCreatePage demo />);
-    expect(screen.getByText(/Приватные образы и другие реестры не принимаются/)).toBeTruthy();
-    const toggle = screen.getByText('Подробности · ограничения проверки');
-    const details = toggle.closest('details')!;
-    expect(details.open).toBe(false);
-    expect(toggle.tagName).toBe('SUMMARY');
-    await user.click(toggle);
-    expect(details.open).toBe(true);
-    expect(details.textContent).toContain('Ограничены размер образа и отдельных файлов');
-    expect(details.textContent).toContain('Найденная в каталоге версия может не пройти эти ограничения');
-    await user.click(toggle);
-    expect(details.open).toBe(false);
-    expect(screen.getByRole('checkbox', { name: /Уязвимости ·/ })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Перед запуском' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Linux amd64/)).not.toBeInTheDocument();
+    await user.click(screen.getByText('Тестовые образы', { selector: 'summary' }));
+    await user.click(screen.getByRole('button', { name: /Alpine 3.16/ }));
+    const reference = 'registry-1.docker.io/library/alpine@sha256:0db9d004361b106932f8c7632ae54d56e92c18281e2dd203127d77405020abf6';
+    expect(screen.getByText('Выбранный образ').nextElementSibling).toHaveTextContent(reference);
+    expect(screen.getAllByText(reference)).toHaveLength(1);
+    const confirmation = screen.getByRole('region', { name: '3 Подтверждение' });
+    expect(within(confirmation).getByText('Выбранные проверки').nextElementSibling).toHaveTextContent('Поиск секретов');
+    expect(within(confirmation).getByRole('checkbox')).not.toBeChecked();
+    expect(within(confirmation).getByRole('checkbox')).not.toHaveAccessibleName(/registry-1/);
+    expect(within(confirmation).getByRole('checkbox')).toHaveAccessibleDescription(`Выбранный образ ${reference} Выбранные проверки Поиск секретов`);
+    await user.click(screen.getByRole('button', { name: 'К подтверждению' }));
+    expect(within(confirmation).getByRole('heading')).toHaveFocus();
+    expect(screen.getAllByText('Демо: запуск реальной проверки отключён.')).toHaveLength(1);
+    const trigger = screen.getByRole('button', { name: 'Ограничения проверки' });
+    expect(screen.queryByRole('dialog', { name: 'Ограничения проверки' })).toBeNull();
+    await user.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Ограничения проверки' });
+    expect(dialog).toBeVisible();
+    expect(dialog).toHaveTextContent('Ограничены размер образа и отдельных файлов');
+    expect(dialog).toHaveTextContent('Найденная в каталоге версия может не пройти эти ограничения');
+    expect(dialog).toHaveTextContent('образ Linux amd64 из публичного Docker Hub, не работающий контейнер и не сервер');
+    expect(dialog).toHaveTextContent('Список пакетов не заменяет проверку уязвимостей');
+    expect(dialog).toHaveTextContent('Перед передачей данных внешнему провайдеру запросим согласие');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Ограничения проверки' })).toBeNull();
+    expect(trigger).toHaveFocus();
+    expect(screen.getByRole('checkbox', { name: 'УязвимостиСравнение пакетов с базой известных проблем' })).toHaveAttribute('value', 'vuln');
     expect(screen.getByRole('button', { name: 'Запуск недоступен' }).hasAttribute('disabled')).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
-  it('collapses scan metadata without hiding failed checks', async () => {
+  it('keeps scan metadata in the information dialog without hiding failed checks', async () => {
     const user = userEvent.setup();
     page('/demo/scans/partial-demo', <ScanDetailPage demo />);
     await screen.findByText('Результаты неполны.');
     const coverage = await screen.findByRole('list', { name: 'Исходы проверок', hidden: true });
-    await user.click(screen.getByText('Подробности · что удалось проверить'));
-    await waitFor(() => expect(coverage.closest('details')?.open).toBe(true));
+    expect(coverage.closest('details')).toHaveAttribute('open');
+    expect(screen.getByText('Исходы и ограничения проверок', { selector: 'summary' })).toBeVisible();
     const failure = within(coverage).getByText(/Сканер недоступен/);
     expect(failure.closest('details')?.open).toBe(true);
-    const trigger = screen.getByText('Подробности · точный образ и данные сканирования');
-    const details = trigger.closest('details');
-    expect(details?.open).toBe(false);
+    expect(failure).toBeVisible();
+    const terminal = screen.getByText('Подробности · ход завершённой проверки', { selector: 'summary' });
+    expect(terminal.closest('details')).not.toHaveAttribute('open');
+    const trigger = screen.getByRole('button', { name: 'Данные проверки' });
+    expect(screen.queryByRole('dialog', { name: 'Данные проверки' })).toBeNull();
     await user.click(trigger);
-    expect(details?.open).toBe(true);
-    expect(details?.textContent).toContain('partial-demo');
+    const dialog = screen.getByRole('dialog', { name: 'Данные проверки' });
+    expect(dialog).toBeVisible();
+    expect(within(dialog).getByText('ID сканирования').nextElementSibling).toHaveTextContent(/^partial-demo$/);
+    expect(within(dialog).getByText('Статус').nextElementSibling).toHaveTextContent(/^Частичный результат$/);
+    await user.keyboard('{Escape}');
+    expect(trigger).toHaveFocus();
+    expect(failure).toBeVisible();
   });
   it('associates canonical input and checks validation with their rendered errors and clears stale ARIA', async () => {
     const fetchMock = vi.fn();
@@ -500,13 +565,13 @@ describe('scan UI fixture versus unavailable production', () => {
     page('/demo/scans/new', <ScanCreatePage demo />);
     fireEvent.click(screen.getByText('Указать адрес вручную'));
     const input = screen.getByRole('textbox', { name: 'Адрес образа в Docker Hub' });
-    const checks = screen.getByRole('group', { name: '3. Что проверить в образе' });
+    const checks = screen.getByRole('group', { name: '2 Проверки' });
     const form = screen.getByRole('form', { name: 'Параметры скана' });
     expect(input.getAttribute('aria-invalid')).toBe('false');
     expect(input.getAttribute('aria-describedby')).toBe('image-reference-help image-reference-error');
     expect(checks.getAttribute('aria-invalid')).toBe('false');
     fireEvent.change(input, { target: { value: 'https://docker.io/alpine:latest' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: /Возможные секреты ·/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Возможные секретыПоиск ключей и паролей' }));
     fireEvent.submit(form);
     await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
     for (const field of [input, checks]) {
@@ -520,9 +585,9 @@ describe('scan UI fixture versus unavailable production', () => {
     }
     expect(document.getElementById(checks.getAttribute('aria-describedby')!)?.textContent).toBe('Выберите хотя бы одну проверку');
     expect(screen.getByRole('group', { name: 'Выбор репозитория' }).hasAttribute('aria-describedby')).toBe(false);
-    expect(screen.getByRole('searchbox').getAttribute('aria-invalid')).toBe('false');
+    expect(screen.getByRole('combobox').getAttribute('aria-invalid')).toBe('false');
     fireEvent.change(input, { target: { value: 'registry-1.docker.io/library/alpine:3.21' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: /Возможные секреты ·/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Возможные секретыПоиск ключей и паролей' }));
     fireEvent.submit(form);
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     for (const field of [input, checks]) {
@@ -562,7 +627,7 @@ describe('scan UI fixture versus unavailable production', () => {
         </LiveScanContext.Provider>
       </QueryClientProvider>,
     );
-    expect(await screen.findByText('Статус')).toBeTruthy();
+    await waitFor(() => expect(reportStatus()).toHaveTextContent(/^Выполняется$/));
     expect(statusReads).toBe(1);
     expect(fetchMock.mock.calls.some(([path]) => path.includes('/results'))).toBe(false);
     const trigger = screen.getByRole('button', { name: 'Отменить скан' });
@@ -594,12 +659,12 @@ describe('scan UI fixture versus unavailable production', () => {
     expect(pending.hasAttribute('disabled')).toBe(true);
     await user.click(pending);
     expect(fetchMock.mock.calls.filter(([path]) => path.endsWith('/cancel'))).toHaveLength(1);
-    expect(screen.getByText('Статус').parentElement?.textContent).toContain('Выполняется');
+    expect(reportStatus()).toHaveTextContent(/^Выполняется$/);
     await act(async () => { resolveCancel({ ok: true, json: async () => ({ scanId: id, state: 'cancelled' }) }); });
     await waitFor(() => expect(statusReads).toBe(2));
-    expect(screen.getByText('Статус').parentElement?.textContent).toContain('Выполняется');
+    expect(reportStatus()).toHaveTextContent(/^Выполняется$/);
     await act(async () => { resolveSnapshot(snapshot('cancelled')); });
-    await waitFor(() => expect(screen.getByText('Статус').parentElement?.textContent).toContain('Отменён'));
+    await waitFor(() => expect(reportStatus()).toHaveTextContent(/^Отменён$/));
     expect(screen.queryByRole('button', { name: 'Отменить скан' })).toBeNull();
     expect(screen.queryByText('Отмена недоступна в текущем состоянии.')).toBeNull();
     expect(fetchMock.mock.calls.some(([path]) => /\/(results|sbom|vuln)\?/.test(path))).toBe(false);
@@ -635,7 +700,7 @@ describe('scan UI fixture versus unavailable production', () => {
     act(() => { void client.invalidateQueries({ queryKey: [...scope, 'scan', id] }); });
     await waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
     await act(async () => { resolveStatus(snapshot(finalState)); });
-    await waitFor(() => expect(screen.getByText('Статус').parentElement?.textContent).toContain(finalState === 'cancelled' ? 'Отменён' : 'Выполняется'));
+    await waitFor(() => expect(reportStatus()).toHaveTextContent(finalState === 'cancelled' ? /^Отменён$/ : /^Выполняется$/));
     if (finalState === 'cancelled') {
       expect(screen.queryByText(/Не удалось (?:отменить скан|подтвердить отмену):/)).toBeNull();
       expect(screen.queryByRole('button', { name: 'Проверить статус отмены' })).toBeNull();
@@ -675,8 +740,12 @@ describe('scan UI fixture versus unavailable production', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     page('/demo/scans/new', <ScanCreatePage demo />);
+    fireEvent.click(screen.getByText('Тестовые образы', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: /Alpine 3.16/ }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Состав образа ·/ }));
+    const sbom = screen.getByRole('checkbox', { name: 'Состав образаСписок пакетов и версий' });
+    expect(sbom).toHaveAttribute('value', 'sbom');
+    fireEvent.click(sbom);
+    expect(sbom).toBeChecked();
     fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
     expect(screen.getByRole('button', { name: 'Запуск недоступен' }).hasAttribute('disabled')).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -684,9 +753,9 @@ describe('scan UI fixture versus unavailable production', () => {
   it('does not enable launch for fixture or unconfigured browser auth', () => {
     page('/demo/scans/new', <ScanCreatePage demo />);
     expect(screen.getByRole('button', { name: 'Запуск недоступен' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('checkbox', { name: /Уязвимости ·/ })).toBeTruthy();
-    expect(screen.getByRole('checkbox', { name: /Состав образа ·/ })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'УязвимостиСравнение пакетов с базой известных проблем' })).toHaveAttribute('value', 'vuln');
+    expect(screen.getByRole('checkbox', { name: 'Состав образаСписок пакетов и версий' })).toHaveAttribute('value', 'sbom');
     expect(screen.queryByRole('checkbox', { name: /Host|хост/i })).toBeNull();
-    expect(screen.getByText(/Приватные образы и другие реестры не принимаются/)).toBeTruthy();
+    expect(screen.getByText('Пустой результат не гарантирует безопасность. Непроверенные области будут отмечены в отчёте.')).toBeVisible();
   });
 });

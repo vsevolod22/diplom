@@ -188,7 +188,7 @@ it('configures a narrow schema, disables links/file drop and omits automatic ric
   expect(Object.keys(schema.blockSchema).sort()).toEqual(['bulletListItem', 'codeBlock', 'heading', 'numberedListItem', 'paragraph']);
   expect(Object.keys(schema.styleSchema).sort()).toEqual(['bold', 'code', 'italic']);
   expect(options.disableExtensions).toEqual(expect.arrayContaining(['link', 'linkToolbar', 'dropFile']));
-  expect(options.domAttributes).toEqual({ editor: { role: 'textbox', 'aria-label': 'Вопрос чату', 'aria-multiline': 'true' } });
+  expect(options.domAttributes).toEqual({ editor: { role: 'textbox', 'aria-label': 'Вопрос чату', 'aria-multiline': 'true', 'aria-keyshortcuts': 'Alt+F10' } });
   expect(adapter.views.at(-1)).toEqual(expect.objectContaining({
     formattingToolbar: false, linkToolbar: false, slashMenu: false, sideMenu: false,
     filePanel: false, tableHandles: false, emojiPicker: false, comments: false,
@@ -281,4 +281,82 @@ it('retains a bookmark when keyboard focus leaves the editor for the toolbar', (
   expect(bookmark.resolve).toHaveBeenCalled();
   expect(bookmark.map).toHaveBeenCalledWith('format mapping');
   expect(editor.focus).toHaveBeenCalledTimes(1);
+});
+
+it.each(['paragraph', 'bulletListItem', 'numberedListItem', 'codeBlock'] as const)('routes Enter in %s to the optional submit callback without editing or native form submission', type => {
+  const onSubmit = vi.fn();
+  const nativeSubmit = vi.fn();
+  const onChange = vi.fn();
+  render(<form onSubmit={event => { event.preventDefault(); nativeSubmit(); }}>
+    <ChatMarkdownComposer value="Retained question" onChange={onChange} textareaRef={createRef<HTMLElement>()} onSubmit={onSubmit} />
+  </form>);
+  adapter.editors[0].document[0].type = type;
+  const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  fireEvent(input(), event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+  expect(nativeSubmit).not.toHaveBeenCalled();
+  expect(onChange).not.toHaveBeenCalled();
+  expect(input()).toHaveValue('Retained question');
+});
+
+it.each([
+  { key: 'Enter', shiftKey: true },
+  { key: 'Enter', isComposing: true },
+  { key: 'Enter', keyCode: 229 },
+  { key: 'b', ctrlKey: true },
+  { key: 'i', metaKey: true },
+])('keeps newline, IME and formatting input with the editor: %j', init => {
+  const onSubmit = vi.fn();
+  render(<ChatMarkdownComposer value="Draft" onChange={vi.fn()} textareaRef={createRef<HTMLElement>()} onSubmit={onSubmit} />);
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+  fireEvent(input(), event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it('prevents held Enter from dispatching a second submit or becoming a newline', () => {
+  const onSubmit = vi.fn();
+  render(<ChatMarkdownComposer value="Draft" onChange={vi.fn()} textareaRef={createRef<HTMLElement>()} onSubmit={onSubmit} />);
+  fireEvent.keyDown(input(), { key: 'Enter' });
+  const repeated = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+  fireEvent(input(), repeated);
+  expect(repeated.defaultPrevented).toBe(true);
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+});
+
+it('never submits disabled input and does not take Enter from a formatting button', () => {
+  const onSubmit = vi.fn();
+  const ref = createRef<HTMLElement>();
+  const props = { value: 'Draft', onChange: vi.fn(), textareaRef: ref, onSubmit };
+  const view = render(<ChatMarkdownComposer {...props} disabled />);
+  fireEvent.keyDown(input(), { key: 'Enter' });
+  expect(onSubmit).not.toHaveBeenCalled();
+  view.rerender(<ChatMarkdownComposer {...props} />);
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Заголовок' }), { key: 'Enter' });
+  expect(onSubmit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Заголовок' }));
+  expect(adapter.editors[0].updateBlock).toHaveBeenCalledTimes(1);
+});
+
+it('inserts a literal code newline for Shift+Enter instead of leaving the block or sending', () => {
+  const onSubmit = vi.fn();
+  render(<ChatMarkdownComposer value="sample()" onChange={vi.fn()} textareaRef={createRef<HTMLElement>()} onSubmit={onSubmit} />);
+  const editor = adapter.editors[0];
+  editor.document[0].type = 'codeBlock';
+  const insertText = vi.fn();
+  editor.transact.mockImplementationOnce(callback => callback({ insertText }));
+  const event = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true });
+  fireEvent(input(), event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(insertText).toHaveBeenCalledExactlyOnceWith('\n');
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it('keeps standalone Enter editing unchanged when no submit callback is supplied', () => {
+  setup('Standalone draft');
+  const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  fireEvent(input(), event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(input()).toHaveValue('Standalone draft');
 });

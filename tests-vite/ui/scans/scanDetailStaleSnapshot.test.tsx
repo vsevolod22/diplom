@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
@@ -35,6 +36,12 @@ function mount(transport:ScanTransport,gcTime=0) {
   </LiveScanContext.Provider></QueryClientProvider>;
   return {client,content,...render(content())};
 }
+async function openCoverage() {
+  await userEvent.setup({ skipHover: true }).click(await screen.findByRole('tab', { name: 'Что проверено' }));
+  const panel = screen.getByRole('tabpanel', { name: 'Что проверено' });
+  expect(panel).toBeVisible();
+  return panel;
+}
 function expectNoPrivateData() {
   expect(screen.queryByText('Строка 7')).toBeNull();
   expect(screen.queryByRole('group',{name:`Ход сканирования ${id}`})).toBeNull();
@@ -56,13 +63,25 @@ afterEach(()=>{cleanup();for(const client of clients.splice(0))client.clear();tr
 
 it('background503 retains verified completed snapshot/findings with visible stale warning, without stale mutations',async()=>{
   const transport=transportFor(completed);const view=mount(transport);
-  expect(await screen.findByText('Строка 7')).toBeVisible();
+  const finding = await screen.findByText('Строка 7');
+  expect(finding).toBeVisible();
+  const coverage = await openCoverage();
+  expect(within(coverage).getByRole('list', { name: 'Исходы проверок' })).toBeVisible();
+  expect(finding).not.toBeVisible();
   vi.mocked(transport.get).mockRejectedValueOnce(new ScanHttpError(503,'SCANNER_UNAVAILABLE'));
   await act(async()=>{await view.client.invalidateQueries({queryKey:[...scope,'scan',id]});});
   await waitFor(()=>expect(view.client.getQueryState([...scope,'scan',id])?.status).toBe('error'));
-  expect(screen.getByText('Строка 7')).toBeVisible();expect(document.querySelector('.scan-report-overview')).not.toBeNull();
+  expect(screen.queryByRole('tablist', { name: 'Разделы отчёта' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
+  expect(screen.getByText('Строка 7')).toBeVisible();
+  expect(screen.getByRole('list', { name: 'Исходы проверок' })).toBeVisible();
+  expect(document.querySelector('.scan-report-overview')).not.toBeNull();
   expect(screen.getAllByRole('alert').some(alert=>/последн|устар|не удалось обнов|актуальност/i.test(alert.textContent??''))).toBe(true);
-  expect(view.client.getQueryData([...scope,'scan',id])).toEqual(completed);expectNoStaleMutationActions();expect(transport.cancel).not.toHaveBeenCalled();expect(transport.create).not.toHaveBeenCalled();
+  expect(view.client.getQueryData([...scope,'scan',id])).toEqual(completed);expectNoStaleMutationActions();
+  const filter = screen.getByRole('combobox', { name: 'Показать находки' });
+  expect(filter).toBeVisible();
+  expect(filter).toBeDisabled();
+  expect(transport.cancel).not.toHaveBeenCalled();expect(transport.create).not.toHaveBeenCalled();
 });
 it('background network failure retains active verified progress but cannot authorize stale cancel',async()=>{
   const running:ScanStatus={...completed,state:'running',percent:23,perCheck:{secret:null}};
@@ -153,17 +172,25 @@ it('coverage details preserve OS/node incomplete evidence or explicit unavailabl
   for(const evidence of [{os:{outcome:'unsupported' as const,reason:'OS_UNKNOWN' as const},node:{outcome:'unsupported' as const,reason:'NODE_INVENTORY_UNKNOWN' as const}},{}]) {
     const status:ScanStatus={...completed,checks:['vuln'],perCheck:{vuln:{check:'vuln',coverage:'image',outcome:'checked',findingCount:0,...evidence}}};
     const transport=transportFor(status);const view=mount(transport);
-    const summary=await screen.findByText('Подробности · что удалось проверить',{selector:'summary'});fireEvent.click(summary);
-    const list=screen.getByRole('list',{name:'Исходы проверок'}),tile=within(list).getByRole('listitem');
+    const coverage = within(await openCoverage());
+    const summary = coverage.getByText('Исходы и ограничения проверок', { selector: 'summary' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Отчёт по образу' })).toBeVisible();
+    expect(summary).toBeVisible();
+    expect(summary.closest('details')).toHaveAttribute('open');
+    fireEvent.click(summary);expect(summary.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(summary);expect(summary.closest('details')).toHaveAttribute('open');
+    const list = coverage.getByRole('list', { name: 'Исходы проверок' });
+    const tile = within(list).getByRole('listitem');
     expect(tile).toHaveAttribute('data-outcome','checked');
-    const subcoverage=screen.getByRole('region',{name:'Покрытие системных пакетов и пакетов приложения'});
+    const subcoverage = coverage.getByRole('region', { name: 'Покрытие системных пакетов и пакетов приложения' });
+    expect(subcoverage).toBeVisible();
     expect(subcoverage.closest('details')).toBe(summary.closest('details'));
     const entries=within(subcoverage).getAllByRole('listitem');expect(entries).toHaveLength(2);
     expect(entries[0]).toHaveTextContent('Системные пакеты');
     expect(entries[1]).toHaveTextContent('Пакеты приложения (Node/npm)');
     if('os' in evidence) {
       expect(entries[0]).toHaveTextContent('Операционная система не определена');expect(entries[1]).toHaveTextContent('Состав пакетов Node.js не определён');
-    } else for(const entry of entries) expect(entry).toHaveTextContent('Нет данных о покрытии; отсутствие уязвимостей не подтверждено.');
+    } else for(const entry of entries) expect(entry).toHaveTextContent('Покрытие неизвестно.');
     view.unmount();
   }
 });

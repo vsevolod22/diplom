@@ -67,6 +67,7 @@ test('owner status progress: private durable metadata, strict browser decoding, 
     const target = { subject: owner.id, idempotencyKey: 'http-progress', registry: 'registry-1.docker.io', repository: 'library/alpine',
       digest: bytes.digest, platform: 'linux/amd64', checks: JSON.stringify(checks) };
     const id = ledger.enqueue(target).scanId;
+    raw.prepare('UPDATE scans SET created_at = ? WHERE id = ?').run('2026-10-01 12:34:56', id);
     const empty: ScanProgress = { basis: 'durable-outcomes-v1', requestedChecks: ['secret', 'sbom', 'vuln', 'config'],
       outcomes: { secret: null, sbom: null, vuln: null, config: null }, resolvedChecks: 0, checkedChecks: 0 };
     for (const ingress of ['scans', 'browser/scans']) {
@@ -94,7 +95,17 @@ test('owner status progress: private durable metadata, strict browser decoding, 
       for (const suffix of ['sbom', 'vuln']) assert.equal((await fetch(`${base}/${ingress}/${id}/${suffix}`, { headers: headers(ingress) })).status, 404);
       const list = await fetch(`${base}/${ingress}?limit=10`, { headers: headers(ingress) });
       assert.equal(list.status, 200);
-      assert.equal(JSON.stringify(await list.json()).includes('progress'), false, 'native list is unchanged');
+      if (ingress === 'browser/scans') assert.equal(list.headers.get('cache-control'), 'no-store');
+      const history = await list.json();
+      const historyRow = { scanId: id, state: 'running', digest: target.digest, platform: target.platform,
+        targetLabel: `${target.registry}/${target.repository}@${target.digest}`, createdAt: '2026-10-01T12:34:56.000Z' };
+      // Exact allowlist: private event IDs, checkpoint state and owner data never enter a scan row.
+      assert.deepEqual(history, { scans: [historyRow], nextCursor: null });
+      assert.deepEqual(browser.parseCurrentList(history), { scans: [{ ...historyRow, percent: null }], nextCursor: null });
+      assert.equal(Object.hasOwn(wire, 'createdAt'), false, 'creation time is projected only in history');
+      const foreignHistory = await fetch(`${base}/${ingress}?limit=10`, { headers: headers(ingress, foreign) });
+      assert.equal(foreignHistory.status, 200);
+      assert.deepEqual(await foreignHistory.json(), { scans: [], nextCursor: null });
     }
     assert.deepEqual(raw.serialize(), before, 'authorized GETs do not mutate schema/outbox/events/checkpoint/results');
     // Existing unauthenticated-guard audit writes are outside the progress projection.

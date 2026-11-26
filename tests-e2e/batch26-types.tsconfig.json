@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "noEmit": true, "incremental": false },
+  "include": ["../tests-vite/ui/scans/chatBatch26.test.tsx", "./batch26-chat.renderer.tsx"]
+}

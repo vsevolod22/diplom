@@ -19,6 +19,11 @@ import { safeAuthReturnTo } from '@/shared/api/auth/authReturnTo';
 import './demo-auth.css';
 
 type Mode = 'request' | 'confirm';
+type FieldError = { field: 'email' | 'confirmation'; message: string };
+
+const INVALID_EMAIL = 'Введите корректный email длиной не более 254 байт UTF-8.';
+const EMAIL_ACCESS_HINT =
+  'Для сброса пароля нужна ссылка из письма. Если нет доступа к почте аккаунта, сначала восстановите доступ к ней.';
 
 // Eager route: strip the fragment before any lazy loading or readiness request.
 export function PasswordResetPage({ mode }: { mode: Mode }) {
@@ -32,7 +37,9 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   const scrubbing = useRef(false);
   const retryFocus = useRef<HTMLButtonElement | null>(null);
   const requestFocus = useRef<HTMLElement | null>(null);
+  const confirmFocus = useRef<{ trigger: HTMLElement; requestNew: boolean } | null>(null);
   const firstField = useRef<HTMLInputElement>(null);
+  const confirmationField = useRef<HTMLInputElement>(null);
   const requestNewLink = useRef<HTMLAnchorElement>(null);
   const receipt = useRef<HTMLParagraphElement>(null);
   const [hasToken, setHasToken] = useState(false);
@@ -41,6 +48,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [fieldError, setFieldError] = useState<FieldError | null>(null);
   const [accepted, setAccepted] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   useLayoutEffect(() => {
@@ -60,10 +68,12 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
     operation.current = null;
     retryFocus.current = null;
     requestFocus.current = null;
+    confirmFocus.current = null;
     setBusy(false);
     setPassword('');
     setConfirmation('');
     setError('');
+    setFieldError(null);
     setAccepted(false);
     if (location.hash || location.search) {
       scrubbing.current = true;
@@ -103,28 +113,79 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
     }
   }, [accepted]);
 
+  useLayoutEffect(() => {
+    if (!fieldError) return;
+    const field = fieldError.field === 'email' ? firstField : confirmationField;
+    field.current?.focus();
+  }, [fieldError]);
+
+  useLayoutEffect(() => {
+    const focus = confirmFocus.current;
+    if (!focus) return;
+    const { trigger } = focus;
+    if (!busy) {
+      confirmFocus.current = null;
+      // Disabling the form can blur the trigger to body without a user moving focus.
+      if (
+        !hasToken &&
+        focus.requestNew &&
+        (document.activeElement === trigger || document.activeElement === document.body)
+      ) {
+        requestNewLink.current?.focus();
+      }
+      return;
+    }
+
+    const release = () => {
+      confirmFocus.current = null;
+    };
+    const onFocus = (event: FocusEvent) => {
+      if (event.target !== trigger) release();
+    };
+    document.addEventListener('focusin', onFocus, true);
+    document.addEventListener('pointerdown', release, true);
+    window.addEventListener('blur', release);
+    return () => {
+      document.removeEventListener('focusin', onFocus, true);
+      document.removeEventListener('pointerdown', release, true);
+      window.removeEventListener('blur', release);
+    };
+  }, [busy, hasToken]);
+
+  function showFieldError(field: FieldError['field'], message: string) {
+    setError('');
+    setFieldError({ field, message });
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ready || operation.current || !mounted.current || accepted) return;
     if (mode === 'request' && !normalizeAuthEmail(email)) {
-      setError('Введите корректный email длиной не более 254 байт UTF-8.');
+      showFieldError('email', INVALID_EMAIL);
       return;
     }
-    if (mode === 'confirm' && (!secret.current || !validAuthPassword(password) || password !== confirmation)) {
-      setError(!secret.current ? 'Откройте действительную ссылку из письма.' : !validAuthPassword(password) ? PASSWORD_HINT : 'Пароль и его повтор не совпадают.');
-      return;
+    if (mode === 'confirm') {
+      if (!secret.current || !validAuthPassword(password)) {
+        setFieldError(null);
+        setError(!secret.current ? 'Откройте действительную ссылку из письма.' : PASSWORD_HINT);
+        return;
+      }
+      if (password !== confirmation) {
+        showFieldError('confirmation', 'Пароль и его повтор не совпадают.');
+        return;
+      }
     }
     const token = Symbol();
     operation.current = token;
     const current = () => mounted.current && operation.current === token;
     const initial = scanSession();
-    const focused = document.activeElement;
-    requestFocus.current =
-      mode === 'request' && focused instanceof HTMLElement && event.currentTarget.contains(focused)
-        ? focused
-        : null;
+    const active = document.activeElement;
+    const trigger = active instanceof HTMLElement && event.currentTarget.contains(active) ? active : null;
+    requestFocus.current = mode === 'request' ? trigger : null;
+    confirmFocus.current = mode === 'confirm' && trigger ? { trigger, requestNew: false } : null;
     setBusy(true);
     setError('');
+    setFieldError(null);
     let completed = false;
     try {
       if (mode === 'request') {
@@ -157,6 +218,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
       if (current()) {
         if (reason instanceof AuthSecurityError && reason.code === 'PASSWORD_RESET_UNAVAILABLE') setUnavailable(true);
         if (reason instanceof AuthSecurityError && reason.code === 'INVALID_RESET_TOKEN') {
+          if (!completed && confirmFocus.current) confirmFocus.current.requestNew = true;
           secret.current = '';
           setHasToken(false);
         }
@@ -173,6 +235,9 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
     const result = await readiness.refetch({ cancelRefetch: false });
     if (mounted.current && result.isSuccess) setUnavailable(false);
   }
+
+  const invalidEmail = fieldError?.field === 'email';
+  const invalidConfirmation = fieldError?.field === 'confirmation';
 
   return (
     <main className="demo-auth demo-auth--recovery">
@@ -203,7 +268,18 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
               Повторить проверку доступности
             </button>
           ) : null}
-          {mode === 'confirm' && !hasToken ? <p>Действительная ссылка не найдена. Откройте ссылку из письма или <Link ref={requestNewLink} to="/forgot-password" state={{ returnTo }}>запросите новую</Link>. После перезагрузки страницы ссылку нужно открыть заново.</p> : null}
+          {mode === 'confirm' && !hasToken ? (
+            <>
+              <p>
+                Действительная ссылка не найдена. Откройте ссылку из письма или{' '}
+                <Link ref={requestNewLink} to="/forgot-password" state={{ returnTo }}>
+                  запросите новую
+                </Link>
+                . После перезагрузки страницы ссылку нужно открыть заново.
+              </p>
+              <p className="demo-auth__hint">{EMAIL_ACCESS_HINT}</p>
+            </>
+          ) : null}
           {accepted ? (
             <p ref={receipt} tabIndex={-1} role="status">
               Запрос принят. Проверьте почту. Это не подтверждение отправки или доставки письма.
@@ -212,7 +288,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
             <form
               onSubmit={submit}
               aria-busy={busy}
-              aria-describedby="recovery-help"
+              aria-describedby={mode === 'confirm' ? 'recovery-help' : undefined}
               onBlur={(event) => {
                 if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
                   requestFocus.current = null;
@@ -224,15 +300,71 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
                 {mode === 'request' ? (
                   <>
                     <label htmlFor="recovery-email">Email аккаунта</label>
-                    <input ref={firstField} id="recovery-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} />
-                    <p id="recovery-help" className="demo-auth__hint">Ответ не раскрывает, зарегистрирован ли этот адрес.</p>
+                    <input
+                      ref={firstField}
+                      id="recovery-email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      maxLength={254}
+                      aria-invalid={invalidEmail || undefined}
+                      aria-describedby={invalidEmail ? 'recovery-email-error recovery-help' : 'recovery-help'}
+                      value={email}
+                      onInvalid={(event) => {
+                        event.preventDefault();
+                        showFieldError('email', INVALID_EMAIL);
+                      }}
+                      onChange={(event) => {
+                        setEmail(event.target.value);
+                        if (invalidEmail) setFieldError(null);
+                      }}
+                    />
+                    {invalidEmail ? (
+                      <p id="recovery-email-error" role="alert" className="demo-auth__error">
+                        {fieldError.message}
+                      </p>
+                    ) : null}
+                    <p id="recovery-help" className="demo-auth__hint">
+                      {EMAIL_ACCESS_HINT} Ответ не раскрывает, зарегистрирован ли этот адрес.
+                    </p>
                   </>
                 ) : (
                   <>
                     <label htmlFor="recovery-password">Новый пароль</label>
-                    <input ref={firstField} id="recovery-password" type="password" autoComplete="new-password" required maxLength={128} value={password} onChange={event => setPassword(event.target.value)} />
+                    <input
+                      ref={firstField}
+                      id="recovery-password"
+                      type="password"
+                      autoComplete="new-password"
+                      required
+                      maxLength={128}
+                      value={password}
+                      onChange={(event) => {
+                        setPassword(event.target.value);
+                        if (invalidConfirmation) setFieldError(null);
+                      }}
+                    />
                     <label htmlFor="recovery-confirmation">Повторите новый пароль</label>
-                    <input id="recovery-confirmation" type="password" autoComplete="new-password" required maxLength={128} value={confirmation} onChange={event => setConfirmation(event.target.value)} />
+                    <input
+                      ref={confirmationField}
+                      id="recovery-confirmation"
+                      type="password"
+                      autoComplete="new-password"
+                      required
+                      maxLength={128}
+                      aria-invalid={invalidConfirmation || undefined}
+                      aria-describedby={invalidConfirmation ? 'recovery-confirmation-error' : undefined}
+                      value={confirmation}
+                      onChange={(event) => {
+                        setConfirmation(event.target.value);
+                        if (invalidConfirmation) setFieldError(null);
+                      }}
+                    />
+                    {invalidConfirmation ? (
+                      <p id="recovery-confirmation-error" role="alert" className="demo-auth__error">
+                        {fieldError.message}
+                      </p>
+                    ) : null}
                     <p id="recovery-help" className="demo-auth__hint">{PASSWORD_HINT} После смены нужно войти заново. Сессия в этом браузере тоже завершится, даже если здесь открыт другой аккаунт.</p>
                   </>
                 )}

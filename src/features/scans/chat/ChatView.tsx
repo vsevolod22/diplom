@@ -13,9 +13,10 @@ import { ReportRemediation } from '../ReportRemediation';
 import type { ReportSourceNavigate } from '../reportSourceNavigation';
 import { SafeMarkdown } from '../safeMarkdown';
 import { ChatBubble, ChatThinking } from '../ChatConversation';
+import { clarifyCitedPackageNames } from '../citedPackageNames';
 import { SCAN_CHAT_INPUT_BYTE_LIMIT } from '../scanChatInputFeedback';
 import { checkLabels, severityLabels, sourceLabel, coverageLabel, coverageReason, readinessMessages } from './chatPresentation';
-import { ChatConsentDetails, ChatConsentHint, ChatConsentPrompt } from './ChatConsentPrompt';
+import { ChatConsentDetails, ChatConsentPrompt } from './ChatConsentPrompt';
 import type { useScanChat } from './useScanChat';
 
 const ChatMarkdownComposer = lazy(() => import('../ChatMarkdownComposer').then(module => ({ default: module.ChatMarkdownComposer })));
@@ -69,14 +70,16 @@ function SourceList({
 }
 
 
-export function ChatView({ status, snapshot, readiness, question, pending,
+export function ChatView({ status, snapshot, readiness, question, outgoingQuestion, pending,
   message, operation, available, current, refresh, mutate, setQuestion,
   questionInput, chatContent, followLatest, onNavigateSource,
   context, questionFeedback, questionInvalid, needsReadiness,
   generationAllowed, connection, consentKey, consentStatus, acceptConsent, recheckConsent, legacyBlocked }: ChatViewProps) {
   const disclosure = context?.disclosure;
   const requiresSavedConsent = context?.requiresSavedConsent === true;
-  const noticeId = disclosure || legacyBlocked ? ' scan-chat-send-help' : ' scan-chat-compose-safety';
+  const hasSavedConsent = requiresSavedConsent && consentStatus === 'saved';
+  const showComposerNotice = legacyBlocked || !disclosure || !hasSavedConsent;
+  const noticeId = disclosure || legacyBlocked ? 'scan-chat-send-help' : 'scan-chat-compose-safety';
   const operatorNotice = readinessMessages['configuration-required'];
   const connectionText = connection === readinessMessages['accounting-configuration-required']
     ? operatorNotice : connection;
@@ -84,6 +87,7 @@ export function ChatView({ status, snapshot, readiness, question, pending,
     .map((blocker) => blocker === 'accounting-configuration-required' ? operatorNotice : readinessMessages[blocker])
     .filter((label) => label !== connectionText) ?? [];
   const feedbackIds = `scan-chat-input-help scan-chat-input-count${questionInvalid ? ' scan-chat-input-error' : ''}`;
+  const composerDescription = showComposerNotice ? `${feedbackIds} ${noticeId}` : feedbackIds;
   return (
     <section
       id="scan-report-chat"
@@ -130,34 +134,33 @@ export function ChatView({ status, snapshot, readiness, question, pending,
       ) : null}
       {snapshot && context ? (
         <>
-          {!snapshot.history.turns.length ? (
+          {!snapshot.history.turns.length && !outgoingQuestion ? (
             <div className="scan-chat-empty">
               <MessageCircle size={28} aria-hidden="true" />
               <h3>{generationAllowed ? 'Напишите первое сообщение' : 'Сообщений пока нет'}</h3>
             </div>
           ) : null}
-          <div className="scan-chat-conversation" aria-label="Сохранённая переписка">
+          <div className="scan-chat-conversation" aria-label="Переписка">
           {snapshot.history.turns.map((turn) => (
             <article key={turn.id}>
               <ChatBubble direction="outgoing">
               <h5>
-                Вопрос ·{' '}
-                {
-                  {
-                    pending: 'ожидает ответа',
-                    completed: 'ответ сохранён',
-                    failed: 'ошибка',
-                    cancelled: 'отменён',
-                    interrupted: 'прерван',
-                  }[turn.state]
-                }
+                Вопрос{turn.state === 'pending' ? null : ` · ${{
+                  completed: 'ответ сохранён',
+                  failed: 'ошибка',
+                  cancelled: 'отменён',
+                  interrupted: 'прерван',
+                }[turn.state]}`}
               </h5>
               <SafeMarkdown text={turn.question} />
               </ChatBubble>
               {turn.state === 'completed' ? (
                 <ChatBubble direction="incoming">
                   <h5>Ответ · проверьте по источникам</h5>
-                  <SafeMarkdown text={turn.reply.text} />
+                  <SafeMarkdown text={clarifyCitedPackageNames(
+                    turn.reply.text,
+                    turn.reply.sources.map(({ finding }) => finding),
+                  )} />
                   <SourceList sources={turn.reply.sources} current={context} prefix={`chat-${turn.id}`}
                                       onNavigate={onNavigateSource ? category => current() && !pending && onNavigateSource(category) : undefined}
                                       disabled={pending} />
@@ -165,7 +168,7 @@ export function ChatView({ status, snapshot, readiness, question, pending,
               ) : (
                 <div className="scan-chat-turn-status" role="status">
                   <p>{turn.state === 'pending'
-                    ? 'Запрос ожидает ответа. Обновите историю позже; автоматического повтора нет.'
+                    ? 'Запрос ещё выполняется. Обновите историю позже.'
                     : 'Ответ не подтверждён. Проверьте историю перед повторной отправкой.'}</p>
                   {turn.state !== 'pending' ? (
                     <Button
@@ -185,10 +188,18 @@ export function ChatView({ status, snapshot, readiness, question, pending,
               )}
             </article>
           ))}
+          {outgoingQuestion ? (
+            <article key={outgoingQuestion.mutationId} aria-label="Текущий вопрос">
+              <ChatBubble direction="outgoing">
+                <h5>Вопрос</h5>
+                <SafeMarkdown text={outgoingQuestion.question} showCopy={false} />
+              </ChatBubble>
+              <ChatThinking phase={outgoingQuestion.phase} />
+            </article>
+          ) : null}
           </div>
         </>
       ) : null}
-      {pending && operation === 'chat' ? <ChatThinking /> : null}
       </div>
       <form
         className="scan-a1__compose"
@@ -198,12 +209,11 @@ export function ChatView({ status, snapshot, readiness, question, pending,
           mutate('chat');
         }}
       >
-        {legacyBlocked ? (
+        {!showComposerNotice ? null : legacyBlocked ? (
           <p id="scan-chat-send-help" className="scan-chat-paid-notice" role="status">
             Сервер не поддерживает проверку сохранённого согласия. История доступна; отправка недоступна.
           </p>
         ) : disclosure && requiresSavedConsent ? (
-          consentStatus === 'saved' ? <ChatConsentHint disclosure={disclosure} /> :
           consentStatus === 'checking' || consentStatus === 'read-error' ? (
             <div className="mb-2 text-sm">
               <p id="scan-chat-send-help" role="status">
@@ -250,14 +260,14 @@ export function ChatView({ status, snapshot, readiness, question, pending,
         )}
         <div className="scan-chat-compose-field">
         <Suspense fallback={<div className="scan-chat-editor-skeleton" role="status" aria-label="Загрузка редактора" />}>
-          <ChatMarkdownComposer textareaRef={questionInput} value={question} onChange={setQuestion} onSubmit={() => mutate('chat')}
+          <ChatMarkdownComposer textareaRef={questionInput} value={pending && operation === 'chat' ? '' : question} onChange={setQuestion} onSubmit={() => mutate('chat')}
             disabled={pending && operation !== 'read' && operation !== 'consent'} invalid={questionInvalid}
-            describedBy={`${feedbackIds}${noticeId}`} />
+            describedBy={composerDescription} />
         </Suspense>
         <div className="scan-chat-compose-actions">
 
         <button className="scan-chat-send" type="submit" aria-label="Отправить вопрос" title="Отправить вопрос"
-          aria-describedby={`${feedbackIds} scan-chat-connection${noticeId}`}
+          aria-describedby={`${composerDescription} scan-chat-connection`}
           disabled={!available || !generationAllowed || !validChatText(question)}>
           <ArrowUp size={20} strokeWidth={2.5} aria-hidden="true" />
         </button>
@@ -348,7 +358,15 @@ export function ChatView({ status, snapshot, readiness, question, pending,
                 {requiresSavedConsent ? (
                   <>
                     <ChatConsentDetails disclosure={disclosure} />
-                    <p>Сохранённое согласие относится к вашему аккаунту и этой версии условий чата.</p>
+                    <p>
+                      Сохранённое согласие относится к вашему аккаунту и этой версии условий чата.
+                      {hasSavedConsent ? (
+                        <>
+                          {' '}
+                          <a href="/account#account-chat-consent" className="underline">Согласие в аккаунте</a>
+                        </>
+                      ) : null}
+                    </p>
                   </>
                 ) : !legacyBlocked ? <p>Согласие действует для указанного провайдера и версии условий.</p> : null}
                 <small>Политика чата {context.policyVersion}</small>

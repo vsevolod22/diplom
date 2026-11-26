@@ -78,16 +78,3 @@ export function ChatConsentPrompt({
     </div>
   );
 }
-
-export function ChatConsentHint({ disclosure }: { disclosure: Disclosure }) {
-  return (
-    <p id="scan-chat-send-help" className="scan-chat-paid-notice">
-      Согласие сохранено · {disclosure.provider}. {cost(disclosure)}{' '}
-      {disclosure.retention === 'unknown' ? 'Условия хранения и обучения неизвестны. ' : null}
-      Не вводите секреты.{' '}
-      <a href="/account#account-chat-consent" className="underline">
-        Согласие в аккаунте
-      </a>
-    </p>
-  );
-}

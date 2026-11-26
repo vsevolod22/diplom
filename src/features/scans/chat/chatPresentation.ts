@@ -6,6 +6,7 @@ import { isPaidDisclosure } from '@/shared/api/scans/llmPublicContract';
 import { scanChatInputFeedback } from '../scanChatInputFeedback';
 
 export type ChatOperation = 'read' | 'chat' | 'decision';
+export type ChatRequestPhase = 'checking' | 'answering' | 'verifying';
 export type ChatSnapshot = {
   context: ChatContext;
   history: ChatHistory;
@@ -127,11 +128,11 @@ export function chatPresentation({ snapshot, question, decision, pending, operat
     ? operation === 'read'
       ? 'Читаем сохранённую историю… Новый вопрос не отправляется.'
       : operation === 'chat'
-        ? 'Ожидаем ответ…'
+        ? ''
         : 'Сохраняем решение…'
     : snapshot
       ? context?.pending
-        ? 'Запрос ещё выполняется. Обновите историю позже.'
+        ? ''
         : needsReadiness && !readiness?.localReady
           ? readiness?.blockers.length
             ? readinessMessages[readiness.blockers[0]]

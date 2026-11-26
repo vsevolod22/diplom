@@ -21,6 +21,10 @@ export function Button({
   return <button className={clsx('scan-button', `scan-button--${variant}`, className)} {...props} />;
 }
 
+export function Skeleton({ className }: { className?: string }) {
+  return <span className={clsx('block rounded-md bg-[#312b3f]', className)} aria-hidden="true" />;
+}
+
 export function Alert({
   tone = 'warning',
   className,

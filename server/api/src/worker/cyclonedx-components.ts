@@ -1,10 +1,14 @@
 import { validateArchiveSbom, type ArchiveBinding } from '../oci/archive-identity.js';
 import { isPublicReceipt } from '../oci/public-image-policy.js';
 import { PUBLIC_ECOSYSTEMS, PUBLIC_OS_ECOSYSTEMS, publicOs, publicPackageName, publicPackageVersion, publicDebianVersion, type PackageEcosystem } from './public-image-evidence.js';
+import { isSbomDependencyGraph, MAX_SBOM_DEPENDENCY_EDGES, MAX_SBOM_DEPENDENCY_ROWS, type SbomDependencyGraph } from './sbom-dependency-graph.js';
 
 // Allowlist for a future SBOM stage: no raw Trivy JSON, URLs, paths or properties cross into results.
 export type SbomComponent = { ecosystem: PackageEcosystem; name: string; version: string };
-export type ImageSbom = { image: string; platform: 'linux/amd64'; os: { name: string; version: string }; components: SbomComponent[] };
+export type ImageSbom = {
+  image: string; platform: 'linux/amd64'; os: { name: string; version: string }; components: SbomComponent[];
+  dependencyGraph?: SbomDependencyGraph;
+};
 
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -79,6 +83,59 @@ function packageIdentity(purl: string, name: string, version: string): { ecosyst
   return { ecosystem: 'apk', distro: q[1] };
 }
 
+function registerDependencyRef(refs: Map<string, number>, component: Record<string, unknown>, index: number): boolean {
+  if (!Object.hasOwn(component, 'bom-ref')) return true;
+  const ref = component['bom-ref'];
+  if (typeof ref !== 'string' || !ref.trim() || refs.has(ref)) return false;
+  refs.set(ref, index);
+  return true;
+}
+
+function hasAmbiguousRefs(bom: Record<string, unknown>, refs: Map<string, number>): boolean {
+  // Do not resolve refs from nested/unsupported nodes, but do detect collisions with them.
+  const pending: object[] = [bom];
+  const visited = new WeakSet<object>();
+  const seen = new Set<string>();
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (visited.has(node)) continue;
+    visited.add(node);
+    const ref = Object.getOwnPropertyDescriptor(node, 'bom-ref')?.value;
+    if (typeof ref === 'string' && refs.has(ref)) {
+      if (seen.has(ref)) return true;
+      seen.add(ref);
+    }
+    for (const field of Object.values(Object.getOwnPropertyDescriptors(node))) {
+      if ('value' in field && field.value && typeof field.value === 'object') pending.push(field.value);
+    }
+  }
+  return false;
+}
+
+function parseDependencyGraph(bom: Record<string, unknown>, refs: Map<string, number>, componentCount: number): SbomDependencyGraph | undefined {
+  const rows = bom.dependencies;
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > MAX_SBOM_DEPENDENCY_ROWS) return undefined;
+  const sources = new Set<number>();
+  const edges: SbomDependencyGraph['edges'] = [];
+  for (const row of rows) {
+    if (!object(row) || !Object.hasOwn(row, 'ref') || typeof row.ref !== 'string') return undefined;
+    const from = refs.get(row.ref);
+    if (from === undefined || sources.has(from)) return undefined;
+    sources.add(from);
+    // CycloneDX can omit dependsOn for a leaf. Other fields are not edges.
+    if (!Object.hasOwn(row, 'dependsOn')) continue;
+    if (!Array.isArray(row.dependsOn) || row.dependsOn.length > MAX_SBOM_DEPENDENCY_EDGES - edges.length) return undefined;
+    for (const ref of row.dependsOn) {
+      const to = typeof ref === 'string' ? refs.get(ref) : undefined;
+      if (to === undefined) return undefined;
+      edges.push([from, to]);
+    }
+  }
+  edges.sort(([fromA, toA], [fromB, toB]) => fromA - fromB || toA - toB);
+  const graph = { version: 1, edges } as const;
+  return isSbomDependencyGraph(graph, componentCount) && !hasAmbiguousRefs(bom, refs) ? graph : undefined;
+}
+
 export function parseImageSbom(value: unknown, image: string, platform: string, binding?: ArchiveBinding): ImageSbom {
   const publicImage = !!binding && isPublicReceipt(binding.receipt);
   if (binding) {
@@ -97,6 +154,8 @@ export function parseImageSbom(value: unknown, image: string, platform: string, 
   const components: SbomComponent[] = [];
   const seen = new Set<string>();
   const distros: string[] = [];
+  let refs = publicImage && Object.hasOwn(value, 'dependencies') ? new Map<string, number>() : undefined;
+  if (refs && !registerDependencyRef(refs, value.metadata.component, -1)) refs = undefined;
   // Actual CycloneDX OS components are not ordered ahead of libraries.
   const osItems = publicImage ? value.components.filter(entry => object(entry) && entry.type === 'operating-system') : [];
   const publicOS = osItems.length === 1 && object(osItems[0]) ? publicOs({ Family: osItems[0].name, Name: osItems[0].version }) : undefined;
@@ -106,6 +165,7 @@ export function parseImageSbom(value: unknown, image: string, platform: string, 
       if (os || (publicImage ? !publicOs({ Family: item.name, Name: item.version }) :
           item.name !== 'alpine' || !identifier(item.version, 80))) throw new Error('Invalid SBOM OS');
       os = { name: item.name as string, version: item.version as string };
+      if (refs && !registerDependencyRef(refs, item, -2)) refs = undefined;
       continue;
     }
     if (item.type !== 'library' || (publicImage ? typeof item.name !== 'string' || !publicPackageVersion(item.version) :
@@ -117,9 +177,17 @@ export function parseImageSbom(value: unknown, image: string, platform: string, 
     if (identity.distro) distros.push(identity.distro);
     const component: SbomComponent = { ecosystem: identity.ecosystem, name: identity.name ?? item.name as string, version: item.version as string };
     const key = JSON.stringify(component);
-    if (!seen.has(key)) { seen.add(key); components.push(component); }
+    if (seen.has(key)) {
+      // A single normalized row cannot represent two distinct raw dependency nodes.
+      refs = undefined;
+      continue;
+    }
+    if (refs && !registerDependencyRef(refs, item, components.length)) refs = undefined;
+    seen.add(key);
+    components.push(component);
   }
   if (!os || components.length === 0 || distros.some(distro => distro !== os.version))
     throw new Error('No verified SBOM packages');
-  return { image, platform: 'linux/amd64', os, components };
+  const dependencyGraph = refs && parseDependencyGraph(value, refs, components.length);
+  return { image, platform: 'linux/amd64', os, components, ...(dependencyGraph ? { dependencyGraph } : {}) };
 }

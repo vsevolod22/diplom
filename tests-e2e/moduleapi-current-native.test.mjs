@@ -9,20 +9,20 @@ import { fileURLToPath } from 'node:url';
 import {
   modeOf, currentPolicy, readinessMatches, summaryAdmission, allowedModuleApiRead, proofHash,
   freshProof, SummaryGate, exclusiveRecord, usageContract, paidDisclosureUi, consentHelpMatches,
-  assertReload, SCAN, ORIGIN, BASE, MODEL, COST_BASIS, CAP, AUTH_FLAG, INTENT, LIMITS,
+  assertReload, finiteRunnerError, normalizedText, verifySummaryDom, SCAN, ORIGIN, BASE, MODEL, COST_BASIS, CAP, AUTH_FLAG, INTENT, LIMITS,
 } from './moduleapi-current-native.mjs';
 import { contracts } from './native-h7v3-paid-sol.mjs';
 
 const context = () => ({
   scanId: SCAN, digest: 'sha256:abe13b25e07ccaedcc8797120c37781f0462a0f0682105cf2d8b8d6f99070d55',
-  platform: 'linux/amd64', reportVersion: 'b'.repeat(64), enabled: true, policyVersion: 'c'.repeat(64),
+  platform: 'linux/amd64', reportVersion: 'b'.repeat(64), enabled: true, summaryResultRead: true, policyVersion: 'c'.repeat(64),
   disclosure: { provider: 'ModuleAPI', model: MODEL, retention: 'unknown', tariffVerified: false,
     operatorApprovedRouting: true, providerComplianceNotProvenByDeclaration: true, zeroDataRetentionVerified: false,
     monetaryLimit: 'uncapped', lifetimeUserCostMicros: CAP, requestBudgetMicros: null, userBudgetMicros: null, scanBudgetMicros: null,
     costBasis: COST_BASIS, estimatedPrice: { unit: 'microUSD-per-million-tokens', input: 750000, output: 4500000 },
     data: 'Sanitized scanner findings and coverage; no raw evidence or credentials.' },
 });
-const body = () => ({ reportVersion: context().reportVersion, consent: { accepted: true, policyVersion: context().policyVersion } });
+const body = () => ({ reportVersion: context().reportVersion, consent: { accepted: true, policyVersion: context().policyVersion }, intent: 'automatic' });
 const readiness = () => {
   const { scanId, digest, platform, reportVersion } = context();
   return { scanId, digest, platform, reportVersion, localReady: true, status: 'locally-configured', blockers: [],
@@ -44,6 +44,8 @@ const usage = () => {
 
 test('import/default CLI are inert; only distinct exact ModuleAPI authorization is accepted', () => {
   assert.equal(modeOf([]), 'inert'); assert.equal(modeOf(['--readonly']), 'readonly');
+    assert.equal(modeOf(['--verify-existing']), 'verify-existing');
+    assert.throws(() => modeOf(['--verify-existing', AUTH_FLAG]));
   assert.equal(modeOf(['--generate-one', AUTH_FLAG]), 'generate-one');
   for (const args of [['--generate-one'], [AUTH_FLAG], ['--readonly', AUTH_FLAG], ['--generate-one', AUTH_FLAG, AUTH_FLAG],
     ['--generate-one', '--current-authorization-one-summary'], ['--generate', '--ack-coordinator-paid-go'], ['--readonly', '--scan', SCAN]]) assert.throws(() => modeOf(args));
@@ -123,22 +125,24 @@ test('proof is new-namespace, closed, missing-only, finite and bound to policy/r
     proofHash(context(), h, usage(), 'other-owner')]) assert.notEqual(v, hash);
 });
 test('read-only and unarmed automatic generation cannot dispatch/rearm', async () => {
-  for (const mode of ['readonly', 'generate-one']) {
+  for (const mode of ['readonly', 'verify-existing', 'generate-one']) {
     let writes = 0; const g = new SummaryGate(mode, async () => { writes++; });
     if (mode === 'readonly') assert.throws(() => g.armCurrent(context()));
     assert.equal(await g.consume(BASE + '/llm/summary', body()), false); assert.equal(writes, 0);
     assert.throws(() => g.armCurrent(context()));
   }
 });
-test('fresh ModuleAPI CTA permit allows exactly one strict consent-bound summary', async () => {
+test('fresh ModuleAPI opt-in CTA permit allows exactly one strict consent-bound automatic summary', async () => {
   let writes = 0; const g = new SummaryGate('generate-one', async () => { writes++; }); g.armCurrent(context());
   assert.equal(await g.consume(BASE + '/llm/summary', body()), true); assert.equal(writes, 1);
   assert.equal(await g.consume(BASE + '/llm/summary', body()), false); assert.throws(() => g.armCurrent(context()));
   const old = context(); old.disclosure.provider = 'OpenAI';
   assert.throws(() => new SummaryGate('generate-one', async () => {}).armCurrent(old));
 });
-test('wrong/old consent, extra fields, chat/translation/auth/new-scan attempts permanently terminate permit', async () => {
-  const invalid = [{ ...body(), extra: true }, { ...body(), question: 'no chat' }, { ...body(), reportVersion: 'd'.repeat(64) },
+test('wrong/old consent or intent, extra fields, and other mutations permanently terminate permit', async () => {
+  const { reportVersion, consent } = body();
+  const invalid = [{ reportVersion, consent }, { ...body(), intent: 'explicit' }, { ...body(), intent: 'Automatic' },
+    { ...body(), intent: null }, { ...body(), extra: true }, { ...body(), question: 'no chat' }, { ...body(), reportVersion: 'd'.repeat(64) },
     { ...body(), consent: { accepted: false, policyVersion: context().policyVersion } },
     { ...body(), consent: { accepted: true, policyVersion: 'd'.repeat(64) } },
     { ...body(), consent: { ...body().consent, extra: true } }, { ...body(), legacyFreeConsent: true }];
@@ -218,4 +222,84 @@ test('GET reload requires identical summary and no extra POST even after a succe
   assert.throws(() => assertReload(summary, null, 1, 1, 1), /RELOAD_SUMMARY_CHANGED/);
   assert.throws(() => assertReload(summary, summary, 2, 1, 1), /RELOAD_EXTRA_POST/);
   assert.throws(() => assertReload(summary, summary, 2, 2, 1), /RELOAD_EXTRA_POST/);
+});
+
+test('finite error classification never publishes error messages, unknown paths/keys/values or stacks', async () => {
+  const secret = 'PRIVATE_SENTINEL_NEVER_OUTPUT';
+  for (const [error, code] of [
+    [Object.assign(Error(secret), { name: 'TimeoutError' }), 'PLAYWRIGHT_TIMEOUT'],
+    [Error('strict mode violation ' + secret), 'STRICT_LOCATOR'],
+    [new TypeError(secret), 'TYPE_ERROR'], [new SyntaxError(secret), 'JSON_OR_SYNTAX_ERROR'],
+    [Object.assign(Error(secret), { code: 'ENOSPC', path: secret }), 'ENOSPC'], [Error(secret), 'UI_SCHEMA_OR_IO_FAILURE'],
+  ]) {
+    const finite = finiteRunnerError(error); assert.equal(finite.code, code); assert.equal(JSON.stringify(finite).includes(secret), false);
+  }
+  const issue = { code: 'invalid_type', path: ['scannerFacts', 3, 'installedVersion', secret], input: secret, expected: secret, message: secret };
+  const result = finiteRunnerError({ name: 'ZodError', message: secret, issues: [issue,
+    { code: secret, path: [secret, -1, 1001], keys: [secret], errors: [[issue]] }] });
+  assert.equal(result.code, 'ZOD_REJECTED');
+  assert.deepEqual(result.issues[0], { code: 'invalid_type', path: ['scannerFacts', 3, 'installedVersion', '_other'] });
+  assert.equal(result.issues[1].code, 'other'); assert.equal(JSON.stringify(result).includes(secret), false);
+  assert.ok(finiteRunnerError({ name: 'ZodError', issues: Array(100).fill(issue) }).issues.length <= 16);
+  const tools = await contracts();
+  try { tools.summary.summaryContextSchema.parse({ ...context(), [secret]: secret }); assert.fail('reject unknown field'); }
+  catch (e) { assert.equal(finiteRunnerError(e).code, 'ZOD_REJECTED'); assert.equal(JSON.stringify(finiteRunnerError(e)).includes(secret), false); }
+});
+
+function domFixture({ texts, counts, failAt } = {}) {
+  const reply = { hypotheses: Array.from({ length: 6 }, (_, i) => ({ text: `Проверить   находки\n вручную.`, citations: [`synthetic-${i}`] })),
+    scannerFacts: Array.from({ length: 6 }, (_, i) => ({ findingId: `synthetic-${i}` })) };
+  let expanded = false, currentStep, currentIndex;
+  const visible = async () => {};
+  const paragraphs = { count: async () => 6, nth: i => ({ waitFor: visible, innerText: async () => texts?.[i] ?? '  Проверить\u00a0находки \n вручную.  ' }) };
+  const details = {
+    getAttribute: async name => { assert.equal(name, 'open'); return expanded ? '' : null; },
+    locator: selector => {
+      if (selector === ':scope > summary') return { click: async () => { expanded = true; } };
+      assert.equal(selector, ':scope > div > p'); assert.equal(expanded, true); return paragraphs;
+    },
+    getByLabel: (label, options) => {
+      const i = reply.hypotheses.findIndex((_, i) => label === `Источники абзаца ${i + 1}`);
+      assert.ok(i >= 0); assert.deepEqual(options, { exact: true });
+      return { waitFor: visible, locator: selector => { assert.equal(selector, ':scope > ul > li'); return { count: async () => counts?.[i] ?? 1 }; } };
+    },
+  };
+  const page = { getByLabel: (label, options) => {
+    assert.equal(label, 'ИИ-разбор отчёта'); assert.deepEqual(options, { exact: true });
+    return { waitFor: async options => {
+          assert.deepEqual(options, { state: 'visible', timeout: 45_000 });
+        }, locator: selector => { assert.equal(selector, 'details.scan-summary-explanation'); return details; } };
+  } };
+  const steps = [], language = { publicReportLanguageFailure: (text, facts) => {
+    assert.equal(text, reply.hypotheses[currentIndex].text); assert.equal(facts.length, 1); return undefined;
+  } };
+  const step = (part, index) => {
+    currentStep = part; currentIndex = index; steps.push({ part, index });
+    if (part === failAt) throw Error('strict mode violation PRIVATE_SENTINEL_NEVER_OUTPUT');
+  };
+  return { page, reply, language, step, steps, last: () => ({ part: currentStep, index: currentIndex }) };
+}
+test('renderer uses explicit 45s refresh wait, scopes six paragraphs, normalizes whitespace and checks sources', async () => {
+  const f = domFixture(); await verifySummaryDom(f.page, f.reply, f.language, f.step);
+  assert.equal(f.steps.filter(s => s.part === 'paragraph-text').length, 6);
+  assert.equal(f.steps.filter(s => s.part === 'sources-count').length, 6);
+  assert.equal(normalizedText(' a\n\t b\u00a0 c '), 'a b c');
+  // Real provider-neutral public language helper is available; no OpenAI-only schema branch.
+  const tools = await contracts(); assert.equal(typeof tools.language.publicReportLanguageFailure, 'function');
+});
+test('renderer never normalizes substantive text differences or ignores absent source cards', async () => {
+  const text = domFixture({ texts: ['Другой текст.'] });
+  await assert.rejects(verifySummaryDom(text.page, text.reply, text.language, text.step), /SUMMARY_TEXT_NOT_VISIBLE/);
+  assert.deepEqual(text.last(), { part: 'paragraph-text', index: 0 });
+  const sources = domFixture({ counts: [0] });
+  await assert.rejects(verifySummaryDom(sources.page, sources.reply, sources.language, sources.step), /SUMMARY_SOURCES_NOT_VISIBLE/);
+  assert.deepEqual(sources.last(), { part: 'sources-count', index: 0 });
+});
+test('renderer records exact safe phase/index before locator exceptions without outputting DOM or prose', async () => {
+  const f = domFixture({ failAt: 'sources-visible' });
+  try { await verifySummaryDom(f.page, f.reply, f.language, f.step); assert.fail('expected strictness'); }
+  catch (e) {
+    assert.deepEqual(f.last(), { part: 'sources-visible', index: 0 });
+    assert.deepEqual(finiteRunnerError(e), { kind: 'playwright', code: 'STRICT_LOCATOR' });
+  }
 });

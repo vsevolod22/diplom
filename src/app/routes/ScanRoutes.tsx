@@ -17,6 +17,12 @@ const ScanListPage = lazy(() =>
 const ScanCreatePage = lazy(() =>
   import('@/pages/scans/ScanCreatePage').then((module) => ({ default: module.ScanCreatePage })),
 );
+const ScanComparePage = lazy(() =>
+  import('@/pages/scans/ScanComparePage').then((module) => ({ default: module.ScanComparePage })),
+);
+const ScanTimelinePage = lazy(() =>
+  import('@/pages/scans/ScanTimelinePage').then((module) => ({ default: module.ScanTimelinePage })),
+);
 const ScanDetailPage = lazy(() =>
   import('@/pages/scans/ScanDetailPage').then((module) => ({ default: module.ScanDetailPage })),
 );
@@ -51,6 +57,22 @@ export function ScanRoutes() {
               }
             />
             <Route
+              path="/scans/compare"
+              element={
+                <LiveScanSession>
+                  <ScanComparePage />
+                </LiveScanSession>
+              }
+            />
+            <Route
+              path="/scans/timeline"
+              element={
+                <LiveScanSession>
+                  <ScanTimelinePage />
+                </LiveScanSession>
+              }
+            />
+            <Route
               path="/scans/:scanId"
               element={
                 <LiveScanSession>
@@ -60,6 +82,8 @@ export function ScanRoutes() {
             />
             <Route path="/demo/scans" element={<ScanListPage demo />} />
             <Route path="/demo/scans/new" element={<ScanCreatePage demo />} />
+            <Route path="/demo/scans/compare" element={<ScanComparePage demo />} />
+            <Route path="/demo/scans/timeline" element={<ScanTimelinePage demo />} />
             <Route path="/demo/scans/:scanId" element={<ScanDetailPage demo />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

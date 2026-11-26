@@ -35,12 +35,13 @@
   rotate: 180deg;
   color: var(--wb-accent);
 }
-.workbench-v2 .scan-image-selection input:is([role='combobox'], #image-reference) {
+.workbench-v2 .scan-image-discovery__input > input,
+.workbench-v2 .scan-image-selection input#image-reference {
   display: block;
   width: 100%;
   min-width: 0;
   min-height: 48px;
-  padding: 12px 14px;
+  padding-block: 12px;
   border: 1px solid var(--wb-control);
   border-radius: 10px;
   background: var(--wb-canvas);
@@ -48,7 +49,10 @@
   font-size: 16px;
   line-height: 1.5;
 }
-.workbench-v2 .scan-image-selection input[role='combobox'] {
+.workbench-v2 .scan-image-selection input#image-reference {
+  padding-inline: 14px;
+}
+.workbench-v2 .scan-image-discovery__input > input {
   padding-inline: 44px;
   scroll-margin-block: 16px;
 }
@@ -240,8 +244,28 @@
   outline: 2px solid var(--wb-accent);
   outline-offset: 3px;
 }
-.workbench-v2--create .workbench-v2__confirmation {
+.workbench-v2.workbench-v2--create .workbench-v2__form {
   grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'image' 'checks' 'confirmation';
+}
+.workbench-v2.workbench-v2--create .workbench-v2__confirmation {
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 0;
+  overflow-wrap: anywhere;
+}
+.workbench-v2--create .scan-create-page__selection {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  font-size: 14px;
+}
+.workbench-v2--create .scan-create-page__selection dt {
+  margin-bottom: 4px;
+  color: var(--wb-muted);
+  font-size: 13px;
+}
+.workbench-v2--create .scan-create-page__selection dd {
+  margin: 0;
   overflow-wrap: anywhere;
 }
 .workbench-v2--create #confirmation-title {
@@ -273,6 +297,34 @@
 }
 .workbench-v2--create .workbench-v2__consent:has(input:disabled) {
   cursor: not-allowed;
+}
+.workbench-v2--create #scan-launch-help[data-pending] {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--wb-text);
+  border-color: var(--wb-accent);
+}
+.workbench-v2--create #scan-launch-help:empty {
+  position: absolute;
+}
+.workbench-v2--create .scan-create-page__spinner {
+  display: inline-flex;
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--wb-accent);
+}
+.workbench-v2--create .workbench-v2__confirmation > .workbench-v2__primary[aria-disabled='true'] {
+  background: var(--wb-raised);
+  color: var(--wb-muted);
+  border-color: var(--wb-control);
+  cursor: not-allowed;
+}
+.workbench-v2--create .workbench-v2__form .scan-create-page__refresh[aria-disabled='true'] {
+  border-color: var(--wb-control);
+  background: var(--wb-raised);
+  cursor: not-allowed;
+  opacity: 0.7;
 }
 .workbench-v2--create .scan-create-page__wait {
   padding: 10px 12px;

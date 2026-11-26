@@ -1,0 +1,63 @@
+.home__text-reveal[data-text-variant='shutter'] > span.home__text-line,
+.home__text-reveal[data-text-variant='scan'] > span.home__text-line,
+.home__text-reveal[data-text-variant='aperture'] > em.home__text-line {
+  display: inline-block;
+  max-inline-size: 100%;
+}
+
+/* The approach used bare text for its first line; keep violet on the accent line only. */
+.home__section-heading .home__text-reveal[data-text-variant='shutter'] > span.home__text-line:first-child {
+  color: inherit;
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  @supports (clip-path: inset(0)) {
+    .home__text-reveal[data-text-animate][data-text-variant='shutter'] > span.home__text-line {
+      animation: home-text-shutter 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    }
+
+    .home__text-reveal[data-text-animate][data-text-variant='shutter']
+      > span.home__text-line
+      ~ span.home__text-line {
+      animation-delay: 55ms;
+    }
+
+    .home__text-reveal[data-text-animate][data-text-variant='scan'] > span.home__text-line {
+      animation: home-text-scan 420ms cubic-bezier(0.32, 0.14, 0.24, 1) backwards;
+    }
+
+    .home__text-reveal[data-text-animate][data-text-variant='aperture'] > em.home__text-line {
+      animation: home-text-aperture 380ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+    }
+  }
+}
+
+@keyframes home-text-shutter {
+  from {
+    clip-path: inset(45% -0.16em 45% -0.16em);
+  }
+
+  to {
+    clip-path: inset(-0.24em -0.16em);
+  }
+}
+
+@keyframes home-text-scan {
+  from {
+    clip-path: inset(-0.24em 97% -0.24em -0.16em);
+  }
+
+  to {
+    clip-path: inset(-0.24em -0.16em);
+  }
+}
+
+@keyframes home-text-aperture {
+  from {
+    clip-path: inset(-0.24em 44% -0.24em 44%);
+  }
+
+  to {
+    clip-path: inset(-0.24em -0.16em);
+  }
+}

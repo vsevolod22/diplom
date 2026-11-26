@@ -1,3 +1,4 @@
+import { compareDemoDependencies, compareDemoSbom, compareDemoStatus, compareDemoVuln, isCompareDemoId } from './scanComparisonFixture';
 import type { ScanResults, ScanStatus, ScanSummary, ScanTransport } from './scanTransport';
 
 export const demoScans: ScanSummary[] = [
@@ -46,17 +47,30 @@ export const fixtureScanTransport: ScanTransport = {
     return { scans: demoScans, nextCursor: null };
   },
   async get(id): Promise<ScanStatus> {
+    if (isCompareDemoId(id)) return compareDemoStatus(id);
     const item = demoScans.find((scan) => scan.scanId === id);
     if (!item) throw new Error('Скан недоступен');
     return item;
   },
   async results(id, cursor, _signal, query) {
     if (query) throw new Error('Глобальные report-v1 controls не поддерживаются в демо');
+    if (isCompareDemoId(id) && cursor === undefined) return { findings: [], nextCursor: null, coverage: [] };
     if (!reports[id] || cursor) throw new Error('Результаты недоступны');
     return reports[id];
   },
-  async sbom(_id, _cursor, _signal, query) { if (query) throw new Error('Глобальные report-v1 controls не поддерживаются в демо'); return { outcome: 'failed', coverage: 'image', errorCode: 'SCAN_FAILED', components: [], nextCursor: null }; },
-  async vuln(id, _cursor, _signal, query) {
+  async sbom(id, cursor, _signal, query) {
+    if (isCompareDemoId(id)) return compareDemoSbom(id, cursor, query);
+    if (query) throw new Error('Глобальные report-v1 controls не поддерживаются в демо');
+    return { outcome: 'failed', coverage: 'image', errorCode: 'SCAN_FAILED', components: [], nextCursor: null };
+  },
+  async dependencies(id, signal) {
+    signal?.throwIfAborted();
+    if (isCompareDemoId(id)) return compareDemoDependencies(id);
+    if (!demoScans.some(scan => scan.scanId === id)) throw new Error('Скан недоступен');
+    return { scanId: id, outcome: 'unavailable', reason: 'SBOM_NOT_CHECKED' };
+  },
+  async vuln(id, cursor, _signal, query) {
+    if (isCompareDemoId(id)) return compareDemoVuln(id, cursor, query);
     if (query) throw new Error('Глобальные report-v1 controls не поддерживаются в демо');
     if (id === 'unsupported-demo') return { outcome: 'unsupported', coverage: 'image', reason: 'OS_UNKNOWN', findings: [], nextCursor: null };
     return { outcome: 'failed', coverage: 'image', errorCode: 'SCAN_UNAVAILABLE', findings: [], nextCursor: null };

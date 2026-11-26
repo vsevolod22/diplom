@@ -132,7 +132,6 @@
   align-items: center;
   gap: 14px;
   padding: 18px;
-  margin-block: 18px;
   border: 1px solid #445268;
   border-radius: 14px;
   background: #192536;
@@ -145,12 +144,7 @@
 .scan-chat-thinking .cs-typing-indicator__dot {
   background: #9fcaff;
 }
-.scan-chat-thinking__hint {
-  color: #bac9dd;
-  display: block;
-  margin-top: 5px;
-  font-size: 12px;
-}
+
 
 /* Self-contained: previews and portal content need no report-page ancestor. */
 .scan-markdown {
@@ -473,7 +467,7 @@
 .scan-a1__chat .scan-chat-turn-status small { flex: 1 1 160px; color: #c2bfd1; font-size: 12px; line-height: 1.45; }
 .scan-a1__chat .scan-chat-thinking { background: transparent; border: 0; border-left: 2px solid #a58aff; border-radius: 0; padding: 12px; color: #faf8ff; }
 .scan-a1__chat .scan-chat-thinking .cs-typing-indicator__dot { background: #c3acee; }
-.scan-a1__chat .scan-chat-thinking__hint { color: #c2bfd1; }
+
 .scan-chat-sources :is(summary, [tabindex]):focus-visible { outline: 2px solid #d1ff5e; outline-offset: 3px; }
 
 .scan-a1__chat button.scan-chat-send,

@@ -92,6 +92,12 @@ export class BrowserScansController {
     return this.scans.report(this.identity(req), id, 'sbom', query);
   }
 
+  @Get(':scanId/sbom/dependencies')
+  @Header('Cache-Control', 'no-store')
+  sbomDependencies(@Req() req: BrowserRequest, @Param('scanId') id: string) {
+    return this.scans.sbomDependencies(this.identity(req), id);
+  }
+
   @Get(':scanId/vuln')
   @Header('Cache-Control', 'no-store')
   vuln(@Req() req: BrowserRequest, @Param('scanId') id: string, @Query() query: unknown) {

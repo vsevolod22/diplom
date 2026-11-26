@@ -36,12 +36,30 @@ function mount(api = chatApi(), fetcher: typeof fetch = api.fetcher) {
   return render(<ScanChatPanel status={status} transport={sourceTransport()} client={client} />);
 }
 async function open() {
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Обновить историю' })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
+  expect(screen.queryByRole('button', { name: /Обновить историю|Отменить обновление истории|Остановить/ })).toBeNull();
 }
 function prepare(question = 'Что проверить дальше?') {
   fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: question } });
 }
 const connection = () => screen.getByRole('status', { name: 'Состояние подключения чата' });
+function inspectData(assertions: () => void) {
+  fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
+  const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
+  try { assertions(); } finally { fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' })); }
+}
+
+function openSources() {
+  const sources = screen.getByLabelText('Источники ответа');
+  expect(sources.tagName).toBe('DETAILS');
+  expect(sources).not.toHaveAttribute('open');
+  fireEvent.click(sources.querySelector(':scope > summary')!);
+  const item = sources.querySelector('li > details')!;
+  expect(item).not.toHaveAttribute('open');
+  fireEvent.click(item.querySelector(':scope > summary')!);
+  expect(item).toBeVisible();
+  return sources;
+}
 
 it('announces automatic GET connection, request wait and continuation; submitting twice dispatches once and requires a fresh send for the next turn', async () => {
   const api = chatApi();
@@ -77,10 +95,15 @@ it('announces automatic GET connection, request wait and continuation; submittin
   prepare();
   fireEvent.submit(screen.getByRole('form', { name: 'Отправка вопроса по отчёту' }));
   fireEvent.submit(screen.getByRole('form', { name: 'Отправка вопроса по отчёту' }));
-  expect(connection()).toHaveTextContent('Ожидаем ответ');
+  expect(connection()).toBeEmptyDOMElement();
+  const outgoing = screen.getByRole('article', { name: 'Текущий вопрос' });
+  expect(within(outgoing).getByText('Что проверить дальше?')).toBeVisible();
+  await within(outgoing).findByText('ИИ готовит ответ');
   expect(screen.queryByText('Ответ · проверьте по источникам')).toBeNull();
   await act(async () => finish());
-  await screen.findByText(/Последний ответ/);
+  await open();
+  expect(screen.getByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeVisible();
+  inspectData(() => expect(screen.queryByText(/Последний ответ/)).toBeNull());
   expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(1);
   expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
@@ -145,9 +168,10 @@ it.each([
     fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(document.body.textContent).not.toContain('PRIVATE_CANARY');
-    expect(connection()).toHaveTextContent('Не удалось подключить чат');
+    expect(connection()).toBeEmptyDOMElement();
+    expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
     expect(screen.getByRole('alert')).not.toHaveTextContent(/LLM_|HTTP|PRIVATE_CANARY|receipt/);
-    fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
     await open();
     expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeEnabled();
@@ -186,9 +210,10 @@ it('an unknown usage failure remains unknown, not zero or guaranteed provider ad
   );
   mount(api, fetcher);
   await open();
-  expect(screen.getByText(/Учёт недоступен, не ноль/)).not.toBeVisible();
-  fireEvent.click(screen.getByText('Подробности · история решений, условия и использование'));
-  expect(screen.getByText(/Учёт недоступен, не ноль/)).toBeVisible();
+  expect(screen.queryByText(/Учёт недоступен, не ноль/)).toBeNull();
+  expect(screen.queryByRole('status', { name: 'Состояние квот чата' })).toBeNull();
+  inspectData(() => expect(screen.getByRole('dialog', { name: 'Данные и использование' })).not.toHaveTextContent(/остаток|стоимост|токен/));
+  expect(api.requests.every(request => request.init.method === 'GET')).toBe(true);
 });
 
 it('shows duplicate-only delivery as recovery, not an answer; rereads history only on explicit refresh', async () => {
@@ -207,7 +232,7 @@ it('shows duplicate-only delivery as recovery, not an answer; rereads history on
   const reads = api.requests.length;
   fireEvent.focus(window);
   expect(api.requests).toHaveLength(reads);
-  fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
   await open();
   expect(api.requests.length).toBeGreaterThan(reads);
   expect(client.chat).toHaveBeenCalledTimes(1);
@@ -282,16 +307,14 @@ it('reads every public page through the existing cookie transport, preserving CV
   const client = createChatClient(scanSession(), api.fetcher);
   render(<ScanChatPanel status={publicStatus} transport={transport} client={client} />);
   await open();
-  expect(screen.getByText('Подробности · история решений, условия и использование').closest('details')).not.toHaveAttribute('open');
-  expect(screen.getByLabelText('Границы отчёта публичного образа в чате')).not.toBeVisible();
-  fireEvent.click(screen.getByText('Подробности · история решений, условия и использование'));
-  fireEvent.click(screen.getByText('Основания решения'));
-  const scope = within(screen.getByLabelText('Границы отчёта публичного образа в чате'));
-  expect(scope.getByText(/находок всего: 52; CVE: 51; Debian TEMP: 1; Debian DLA: 0/)).toBeVisible();
-  expect(scope.getByText(/Node.js: не поддерживается · состав пакетов Node.js не установлен/)).toBeVisible();
-  expect(
-    screen.getByRole('checkbox', { name: /TEMP-1234567-ABCDEF · Уведомление Debian \(не CVE\)/ }),
-  ).toBeInTheDocument();
+  expect(screen.queryByLabelText('Границы отчёта публичного образа в чате')).toBeNull();
+  inspectData(() => {
+    const scope = within(screen.getByLabelText('Границы отчёта публичного образа в чате'));
+    expect(scope.getByText(/находок всего: 52; CVE: 51; Debian TEMP: 1; Debian DLA: 0/)).toBeVisible();
+    expect(scope.getByText(/Node.js: не поддерживается · состав пакетов Node.js не установлен/)).toBeVisible();
+  });
+  expect(screen.queryByLabelText('Текст решения')).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: /TEMP-1234567-ABCDEF/ })).toBeNull();
   expect(pages).toEqual([
     `/api/v1/browser/scans/${binding.scanId}/vuln?limit=50`,
     `/api/v1/browser/scans/${binding.scanId}/vuln?limit=50&cursor=50`,
@@ -344,24 +367,24 @@ it('publishes a public TEMP citation only after framed completion and matching h
   await open();
   prepare();
   fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
-  await screen.findByText(/Последний ответ/);
-  const sources = screen.getByLabelText('Источники ответа');
-  expect(within(sources).getByText('Источники (1)')).toBeVisible();
-  expect(sources.closest('details')).toBeNull();
-  expect(sources.querySelector('details')).toBeNull();
-  expect(within(sources).getByText('TEMP-1234567-ABCDEF · Уведомление Debian (не CVE)')).toBeVisible();
+  await open();
+  expect(screen.getByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeVisible();
+  inspectData(() => expect(screen.queryByText(/Последний ответ/)).toBeNull());
+  const sources = openSources();
+  expect(within(sources).getByText(/^Источники \(1\)/, { selector: 'summary' })).toBeVisible();
+  expect(within(sources).getByText('TEMP-1234567-ABCDEF', { selector: 'summary > span' })).toBeVisible();
+  expect(within(sources).getByText('Уведомление Debian (не CVE)', { selector: 'p' })).toBeVisible();
   const citation = document.getElementById(`chat-${turnId}-${temp.finding.findingId}`);
   expect(citation).toBeVisible();
   expect(citation?.tagName).toBe('LI');
   expect(citation).toHaveAttribute('tabindex', '-1');
-  expect(citation).toHaveTextContent('TEMP-1234567-ABCDEF · Уведомление Debian (не CVE)');
-  expect(citation).toHaveTextContent('Экосистема: deb');
+  expect(citation).toHaveTextContent('TEMP-1234567-ABCDEF');
+  expect(citation).toHaveTextContent('Уведомление Debian (не CVE)');
   expect(within(citation!).getByText('Пакет', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Не включён в источник');
   expect(within(citation!).getByText('Установлено', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Версия не включена в источник');
   expect(within(citation!).getByText('Исправление по данным сканера', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Исправленная версия неизвестна');
-  expect(citation).toHaveTextContent('Подробности advisory неизвестны. Эти данные не восстанавливаются из текста ИИ.');
-  expect(citation).toHaveTextContent('Подходящий тег и безопасность образа не установлены.');
-  expect(citation).toHaveTextContent('Источник текущего отчёта, проверен по результатам сканирования.');
+  expect(citation).not.toHaveTextContent(/Подробности advisory неизвестны|Подходящий тег/);
+  expect(citation).toHaveTextContent('Подтверждено текущим отчётом, не текстом ИИ.');
   expect(within(citation!).queryByRole('link')).toBeNull();
   expect(screen.queryByRole('link', { name: /CVERecord|NVD/ })).toBeNull();
   first.unmount();
@@ -373,13 +396,12 @@ it('publishes a public TEMP citation only after framed completion and matching h
     />,
   );
   await open();
-  const reloadedSources = screen.getByLabelText('Источники ответа');
-  expect(reloadedSources.closest('details')).toBeNull();
-  expect(reloadedSources.querySelector('details')).toBeNull();
-  expect(within(reloadedSources).getByText('Источники (1)')).toBeVisible();
-  expect(within(reloadedSources).getByText('TEMP-1234567-ABCDEF · Уведомление Debian (не CVE)')).toBeVisible();
+  const reloadedSources = openSources();
+  expect(within(reloadedSources).getByText(/^Источники \(1\)/, { selector: 'summary' })).toBeVisible();
+  expect(within(reloadedSources).getByText('TEMP-1234567-ABCDEF', { selector: 'summary > span' })).toBeVisible();
+  expect(within(reloadedSources).getByText('Уведомление Debian (не CVE)', { selector: 'p' })).toBeVisible();
   expect(document.getElementById(`chat-${turnId}-${temp.finding.findingId}`)).toHaveTextContent(
-    'Источник текущего отчёта, проверен по результатам сканирования.',
+    'Подтверждено текущим отчётом, не текстом ИИ.',
   );
   expect(screen.queryByRole('link', { name: /CVERecord|NVD/ })).toBeNull();
   expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
@@ -435,32 +457,30 @@ it.each([
   ['unsafe', true, /не прошли проверку безопасности/],
   ['metadata-valid', false, /Не удалось проверить лимиты/],
 ] as const)(
-  'public readiness %s / quota %s blocks generation but preserves owner history and manual decisions',
+  'public readiness %s / quota %s blocks generation and preserves the legacy decision client, not removed UI',
   async (credential, quota, reason) => {
     const api = publicChatApi();
     const { transport } = publicTransport();
     const fetcher: typeof fetch = vi.fn(async (path, init) =>
       String(path).endsWith('/readiness') ? json(readinessWire(credential, quota)) : api.fetcher(path, init),
     );
-    render(
-      <ScanChatPanel
-        status={publicStatus}
-        transport={transport}
-        client={createChatClient(scanSession(), fetcher)}
-      />,
-    );
+    const client = createChatClient(scanSession(), fetcher);
+    render(<ScanChatPanel status={publicStatus} transport={transport} client={client} />);
     await open();
     expect(connection()).toHaveTextContent(reason);
-    fireEvent.click(screen.getByText('Подробности · история решений, условия и использование'));
-    expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(reason);
+    inspectData(() => {
+      const readiness = screen.getByRole('region', { name: 'Готовность генерации' });
+      expect(readiness).toHaveTextContent('Отправка недоступна.');
+      expect(readiness).not.toHaveTextContent(reason);
+    });
+    expect(screen.queryByLabelText('Текст решения')).toBeNull();
     expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
     fireEvent.submit(screen.getByRole('form', { name: 'Отправка вопроса по отчёту' }));
     expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(0);
-    fireEvent.change(screen.getByLabelText('Текст решения'), {
-      target: { value: 'Проверить найденные advisories' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить решение' }));
-    await screen.findByText('Решение пользователя · не вывод сканера');
+    const signal = new AbortController().signal;
+    const accepted = await client.context(binding.scanId, signal);
+    await client.decision(accepted, 'Проверить найденные advisories', [], crypto.randomUUID(), signal);
+    expect(api.head.decisions[0].text).toBe('Проверить найденные advisories');
     expect(api.requests.filter((r) => r.init.method === 'POST').map((r) => r.path)).toEqual([
       `/api/v1/browser/scans/${binding.scanId}/llm/history/decision`,
     ]);
@@ -485,10 +505,9 @@ it('keeps public readiness blockers visible even when the history store prevents
     />,
   );
   await screen.findByRole('alert');
-  fireEvent.click(screen.getByText('Подробности · история решений, условия и использование'));
-  expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
+  inspectData(() => expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
     'История временно недоступна',
-  );
+  ));
   expect(document.body.textContent).not.toContain('PRIVATE_CANARY');
   expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(0);
 });
@@ -504,21 +523,18 @@ it('local public readiness is explicitly unverified generation, not a provider s
     />,
   );
   await open();
-  expect(screen.getByText(/dots-studio\/dots-3-note-preview:free/)).not.toBeVisible();
-  expect(screen.getByText(/Нажимая «Отправить вопрос»/)).not.toBeVisible();
-  fireEvent.click(screen.getByText('Об использовании ИИ', { selector: 'summary' }));
-  expect(screen.getByText(/Нажимая «Отправить вопрос»/)).toBeVisible();
-  expect(screen.getByText(/Нажимая «Отправить вопрос»/)).toHaveTextContent(
-    'Запрет обучения не гарантирует отсутствие хранения',
-  );
-  fireEvent.click(screen.getByText('Подробности · история решений, условия и использование'));
-  expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
-    'Генерация не проверена.',
-  );
-  expect(screen.getByText(/dots-studio\/dots-3-note-preview:free/)).toHaveTextContent('atlas-cloud/fp8');
-  expect(document.body.textContent).toContain('отсутствие обучения (no-training)');
-  expect(document.body.textContent).toContain('отсутствие хранения не заявлено, это не ZDR');
-  expect(document.body.textContent).not.toContain('декларирует отсутствие хранения и обучения');
+  expect(screen.queryByText(/dots-studio\/dots-3-note-preview:free/)).toBeNull();
+  const notice = document.getElementById('scan-chat-send-help');
+  expect(notice).toBeVisible();
+  expect(notice).toHaveTextContent('провайдеру OpenRouter (atlas-cloud/fp8)');
+  expect(notice).toHaveTextContent('имена пакетов, установленные и сообщённые исправленные версии');
+  expect(notice).toHaveTextContent('Запрет обучения заявлен, но хранение возможно.');
+  expect(notice).toHaveTextContent('Тариф провайдера — $0.');
+  inspectData(() => {
+    expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent('Генерация не проверена.');
+    expect(screen.getByText(/dots-studio\/dots-3-note-preview:free/)).toBeVisible();
+    expect(screen.getByRole('dialog', { name: 'Данные и использование' })).not.toHaveTextContent(/atlas-cloud\/fp8|хранение возможно/);
+  });
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
   expect(api.requests.every((r) => r.init.method === 'GET')).toBe(true);
@@ -540,10 +556,9 @@ it('malformed readiness remains unknown without hiding valid history or revealin
     />,
   );
   await open();
-  fireEvent.click(screen.getByText('Подробности · история решений, условия и использование'));
-  expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
+  inspectData(() => expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
     'Готовность генерации неизвестна',
-  );
+  ));
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(document.body.textContent).not.toContain('PRIVATE_CANARY');
 });
@@ -568,12 +583,11 @@ it('rechecks readiness before public send and dispatches no POST when the key be
   prepare();
   fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
   await screen.findByRole('alert');
-  expect(connection()).toHaveTextContent('Не удалось подключить чат');
-  fireEvent.click(screen.getByText('Подробности · история решений, условия и использование'));
+  expect(connection()).toBeEmptyDOMElement();
   expect(checks).toBe(2);
-  expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
+  inspectData(() => expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
     'Готовность генерации неизвестна',
-  );
+  ));
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Что проверить дальше?');
   expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(0);
@@ -581,11 +595,11 @@ it('rechecks readiness before public send and dispatches no POST when the key be
   fireEvent(window, new Event('online'));
   await act(async () => {});
   expect(checks).toBe(2);
-  fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
   await open();
   expect(checks).toBe(3);
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent('Чат не настроен');
+  expect(connection()).toHaveTextContent('Чат не настроен');
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Что проверить дальше?');
   expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(0);
@@ -609,10 +623,11 @@ it('allows public history with absent generation policy while showing configurat
   );
   await open();
   expect(connection()).toHaveTextContent('Чат не настроен');
-  fireEvent.click(screen.getByText('Подробности · история решений, условия и использование'));
-  const status = screen.getByRole('region', { name: 'Готовность генерации' });
-  expect(status).toHaveTextContent('Чат не настроен');
-  expect(status).toHaveTextContent('Сервис ответов недоступен');
+  inspectData(() => {
+    const status = screen.getByRole('region', { name: 'Готовность генерации' });
+    expect(status).not.toHaveTextContent('Чат не настроен');
+    expect(status).toHaveTextContent('Сервис ответов недоступен');
+  });
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(api.requests.every((r) => r.init.method === 'GET')).toBe(true);
 });
@@ -655,10 +670,9 @@ it('rejects readiness for a different report revision even when its local setup 
   );
   await screen.findByRole('alert');
   expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(screen.getByText('Подробности · история решений, условия и использование'));
-  expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
+  inspectData(() => expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
     'Готовность генерации неизвестна',
-  );
+  ));
 });
 
 it('never reconstructs unknown public counts as checked zero when vulnerability coverage is missing', async () => {
@@ -673,15 +687,10 @@ it('never reconstructs unknown public counts as checked zero when vulnerability 
     />,
   );
   await open();
-  fireEvent.click(screen.getByText('Подробности · история решений, условия и использование'));
-  expect(
-    screen.getByText(/число находок и их распределение по типам идентификаторов неизвестно/),
-  ).toBeVisible();
-  expect(screen.getByLabelText('Границы отчёта публичного образа в чате')).not.toHaveTextContent(
-    /CVE: 0|Debian TEMP: 0|Debian DLA: 0/,
-  );
-  expect(
-    screen.getByText(/Покрытие уязвимостей: неизвестно; ОС: неизвестно; Node.js: неизвестно/),
-  ).toBeVisible();
+  inspectData(() => {
+    expect(screen.getByText(/число находок и их распределение по типам идентификаторов неизвестно/)).toBeVisible();
+    expect(screen.getByLabelText('Границы отчёта публичного образа в чате')).not.toHaveTextContent(/CVE: 0|Debian TEMP: 0|Debian DLA: 0/);
+    expect(screen.getByText(/Покрытие уязвимостей: неизвестно; ОС: неизвестно; Node.js: неизвестно/)).toBeVisible();
+  });
   expect(transport.results).not.toHaveBeenCalled();
 });

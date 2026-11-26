@@ -12,6 +12,7 @@ import {
   translationReplySchema,
   translationRequestSchema,
   translationSourceVersion,
+  type TranslationIntent,
 } from '@/shared/api/scans/advisoryTranslationContract';
 import {
   backendTranslation,
@@ -37,7 +38,7 @@ const consentFor = (value = contextFor()) => ({
   policyVersion: value.policyVersion!,
 });
 
-it('accepts actual backend disclosure/source versions and translation validators, and sends the exact text-free POST DTO', async () => {
+it.each(['automatic', 'manual'] as const)('sends the exact text-free %s POST DTO accepted by the backend', async (intent) => {
   const api = translationApi();
   const client = createAdvisoryTranslationClient(scanSession(), api.fetcher);
   const context = await client.context(
@@ -49,7 +50,7 @@ it('accepts actual backend disclosure/source versions and translation validators
   expect(allowAutomationDisclosure(context.disclosure, 'translation')).toBe(true);
   expect(api.requests).toHaveLength(1);
   expect(api.requests[0].init.method).toBe('GET'); // Capability metadata never dispatches a translation.
-  const result = await client.translate(context, consentFor(context), signal());
+  const result = await client.translate(context, consentFor(context), intent, signal());
   expect(translationContextSchema.parse(api.context)).toEqual(context);
   expect(await translationSourceVersion(finding.cveId, finding.advisory!.assessments[0])).toBe(
     context.sourceVersion,
@@ -60,7 +61,8 @@ it('accepts actual backend disclosure/source versions and translation validators
       description: finding.advisory!.assessments[0].description.value,
     }),
   ).toEqual(result.translation);
-  const post = api.requests.find((request) => request.init.method === 'POST')!;
+  expect(api.requests.map((request) => request.init.method)).toEqual(['GET', 'POST']);
+  const post = api.requests[1];
   const body = JSON.parse(String(post.init.body));
   expect(body).toEqual({
     reportVersion: context.reportVersion,
@@ -68,11 +70,13 @@ it('accepts actual backend disclosure/source versions and translation validators
     assessmentIndex: 0,
     sourceVersion: context.sourceVersion,
     targetLanguage: 'ru',
+    intent,
     consent: consentFor(context),
   });
   expect(backendTranslation.translationRequest(body)).toMatchObject({
     findingId: context.findingId,
     sourceVersion: context.sourceVersion,
+    intent,
   });
   expect(post.path).toBe(`/api/v1/browser/scans/${context.scanId}/llm/translation`);
   expect(post.init).toMatchObject({ credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
@@ -111,7 +115,12 @@ it('fails closed on unaccepted consent, changed policy, invalid selection and ex
     { ...consentFor(), text: 'unexpected' },
   ]) {
     await expect(
-      client.translate(api.context, consent as ReturnType<typeof consentFor>, signal()),
+      client.translate(api.context, consent as ReturnType<typeof consentFor>, 'automatic', signal()),
+    ).rejects.toThrow();
+  }
+  for (const intent of [undefined, null, true, 'retry']) {
+    await expect(
+      client.translate(api.context, consentFor(), intent as TranslationIntent, signal()),
     ).rejects.toThrow();
   }
   for (const assessmentIndex of [-1, 16, 0.5])
@@ -126,6 +135,7 @@ it('fails closed on unaccepted consent, changed policy, invalid selection and ex
       assessmentIndex: 0,
       sourceVersion: api.context.sourceVersion,
       targetLanguage: 'en',
+      intent: 'automatic',
       consent: consentFor(),
     }).success,
   ).toBe(false);
@@ -160,7 +170,7 @@ for (const change of [
     if (change === 'missing') reply.translation = { title: null, description: null };
     api.post = async () => json(reply);
     const client = createAdvisoryTranslationClient(scanSession(), api.fetcher);
-    await expect(client.translate(api.context, consentFor(), signal())).rejects.toThrow();
+    await expect(client.translate(api.context, consentFor(), 'automatic', signal())).rejects.toThrow();
     expect(api.requests.filter((request) => request.init.method === 'POST')).toHaveLength(1);
   });
 }
@@ -191,32 +201,51 @@ for (const status of [401, 403, 404, 429, 503]) {
         status,
       );
     const client = createAdvisoryTranslationClient(scanSession(), api.fetcher);
-    const failure = await client.translate(api.context, consentFor(), signal()).catch((error) => error);
+    const failure = await client.translate(api.context, consentFor(), 'automatic', signal()).catch((error) => error);
     expect(failure.message).not.toContain('private diagnostic');
     expect(api.requests).toHaveLength(1);
   });
 }
 
+it.each([
+  [403, {}, 'LLM_CONSENT_REQUIRED'],
+  [403, { diagnostic: 'private diagnostic' }, 'ACCESS'],
+  [409, {}, 'INVALID'],
+] as const)('validates the consent rejection at HTTP %s with extras %j', async (status, extras, code) => {
+  const api = translationApi();
+  api.post = async () => json({ errorCode: 'LLM_CONSENT_REQUIRED', ...extras }, status);
+  const client = createAdvisoryTranslationClient(scanSession(), api.fetcher);
+  await expect(client.translate(api.context, consentFor(), 'automatic', signal())).rejects.toMatchObject({ code });
+  expect(api.requests).toHaveLength(1);
+});
+
 for (const kind of ['content-type', 'oversize', 'length', 'utf8', 'redirect'] as const) {
-  it(`rejects unsafe ${kind} wire delivery`, async () => {
+  it.each([200, 403])(`rejects unsafe ${kind} wire delivery at HTTP %s`, async (status) => {
     const api = translationApi();
+    const value = status === 403 ? { errorCode: 'LLM_CONSENT_REQUIRED' } : replyFor();
     api.post = async () => {
       if (kind === 'content-type')
-        return new Response(JSON.stringify(replyFor()), { headers: { 'content-type': 'text/html' } });
+        return new Response(JSON.stringify(value), { status, headers: { 'content-type': 'text/html' } });
       if (kind === 'oversize')
-        return new Response(' '.repeat(65537), { headers: { 'content-type': 'application/json' } });
+        return new Response(' '.repeat(status === 403 ? 8193 : 65537), {
+          status,
+          headers: { 'content-type': 'application/json' },
+        });
       if (kind === 'length')
-        return new Response(JSON.stringify(replyFor()), {
+        return new Response(JSON.stringify(value), {
+          status,
           headers: { 'content-type': 'application/json', 'content-length': '1' },
         });
       if (kind === 'utf8')
-        return new Response(new Uint8Array([0xff]), { headers: { 'content-type': 'application/json' } });
-      const response = json(replyFor());
+        return new Response(new Uint8Array([0xff]), { status, headers: { 'content-type': 'application/json' } });
+      const response = json(value, status);
       Object.defineProperty(response, 'redirected', { value: true });
       return response;
     };
     const client = createAdvisoryTranslationClient(scanSession(), api.fetcher);
-    await expect(client.translate(api.context, consentFor(), signal())).rejects.toThrow();
+    await expect(client.translate(api.context, consentFor(), 'automatic', signal())).rejects.toMatchObject({
+      code: 'INVALID',
+    });
     expect(api.requests).toHaveLength(1);
   });
 }
@@ -242,7 +271,7 @@ it('bounds noncooperative fetch timeout and never resends automatically', async 
   vi.useFakeTimers();
   const fetcher = vi.fn<typeof fetch>(() => new Promise(() => {}));
   const client = createAdvisoryTranslationClient(scanSession(), fetcher);
-  const rejected = expect(client.translate(contextFor(), consentFor(), signal())).rejects.toMatchObject({
+  const rejected = expect(client.translate(contextFor(), consentFor(), 'automatic', signal())).rejects.toMatchObject({
     code: 'TIMEOUT',
   });
   await vi.advanceTimersByTimeAsync(45_001);

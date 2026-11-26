@@ -1,4 +1,12 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { flushSync } from 'react-dom';
 import * as Select from '@radix-ui/react-select';
 import { clsx } from 'clsx';
@@ -17,20 +25,38 @@ type ScanSelectProps = Omit<ComponentProps<typeof Select.Trigger>, 'children' | 
   options: readonly ScanSelectOption[];
 };
 
+const ScanSelectHidden = createContext(false);
+
+export function ScanSelectVisibility({ hidden, children }: { hidden: boolean; children: ReactNode }) {
+  return <ScanSelectHidden.Provider value={hidden}>{children}</ScanSelectHidden.Provider>;
+}
+
 // Radix reserves the empty string for placeholders; report filters use it for “all”.
 const optionValue = (value: string) => `option:${value}`;
 
 export function ScanSelect({ value, onValueChange, options, disabled, className, ...props }: ScanSelectProps) {
+  const hidden = useContext(ScanSelectHidden);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const menuOpen = useRef(false);
-  const owner = useRef({ value, onValueChange });
+  const owner = useRef({ value, onValueChange, hidden });
   useLayoutEffect(() => {
-    owner.current = { value, onValueChange };
-  }, [value, onValueChange]);
+    owner.current = { value, onValueChange, hidden };
+    if (hidden && menuOpen.current) {
+      // A portal is outside the hidden panel. Close it without restoring focus to that panel.
+      menuOpen.current = false;
+      setOpen(false);
+    }
+  }, [value, onValueChange, hidden]);
+
+  const availableTrigger = () => {
+    const node = trigger.current;
+    if (owner.current.hidden || !node?.isConnected || node.matches(':disabled')) return null;
+    return node.closest('[hidden], [inert]') ? null : node;
+  };
 
   const changeOpen = (next: boolean) => {
-    if (menuOpen.current === next) return;
+    if (menuOpen.current === next || (next && !availableTrigger())) return;
     menuOpen.current = next;
     if (next) {
       setOpen(true);
@@ -39,19 +65,24 @@ export function ScanSelect({ value, onValueChange, options, disabled, className,
     // Release Radix's focus trap within this interaction, not in its deferred
     // autofocus cleanup. The owner must see trigger focus before disabling it.
     flushSync(() => setOpen(false));
-    const node = trigger.current;
-    if (node?.isConnected && !node.matches(':disabled')) node.focus({ preventScroll: true });
+    availableTrigger()?.focus({ preventScroll: true });
   };
 
   return (
-    <Select.Root open={open} onOpenChange={changeOpen} value={optionValue(value)} onValueChange={(next) => {
-      const epoch = owner.current;
-      changeOpen(false);
-      const node = trigger.current;
-      // Closing/focusing can synchronously replace the controlled query or owner.
-      if (owner.current !== epoch || !node?.isConnected || node.matches(':disabled')) return;
-      epoch.onValueChange(next.slice('option:'.length));
-    }} disabled={disabled}>
+    <Select.Root
+      open={open && !hidden}
+      onOpenChange={changeOpen}
+      value={optionValue(value)}
+      onValueChange={(next) => {
+        if (!availableTrigger()) return;
+        const epoch = owner.current;
+        changeOpen(false);
+        // Closing/focusing can synchronously replace the controlled query or owner.
+        if (owner.current !== epoch || !availableTrigger()) return;
+        epoch.onValueChange(next.slice('option:'.length));
+      }}
+      disabled={disabled}
+    >
       <Select.Trigger {...props} ref={trigger} className={clsx('scan-select__trigger', className)}>
         <Select.Value />
         <Select.Icon className="scan-select__icon"><ChevronDown size={18} aria-hidden="true" /></Select.Icon>

@@ -5,17 +5,27 @@ import {
   Box,
   Fingerprint,
   Layers3,
+  Plus,
   ScanLine,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
+import * as Accordion from '@radix-ui/react-accordion';
 import * as Tabs from '@radix-ui/react-tabs';
 import { motion, useScroll, useTransform } from 'motion/react';
-import { useRef, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
+import { HomeOutroLens, HomeReportTrace } from './HomeFinalMotion';
+import { HomeMagicCard } from './HomeHoverEffects';
+import { HomeLayerModel } from './HomeLayerModel';
+import { HomeNextSteps } from './HomeNextSteps';
 import { HomeReveal } from './HomeReveal';
+import { HomeScrollChapters } from './HomeScrollChapters';
+import { HomeTagSwipe } from './HomeTagSwipe';
+import { HomeTextReveal } from './HomeTextReveal';
 import { HomeTicker } from './HomeTicker';
 import './HomePage.css';
+import './HomeScanMotion.css';
 
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
 
@@ -76,62 +86,196 @@ function HeroVisual({ children, reducedMotion }: { children: ReactNode; reducedM
   );
 }
 
+function PreviewSweep({ target }: { target: RefObject<HTMLDivElement | null> }) {
+  const { scrollYProgress } = useScroll({ target, offset: ['start 0.86', 'end 0.58'] });
+  const transform = useTransform(scrollYProgress, [0, 1], ['translateY(0%)', 'translateY(75%)']);
+
+  return <motion.div className="home__stack-sweep" style={{ transform }} aria-hidden="true" />;
+}
+
 const exploreTabs = [
   {
     value: 'image',
     label: 'Образ',
     number: '01',
-    title: 'Выберите образ и версию.',
-    description:
-      'Выберите публичный образ Docker Hub и его версию. Доступность цели проверим перед запуском.',
-    illustration: ['BASE', 'RUNTIME', 'APP'],
-    caption: 'Схема слоёв · вымышленный пример',
+    title: 'Тег на входе. Дайджест в отчёте.',
+    description: (
+      <>Вы выбираете тег Docker Hub, например <code>alpine:3.21</code>. В отчёте остаются дайджест и платформа той сборки, которую проверили.</>
+    ),
+    caption: 'Слои образа · схема',
   },
   {
     value: 'secrets',
     label: 'Секреты',
     number: '02',
-    title: 'Секретам не место в образе.',
-    description:
-      'Найдите возможные ключи и пароли в файлах образа. Подтвердите совпадение; настоящий секрет нужно отозвать и удалить из сборки.',
-    illustration: ['CONFIG', 'TOKEN?', 'REVIEW'],
-    caption: 'Схема проверки · не результат анализа',
+    title: 'Совпадение — не утечка.',
+    description: (
+      <>В демо <code>alpine:latest</code> поиск секретов дал одно совпадение. Значение скрыто; отчёт не утверждает, что ключ действующий.</>
+    ),
+    caption: 'Совпадение · схема',
   },
   {
     value: 'coverage',
     label: 'Покрытие',
     number: '03',
-    title: 'Знай границы видимости.',
-    description:
-      'Отчёт показывает находки и непроверенные области отдельно. Отсутствие находок не гарантирует безопасность, а список пакетов не заменяет проверку уязвимостей.',
-    illustration: ['LAYERS', 'PACKAGES', 'GAPS'],
-    caption: 'Схема покрытия · не результат проверки',
+    title: 'Сбой — не «чисто».',
+    description: 'В том же демо поиск секретов выполнен. Проверки уязвимостей и состава пакетов не дали результата — поэтому отчёт частичный.',
+    caption: 'Покрытие · схема',
   },
 ] as const;
+
+function HomeExplorer({ reducedMotion }: { reducedMotion: boolean }) {
+  const [scene, setScene] = useState({ chapter: 0, direction: 'forward' });
+  const current = exploreTabs[scene.chapter] ?? exploreTabs[0];
+  const selectChapter = useCallback((chapter: number) => {
+    setScene((previous) => previous.chapter === chapter ? previous : {
+      chapter,
+      direction: chapter > previous.chapter ? 'forward' : 'backward',
+    });
+  }, []);
+
+  return (
+    <HomeScrollChapters chapters={exploreTabs.length} reducedMotion={reducedMotion} onChapter={selectChapter}>
+      <Tabs.Root
+        className="home__explore-tabs"
+        data-chapter-direction={scene.direction}
+        value={current.value}
+        onValueChange={(value) => {
+          const next = exploreTabs.findIndex((tab) => tab.value === value);
+          if (next !== -1) selectChapter(next);
+        }}
+        activationMode="automatic"
+      >
+        <Tabs.List
+          className="home__explore-list"
+          aria-label="Ракурсы исследования образа"
+          data-chapter={scene.chapter}
+        >
+          {exploreTabs.map((tab) => (
+            <Tabs.Trigger className="home__explore-trigger" key={tab.value} value={tab.value}>
+              <span aria-hidden="true">{tab.number} / </span>
+              {tab.label}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+        <div className="home__explore-stage">
+          <div className="home__explore-panels">
+            {exploreTabs.map((tab) => (
+              <Tabs.Content
+                className="home__explore-panel"
+                key={tab.value}
+                value={tab.value}
+                forceMount
+                inert={tab.value !== current.value}
+                aria-hidden={tab.value !== current.value || undefined}
+                aria-describedby="home-explore-caption"
+              >
+                <div className="home__explore-copy">
+                  <h3>{tab.title}</h3>
+                  <p>{tab.description}</p>
+                </div>
+              </Tabs.Content>
+            ))}
+          </div>
+          <div className="home__explore-art">
+            <div className="home__explore-art-top" aria-hidden="true">
+              <span>OCI / РАЗРЕЗ ОБРАЗА</span>
+              <span>✳ {current.number}</span>
+            </div>
+            <HomeLayerModel mode={current.value} reducedMotion={reducedMotion} />
+            <p className="home__explore-caption" id="home-explore-caption">{current.caption}</p>
+          </div>
+        </div>
+      </Tabs.Root>
+    </HomeScrollChapters>
+  );
+}
+
+const demoReport = '/demo/scans/partial-demo';
 
 const reportGuide = [
   {
     number: '01',
-    title: 'Границы проверки',
-    description:
-      'В разделе покрытия видно, что удалось проверить, а что пропустили или не смогли проверить. «Не проверено» не означает «находок нет».',
+    title: 'Что нашли',
+    result: '1 возможный секрет',
+    description: 'Поиск отметил одно совпадение. Значение скрыто: по отчёту нельзя сказать, работает ли этот ключ или пароль.',
+    anchor: '#scan-report-secrets',
+    link: 'К находке',
   },
   {
     number: '02',
-    title: 'Образ и версии',
-    description:
-      'В деталях цели — дайджест образа и платформа. В карточке уязвимости — установленная версия пакета и версия с исправлением, если её указал источник.',
+    title: 'Что не удалось проверить',
+    result: '2 проверки без результата',
+    description: 'Сканер уязвимостей недоступен, а список пакетов не удалось собрать. «Не проверено» не означает «находок нет».',
+    anchor: '#report-coverage-heading',
+    link: 'К покрытию проверки',
   },
   {
     number: '03',
-    title: 'Источники находки',
-    description:
-      'В подробностях уязвимости можно сверить описание и оценки с данными источников, если они доступны. Отчёт отмечает известные расхождения.',
+    title: 'Какую сборку проверяли',
+    result: 'Только тег',
+    description: 'В этом примере есть тег, но нет подтверждённых дайджеста и платформы. По одному тегу нельзя точно восстановить сборку.',
   },
 ];
 
+function HomeReportGuide({ reducedMotion }: { reducedMotion: boolean }) {
+  const reportListRef = useRef<HTMLOListElement>(null);
+
+  return (
+    <section className="home__report-guide home__container" aria-labelledby="report-guide-title">
+      <div className="home__report-intro">
+        <p className="home__section-kicker">/ 03 — ОТЧЁТ</p>
+        <h2 id="report-guide-title">
+          КАК ЧИТАТЬ <span>ОТЧЁТ.</span>
+        </h2>
+        <p className="home__report-note">
+          <code translate="no">alpine:latest</code> — частичный результат на вымышленных данных.
+        </p>
+        <Link className="home__report-link" to={demoReport}>
+          Открыть демо-отчёт <ArrowUpRight size={16} aria-hidden="true" />
+        </Link>
+      </div>
+      <div className="home__report-track">
+        <Accordion.Root type="multiple" defaultValue={[reportGuide[0].number]} asChild>
+          <ol className="home__report-list" role="list" ref={reportListRef}>
+            {reportGuide.map(({ number, title, result, description, anchor, link }) => (
+              <Accordion.Item className="home__report-row" value={number} key={number} asChild>
+                <li>
+                  <Accordion.Header asChild>
+                    <h3>
+                      <Accordion.Trigger className="home__report-trigger">
+                        <span className="home__report-number" aria-hidden="true">{number} /</span>
+                        <span className="home__report-label">
+                          <span>{title}</span>
+                          <span className="home__report-result">{result}</span>
+                        </span>
+                        <Plus className="home__report-icon" size={20} aria-hidden="true" />
+                      </Accordion.Trigger>
+                    </h3>
+                  </Accordion.Header>
+                  <Accordion.Content className="home__report-content">
+                    <p>{description}</p>
+                    {anchor ? (
+                      <Link className="home__report-link" to={`${demoReport}${anchor}`}>
+                        {link} <ArrowUpRight size={14} aria-hidden="true" />
+                      </Link>
+                    ) : null}
+                  </Accordion.Content>
+                </li>
+              </Accordion.Item>
+            ))}
+          </ol>
+        </Accordion.Root>
+        <HomeReportTrace target={reportListRef} reducedMotion={reducedMotion} />
+      </div>
+    </section>
+  );
+}
+
 export function HomePage() {
   const reducedMotion = useSyncExternalStore(subscribeReducedMotion, readReducedMotion, () => true);
+  const previewStackRef = useRef<HTMLDivElement>(null);
+  const outroRef = useRef<HTMLElement>(null);
 
   return (
     <main className="home" id="home-top" tabIndex={-1}>
@@ -194,10 +338,7 @@ export function HomePage() {
                   Пример отчёта <ArrowRight size={19} aria-hidden="true" />
                 </Link>
               </div>
-              <p className="home__hero-disclaimer">
-                Запуск — после <Link to="/login">входа</Link>, при наличии доступа. Пример с вымышленными
-                данными доступен без входа.
-              </p>
+
             </div>
           </div>
 
@@ -227,43 +368,38 @@ export function HomePage() {
                   <em>образа?</em>
                 </div>
                 <p className="home__preview-note">Иллюстрация, не результат проверки</p>
-                <ol
-                  className="home__preview-stack"
-                  aria-label="Этапы исследования: образ, слои, пакеты, находки"
-                >
-                  <li className="home__stack-row">
-                    <span className="home__stack-number">01</span>
-                    <Box size={19} aria-hidden="true" />
-                    <span>Образ</span>
-                    <span className="home__stack-end" aria-hidden="true">
-                      ↗
-                    </span>
-                  </li>
-                  <li className="home__stack-row">
-                    <span className="home__stack-number">02</span>
-                    <Layers3 size={19} aria-hidden="true" />
-                    <span>Слои</span>
-                    <span className="home__stack-end" aria-hidden="true">
-                      ↗
-                    </span>
-                  </li>
-                  <li className="home__stack-row">
-                    <span className="home__stack-number">03</span>
-                    <Fingerprint size={19} aria-hidden="true" />
-                    <span>Пакеты</span>
-                    <span className="home__stack-end" aria-hidden="true">
-                      ↗
-                    </span>
-                  </li>
-                  <li className="home__stack-row home__stack-row--accent">
-                    <span className="home__stack-number">04</span>
-                    <ShieldAlert size={19} aria-hidden="true" />
-                    <span>Находки</span>
-                    <span className="home__stack-end" aria-hidden="true">
-                      ↗
-                    </span>
-                  </li>
-                </ol>
+                <div className="home__stack-frame" ref={previewStackRef}>
+                  <ol
+                    className="home__preview-stack"
+                    aria-label="Этапы исследования: образ, слои, пакеты, находки"
+                  >
+                    <li className="home__stack-row">
+                      <span className="home__stack-number">01</span>
+                      <Box size={19} aria-hidden="true" />
+                      <span>Образ</span>
+                      <span className="home__stack-end" aria-hidden="true">↗</span>
+                    </li>
+                    <li className="home__stack-row">
+                      <span className="home__stack-number">02</span>
+                      <Layers3 size={19} aria-hidden="true" />
+                      <span>Слои</span>
+                      <span className="home__stack-end" aria-hidden="true">↗</span>
+                    </li>
+                    <li className="home__stack-row">
+                      <span className="home__stack-number">03</span>
+                      <Fingerprint size={19} aria-hidden="true" />
+                      <span>Пакеты</span>
+                      <span className="home__stack-end" aria-hidden="true">↗</span>
+                    </li>
+                    <li className="home__stack-row home__stack-row--accent">
+                      <span className="home__stack-number">04</span>
+                      <ShieldAlert size={19} aria-hidden="true" />
+                      <span>Находки</span>
+                      <span className="home__stack-end" aria-hidden="true">↗</span>
+                    </li>
+                  </ol>
+                  {!reducedMotion && <PreviewSweep target={previewStackRef} />}
+                </div>
               </div>
               <div className="home__preview-footer">
                 <span>DOCKER HUB</span>
@@ -283,11 +419,11 @@ export function HomePage() {
         <div className="home__section-heading">
           <div>
             <p className="home__section-kicker">/ 01 — ПОДХОД</p>
-            <h2 id="approach-title">
-              НЕ ДОВЕРЯЙ
+            <HomeTextReveal id="approach-title" variant="shutter" reducedMotion={reducedMotion}>
+              <span className="home__text-line">НЕ ДОВЕРЯЙ</span>
               <br />
-              <span>ОБЁРТКЕ.</span>
-            </h2>
+              <span className="home__text-line">ОБЁРТКЕ.</span>
+            </HomeTextReveal>
           </div>
           <p>Важно не название образа, а то, что внутри.</p>
         </div>
@@ -321,6 +457,7 @@ export function HomePage() {
               <span />
               <span />
               <i>✳</i>
+              <b className="home__ring-sweep" />
             </HomeReveal>
             <div>
               <h3>
@@ -331,7 +468,7 @@ export function HomePage() {
               <p>Пакеты и версии внутри сборки. Основа для осознанного обновления.</p>
             </div>
           </article>
-          <article className="home__feature home__feature--dark">
+          <HomeMagicCard className="home__feature home__feature--dark" reducedMotion={reducedMotion}>
             <div className="home__feature-top">
               <span>03 / КОНТЕКСТ</span>
               <ShieldAlert size={25} aria-hidden="true" />
@@ -350,100 +487,35 @@ export function HomePage() {
               </h3>
               <p>Возможный секрет нужно подтвердить. Пробелы проверки — не признак безопасности.</p>
             </div>
-          </article>
-        </div>
-        <div className="home__onboarding">
-          <details>
-            <summary>Поддерживаемые образы</summary>
-            <p>Публичные образы Docker Hub для Linux amd64. Приватные образы и запущенные контейнеры не проверяются.</p>
-            <p>ИИ-разбор необязателен. Данные отправляются внешней модели только с вашего согласия.</p>
-          </details>
+          </HomeMagicCard>
         </div>
       </section>
+
+      <HomeTagSwipe reducedMotion={reducedMotion} />
 
       <section className="home__explore home__container" aria-labelledby="explore-title">
         <div className="home__explore-intro">
           <p className="home__section-kicker">/ 02 — ИССЛЕДУЙ ГЛУБЖЕ</p>
-          <h2 id="explore-title">ПОД ПОВЕРХНОСТЬЮ.</h2>
+          <HomeTextReveal id="explore-title" variant="scan" reducedMotion={reducedMotion}>
+            ПОД ПОВЕРХНОСТЬЮ.
+          </HomeTextReveal>
         </div>
-        <Tabs.Root className="home__explore-tabs" defaultValue="image" activationMode="automatic">
-          <Tabs.List className="home__explore-list" aria-label="Ракурсы исследования образа">
-            {exploreTabs.map((tab) => (
-              <Tabs.Trigger className="home__explore-trigger" key={tab.value} value={tab.value}>
-                <span aria-hidden="true">{tab.number} / </span>
-                {tab.label}
-              </Tabs.Trigger>
-            ))}
-          </Tabs.List>
-          {exploreTabs.map((tab) => (
-            <Tabs.Content className="home__explore-panel" key={tab.value} value={tab.value}>
-              <div className="home__explore-copy">
-                <h3>{tab.title}</h3>
-                <p>{tab.description}</p>
-              </div>
-              <div className={`home__explore-art home__explore-art--${tab.value}`}>
-                <div className="home__explore-art-top" aria-hidden="true">
-                  <span>OCI / VISION</span>
-                  <span>✳ {tab.number}</span>
-                </div>
-                <motion.div
-                  className="home__explore-diagram"
-                  aria-hidden="true"
-                  initial={reducedMotion ? false : { opacity: 0, y: 18, rotate: -3 }}
-                  animate={{ opacity: 1, y: 0, rotate: 0 }}
-                  transition={{ duration: 0.45, ease: 'easeOut' }}
-                >
-                  {tab.illustration.map((item, index) => (
-                    <span className="home__explore-tile" key={item}>
-                      <small>0{index + 1}</small>
-                      {item}
-                    </span>
-                  ))}
-                </motion.div>
-                <p className="home__explore-caption">{tab.caption}</p>
-              </div>
-            </Tabs.Content>
-          ))}
-        </Tabs.Root>
+        <HomeExplorer reducedMotion={reducedMotion} />
       </section>
 
-      <section className="home__report-guide home__container" aria-labelledby="report-guide-title">
-        <div className="home__report-intro">
-          <p className="home__section-kicker">/ 03 — ОТЧЁТ</p>
-          <h2 id="report-guide-title">
-            КАК ЧИТАТЬ <span>ОТЧЁТ.</span>
-          </h2>
-          <p className="home__report-note">В демо — частичный результат на вымышленных данных.</p>
-          <Link className="home__report-link" to="/demo/scans/partial-demo">
-            Открыть демо-отчёт <ArrowUpRight size={16} aria-hidden="true" />
-          </Link>
-        </div>
-        <ol className="home__report-list" role="list">
-          {reportGuide.map(({ number, title, description }) => (
-            <li className="home__report-row" key={title}>
-              <span className="home__report-number" aria-hidden="true">
-                {number} /
-              </span>
-              <div>
-                <h3>{title}</h3>
-                <p>{description}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <HomeReportGuide reducedMotion={reducedMotion} />
 
-      <section className="home__outro" aria-labelledby="outro-title">
+      <HomeNextSteps reducedMotion={reducedMotion} />
+
+      <section className="home__outro" aria-labelledby="outro-title" ref={outroRef}>
         <div className="home__container home__outro-inner">
-          <div className="home__outro-sun" aria-hidden="true">
-            ✳
-          </div>
+          <HomeOutroLens target={outroRef} reducedMotion={reducedMotion} />
           <p className="home__section-kicker">/ 04 — НАЧНИ ИССЛЕДОВАНИЕ</p>
-          <h2 id="outro-title">
+          <HomeTextReveal id="outro-title" variant="aperture" reducedMotion={reducedMotion}>
             СМОТРИ
             <br />
-            <em>ГЛУБЖЕ.</em>
-          </h2>
+            <em className="home__text-line">ГЛУБЖЕ.</em>
+          </HomeTextReveal>
           <p className="home__outro-copy">
             Начните с образа. Или посмотрите пример отчёта — без регистрации.
           </p>

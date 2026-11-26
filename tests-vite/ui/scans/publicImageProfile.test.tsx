@@ -1,5 +1,7 @@
+import { chooseScanSelect } from './scanSelectTestUtils';
+import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveScanSession } from '@/features/scans/LiveScanSession';
@@ -86,13 +88,13 @@ it('public config responses bind allowlisted metadata findings to the pinned man
   expect(() => parseCurrentStatus({ ...status, config: { ...config, findings: [{ ...finding, manifestDigest: `sha256:${'d'.repeat(64)}` }] } })).toThrow();
 });
 
-it('all reviewed ecosystems have explicit SBOM filter options and use report-v1 lexical sort/query keys', () => {
+it('all reviewed ecosystems have explicit SBOM filter options and use report-v1 lexical sort/query keys', async () => {
   const onChange = vi.fn();
   render(<SbomReportControls query={{ view: 'report-v1' }} onChange={onChange} disabled={false} />);
   fireEvent.click(screen.getByText('Фильтры и сортировка · Пакеты'));
   const select = screen.getByLabelText('Тип пакетов');
   for (const ecosystem of REPORT_ECOSYSTEMS) {
-    fireEvent.change(select, { target: { value: ecosystem } });
+    await chooseScanSelect(select, ecosystem);
     expect(onChange).toHaveBeenLastCalledWith({ view: 'report-v1', ecosystem });
     expect(reportViewSearch('sbom', { view: 'report-v1', ecosystem, sort: 'ecosystem:desc', name: 'org.example:lib' })).toContain(`ecosystem=${ecosystem}`);
   }
@@ -116,12 +118,14 @@ it('manual canonical entry works without discovery, needs current server eligibi
   await screen.findByRole('button', { name: 'Запустить проверку' });
   fireEvent.click(screen.getByText('Указать адрес вручную'));
   const input = screen.getByRole('textbox', { name: 'Адрес образа в Docker Hub' });
+  expect(screen.queryByText('Отдельная проверка работающего контейнера')).toBeNull();
+  expect(document.querySelector('.scan-create-page__advanced')).toBeNull();
   fireEvent.change(input, { target: { value: reference } });
   await waitFor(() => expect(preflights).toContain(reference));
   fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
   expect(screen.getByRole('button', { name: 'Запустить проверку' }).hasAttribute('disabled')).toBe(true); expect(posts).toHaveLength(0);
   available = true;
-  fireEvent.click(screen.getByRole('button', { name: 'Проверить допуск снова' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Проверить доступность снова' }));
   const consent = screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }) as HTMLInputElement;
   expect(consent.checked).toBe(false);
   fireEvent.click(consent);
@@ -179,18 +183,22 @@ it('public search candidates are selectable but never claim scannability or auth
   }));
   const client = mount();
   await screen.findByRole('button', { name: 'Запустить проверку' });
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'example' } });
-  const repository = await screen.findByRole('button', { name: /example\/application.*Выбрать версию/ });
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'example' } });
+  const repository = await screen.findByRole('option', { name: /example\/application.*Выбрать версию/ });
   expect(repository.hasAttribute('disabled')).toBe(false); expect(inspected).toBe(false);
   fireEvent.click(repository);
-  const candidate = await screen.findByRole('button', { name: /stable.*проверить доступность этой версии/ });
+  const candidate = await screen.findByRole('option', { name: /stable.*Проверить доступность этой версии/ });
   expect(inspected).toBe(false);
   fireEvent.click(candidate);
   await waitFor(() => expect(inspected).toBe(true));
   fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
   expect(screen.getByRole('button', { name: 'Запустить проверку' }).hasAttribute('disabled')).toBe(true);
   expect(screen.getByText(/Запуск недоступен: сканер недоступен/)).toBeTruthy();
-  expect(screen.getByText(/Ограничены размер образа и отдельных файлов/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Ограничения проверки' }));
+  const limits = screen.getByRole('dialog', { name: 'Ограничения проверки' });
+  expect(within(limits).getByText(/Ограничены размер образа и отдельных файлов/)).toBeVisible();
+  fireEvent.click(within(limits).getByRole('button', { name: 'Закрыть' }));
+  expect(screen.queryByRole('dialog', { name: 'Ограничения проверки' })).toBeNull();
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 180)); });
   expect(posts).toHaveLength(0); client.clear();
 });

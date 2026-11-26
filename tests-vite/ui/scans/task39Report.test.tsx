@@ -9,12 +9,28 @@ import { createAuthorizedScanTransport, ScanAccessError } from '@/shared/api/sca
 import type { PageDescription } from '@/pages/scans/CursorReportPager';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 
-const reportCursor = 'task39:25/+==';
+const cursorAt = (offset: number) => btoa(JSON.stringify({ v: 1, q: 'c'.repeat(64), r: 'd'.repeat(64), o: offset }))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const reportCursor = cursorAt(7);
+const reportTailCursor = cursorAt(14);
+function cvePageButton(direction: 'next' | 'back', position: 'сверху' | 'снизу' = 'сверху') {
+  return within(screen.getByRole('navigation', { name: 'Пагинация Уязвимости · ' + position }))
+    .getByRole('button', { name: direction === 'next' ? 'Следующая страница' : 'Предыдущая страница' });
+}
+function expectCveNavigationDisabled() {
+  for (const position of ['сверху', 'снизу']) {
+    const navigation = within(screen.getByRole('navigation', { name: 'Пагинация Уязвимости · ' + position }));
+    const buttons = navigation.getAllByRole('button');
+    expect(buttons.length).toBeGreaterThan(2);
+    for (const button of buttons) expect(button).toBeDisabled();
+  }
+}
+
 const pageMetadata = (offset: number, returnedCount: number, totalCount: number) => ({
-  version: 1 as const, limit: 25 as const, offset, returnedCount, totalCount, matchedCount: totalCount,
+  version: 1 as const, limit: 7 as const, offset, returnedCount, totalCount, matchedCount: totalCount,
   sort: 'severity:desc' as const, filters: { severity: null },
 });
-const fillerFindings = (offset: number) => Array.from({ length: 24 }, (_, index) => ({
+const fillerFindings = (offset: number) => Array.from({ length: 6 }, (_, index) => ({
   findingId: `filler-${offset + index}`, cveId: `CVE-2026-${2000 + offset + index}`,
   ecosystem: 'apk' as const, packageName: `fixture-${offset + index}`, installedVersion: '1', fixedVersion: null, severity: 'HIGH' as const,
 }));
@@ -63,14 +79,14 @@ const db = { envelopeVersion: 1, signer: 'local-db-operator-v1', schemaVersion: 
 const metadata = { resultContractVersion: 2, db, dbPolicy: { version: 2, policy: 'cve-db-updated-at-14d-v2', evaluatedAt: clock, status: 'stale-but-usable', warnings: ['DB_DATA_OLDER_THAN_24H', 'DB_PUBLICATION_OVERDUE'] }, workerCheckedAt: clock, checkedAt: new Date(clock).toISOString(), usableUntil: '2026-10-20T12:00:00.000000001Z' };
 const target = { image: `registry-1.docker.io/library/alpine@sha256:${'a'.repeat(64)}`, platform: 'linux/amd64' };
 function mountV2(patch: Record<string, unknown> = {}, multiple = false) {
-  const count = multiple ? 26 : 1;
+  const count = multiple ? 8 : 1;
   const check = { ...metadata, check: 'vuln', coverage: 'image', outcome: 'checked', findingCount: count, scannerVersion: '0.69.3' };
   const status = parseCurrentStatus({ scanId: 'test', state: 'completed', digest: `sha256:${'a'.repeat(64)}`, ...target, imageReference: target.image, checks: ['vuln'], perCheck: { vuln: check }, result: check });
   const transport = { ...unavailableScanTransport, kind: 'live' as const, vuln: vi.fn(async (...args: Parameters<ScanTransport['vuln']>) => {
     const [, cursor, , query] = args;
-    expect(query).toMatchObject({ view: 'report-v1', limit: 25 });
+    expect(query).toMatchObject({ view: 'report-v1', limit: 7 });
     const wire: Record<string, unknown> = { ...metadata, ...target, outcome: 'checked', coverage: 'image', findingCount: count, scannerVersion: '0.69.3', findings: [{ findingId: cursor ? 'row2' : 'row1', cveId: cursor ? 'CVE-2026-1235' : 'CVE-2026-1234', ecosystem: 'apk', packageName: 'fixture', installedVersion: '1', fixedVersion: null, severity: 'HIGH' }, ...(multiple && !cursor ? fillerFindings(0) : [])], nextCursor: multiple && !cursor ? reportCursor : null,
-          page: pageMetadata(cursor ? 25 : 0, multiple && !cursor ? 25 : 1, count), ...(!multiple || cursor ? patch : {}) };
+          page: pageMetadata(cursor ? 7 : 0, multiple && !cursor ? 7 : 1, count), ...(!multiple || cursor ? patch : {}) };
     for (const [key, value] of Object.entries(wire)) if (value === undefined) delete wire[key];
     return parseCurrentVuln(wire, query, cursor);
   }) };
@@ -97,7 +113,7 @@ it('fails closed when page receipt differs from confirmed status, including vali
 it('clears confirmed rows on cross-page v2 receipt drift, not the content-only stale exception', async () => {
   mountV2({ dbPolicy: { ...metadata.dbPolicy, evaluatedAt: clock + 1 } }, true);
   await screen.findByText('CVE-2026-1234');
-  fireEvent.click(screen.getByRole('button', { name: 'Далее · Уязвимости · сверху' }));
+  fireEvent.click(cvePageButton('next'));
   await screen.findByText(/Прежние данные скрыты/);
   expect(screen.queryByText('CVE-2026-1234')).toBeNull();
   expect(screen.queryByText('CVE-2026-1235')).toBeNull();
@@ -122,18 +138,18 @@ const receiptMutations: [string, Record<string, unknown>][] = [
 ];
 const reportId = '00000000-0000-4000-8000-000000000039';
 function wirePage(cursor: string | null, patch: Record<string, unknown> = {}) {
-  const index = cursor === 'task39:50/+==' ? 2 : cursor ? 1 : 0;
-  const page: Record<string, unknown> = { ...metadata, ...target, outcome: 'checked', coverage: 'image', findingCount: 51,
+  const index = cursor === reportTailCursor ? 2 : cursor ? 1 : 0;
+  const page: Record<string, unknown> = { ...metadata, ...target, outcome: 'checked', coverage: 'image', findingCount: 15,
     scannerVersion: '0.69.3', findings: [{ findingId: `row${index}`, cveId: `CVE-2026-123${index}`,
-      ecosystem: 'apk', packageName: 'fixture', installedVersion: '1', fixedVersion: '9', severity: 'CRITICAL' }, ...(cursor === 'task39:50/+==' ? [] : fillerFindings(cursor ? 25 : 0))],
-    nextCursor: cursor === 'task39:50/+==' ? null : cursor ? 'task39:50/+==' : reportCursor,
-    page: pageMetadata(cursor === 'task39:50/+==' ? 50 : cursor ? 25 : 0, cursor === 'task39:50/+==' ? 1 : 25, 51), ...patch };
+      ecosystem: 'apk', packageName: 'fixture', installedVersion: '1', fixedVersion: '9', severity: 'CRITICAL' }, ...(cursor === reportTailCursor ? [] : fillerFindings(cursor ? 7 : 0))],
+    nextCursor: cursor === reportTailCursor ? null : cursor ? reportTailCursor : reportCursor,
+    page: pageMetadata(cursor === reportTailCursor ? 14 : cursor ? 7 : 0, cursor === reportTailCursor ? 1 : 7, 15), ...patch };
   for (const [key, value] of Object.entries(page)) if (value === undefined) delete page[key];
   return page;
 }
 function archiveStatus(legacy = false) {
   const check: Record<string, unknown> = { ...metadata, check: 'vuln', coverage: 'image', outcome: 'checked',
-    findingCount: 51, scannerVersion: '0.69.3', checksVersion: 'archive1', errorCode: null };
+    findingCount: 15, scannerVersion: '0.69.3', checksVersion: 'archive1', errorCode: null };
   if (legacy) for (const key of ['resultContractVersion', 'dbPolicy', 'usableUntil', 'workerCheckedAt']) delete check[key];
   return { scanId: reportId, state: 'completed', digest: `sha256:${'a'.repeat(64)}`, platform: target.platform,
     imageReference: target.image, checks: ['vuln'], perCheck: { vuln: check }, result: check };
@@ -146,7 +162,7 @@ async function mountAuthorized(reply: (cursor: string | null, call: number) => R
     if (url.pathname.endsWith('/vuln')) {
           expect(url.pathname).toBe(`/api/v1/browser/scans/${reportId}/vuln`);
           expect(url.searchParams.get('view')).toBe('report-v1');
-          expect(url.searchParams.get('limit')).toBe('25');
+          expect(url.searchParams.get('limit')).toBe('7');
           expect(url.searchParams.get('sort')).toBe('severity:desc');
           const cursor = url.searchParams.get('cursor'); cursors.push(cursor); return reply(cursor, cursors.length);
         }
@@ -158,11 +174,14 @@ async function mountAuthorized(reply: (cursor: string | null, call: number) => R
   const status = await transport.get(reportId);
   render(<ScanReportSections status={status} transport={transport} demo={false} scope={['alice', 1]} filter="all" onResetFilter={() => {}} />);
   await screen.findByText('CVE-2026-1230');
+  expect(screen.getByRole('list', { name: 'Находки Уязвимости' }).querySelectorAll(':scope > li')).toHaveLength(7);
+  expect(screen.getByText('Строки 1–7')).toBeVisible();
+  expect(within(screen.getByRole('navigation', { name: 'Пагинация Уязвимости · сверху' })).getByRole('button', { name: 'Страница 1' })).toHaveAttribute('aria-current', 'page');
   return { cursors, fetchMock, changeSubject: () => { subject = 'bob'; } };
 }
 const response = (page: unknown, status = 200) => new Response(JSON.stringify(page), { status });
-const next = () => fireEvent.click(screen.getByRole('button', { name: 'Далее · Уязвимости · сверху' }));
-const back = () => fireEvent.click(screen.getByRole('button', { name: 'Назад · Уязвимости · сверху' }));
+const next = () => fireEvent.click(cvePageButton('next'));
+const back = () => fireEvent.click(cvePageButton('back'));
 const retry = () => fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку Уязвимости' }));
 async function expectStrictReset() {
   await screen.findByText(/Прежние данные скрыты/);
@@ -195,7 +214,7 @@ it('P2 clears C4 retained historical rows too when first-cursor recovery rejects
   next(); await screen.findByText('CVE-2026-1231'); back();
   await screen.findByText(/Сохранён прежний подтверждённый снимок/);
   expect(screen.getByText('CVE-2026-1231')).toBeTruthy();
-  for (const button of screen.getAllByRole('button', { name: /^(Назад|Далее) · Уязвимости/ })) expect(button.hasAttribute('disabled')).toBe(true);
+  expectCveNavigationDisabled();
   retry(); await expectStrictReset(); retry(); await screen.findByText('CVE-2026-1230');
   expect(cursors).toEqual([null, reportCursor, null, null, null]);
 });
@@ -238,7 +257,7 @@ it.each(['503', '403', 'session'] as const)('P2 C4 historical recovery control p
     await screen.findByText(/Показана предыдущая подтверждённая страница/);
     expect(screen.getByText('CVE-2026-1231')).toBeTruthy();
     expect(screen.getByText(/Сохранён прежний подтверждённый снимок/)).toBeTruthy();
-    for (const button of screen.getAllByRole('button', { name: /^(Назад|Далее) · Уязвимости/ })) expect(button.hasAttribute('disabled')).toBe(true);
+    expectCveNavigationDisabled();
     retry(); await screen.findByText('CVE-2026-1230'); expect(cursors).toEqual([null, reportCursor, null, null, null]);
   } else {
     await screen.findByText(/Доступ к отчёту утрачен/);

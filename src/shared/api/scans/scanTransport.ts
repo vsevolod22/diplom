@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { scanChecks, type ScanCheck, type ScanProgress } from './types';
+import type { ScanDependencies } from './scanDependencies';
 export { scanChecks } from './types';
 export type { ScanCheck, ScanOutcome, ScanProgress } from './types';
 import { parseReportView } from './reportView';
@@ -67,7 +68,7 @@ export type ScanResults = Omit<z.infer<typeof results>, 'findings' | 'coverage'>
 export type ScanFinding = z.infer<typeof finding> & { line?: number | null };
 export type ScanCoverage = z.infer<typeof coverage> & { checkedAt?: string };
 export type ScanReceipt = z.infer<typeof receipt>;
-export type ScanSummary = ScanStatus & { targetLabel: string };
+export type ScanSummary = ScanStatus & { targetLabel: string; createdAt?: string };
 export type ScanListPage = { scans: ScanSummary[]; nextCursor: string | null };
 export class ScanListIdentityError extends Error {
   constructor() { super('История изменилась или сервер вернул несогласованную страницу. Загрузите список сначала.'); }
@@ -82,6 +83,8 @@ export type ScanIntent = { imageReference: string; scope: 'image'; checks: ScanC
 type BrowserCursor<T> = T extends unknown ? Omit<T, 'nextCursor'> & { nextCursor: string | null } : never;
 export type ScanVuln = BrowserCursor<z.infer<typeof wireVuln>> & { page?: ReportPages['vuln'] };
 export type VulnFinding = z.infer<typeof wireVulnFinding>;
+export const isComparisonFindingId = (id: string) => id.length > 0 && id.length <= 69 &&
+  Array.from(id).every(char => char >= ' ' && char !== '\u007f');
 export type ScanSbom = BrowserCursor<z.infer<typeof wireSbom>> & { page?: ReportPages['sbom'] };
 export type ScanCapabilities = { list: boolean; create: boolean; cancel: boolean; events: boolean };
 export type ScanTransport = {
@@ -93,6 +96,7 @@ export type ScanTransport = {
   get(scanId: string, signal?: AbortSignal): Promise<ScanStatus>;
   results(scanId: string, cursor?: string, signal?: AbortSignal, query?: SecretReportQuery): Promise<ScanResults>;
   sbom(scanId: string, cursor?: string, signal?: AbortSignal, query?: SbomReportQuery): Promise<ScanSbom>;
+  dependencies?(scanId: string, signal?: AbortSignal): Promise<ScanDependencies>;
   vuln(scanId: string, cursor?: string, signal?: AbortSignal, query?: VulnReportQuery): Promise<ScanVuln>;
   create(intent: ScanIntent): Promise<ScanReceipt>;
   cancel(scanId: string): Promise<void>;
@@ -169,7 +173,7 @@ export function parseCurrentSbom(value: unknown, query?: SbomReportQuery, cursor
   if (page.components.length > page.componentCount || (page.nextCursor !== null && (page.components.length === 0 || page.nextCursor > page.componentCount))) throw new Error('Недопустимая страница SBOM');
   return { ...page, nextCursor: page.nextCursor === null ? null : String(page.nextCursor) };
 }
-const wireList = z.object({ scans: z.array(z.object({ scanId: z.string().uuid(), state: wireStatus.shape.state, digest: wireStatus.shape.digest.unwrap(), platform: wireStatus.shape.platform.unwrap(), targetLabel: z.string() })), nextCursor: z.string().regex(/^[1-9]\d{0,14}:[1-9]\d{0,14}$/).nullable() });
+const wireList = z.object({ scans: z.array(z.object({ scanId: z.string().uuid(), state: wireStatus.shape.state, digest: wireStatus.shape.digest.unwrap(), platform: wireStatus.shape.platform.unwrap(), targetLabel: z.string(), createdAt: z.iso.datetime().optional() })), nextCursor: z.string().regex(/^[1-9]\d{0,14}:[1-9]\d{0,14}$/).nullable() });
 const wireResults = z.object({ findings: z.array(z.object({ findingId: z.string(), ruleId: z.string(), line: z.number().nullable(), evidenceRef: z.string() })), nextCursor: z.number().int().nonnegative().nullable(), coverage: wireCoverage.nullable() });
 export function parseCurrentStatus(value: unknown): ScanStatus {
   assertPlainWire(value);
@@ -216,8 +220,9 @@ export function parseCurrentList(value: unknown): ScanListPage {
   if (page.scans.length > 100 || new Set(page.scans.map(scan => scan.scanId)).size !== page.scans.length ||
       page.nextCursor !== null && !page.scans.length) throw new ScanListIdentityError();
   if (page.nextCursor !== null) parseScanListCursor(page.nextCursor);
-  return { scans: page.scans.map(({ scanId, state, digest, platform, targetLabel }) => ({
+  return { scans: page.scans.map(({ scanId, state, digest, platform, targetLabel, createdAt }) => ({
     scanId, state, digest, platform, targetLabel, percent: null,
+    ...(createdAt === undefined ? {} : { createdAt }),
   })), nextCursor: page.nextCursor };
 }
 export function parseCurrentResults(value: unknown, query?: SecretReportQuery, cursor?: string): ScanResults {
@@ -303,7 +308,7 @@ export function parseScanEventHint(value: unknown, scanId: string): boolean {
   return parsed.success && parsed.data.scanId === scanId;
 }
 
-export function sameOriginScanUrl(raw: string, scanId: string, suffix: '' | '/results' | '/sbom' | '/vuln' | '/events' = ''): string {
+export function sameOriginScanUrl(raw: string, scanId: string, suffix: '' | '/results' | '/sbom' | '/sbom/dependencies' | '/vuln' | '/events' = ''): string {
   const expected = `${BROWSER_SCANS_PATH}/${encodeURIComponent(scanId)}${suffix}`;
   const url = new URL(raw, window.location.origin);
   if (raw !== expected || url.origin !== window.location.origin || url.pathname !== expected || url.search || url.hash) {

@@ -1,0 +1,470 @@
+import '@testing-library/jest-dom/vitest';
+import './mockChatEditor';
+import { QueryClient } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ScanChatPanel } from '@/features/scans/ScanChatPanel';
+import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
+import { createChatClient } from '@/shared/api/scans/llmChatClient';
+import {
+  chatConsentInputSchema,
+  chatContextSchema,
+  PUBLIC_CHAT_SENT_DATA,
+  type ChatContext,
+} from '@/shared/api/scans/llmChatContract';
+import {
+  MODULEAPI_COST_BASIS,
+  MODULEAPI_MODEL,
+  moduleApiDisclosureSchema,
+} from '@/shared/api/scans/llmPublicContract';
+import { lifetimeContext } from './lifetimeBudgetFixtures';
+import { binding, context, json, sourceTransport, status, turnId } from './llmChatFixtures';
+import { moduleApiReadinessWire } from './moduleapiReadinessFixture';
+import { publicChatApi, readinessWire } from './publicLlmFixtures';
+
+const draft = 'Что проверить дальше?';
+const currentPolicy = context.policyVersion!;
+const nextPolicy = 'd'.repeat(64);
+const owner = 'alice';
+const grant = 'a'.repeat(32);
+const nextGrant = 'b'.repeat(32);
+const publicContext: ChatContext = {
+  ...context,
+  requiresSavedConsent: true,
+  disclosure: { ...context.disclosure!, sentData: PUBLIC_CHAT_SENT_DATA },
+};
+
+beforeEach(() => transitionScanSession(owner, new QueryClient(), true));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+function setup({
+  saved = null,
+  paid = false,
+  legacy = false,
+  priorHistory = false,
+}: {
+  saved?: string | null;
+  paid?: boolean;
+  legacy?: boolean;
+  priorHistory?: boolean;
+} = {}) {
+  const api = publicChatApi({});
+  if (priorHistory)
+    api.head = {
+      ...api.head,
+      revision: 2,
+      turns: [
+        {
+          id: turnId,
+          mutationId: crypto.randomUUID(),
+          state: 'cancelled',
+          question: 'Прежний вопрос',
+          report: binding,
+          createdAt: 0,
+        },
+      ],
+    };
+  if (paid)
+    api.policy = {
+      ...api.policy,
+      disclosure: {
+        ...moduleApiDisclosureSchema.options[1].parse({
+          ...lifetimeContext.disclosure,
+          provider: 'ModuleAPI',
+          model: MODULEAPI_MODEL,
+          costBasis: MODULEAPI_COST_BASIS,
+          retention: 'unknown',
+          tariffVerified: false,
+        }),
+        sentData: context.disclosure!.sentData,
+        localRetention: context.disclosure!.localRetention,
+      },
+    };
+  if (!legacy)
+    api.policy = {
+      ...api.policy,
+      requiresSavedConsent: true,
+      disclosure: { ...api.policy.disclosure!, sentData: PUBLIC_CHAT_SENT_DATA },
+    };
+  let consent: unknown = { subject: owner, policyVersion: saved, revision: saved ? grant : null };
+  let denyRead = false;
+  let denyPost = false;
+  let denyContext = false;
+  let ready = true;
+  const save = vi.fn((next: { subject: string; policyVersion: string; revision: string | null }) =>
+    json((consent = { ...next, revision: nextGrant })),
+  );
+  const read = vi.fn(() => (denyRead ? json({}, 403) : json(consent)));
+  const post = vi.fn();
+  const fetcher: typeof fetch = async (input, init) => {
+    const path = String(input);
+    if (path === '/api/v1/auth/chat-consent') {
+      if (init?.method === 'GET') return read();
+      expect(init?.method).toBe('PUT');
+      return save(JSON.parse(String(init?.body)));
+    }
+    if (path.endsWith('/readiness'))
+      return json(
+        paid
+          ? { ...binding, ...moduleApiReadinessWire({ accounting: ready }) }
+          : readinessWire(ready ? 'metadata-valid' : 'missing'),
+      );
+    if (path.endsWith('/chat/context') && denyContext) return json({}, 503);
+    if (path.endsWith('/chat') && init?.method === 'POST') {
+      post(JSON.parse(String(init.body)));
+      if (denyPost) return json({ errorCode: 'LLM_CONSENT_REQUIRED' }, 403);
+    }
+    return api.fetcher(input, init);
+  };
+  vi.stubGlobal('fetch', fetcher);
+  const client = createChatClient(scanSession(), fetcher);
+  render(<ScanChatPanel status={status} transport={sourceTransport()} client={client} />);
+  return {
+    api,
+    client,
+    read,
+    save,
+    post,
+    setConsent: (value: unknown) => {
+      consent = value;
+    },
+    denyRead: () => {
+      denyRead = true;
+    },
+    denyPost: () => {
+      denyPost = true;
+    },
+    setContextFailure: (value: boolean) => {
+      denyContext = value;
+    },
+    setReady: (value: boolean) => {
+      ready = value;
+    },
+  };
+}
+
+const checkbox = () => screen.getByRole('checkbox', { name: 'Согласен на передачу данных для ответов чата' });
+const acceptButton = () => screen.getByRole('button', { name: 'Сохранить согласие' });
+const sendButton = () => screen.getByRole('button', { name: 'Отправить вопрос' });
+const input = () => screen.getByRole('textbox', { name: 'Вопрос чату' });
+const enter = () => fireEvent.keyDown(input(), { key: 'Enter' });
+const fillDraft = async () =>
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Вопрос чату' }), {
+    target: { value: draft },
+  });
+
+it('accepts only the literal opt-in capability and keeps the context strict', () => {
+  expect(chatContextSchema.parse(context)).not.toHaveProperty('requiresSavedConsent');
+  expect(chatContextSchema.parse(publicContext).requiresSavedConsent).toBe(true);
+  expect(chatContextSchema.safeParse({ ...context, requiresSavedConsent: true }).success).toBe(false);
+  expect(chatContextSchema.safeParse({ ...publicContext, requiresSavedConsent: undefined }).success).toBe(
+    false,
+  );
+  for (const value of [false, 'true', null]) {
+    expect(chatContextSchema.safeParse({ ...context, requiresSavedConsent: value }).success).toBe(false);
+  }
+  expect(chatContextSchema.safeParse({ ...context, subject: owner }).success).toBe(false);
+});
+
+it('offers unchecked paid consent with cost and privacy before acceptance, saves separately, and preserves draft and focus', async () => {
+  const api = setup({ paid: true });
+  await fillDraft();
+  await screen.findByRole('checkbox');
+  expect(checkbox()).not.toBeChecked();
+  expect(acceptButton()).toBeDisabled();
+  expect(sendButton()).toBeDisabled();
+  expect(screen.getByText(/тариф провайдера не подтверждён/)).toBeVisible();
+  expect(screen.getByText(/Условия хранения и обучения неизвестны/)).toBeVisible();
+  for (const control of [checkbox(), input(), sendButton()]) {
+    expect(control).toHaveAccessibleDescription(/Чат передаёт ModuleAPI/);
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
+  const details = screen.getByRole('dialog');
+  expect(details).toHaveTextContent(/процитированные источники \(включая источники из прошлых отчётов\)/);
+  expect(details).toHaveTextContent(/могут также передаваться прежние ответы ассистента/);
+  expect(details).toHaveTextContent(/История хранится на сервере/);
+  fireEvent.click(within(details).getByRole('button', { name: 'Закрыть' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Данные и использование' })).toHaveFocus());
+  enter();
+  fireEvent.submit(screen.getByRole('form'));
+  fireEvent.click(checkbox());
+  expect(sendButton()).toBeDisabled();
+  expect(api.save).not.toHaveBeenCalled();
+  fireEvent.click(acceptButton());
+  expect(input()).toHaveFocus();
+  await waitFor(() => expect(sendButton()).toBeEnabled());
+  expect(input()).toHaveValue(draft);
+  expect(input()).toHaveFocus();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.getByRole('form')).not.toHaveTextContent(
+    /Согласие сохранено|Запрос платный|Условия хранения|Не вводите секреты/,
+  );
+  expect(screen.queryByRole('link', { name: 'Согласие в аккаунте' })).not.toBeInTheDocument();
+  expect(document.getElementById('scan-chat-send-help')).toBeNull();
+  for (const control of [input(), sendButton()]) {
+    expect(control).toHaveAccessibleDescription(/Shift\+Enter/);
+    const describedBy = control.getAttribute('aria-describedby')?.split(/\s+/) ?? [];
+    expect(describedBy).not.toContain('scan-chat-send-help');
+    expect(describedBy.filter((id) => !document.getElementById(id))).toEqual([]);
+  }
+
+  fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
+  const savedDetails = screen.getByRole('dialog', { name: 'Данные и использование' });
+  expect(savedDetails).toHaveTextContent('Запрос платный; тариф провайдера не подтверждён.');
+  expect(savedDetails).toHaveTextContent('Условия хранения и обучения неизвестны. Не вводите секреты.');
+  expect(savedDetails).toHaveTextContent(`Политика чата ${currentPolicy}`);
+  expect(within(savedDetails).getByRole('link', { name: 'Согласие в аккаунте' })).toHaveAttribute(
+    'href',
+    '/account#account-chat-consent',
+  );
+  expect(api.save).toHaveBeenCalledExactlyOnceWith({
+    subject: owner,
+    policyVersion: currentPolicy,
+    revision: null,
+  });
+  expect(api.read).toHaveBeenCalledTimes(2);
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it('resumes a matching stored version and sends only on explicit Enter after fresh checks', async () => {
+  vi.stubEnv('DEV', false);
+  vi.stubGlobal('location', new URL('http://127.0.0.1:8081'));
+  const api = setup({ saved: currentPolicy });
+  await fillDraft();
+  await waitFor(() => expect(sendButton()).toBeEnabled());
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(api.save).not.toHaveBeenCalled();
+  expect(api.post).not.toHaveBeenCalled();
+  enter();
+  await screen.findByRole('heading', { name: 'Ответ · проверьте по источникам' });
+  expect(api.read).toHaveBeenCalledTimes(2);
+  expect(api.post).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      question: draft,
+      consent: { accepted: true, policyVersion: currentPolicy, grantRevision: grant },
+    }),
+  );
+});
+
+it.each([
+  'wrong owner',
+  'extra fields',
+  'missing revision',
+  'invalid revision',
+  'null grant',
+  'denied',
+] as const)('fails closed when a stored read is %s', async (failure) => {
+  const api = setup({ saved: currentPolicy });
+  if (failure === 'denied') api.denyRead();
+  else
+    api.setConsent({
+      subject: failure === 'wrong owner' ? 'bob' : owner,
+      policyVersion: currentPolicy,
+      ...(failure === 'missing revision'
+        ? {}
+        : {
+            revision:
+              failure === 'invalid revision' ? 'z'.repeat(32) : failure === 'null grant' ? null : grant,
+          }),
+      ...(failure === 'extra fields' ? { additional: true } : {}),
+    });
+  await fillDraft();
+  await screen.findByText('Не удалось проверить согласие. Отправка недоступна.');
+  expect(screen.getByRole('button', { name: 'Проверить согласие снова' })).toBeEnabled();
+  expect(sendButton()).toBeDisabled();
+  enter();
+  expect(input()).toHaveValue(draft);
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it('does not accept a mismatched save response or resend a draft', async () => {
+  const api = setup();
+  api.save.mockReturnValueOnce(json({ subject: owner, policyVersion: nextPolicy, revision: nextGrant }));
+  await fillDraft();
+  await screen.findByRole('checkbox');
+  fireEvent.click(checkbox());
+  fireEvent.click(acceptButton());
+  await screen.findByText(/Не удалось сохранить согласие/);
+  expect(sendButton()).toBeDisabled();
+  expect(input()).toHaveValue(draft);
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it('invalidates another-tab revocation and also blocks a silent revocation during send preflight', async () => {
+  const api = setup({ saved: currentPolicy });
+  await fillDraft();
+  await waitFor(() => expect(sendButton()).toBeEnabled());
+  api.setConsent({ subject: owner, policyVersion: null, revision: nextGrant });
+  enter();
+  await screen.findByRole('checkbox');
+  expect(checkbox()).not.toBeChecked();
+  expect(api.post).not.toHaveBeenCalled();
+  api.setConsent({ subject: owner, policyVersion: currentPolicy, revision: grant });
+  const notify = () =>
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'chat-consent:invalidate',
+        oldValue: '1',
+        newValue: null,
+        storageArea: localStorage,
+      }),
+    );
+  act(() => {
+    notify();
+  });
+  await waitFor(() => expect(sendButton()).toBeEnabled());
+  api.setConsent({ subject: owner, policyVersion: null, revision: nextGrant });
+  act(() => {
+    notify();
+    enter();
+  });
+  await screen.findByRole('checkbox');
+  expect(sendButton()).toBeDisabled();
+  expect(api.post).not.toHaveBeenCalled();
+  expect(input()).toHaveValue(draft);
+});
+
+it('rechecks readiness and retains a draft on failed reconnect; a new policy must be accepted unchecked', async () => {
+  const api = setup({ saved: currentPolicy });
+  await fillDraft();
+  await waitFor(() => expect(sendButton()).toBeEnabled());
+  api.setReady(false);
+  enter();
+  const retry = await screen.findByRole('button', { name: 'Повторить загрузку' });
+  expect(api.post).not.toHaveBeenCalled();
+  api.setContextFailure(true);
+  fireEvent.click(retry);
+  await screen.findByText(/Не удалось проверить сохранённую историю/);
+  expect(sendButton()).toBeDisabled();
+  expect(input()).toHaveValue(draft);
+  api.setContextFailure(false);
+  api.setReady(true);
+  api.api.policy = { ...api.api.policy, policyVersion: nextPolicy };
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+  await screen.findByRole('checkbox');
+  expect(checkbox()).not.toBeChecked();
+  expect(sendButton()).toBeDisabled();
+  fireEvent.click(checkbox());
+  api.api.policy = { ...api.api.policy, policyVersion: currentPolicy };
+  fireEvent.click(acceptButton());
+  await screen.findByText(/Данные отчёта или условия чата изменились/);
+  expect(api.save).not.toHaveBeenCalled();
+  expect(api.post).not.toHaveBeenCalled();
+  expect(input()).toHaveValue(draft);
+});
+
+it('does not retry or clear the draft when the server denies a preflighted POST', async () => {
+  const api = setup({ saved: currentPolicy });
+  await fillDraft();
+  await waitFor(() => expect(sendButton()).toBeEnabled());
+  api.denyPost();
+  enter();
+  await screen.findByText(/Отправка не разрешена/);
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(sendButton()).toBeDisabled();
+  expect(input()).toHaveValue(draft);
+});
+
+it('retains the exact per-send wire on the protected standalone origin in a production build', async () => {
+  vi.stubEnv('DEV', false);
+  vi.stubGlobal('location', new URL('http://127.0.0.1:8080'));
+  const api = setup({ legacy: true });
+  await fillDraft();
+  await screen.findByText(/Отправка кнопкой или Enter — согласие/);
+  expect(sendButton()).toBeEnabled();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(api.read).not.toHaveBeenCalled();
+  expect(api.save).not.toHaveBeenCalled();
+  enter();
+  await screen.findByRole('heading', { name: 'Ответ · проверьте по источникам' });
+  expect(api.post.mock.calls[0][0].consent).toEqual({ accepted: true, policyVersion: currentPolicy });
+});
+
+it.each([
+  'http://127.0.0.1:8081',
+  'http://localhost:8080',
+  'http://127.0.0.1:4173',
+  'https://public.example',
+])('keeps history but rejects the old wire in a production build on %s', async (origin) => {
+  vi.stubEnv('DEV', false);
+  vi.stubGlobal('location', new URL(origin));
+  const api = setup({ legacy: true, priorHistory: true });
+  await fillDraft();
+  expect(await screen.findByText('Прежний вопрос')).toBeVisible();
+  expect(screen.getByText(/Сервер не поддерживает проверку сохранённого согласия/)).toBeVisible();
+  expect(screen.queryByText(/Отправка кнопкой или Enter — согласие/)).not.toBeInTheDocument();
+  expect(sendButton()).toBeDisabled();
+  enter();
+  fireEvent.submit(screen.getByRole('form'));
+  await expect(
+    api.client.chat(context, draft, crypto.randomUUID(), new AbortController().signal),
+  ).rejects.toMatchObject({ code: 'CHAT_SAVED_CONSENT_UNAVAILABLE' });
+  expect(api.read).not.toHaveBeenCalled();
+  expect(api.post).not.toHaveBeenCalled();
+  expect(input()).toHaveValue(draft);
+});
+
+it('requires a new explicit send if a reread sees a different grant for the same policy', async () => {
+  const api = setup({ saved: currentPolicy });
+  await fillDraft();
+  await waitFor(() => expect(sendButton()).toBeEnabled());
+  api.setConsent({ subject: owner, policyVersion: currentPolicy, revision: nextGrant });
+  enter();
+  await screen.findByText(/Согласие изменилось. Отправьте сохранённый черновик заново/);
+  expect(api.read).toHaveBeenCalledTimes(2);
+  expect(api.post).not.toHaveBeenCalled();
+  expect(input()).toHaveValue(draft);
+  enter();
+  await screen.findByRole('heading', { name: 'Ответ · проверьте по источникам' });
+  expect(api.post).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      consent: { accepted: true, policyVersion: currentPolicy, grantRevision: nextGrant },
+    }),
+  );
+});
+
+it('uses the read CAS revision on acceptance; a 409 checks again without repeating the write or sending the draft', async () => {
+  const api = setup({ saved: nextPolicy });
+  api.save.mockImplementationOnce(() => {
+    api.setConsent({ subject: owner, policyVersion: currentPolicy, revision: nextGrant });
+    return json({ errorCode: 'CHAT_CONSENT_CHANGED' }, 409);
+  });
+  await fillDraft();
+  await screen.findByRole('checkbox');
+  fireEvent.click(checkbox());
+  fireEvent.click(acceptButton());
+  await screen.findByText(/Согласие изменилось. Проверьте его заново/);
+  await waitFor(() => expect(sendButton()).toBeEnabled());
+  expect(api.save).toHaveBeenCalledExactlyOnceWith({
+    subject: owner,
+    policyVersion: currentPolicy,
+    revision: grant,
+  });
+  expect(api.read).toHaveBeenCalledTimes(2);
+  expect(api.post).not.toHaveBeenCalled();
+  expect(input()).toHaveValue(draft);
+});
+
+it('enforces the exact optional grant field and requires it at the public transport boundary', async () => {
+  const api = setup({ saved: currentPolicy });
+  const signal = new AbortController().signal;
+  const legacy = { accepted: true, policyVersion: currentPolicy };
+  expect(chatConsentInputSchema.parse(legacy)).toEqual(legacy);
+  expect(chatConsentInputSchema.parse({ ...legacy, grantRevision: grant }).grantRevision).toBe(grant);
+  expect(chatConsentInputSchema.safeParse({ ...legacy, revision: grant }).success).toBe(false);
+  for (const revision of [undefined, '', `${grant}\n`, 'A'.repeat(32), 'z'.repeat(32)]) {
+    await expect(
+      api.client.chat(publicContext, draft, crypto.randomUUID(), signal, revision),
+    ).rejects.toMatchObject({ code: 'INVALID' });
+  }
+  await expect(api.client.chat(context, draft, crypto.randomUUID(), signal, grant)).rejects.toMatchObject({
+    code: 'INVALID',
+  });
+  expect(api.post).not.toHaveBeenCalled();
+  await fillDraft();
+  await waitFor(() => expect(sendButton()).toBeEnabled());
+});

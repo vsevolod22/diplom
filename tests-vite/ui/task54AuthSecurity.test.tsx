@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { StrictMode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { BrowserRouter, Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
@@ -357,6 +358,41 @@ it('TASK54 unavailable recovery is truthful, disabled, GET-only manual retry and
   fireEvent.click(screen.getByRole('button', { name: 'Повторить проверку доступности' }));
   await waitFor(() => expect(calls.filter((call) => call.path.endsWith('/status'))).toHaveLength(2));
   expect(posts(calls)).toHaveLength(0);
+});
+it('keeps keyboard focus on the availability retry through a failed check without duplicate requests', async () => {
+  const user = userEvent.setup();
+  const pending = deferred();
+  const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected request'));
+  fetchMock.mockResolvedValueOnce(json({
+    available: false,
+    reason: 'DELIVERY_NOT_CONFIGURED',
+    action: 'CONTACT_OPERATOR',
+  })).mockReturnValueOnce(pending.promise);
+  vi.stubGlobal('fetch', fetchMock);
+  mount('/forgot-password');
+
+  await screen.findByText(/Оператору сайта нужно настроить и проверить доставку/);
+  const retry = screen.getByRole('button', { name: 'Повторить проверку доступности' });
+  const submit = screen.getByRole('button', { name: 'Запросить восстановление' });
+  screen.getByRole('link', { name: 'Ко входу' }).focus();
+  await user.tab();
+  expect(retry).toHaveFocus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(retry).toHaveAttribute('aria-disabled', 'true'));
+  expect(retry).toBeEnabled(); // Native disabled would blur this control in browsers.
+  expect(retry).toHaveFocus();
+  expect(submit).toBeDisabled();
+
+  await user.keyboard('{Enter}');
+  await act(async () => pending.resolve(json({}, 503)));
+  await screen.findByText(/Не удалось проверить доступность восстановления/);
+  expect(retry).not.toHaveAttribute('aria-disabled', 'true');
+  expect(retry).toHaveFocus();
+  expect(submit).toBeDisabled();
+  expect(fetchMock.mock.calls.map(([path, init]) => [path, init?.method ?? 'GET'])).toEqual([
+    ['/api/v1/auth/password-reset/status', 'GET'],
+    ['/api/v1/auth/password-reset/status', 'GET'],
+  ]);
 });
 it.each([
   { available: true, delivery: 'unknown' },

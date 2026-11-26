@@ -6,16 +6,26 @@ import Database from 'better-sqlite3';
 import { ScanLedger, type Job } from '../ledger/ledger.js';
 import { consumeOne } from './outbox-consumer.js';
 import { scanPublicImageArchive, type ArchiveScanReport } from './archive-scan-worker.js';
-import { publicBom, publicLifecycle, publicRaw, publicTarget } from './public-image-test-fixtures.js';
+import { publicArchivePath, publicBom, publicLifecycle, publicRaw, publicTarget } from './public-image-test-fixtures.js';
 
 const rawMatch = 'R1_RAW_MATCH_CANARY';
 const interruption = /Archive interrupted after accepted checkpoint/;
+const dependencyCanary = '/private/DEPENDENCY_CANARY';
+const graph = { version: 1, edges: [[-1, 0]] };
+function bomWithGraph() {
+  const base = publicBom();
+  const [pkg, os] = base.components as Array<Record<string, unknown>>;
+  return { ...base, metadata: { component: { ...base.metadata.component, 'bom-ref': publicArchivePath } },
+    components: [{ ...pkg, 'bom-ref': dependencyCanary }, os],
+    dependencies: [{ ref: publicArchivePath, dependsOn: [dependencyCanary] }, { ref: dependencyCanary }] };
+}
 const positiveSecrets = () => ({ ...publicRaw(), Results: [{ Target: '/R1_PRIVATE_PATH_CANARY', Secrets: [{
   RuleID: 'synthetic-rule', StartLine: 7, Match: rawMatch, Code: { Lines: [{ Content: 'R1_CODE_CANARY' }] },
 }] }] });
 const assertSanitized = (value: unknown) => {
   const json = JSON.stringify(value);
-  for (const raw of [rawMatch, 'R1_PRIVATE_PATH_CANARY', 'R1_CODE_CANARY', '"Match"']) assert.equal(json.includes(raw), false);
+  for (const raw of [rawMatch, 'R1_PRIVATE_PATH_CANARY', 'R1_CODE_CANARY', '"Match"', dependencyCanary,
+    publicArchivePath, 'bom-ref', 'dependsOn']) assert.equal(json.includes(raw), false);
 };
 
 // Real disposable SQLite and consumer/checkpoint publication. Only acquisition,
@@ -71,7 +81,7 @@ for (const fault of ['sbom-audit', 'final-audit', 'deadline'] as const) {
           // Even an uncooperative scanner returning valid-looking bytes after its
           // deadline must not grant a checked SBOM or an additional checkpoint.
         }
-        return publicBom();
+        return bomWithGraph();
       });
       attemptDirectory = fixture.directory;
       if (fault === 'deadline') fixture.lifecycle.deadlineSignal = deadline.signal;
@@ -117,6 +127,7 @@ for (const fault of ['sbom-audit', 'final-audit', 'deadline'] as const) {
         if (saved.secret?.outcome !== 'checked') assert.fail('Accepted Secrets must remain owner-visible after recovery');
         assert.equal(saved.secret.findings.length, 1);
         assert.equal(saved.sbom?.outcome, fault === 'final-audit' ? 'checked' : undefined);
+        if (saved.sbom?.outcome === 'checked') assert.deepEqual(saved.sbom.sbom.dependencyGraph, graph);
         assert.equal(saved.vuln, undefined, 'No unaudited future check may be published');
         assertSanitized(saved);
         assert.equal(reopened.archiveResult(id, 'bob'), undefined);
@@ -131,3 +142,51 @@ for (const fault of ['sbom-audit', 'final-audit', 'deadline'] as const) {
     }
   });
 }
+
+test('public SBOM graph survives checkpoint and final serialization; malformed stored graphs fail closed', async () => {
+  const storage = await mkdtemp(`${tmpdir()}/public-graph-ledger-`);
+  const path = `${storage}/ledger.sqlite`;
+  const ledger = new ScanLedger(path);
+  try {
+    const id = ledger.enqueue({ ...publicTarget, subject: 'alice', idempotencyKey: 'sbom-graph', scope: 'image', checks: '["sbom"]' }).scanId;
+    const job = ledger.claim()!;
+    const { lifecycle } = await publicLifecycle(async () => bomWithGraph());
+    const report = await scanPublicImageArchive(['sbom'], { target: publicTarget,
+      onCheckpoint(check, checkpoint) {
+        if (checkpoint.sbom?.outcome !== 'checked') assert.fail('Expected a checked SBOM');
+        assert.deepEqual(checkpoint.sbom.sbom.dependencyGraph, graph);
+        const malformed = { ...checkpoint, sbom: { outcome: 'checked' as const, sbom: {
+          ...checkpoint.sbom.sbom, dependencyGraph: { version: 1 as const, edges: [[-1, 1]] as [number, number][] },
+        } } };
+        assert.throws(() => ledger.checkpointArchive(job, check, malformed), /Invalid archive result/);
+        return ledger.checkpointArchive(job, check, checkpoint);
+      },
+    }, lifecycle);
+    assert.equal(report.sbom?.outcome, 'checked');
+    const sql = new Database(path);
+    try {
+      const checkpoint = sql.prepare('SELECT body FROM scan_checkpoints WHERE scan_id=?').get(id) as { body: string };
+      assertSanitized(checkpoint.body);
+      assert.deepEqual(JSON.parse(checkpoint.body).sbom, report.sbom);
+      assert.equal(ledger.finishArchive(id, job.attempts, report, undefined, job.leaseToken), true);
+      const saved = sql.prepare('SELECT report FROM scan_archive_results WHERE scan_id=?').get(id) as { report: string };
+      assertSanitized(saved.report);
+      assert.deepEqual(JSON.parse(saved.report).sbom, report.sbom);
+      const reopened = new ScanLedger(path);
+      try {
+        assert.deepEqual(reopened.archiveResult(id, 'alice'), report);
+        for (const invalid of [{ ...graph, raw: dependencyCanary }, { version: 1, edges: [] },
+          { version: 1, edges: [[-1, 0], [-1, 0]] }, { version: 1, edges: [[0, -2], [-1, 0]] },
+          { version: 1, edges: [[-1, 1]] }]) {
+          const stored = JSON.parse(saved.report);
+          stored.sbom.sbom.dependencyGraph = invalid;
+          sql.prepare('UPDATE scan_archive_results SET report=? WHERE scan_id=?').run(JSON.stringify(stored), id);
+          assert.throws(() => reopened.archiveResult(id, 'alice'), /Invalid archive result/);
+        }
+      } finally { reopened.close(); }
+    } finally { sql.close(); }
+  } finally {
+    ledger.close();
+    await rm(storage, { recursive: true, force: true });
+  }
+});

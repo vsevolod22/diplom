@@ -232,6 +232,50 @@ describe('summary recovery client', () => {
   });
 });
 
+describe('summary POST intent', () => {
+  it.each([true, undefined])('rejects missing or invalid intent before fetch (summaryResultRead=%s)', async (summaryResultRead) => {
+    const fetcher = vi.fn<typeof fetch>();
+    const client = createSummaryClient(scanSession(), fetcher);
+    const args = [{ ...context, summaryResultRead }, signal()];
+    await expect(Reflect.apply(client.summary, client, args)).rejects.toMatchObject({ code: 'INVALID_INTENT' });
+    for (const intent of [undefined, null, false, 'manual', 'Automatic']) {
+      await expect(Reflect.apply(client.summary, client, [...args, intent])).rejects.toMatchObject({ code: 'INVALID_INTENT' });
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each(['automatic', 'explicit'] as const)('keeps %s intent on the recognized pre-intent public API, without fallback', async (intent) => {
+    const fetcher = vi.fn<typeof fetch>(async (_, init) => {
+      if (init?.method === 'GET') return json({ ...context, summaryResultRead: true });
+      const body = JSON.parse(String(init?.body));
+      // The old public handler only accepts the original two-field object.
+      return Object.keys(body).sort().join(',') === 'consent,reportVersion'
+        ? json(reply)
+        : json({ errorCode: 'LLM_INVALID_REQUEST' }, 400);
+    });
+    const client = createSummaryClient(scanSession(), fetcher);
+    const publicContext = await client.context(scanId, signal());
+    await expect(client.summary(publicContext, signal(), intent)).rejects.toMatchObject({ code: 'LLM_INVALID_REQUEST' });
+    expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'POST']);
+    expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toEqual({
+      reportVersion: context.reportVersion,
+      consent: { accepted: true, policyVersion: context.policyVersion },
+      intent,
+    });
+  });
+
+  it('keeps the standalone wire shape for valid caller intent', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json(reply));
+    const client = createSummaryClient(scanSession(), fetcher);
+    await expect(client.summary(context, signal(), 'automatic')).resolves.toEqual(reply);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
+      reportVersion: context.reportVersion,
+      consent: { accepted: true, policyVersion: context.policyVersion },
+    });
+  });
+});
+
 describe('summary POST failure diagnostics', () => {
   const providerHeaders = {
     'X-LLM-Failure-Phase': 'headers',
@@ -240,7 +284,7 @@ describe('summary POST failure diagnostics', () => {
     'X-LLM-Provider-Error-Code': 'invalid_json_schema',
     'X-LLM-Provider-Error-Param': 'response_format',
   };
-  const providerDiagnostic = {
+  const headerDiagnostic = {
     httpStatus: 502,
     phase: 'headers',
     reason: 'http_error',
@@ -248,11 +292,116 @@ describe('summary POST failure diagnostics', () => {
     providerErrorCode: 'invalid_json_schema',
     providerErrorParam: 'response_format',
   };
+  const providerDiagnostic = { ...headerDiagnostic, errorCode: 'LLM_PROVIDER_UNAVAILABLE' };
   function failedPost(headers: Record<string, string> = providerHeaders, body = JSON.stringify({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' })) {
     const response = new Response(body, { status: 502, headers: { 'Content-Type': 'application/json', ...headers } });
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response);
-    return { fetcher, pending: createSummaryClient(scanSession(), fetcher).summary(context, signal()) };
+    return { fetcher, pending: createSummaryClient(scanSession(), fetcher).summary(context, signal(), 'explicit') };
   }
+
+  it.each([
+    'LLM_UNAVAILABLE', 'LLM_INVALID_REQUEST', 'LLM_CONSENT_REQUIRED', 'LLM_STALE_REPORT',
+    'LLM_STALE_POLICY', 'LLM_CONTEXT_LIMIT', 'LLM_NO_EVIDENCE', 'LLM_CAPACITY',
+    'LLM_REQUEST_ABORTED', 'LLM_RESPONSE_LIMIT', 'LLM_SUMMARY_MISSING', 'LLM_SUMMARY_UNSUPPORTED_REPORT',
+    'LLM_PROVIDER_UNAVAILABLE', 'LLM_PROVIDER_RATE_LIMITED', 'LLM_PROVIDER_AUTH_FAILED',
+    'LLM_INVALID_RESPONSE', 'LLM_REPORT_UNAVAILABLE', 'LLM_CONFIGURATION_UNAVAILABLE',
+    'LLM_QUOTA_UNAVAILABLE', 'LLM_QUOTA_EXCEEDED', 'LLM_HISTORY_UNAVAILABLE',
+    'LLM_HISTORY_CONFLICT', 'LLM_HISTORY_CAPACITY', 'SCAN_ACCESS_DENIED', 'SCAN_ACCESS_DISABLED',
+    'SCAN_NOT_FOUND', 'INVALID_BROWSER_REQUEST', 'UNAUTHORIZED', 'INVALID_ORIGIN',
+    'INVALID_CONTENT_TYPE', 'AUTH_UNAVAILABLE',
+  ])('retains exact allowlisted server body errorCode without requiring headers: %s', async (errorCode) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json({ errorCode, message: 'private-body' }, 409));
+    const pending = createSummaryClient(scanSession(), fetcher).summary(context, signal(), 'explicit');
+    await expect(pending).rejects.toHaveProperty('diagnostic', { httpStatus: 409, errorCode });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][1]?.method).toBe('POST');
+  });
+
+  it.each([
+    'PRIVATE_SERVER_TEXT', 'LLM_HISTORY_CONFLICT_EXTRA', 'llm_history_conflict',
+    ' LLM_HISTORY_CONFLICT', 'LLM_HISTORY_CONFLICT ', 'x'.repeat(4096),
+    '<script>private-body</script>', null, 409, ['LLM_HISTORY_CONFLICT'],
+    { errorCode: 'LLM_HISTORY_CONFLICT' },
+  ].map((value, index) => [index, value] as const))('omits unknown or malformed server body errorCode #%s', async (_index, errorCode) => {
+    const { pending } = failedPost({}, JSON.stringify({ errorCode, message: 'private-body' }));
+    await expect(pending).rejects.toHaveProperty('diagnostic', { httpStatus: 502 });
+    const error = await pending.catch((value: unknown) => value);
+    if (!(error instanceof SummaryError)) throw new Error('Expected SummaryError');
+    expect(JSON.stringify(error.diagnostic)).not.toMatch(/PRIVATE_SERVER_TEXT|private-body|LLM_HISTORY_CONFLICT/);
+  });
+
+  it.each([
+    {}, { diagnostic: { errorCode: 'LLM_HISTORY_CONFLICT' } },
+    [{ errorCode: 'LLM_HISTORY_CONFLICT' }], null,
+  ])('does not infer the server code from nested fields or headers: %j', async (body) => {
+    const { pending } = failedPost({ 'X-LLM-Error-Code': 'LLM_HISTORY_CONFLICT' }, JSON.stringify(body));
+    await expect(pending).rejects.toHaveProperty('diagnostic', { httpStatus: 502 });
+  });
+
+  it('retains only header diagnostics when a body with a known code exceeds the byte bound', async () => {
+    const { fetcher, pending } = failedPost(providerHeaders, JSON.stringify({
+      errorCode: 'LLM_HISTORY_CONFLICT', message: 'x'.repeat(65_536),
+    }));
+    await expect(pending).rejects.toMatchObject({ code: 'INVALID', httpStatus: 502, diagnostic: headerDiagnostic });
+    await expect(pending).rejects.not.toHaveProperty('diagnostic.errorCode');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('revalidates widened constructor server codes without deriving them from SummaryError.code', () => {
+    const error = new SummaryError('LLM_HISTORY_CONFLICT', 409, {
+      httpStatus: 409, errorCode: 'PRIVATE_SERVER_TEXT',
+    } as unknown as SummaryFailureDiagnostic);
+    expect(error.diagnostic).toEqual({ httpStatus: 409 });
+    expect(new SummaryError('LLM_HISTORY_CONFLICT', 409, { httpStatus: 409 }).diagnostic)
+      .toEqual({ httpStatus: 409 });
+  });
+
+  it.each([
+    ['LLM_HISTORY_CONFLICT', 'Конфликт сохранения'],
+    ['LLM_HISTORY_CAPACITY', 'Хранилище ИИ-отчётов и истории заполнено'],
+    ['LLM_STALE_POLICY', 'Условия ИИ-разбора изменились'],
+    ['LLM_STALE_REPORT', 'Версия отчёта изменилась'],
+    ['LLM_CONTEXT_LIMIT', 'не помещаются в допустимый контекст модели'],
+    ['LLM_NO_EVIDENCE', 'недостаточно находок'],
+  ])('explains the specific server rejection %s rather than guessing from HTTP 409', (code, explanation) => {
+    const message = summaryErrorMessage(new SummaryError(code, 409));
+    expect(message).toContain(explanation);
+    expect(message).not.toMatch(/бюджет|оплат|списан|Автоматического повтора нет/i);
+  });
+
+  it('does not invent a precise cause for an unrecognized HTTP 409', () => {
+    const message = summaryErrorMessage(new SummaryError('PRIVATE_SERVER_TEXT', 409));
+    expect(message).toContain('Точная причина не подтверждена');
+    expect(message).not.toMatch(/PRIVATE_SERVER_TEXT|Хранилище.*заполнено/);
+  });
+
+  it.each([
+    [502, 'LLM_PROVIDER_UNAVAILABLE', 'content', 'invalid_json'],
+    [502, 'LLM_PROVIDER_UNAVAILABLE', 'headers', 'http_error'],
+    [429, 'LLM_PROVIDER_RATE_LIMITED', 'headers', 'http_error'],
+    [502, 'LLM_PROVIDER_UNAVAILABLE', 'json', 'invalid_json'],
+    [502, 'LLM_PROVIDER_UNAVAILABLE', 'content', 'invalid_content'],
+    [502, 'LLM_UNAVAILABLE', 'content', 'invalid_json'],
+  ])('never retries a failed POST in the browser: HTTP %s / %s / %s / %s', async (status, errorCode, phase, reason) => {
+    const response = json({ errorCode }, status);
+    response.headers.set('X-LLM-Failure-Phase', phase);
+    response.headers.set('X-LLM-Failure-Reason', reason);
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response);
+    const error = await createSummaryClient(scanSession(), fetcher).summary(context, signal(), 'explicit').catch((value: unknown) => value);
+    expect(error).toMatchObject({ diagnostic: { httpStatus: status, errorCode, phase, reason } });
+    const message = summaryErrorMessage(error);
+    expect(message.includes('не удалось разобрать как JSON')).toBe(errorCode === 'LLM_PROVIDER_UNAVAILABLE' && phase === 'content' && reason === 'invalid_json');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('never retries a network failure or fabricates server diagnostics', async () => {
+    const network = new TypeError('private-network-text');
+    const fetcher = vi.fn<typeof fetch>().mockRejectedValue(network);
+    const pending = createSummaryClient(scanSession(), fetcher).summary(context, signal(), 'explicit');
+    await expect(pending).rejects.toBe(network);
+    expect(summaryErrorMessage(network)).not.toContain('private-network-text');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
 
   it('preserves distinct application and upstream HTTP statuses with only finite provider fields', async () => {
     const { fetcher, pending } = failedPost();
@@ -332,47 +481,47 @@ describe('summary POST failure diagnostics', () => {
     .map((status) => [status.length > 32 ? 'oversized' : status, status]))(
     'drops invalid upstream status and dependent details: %s', async (_label, status) => {
       const { pending } = failedPost({ ...providerHeaders, 'X-LLM-Provider-Status': status });
-      await expect(pending).rejects.toHaveProperty('diagnostic', { httpStatus: 502, phase: 'headers', reason: 'http_error' });
+      await expect(pending).rejects.toHaveProperty('diagnostic', { httpStatus: 502, errorCode: 'LLM_PROVIDER_UNAVAILABLE', phase: 'headers', reason: 'http_error' });
     },
   );
 
   it('requires upstream status but allows independently absent or unrecognized code and parameter', async () => {
     const noStatus = Object.fromEntries(Object.entries(providerHeaders).filter(([key]) => key !== 'X-LLM-Provider-Status'));
-    await expect(failedPost(noStatus).pending).rejects.toHaveProperty('diagnostic', { httpStatus: 502, phase: 'headers', reason: 'http_error' });
+    await expect(failedPost(noStatus).pending).rejects.toHaveProperty('diagnostic', { httpStatus: 502, errorCode: 'LLM_PROVIDER_UNAVAILABLE', phase: 'headers', reason: 'http_error' });
     for (const value of ['', 'INVALID_JSON_SCHEMA', 'messages[0].content', 'private-provider-text', 'x'.repeat(4096)]) {
       await expect(failedPost({ ...providerHeaders, 'X-LLM-Provider-Error-Code': value }).pending)
         .rejects.toHaveProperty('diagnostic', {
-          httpStatus: 502, phase: 'headers', reason: 'http_error', providerStatus: 400, providerErrorParam: 'response_format',
+          httpStatus: 502, errorCode: 'LLM_PROVIDER_UNAVAILABLE', phase: 'headers', reason: 'http_error', providerStatus: 400, providerErrorParam: 'response_format',
         });
       await expect(failedPost({ ...providerHeaders, 'X-LLM-Provider-Error-Param': value }).pending)
         .rejects.toHaveProperty('diagnostic', {
-          httpStatus: 502, phase: 'headers', reason: 'http_error', providerStatus: 400, providerErrorCode: 'invalid_json_schema',
+          httpStatus: 502, errorCode: 'LLM_PROVIDER_UNAVAILABLE', phase: 'headers', reason: 'http_error', providerStatus: 400, providerErrorCode: 'invalid_json_schema',
         });
     }
     const { pending } = failedPost({
       'X-LLM-Failure-Phase': 'headers', 'X-LLM-Failure-Reason': 'http_error', 'X-LLM-Provider-Status': '400',
     });
-    await expect(pending).rejects.toHaveProperty('diagnostic', { httpStatus: 502, phase: 'headers', reason: 'http_error', providerStatus: 400 });
+    await expect(pending).rejects.toHaveProperty('diagnostic', { httpStatus: 502, errorCode: 'LLM_PROVIDER_UNAVAILABLE', phase: 'headers', reason: 'http_error', providerStatus: 400 });
   });
 
   it.each([
     ['content', 'invalid_content'], ['headers', 'invalid_type'], ['unknown', 'http_error'], ['', ''],
   ])('ignores upstream fields outside headers/http_error (%s/%s)', async (phase, reason) => {
     const { pending } = failedPost({ ...providerHeaders, 'X-LLM-Failure-Phase': phase, 'X-LLM-Failure-Reason': reason });
-    const expected = phase && phase !== 'unknown' ? { httpStatus: 502, phase, reason } : { httpStatus: 502 };
+    const expected = { httpStatus: 502, errorCode: 'LLM_PROVIDER_UNAVAILABLE', ...(phase && phase !== 'unknown' ? { phase, reason } : {}) };
     await expect(pending).rejects.toHaveProperty('diagnostic', expected);
   });
 
   it('retains safe upstream fields even when failed POST JSON is malformed', async () => {
     const { pending } = failedPost(providerHeaders, '{');
     await expect(pending).rejects.toMatchObject({ code: 'INVALID', httpStatus: 502 });
-    await expect(pending).rejects.toHaveProperty('diagnostic', providerDiagnostic);
+    await expect(pending).rejects.toHaveProperty('diagnostic', headerDiagnostic);
   });
 
   it('does not promote body-forged provider diagnostics or arbitrary provider text', async () => {
-    const body = JSON.stringify({ errorCode: 'LLM_PROVIDER_UNAVAILABLE', ...providerDiagnostic, message: 'private-provider-text' });
+    const body = JSON.stringify({ errorCode: 'LLM_PROVIDER_UNAVAILABLE', ...headerDiagnostic, message: 'private-provider-text' });
     const { pending } = failedPost({}, body);
-    await expect(pending).rejects.toHaveProperty('diagnostic', { httpStatus: 502 });
+    await expect(pending).rejects.toHaveProperty('diagnostic', { httpStatus: 502, errorCode: 'LLM_PROVIDER_UNAVAILABLE' });
     const error = await pending.catch((value: SummaryError) => value);
     expect(JSON.stringify(error)).not.toContain('private-provider-text');
   });
@@ -392,7 +541,7 @@ describe('summary POST failure diagnostics', () => {
     const response = json(reply);
     for (const [key, value] of Object.entries(providerHeaders)) response.headers.set(key, value);
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response);
-    expect(await createSummaryClient(scanSession(), fetcher).summary(context, signal())).toEqual(reply);
+    expect(await createSummaryClient(scanSession(), fetcher).summary(context, signal(), 'explicit')).toEqual(reply);
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
@@ -400,11 +549,11 @@ describe('summary POST failure diagnostics', () => {
     const error = new SummaryError('LLM_PROVIDER_UNAVAILABLE', 502, {
       ...providerDiagnostic, providerErrorCode: 'private-provider-text', providerErrorParam: 'messages[0].content',
     } as unknown as SummaryFailureDiagnostic);
-    expect(error.diagnostic).toEqual({ httpStatus: 502, phase: 'headers', reason: 'http_error', providerStatus: 400 });
+    expect(error.diagnostic).toEqual({ httpStatus: 502, errorCode: 'LLM_PROVIDER_UNAVAILABLE', phase: 'headers', reason: 'http_error', providerStatus: 400 });
     const wrongPhase = new SummaryError('LLM_PROVIDER_UNAVAILABLE', 502, {
       ...providerDiagnostic, phase: 'content', reason: 'invalid_content',
     } as SummaryFailureDiagnostic);
-    expect(wrongPhase.diagnostic).toEqual({ httpStatus: 502, phase: 'content', reason: 'invalid_content' });
+    expect(wrongPhase.diagnostic).toEqual({ httpStatus: 502, errorCode: 'LLM_PROVIDER_UNAVAILABLE', phase: 'content', reason: 'invalid_content' });
   });
 
   it('preserves the provider error code and exact safe diagnostic from a failed POST', async () => {
@@ -412,12 +561,13 @@ describe('summary POST failure diagnostics', () => {
     response.headers.set('X-LLM-Failure-Phase', 'headers');
     response.headers.set('X-LLM-Failure-Reason', 'http_error');
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response);
-    const pending = createSummaryClient(scanSession(), fetcher).summary(context, signal());
+    const pending = createSummaryClient(scanSession(), fetcher).summary(context, signal(), 'explicit');
 
     await expect(pending).rejects.toBeInstanceOf(SummaryError);
     await expect(pending).rejects.toMatchObject({ code: 'LLM_PROVIDER_UNAVAILABLE', httpStatus: 502 });
     await expect(pending).rejects.toHaveProperty('diagnostic', {
       httpStatus: 502,
+      errorCode: 'LLM_PROVIDER_UNAVAILABLE',
       phase: 'headers',
       reason: 'http_error',
     });
@@ -436,7 +586,7 @@ describe('summary POST failure diagnostics', () => {
       },
     });
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response);
-    const pending = createSummaryClient(scanSession(), fetcher).summary(context, signal());
+    const pending = createSummaryClient(scanSession(), fetcher).summary(context, signal(), 'explicit');
 
     await expect(pending).rejects.toBeInstanceOf(SummaryError);
     await expect(pending).rejects.toMatchObject({ httpStatus: 502 });
@@ -455,11 +605,11 @@ describe('summary POST failure diagnostics', () => {
       response.headers.set('X-LLM-Failure-Phase', value);
       response.headers.set('X-LLM-Failure-Reason', value);
       const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response);
-      const pending = createSummaryClient(scanSession(), fetcher).summary(context, signal());
+      const pending = createSummaryClient(scanSession(), fetcher).summary(context, signal(), 'explicit');
 
       await expect(pending).rejects.toBeInstanceOf(SummaryError);
       await expect(pending).rejects.toMatchObject({ code: 'LLM_PROVIDER_UNAVAILABLE', httpStatus: 502 });
-      await expect(pending).rejects.toHaveProperty('diagnostic', { httpStatus: 502 });
+      await expect(pending).rejects.toHaveProperty('diagnostic', { httpStatus: 502, errorCode: 'LLM_PROVIDER_UNAVAILABLE' });
       expect(fetcher).toHaveBeenCalledTimes(1);
       expect(fetcher.mock.calls[0][1]?.method).toBe('POST');
     }
@@ -473,7 +623,7 @@ describe('summary POST failure diagnostics', () => {
           finish = resolve;
         }),
     );
-    const pending = createSummaryClient(scanSession(), fetcher).summary(context, signal());
+    const pending = createSummaryClient(scanSession(), fetcher).summary(context, signal(), 'explicit');
     const rejected = expect(pending).rejects.toMatchObject({ code: 'SESSION' });
     const noDiagnostic = expect(pending).rejects.not.toHaveProperty('diagnostic', expect.anything());
     const requestSignal = fetcher.mock.calls[0][1]?.signal;
@@ -523,7 +673,7 @@ describe('legacy owner summary capabilities and unsupported report contract', ()
   });
   it('unsupported generation is refused locally while configuration failure keeps its neutral distinct message', async () => {
     const fetcher = vi.fn<typeof fetch>();
-    await expect(createSummaryClient(scanSession(), fetcher).summary({ ...disabled, unavailableReason: 'LLM_SUMMARY_UNSUPPORTED_REPORT' }, signal()))
+    await expect(createSummaryClient(scanSession(), fetcher).summary({ ...disabled, unavailableReason: 'LLM_SUMMARY_UNSUPPORTED_REPORT' }, signal(), 'explicit'))
       .rejects.toMatchObject({ code: 'LLM_SUMMARY_UNSUPPORTED_REPORT' });
     expect(fetcher).not.toHaveBeenCalled();
     expect(summaryErrorMessage(new SummaryError('LLM_SUMMARY_UNSUPPORTED_REPORT'))).toBe('ИИ-разбор недоступен для этого формата отчёта. Исходные результаты сканирования доступны ниже.');

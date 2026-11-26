@@ -1,0 +1,210 @@
+.scan-compare {
+  overflow-wrap: anywhere;
+}
+.scan-compare form,
+.scan-compare__builds,
+.scan-compare__stack {
+  display: grid;
+  gap: 12px;
+}
+.scan-compare__stack {
+  gap: 2px;
+}
+.scan-compare__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.scan-compare__actions,
+.scan-compare__demo,
+.scan-compare__builds-heading,
+.scan-compare__copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.scan-compare__builds-heading {
+  justify-content: space-between;
+}
+.scan-compare .scan-button--secondary {
+  gap: 6px;
+  background: var(--wb-raised);
+  color: var(--wb-text);
+  border-color: var(--wb-control);
+}
+.scan-compare .scan-button--secondary:not(:disabled, [aria-disabled='true']):hover {
+  background: var(--wb-line);
+  border-color: var(--wb-accent);
+  color: var(--wb-text);
+}
+.scan-compare .scan-button--secondary:disabled {
+  background: var(--wb-raised);
+  color: var(--wb-muted);
+  opacity: 0.7;
+}
+.scan-compare .scan-button--ghost {
+  color: var(--wb-text);
+  background: transparent;
+  padding-inline: 0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.scan-compare .scan-button--ghost:hover:not(:disabled) {
+  color: var(--wb-accent);
+  background: transparent;
+}
+.scan-compare__actions button {
+  min-height: 44px;
+  white-space: normal;
+}
+.scan-compare button[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+.scan-compare__demo {
+  border-bottom: 1px solid var(--wb-line);
+}
+.scan-compare__demo small,
+.scan-compare__copy span {
+  color: var(--wb-muted);
+}
+.scan-compare__choice {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.scan-compare__choice b {
+  color: var(--wb-accent);
+  margin-right: 4px;
+}
+.scan-compare__choice select {
+  min-width: 0;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--wb-control);
+  border-radius: 10px;
+  background: var(--wb-surface);
+  color: var(--wb-text);
+  color-scheme: dark;
+  font: inherit;
+}
+.scan-compare__choice select:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 3px;
+}
+.scan-compare__passport,
+.scan-compare__delta {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--wb-line);
+  border-radius: 12px;
+  background: var(--wb-surface);
+}
+.scan-compare__passport header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.scan-compare__marker {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  height: 36px;
+  border-radius: 8px;
+  font-weight: 700;
+  border: 1px solid var(--wb-control);
+  background: var(--wb-raised);
+}
+.scan-compare__builds h2,
+.scan-compare__delta h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+.scan-compare__passport h3 {
+  font-weight: 650;
+}
+.scan-compare__passport dl div {
+  padding: 5px 0;
+}
+.scan-compare__passport dt {
+  color: var(--wb-muted);
+  font-size: 13px;
+}
+.scan-compare__passport dd {
+  font-size: 14px;
+}
+.scan-compare__passport code {
+  font-size: 13px;
+}
+.scan-compare__passport header p,
+.scan-compare__delta p,
+.scan-compare__group ul p {
+  color: var(--wb-muted);
+  font-size: 14px;
+}
+.scan-compare__delta p strong {
+  color: var(--wb-text);
+}
+.scan-compare__passport-details {
+  border-top: 1px solid var(--wb-line);
+}
+.scan-compare__passport-details summary,
+.scan-compare__group summary {
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+  color: var(--wb-text);
+}
+.scan-compare__passport .workbench-v2__text-link,
+.scan-compare__inline-link {
+  justify-self: start;
+}
+.scan-compare__group {
+  border-top: 1px solid var(--wb-line);
+}
+.scan-compare__group summary {
+  list-style-position: inside;
+}
+.scan-compare__group summary strong,
+.scan-compare__group--empty strong {
+  padding-left: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.scan-compare__delta p.scan-compare__group--empty {
+  padding: 10px 0;
+}
+.scan-compare__group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scan-compare__group li {
+  padding: 8px 0;
+  border-top: 1px solid var(--wb-line);
+}
+.scan-compare__group li strong span {
+  display: block;
+}
+.scan-compare__skeleton {
+  min-height: 180px;
+  border: 1px solid var(--wb-line);
+}
+@media (min-width: 700px) {
+  .scan-compare__columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .scan-compare__passport-facts > div {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .scan-compare__passport,
+  .scan-compare__delta {
+    padding: 20px;
+  }
+}

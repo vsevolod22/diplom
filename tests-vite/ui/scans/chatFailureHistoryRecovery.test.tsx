@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 async function settled() {
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Обновить историю' })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
 }
 
 function mountFailure(
@@ -140,8 +140,13 @@ function mountFailure(
   });
   const transport = sourceTransport();
   const client = createChatClient(scanSession(), fetcher);
-  render(<ScanChatPanel status={status} transport={transport} client={client} />);
-  return { api, calls, transport };
+  let mountKey = 0;
+  const view = render(<ScanChatPanel key={mountKey} status={status} transport={transport} client={client} />);
+  const reopenReport = () => {
+    mountKey += 1;
+    view.rerender(<ScanChatPanel key={mountKey} status={status} transport={transport} client={client} />);
+  };
+  return { api, calls, transport, reopenReport };
 }
 
 async function sendFailure() {
@@ -201,13 +206,14 @@ it.each<Contradiction>([
   expectOneReadOnlyRecovery(calls);
 });
 
-it('explicit refresh rechecks source pages as well as context and history', async () => {
-  const { calls, transport } = mountFailure();
+it('reopening the report preloads and rechecks source pages, context and history without a refresh button', async () => {
+  const { calls, transport, reopenReport } = mountFailure();
   await settled();
   expect(transport.results).toHaveBeenCalledTimes(2);
   const initialCalls = calls.length;
   for (let refresh = 0; refresh < 2; refresh++) {
-    fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
+    expect(screen.queryByRole('button', { name: 'Обновить историю' })).not.toBeInTheDocument();
+    reopenReport();
     await settled();
     expect(screen.getByText(previousAnswer)).toBeVisible();
   }

@@ -38,19 +38,26 @@ async function apiChild() {
   process.once('SIGINT', stop);
   const timer = setTimeout(stop, 180_000);
   try {
-    app = await NestFactory.create(AppModule, { logger: false });
-    await app.listen(0, '127.0.0.1');
-    const apiOrigin = `http://127.0.0.1:${app.getHttpServer().address().port}`;
+    const listen = async () => {
+      app = await NestFactory.create(AppModule, { logger: false });
+      await app.listen(0, '127.0.0.1');
+      return `http://127.0.0.1:${app.getHttpServer().address().port}`;
+    };
+    const registrationOrigin = await listen();
     const register = async email => {
-      const response = await fetch(`${apiOrigin}/api/v1/auth/register`, { method: 'POST',
+      const response = await fetch(`${registrationOrigin}/api/v1/auth/register`, { method: 'POST',
         headers: { origin: process.env.AUTH_ORIGIN, 'content-type': 'application/json' },
         body: JSON.stringify({ email, password }) });
       assert.equal(response.status, 201);
       return response.json();
     };
     const owner = await register(ownerEmail), other = await register(otherEmail);
-    // Explicit disposable account enrollment; retain the real production browser guard.
+    // AuthStore fingerprints browser access at construction. Reopen the temporary
+    // databases with the final enrollment before establishing browser sessions.
+    await app.close();
+    app = undefined;
     process.env.SCAN_BROWSER_ALLOWED_USER_IDS = `${owner.id},${other.id}`;
+    const apiOrigin = await listen();
     const ledger = app.get(LedgerStore).ledger;
     const digest = `sha256:${'a'.repeat(64)}`;
     const image = `registry-1.docker.io/library/alpine@${digest}`;
@@ -196,6 +203,7 @@ async function managed() {
       apiOrigin = ready.apiOrigin;
       const scanPath = `/api/v1/browser/scans/${ready.scanId}`;
       vite = await createServer({ root, configFile: false, envDir: false, cacheDir: join(directory, 'vite-cache'),
+        optimizeDeps: { entries: ['index.html'] },
         plugins: [tailwindcss(), react(), svgr(), tsconfigPaths()],
         server: { host: '127.0.0.1', port, strictPort: true, hmr: false, proxy: { '/api/v1': { target: apiOrigin, changeOrigin: false } } },
       });
@@ -224,68 +232,106 @@ async function managed() {
         const response = target.waitForResponse(r => r.url() === `${origin}/api/v1/auth/login` && r.request().method() === 'POST');
         const [loginResponse] = await Promise.all([response, target.getByRole('button', { name: 'Войти', exact: true }).click()]);
         assert.equal(loginResponse.status(), 200);
-        await expect(target.getByRole('heading', { name: 'Вы вошли' })).toBeVisible();
+        await expect(target).toHaveURL(`${origin}/account`);
+        const identity = target.getByRole('region', { name: 'Email аккаунта', exact: true });
+        await expect(identity.getByText(email, { exact: true })).toBeVisible();
       };
       await login(page, ownerEmail);
       const cookie = (await context.cookies(origin)).find(value => value.name === 'demo_session');
       assert.ok(cookie?.httpOnly && cookie.sameSite === 'Lax');
-      await page.goto(`${origin}/scans/${ready.scanId}`);
       const specs = [
-        { kind: 'vuln', label: 'CVE', region: 'Результаты CVE', rows: 'ul.scan-vuln-list > li', sort: 'severity:desc' },
-        { kind: 'sbom', label: 'SBOM', region: 'Пакеты SBOM', rows: 'ul.scan-report-inventory > li', sort: 'name:asc' },
-        { kind: 'results', label: 'Secrets', region: 'Результаты Secrets', rows: 'ul.scan-report-inventory > li', sort: 'ruleId:asc' },
+        { kind: 'vuln', label: 'Уязвимости', section: '#scan-report-vulnerabilities', rows: 'ul.scan-vuln-list > li', limit: 7, sort: 'severity:desc',
+          unsaved: /Уязвимости: завершённый результат не сохранён/ },
+        { kind: 'sbom', label: 'Пакеты', section: 'details[aria-label="Пакеты SBOM"]', rows: 'ul.scan-report-inventory > li', limit: 25, sort: 'name:asc',
+          unsaved: /Состав пакетов не сохранён до отмены/ },
+        { kind: 'results', label: 'Возможные секреты', section: '#scan-report-secrets', rows: 'ul.scan-report-inventory > li', limit: 25, sort: 'ruleId:asc',
+          unsaved: /Результат поиска секретов не сохранён до отмены/ },
       ];
-      const rowsOf = (spec, value) => spec.kind === 'sbom' ? value.components : value.findings;
-      const rowId = (spec, row) => spec.kind === 'sbom' ? row.name : row.findingId;
-      const verify = async (spec, value) => {
-        const section = page.getByRole('region', { name: spec.region, exact: true });
-        const rows = rowsOf(spec, value);
-        assert.equal(value.page.version, 1); assert.equal(value.page.totalCount, count);
-        await expect(section.locator('[aria-busy]')).toHaveAttribute('aria-busy', 'false');
-        await expect(section.getByRole('alert')).toHaveCount(0);
-        await expect(section.locator(spec.rows)).toHaveCount(rows.length);
-        await expect(section.getByRole('status').first()).toContainText(`Совпадений во всём отчёте ${spec.label}: ${value.page.matchedCount}`);
-        const text = await section.locator(spec.rows).allTextContents();
-        rows.forEach((row, index) => assert.ok(text[index].includes(spec.kind === 'vuln' ? row.cveId : spec.kind === 'sbom' ? row.name : row.findingId)));
-        receipts.push({ kind: spec.kind, ...value.page, nextCursor: value.nextCursor !== null });
+      const sectionOf = spec => page.locator(spec.section);
+      const reveal = async spec => {
+        const section = sectionOf(spec);
+        if (spec.kind === 'sbom') await section.locator(':scope > summary').click();
         return section;
       };
-      const change = async (spec, action, expected, hasCursor = false) => {
-        const response = page.waitForResponse(r => {
-          const url = new URL(r.url());
-          return url.pathname === `${scanPath}/${spec.kind}` && url.searchParams.get('view') === 'report-v1' &&
-            url.searchParams.has('cursor') === hasCursor && Object.entries(expected).every(([key, value]) => url.searchParams.get(key) === String(value));
-        });
-        const [wire] = await Promise.all([response, action()]); assert.equal(wire.status(), 200); assert.equal(wire.headers()['cache-control'], 'no-store');
-        const value = await wire.json(); await verify(spec, value); return value;
+      const select = async (section, label, option) => {
+        await section.getByRole('combobox', { name: label, exact: true }).click();
+        await page.getByRole('option', { name: option, exact: true }).click();
       };
-      for (const spec of specs) {
-        const section = page.getByRole('region', { name: spec.region, exact: true });
-        await expect(section.locator(spec.rows)).toHaveCount(25);
-        for (const limit of [5, 10, 25, 50]) {
-          let value = await change(spec, () => section.getByLabel(`Строк на странице · ${spec.label}`).selectOption(String(limit)), { limit, sort: spec.sort });
+      const turn = (spec, direction, position = 'снизу') => {
+        const name = spec.kind === 'vuln'
+          ? (direction === 'next' ? 'Следующая страница' : 'Предыдущая страница')
+          : `${direction === 'next' ? 'Далее' : 'Назад'} · ${spec.label}${position === 'сверху' ? ' · сверху' : ''}`;
+        return sectionOf(spec).getByRole('navigation', { name: `Пагинация ${spec.label} · ${position}`, exact: true })
+          .getByRole('button', { name, exact: true });
+      };
+      const rowsOf = (spec, value) => spec.kind === 'sbom' ? value.components : value.findings;
+      const rowId = (spec, row) => spec.kind === 'sbom' ? row.name : row.findingId;
+      const verify = async (spec, wire) => {
+        assert.equal(wire.status(), 200); assert.equal(wire.headers()['cache-control'], 'no-store');
+        const value = await wire.json();
+        const section = sectionOf(spec), rows = rowsOf(spec, value);
+        assert.equal(value.page.version, 1); assert.equal(value.page.totalCount, count);
+        await expect(section.locator('.scan-report-pages')).toHaveAttribute('aria-busy', 'false');
+        await expect(section.getByRole('alert')).toHaveCount(0);
+        await expect(section.locator(spec.rows)).toHaveCount(rows.length);
+        await expect(section.locator('.scan-report-pages__status')).toContainText(`Совпадений во всём отчёте ${spec.label}: ${value.page.matchedCount}`);
+        const text = await section.locator(spec.rows).allTextContents();
+        rows.forEach((row, index) => assert.ok(text[index].includes(spec.kind === 'vuln' ? row.cveId : spec.kind === 'sbom' ? row.name : `ID: ${row.findingId}`)));
+        receipts.push({ kind: spec.kind, ...value.page, nextCursor: value.nextCursor !== null });
+        return value;
+      };
+      const reportReply = (spec, expected = {}, hasCursor) => page.waitForResponse(r => {
+        const url = new URL(r.url());
+        return url.origin === origin && url.pathname === `${scanPath}/${spec.kind}` && r.request().method() === 'GET' &&
+          url.searchParams.get('view') === 'report-v1' && (hasCursor === undefined || url.searchParams.has('cursor') === hasCursor) &&
+          Object.entries(expected).every(([key, value]) => url.searchParams.get(key) === String(value));
+      });
+      const verifyFirstPage = async (spec, wire) => {
+        assert.equal(new URL(wire.url()).searchParams.has('cursor'), false);
+        const value = await verify(spec, wire);
+        assert.equal(value.page.offset, 0); assert.equal(value.page.limit, spec.limit);
+        assert.ok(Object.values(value.page.filters).every(filter => filter === null));
+        return value;
+      };
+      const change = async (spec, action, expected, hasCursor = false) => {
+        const response = reportReply(spec, expected, hasCursor).catch(cause => {
+          throw new Error(`No ${spec.kind} report-v1 response for ${JSON.stringify(expected)} (cursor: ${hasCursor})`, { cause });
+        });
+        const [wire] = await Promise.all([response, action()]);
+        return verify(spec, wire);
+      };
+      const [initialReplies] = await Promise.all([Promise.all(specs.map(spec => reportReply(spec))), page.goto(`${origin}/scans/${ready.scanId}`)]);
+      for (const [index, spec] of specs.entries()) {
+        const section = await reveal(spec);
+        const initial = await verifyFirstPage(spec, initialReplies[index]);
+        await section.getByText(`Фильтры и сортировка · ${spec.label}`, { exact: true }).click();
+        for (const limit of spec.kind === 'vuln' ? [spec.limit] : [5, 10, 25, 50]) {
+          let value = spec.kind === 'vuln' ? initial : await change(spec,
+            () => select(section, `Строк на странице · ${spec.label}`, String(limit)), { limit, sort: spec.sort });
           const firstIds = rowsOf(spec, value).map(row => rowId(spec, row));
-          value = await change(spec, () => section.getByRole('button', { name: `Далее · ${spec.label} · сверху`, exact: true }).click(), { limit }, true);
+          value = await change(spec, () => turn(spec, 'next', 'сверху').click(), { limit }, true);
           assert.equal(value.page.offset, limit);
-          value = await change(spec, () => section.getByRole('button', { name: `Назад · ${spec.label}`, exact: true }).click(), { limit });
+          value = await change(spec, () => turn(spec, 'back').click(), { limit });
           assert.equal(value.page.offset, 0); assert.deepEqual(rowsOf(spec, value).map(row => rowId(spec, row)), firstIds);
           const ids = [...firstIds];
-          for (let hop = 0; value.nextCursor && hop < count; hop++) {
-            value = await change(spec, () => section.getByRole('button', { name: `Далее · ${spec.label}`, exact: true }).click(), { limit }, true);
+          for (let offset = limit; value.nextCursor && offset < count; offset += limit) {
+            value = await change(spec, () => turn(spec, 'next').click(), { limit }, true);
+            assert.equal(value.page.offset, offset);
             ids.push(...rowsOf(spec, value).map(row => rowId(spec, row)));
           }
           assert.equal(value.nextCursor, null); assert.equal(ids.length, count); assert.equal(new Set(ids).size, count);
-          await expect(section.getByRole('button', { name: `Далее · ${spec.label}`, exact: true })).toBeDisabled();
+          await expect(turn(spec, 'next')).toBeDisabled();
           checks.push(`${spec.label}: limit=${limit}, complete unique traversal + top-next/bottom-back`);
         }
       }
       const [cve, sbom, secret] = specs;
-      const cveSection = page.getByRole('region', { name: cve.region, exact: true });
-      let value = await change(cve, () => cveSection.getByLabel('Уровень опасности (severity) · CVE').selectOption('HIGH'), { severity: 'HIGH' });
+      const cveSection = sectionOf(cve);
+      const severity = label => select(cveSection, 'Уровень опасности · Уязвимости', label);
+      let value = await change(cve, () => severity('Высокий'), { severity: 'HIGH' });
       assert.equal(value.page.matchedCount, 30); assert.ok(value.findings.every(row => row.severity === 'HIGH'));
-      value = await change(cve, () => cveSection.getByLabel('Сортировка · CVE').selectOption('severity:asc'), { sort: 'severity:asc', severity: 'HIGH' });
+      value = await change(cve, () => select(cveSection, 'Сортировка · Уязвимости', 'Сначала низкие'), { sort: 'severity:asc', severity: 'HIGH' });
       assert.equal(value.page.offset, 0);
-      value = await change(cve, () => cveSection.getByLabel('Уровень опасности (severity) · CVE').selectOption(''), { sort: 'severity:asc' });
+      value = await change(cve, () => severity('Все уровни опасности'), { sort: 'severity:asc' });
       assert.equal(value.findings[0].severity, 'LOW');
       assert.ok(value.findings[0].advisory); assert.ok(!JSON.stringify(value).includes('CANARY'));
       const advisoryCard = cveSection.locator('li.scan-vuln-row').first();
@@ -293,70 +339,73 @@ async function managed() {
       await expect(advisoryCard.locator('details')).toHaveAttribute('open', '');
       await expect(advisoryCard.getByText(/Safe synthetic advisory/)).toBeVisible();
       assert.ok(!(await cveSection.innerText()).includes('CANARY'));
-      const sbomSection = page.getByRole('region', { name: sbom.region, exact: true });
-      value = await change(sbom, () => sbomSection.getByLabel('Экосистема · SBOM').selectOption('npm'), { ecosystem: 'npm' });
+      const sbomSection = sectionOf(sbom);
+      value = await change(sbom, () => select(sbomSection, 'Тип пакетов', 'npm'), { ecosystem: 'npm' });
       assert.equal(value.page.matchedCount, 30);
-      value = await change(sbom, () => sbomSection.getByLabel('Сортировка · SBOM').selectOption('name:desc'), { sort: 'name:desc', ecosystem: 'npm' });
+      value = await change(sbom, () => select(sbomSection, 'Сортировка · Пакеты', 'Имя: Я → А'), { sort: 'name:desc', ecosystem: 'npm' });
       assert.equal(value.components[0].name, 'pkg-60');
-      await sbomSection.getByLabel('Имя пакета · SBOM', { exact: true }).fill('PKG-5');
-      value = await change(sbom, () => sbomSection.getByRole('button', { name: 'Применить имя · SBOM', exact: true }).click(), { name: 'pkg-5', ecosystem: 'npm' });
+      const packageName = sbomSection.getByRole('combobox', { name: 'Название пакета', exact: true });
+      const applyName = () => sbomSection.getByRole('button', { name: 'Найти пакет', exact: true }).click();
+      await packageName.fill('PKG-5');
+      value = await change(sbom, applyName, { name: 'pkg-5', ecosystem: 'npm' });
       assert.equal(value.page.filters.name, 'pkg-5'); assert.equal(value.page.matchedCount, 10);
-      const secretSection = page.getByRole('region', { name: secret.region, exact: true });
-      value = await change(secret, () => secretSection.getByLabel('Номер строки · Secrets').selectOption('unknown'), { linePresence: 'unknown' });
+      const secretSection = sectionOf(secret);
+      const linePresence = label => select(secretSection, 'Номер строки', label);
+      const secretSort = label => select(secretSection, 'Сортировка · Возможные секреты', label);
+      const ruleId = secretSection.getByRole('textbox', { name: 'Код правила', exact: true });
+      const applyRule = () => secretSection.getByRole('button', { name: 'Найти по правилу', exact: true }).click();
+      value = await change(secret, () => linePresence('Неизвестен'), { linePresence: 'unknown' });
       assert.equal(value.page.matchedCount, 30); assert.ok(value.findings.every(row => row.line === null));
-      await secretSection.getByLabel('Rule ID · Secrets', { exact: true }).fill('rule-unknown');
-      value = await change(secret, () => secretSection.getByRole('button', { name: 'Применить Rule ID', exact: true }).click(), { ruleId: 'rule-unknown', linePresence: 'unknown' });
+      await ruleId.fill('rule-unknown');
+      value = await change(secret, applyRule, { ruleId: 'rule-unknown', linePresence: 'unknown' });
       assert.equal(value.page.matchedCount, 30);
-      await change(secret, () => secretSection.getByLabel('Сортировка · Secrets').selectOption('line:desc'), { sort: 'line:desc', ruleId: 'rule-unknown' });
+      await change(secret, () => secretSort('Строка: по убыванию'), { sort: 'line:desc', ruleId: 'rule-unknown' });
       checks.push('Global severity, ecosystem + normalized ASCII name, ruleId + unknown-line filters; all three sort controls; normalized advisory decoded/rendered');
-      value = await change(cve, () => cveSection.getByLabel('Уровень опасности (severity) · CVE').selectOption('UNKNOWN'), { severity: 'UNKNOWN' });
+      value = await change(cve, () => severity('Не определён'), { severity: 'UNKNOWN' });
       assert.equal(value.page.matchedCount, 0); assert.equal(value.nextCursor, null);
-      await expect(cveSection.getByText(/Нет совпадений глобального фильтра CVE/)).toBeVisible();
+      await expect(cveSection.getByText(/По выбранному фильтру находок нет/)).toBeVisible();
       await expect(cveSection.getByRole('navigation')).toHaveCount(0);
-      value = await change(cve, () => cveSection.getByLabel('Уровень опасности (severity) · CVE').selectOption(''), { sort: 'severity:asc' });
+      value = await change(cve, () => severity('Все уровни опасности'), { sort: 'severity:asc' });
       assert.equal(value.page.offset, 0); assert.equal(value.page.matchedCount, count);
-      await sbomSection.getByLabel('Имя пакета · SBOM', { exact: true }).fill('no-such-package');
-      value = await change(sbom, () => sbomSection.getByRole('button', { name: 'Применить имя · SBOM', exact: true }).click(), { name: 'no-such-package', ecosystem: 'npm' });
+      await packageName.fill('no-such-package');
+      value = await change(sbom, applyName, { name: 'no-such-package', ecosystem: 'npm' });
       assert.equal(value.page.matchedCount, 0); assert.equal(value.nextCursor, null);
-      await expect(sbomSection.getByText(/Нет совпадений глобального фильтра SBOM/)).toBeVisible();
+      await expect(sbomSection.getByText(/Пакетов с такими параметрами нет/)).toBeVisible();
       await expect(sbomSection.getByRole('navigation')).toHaveCount(0);
-      value = await change(sbom, () => sbomSection.getByRole('button', { name: 'Сбросить имя · SBOM', exact: true }).click(), { ecosystem: 'npm' });
+      value = await change(sbom, () => sbomSection.getByRole('button', { name: 'Сбросить название', exact: true }).click(), { ecosystem: 'npm' });
       assert.equal(value.page.offset, 0); assert.equal(value.page.matchedCount, 30); assert.equal(value.page.filters.name, null);
-      await expect(sbomSection.getByLabel('Имя пакета · SBOM', { exact: true })).toHaveValue('');
-      await secretSection.getByLabel('Rule ID · Secrets', { exact: true }).fill('no-such-rule');
-      value = await change(secret, () => secretSection.getByRole('button', { name: 'Применить Rule ID', exact: true }).click(), { ruleId: 'no-such-rule', linePresence: 'unknown' });
+      await expect(packageName).toHaveValue('');
+      await ruleId.fill('no-such-rule');
+      value = await change(secret, applyRule, { ruleId: 'no-such-rule', linePresence: 'unknown' });
       assert.equal(value.page.matchedCount, 0); assert.equal(value.nextCursor, null);
-      await expect(secretSection.getByText(/Нет совпадений глобального фильтра Secrets/)).toBeVisible();
+      await expect(secretSection.getByText(/По выбранному фильтру находок нет/)).toBeVisible();
       await expect(secretSection.getByRole('navigation')).toHaveCount(0);
-      value = await change(secret, () => secretSection.getByRole('button', { name: 'Сбросить Rule ID', exact: true }).click(), { linePresence: 'unknown' });
+      value = await change(secret, () => secretSection.getByRole('button', { name: 'Сбросить правило', exact: true }).click(), { linePresence: 'unknown' });
       assert.equal(value.page.offset, 0); assert.equal(value.page.matchedCount, 30); assert.equal(value.page.filters.ruleId, null);
-      await expect(secretSection.getByLabel('Rule ID · Secrets', { exact: true })).toHaveValue('');
+      await expect(ruleId).toHaveValue('');
       checks.push('All categories: global zero matches retain whole totals, hide empty pagers and recover first pages through real filter reset controls');
-      value = await change(secret, () => secretSection.getByLabel('Номер строки · Secrets').selectOption('known'), { linePresence: 'known', sort: 'line:desc' });
+      value = await change(secret, () => linePresence('Известен'), { linePresence: 'known', sort: 'line:desc' });
       assert.equal(value.page.matchedCount, 31);
       assert.deepEqual(value.findings.map(row => row.line), Array.from({ length: 31 }, (_, i) => 30 - i));
-      await expect(secretSection.getByText('secret · Строка 0', { exact: true })).toBeVisible();
-      value = await change(secret, () => secretSection.getByLabel('Сортировка · Secrets').selectOption('line:asc'), { linePresence: 'known', sort: 'line:asc' });
+      await expect(secretSection.getByText('Строка 0', { exact: true })).toBeVisible();
+      value = await change(secret, () => secretSort('Строка: по возрастанию'), { linePresence: 'known', sort: 'line:asc' });
       assert.deepEqual(value.findings.map(row => row.line), Array.from({ length: 31 }, (_, i) => i));
       for (const sort of ['line:asc', 'line:desc']) {
         value = await change(secret, () => sort === 'line:asc'
-          ? secretSection.getByLabel('Номер строки · Secrets').selectOption('')
-          : secretSection.getByLabel('Сортировка · Secrets').selectOption(sort), { sort });
+          ? linePresence('Все строки')
+          : secretSort('Строка: по убыванию'), { sort });
         assert.equal(value.page.matchedCount, count); assert.equal(value.page.filters.linePresence, null);
         assert.deepEqual(value.findings.slice(0, 31).map(row => row.line), Array.from({ length: 31 }, (_, i) => sort === 'line:asc' ? i : 30 - i));
         assert.ok(value.findings.slice(31).length > 0);
         assert.ok(value.findings.slice(31).every(row => row.line === null));
       }
       checks.push('Secrets: line zero is known and rendered; numeric ascending/descending order keeps unknown lines last');
-      const reloadReplies = specs.map(spec => page.waitForResponse(r => new URL(r.url()).pathname === `${scanPath}/${spec.kind}` && new URL(r.url()).searchParams.get('view') === 'report-v1'));
-      await page.reload();
-      for (const [index, response] of (await Promise.all(reloadReplies)).entries()) {
-        assert.equal(new URL(response.url()).searchParams.has('cursor'), false);
-        const body = await response.json(); assert.equal(body.page.offset, 0); assert.equal(body.page.limit, 25);
-        assert.ok(Object.values(body.page.filters).every(filter => filter === null));
-        await verify(specs[index], body);
+      const [reloadReplies] = await Promise.all([Promise.all(specs.map(spec => reportReply(spec))), page.reload()]);
+      for (const [index, spec] of specs.entries()) {
+        await reveal(spec);
+        await verifyFirstPage(spec, reloadReplies[index]);
       }
-      checks.push('Reload: real owner cookie retained; fresh report-v1 first pages, default filters/limit, no persisted opaque cursor');
+      checks.push('Reload: real owner cookie retained; fresh report-v1 first pages, default filters/limits, no persisted opaque cursor');
       const anonymous = await newContext(), anonymousPage = await anonymous.newPage();
       await anonymousPage.goto(`${origin}/login`);
       for (const suffix of ['', '/vuln?view=report-v1', '/sbom?view=report-v1', '/results?view=report-v1']) {
@@ -400,39 +449,56 @@ async function managed() {
           assert.equal(snapshot.state, 'running');
           assert.ok(Object.values(snapshot.perCheck).every(value => value === null));
           for (const spec of specs) {
-            const section = page.getByRole('region', { name: spec.region, exact: true });
+            const section = sectionOf(spec);
             await expect(section.locator(spec.rows)).toHaveCount(0);
             await expect(section.getByText(/Полный итог.*: 0|SCAN_FAILED/)).toHaveCount(0);
           }
           await expect(page.locator('body')).not.toContainText('SYNTHETIC_STORAGE_CANARY');
         }
-        page.once('dialog', dialog => dialog.accept());
-        const cancelled = page.waitForResponse(r => new URL(r.url()).pathname === `${path}/cancel`);
         await page.getByRole('button', { name: 'Отменить скан', exact: true }).click();
-        assert.equal((await cancelled).status(), 200);
+        const confirmation = page.getByRole('alertdialog', { name: 'Отменить скан?', exact: true });
+        const [cancelled] = await Promise.all([
+          page.waitForResponse(r => r.url() === `${origin}${path}/cancel` && r.request().method() === 'POST'),
+          confirmation.getByRole('button', { name: 'Подтвердить отмену', exact: true }).click(),
+        ]);
+        assert.equal(cancelled.status(), 200);
         await expect(page.getByText(saved.length ? /Сканирование отменено\. Сохранены результаты завершённых проверок/ : /Сканирование отменено\. Сохранённых результатов завершённых проверок нет/)).toBeVisible();
         await expect(page.getByText('Скан отменён; realtime остановлен')).toBeVisible();
-        await expect(page.getByText(/завершённый результат не сохранён/)).toHaveCount(3 - saved.length);
         const beforeReload = await (await context.request.get(`${origin}${path}`)).json();
         assert.equal(beforeReload.state, 'cancelled');
         assert.deepEqual(Object.keys(beforeReload.perCheck).filter(key => beforeReload.perCheck[key] !== null), saved);
-        for (const spec of specs.filter(spec => saved.includes(spec.kind === 'results' ? 'secret' : spec.kind))) {
-          const section = page.getByRole('region', { name: spec.region, exact: true });
-          await expect(section.locator(spec.rows)).toHaveCount(25);
-          await section.getByRole('button', { name: `Далее · ${spec.label} · сверху`, exact: true }).click();
-          await expect(section.getByText('Строки 26–50', { exact: true })).toBeVisible();
-          await section.getByRole('button', { name: `Далее · ${spec.label} · сверху`, exact: true }).click();
-          await expect(section.locator(spec.rows)).toHaveCount(11);
-          await expect(section.getByText(`Полный итог ${spec.label}: 61`, { exact: true })).toBeVisible();
+        const isSaved = spec => saved.includes(spec.kind === 'results' ? 'secret' : spec.kind);
+        for (const spec of specs) {
+          const section = await reveal(spec);
+          if (!isSaved(spec)) {
+            await expect(section.getByText(spec.unsaved)).toBeVisible();
+            await expect(section.locator(spec.rows)).toHaveCount(0);
+            continue;
+          }
+          await expect(section.locator(spec.rows)).toHaveCount(spec.limit);
+          for (let offset = spec.limit; offset < count; offset += spec.limit) {
+            await turn(spec, 'next', 'сверху').click();
+            const end = Math.min(offset + spec.limit, count);
+            await expect(section.getByText(`Строки ${offset + 1}–${end}`, { exact: true })).toBeVisible();
+            await expect(section.locator(spec.rows)).toHaveCount(end - offset);
+          }
+          await expect(turn(spec, 'next', 'сверху')).toBeDisabled();
+          await expect(section.getByText(`Совпадений во всём отчёте ${spec.label}: ${count}`, { exact: true })).toBeVisible();
         }
-        const events = await (await context.request.get(`${origin}${path}/events`)).text();
-        assert.equal([...events.matchAll(/"state":"cancelled"/g)].length, 1);
-        assert.doesNotMatch(events, /"state":"completed"|"state":"failed"|SYNTHETIC_STORAGE_CANARY/);
+        const eventReply = await context.request.get(`${origin}${path}/events`, { headers: { accept: 'text/event-stream' } });
+        assert.equal(eventReply.status(), 200, `${mode}: SSE replay HTTP status`);
+        assert.match(eventReply.headers()['content-type'], /^text\/event-stream\b/);
+        const events = await eventReply.text();
+        const hints = [...events.matchAll(/^data: (.+)$/gm)].map(([, data]) => JSON.parse(data));
+        assert.deepEqual(hints.map(hint => hint.state), ['queued', 'running', 'cancelled'], `${mode}: SSE replay states`);
+        assert.ok(hints.every(hint => hint.scanId === id));
+        assert.doesNotMatch(events, /SYNTHETIC_STORAGE_CANARY/);
         await page.reload();
         await expect(page.getByText('Скан отменён; realtime остановлен')).toBeVisible();
         assert.deepEqual(await (await context.request.get(`${origin}${path}`)).json(), beforeReload);
-        for (const spec of specs.filter(spec => saved.includes(spec.kind === 'results' ? 'secret' : spec.kind))) {
-          await expect(page.getByRole('region', { name: spec.region, exact: true }).locator(spec.rows)).toHaveCount(25);
+        for (const spec of specs.filter(isSaved)) {
+          const section = await reveal(spec);
+          await expect(section.locator(spec.rows)).toHaveCount(spec.limit);
         }
         for (const suffix of ['', '/results?view=report-v1', '/sbom?view=report-v1', '/vuln?view=report-v1', '/events']) {
           assert.equal((await foreign.request.get(`${origin}${path}${suffix}`)).status(), 404);

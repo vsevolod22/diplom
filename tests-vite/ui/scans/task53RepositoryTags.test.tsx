@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveScanSession } from '@/features/scans/LiveScanSession';
@@ -40,10 +40,10 @@ function installMock(discover: (url: URL) => Response | Promise<Response> = () =
   return requests;
 }
 async function openRepository() {
-  const search = await screen.findByRole('searchbox', { name: 'Репозиторий Docker Hub' });
+  const search = await screen.findByRole('combobox', { name: 'Репозиторий Docker Hub' });
   fireEvent.change(search, { target: { value: 'acme/widget' } });
-  fireEvent.click(await screen.findByRole('button', { name: /acme\/widget/ }));
-  return screen.findByRole('searchbox', { name: 'Фильтр тегов' });
+  fireEvent.click(await screen.findByRole('option', { name: /acme\/widget/ }));
+  return screen.findByRole('combobox', { name: 'Версия образа (тег)' });
 }
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -97,7 +97,7 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
     let finish!: (response: Response) => void;
     const requests = installMock(() => new Promise<Response>(resolve => { finish = resolve; }));
     mount();
-    const search = await screen.findByRole('searchbox', { name: 'Репозиторий Docker Hub' });
+    const search = await screen.findByRole('combobox', { name: 'Репозиторий Docker Hub' });
     vi.useFakeTimers();
     try {
       fireEvent.change(search, { target: { value: 'acme/widget' } });
@@ -108,14 +108,14 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
       expect(screen.getByRole('status', { name: 'Состояние поиска Docker Hub' }).textContent).toContain('Каталог недоступен');
       expect(screen.getByRole('button', { name: 'Начать новый поиск' })).toBeTruthy();
       await act(async () => finish(reply(page('repository'))));
-      expect(screen.queryByRole('button', { name: /acme\/widget/ })).toBeNull();
+      expect(screen.queryByRole('option', { name: /acme\/widget/ })).toBeNull();
       expect(requests.some(request => request.method !== 'GET')).toBe(false);
     } finally { vi.useRealTimers(); }
   });
 
   it('normalizes manual blur and rejects foreign registry without launching or retaining consent', async () => {
     const requests = installMock(); mount();
-    await screen.findByRole('searchbox');
+    await screen.findByRole('combobox');
     fireEvent.click(screen.getByText('Указать адрес вручную'));
     const input = screen.getByRole('textbox', { name: 'Адрес образа в Docker Hub' });
     const consent = screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ }) as HTMLInputElement;
@@ -131,10 +131,11 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
   });
 
   it('does not treat any of seven presets as eligible or auto-launch; changing checks resets consent', async () => {
-    const requests = installMock(); mount(); await screen.findByRole('searchbox');
-    const warning = screen.getByText(/устаревшая сборка Node.js сентября 2023 года/);
-    expect(warning.textContent).toContain('только для тестирования, не для рабочих приложений');
-    expect(warning.textContent).toContain('Число находок определяется проверкой');
+    const requests = installMock(); mount(); await screen.findByRole('combobox');
+    fireEvent.click(screen.getByText('Тестовые образы', { selector: 'summary' }));
+    const presets = screen.getByRole('group', { name: /только для тестирования, не для рабочих приложений/ });
+    expect(within(presets).getByText(/устаревшая сборка Node.js сентября 2023 года/).textContent)
+      .toContain('Число находок определяется проверкой');
     expect(requests.filter(item => item.method === 'POST')).toHaveLength(0);
     for (const preset of OLDER_IMAGE_PRESETS) {
       fireEvent.click(screen.getByRole('button', { name: new RegExp(preset.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }));
@@ -158,18 +159,18 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
       return reply(page('tag'));
     }); mount();
     const filter = await openRepository();
-    await screen.findByRole('button', { name: /ReleaseCandidate/ });
+    await screen.findByRole('option', { name: /ReleaseCandidate/ });
     expect(document.activeElement).toBe(filter);
     fireEvent.change(filter, { target: { value: 'OLD' } });
     await waitFor(() => expect(finish).toBeTypeOf('function'));
     fireEvent.change(filter, { target: { value: '' } });
-    await screen.findByRole('button', { name: /ReleaseCandidate/ });
+    await screen.findByRole('option', { name: /ReleaseCandidate/ });
     await act(async () => finish(outcome === 'failure' ? reply({ errorCode: 'IMAGE_SEARCH_EXPIRED' }, 410) : reply({ ...page('tag'), items: [{ ...page('tag').items[0], label: 'OLD', reference: 'registry-1.docker.io/acme/widget:OLD' }] })));
-    expect(screen.queryByRole('button', { name: /^OLD/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /^OLD/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Начать новый поиск' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Назад к репозиториям' }));
-    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Репозиторий Docker Hub' }));
-    await screen.findByRole('button', { name: /acme\/widget/ });
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Репозиторий Docker Hub' }));
+    await screen.findByRole('option', { name: /acme\/widget/ });
     expect(urls.every(url => !url.searchParams.has('cursor'))).toBe(true);
   });
   it.each(['success', 'failure'] as const)('discards late %s after owner session invalidation', async outcome => {
@@ -179,7 +180,7 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
     await waitFor(() => expect(finish).toBeTypeOf('function'));
     await act(async () => { transitionScanSession(null, client, true); });
     await act(async () => finish(outcome === 'success' ? reply(page('tag')) : reply({ errorCode: 'IMAGE_SEARCH_EXPIRED' }, 410)));
-    expect(screen.queryByRole('button', { name: /ReleaseCandidate/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /ReleaseCandidate/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Начать новый поиск' })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ })).toBeNull();
   });
@@ -208,7 +209,7 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
     await screen.findByRole('button', { name: 'Показать ещё' });
     expect(urls[3].searchParams.has('cursor')).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
-    await screen.findByRole('button', { name: /^Second/ });
+    await screen.findByRole('option', { name: /^Second/ });
     expect(urls).toHaveLength(5);
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull();
   });
@@ -217,13 +218,14 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
     installMock(url => reply(url.searchParams.has('repository') ? { ...page('tag'), items: [{ ...page('tag').items[0], reference: 'registry-1.docker.io/foreign/image:ReleaseCandidate' }] } : page('repository')));
     mount(); await openRepository();
     await screen.findByRole('button', { name: 'Начать новый поиск' });
-    expect(screen.queryByRole('button', { name: /ReleaseCandidate/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /ReleaseCandidate/ })).toBeNull();
   });
 
   it('requires fresh preflight before first preset POST and keeps idempotency key on explicit uncertain retry', async () => {
-    const requests = installMock(undefined, true); mount(); await screen.findByRole('searchbox');
+    const requests = installMock(undefined, true); mount(); await screen.findByRole('combobox');
+    fireEvent.click(screen.getByText('Тестовые образы', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: new RegExp(firstPreset.label) }));
-    await screen.findByText('Сервер разрешает выбранные проверки. Перед запуском проверим доступность ещё раз.');
+    await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.');
     const consent = screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ });
     expect((consent as HTMLInputElement).checked).toBe(false);
     expect(requests.filter(item => item.url === '/api/v1/browser/scans')).toHaveLength(0);
@@ -261,9 +263,10 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
       throw new Error(`Unexpected TASK53 mock request: ${input}`);
     }));
     mount();
-    const search = await screen.findByRole('searchbox', { name: 'Репозиторий Docker Hub' });
+    const search = await screen.findByRole('combobox', { name: 'Репозиторий Docker Hub' });
     fireEvent.change(search, { target: { value: 'acme/widget' } });
-    const repository = await screen.findByRole('button', { name: /acme\/widget/ });
+    const repository = await screen.findByRole('option', { name: /acme\/widget/ });
+    fireEvent.click(screen.getByText('Указать адрес вручную', { selector: 'summary' }));
     const reference = screen.getByRole('textbox', { name: 'Адрес образа в Docker Hub' });
     const before = (reference as HTMLInputElement).value;
     fireEvent.click(repository);
@@ -272,7 +275,7 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
     expect(tagsRequest.searchParams.get('q')).toBe('');
     expect(tagsRequest.searchParams.has('cursor')).toBe(false);
     expect((reference as HTMLInputElement).value).toBe(before);
-    fireEvent.click(await screen.findByRole('button', { name: /ReleaseCandidate/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /ReleaseCandidate/ }));
     expect((reference as HTMLInputElement).value).toBe('registry-1.docker.io/acme/widget:ReleaseCandidate');
     expect((screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ }) as HTMLInputElement).checked).toBe(false);
     expect(forbidden).toEqual([]);

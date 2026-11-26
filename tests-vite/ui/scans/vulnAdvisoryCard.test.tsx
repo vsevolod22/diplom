@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { AdvisoryTranslationScope } from '@/features/scans/AdvisoryTranslationPanel';
 import { VulnAdvisoryCard } from '@/pages/scans/VulnAdvisoryCard';
 import { parseCurrentVuln } from '@/shared/api/scans/scanTransport';
 import { parseVulnFindings } from '../../../server/api/src/worker/vuln-findings';
@@ -30,27 +31,41 @@ function openSourceDetails() {
   expect(summary.closest('details')).toHaveAttribute('open');
 }
 
-it('B2 same-source assessments keep ordinal, exact title/description/fix association and visible CVE identity', () => {
+it('B2 same-source assessments keep ordinal, exact title/description/fix association and visible CVE identity', async ({ onTestFinished }) => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected advisory request'));
+  onTestFinished(() => { fetchMock.mockRestore(); });
   const first = raw({ Title: 'First assessment', Description: 'First description', FixedVersion: '1.3', VendorSeverity: undefined });
   const second = raw({ Title: 'Second assessment', Description: 'Second description', FixedVersion: '1.9', VendorSeverity: undefined });
   const finding = normalized([first, second]).findings[0];
   expect(normalized([second, first]).findings[0]).toEqual(finding);
-  render(<VulnAdvisoryCard finding={finding} />);
+  render(
+    <AdvisoryTranslationScope status={{ scanId: 'synthetic-advisory', state: 'completed' }}>
+      <ul><VulnAdvisoryCard finding={finding} /></ul>
+    </AdvisoryTranslationScope>,
+  );
   expect(screen.getByText('CVE-2026-1234', { exact: true })).toBeVisible();
   openSourceDetails();
-  const rows = screen.getAllByLabelText('Источник alpine'); expect(rows).toHaveLength(finding.advisory!.assessments.length);
-  expect(finding.advisory!.assessments.filter(item => item.title.value)).toHaveLength(2);
-  finding.advisory!.assessments.forEach((assessment, index) => {
+  const rows = screen.getAllByLabelText('Источник alpine');
+  const assessments = finding.advisory!.assessments;
+  expect(rows).toHaveLength(assessments.length);
+  expect(assessments.filter(item => item.title.value)).toHaveLength(2);
+  const translation = await within(rows[0]).findByRole('region', {
+    name: 'Перевод CVE-2026-1234, источник alpine, оценка 1',
+  });
+  expect(translation).toBeVisible();
+  expect(screen.getAllByRole('region', { name: /^Перевод / })).toHaveLength(1);
+  assessments.forEach((assessment, index) => {
     const row = within(rows[index]);
-    expect(row.getByText(new RegExp(`Оценка источника №${index + 1}`))).toBeVisible();
-    if (assessment.title.value) expect(row.getByText(new RegExp(assessment.title.value))).toBeVisible();
-    if (assessment.description.value) expect(row.getByText(new RegExp(assessment.description.value))).toBeVisible();
-    if (assessment.fixedVersion) expect(row.getByText(new RegExp(`исправление источника: ${assessment.fixedVersion}`))).toBeVisible();
-    for (const other of finding.advisory!.assessments.filter(item => item !== assessment)) {
-      if (other.title.value) expect(row.queryByText(new RegExp(other.title.value))).toBeNull();
-      if (other.description.value) expect(row.queryByText(new RegExp(other.description.value))).toBeNull();
+    expect(row.getByText('Источник: alpine').closest('p')).toHaveTextContent(`Источник: alpine · ${assessment.provenanceRef}`);
+    if (assessment.title.value) expect(row.getByText(assessment.title.value)).toBeVisible();
+    if (assessment.description.value) expect(row.getByText(assessment.description.value)).toBeVisible();
+    if (assessment.fixedVersion) expect(row.getByText(text => text.endsWith(`исправление источника: ${assessment.fixedVersion}`))).toBeVisible();
+    for (const other of assessments.filter(item => item !== assessment)) {
+      if (other.title.value) expect(row.queryByText(other.title.value)).toBeNull();
+      if (other.description.value) expect(row.queryByText(other.description.value)).toBeNull();
     }
   });
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it('B2 distinguishes temporary Debian advisory identity visibly without claiming CVE', () => {

@@ -1,7 +1,9 @@
 import '@testing-library/jest-dom/vitest';
+import './mockChatEditor';
 import { webcrypto } from 'node:crypto';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveScanSession } from '@/features/scans/LiveScanSession';
@@ -159,6 +161,7 @@ function mockApi() {
     fixedVersion: row.fixedVersion as string | null,
     transformSummary: (reply: ReturnType<typeof summaryReply>): unknown => reply,
     requests,
+    summaryGets: () => requests.filter((r) => r.path.endsWith('/llm/summary') && r.method === 'GET'),
     summaryPosts: () => requests.filter((r) => r.path.endsWith('/llm/summary') && r.method === 'POST'),
     chatPosts: () => requests.filter((r) => r.path.endsWith('/llm/chat') && r.method === 'POST'),
   };
@@ -313,10 +316,51 @@ function mount(demo = false) {
   );
   return { ...view, client };
 }
-const summary = () => screen.getByRole('region', { name: 'Объяснение ИИ' });
+const explanationLabel = 'Прочитать объяснение и проверить его источники';
+
+async function selectReportTab(name: string) {
+  const tab = await screen.findByRole('tab', { name });
+  await userEvent.click(tab);
+  expect(tab).toHaveAttribute('aria-selected', 'true');
+  const panel = screen.getByRole('tabpanel', { name });
+  expect(panel).toBeVisible();
+  return panel;
+}
+
+async function readExplanation(panel: HTMLElement, text = paragraphs[0]) {
+  const disclosure = await within(panel).findByText(explanationLabel, { selector: 'summary' });
+  expect(disclosure).toBeVisible();
+  expect(disclosure.closest('details')).not.toHaveAttribute('open');
+  fireEvent.click(disclosure);
+  expect(await within(panel).findByText(text)).toBeVisible();
+}
+
+async function openChat({ hasDisclosure = true } = {}) {
+  const opener = await screen.findByRole('link', { name: 'Задать вопрос' });
+  expect(opener).toBeVisible();
+  fireEvent.click(opener);
+  const dialog = await screen.findByRole('dialog', { name: 'Ассистент отчёта' });
+  expect(dialog).toBeVisible();
+  const region = within(dialog).getByRole('region', { name: 'Чат по отчёту' });
+  await waitFor(() => expect(region).toHaveAttribute('aria-busy', 'false'));
+  const chat = within(region);
+  expect(await chat.findByRole('textbox', { name: 'Вопрос чату' })).toBeVisible();
+  expect(chat.getByText('Не вводите секреты')).toBeVisible();
+  const notice = chat.queryByText(/Отправка кнопкой или Enter — согласие на передачу провайдеру/);
+  const send = chat.getByRole('button', { name: 'Отправить вопрос' });
+  if (hasDisclosure) {
+    expect(notice).toBeVisible();
+    expect(send).toHaveAccessibleDescription(/провайдеру OpenRouter.*очищенный вопрос/);
+  } else {
+    expect(notice).not.toBeInTheDocument();
+    expect(send).toBeDisabled();
+  }
+  expect(chat.getByRole('button', { name: 'Данные и использование' })).toBeVisible();
+  return region;
+}
 async function loaded() {
-  await within(await screen.findByRole('region', { name: 'Объяснение ИИ' })).findByText(paragraphs[0]);
-  await screen.findByText('Уточните непонятную находку или порядок исправлений. Ответ ИИ — подсказка, не замена проверки источников.');
+  await readExplanation(await selectReportTab('Объяснение ИИ'));
+  await openChat();
 }
 
 it.each([
@@ -330,10 +374,10 @@ it.each([
   preferencesClient.clear();
   const api = mockApi(); api.languageFailure = failure;
   const view = mount();
-  if (failure) await within(await screen.findByRole('region', { name: 'Объяснение ИИ' })).findByRole('alert');
-  else await within(await screen.findByRole('region', { name: 'Объяснение ИИ' })).findByText(paragraphs[0]);
-  await screen.findByText('Уточните непонятную находку или порядок исправлений. Ответ ИИ — подсказка, не замена проверки источников.');
-  const chat = within(screen.getByRole('region', { name: 'Чат по отчёту' }));
+  const aiPanel = await selectReportTab('Объяснение ИИ');
+  if (failure) expect(await within(aiPanel).findByRole('alert')).toBeVisible();
+  else await readExplanation(aiPanel);
+  const chat = within(await openChat());
   fireEvent.change(chat.getByRole('textbox', { name: 'Вопрос чату' }), { target: { value: 'Что проверить?' } });
   fireEvent.click(chat.getByRole('button', { name: 'Отправить вопрос' }));
   if (failure) await chat.findByRole('alert');
@@ -345,12 +389,13 @@ it.each([
   expect(screen.queryByRole('region', { name: /^Перевод / })).not.toBeInTheDocument();
 });
 
-it('autoloads exactly once only after queued becomes completed, after coverage/findings, with independent chat', async () => {
+it('autoloads once on confirmed completion without having to open the AI tab', async () => {
   const api = mockApi();
   api.state = 'queued';
   const view = mount();
-  await screen.findByRole('heading', { name: 'Результат проверки образа' });
+  await screen.findByRole('heading', { name: 'Отчёт по образу', level: 1 });
   await screen.findByRole('navigation', { name: 'Разделы отчёта' });
+  expect(screen.queryByRole('tablist', { name: 'Разделы отчёта' })).not.toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Объяснение ИИ' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Чат по отчёту' })).toBeNull();
   expect(api.requests.some((r) => r.path.includes('/llm/'))).toBe(false);
@@ -358,52 +403,113 @@ it('autoloads exactly once only after queued becomes completed, after coverage/f
   await act(async () => {
     await view.client.invalidateQueries({ predicate: query => query.queryKey[0] === 'live-scans' });
   });
-  await loaded();
-  const coveragePanel = screen.getByText('Подробности · что удалось проверить').closest('details')!;
-  const findings = screen.getByRole('region', { name: 'Находки и исправления' });
-  expect(coveragePanel.compareDocumentPosition(summary()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(findings.compareDocumentPosition(summary()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(api.summaryPosts()).toHaveLength(1);
+  const findings = await screen.findByRole('tabpanel', { name: 'Находки и исправления' });
+  expect(await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' })).toBeVisible();
+  expect(screen.queryByRole('tabpanel', { name: 'Объяснение ИИ' })).not.toBeInTheDocument();
+  await waitFor(() => expect(api.summaryPosts()).toHaveLength(1));
+  expect(api.summaryGets()).toHaveLength(1);
+  expect(findings).toBeVisible();
+  const aiPanel = await selectReportTab('Объяснение ИИ');
+  await readExplanation(aiPanel);
   expect(api.summaryPosts()[0].body).toEqual({
     reportVersion: tuple.reportVersion,
     consent: { accepted: true, policyVersion: context.policyVersion },
   });
-  expect(screen.getAllByRole('region', { name: 'Чат по отчёту' })).toHaveLength(1);
-  expect(summary().contains(screen.getByRole('region', { name: 'Чат по отчёту' }))).toBe(false);
+  const chat = await openChat();
+  expect(screen.getAllByRole('region', { name: 'Чат по отчёту' })).toEqual([chat]);
+  expect(aiPanel).not.toContainElement(chat);
   fireEvent.focus(window);
   fireEvent(window, new Event('online'));
   await act(async () => {
     await view.client.invalidateQueries({ predicate: query => query.queryKey[0] === 'live-scans' });
   });
+  expect(api.summaryGets()).toHaveLength(1);
   expect(api.summaryPosts()).toHaveLength(1);
   expect(api.chatPosts()).toHaveLength(0);
 });
 
-it('has four live navigation links, actual collapsed paragraphs and sources, without a technical AI wall', async () => {
-  mockApi();
+it('uses three linked tabs and a separate chat action without repeating reads or generation', async () => {
+  const user = userEvent.setup();
+  const api = mockApi();
   mount();
-  await loaded();
-  const nav = screen.getByRole('navigation', { name: 'Разделы отчёта' });
-  expect([...nav.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-    ['Находки и исправления', '#scan-a1-findings'],
-    ['Что проверено', '#scan-a1-coverage'],
-    ['Объяснение ИИ', '#scan-a1-ai'],
-    ['Задать вопрос', '#scan-report-chat'],
-  ]);
-  expect(
-    [...summary().querySelectorAll('.scan-summary-explanation > div > p')].map((p) => p.textContent),
-  ).toEqual(paragraphs);
-  expect(summary().querySelector('details')?.open).toBe(false);
-  expect(summary().textContent).not.toMatch(
+  const tablist = within(await screen.findByRole('tablist', { name: 'Разделы отчёта' }));
+  const findings = tablist.getByRole('tab', { name: 'Находки и исправления' });
+  const coverage = tablist.getByRole('tab', { name: 'Что проверено' });
+  const ai = tablist.getByRole('tab', { name: 'Объяснение ИИ' });
+  expect(tablist.getAllByRole('tab')).toEqual([findings, coverage, ai]);
+  const chatLink = screen.getByRole('link', { name: 'Задать вопрос' });
+  expect(chatLink).toHaveAttribute('href', '#scan-report-chat');
+  expect(tablist.queryByRole('link', { name: 'Задать вопрос' })).not.toBeInTheDocument();
+
+  const findingsPanel = screen.getByRole('tabpanel', { name: 'Находки и исправления' });
+  expect(findings).toHaveAttribute('aria-selected', 'true');
+  expect(findings).toHaveAttribute('aria-controls', findingsPanel.id);
+  expect(findingsPanel).toHaveAttribute('aria-labelledby', findings.id);
+  expect(findingsPanel).toBeVisible();
+  expect(screen.getAllByRole('tabpanel')).toEqual([findingsPanel]);
+  await user.click(findings);
+  await user.keyboard('{ArrowRight}');
+  await waitFor(() => expect(coverage).toHaveFocus());
+  expect(findings).toHaveAttribute('aria-selected', 'true');
+  expect(coverage).toHaveAttribute('aria-selected', 'false');
+  await user.keyboard('{Enter}');
+  expect(coverage).toHaveAttribute('aria-selected', 'true');
+  expect(coverage).toHaveFocus();
+  expect(findingsPanel).not.toBeVisible();
+  const coveragePanel = screen.getByRole('tabpanel', { name: 'Что проверено' });
+  expect(screen.getAllByRole('tabpanel')).toEqual([coveragePanel]);
+  expect(within(coveragePanel).getByRole('list', { name: 'Исходы проверок' })).toBeVisible();
+
+  await user.click(ai);
+  const aiPanel = screen.getByRole('tabpanel', { name: 'Объяснение ИИ' });
+  expect(screen.getAllByRole('tabpanel')).toEqual([aiPanel]);
+  expect(coveragePanel).not.toBeVisible();
+  const disclosure = await within(aiPanel).findByText(explanationLabel, { selector: 'summary' });
+  expect(disclosure).toBeVisible();
+  expect(disclosure.closest('details')).not.toHaveAttribute('open');
+  const prose = [...aiPanel.querySelectorAll('.scan-summary-explanation > div > p')];
+  expect(prose.map((p) => p.textContent)).toEqual(paragraphs);
+  for (const paragraph of prose) expect(paragraph).not.toBeVisible();
+  await user.click(disclosure);
+  for (const paragraph of prose) expect(paragraph).toBeVisible();
+  expect(within(aiPanel).getByLabelText('Источники абзаца 1')).toBeVisible();
+  expect(aiPanel.textContent).not.toMatch(
     /OpenRouter|dots-studio|atlas-cloud|no-training|ZDR|бюджет|квот|маршрутизац|гипотез|Пункт 1/i,
   );
-  expect(summary().textContent).not.toContain(tuple.reportVersion);
-  expect(summary().textContent).not.toContain(context.policyVersion);
-  expect(within(summary()).queryByRole('button', { name: /Получить|Обновить условия/ })).toBeNull();
-  const details = screen.getByText('Подробности · точный образ и данные сканирования').closest('details');
-  expect(details?.open).toBe(false);
-  expect(details?.textContent).toContain(id);
-  expect(details?.textContent).toContain(digest);
+  expect(aiPanel.textContent).not.toContain(tuple.reportVersion);
+  expect(aiPanel.textContent).not.toContain(context.policyVersion);
+  expect(within(aiPanel).queryByRole('button', { name: /Получить|Обновить условия/ })).toBeNull();
+  expect(screen.queryByRole('dialog', { name: 'Данные проверки' })).toBeNull();
+  const identity = screen.getByRole('button', { name: 'Данные проверки' });
+  await user.click(identity);
+  const identityDialog = screen.getByRole('dialog', { name: 'Данные проверки' });
+  expect(identityDialog).toHaveTextContent(id);
+  expect(identityDialog).toHaveTextContent(digest);
+  await user.click(within(identityDialog).getByRole('button', { name: 'Закрыть' }));
+  await waitFor(() => expect(identity).toHaveFocus());
+  const chat = await openChat();
+  expect(ai).toHaveAttribute('aria-selected', 'true');
+  const data = within(chat).getByRole('button', { name: 'Данные и использование' });
+  await user.click(data);
+  const dataDialog = screen.getByRole('dialog', { name: 'Данные и использование' });
+  expect(dataDialog).toHaveTextContent(publicDisclosure.provider);
+  expect(dataDialog).toHaveTextContent(publicDisclosure.model);
+  expect(dataDialog).toHaveTextContent(tuple.reportVersion);
+  await user.click(within(dataDialog).getByRole('button', { name: 'Закрыть' }));
+  await waitFor(() => expect(data).toHaveFocus());
+  const settledRequests = api.requests.slice();
+  const chatDialog = screen.getByRole('dialog', { name: 'Ассистент отчёта' });
+  await user.click(within(chatDialog).getByRole('button', { name: 'Свернуть чат' }));
+  expect(chatDialog).not.toBeVisible();
+  expect(chatLink).toHaveFocus();
+  await user.click(coverage);
+  await user.click(ai);
+  expect(within(screen.getByRole('tabpanel', { name: 'Объяснение ИИ' })).getByText(paragraphs[0])).toBeVisible();
+  expect(await openChat()).toBe(chat);
+  expect(api.requests).toEqual(settledRequests);
+  expect(api.summaryGets()).toHaveLength(1);
+  expect(api.summaryPosts()).toHaveLength(1);
+  expect(api.chatPosts()).toHaveLength(0);
 });
 
 it('recovers the current report after a fresh owner session without another generation POST', async () => {
@@ -416,45 +522,49 @@ it('recovers the current report after a fresh owner session without another gene
   mount();
   await loaded();
   expect(api.summaryPosts()).toHaveLength(1);
-  expect(api.requests.filter((r) => r.path.endsWith('/llm/summary') && r.method === 'GET')).toHaveLength(2);
+  expect(api.summaryGets()).toHaveLength(2);
 });
 
 it('keeps findings and an operational separate chat when AI summary fails; only a manual retry generates again', async () => {
   const api = mockApi();
   api.failSummary = true;
   mount();
-  expect(
-    await within(await screen.findByRole('region', { name: 'Объяснение ИИ' })).findByRole('alert'),
-  ).toHaveTextContent('Не удалось получить разбор ИИ');
-  await screen.findByText(row.cveId, { selector: '.scan-vuln-row__headline > span' });
-  const coverage = screen.getByText('Подробности · что удалось проверить');
-  fireEvent.click(coverage);
-  expect(within(coverage.closest('details')!).getByText('Уязвимости')).toBeVisible();
-  await screen.findByText('Уточните непонятную находку или порядок исправлений. Ответ ИИ — подсказка, не замена проверки источников.');
-  const chat = within(screen.getByRole('region', { name: 'Чат по отчёту' }));
+  const aiPanel = await selectReportTab('Объяснение ИИ');
+  expect(await within(aiPanel).findByRole('alert')).toHaveTextContent('Не удалось получить разбор ИИ');
+  const findings = await selectReportTab('Находки и исправления');
+  expect(await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' })).toBeVisible();
+  const coverage = await selectReportTab('Что проверено');
+  const disclosure = within(coverage).getByText('Исходы и ограничения проверок', { selector: 'summary' });
+  expect(disclosure.closest('details')).toHaveAttribute('open');
+  expect(within(disclosure.closest('details')!).getByText('Уязвимости')).toBeVisible();
+  const chat = within(await openChat());
   fireEvent.change(chat.getByRole('textbox', { name: 'Вопрос чату' }), {
     target: { value: 'Что исправить первым?' },
   });
   fireEvent.click(chat.getByRole('button', { name: 'Отправить вопрос' }));
-  await chat.findByText('Проверьте обновление пакета, затем пересоберите образ.');
+  expect(await chat.findByText('Проверьте обновление пакета, затем пересоберите образ.')).toBeVisible();
+  await selectReportTab('Объяснение ИИ');
   expect(api.chatPosts()).toHaveLength(1);
   expect(api.summaryPosts()).toHaveLength(1);
-  expect(within(summary()).queryByText(paragraphs[0])).toBeNull();
+  expect(within(aiPanel).queryByText(paragraphs[0])).not.toBeInTheDocument();
   expect(document.body.textContent).not.toContain('PRIVATE_CANARY');
   api.failSummary = false;
-  fireEvent.click(within(summary()).getByRole('button', { name: 'Повторить разбор' }));
-  await within(summary()).findByText(paragraphs[0]);
+  fireEvent.click(within(aiPanel).getByRole('button', { name: 'Повторить разбор' }));
+  await readExplanation(aiPanel);
   expect(api.summaryPosts()).toHaveLength(2);
   expect(api.chatPosts()).toHaveLength(1);
 });
 
-it('keeps a successful summary and findings visible if the independent chat cannot connect', async () => {
+it('keeps the summary and findings readable in their tabs if independent chat cannot connect', async () => {
   const api = mockApi();
   api.chatAvailable = false;
   mount();
-  await within(await screen.findByRole('region', { name: 'Объяснение ИИ' })).findByText(paragraphs[0]);
-  await screen.findByText(row.cveId, { selector: '.scan-vuln-row__headline > span' });
-  expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toBeVisible();
+  await readExplanation(await selectReportTab('Объяснение ИИ'));
+  await openChat({ hasDisclosure: false });
+  const findings = await selectReportTab('Находки и исправления');
+  expect(await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' })).toBeVisible();
+  const aiPanel = await selectReportTab('Объяснение ИИ');
+  expect(within(aiPanel).getByText(paragraphs[0])).toBeVisible();
   await waitFor(() =>
     expect(screen.getByRole('status', { name: 'Состояние подключения чата' })).not.toHaveTextContent(
       'Подключаем',
@@ -471,17 +581,19 @@ it.each([row.fixedVersion, null])(
     api.fixedVersion = fixedVersion;
     mount();
     const text = summaryReply(tuple, fixedVersion).hypotheses[0].text;
-    await within(await screen.findByRole('region', { name: 'Объяснение ИИ' })).findByText(text);
-    const toggle = within(summary()).getByText('Прочитать объяснение и проверить его источники');
-    expect(toggle.closest('details')?.open).toBe(false);
-    fireEvent.click(toggle);
-    const sources = within(summary()).getByLabelText('Источники абзаца 1');
+    const aiPanel = await selectReportTab('Объяснение ИИ');
+    await readExplanation(aiPanel, text);
+    const sources = within(aiPanel).getByLabelText('Источники абзаца 1');
     expect(sources.querySelector('[data-finding-id]')).toHaveAttribute('data-finding-id', findingId);
     const link = within(sources).getByRole('link', { name: 'Открыть раздел «Уязвимости пакетов»' });
     expect(link).toHaveAttribute('href', '#scan-report-vulnerabilities');
     fireEvent.click(link);
-    await waitFor(() => expect(document.getElementById('scan-report-vulnerabilities-heading')).toHaveFocus());
-    expect(document.getElementById('scan-report-vulnerabilities')).toHaveTextContent(row.cveId);
+    const findings = await screen.findByRole('tabpanel', { name: 'Находки и исправления' });
+    const heading = document.getElementById('scan-report-vulnerabilities-heading');
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(findings).toContainElement(heading);
+    expect(heading).toBeVisible();
+    expect(await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' })).toBeVisible();
     expect(api.requests.some((r) => r.path.endsWith('/vuln?limit=50'))).toBe(true);
     expect(api.summaryPosts()).toHaveLength(1);
   },
@@ -508,10 +620,12 @@ it.each(['partial-trio', 'credential-name', 'invalid-version', 'foreign-source',
       ],
     });
     mount();
-    await within(await screen.findByRole('region', { name: 'Объяснение ИИ' })).findByRole('alert');
-    await screen.findByText(row.cveId, { selector: '.scan-vuln-row__headline > span' });
-    await screen.findByText('Уточните непонятную находку или порядок исправлений. Ответ ИИ — подсказка, не замена проверки источников.');
-    expect(within(summary()).queryByText(paragraphs[0])).toBeNull();
+    const aiPanel = await selectReportTab('Объяснение ИИ');
+    expect(await within(aiPanel).findByRole('alert')).toBeVisible();
+    expect(within(aiPanel).queryByText(paragraphs[0])).not.toBeInTheDocument();
+    const findings = await selectReportTab('Находки и исправления');
+    expect(await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' })).toBeVisible();
+    await openChat();
     expect(document.body.textContent).not.toContain('PRIVATE_CANARY');
     expect(api.summaryPosts()).toHaveLength(1);
     expect(api.chatPosts()).toHaveLength(0);
@@ -528,19 +642,45 @@ it('does not migrate old consent or generate until one explicit enable click sav
   localStorage.setItem('report-preferences:v1:alice', raw);
   const api = mockApi();
   mount();
-  const enable = await screen.findByRole('button', { name: 'Включить авторазбор' });
+  const aiPanel = await selectReportTab('Объяснение ИИ');
+  const enable = await within(aiPanel).findByRole('button', { name: 'Включить авторазбор' });
   await waitFor(() => expect(enable).toBeEnabled());
-  await screen.findByText('Уточните непонятную находку или порядок исправлений. Ответ ИИ — подсказка, не замена проверки источников.');
-  expect(within(summary()).getByRole('button', { name: 'Проверить сохранённый разбор' })).toBeEnabled();
-  expect(within(summary()).getByRole('button', { name: 'Включить авторазбор' })).toBe(enable);
-  expect(within(summary()).getByText(/Находки отчёта, имена пакетов и версии/)).toBeVisible();
+  const chat = within(await openChat());
+  const editor = chat.getByRole('textbox', { name: 'Вопрос чату' });
+  const send = chat.getByRole('button', { name: 'Отправить вопрос' });
+  const draft = 'Что проверить первым?';
+  fireEvent.change(editor, { target: { value: draft } });
+  expect(send).toBeEnabled();
+  expect(within(aiPanel).getByRole('button', { name: 'Проверить сохранённый разбор' })).toBeEnabled();
+  expect(within(aiPanel).getByRole('button', { name: 'Включить авторазбор' })).toBe(enable);
+  expect(enable).toHaveAccessibleDescription(/очищенные находки.*имена пакетов.*хранение возможно/);
   expect(localStorage.getItem('report-preferences:v1:alice')).toBe(raw);
   expect(readReportPreferences().authorized).toBe(false);
   expect(api.requests.filter((request) => request.method === 'POST')).toHaveLength(0);
   expect(api.summaryPosts()).toHaveLength(0);
   expect(api.requests.some((r) => r.path.endsWith('/llm/usage'))).toBe(false);
+  const beforeOptIn = api.requests.length;
   fireEvent.click(enable);
-  await loaded();
+  await readExplanation(aiPanel);
+
+  expect(chat.getByRole('alert')).toHaveTextContent('Обновите историю перед отправкой');
+  expect(chat.queryByText(/Отправка кнопкой или Enter — согласие на передачу провайдеру/)).not.toBeInTheDocument();
+  expect(chat.getByRole('textbox', { name: 'Вопрос чату' })).toBe(editor);
+  expect(editor).toHaveValue(draft);
+  expect(send).toBeDisabled();
+  fireEvent.submit(chat.getByRole('form', { name: 'Отправка вопроса по отчёту' }));
+  expect(api.requests.slice(beforeOptIn).some(({ path }) => /\/llm\/(chat(?:\/|$)|history$|readiness$)/.test(path))).toBe(false);
+
+  const beforeRetry = api.requests.length;
+  fireEvent.click(chat.getByRole('button', { name: 'Повторить загрузку' }));
+  await waitFor(() => expect(send).toBeEnabled());
+  expect(send).toHaveAccessibleDescription(/провайдеру OpenRouter.*очищенный вопрос/);
+  expect(chat.queryByRole('alert')).not.toBeInTheDocument();
+  expect(editor).toHaveValue(draft);
+  const retryRequests = api.requests.slice(beforeRetry);
+  expect(retryRequests.some(({ path }) => path.endsWith('/llm/history'))).toBe(true);
+  expect(retryRequests.every(({ method }) => method === 'GET')).toBe(true);
+
   expect(readReportPreferences()).toMatchObject({
     language: 'original',
     autoSummary: true,
@@ -552,6 +692,15 @@ it('does not migrate old consent or generate until one explicit enable click sav
     language: 'original',
     autoSummary: true,
   });
+  const settledRequests = api.requests.slice();
+  await selectReportTab('Находки и исправления');
+  const reopenedAi = await selectReportTab('Объяснение ИИ');
+  expect(within(reopenedAi).getByText(paragraphs[0])).toBeVisible();
+  expect(within(reopenedAi).queryByRole('button', { name: 'Включить авторазбор' })).not.toBeInTheDocument();
+  expect(chat.getByRole('textbox', { name: 'Вопрос чату' })).toBe(editor);
+  expect(editor).toHaveValue(draft);
+  expect(send).toBeEnabled();
+  expect(api.requests).toEqual(settledRequests);
   expect(api.summaryPosts()).toHaveLength(1);
   expect(api.chatPosts()).toHaveLength(0);
 });
@@ -561,24 +710,32 @@ it('generates once for each new report scope, without sending a chat question au
   mount();
   await loaded();
   fireEvent.click(screen.getByRole('link', { name: 'Другой скан' }));
-  await within(await screen.findByRole('region', { name: 'Объяснение ИИ' })).findByText(
-    'Приоритет другого отчёта: проверьте исходную находку.',
-  );
-  await screen.findByText('Уточните непонятную находку или порядок исправлений. Ответ ИИ — подсказка, не замена проверки источников.');
+  const aiPanel = await selectReportTab('Объяснение ИИ');
+  await readExplanation(aiPanel, 'Приоритет другого отчёта: проверьте исходную находку.');
+  await openChat();
   expect(api.summaryPosts().map((r) => r.path)).toEqual([
     `/api/v1/browser/scans/${id}/llm/summary`,
     `/api/v1/browser/scans/${other}/llm/summary`,
   ]);
-  expect(within(summary()).queryByText(paragraphs[0])).toBeNull();
+  expect(within(aiPanel).queryByText(paragraphs[0])).not.toBeInTheDocument();
   expect(api.chatPosts()).toHaveLength(0);
 });
 
-it('demo navigation contains findings and coverage and makes no LLM requests even with saved opt-in', async () => {
+it('completed demo has two tabs and no assistant or LLM requests even with saved opt-in', async () => {
   const api = mockApi();
   mount(true);
-  const nav = await screen.findByRole('navigation', { name: 'Разделы отчёта' });
-  expect([...nav.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['Находки и исправления', 'Что проверено']);
-  expect(screen.queryByRole('region', { name: 'Объяснение ИИ' })).toBeNull();
-  expect(screen.queryByRole('region', { name: 'Чат по отчёту' })).toBeNull();
+  const tabs = within(await screen.findByRole('tablist', { name: 'Разделы отчёта' }));
+  expect(tabs.getAllByRole('tab')).toEqual([
+    tabs.getByRole('tab', { name: 'Находки и исправления', selected: true }),
+    tabs.getByRole('tab', { name: 'Что проверено', selected: false }),
+  ]);
+  const findings = screen.getByRole('tabpanel', { name: 'Находки и исправления' });
+  expect(findings).toBeVisible();
+  const coverage = await selectReportTab('Что проверено');
+  expect(within(coverage).getByText('Исходы и ограничения проверок', { selector: 'summary' })).toBeVisible();
+  expect(findings).not.toBeVisible();
+  expect(document.getElementById('scan-a1-ai')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Задать вопрос' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Открыть чат по отчёту' })).not.toBeInTheDocument();
   expect(api.requests).toHaveLength(0);
 });

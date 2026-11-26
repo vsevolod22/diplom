@@ -25,7 +25,8 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .home__marquee[data-marquee-pass] > .home__marquee-item {
-    animation: home-marquee-pass 4.2s linear 1 forwards;
+    /* Keep the one-shot decoration below five seconds without a pause control. */
+    animation: home-marquee-pass 4.9s linear 1 forwards;
   }
 }
 

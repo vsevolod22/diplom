@@ -18,6 +18,7 @@ await new Promise((resolve, reject) => {
 const ephemeralPort = reservation.address().port;
 await new Promise((resolve, reject) => reservation.close((error) => (error ? reject(error) : resolve())));
 const server = await createServer({
+  mode: 'test',
   configFile: false,
   root,
   plugins: [tailwindcss()],
@@ -41,7 +42,7 @@ try {
   assert(![8080, 8081].includes(address.port));
   const origin = `http://127.0.0.1:${address.port}`;
   browser = await chromium.launch({ headless: true });
-  for (const width of [375, 1280]) {
+  for (const width of [360, 1280]) {
     const context = await browser.newContext({
       viewport: { width, height: 900 },
       reducedMotion: 'reduce',
@@ -325,6 +326,168 @@ try {
         await page.keyboard.press('Escape');
         await expect(launcher).toBeFocused();
       });
+    });
+    for (const height of [900, 600]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`${fixture}?long-transcript`);
+      await check(`regression: long transcript keeps composer/utilities separate at ${height}px height (synthetic panel hierarchy)`, async () => {
+        await expect(textbox()).toHaveAttribute('contenteditable', 'true');
+        await expect(page.locator('.scan-chat-conversation > article')).toHaveCount(24);
+        await page.evaluate(() => document.fonts.ready);
+        const measure = () => page.evaluate(() => {
+          const rect = element => element.getBoundingClientRect().toJSON();
+          const get = selector => document.querySelector(selector);
+          const form = get('.scan-a1__chat > form');
+          const content = get('.scan-chat-content');
+          return {
+            widget: rect(get('.scan-chat-widget')),
+            content: rect(content),
+            contentClientHeight: content.clientHeight,
+            contentScrollHeight: content.scrollHeight,
+            form: rect(form),
+            formClientHeight: form.clientHeight,
+            formScrollHeight: form.scrollHeight,
+            formScrollTop: form.scrollTop,
+            formOverflowY: getComputedStyle(form).overflowY,
+            policy: rect(get('.scan-chat-paid-notice')),
+            children: [...form.children]
+              .filter(element => !element.hidden && !element.classList.contains('scan-chat-sr-only') && element.getBoundingClientRect().height > 0)
+              .map(element => ({ tag: element.tagName, className: element.className, ...rect(element) })),
+            field: rect(get('.scan-chat-compose-field')),
+            editor: rect(get('.scan-chat-editor')),
+            toolbar: rect(get('.scan-chat-editor__toolbar')),
+            textbox: rect(get('.scan-chat-editor [role="textbox"]')),
+            actions: rect(get('.scan-chat-compose-actions')),
+            send: rect(get('.scan-chat-send')),
+            utilities: rect(get('.scan-chat-utilities')),
+            utilityTargets: [...get('.scan-chat-utilities').querySelectorAll('button, summary')].map(rect),
+          };
+        });
+        const contains = (parent, child) => child.left >= parent.left - 1 && child.top >= parent.top - 1 && child.right <= parent.right + 1 && child.bottom <= parent.bottom + 1;
+        const assertLayout = bounds => {
+          const diagnostic = JSON.stringify(bounds);
+          assert(contains({ left: 0, top: 0, right: width, bottom: height }, bounds.widget), `widget outside viewport: ${diagnostic}`);
+          assert(bounds.contentClientHeight >= 80, `transcript lost its usable height: ${diagnostic}`);
+          assert(bounds.contentScrollHeight > bounds.contentClientHeight * 4, `fixture must exert long-history flex pressure: ${diagnostic}`);
+          assert(bounds.content.bottom <= bounds.form.top + 1, `transcript overlaps form: ${diagnostic}`);
+          for (const child of bounds.children) {
+            // Only the policy may initially extend below the low-height form's
+            // scrollport. The writing surface/send must still fit without scrolling.
+            if (height === 600 && child.className === 'scan-chat-paid-notice' && child.bottom > bounds.form.bottom + 1) {
+              assert.equal(bounds.formOverflowY, 'auto', `policy overflow must be clipped by its scrollable form: ${diagnostic}`);
+              assert(bounds.formScrollHeight > bounds.formClientHeight + 1, `overflowing policy must be in the form's scroll range: ${diagnostic}`);
+              assert(child.left >= bounds.form.left - 1 && child.right <= bounds.form.right + 1 && child.top >= bounds.form.top - 1, `policy may only overflow below the scrollport: ${diagnostic}`);
+            } else {
+              assert(contains(bounds.form, child), `form child escapes form: ${JSON.stringify({ form: bounds.form, child, editor: bounds.editor, send: bounds.send, utilities: bounds.utilities })}`);
+            }
+          }
+          for (const key of ['form', 'field', 'editor', 'textbox', 'actions', 'send', 'utilities']) assert(contains(bounds.widget, bounds[key]), `${key} escapes widget: ${diagnostic}`);
+          assert(contains(bounds.form, bounds.field), `writing surface escapes form: ${diagnostic}`);
+          assert(contains(bounds.field, bounds.editor) && contains(bounds.field, bounds.actions), `editor/send footer escapes field: ${diagnostic}`);
+          assert(bounds.textbox.right <= bounds.send.left && bounds.toolbar.bottom <= bounds.send.top,
+            `send crosses into text or formatting controls: ${diagnostic}`);
+          assert(bounds.send.bottom <= bounds.textbox.bottom, `send should sit beside the textbox: ${diagnostic}`);
+          assert(contains(bounds.actions, bounds.send), `send escapes its footer: ${diagnostic}`);
+          assert(bounds.send.width >= 44 && bounds.send.height >= 44, `send target smaller than 44px: ${diagnostic}`);
+          assert(bounds.form.bottom <= bounds.utilities.top + 1, `utilities cover form: ${diagnostic}`);
+          assert(bounds.field.bottom <= bounds.utilities.top + 1, `utilities cover overflowing editor: ${diagnostic}`);
+          for (const target of bounds.utilityTargets) assert(contains(bounds.utilities, target) && contains(bounds.widget, target), `utility target escapes row/widget: ${diagnostic}`);
+        };
+        const initial = await measure();
+        assertLayout(initial);
+        // A browser-only negative control proves this fixture detects the previous
+        // auto-basis/shrinking-form regression; no production CSS is modified.
+        if (height === 900) {
+          const oldFlex = await page.addStyleTag({ content: '.scan-chat-widget .scan-chat-content { flex: 1 1 auto; } .scan-chat-widget .scan-a1__compose { flex: 0 1 auto; }' });
+          try {
+            const regressed = await measure();
+            assert(regressed.children.some(child => !contains(regressed.form, child)) || regressed.field.bottom > regressed.utilities.top + 1, 'synthetic long history must reproduce the old overlapping flex layout');
+          } finally {
+            await oldFlex.evaluate(element => element.remove());
+          }
+          assertLayout(await measure());
+        }
+        await page.locator('.scan-chat-content').evaluate(element => { element.scrollTop = element.scrollHeight; });
+        const scrolled = await measure();
+        assertLayout(scrolled);
+        assert(Math.abs(scrolled.form.top - initial.form.top) <= 1, 'reading long history must not move the composer');
+        if (height === 600) {
+          const form = page.locator('.scan-a1__chat > form');
+          const policy = form.locator('.scan-chat-paid-notice');
+          assert.equal(initial.formOverflowY, 'auto', 'low-height form must clip overflow with an auto scrollport');
+          try {
+            await policy.evaluate(element => element.scrollIntoView({ block: 'end', inline: 'nearest', behavior: 'instant' }));
+            const reached = await measure();
+            assert(contains(reached.form, reached.policy), `policy must fit inside the form after scrolling: ${JSON.stringify(reached)}`);
+            assert(contains(reached.widget, reached.policy), 'scrolled policy escapes widget');
+            if (!contains(initial.form, initial.policy)) assert(reached.formScrollTop > initial.formScrollTop, 'reaching clipped policy must actually scroll the form');
+            assert(Math.abs(reached.form.top - initial.form.top) <= 1 && Math.abs(reached.form.bottom - initial.form.bottom) <= 1, 'policy scroll must not move/resize form');
+            assert(Math.abs(reached.utilities.top - initial.utilities.top) <= 1, 'policy scroll must not move utilities');
+            assert(reached.form.bottom <= reached.utilities.top + 1 && reached.policy.bottom <= reached.utilities.top + 1, 'utilities overlap scrolled form/policy');
+            for (const target of reached.utilityTargets) assert(contains(reached.utilities, target) && contains(reached.widget, target), 'utility escapes its row/widget after policy scroll');
+            await policy.evaluate(element => {
+              const form = element.closest('form');
+              if (!form || getComputedStyle(form).overflowY !== 'auto' || !form.contains(element)) throw new Error('Policy lacks its clipping auto-scroll ancestor');
+              const bounds = element.getBoundingClientRect();
+              const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+              if (!hit || !element.contains(hit)) throw new Error(`Visible policy is intercepted by ${hit?.outerHTML.slice(0, 300)}`);
+            });
+          } finally {
+            await form.evaluate(element => { element.scrollTop = 0; });
+          }
+          // Restore and recheck the strict initial editor/send/utility geometry
+          // before the independent raw-coordinate control-click regression.
+          assertLayout(await measure());
+        }
+      });
+      await check(`regression: long-history send and utility center clicks are not intercepted at ${height}px height (synthetic panel hierarchy)`, async () => {
+        // Independently exercise clicks even if the strict geometry check failed.
+        // Raw center-coordinate clicks intentionally avoid Playwright's automatic
+        // scrolling/actionability retries, which could conceal an overlapping editor.
+        const clickUncovered = async locator => {
+          const target = await locator.boundingBox();
+          assert(target);
+          await locator.evaluate(element => {
+            const bounds = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+            if (!hit || !element.contains(hit)) throw new Error(`Control is intercepted by ${hit?.outerHTML.slice(0, 300)}`);
+          });
+          await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2);
+        };
+        await expect(page.getByTestId('layout-submissions')).toHaveText('0');
+        await clickUncovered(page.getByRole('button', { name: 'Отправить вопрос', exact: true }));
+        await expect(page.getByTestId('layout-submissions')).toHaveText('1');
+        await clickUncovered(page.getByRole('button', { name: 'Обновить историю', exact: true }));
+        await expect(page.getByTestId('layout-utility-clicks')).toHaveText('1');
+        await clickUncovered(page.getByRole('button', { name: 'Данные и использование', exact: true }));
+        await expect(page.getByRole('dialog', { name: 'Данные и использование', exact: true })).toBeVisible();
+        await page.locator('.scan-info-dialog__close').click();
+        await expect(page.getByRole('dialog', { name: 'Данные и использование', exact: true })).toHaveCount(0);
+        await expect(page.getByTestId('layout-submissions')).toHaveText('1');
+      });
+    }
+    await page.setViewportSize({ width, height: 360 });
+    await page.goto(`${fixture}?long-transcript`);
+    await check('regression: short viewport contains utilities and keeps send keyboard-reachable', async () => {
+      const widget = page.getByRole('dialog', { name: 'Ассистент отчёта' });
+      const utilities = widget.locator('.scan-chat-utilities');
+      const send = widget.getByRole('button', { name: 'Отправить вопрос', exact: true });
+      await expect(textbox()).toHaveAttribute('contenteditable', 'true');
+      await page.evaluate(() => document.fonts.ready);
+      const bounds = await widget.boundingBox();
+      const footer = await utilities.boundingBox();
+      assert(bounds && footer);
+      assert(footer.y + footer.height <= bounds.y + bounds.height + 1,
+        `utility row escapes short widget: ${JSON.stringify({ bounds, footer })}`);
+      await textbox().focus();
+      await page.keyboard.press('Tab');
+      await expect(send).toBeFocused();
+      assert(await send.evaluate(element => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }), 'Tab must scroll the clipped send control into view');
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('layout-submissions')).toHaveText('1');
     });
     await check('no browser exceptions or API/external requests', async () => {
       assert.deepEqual(errors, []);

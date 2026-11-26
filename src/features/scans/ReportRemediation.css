@@ -12,7 +12,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 12px;
-  margin-block: 12px;
+  margin: 12px 0 0;
 }
 
 .report-remediation__versions > div {
@@ -38,10 +38,23 @@
   line-height: 1.6;
 }
 
-.report-remediation a {
+.report-remediation__navigation {
+  margin-block-start: 4px;
+}
+
+.report-remediation__navigation a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+}
+
+.report-remediation__navigation small {
+  display: block;
+}
+
+.report-remediation code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* Rich source cards belong to the summary; other source consumers keep their layout. */
@@ -75,9 +88,7 @@
 }
 
 .scan-summary-panel .report-remediation__versions {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 1px;
-  margin: 16px 0;
   padding: 1px;
   border: 1px solid var(--summary-line);
   border-radius: 6px;
@@ -103,31 +114,28 @@
 }
 
 .scan-summary-panel .report-remediation code {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
   font-size: 0.8125rem;
   color: inherit;
 }
 
-.scan-summary-panel .report-remediation .report-remediation__caveat {
-  color: var(--summary-muted);
+.report-remediation .report-remediation__conflict {
+  margin-block: 8px 0;
 }
 
-.scan-summary-panel .report-remediation .report-remediation__action {
-  padding: 12px 14px;
-  border-left: 2px solid var(--summary-violet);
-  background: var(--summary-surface);
+.scan-summary-panel .report-remediation .report-remediation__conflict {
   color: var(--summary-ink);
 }
 
-.scan-summary-panel .report-remediation__navigation a {
+.scan-summary-panel .report-remediation__navigation {
   font-size: 0.8125rem;
-  font-weight: 600;
   line-height: 1.6;
 }
 
-.scan-summary-panel .report-remediation small {
-  display: block;
+.scan-summary-panel .report-remediation__navigation a {
+  font-weight: 600;
+}
+
+.scan-summary-panel .report-remediation__navigation small {
   color: var(--summary-muted);
   font-size: 0.75rem;
   line-height: 1.7;

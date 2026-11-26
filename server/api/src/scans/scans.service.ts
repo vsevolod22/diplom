@@ -427,6 +427,30 @@ export class ScansService {
     return { ...result, coverage: ledger?.result(scanId, identity.subject) ?? null };
   }
 
+  sbomDependencies(identity: Identity, scanId: string) {
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(scanId)) throw new NotFoundException();
+    const ledger = this.ledgerStore.ledger;
+    if (!ledger) throw unavailable();
+    const notChecked = { outcome: 'unavailable', scanId, reason: 'SBOM_NOT_CHECKED' } as const;
+    const noGraph = { outcome: 'unavailable', scanId, reason: 'NO_GRAPH' } as const;
+    return ledger.readReportSnapshot(() => {
+      const scan = ledger.snapshot(scanId, identity.subject);
+      if (!scan) throw new NotFoundException();
+      if (!['completed', 'partial', 'failed', 'cancelled'].includes(scan.state)) return notChecked;
+
+      // Only the validated archive result can supply a graph. Legacy rows can
+      // distinguish a flat checked SBOM from a scan with no checked SBOM.
+      const result = ledger.archiveResult(scanId, identity.subject)?.sbom;
+      if (!result) return ledger.sbom(scanId, identity.subject, 0, 1)?.outcome === 'checked' ? noGraph : notChecked;
+      if (result.outcome !== 'checked') return notChecked;
+      const { image, platform, os, components, dependencyGraph } = result.sbom;
+      if (!dependencyGraph) return noGraph;
+      // Edge indices refer to the original component order, not a flat report page.
+      return { outcome: 'available' as const, scanId, image, platform, os, components,
+        dependencyGraph: { version: dependencyGraph.version, edges: dependencyGraph.edges } };
+    });
+  }
+
   sbom(identity: Identity, scanId: string, cursor: string | undefined, limit: string | undefined) {
     if (!/^[a-f0-9-]{36}$/.test(scanId)) throw new NotFoundException();
     if (cursor !== undefined && !/^(0|[1-9]\d{0,5})$/.test(cursor) ||

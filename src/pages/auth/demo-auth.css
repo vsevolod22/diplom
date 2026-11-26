@@ -743,6 +743,18 @@
 .demo-auth__panel .demo-auth__chat-consent p {
   margin: 0;
 }
+.demo-auth__panel .demo-auth__chat-consent .demo-auth__error {
+  margin-top: 4px;
+  padding: 8px 12px;
+}
+.demo-auth__chat-consent h3:focus-visible {
+  outline: 2px solid #d5fb57;
+  outline-offset: 3px;
+}
+.demo-auth__chat-consent button[aria-disabled='true'] {
+  color: #c2bfd1;
+  cursor: wait;
+}
 .demo-auth__preferences > .demo-auth__disclosure {
   min-height: 76px;
 }

@@ -13,6 +13,10 @@ function pageTitle(path: string): string {
     '/account': 'Аккаунт',
     '/scans': 'Мои проверки',
     '/scans/new': 'Новая проверка',
+    '/scans/compare': 'Сравнение проверок',
+    '/scans/timeline': 'Хронология проверок',
+    '/demo/scans/compare': 'Демо сравнения проверок',
+    '/demo/scans/timeline': 'Демо хронологии проверок',
     '/demo/scans': 'Демонстрация проверок',
     '/demo/scans/new': 'Демонстрация создания проверки',
   };

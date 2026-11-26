@@ -94,7 +94,7 @@ const translationReadiness = {
 const test = base.extend<{ reportReads: URL[] }>({
   reportReads: async ({ baseURL, context }, run) => {
     const origin = new URL(baseURL ?? '');
-    if (origin.origin !== 'http://127.0.0.1:4178') {
+    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin.origin)) {
       throw new Error('Run this fixture only against the local Playwright web server');
     }
     const reads: URL[] = [];
@@ -180,58 +180,58 @@ test.use({ serviceWorkers: 'block', viewport: { width: 390, height: 700 } });
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   test.describe(`report anchor with ${reducedMotion}`, () => {
-    test('reaches coverage with the requested motion behavior', async ({ page, reportReads }) => {
+    test('selects coverage and reveals its stable anchor without reloading the report', async ({ page, reportReads }) => {
       await page.emulateMedia({ reducedMotion });
       await page.goto(reportPath);
       expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(
         reducedMotion === 'reduce',
       );
-      await expect(page.getByText(finding.packageName, { exact: true })).toBeVisible();
-      expect(reportReads.some((url) => url.pathname === apiPath)).toBe(true);
-
-      const navigation = page.getByRole('navigation', { name: 'Разделы отчёта' });
-      const link = navigation.getByRole('link', { name: 'Что проверено', exact: true });
+      const tabs = page.getByRole('tablist', { name: 'Разделы отчёта' });
+      const findingsTab = tabs.getByRole('tab', { name: 'Находки и исправления', exact: true });
+      const coverageTab = tabs.getByRole('tab', { name: 'Что проверено', exact: true });
+      const findings = page.getByRole('tabpanel', { name: 'Находки и исправления', exact: true });
+      const packageName = findings.getByText(finding.packageName, { exact: true });
+      const coverage = page.getByRole('tabpanel', { name: 'Что проверено', exact: true });
+      const link = page.getByRole('link', { name: 'Что осталось непроверенным', exact: true });
       const target = page.locator('#scan-a1-coverage');
+      await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
+      await expect(packageName).toBeVisible();
+      await expect(target).toBeHidden();
       await expect(link).toHaveAttribute('href', '#scan-a1-coverage');
-      const smooth = reducedMotion === 'no-preference';
-      await expect(page.locator('html')).toHaveCSS('scroll-behavior', smooth ? 'smooth' : 'auto');
-      await link.scrollIntoViewIfNeeded();
-      await expect(target).not.toBeInViewport();
+      await expect(page.locator('html')).toHaveCSS(
+        'scroll-behavior',
+        reducedMotion === 'no-preference' ? 'smooth' : 'auto',
+      );
+      const resultReads = () => reportReads.filter((url) => [apiPath, `${apiPath}/vuln`].includes(url.pathname));
+      const beforeNavigation = resultReads().map(String);
+      expect(beforeNavigation).toHaveLength(2);
 
-      // Sample the native anchor scroll from activation to scrollend, not Playwright's click auto-scroll.
-      const trace = await link.evaluateHandle((element) => {
-        const state = { start: 0, end: 0, positions: [] as number[], done: false };
-        element.addEventListener(
-          'click',
-          () => {
-            state.start = window.scrollY;
-            const sample = () => state.positions.push(window.scrollY);
-            document.addEventListener('scroll', sample);
-            document.addEventListener(
-              'scrollend',
-              () => {
-                document.removeEventListener('scroll', sample);
-                state.end = window.scrollY;
-                state.done = true;
-              },
-              { once: true },
-            );
-          },
-          { once: true },
-        );
-        return state;
-      });
+      await coverageTab.click();
+      await expect(page).toHaveURL(`${reportPath}#scan-tab-coverage`);
+      await expect(coverage).toBeVisible();
+      await expect(page.getByRole('tabpanel')).toHaveCount(1);
+      await expect(page.getByRole('combobox', { name: 'Показать находки', exact: true })).toHaveCount(0);
+      await target.click();
+      await expect(target.locator('..')).not.toHaveAttribute('open');
+      await findingsTab.click();
+      await expect(packageName).toBeVisible();
+      await expect(target).toBeHidden();
+
+      // The completed report handles this legacy anchor in the router, not with a native hash scroll.
       await link.click();
       await expect(page).toHaveURL(`${reportPath}#scan-a1-coverage`);
-      await expect.poll(() => trace.evaluate((state) => state.done)).toBe(true);
+      await expect(coverageTab).toHaveAttribute('aria-selected', 'true');
+      await expect(target).toBeFocused();
       await expect(target).toBeInViewport();
-      const { start, end, positions } = await trace.jsonValue();
-      await trace.dispose();
-      expect(end).toBeGreaterThan(start);
-      expect(
-        positions.some((y) => y > start && y < end),
-        'intermediate scroll position',
-      ).toBe(smooth);
+      await expect(coverage.getByRole('list', { name: 'Исходы проверок', exact: true })).toBeVisible();
+      await expect(findings).toHaveCount(0);
+      await page.goBack();
+      await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
+      await expect(packageName).toBeVisible();
+      await page.goForward();
+      await expect(coverageTab).toHaveAttribute('aria-selected', 'true');
+      await expect(target).toBeFocused();
+      expect(resultReads().map(String)).toEqual(beforeNavigation);
     });
   });
 }
@@ -241,9 +241,14 @@ test('shows one translation fallback for a finding with two eligible sources', a
   reportReads,
 }) => {
   await page.goto(reportPath);
-  const row = page.getByRole('listitem').filter({ hasText: finding.packageName });
+  const tabs = page.getByRole('tablist', { name: 'Разделы отчёта' });
+  const findingsTab = tabs.getByRole('tab', { name: 'Находки и исправления', exact: true });
+  const coverageTab = tabs.getByRole('tab', { name: 'Что проверено', exact: true });
+  const findings = page.getByRole('tabpanel', { name: 'Находки и исправления', exact: true });
+  const row = findings.getByRole('listitem').filter({ hasText: finding.packageName });
   const translation = row.getByRole('region', { name: /^Перевод / });
   const fallback = page.getByRole('status').filter({ hasText: /^Перевод недоступен\. Показан оригинал\.$/ });
+  await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
   await expect(row).toBeVisible();
   await expect(fallback).toHaveCount(0);
   await row.getByText('Подробности · описание уязвимости и источники', { exact: true }).click();
@@ -258,7 +263,21 @@ test('shows one translation fallback for a finding with two eligible sources', a
   await expect(fallback).toBeVisible();
   expect(reportReads.some((url) => url.pathname === preferencesPath)).toBe(true);
   expect(reportReads.some((url) => url.pathname === translationReadinessPath)).toBe(true);
-  const requestedAssessments = reportReads
+  const translationReads = () => reportReads.filter(
+    (url) => [translationReadinessPath, translationContextPath].includes(url.pathname),
+  );
+  const beforeTabSwitch = translationReads();
+  await coverageTab.click();
+  await expect(coverageTab).toHaveAttribute('aria-selected', 'true');
+  await expect(fallback).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await findingsTab.click();
+  await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
+  await expect(translation).toHaveCount(1);
+  await expect(fallback).toHaveCount(1);
+  await expect(fallback).toBeVisible();
+  expect(translationReads()).toEqual(beforeTabSwitch);
+  const requestedAssessments = beforeTabSwitch
     .filter((url) => url.pathname === translationContextPath)
     .map((url) => url.searchParams.get('assessmentIndex'));
   expect([...new Set(requestedAssessments)]).toEqual(['0']);

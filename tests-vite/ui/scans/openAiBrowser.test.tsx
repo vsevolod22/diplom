@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import './mockChatEditor';
 import { webcrypto } from 'node:crypto';
 import { QueryClient } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanSummaryPanel } from '@/features/scans/ScanSummaryPanel';
 import { ScanChatPanel } from '@/features/scans/ScanChatPanel';
@@ -290,24 +290,14 @@ it.each(['capped', 'uncapped'] as const)(
     const value = summaryContext(mode),
       api = summaryApi(value);
     mountSummary();
-    const enable = await screen.findByRole('button', { name: 'Включить платный авторазбор OpenAI' });
+    const enable = await screen.findByRole('button', { name: 'Включить авторазбор OpenAI' });
     expect(await screen.findByRole('alert')).toHaveTextContent('Прежний opt-in не применяется');
     expect(api.posts()).toHaveLength(0);
-    expect(screen.getByText(/Платный ИИ:/)).toBeVisible();
-    expect(screen.getByText(/Стоимость рассчитывается сервером/)).toBeVisible();
+    expect(screen.getByText(/Внешнему провайдеру передаются очищенные находки/)).toBeVisible();
     expect(screen.getByText(/ZDR не подтверждён/)).toBeVisible();
-    if (mode === 'uncapped')
-      expect(screen.getByText(/без локального денежного лимита — это не бесплатный режим/)).toBeVisible();
-    else expect(screen.getByText(/с серверными денежными лимитами/)).toBeVisible();
-    fireEvent.click(screen.getByText('Стоимость и ограничения', { selector: 'summary' }));
-    expect(screen.getByText(/За миллион токенов:/)).toHaveTextContent(
-      'вход — 750000 микро-USD, выход — 4500000 микро-USD',
+    expect(document.body).not.toHaveTextContent(
+      /Платный ИИ|Стоимость рассчитывается|Денежные лимиты|За миллион токенов/,
     );
-    if (mode === 'capped')
-      expect(screen.getByText(/Денежные лимиты, микро-USD:/)).toHaveTextContent(
-        'запрос — 10000; пользователь — 100000; скан — 50000',
-      );
-    else expect(screen.getByText(/Локальный предел расходов не установлен/)).toBeVisible();
     fireEvent.click(enable);
     await screen.findByText('Проверьте исходную находку');
     expect(api.posts()).toHaveLength(1);
@@ -318,6 +308,7 @@ it.each(['capped', 'uncapped'] as const)(
     });
     const request = api.fetcher.mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+      intent: 'automatic',
       reportVersion: binding.reportVersion,
       consent: { accepted: true, policyVersion: value.policyVersion },
     });
@@ -398,7 +389,7 @@ it.each([
   ).rejects.toMatchObject({ name: 'ZodError' });
   mountSummary();
   expect(await screen.findByRole('alert')).toHaveTextContent('Отчёт сканеров доступен');
-  expect(screen.queryByRole('button', { name: 'Включить платный авторазбор OpenAI' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Включить авторазбор OpenAI' })).toBeNull();
   expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
 });
 
@@ -460,7 +451,7 @@ it.each(['LLM_PROVIDER_UNAVAILABLE', 'LLM_PROVIDER_TIMEOUT'] as const)(
         ? 'Не дождались ответа ИИ. Можно повторить разбор вручную.'
         : 'Не удалось получить разбор ИИ. Отчёт сканеров доступен; можно повторить вручную.',
     );
-    expect(screen.getByText(/без локального денежного лимита — это не бесплатный режим/)).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/без локального денежного лимита|бесплатный режим|Стоимость/);
     fireEvent.focus(window);
     fireEvent(window, new Event('online'));
     await act(async () => {});
@@ -483,7 +474,7 @@ it('paid summary ignored-abort generation times out visibly without automatic re
   expect(screen.getByRole('alert')).toHaveTextContent(
     'Не дождались ответа ИИ. Можно повторить разбор вручную.',
   );
-  expect(screen.getByText(/без локального денежного лимита — это не бесплатный режим/)).toBeVisible();
+  expect(document.body).not.toHaveTextContent(/без локального денежного лимита|бесплатный режим|Стоимость/);
   expect(api.posts()).toHaveLength(1);
 });
 
@@ -491,6 +482,7 @@ it.each(['ndjson', 'json', 'timeout'] as const)(
   'paid uncapped chat shows separate Russian consent and fails closed for %s',
   async (format) => {
     const context = chatContext('uncapped');
+    expect(saveReportPreferences({ language: 'original', autoSummary: true })).toBe(true);
     const calls: string[] = [];
     const ready = {
       ...binding,
@@ -536,17 +528,32 @@ it.each(['ndjson', 'json', 'timeout'] as const)(
         client={createChatClient(scanSession(), fetcher)}
       />,
     );
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Обновить историю' })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'),
+    );
+    expect(screen.queryByRole('button', { name: 'Обновить историю' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Отменить обновление|Остановить/ })).toBeNull();
     const notice = document.querySelector('.scan-chat-paid-notice');
     expect(notice).toBeVisible();
-    expect(notice).toHaveTextContent('платный запрос OpenAI');
-    expect(screen.getByText(/Это отдельное согласие, не прежний бесплатный opt-in/)).not.toBeVisible();
-    fireEvent.click(screen.getByText('Об использовании ИИ', { selector: 'summary' }));
-    expect(screen.getAllByText(/без локального денежного лимита — это не бесплатный режим/)[0]).toBeVisible();
-    expect(screen.getByText(/Это отдельное согласие, не прежний бесплатный opt-in/)).toBeVisible();
+    expect(notice).toHaveTextContent('провайдеру OpenAI: очищенный вопрос');
+    expect(notice).toHaveTextContent('выбранные находки и полное покрытие проверок');
+    expect(notice).toHaveTextContent('Запрет обучения заявлен, но хранение возможно.');
+    expect(notice).toHaveTextContent('Запрос платный; расчёт расходов — оценка, не счёт.');
+    expect(screen.queryByLabelText('Условия OpenAI')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
+    const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
+    expect(dialog).not.toHaveTextContent(/платно|бесплат|денежн|стоим|\$/i);
+    expect(within(dialog).getByText(`OpenAI · ${OPENAI_MODEL}.`)).toBeVisible();
+    expect(dialog).not.toHaveTextContent('выбранные находки и полное покрытие проверок');
+    if (!context.policyVersion) throw new Error('Expected OpenAI chat policy');
+    expect(dialog).toHaveTextContent(context.policyVersion);
+    expect(dialog).toHaveTextContent('Согласие действует для указанного провайдера и версии условий.');
+    expect(readReportPreferences().openAiSummaryConsent).toBeUndefined();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
     expect(calls.filter((m) => m === 'POST')).toHaveLength(0);
     fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: 'Что проверить?' } });
     expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeEnabled();
+    expect(calls.filter((m) => m === 'POST')).toHaveLength(0);
     if (format === 'timeout') vi.useFakeTimers();
     fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
     if (format === 'timeout') {
@@ -562,5 +569,14 @@ it.each(['ndjson', 'json', 'timeout'] as const)(
     } else expect(await screen.findByRole('alert')).toHaveTextContent(/Ответ|ответ|провер/);
     expect(screen.queryByText('**Проверьте** исходную находку')).toBeNull();
     expect(calls.filter((m) => m === 'POST')).toHaveLength(1);
+    const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+      epoch,
+      revision: 0,
+      reportVersion: binding.reportVersion,
+      question: 'Что проверить?',
+      consent: { accepted: true, policyVersion: context.policyVersion },
+    });
+    expect(readReportPreferences().openAiSummaryConsent).toBeUndefined();
   },
 );

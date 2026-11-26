@@ -1,0 +1,26 @@
+.scan-pair-note textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100px;
+  padding: 10px 12px;
+  border: 1px solid var(--wb-control);
+  border-radius: 10px;
+  background: var(--wb-canvas);
+  color: var(--wb-text);
+  color-scheme: dark;
+  font: inherit;
+  resize: vertical;
+}
+
+.scan-pair-note textarea:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 3px;
+}
+
+.scan-pair-note .scan-pair-note__error {
+  color: #ffc0c5;
+}
+
+.scan-pair-note__status:empty {
+  position: absolute;
+}

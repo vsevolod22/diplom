@@ -1,0 +1,277 @@
+.home__runbook {
+  --runbook-ink: var(--home-ink, #0b0c11);
+  --runbook-acid: var(--home-acid, #d5fb57);
+  --runbook-violet: var(--home-violet, #a58aff);
+  --runbook-muted: var(--home-muted, #a3a4af);
+  --runbook-white: #f7f7f4;
+  --runbook-rule: #454152;
+  --runbook-mono: ui-monospace, SFMono-Regular, monospace;
+  min-inline-size: 0;
+  padding-block-end: clamp(60px, 8vw, 110px);
+  color: var(--runbook-white);
+}
+
+.home__runbook-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  border-block-start: 1px solid var(--runbook-rule);
+  padding-block: clamp(16px, 2.7vw, 32px) 14px;
+}
+
+.home__runbook-title {
+  margin: 0;
+  font-family: Impact, 'Arial Narrow', 'Helvetica Neue', sans-serif;
+  font-size: clamp(1.75rem, 5.4vw, 5rem);
+  font-weight: 900;
+  line-height: 0.96;
+  letter-spacing: -0.045em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.home__runbook-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.home__runbook-count {
+  margin: 0 8px 0 0;
+  color: var(--runbook-muted);
+  font: 0.8125rem/1 var(--runbook-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.home__runbook-count strong {
+  color: var(--runbook-white);
+  font-weight: 700;
+}
+
+.home__runbook-sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.home__runbook-arrow {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: 1px solid #777388;
+  border-radius: 4px;
+  background: var(--runbook-ink);
+  color: var(--runbook-white);
+  cursor: pointer;
+}
+
+.home__runbook-arrow[aria-disabled='true'] {
+  border-color: var(--runbook-rule);
+  color: var(--runbook-muted);
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .home__runbook-arrow:not([aria-disabled='true']):hover {
+    border-color: var(--runbook-acid);
+    color: var(--runbook-acid);
+  }
+}
+
+.home__runbook-arrow:not([aria-disabled='true']):active {
+  background: var(--runbook-acid);
+  color: var(--runbook-ink);
+}
+
+.home__runbook-arrow:focus-visible,
+.home__runbook-rail:focus-visible {
+  outline: 2px solid var(--runbook-acid);
+  outline-offset: 2px;
+}
+
+.home__runbook-rail {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: auto;
+  scrollbar-color: #777388 var(--runbook-ink);
+  scrollbar-width: thin;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home__runbook-rail[data-reduced-motion='false'] {
+    scroll-behavior: smooth;
+  }
+
+  .home__runbook-rail[data-chapter-transition] {
+    scroll-snap-type: none;
+  }
+}
+
+.home__runbook-list {
+  display: flex;
+  gap: clamp(10px, 1.4vw, 20px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home__runbook-card {
+  --frame-width: 74%;
+  --frame-cols: minmax(0, 1.25fr) minmax(0, 1fr);
+  --frame-art: var(--runbook-acid);
+  --frame-mark: var(--runbook-ink);
+  --frame-perfs: rgb(11 12 17 / 32%);
+  display: grid;
+  grid-template-columns: var(--frame-cols);
+  flex: 0 0 var(--frame-width);
+  min-inline-size: 0;
+  overflow: hidden;
+  border: 1px solid var(--runbook-rule);
+  background: #13141b;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.home__runbook-card--build {
+  --frame-width: 66%;
+  --frame-cols: minmax(0, 0.75fr) minmax(0, 1fr);
+  --frame-art: #211b32;
+  --frame-mark: var(--runbook-violet);
+  --frame-perfs: rgb(165 138 255 / 38%);
+}
+
+.home__runbook-card--verify {
+  --frame-width: 70%;
+  --frame-cols: minmax(0, 1.15fr) minmax(0, 1fr);
+  --frame-art: var(--runbook-violet);
+  scroll-snap-align: end;
+}
+
+.home__runbook-copy {
+  align-self: center;
+  padding: clamp(16px, 3vw, 38px);
+}
+
+.home__runbook-frame-number {
+  display: inline-block;
+  margin-block-end: 12px;
+  border-block-end: 1px solid currentColor;
+  padding-block-end: 4px;
+  color: var(--runbook-acid);
+  font: 0.75rem/1 var(--runbook-mono);
+  letter-spacing: 0.09em;
+}
+
+.home__runbook-card--build .home__runbook-frame-number {
+  color: var(--runbook-violet);
+}
+
+.home__runbook-copy h3 {
+  margin: 0 0 8px;
+  font-size: clamp(1.1875rem, 2.4vw, 2rem);
+  font-weight: 750;
+  line-height: 1.12;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.home__runbook-copy p {
+  max-inline-size: 37ch;
+  margin: 0;
+  color: var(--runbook-muted);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.home__runbook-art {
+  display: grid;
+  min-block-size: 202px;
+  place-items: center;
+  padding: 16px;
+  background:
+    repeating-linear-gradient(90deg, var(--frame-perfs) 0 8px, transparent 8px 20px) top 6px left 8px / 100%
+      4px no-repeat,
+    repeating-linear-gradient(90deg, var(--frame-perfs) 0 8px, transparent 8px 20px) bottom 6px left 8px /
+      100% 4px no-repeat,
+    var(--frame-art);
+  color: var(--frame-mark);
+}
+
+.home__runbook-art svg {
+  display: block;
+  inline-size: min(100%, 290px);
+  block-size: auto;
+  max-block-size: 140px;
+}
+
+.home__runbook-card--build .home__runbook-art {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.home__runbook-card--build .home__runbook-copy {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+@media (max-width: 760px) {
+  .home__runbook-card {
+    --frame-width: 87%;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .home__runbook-card--build {
+    --frame-width: 84%;
+  }
+
+  .home__runbook-card--verify {
+    --frame-width: 89%;
+  }
+
+  .home__runbook-card .home__runbook-art {
+    grid-area: 1 / 1;
+    min-block-size: 0;
+    padding-block: 14px;
+  }
+
+  .home__runbook-art svg {
+    max-block-size: 76px;
+  }
+
+  .home__runbook-card .home__runbook-copy {
+    grid-area: 2 / 1;
+    align-self: start;
+  }
+}
+
+@media (max-width: 540px) {
+  .home__runbook-controls {
+    inline-size: 100%;
+  }
+
+  .home__runbook-count {
+    margin-inline-end: auto;
+  }
+}
+
+@media (forced-colors: active) {
+  .home__runbook-arrow[aria-disabled='true'] {
+    color: GrayText;
+  }
+
+  .home__runbook-arrow:focus-visible,
+  .home__runbook-rail:focus-visible {
+    outline-color: Highlight;
+  }
+}

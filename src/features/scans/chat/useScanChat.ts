@@ -11,7 +11,7 @@ import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport
 import { isPaidDisclosure } from '@/shared/api/scans/llmPublicContract';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
 import { scanChatInputFeedback } from '../scanChatInputFeedback';
-import { chatErrorMessage, chatPresentation, readinessMessages, type ChatOperation, type ChatSnapshot as Snapshot } from './chatPresentation';
+import { chatErrorMessage, chatPresentation, readinessMessages, type ChatOperation, type ChatRequestPhase, type ChatSnapshot as Snapshot } from './chatPresentation';
 
 type ScanChatOptions = {
   status: ScanStatus;
@@ -78,6 +78,7 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
   const [readiness, setReadiness] = useState<ChatReadiness | null>(null);
   const publicReport = status.profile === PUBLIC_IMAGE_PROFILE;
   const [question, setQuestion] = useState('');
+  const [outgoing, setOutgoing] = useState<{ mutationId: string; question: string; phase: ChatRequestPhase } | null>(null);
   const [decision, setDecision] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pending, setPending] = useState(true);
@@ -124,7 +125,7 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
   useEffect(() => {
     const content = chatContent.current;
     if (content && followLatest.current) content.scrollTop = content.scrollHeight;
-  }, [snapshot?.history.revision, pending]);
+  }, [snapshot?.history.revision, pending, outgoing?.phase]);
 
   function recheckConsent() {
     setConsentCheckRevision(++consentRevision.current);
@@ -242,6 +243,7 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
     const version = ++generation.current;
     setOperation(kind);
     setPending(true);
+    setOutgoing(null);
     setReceipt(null);
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -299,6 +301,7 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
       controller.abort();
       if (generation.current === version) {
         request.current = null;
+        setOutgoing(null);
         setPending(false);
       }
     }
@@ -457,6 +460,11 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
     const ids = [...selectedIds];
     const revision = consentRevision.current;
     void operate(kind, kind === 'chat' ? 120_000 : 45_000, async (signal, publish) => {
+      const showPhase = (phase: ChatRequestPhase) => {
+        if (kind === 'chat') publish(() => setOutgoing({ mutationId, question: value, phase }));
+      };
+      // Display the explicit local attempt before preflight, without changing verified history or the retry draft.
+      showPhase('checking');
       if (kind === 'chat' && needsContextReadiness(publicReport, accepted.context)) {
         const ready = await readReadiness(signal);
         publish(() => setReadiness(ready));
@@ -504,6 +512,7 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
             'LLM_PROVIDER_TIMEOUT', 'LLM_PROVIDER_RATE_LIMITED', 'LLM_PROVIDER_AUTH_FAILED'].includes(error.code);
           const contextRejected = error.code === 'LLM_CONTEXT_LIMIT';
           if (!deliveryFailure && !terminalFailure && !contextRejected) throw error;
+          showPhase('verifying');
           const recovered = await readSnapshot(signal).catch(() => { throw error; });
           if (contextRejected) {
             if (policyFence(recovered.context) !== policyFence(before) || recovered.context.epoch !== before.epoch ||
@@ -539,6 +548,7 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
           return null;
         }
       };
+      showPhase('answering');
       const result = await send();
       if (!result) return;
       if (signal.aborted || !current()) throw new ChatError('STALE');
@@ -549,6 +559,7 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
       )
         throw new ChatError('INVALID');
       // No optimistic assistant or decision. Status-only duplicate, ambiguous cancellation and disconnect recover through GET.
+      showPhase('verifying');
       const next = await readSnapshot(signal);
       if (
         policyFence(next.context) !== policyFence(accepted.context) ||
@@ -591,11 +602,13 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
   const generationAllowed = !legacyBlocked && presentation.generationAllowed &&
     (!requiresSavedConsent || (readiness?.localReady === true && consentStatus === 'saved'));
   const connection = pending && operation === 'consent' ? 'Сохраняем согласие…'
-    : presentation.connection || (needsReadiness && !readiness?.localReady && context?.enabled
+    : presentation.connection || (!pending && !context?.pending && needsReadiness && !readiness?.localReady && context?.enabled
       ? (readiness?.blockers.length ? readinessMessages[readiness.blockers[0]]
         : 'Не удалось проверить готовность чата. Обновите историю позже.') : '');
+  const outgoingQuestion = pending && operation === 'chat' && outgoing && snapshot && current() &&
+    !snapshot.history.turns.some(turn => turn.mutationId === outgoing.mutationId) ? outgoing : null;
   return { ...presentation, needsReadiness, generationAllowed, connection, status, snapshot, readiness,
-    question, decision, selectedIds, pending, message, receipt, operation, available, current, refresh, mutate,
+    question, outgoingQuestion, decision, selectedIds, pending, message, receipt, operation, available, current, refresh, mutate,
     setQuestion, setDecision, setSelectedIds, questionInput, chatContent, followLatest, consentKey, legacyBlocked,
     consentStatus: pending && operation === 'consent' ? 'saving' as const : consentStatus,
     acceptConsent, recheckConsent };

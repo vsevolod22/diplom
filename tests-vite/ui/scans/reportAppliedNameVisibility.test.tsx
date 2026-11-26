@@ -24,7 +24,7 @@ it('keeps the applied package name visible with collapsed filters, distinct from
   render(<Controls onQuery={onQuery} />);
   const toggle = screen.getByText('Фильтры и сортировка · Пакеты');
   await user.click(toggle);
-  const input = screen.getByRole('textbox', { name: 'Название пакета' });
+  const input = screen.getByRole('combobox', { name: 'Название пакета' });
   await user.type(input, 'openssl{Enter}');
   expect(onQuery).toHaveBeenCalledExactlyOnceWith({
     view: 'report-v1', limit: 10, sort: 'name:desc', ecosystem: 'npm', name: 'openssl',

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { scanSession } from '@/shared/api/auth/scanSession';
 import {
   persistReportPreferences,
@@ -19,12 +19,92 @@ type Choice = Pick<ReportPreferencesInput, 'language' | 'autoSummary'>;
 type SubmittedChoice = Choice & { generation: number };
 type FocusHandoff = { action: 'save' | 'retry'; generation: number; element: HTMLElement };
 
+type PreferencesView = {
+  session: ReturnType<typeof scanSession>;
+  source: ReportPreferences;
+  choice: Choice | null;
+};
+type SuspendedView = PreferencesView & {
+  termsOpen: boolean;
+  focus: { id: string; guard: AbortController } | null;
+};
+export type ReportPreferencesSuspension = SuspendedView | 'stale' | null;
+
+function currentBaseline({ session, source }: PreferencesView) {
+  const current = scanSession();
+  return (
+    session.subject === current.subject &&
+    session.generation === current.generation &&
+    readReportPreferencesSyncStatus() === 'ready' &&
+    readReportPreferences() === source
+  );
+}
+
+async function freshBaselineMatches({ session, source }: SuspendedView, signal: AbortSignal) {
+  try {
+    // Verify the shared fields without publishing a new snapshot or touching any device grants.
+    const response = await fetch('/api/v1/auth/report-preferences', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+      signal,
+    });
+    if (response.status !== 200) return false;
+    const value: unknown = await response.json();
+    return (
+      value !== null && typeof value === 'object' && Object.keys(value).length === 4 &&
+      'subject' in value && value.subject === session.subject &&
+      'language' in value && value.language === source.language &&
+      'autoSummary' in value && value.autoSummary === source.autoSummary &&
+      'revision' in value && value.revision === source.revision
+    );
+  } catch {
+    return false;
+  }
+}
+
+function ownsFocus(panel: HTMLElement, target: HTMLElement) {
+  const outer = panel.parentElement;
+  return panel.contains(target) || (outer?.tagName === 'DETAILS' && outer.firstElementChild === target);
+}
+
+function suspendFocus(panel: HTMLElement) {
+  const doc = panel.ownerDocument;
+  const target = doc.activeElement;
+
+  if (!(target instanceof HTMLElement) || !target.id || !ownsFocus(panel, target)) return null;
+
+  const guard = new AbortController();
+  const cancel = () => guard.abort();
+  const options = { capture: true, signal: guard.signal };
+  for (const event of ['focusin', 'pointerdown', 'keydown']) doc.addEventListener(event, cancel, options);
+  doc.defaultView?.addEventListener('blur', cancel, { signal: guard.signal });
+  return { id: target.id, guard };
+}
+
+function restoreFocus(panel: HTMLElement, id: string) {
+  const doc = panel.ownerDocument;
+
+  if (!doc.hasFocus() || doc.activeElement !== doc.body) return;
+  const target = doc.getElementById(id);
+  if (!target || !ownsFocus(panel, target) || target.matches(':disabled')) return;
+  // A summary is visible when its own details is closed, but not when an ancestor is closed.
+  const container = target.tagName === 'SUMMARY' ? target.parentElement?.parentElement : target;
+
+  if (!container?.closest('details:not([open])')) target.focus({ preventScroll: true });
+}
+
 export function ReportPreferencesPanel({
   subject,
   disabled = false,
+  suspension,
+  canSuspend,
 }: {
   subject: string;
   disabled?: boolean;
+  suspension?: RefObject<ReportPreferencesSuspension>;
+  canSuspend?: () => boolean;
 }) {
   const preferences = useReportPreferences();
   const status = useReportPreferencesSyncStatus();
@@ -32,6 +112,11 @@ export function ReportPreferencesPanel({
   const [draft, setDraft] = useState<{ source: ReportPreferences; choice: Choice } | null>(null);
   const [feedback, setFeedback] = useState<{ source: ReportPreferences; failed: boolean } | null>(null);
   const [submitted, setSubmitted] = useState<SubmittedChoice | null>(null);
+  const [revalidation, setRevalidation] = useState<ReportPreferencesSuspension | 'checking'>(
+    suspension ? 'checking' : null,
+  );
+  const view = useRef<PreferencesView | null>(null);
+  const panel = useRef<HTMLElement>(null);
   const focusHandoff = useRef<FocusHandoff | null>(null);
   const loadNotice = useRef<HTMLParagraphElement>(null);
   const saveNotice = useRef<HTMLParagraphElement>(null);
@@ -85,6 +170,75 @@ export function ReportPreferencesPanel({
     if (status === 'ready') (handoff.action === 'save' ? saveButton : languageField).current?.focus();
   }, [active, disabled, session.generation, status]);
 
+  useLayoutEffect(() => {
+    if (!suspension) return;
+    const previous = suspension.current;
+    if (previous === 'stale') {
+      setRevalidation('stale');
+      return;
+    }
+    if (!previous || disabled || previous.session.subject !== subject || !currentBaseline(previous)) {
+      previous?.focus?.guard.abort();
+      suspension.current = null;
+      setRevalidation(null);
+      return;
+    }
+    if (canSuspend?.()) return;
+
+    setRevalidation('checking');
+    const controller = new AbortController();
+    void freshBaselineMatches(previous, controller.signal).then((matches) => {
+      if (controller.signal.aborted || suspension.current !== previous || canSuspend?.()) return;
+      if (matches && currentBaseline(previous)) {
+        setRevalidation(previous);
+        return;
+      }
+      previous.focus?.guard.abort();
+      // The shared store still owns writes. Do not offer the old values for saving if the fresh read disagrees.
+      suspension.current = matches ? null : 'stale';
+      setRevalidation(suspension.current);
+    });
+    return () => controller.abort();
+  }, [canSuspend, disabled, preferences, session.generation, status, subject, suspension]);
+
+  useLayoutEffect(() => {
+    if (!revalidation || typeof revalidation === 'string') return;
+    setRevalidation(null);
+    if (suspension?.current !== revalidation || canSuspend?.()) return;
+    suspension.current = null;
+    const { choice, focus, source, termsOpen } = revalidation;
+    const focusId = focus && !focus.guard.signal.aborted ? focus.id : null;
+    focus?.guard.abort();
+    if (disabled || !currentBaseline(revalidation)) return;
+
+    if (choice) setDraft({ source, choice });
+    const element = panel.current;
+    const terms = element?.querySelector<HTMLDetailsElement>('#report-preferences-terms');
+    if (terms) terms.open = termsOpen;
+    if (focusId && element) restoreFocus(element, focusId);
+  }, [canSuspend, disabled, revalidation, suspension]);
+
+  useLayoutEffect(() => {
+    const choice = draft?.source === preferences ? draft.choice : null;
+    const unsaved = choice && (choice.language !== preferences.language || choice.autoSummary !== preferences.autoSummary);
+    view.current = suspension && !locked && status === 'ready' && revalidation === null
+      ? { session, source: preferences, choice: unsaved ? choice : null }
+      : null;
+  });
+
+  useLayoutEffect(() => {
+    const element = panel.current;
+    return () => {
+      // Capture the last committed view before the account gate removes its DOM.
+      const previous = view.current;
+      if (!element || !suspension || suspension.current || !canSuspend?.() || !previous) return;
+      if (!currentBaseline(previous)) return;
+      const termsOpen = element.querySelector<HTMLDetailsElement>('#report-preferences-terms')?.open ?? false;
+      const focus = suspendFocus(element);
+      if (previous.choice || termsOpen || focus) suspension.current = { ...previous, termsOpen, focus };
+    };
+  }, [canSuspend, suspension]);
+
   function ownFocus(action: FocusHandoff['action'], element: HTMLButtonElement | null) {
     focusHandoff.current = element && element.ownerDocument.activeElement === element
       ? { action, generation: session.generation, element }
@@ -135,8 +289,27 @@ export function ReportPreferencesPanel({
     setFeedback({ source: readReportPreferences(), failed: !saved });
   }
 
+  if (revalidation === 'checking' || revalidation === 'stale') {
+    return (
+      <section ref={panel} className="report-preferences" aria-label="Настройки отчётов">
+        {revalidation === 'checking' ? (
+          <p role="status">Проверяем настройки отчётов…</p>
+        ) : (
+          <>
+            <p role="alert">
+              Не удалось подтвердить прежние настройки отчётов. Обновите страницу, чтобы загрузить актуальные.
+            </p>
+            <button type="button" className="demo-auth__text-link" onClick={() => window.location.reload()}>
+              Обновить страницу
+            </button>
+          </>
+        )}
+      </section>
+    );
+  }
+
   return (
-    <section className="report-preferences" aria-label="Настройки отчётов">
+    <section ref={panel} className="report-preferences" aria-label="Настройки отчётов">
       {standalone ? <p>Настройки для аккаунта в этом браузере.</p> : null}
       <p
         className="report-preferences__notice"
@@ -215,8 +388,8 @@ export function ReportPreferencesPanel({
               выбранной уязвимости для перевода. Данные могут сохраняться.
             </p>
           ) : null}
-          <details>
-            <summary>Условия ИИ-разбора и перевода</summary>
+          <details id="report-preferences-terms">
+            <summary id="report-preferences-terms-summary">Условия ИИ-разбора и перевода</summary>
             <p>
               Сохранение включённого ИИ-разбора разрешает автоматически передавать очищенные находки, имена
               пакетов, установленные и сообщённые исправленные версии и покрытие проверок. Свободный текст
@@ -265,7 +438,7 @@ export function ReportPreferencesPanel({
         {status !== 'error' && currentFeedback?.failed ? (
           <p role="alert" className="demo-auth__error">Не удалось сохранить настройки.</p>
         ) : null}
-        <button ref={saveButton} className="demo-auth__submit" type="submit" disabled={locked}>
+        <button id="report-preferences-save" ref={saveButton} className="demo-auth__submit" type="submit" disabled={locked}>
           {status === 'saving' ? 'Сохраняем…' : 'Сохранить настройки отчётов'}
         </button>
       </form>

@@ -1,10 +1,12 @@
 import { Buffer } from 'node:buffer';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 
 // Current actual-route UI with an independent synthetic report-v1 responder.
 // No scanner/backend/provider is started; all non-local requests are blocked.
 const id = '00000000-0000-4000-8000-000000000039';
+const reportPath = `/scans/${id}`;
+const reportTabs = (page: Page) => page.getByRole('tablist', { name: 'Разделы отчёта' });
 const digest = `sha256:${'a'.repeat(64)}`;
 const image = `registry-1.docker.io/library/alpine@${digest}`;
 const checkedAt = '2026-10-08T12:00:00.000Z';
@@ -63,20 +65,45 @@ test('legacy owner capability restores durable summary without stored consent or
     }
     return json({ errorCode: 'LLM_UNAVAILABLE' }, 503);
   });
-  await page.goto(`/scans/${id}`);
-  const summary = page.getByRole('region', { name: 'Объяснение ИИ', exact: true });
+  await page.goto(reportPath);
+  const tabs = reportTabs(page);
+  const findingsTab = tabs.getByRole('tab', { name: 'Находки и исправления', exact: true });
+  const summaryTab = tabs.getByRole('tab', { name: 'Объяснение ИИ', exact: true });
+  const summary = page.getByRole('tabpanel', { name: 'Объяснение ИИ', exact: true });
   const explanation = summary.getByText('Прочитать объяснение и проверить его источники', { exact: true });
+  const restored = summary.getByText(restoredText, { exact: true });
   const secret = page.getByRole('region', { name: 'Возможные секреты', exact: true });
+  const summaryReads = () => paths.filter(path => path.endsWith('/llm/summary'));
+  await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
+  await expect(summary).toHaveCount(0);
+  await summaryTab.click();
+  await expect(page).toHaveURL(`${reportPath}#scan-tab-ai`);
   await explanation.click();
-  await expect(summary.getByText(restoredText, { exact: true })).toBeVisible();
+  await expect(restored).toBeVisible();
+  await expect(summary.getByRole('button', { name: 'Включить авторазбор', exact: true })).toHaveCount(0);
+  await expect(secret).toHaveCount(0);
+  expect(summaryReads()).toHaveLength(1);
+
+  const secretLink = page.getByRole('link', { name: 'Посмотреть возможные секреты', exact: true });
+  await expect(secretLink).toHaveAttribute('href', '#scan-report-secrets');
+  await secretLink.click();
+  await expect(page).toHaveURL(`${reportPath}#scan-report-secrets`);
+  await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
+  await expect(secret.getByRole('heading', { name: 'Возможные ключи и пароли', exact: true })).toBeFocused();
+  await expect(summary).toHaveCount(0);
   await secret.getByText('Подробности · правило и место находки', { exact: true }).click();
   await expect(secret.getByText(`ID: ${finding.findingId}`, { exact: true })).toBeVisible();
-  await expect(summary.getByRole('button', { name: 'Включить авторазбор', exact: true })).toHaveCount(0);
+  await page.goBack();
+  await expect(summaryTab).toHaveAttribute('aria-selected', 'true');
+  await expect(restored).toBeVisible();
+  expect(summaryReads()).toHaveLength(1);
   expect(await page.evaluate(() => localStorage.getItem('report-preferences:v1:legacy-summary-owner'))).toBeNull();
+
   await page.reload();
+  await expect(summaryTab).toHaveAttribute('aria-selected', 'true');
   await explanation.click();
-  await expect(summary.getByText(restoredText, { exact: true })).toBeVisible();
-  expect(paths.filter(path => path.endsWith('/llm/summary'))).toHaveLength(2);
+  await expect(restored).toBeVisible();
+  expect(summaryReads()).toHaveLength(2);
   expect(paths.some(path => path.includes('/translation'))).toBe(false);
   expect(mutations).toEqual([]); expect(errors).toEqual([]);
   expect(original).not.toHaveProperty('profile');
@@ -104,14 +131,15 @@ for (const width of [375, 1280]) {
       if (url.pathname === `/api/v1/browser/scans/${id}`) return json(partial);
       return json({ errorCode: 'SYNTHETIC_UNAVAILABLE' }, 503);
     });
-    await page.goto(`/scans/${id}`);
+    await page.goto(reportPath);
     const region = page.getByRole('complementary', { name: 'Границы отчёта', exact: true });
     await expect(region.getByText('«Выполнено» означает завершение проверки, а не гарантию безопасности.', { exact: true })).toBeVisible();
     await expect(page.getByText(/Неизвестно — не значит ноль/)).toHaveCount(1);
     const navigation = page.getByRole('navigation', { name: 'Разделы отчёта' });
-    const coverageLink = navigation.getByRole('link', { name: 'Что проверено' });
+    const coverageLink = navigation.getByRole('link', { name: 'Что проверено', exact: true });
     await expect(coverageLink).toHaveAttribute('href', '#scan-a1-coverage');
-    await expect(page.locator('main a[href="#scan-a1-coverage"]')).toHaveCount(2);
+    await expect(page.getByRole('link').and(page.locator('a[href="#scan-a1-coverage"]'))).toHaveCount(2);
+    await expect(reportTabs(page)).toHaveCount(0);
     const outcomes = region.getByRole('list', { name: 'Исходы проверок', exact: true });
     const coverageTile = (label: string) => outcomes.getByRole('listitem').filter({ has: page.getByText(label, { exact: true }) });
     const secret = coverageTile('Поиск секретов');
@@ -131,9 +159,8 @@ for (const width of [375, 1280]) {
     await expect(technicalData).toBeHidden();
     await coverageSummary.click();
     await expect(coverageSummary.locator('..')).not.toHaveAttribute('open');
-    await coverageLink.focus();
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(`/scans/${id}#scan-a1-coverage`);
+    await coverageLink.click();
+    await expect(page).toHaveURL(`${reportPath}#scan-a1-coverage`);
     await expect(failed).toBeVisible();
     const technical = failed.locator('summary');
     await technical.focus();
@@ -200,10 +227,15 @@ for (const width of [320, 375, 1024, 1280, 1440]) {
       return json({ outcome: 'checked', coverage: 'image', image, platform: 'linux/amd64', scannerVersion: 'synthetic', checkedAt,
         ...(kind === 'sbom' ? { componentCount: 30, components: rows, os: { name: 'alpine', version: '3.21' } } : { findingCount: 30, findings: rows }), nextCursor, page: pageMeta });
     });
-    await page.goto(`/scans/${id}`);
-    const cve = page.getByRole('region', { name: 'Результаты Уязвимости', exact: true });
-    const sbom = page.getByRole('group', { name: 'Пакеты SBOM', exact: true });
-    const secret = page.getByRole('region', { name: 'Возможные секреты', exact: true });
+    await page.goto(reportPath);
+    const tabs = reportTabs(page);
+    const findingsTab = tabs.getByRole('tab', { name: 'Находки и исправления', exact: true });
+    const coverageTab = tabs.getByRole('tab', { name: 'Что проверено', exact: true });
+    const findingsPanel = page.getByRole('tabpanel', { name: 'Находки и исправления', exact: true });
+    const cve = findingsPanel.getByRole('region', { name: 'Результаты Уязвимости', exact: true });
+    const sbom = findingsPanel.getByRole('group', { name: 'Пакеты SBOM', exact: true });
+    const secret = findingsPanel.getByRole('region', { name: 'Возможные секреты', exact: true });
+    await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
     await expect(cve.getByText('CVE-2026-1000', { exact: true })).toBeVisible();
     await sbom.getByText(/Состав образа · найти пакет и его версию/).click();
     await expect(sbom.getByText('package-00', { exact: true })).toBeVisible();
@@ -216,8 +248,7 @@ for (const width of [320, 375, 1024, 1280, 1440]) {
     await expect(firstSecretId).toBeVisible();
     const top = cve.getByRole('navigation', { name: 'Пагинация Уязвимости · сверху', exact: true });
     const next = top.getByRole('button', { name: 'Следующая страница', exact: true });
-    await next.focus();
-    await page.keyboard.press('Enter');
+    await next.click();
     try {
       await expect(next).toBeDisabled();
     } finally {
@@ -231,8 +262,21 @@ for (const width of [320, 375, 1024, 1280, 1440]) {
     await top.getByRole('button', { name: 'Страница 5', exact: true }).click();
     await expect(cve.getByText('Строки 29–30', { exact: true })).toBeVisible();
     await expect(next).toBeDisabled();
+
+    const beforeTabSwitch = requests.slice();
+    await coverageTab.click();
+    await expect(page).toHaveURL(`${reportPath}#scan-tab-coverage`);
+    await expect(page.getByRole('tabpanel', { name: 'Что проверено', exact: true })).toBeVisible();
+    await expect(findingsPanel).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Следующая страница', exact: true })).toHaveCount(0);
+    await findingsTab.click();
+    await expect(page).toHaveURL(`${reportPath}#scan-tab-findings`);
+    await expect(cve.getByText('Строки 29–30', { exact: true })).toBeVisible();
+    await expect(next).toBeDisabled();
     await expect(sbom.getByText('Строки 1–25', { exact: true })).toBeVisible();
     await expect(secret.getByText('Строки 1–25', { exact: true })).toBeVisible();
+    await expect(firstSecretId).toBeVisible();
+    expect(requests).toEqual(beforeTabSwitch);
     await top.getByRole('button', { name: 'Предыдущая страница', exact: true }).click();
     await expect(cve.getByText('Строки 22–28', { exact: true })).toBeVisible();
     await top.getByRole('button', { name: 'Страница 1', exact: true }).click();
@@ -273,7 +317,7 @@ for (const width of [320, 375, 1024, 1280, 1440]) {
     await page.getByRole('option', { name: 'Сначала низкие', exact: true }).click();
     await expect(cve.locator('.scan-vuln-row').first()).toContainText('CVE-2026-1010');
     await expect(cve.getByText('CVE-2026-1029', { exact: true })).toHaveCount(0);
-    await sbom.getByLabel('Название пакета', { exact: true }).fill('PACKAGE-2');
+    await packageSearch.fill('PACKAGE-2');
     await sbom.getByRole('button', { name: 'Найти пакет', exact: true }).click();
     await expect(sbom.getByText('Совпадений во всём отчёте Пакеты: 10', { exact: true })).toBeVisible();
     await secret.getByText('Фильтры и сортировка · Возможные секреты', { exact: true }).click();
@@ -284,6 +328,7 @@ for (const width of [320, 375, 1024, 1280, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({ path: testInfo.outputPath(`report-${width}.png`), fullPage: true });
     await page.reload();
+    await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
     await expect(cve.getByText('Строки 1–7', { exact: true })).toBeVisible();
     await expect(cve.getByText('Совпадений во всём отчёте Уязвимости: 30', { exact: true })).toBeVisible();
     await expect(cve.getByText('CVE-2026-1000', { exact: true })).toBeVisible();
@@ -298,8 +343,9 @@ for (const width of [320, 375, 1024, 1280, 1440]) {
   });
 }
 
-for (const width of [375, 1280]) {
-  test(`synthetic summary ${width}px: honest phases, safe failure and explicit retry`, async ({ page, baseURL }, testInfo) => {
+for (const width of [320, 375, 1280]) {
+  const capacityFailure = width === 320;
+  test(`synthetic summary ${width}px: ${capacityFailure ? 'skeleton and compact capacity failure' : 'honest phases, safe failure and explicit retry'}`, async ({ page, baseURL }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     const owner = 'summary-browser-proof';
     const tuple = { scanId: id, digest, platform: 'linux/amd64', reportVersion: 'b'.repeat(64) };
@@ -319,11 +365,14 @@ for (const width of [375, 1280]) {
       carried: { input: 30, output: 30, costMicros: 0 }, remaining: { input: 9850, output: 9940, costMicros: 0 },
       warning: false, exhausted: false };
 
+    const statusRead = gate();
     const initial = gate();
     const recovery = gate();
+    const savedCheck = gate();
     const generation = [gate(), gate()];
     const verification = gate();
     let contextReads = 0;
+    let summaryReads = 0;
     let posts = 0;
     let sourceReads = 0;
     const errors: string[] = [];
@@ -339,15 +388,19 @@ for (const width of [375, 1280]) {
         return json({ subject: owner, language: 'original', autoSummary: true, revision: 'report-automation-v4-remediation' });
       const root = `/api/v1/browser/scans/${id}`;
       const secretCoverage = { check: 'secret', coverage: 'image', outcome: 'checked', findingCount: 1, scannerVersion: 'synthetic', checkedAt, errorCode: null };
-      if (url.pathname === root) return json({ ...tuple, profile: 'public-hub-amd64-v1', imageReference: image,
-        state: 'completed', checks: ['secret'], perCheck: { secret: secretCoverage }, result: null });
+      if (url.pathname === root) {
+        await statusRead.promise;
+        return json({ ...tuple, profile: 'public-hub-amd64-v1', imageReference: image,
+          state: 'completed', checks: ['secret'], perCheck: { secret: secretCoverage }, result: null });
+      }
       if (url.pathname === `${root}/llm/context`) {
         if (++contextReads === 1) await initial.promise;
         return json(summaryContext);
       }
       if (url.pathname === `${root}/llm/summary`) {
         if (route.request().method() === 'GET') {
-          await recovery.promise;
+          const check = ++summaryReads;
+          await (capacityFailure && check === 2 ? savedCheck.promise : recovery.promise);
           return json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404);
         }
         if (route.request().method() === 'POST') {
@@ -357,7 +410,7 @@ for (const width of [375, 1280]) {
           if (attempt > 1) { unexpected.push('automatic replay'); return route.abort(); }
           await generation[attempt].promise;
           return attempt === 0
-            ? json({ errorCode: 'LLM_INVALID_RESPONSE', message: 'private-provider-detail' }, 502)
+            ? json({ errorCode: capacityFailure ? 'LLM_HISTORY_CAPACITY' : 'LLM_INVALID_RESPONSE', message: 'private-provider-detail' }, capacityFailure ? 503 : 502)
             : json(summaryReply);
         }
       }
@@ -381,42 +434,53 @@ for (const width of [375, 1280]) {
       unexpected.push(`${route.request().method()} ${url.pathname}`);
       return json({ errorCode: 'FIXTURE_ONLY' }, 404);
     });
-    await page.goto(`/scans/${id}`);
-    const reportNav = page.getByRole('navigation', { name: 'Разделы отчёта' });
-    const navLinks = reportNav.getByRole('link');
-    const expectedLinks = [
-      { label: 'Находки и исправления', href: '#scan-a1-findings' },
-      { label: 'Что проверено', href: '#scan-a1-coverage' },
-      { label: 'Объяснение ИИ', href: '#scan-a1-ai' },
-      { label: 'Задать вопрос', href: '#scan-report-chat' },
-    ];
-    await expect(navLinks).toHaveCount(expectedLinks.length);
-    await expect(navLinks).toHaveText(expectedLinks.map(({ label }) => label));
-    await navLinks.first().focus();
-    for (const [index, { href }] of expectedLinks.entries()) {
-      const link = navLinks.nth(index);
-      await expect(link).toHaveAttribute('href', href);
-      await expect(link).toBeVisible();
-      await expect(link).toBeFocused();
-      await expect(link).toHaveCSS('outline-style', 'solid');
-      const bounds = await link.evaluate(element => {
+    await page.goto(reportPath);
+    const reportSkeleton = page.locator('[data-report-loading]');
+    await expect(reportSkeleton).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    statusRead.release();
+    const tabs = reportTabs(page);
+    const triggers = tabs.getByRole('tab');
+    const labels = ['Находки и исправления', 'Что проверено', 'Объяснение ИИ'];
+    const [findingsTab, coverageTab, summaryTab] = labels.map(name => tabs.getByRole('tab', { name, exact: true }));
+    const chatLink = page.getByRole('link', { name: 'Задать вопрос', exact: true });
+    await expect(triggers).toHaveCount(labels.length);
+    await expect(triggers).toHaveText(labels);
+    await expect(chatLink).toHaveAttribute('href', '#scan-report-chat');
+    await findingsTab.focus();
+    for (const [index, tab] of [findingsTab, coverageTab, summaryTab].entries()) {
+      await expect(tab).toBeVisible();
+      await expect(tab).toBeFocused();
+      await expect(tab).toHaveCSS('outline-style', 'solid');
+      await expect(tab).toHaveAttribute('aria-selected', String(index === 0));
+      const bounds = await tab.evaluate(element => {
         const box = element.getBoundingClientRect();
-        const nav = element.closest('nav')!.getBoundingClientRect();
-        return { left: box.left, right: box.right, width: box.width, navLeft: nav.left, navRight: nav.right };
+        const list = element.closest('[role="tablist"]')!.getBoundingClientRect();
+        return { left: box.left, right: box.right, width: box.width, listLeft: list.left, listRight: list.right };
       });
       expect(bounds.width).toBeGreaterThan(0);
-      expect(bounds.left).toBeGreaterThanOrEqual(bounds.navLeft - 1);
-      expect(bounds.right).toBeLessThanOrEqual(bounds.navRight + 1);
+      expect(bounds.left).toBeGreaterThanOrEqual(bounds.listLeft - 1);
+      expect(bounds.right).toBeLessThanOrEqual(bounds.listRight + 1);
       expect(bounds.left).toBeGreaterThanOrEqual(0);
       expect(bounds.right).toBeLessThanOrEqual(width);
-      if (index < expectedLinks.length - 1) await page.keyboard.press('Tab');
+      if (index < labels.length - 1) await page.keyboard.press('ArrowRight');
     }
+    await page.keyboard.press('Tab');
+    await expect(chatLink).toBeFocused();
+    await expect(chatLink).toHaveCSS('outline-style', 'solid');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    const panel = page.locator('section[aria-labelledby="scan-a1-ai"]');
+
+    const panel = page.getByRole('tabpanel', { name: 'Объяснение ИИ', exact: true });
+    await expect(panel).toHaveCount(0);
+    await summaryTab.click();
+    await expect(summaryTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(`${reportPath}#scan-tab-ai`);
+    await expect(page.getByRole('tabpanel')).toHaveCount(1);
     const assertPhase = async (phase: string, label: string) => {
       await expect(panel.locator('[data-phase]')).toHaveAttribute('data-phase', phase);
       await expect(panel.getByRole('status')).toHaveText(`Готовим разбор… ${label}`);
       const progress = panel.getByRole('progressbar', { name: 'Подготовка ИИ-отчёта' });
+      await expect(progress).toBeVisible();
       await expect(progress).not.toHaveAttribute('value');
       await expect(progress).not.toHaveAttribute('aria-valuenow');
       await expect(panel).not.toContainText(/\d+\s*%/);
@@ -424,6 +488,10 @@ for (const width of [375, 1280]) {
       await expect(panel.getByText(summaryReply.hypotheses[0].text)).toHaveCount(0);
     };
     await assertPhase('context', 'Проверяем доступность разбора');
+    const summarySkeleton = panel.locator('[data-summary-loading]');
+    await expect(summarySkeleton).toBeVisible();
+    await expect(summarySkeleton.locator('span').first()).toHaveCSS('height', '16px');
+    await expect(panel.getByRole('alert')).toHaveCount(0);
     expect(posts).toBe(0);
     initial.release();
     await assertPhase('recovery', 'Ищем сохранённый разбор');
@@ -431,21 +499,53 @@ for (const width of [375, 1280]) {
     recovery.release();
     await assertPhase('generation', 'Модель готовит рекомендации');
     expect(posts).toBe(1);
+    const readsDuringGeneration = contextReads;
+    await coverageTab.click();
+    await expect(coverageTab).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Отменить разбор', exact: true })).toHaveCount(0);
+    await summaryTab.click();
+    await assertPhase('generation', 'Модель готовит рекомендации');
+    expect(contextReads).toBe(readsDuringGeneration);
+    expect(posts).toBe(1);
     await page.screenshot({ path: testInfo.outputPath(`summary-generation-${width}.png`), fullPage: true });
     generation[0].release();
-    await expect(panel.getByRole('alert')).toHaveText('Ответ ИИ не прошёл проверку достоверности или формата и не показан. Исходные находки сохранены; можно повторить разбор вручную.');
+    await expect(panel.getByRole('alert')).toHaveText(capacityFailure
+      ? 'Хранилище ИИ-разборов заполнено. Находки сканеров доступны.'
+      : 'Ответ ИИ не прошёл проверку достоверности или формата и не показан. Исходные находки сохранены; можно повторить разбор вручную.');
     await expect(panel).not.toContainText('private-provider-detail');
     await expect(panel.getByText('ИИ-разбор готов')).toHaveCount(0);
     await expect(panel.getByRole('progressbar')).toHaveCount(0);
+    const retry = page.getByRole('button', { name: 'Повторить разбор', exact: true });
+    await findingsTab.click();
+    await expect(retry).toHaveCount(0);
     const secretResults = page.getByRole('region', { name: 'Возможные секреты', exact: true });
     await secretResults.getByText('Подробности · правило и место находки', { exact: true }).click();
     await expect(secretResults.getByText('ID: secret-0-0', { exact: true })).toBeVisible();
+    await summaryTab.click();
     await page.evaluate(() => { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('online')); });
-    await expect(panel.getByRole('button', { name: 'Повторить разбор' })).toBeEnabled();
-    expect(posts).toBe(1);
-    await page.screenshot({ path: testInfo.outputPath(`summary-failure-${width}.png`), fullPage: true });
-    await panel.getByRole('button', { name: 'Повторить разбор' }).focus();
-    await page.keyboard.press('Enter');
+    if (capacityFailure) {
+      await expect(retry).toBeHidden();
+      const details = panel.locator('details.scan-summary-panel__diagnostics');
+      await expect(details).not.toHaveAttribute('open', '');
+      await details.locator('summary').click();
+      await expect(retry).toBeVisible();
+      await expect(retry).toHaveAccessibleDescription(/может отправить новый запрос/);
+      await details.locator('summary').click();
+      await panel.getByRole('button', { name: 'Проверить сохранённый разбор' }).click();
+      await expect(summarySkeleton).toBeVisible();
+      await expect(panel.getByRole('alert')).toHaveCount(0);
+      await expect.poll(() => summaryReads).toBe(2);
+      expect(posts).toBe(1);
+      savedCheck.release();
+      await expect(panel.getByText(/Сохранённого ИИ-разбора пока нет/)).toBeVisible();
+      await panel.getByRole('button', { name: 'Создать ИИ-разбор', exact: true }).click();
+    } else {
+      await expect(retry).toBeEnabled();
+      expect(posts).toBe(1);
+      await page.screenshot({ path: testInfo.outputPath(`summary-failure-${width}.png`), fullPage: true });
+      await retry.click();
+    }
     await assertPhase('generation', 'Модель готовит рекомендации');
     expect(posts).toBe(2);
     generation[1].release();
@@ -454,7 +554,10 @@ for (const width of [375, 1280]) {
     await page.screenshot({ path: testInfo.outputPath(`summary-verification-${width}.png`), fullPage: true });
     verification.release();
     await expect(panel.getByRole('status')).toHaveText('ИИ-разбор готов');
-    await panel.getByText('Прочитать объяснение и проверить его источники', { exact: true }).click();
+    await panel.getByRole('link', { name: 'К абзацу 1', exact: true }).click();
+    await expect(panel.getByRole('heading', { name: '01 Абзац объяснения', exact: true })).toBeFocused();
+    await expect(summaryTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(`${reportPath}#scan-tab-ai`);
     await expect(panel.getByText(summaryReply.hypotheses[0].text)).toBeVisible();
     await expect(panel.getByRole('progressbar')).toHaveCount(0);
     expect(posts).toBe(2);

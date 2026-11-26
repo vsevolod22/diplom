@@ -1,0 +1,192 @@
+.home__tag-swipe {
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+  align-items: center;
+  gap: clamp(22px, 5vw, 72px);
+  padding-block-end: clamp(56px, 7vw, 96px);
+}
+
+.home__tag-copy h2 {
+  margin: 0;
+  color: #f7f7f4;
+  font-family: Impact, 'Arial Narrow', 'Helvetica Neue', sans-serif;
+  font-size: clamp(36px, 5vw, 72px);
+  font-weight: 900;
+  letter-spacing: -0.045em;
+  line-height: 0.98;
+  text-transform: uppercase;
+}
+
+.home__tag-copy h2 span {
+  display: block;
+}
+
+.home__tag-copy p {
+  max-inline-size: 37ch;
+  margin: 16px 0 0;
+  color: #c0c0ca;
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.home__tag-ledger {
+  --tag-ink: var(--home-ink, #0b0c11);
+  --tag-paper: #f7f7f4;
+  --tag-violet: var(--home-violet, #a58aff);
+  --tag-dock-height: 44px;
+  margin: 0;
+  padding: clamp(10px, 2vw, 22px);
+  background: var(--tag-paper);
+  color: var(--tag-ink);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.home__tag-caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block-end: 7px;
+  border-block-end: 1px solid #b8b4bf;
+  color: #514b5d;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.home__tag-caption::before {
+  content: '';
+  flex: 0 0 8px;
+  block-size: 8px;
+  border: 1px solid var(--tag-ink);
+  background: var(--tag-violet);
+}
+
+.home__tag-diagram {
+  position: relative;
+}
+
+.home__tag-rail {
+  position: absolute;
+  inset-block-start: calc(var(--tag-dock-height) / 2 - 3px);
+  inset-inline: 25%;
+  block-size: 7px;
+  border-block-end: 1px solid #675575;
+  background: repeating-linear-gradient(90deg, #8e819d 0 1px, transparent 1px 12px);
+  pointer-events: none;
+}
+
+/* A half-width shuttle lines its center up with each plate at the ends of its travel. */
+.home__tag-shuttle {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  inline-size: 50%;
+  block-size: var(--tag-dock-height);
+  pointer-events: none;
+}
+
+.home__tag-stamp {
+  max-inline-size: 100%;
+  padding: 3px 7px;
+  border: 1px solid var(--tag-ink);
+  background: var(--home-acid, #d5fb57);
+  color: var(--tag-ink);
+  font:
+    700 14px / 1.25 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+
+.home__tag-plates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home__tag-plate {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home__tag-dock {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-block-size: var(--tag-dock-height);
+}
+
+.home__tag-dock::before {
+  content: '';
+  position: absolute;
+  inset-block: 50% 0;
+  inset-inline-start: 50%;
+  inline-size: 1px;
+  background: #675575;
+}
+
+.home__tag-dock::after {
+  content: '';
+  position: absolute;
+  inset-block-start: calc(var(--tag-dock-height) / 2 - 4px);
+  inset-inline-start: calc(50% - 4px);
+  inline-size: 8px;
+  block-size: 8px;
+  border: 1px solid var(--tag-ink);
+  background: var(--tag-violet);
+}
+
+.home__tag-dock > .home__tag-stamp {
+  position: relative;
+  z-index: 1;
+}
+
+.home__tag-specimen {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: clamp(9px, 1.5vw, 20px);
+  border-block-start: 2px solid var(--tag-violet);
+  background: var(--tag-ink);
+  color: var(--tag-paper);
+  text-align: center;
+}
+
+.home__tag-plate + .home__tag-plate .home__tag-specimen {
+  border-inline-start: 1px dashed #897c9c;
+}
+
+.home__tag-specimen span {
+  color: #c0b6cd;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.home__tag-specimen strong {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(14px, 1.8vw, 24px);
+  line-height: 1.15;
+}
+
+.home__tag-specimen code {
+  color: var(--tag-violet);
+  font:
+    600 clamp(11px, 1.2vw, 14px) / 1.45 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+
+@media (max-width: 1000px) {
+  .home__tag-swipe {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

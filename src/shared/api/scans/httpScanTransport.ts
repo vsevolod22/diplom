@@ -1,11 +1,16 @@
 import { ReportCursorResetError, ReportQueryError, ReportViewContractError, reportViewSearch } from './reportView';
 import { parseImageFailureDetail, type ImageFailureDetail } from './imageFailure';
+import { parseScanDependencies } from './scanDependencies';
 import { BROWSER_SCANS_PATH, parseCurrentList, parseCurrentResults, parseCurrentSbom, parseCurrentVuln, parseCurrentStatus, parseScanReceipt, parseScanEventHint, sameOriginScanUrl, parseScanListCursor, ScanListIdentityError, type ScanTransport } from './scanTransport';
 
 export class ScanAccessError extends Error {
   constructor(readonly status: 401 | 403) {
     super(status === 401 ? 'Сессия недействительна' : 'Аккаунту не выдано разрешение на реальные сканы');
   }
+}
+
+export class ScanNotFoundError extends Error {
+  constructor() { super('Скан недоступен'); }
 }
 
 export class ScanHttpError extends Error {
@@ -56,7 +61,7 @@ export function createAuthorizedScanTransport(session: { subject: string; curren
     if (session.currentSubject() !== session.subject) throw new Error('Сессия изменилась: ответ отклонён');
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) throw new ScanAccessError(response.status);
-      if (response.status === 404) throw new Error('Скан недоступен');
+      if (response.status === 404) throw new ScanNotFoundError();
       if ([400, 409, 429, 503].includes(response.status)) {
         const error = await scanResponseError(response);
         if (session.currentSubject() !== session.subject) throw new Error('Сессия изменилась: ответ отклонён');
@@ -125,6 +130,10 @@ export function createAuthorizedScanTransport(session: { subject: string; curren
       if (query) return reportRequest(`${path}?${reportViewSearch('sbom', query, cursor)}`, signal, value => parseCurrentSbom(value, query, cursor));
       if (cursor !== undefined && !/^(0|[1-9]\d{0,5})$/.test(cursor)) throw new Error('Недопустимая страница');
       return parseCurrentSbom(await request(`${path}?limit=50${cursor === undefined ? '' : `&cursor=${cursor}`}`, signal));
+    },
+    async dependencies(id, signal) {
+      const path = sameOriginScanUrl(`${BROWSER_SCANS_PATH}/${encodeURIComponent(id)}/sbom/dependencies`, id, '/sbom/dependencies');
+      return parseScanDependencies(await request(path, signal), id);
     },
     async vuln(id, cursor, signal, query) {
       const path = sameOriginScanUrl(`${BROWSER_SCANS_PATH}/${encodeURIComponent(id)}/vuln`, id, '/vuln');

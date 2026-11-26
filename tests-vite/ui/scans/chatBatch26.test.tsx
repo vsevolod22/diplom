@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import './mockChatEditor';
 import { QueryClient } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanChatPanel } from '@/features/scans/ScanChatPanel';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -70,9 +70,13 @@ function mount(head = completed) {
   const client = createChatClient(scanSession(), api.fetcher);
   const transport = sourceTransport();
   const view = render(<ScanChatPanel status={status} transport={transport} client={client} />);
-  return { api, client, transport, view };
+  // Client replacement restarts the GET-only connection effect in the same report scope,
+  // preserving the prior snapshot/draft without inventing the removed refresh control.
+  const reconnect = () => view.rerender(
+    <ScanChatPanel status={status} transport={transport} client={{ ...client }} />,
+  );
+  return { api, client, transport, view, reconnect };
 }
-const refresh = () => screen.getByRole('button', { name: 'Обновить историю' });
 const input = () => screen.getByRole('textbox', { name: 'Вопрос чату' });
 const send = () => screen.getByRole('button', { name: 'Отправить вопрос' });
 const region = () => screen.getByRole('region', { name: 'Чат по отчёту' });
@@ -126,19 +130,47 @@ it.each(['failed', 'cancelled', 'interrupted'] as const)(
   },
 );
 
-it('authoritative pending is distinct, blocks mutation and never auto-resends on mount/focus/reconnect/refresh', async () => {
-  const { api } = mount(terminal('pending'));
+it('authoritative pending is distinct, blocks mutation and never auto-resends on mount/focus/reconnect', async () => {
+  const { api, reconnect } = mount(terminal('pending'));
   await ready();
   prepare();
-  expect(screen.getByRole('status', { name: 'Состояние подключения чата' })).toHaveTextContent(
-    /выполняется|ожида/i,
-  );
+  expect(screen.getByRole('status', { name: 'Состояние подключения чата' })).toBeEmptyDOMElement();
+  const pending = screen.getByText('Запрос ещё выполняется. Обновите историю позже.');
+  expect(pending.closest('[role="status"]')).toBeVisible();
+  expect(screen.queryByRole('article', { name: 'Текущий вопрос' })).toBeNull();
   expect(send()).toBeDisabled();
   fireEvent.focus(window);
   fireEvent(window, new Event('online'));
-  fireEvent.click(refresh());
+  expect(screen.queryByRole('button', { name: 'Обновить историю' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Отменить обновление|Остановить/ })).toBeNull();
+  reconnect();
   await ready();
   expect(send()).toBeDisabled();
+  noPosts(api);
+});
+
+it('failed initial history read retains an explicit GET-only retry without normal refresh or stop controls', async () => {
+  const { api, client, view } = mount();
+  await ready();
+  vi.spyOn(client, 'history').mockRejectedValueOnce(new ChatError('LLM_HISTORY_UNAVAILABLE'));
+  // A report remount models reload, not minimizing the still-mounted widget.
+  view.rerender(<ScanChatPanel key="reopened" status={status} transport={sourceTransport()} client={client} />);
+  await ready();
+  expect(screen.getByRole('alert')).toHaveTextContent(/Новый вопрос не отправлялся/);
+  expect(screen.queryByText(QUESTION)).toBeNull();
+  expect(send()).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Обновить историю' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Отменить обновление|Остановить/ })).toBeNull();
+  const before = api.requests.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+  await ready();
+  expect(screen.getByText(QUESTION)).toBeVisible();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Повторить загрузку' })).toBeNull();
+  const recovery = api.requests.slice(before);
+  expect(recovery.length).toBeGreaterThan(0);
+  expect(recovery.every(request => request.init.method === 'GET')).toBe(true);
+  expect(recovery.filter(request => request.path.endsWith('/history'))).toHaveLength(1);
   noPosts(api);
 });
 
@@ -155,14 +187,16 @@ it('failed-question preparation is draft-only and focuses the composer without p
   noPosts(api);
 });
 
-it('same-owner/report refresh retains an explicitly stale prior view, draft and focus while all mutation actions are fenced', async () => {
-  const { api, client } = mount();
+it('same-owner/report client reconnect retains an explicitly stale prior view, draft and focus while all mutation actions are fenced', async () => {
+  const { api, client, reconnect } = mount();
   await ready();
   prepare();
   const oldInput = input();
+  expect(screen.queryByLabelText('Текст решения')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Сохранить решение' })).toBeNull();
   const gate = deferred<typeof context>();
   vi.spyOn(client, 'context').mockImplementationOnce(() => gate.promise);
-  fireEvent.click(refresh());
+  reconnect();
   expect(region()).toHaveAttribute('aria-busy', 'true');
   expect(screen.getByText(QUESTION)).toBeVisible();
   expect(region()).toHaveTextContent(/предыдущ|сохранённ|обновля/i);
@@ -170,10 +204,7 @@ it('same-owner/report refresh retains an explicitly stale prior view, draft and 
   expect(input()).toHaveValue(DRAFT);
   expect(input()).toHaveFocus();
   expect(send()).toBeDisabled();
-  fireEvent.click(
-    screen.getByText('Подробности · история решений, условия и использование', { selector: 'summary' }),
-  );
-  expect(screen.getByRole('button', { name: 'Сохранить решение' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Сохранить решение' })).toBeNull();
   expect(screen.queryByText('Отмена остановит ожидание, но запрос ещё может завершиться.')).toBeNull();
   await act(async () => gate.resolve(chatContextSchema.parse({ ...context, revision: 2 })));
   await ready();
@@ -183,14 +214,16 @@ it('same-owner/report refresh retains an explicitly stale prior view, draft and 
   noPosts(api);
 });
 
-it('stale prior terminal retry action cannot dispatch or replace a draft during metadata refresh', async () => {
-  const { api, client } = mount(terminal('failed'));
+it('stale prior terminal retry action cannot dispatch or replace a draft during metadata reconnect', async () => {
+  const { api, client, reconnect } = mount(terminal('failed'));
   await ready();
   prepare();
   const gate = deferred<typeof context>();
   vi.spyOn(client, 'context').mockImplementationOnce(() => gate.promise);
-  fireEvent.click(refresh());
+  reconnect();
   expect(screen.getByRole('button', { name: 'Подготовить повтор вопроса' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Подготовить повтор вопроса' }));
+  expect(input()).toHaveValue(DRAFT);
   expect(send()).toBeDisabled();
   noPosts(api);
   await act(async () => gate.resolve(chatContextSchema.parse({ ...context, revision: 2 })));
@@ -200,14 +233,14 @@ it('stale prior terminal retry action cannot dispatch or replace a draft during 
 });
 
 it.each(['SESSION', 'ACCESS', 'INVALID', 'STALE', 'LLM_HISTORY_UNAVAILABLE', 'UNRECOGNIZED'] as const)(
-  'refresh %s hides private prior history/sources and disables send, never fabricates a successful read',
+  'metadata reconnect %s hides private prior history/sources and disables send, never fabricates a successful read',
   async (code) => {
-    const { api, client } = mount();
+    const { api, client, reconnect } = mount();
     await ready();
     prepare();
     const gate = deferred<typeof context>();
     vi.spyOn(client, 'context').mockImplementationOnce(() => gate.promise);
-    fireEvent.click(refresh());
+    reconnect();
     await act(async () =>
       gate.reject(code === 'UNRECOGNIZED' ? new Error('PRIVATE_BATCH26_INTERNAL') : new ChatError(code)),
     );
@@ -222,12 +255,12 @@ it.each(['SESSION', 'ACCESS', 'INVALID', 'STALE', 'LLM_HISTORY_UNAVAILABLE', 'UN
 );
 
 it('new owner immediately resets history, draft, disclosure and blocks a late old-owner publish', async () => {
-  const { api, client } = mount();
+  const { api, client, reconnect } = mount();
   await ready();
   prepare();
   const gate = deferred<typeof context>();
   vi.spyOn(client, 'context').mockImplementationOnce(() => gate.promise);
-  fireEvent.click(refresh());
+  reconnect();
   act(() => transitionScanSession('batch26-new-owner', queryClient));
   expect(screen.queryByText(QUESTION)).toBeNull();
   expect(input()).toHaveValue('');
@@ -259,12 +292,22 @@ it('completed answer and exact immutable source remain explicitly navigable afte
   const { api } = mount();
   await ready();
   const sources = screen.getByLabelText('Источники ответа');
-  expect(screen.getByText('Источники (1)')).toBeVisible();
-  expect(sources.closest('details')).toBeNull();
-  expect(sources.querySelector('details')).toBeNull();
+  expect(sources.tagName).toBe('DETAILS');
+  expect(sources).not.toHaveAttribute('open');
+  const outerToggle = within(sources).getByText(/^Источники \(1\)/, { selector: 'summary' });
+  expect(outerToggle).toBeVisible();
   const row = document.getElementById(`chat-${turnId}-${source.finding.findingId}`)!;
   expect(sources.contains(row)).toBe(true);
+  expect(row).not.toBeVisible();
+  fireEvent.click(outerToggle);
+  expect(sources).toHaveAttribute('open');
   expect(row).toBeVisible();
+  const item = row.querySelector('details')!;
+  expect(item).not.toHaveAttribute('open');
+  expect(within(row).getByText(/Подтверждено текущим отчётом/)).not.toBeVisible();
+  fireEvent.click(within(item).getByText('Секреты', { selector: 'summary span' }));
+  expect(item).toHaveAttribute('open');
+  expect(within(row).getByText(/Подтверждено текущим отчётом/)).toBeVisible();
   if (source.finding.check !== 'secret') throw new Error('Wrong synthetic fixture');
   expect(row).toHaveTextContent(source.finding.ruleId);
   expect(row).toHaveTextContent(source.finding.evidenceRef);
@@ -283,48 +326,72 @@ it('capacity failure describes shared storage/admission rather than asserting th
   expect(alert).toHaveTextContent(/хранилищ|мест|ёмкост|сервис|общ|лимит/i);
   expect(alert).not.toHaveTextContent(/удалите|очистите|возврат выполнен|PRIVATE/);
   await ready();
-  fireEvent.click(refresh());
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
   await ready();
+  expect(screen.getByText(QUESTION)).toBeVisible();
   noPosts(api);
 });
 
-it.each(['cancel', 'deadline'] as const)(
-  'metadata %s ends within bounds, hides old private view, never claims generation and rejects late publication',
-  async (mode) => {
-    const { api, client } = mount();
-    await ready();
-    prepare();
-    const gate = deferred<typeof context>();
-    vi.spyOn(client, 'context').mockImplementationOnce(() => gate.promise);
-    if (mode === 'deadline') vi.useFakeTimers();
-    fireEvent.click(refresh());
-    expect(screen.getByText(QUESTION)).toBeVisible();
-    if (mode === 'cancel')
-      fireEvent.click(screen.getByRole('button', { name: 'Отменить обновление истории' }));
-    else
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(45_001);
-      });
-    vi.useRealTimers();
-    await ready();
-    expect(screen.queryByText(QUESTION)).toBeNull();
-    expect(send()).toBeDisabled();
-    expect(screen.getByRole('alert')).toHaveTextContent(/только чтение|новый вопрос не отправлялся/i);
-    expect(screen.getByRole('alert')).not.toHaveTextContent('Ответ ещё может сохраниться');
-    await act(async () => gate.resolve(chatContextSchema.parse({ ...context, revision: 2 })));
-    expect(screen.queryByText(QUESTION)).toBeNull();
-    noPosts(api);
-  },
-);
+it('metadata deadline ends within bounds, hides old private view, never claims generation and rejects late publication', async () => {
+  const { api, client, reconnect } = mount();
+  await ready();
+  prepare();
+  const gate = deferred<typeof context>();
+  vi.spyOn(client, 'context').mockImplementationOnce(() => gate.promise);
+  vi.useFakeTimers();
+  reconnect();
+  expect(screen.getByText(QUESTION)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Отменить обновление истории' })).toBeNull();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(45_001);
+  });
+  vi.useRealTimers();
+  await ready();
+  expect(screen.queryByText(QUESTION)).toBeNull();
+  expect(send()).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent(/только чтение|новый вопрос не отправлялся/i);
+  expect(screen.getByRole('alert')).not.toHaveTextContent('Ответ ещё может сохраниться');
+  await act(async () => gate.resolve(chatContextSchema.parse({ ...context, revision: 2 })));
+  expect(screen.queryByText(QUESTION)).toBeNull();
+  noPosts(api);
+});
+
+it('unmount aborts metadata reading and a late ignored-abort result cannot publish into the reopened report', async () => {
+  const { api, client, view, reconnect } = mount();
+  await ready();
+  prepare();
+  const gate = deferred<typeof context>();
+  let readSignal: AbortSignal | undefined;
+  vi.spyOn(client, 'context').mockImplementationOnce((_scanId, signal) => {
+    readSignal = signal;
+    return gate.promise;
+  });
+  reconnect();
+  expect(screen.getByText(QUESTION)).toBeVisible();
+  expect(send()).toBeDisabled();
+  view.unmount();
+  expect(readSignal?.aborted).toBe(true);
+  expect(screen.queryByText(QUESTION)).toBeNull();
+  const reopened = mount(history);
+  await ready();
+  expect(input()).toHaveValue('');
+  expect(send()).toBeDisabled();
+  await act(async () => gate.resolve(chatContextSchema.parse({ ...context, revision: 2 })));
+  expect(screen.queryByText(QUESTION)).toBeNull();
+  expect(screen.queryByLabelText('Источники ответа')).toBeNull();
+  expect(input()).toHaveValue('');
+  noPosts(api);
+  noPosts(reopened.api);
+});
 
 it('changed policy clears the stale prior view before an unconfirmed history read finishes', async () => {
-  const { api, client } = mount();
+  const { api, client, reconnect } = mount();
   await ready();
   prepare();
   api.policy = { ...api.policy, policyVersion: 'd'.repeat(64) };
   const gate = deferred<ChatHistory>();
   vi.spyOn(client, 'history').mockImplementationOnce(() => gate.promise);
-  fireEvent.click(refresh());
+  reconnect();
   await waitFor(() => expect(screen.queryByText(QUESTION)).toBeNull());
   expect(send()).toBeDisabled();
   noPosts(api);
@@ -333,7 +400,7 @@ it('changed policy clears the stale prior view before an unconfirmed history rea
   noPosts(api);
 });
 
-it('paid disclosure stays honest and failed retry preparation remains zero paid POST', async () => {
+it('shows OpenAI consent without billing counters and prepares a retry without sending', async () => {
   const api = chatApi();
   api.head = terminal('failed');
   const data =
@@ -391,11 +458,19 @@ it('paid disclosure stays honest and failed retry preparation remains zero paid 
   render(<ScanChatPanel status={status} transport={sourceTransport()} client={client} />);
   await ready();
   expect(document.querySelector('.scan-chat-paid-notice')).toBeVisible();
-  expect(screen.getByLabelText('Условия OpenAI')).not.toBeVisible();
-  fireEvent.click(screen.getByText('Об использовании ИИ', { selector: 'summary' }));
-  expect(screen.getByLabelText('Условия OpenAI')).toBeVisible();
-  expect(region()).toHaveTextContent(/платн/);
-  expect(region()).toHaveTextContent(/без.*лимит|не огранич|не установлен/i);
+  expect(screen.queryByLabelText('Условия OpenAI')).toBeNull();
+  expect(region()).not.toHaveTextContent(/микро-USD|Оконные счётчики/i);
+  const notice = document.getElementById('scan-chat-send-help');
+  expect(notice).toHaveTextContent('провайдеру OpenAI: очищенный вопрос');
+  expect(notice).toHaveTextContent('Запрет обучения заявлен, но хранение возможно.');
+  expect(notice).toHaveTextContent('Запрос платный; расчёт расходов — оценка, не счёт.');
+  fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
+  const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
+  expect(dialog).toHaveTextContent('OpenAI');
+  expect(dialog).toHaveTextContent(api.policy.policyVersion!);
+  expect(dialog).not.toHaveTextContent(/стоимост|бюджет|токен|платно/);
+  noPosts(api);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
   fireEvent.click(screen.getByRole('button', { name: 'Подготовить повтор вопроса' }));
   expect(input()).toHaveValue(QUESTION);
   expect(input()).toHaveFocus();

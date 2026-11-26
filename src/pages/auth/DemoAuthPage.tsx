@@ -14,7 +14,7 @@ import {
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AccountBudgetPanel } from '@/features/auth/AccountBudgetPanel';
 import { ChatConsentPanel } from '@/features/auth/ChatConsentPanel';
-import { ReportPreferencesPanel } from '@/features/auth/ReportPreferencesPanel';
+import { ReportPreferencesPanel, type ReportPreferencesSuspension } from '@/features/auth/ReportPreferencesPanel';
 import { currentDemoUser, logoutDemoUser, submitDemoCredentials } from '@/shared/api/auth/demoAuth';
 import { scanSession, subscribeScanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { useScanSession } from '@/shared/api/auth/useScanSession';
@@ -77,12 +77,14 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loginSubmitFocus, setLoginSubmitFocus] = useState<'email' | 'password' | 'submit' | null>(null);
   const [pendingAction, setPendingAction] = useState<AccountSecurityAction | 'logout' | null>(null);
   const [error, setError] = useState('');
   const [invalidField, setInvalidField] = useState<'email' | 'password' | null>(null);
   const [securityErrorAction, setSecurityErrorAction] = useState<AccountSecurityAction | null>(null);
   const emailInput = useRef<HTMLInputElement>(null);
   const passwordInput = useRef<HTMLInputElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
   // Kept above the private-data gate so an ambiguous request does not erase a draft.
   const [securityDraft, setSecurityDraft] = useState({ owner: null as string | null, ...emptySecurityDraft });
   const [securitySection, setSecuritySection] = useState<{
@@ -93,6 +95,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
     owner: null,
     open: false,
   });
+  const preferencesSuspension = useRef<ReportPreferencesSuspension>(null);
   const securityContainer = useRef<HTMLElement>(null);
   const suspendedSecurityFocus = useRef<{ owner: string; generation: number; id: string } | null>(null);
   const navigate = useNavigate();
@@ -100,6 +103,23 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   const returnTo = safeAuthReturnTo(location.state?.returnTo);
   const authState = { returnTo };
   const queryClient = useQueryClient();
+  const canSuspendPreferences = useCallback(() => {
+    const check = queryClient.getQueryState(['demo-auth', 'me']);
+    return mounted.current && !operation.current && check?.status === 'success' && check.fetchStatus !== 'idle';
+  }, [queryClient]);
+  const discardPreferencesSuspension = useCallback(() => {
+    const suspended = preferencesSuspension.current;
+    if (suspended && suspended !== 'stale') suspended.focus?.guard.abort();
+    preferencesSuspension.current = null;
+  }, []);
+  useLayoutEffect(() => {
+    if (mode !== 'account') return;
+    const unsubscribe = subscribeScanSession(discardPreferencesSuspension);
+    return () => {
+      unsubscribe();
+      discardPreferencesSuspension();
+    };
+  }, [mode, discardPreferencesSuspension]);
   const session = useQuery({
     queryKey: ['demo-auth', 'me'],
     queryFn: async ({ signal }) => {
@@ -322,6 +342,19 @@ function AuthPageScope({ mode }: { mode: Mode }) {
     const token = Symbol();
     operation.current = token;
     const current = () => mounted.current && operation.current === token;
+    if (action === 'login') {
+      // Keep the active control focusable while the operation guard blocks repeat submissions.
+      const focused = document.activeElement;
+      setLoginSubmitFocus(
+        focused === emailInput.current
+          ? 'email'
+          : focused === passwordInput.current
+            ? 'password'
+            : focused === submitButton.current
+              ? 'submit'
+              : null,
+      );
+    }
     setBusy(true);
     setPendingAction(action === 'logout' ? 'logout' : null);
     setError('');
@@ -369,6 +402,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
     setSecuritySection({ owner: null, section: null });
     setSecurityErrorAction(null);
     setPreferencesSection({ owner: null, open: false });
+    discardPreferencesSuspension();
     suspendedSecurityFocus.current = null;
     void authenticate('logout');
   }
@@ -521,10 +555,11 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                       open={preferencesSection.owner === identity.subject && preferencesSection.open}
                     >
                       <summary
+                        id="account-report-preferences"
                         className="demo-auth__disclosure"
                         onClick={(event) => {
                           event.preventDefault();
-                          if (!confirmedOwner) return;
+                          if (!confirmedOwner || pendingAction === 'logout') return;
                           setPreferencesSection((previous) => ({
                             owner: confirmedOwner,
                             open: previous.owner !== confirmedOwner || !previous.open,
@@ -535,11 +570,15 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                         <span className="demo-auth__disclosure-title">Настройки отчётов</span>
                         <ChevronDown className="demo-auth__chevron" size={20} aria-hidden="true" />
                       </summary>
-                      <ReportPreferencesPanel
-                        key={session.data.id}
-                        subject={session.data.id}
-                        disabled={busy}
-                      />
+                      {pendingAction !== 'logout' ? (
+                        <ReportPreferencesPanel
+                          key={session.data.id}
+                          subject={session.data.id}
+                          disabled={busy}
+                          suspension={preferencesSuspension}
+                          canSuspend={canSuspendPreferences}
+                        />
+                      ) : null}
                     </details>
                     {confirmedOwner ? <ChatConsentPanel subject={confirmedOwner} disabled={busy} /> : null}
                   </section>
@@ -597,7 +636,8 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                     required
                     maxLength={254}
                     value={email}
-                    disabled={busy}
+                    disabled={busy && loginSubmitFocus !== 'email'}
+                    readOnly={busy && loginSubmitFocus === 'email'}
                     onChange={(event) => {
                       setEmail(event.target.value);
                       setInvalidField(null);
@@ -622,7 +662,8 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                     maxLength={128}
                     required
                     value={password}
-                    disabled={busy}
+                    disabled={busy && loginSubmitFocus !== 'password'}
+                    readOnly={busy && loginSubmitFocus === 'password'}
                     onChange={(event) => {
                       setPassword(event.target.value);
                       setInvalidField(null);
@@ -642,7 +683,13 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                     {error}
                   </p>
                 ) : null}
-                <button className="demo-auth__submit" type="submit" disabled={busy}>
+                <button
+                  ref={submitButton}
+                  className="demo-auth__submit"
+                  type="submit"
+                  disabled={busy && loginSubmitFocus !== 'submit'}
+                  aria-disabled={busy && loginSubmitFocus === 'submit' ? true : undefined}
+                >
                   <LockKeyhole size={18} aria-hidden="true" />{' '}
                   {busy ? 'Подождите…' : mode === 'register' ? 'Создать аккаунт' : 'Войти'}
                 </button>

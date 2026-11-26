@@ -151,11 +151,10 @@ async function openInfoDialog(page: Page, name: string) {
   await expect(dialog).toBeVisible();
   const close = dialog.getByRole('button', { name: 'Закрыть', exact: true });
   await expectFocusRing(close);
-  const fits = await dialog.evaluate((element) => {
+  await expect.poll(() => dialog.evaluate((element) => {
     const { top, right, bottom, left } = element.getBoundingClientRect();
-    return top >= 0 && left >= 0 && bottom <= innerHeight && right <= innerWidth;
-  });
-  expect(fits, `${name} fits inside the viewport`).toBe(true);
+    return top >= -0.5 && left >= -0.5 && bottom <= innerHeight + 0.5 && right <= innerWidth + 0.5;
+  }), { message: `${name} fits inside the viewport after opening` }).toBe(true);
   return { dialog, trigger, close };
 }
 
@@ -189,28 +188,33 @@ for (const width of [320, 375, 768, 1280]) {
         }, testInfo) => {
           await page.goto('/');
           const hero = page.getByRole('region', { name: /ОБРАЗ НЕ ЗНАЧИТ БЕЗОПАСНО/ });
-          await expect(hero.getByRole('heading', { level: 1 })).toBeVisible();
-          await expect(hero.getByText(/Запуск — после входа, при наличии доступа/)).toBeVisible();
-          const preview = hero.getByRole('region', { name: 'Предпросмотр отчёта об образе' });
+          await expect(hero.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 1 });
+          await expect(hero.getByText(/Запуск — после/)).toHaveCount(0);
+          const preview = hero.locator('.home__preview');
+          await expect(preview.getByText('IMAGE / EXPLORER', { exact: true })).toBeVisible();
+          await expect(preview.getByText(/Что внутри\s*образа\?/)).toBeVisible();
           await expect(preview.getByText('Иллюстрация, не результат проверки')).toBeVisible();
-          await expect(hero.getByText('Публичные образы Docker Hub · Linux amd64', { exact: true })).toBeVisible();
-          const packages = preview.getByRole('button', { name: 'Пакеты', exact: true });
-          await tabTo(page, packages);
-          await expectFocusRing(packages);
-          await page.keyboard.press('Enter');
-          await expect(packages).toHaveAttribute('aria-pressed', 'true');
-          await expect(preview.getByRole('status')).toContainText('2.3.0');
-          await expect(preview.getByText('Иллюстрация, не результат проверки')).toBeVisible();
-          const target = preview.getByRole('button', { name: 'Цель', exact: true });
-          await target.click();
-          await expect(target).toHaveAttribute('aria-pressed', 'true');
-          await expect(preview.getByRole('status')).toContainText('linux/amd64');
+          const stages = preview.getByRole('list', { name: 'Этапы исследования: образ, слои, пакеты, находки' });
+          await expect(stages.getByRole('listitem')).toHaveText([/Образ/, /Слои/, /Пакеты/, /Находки/]);
+          await expect(preview.getByRole('button').or(preview.getByRole('link'))).toHaveCount(0);
+          const tilt = await preview.evaluate((element) => {
+            const transform = getComputedStyle(element).transform;
+            const { a, b } = new DOMMatrixReadOnly(transform === 'none' ? undefined : transform);
+            return (Math.atan2(b, a) * 180) / Math.PI;
+          });
+          expect(tilt, 'restored illustration tilt').toBeCloseTo(3);
+          expect(await preview.evaluate((element) => element.getAnimations().length), 'no hero float').toBe(0);
+          expect(
+            await page.locator('.home__outro-sun').evaluate((element) => element.getAnimations().length),
+            'no continuous rotation behind the final call to action',
+          ).toBe(0);
+
           const demo = hero.getByRole('link', { name: 'Пример отчёта' });
+          const startScan = hero.getByRole('link', { name: 'Проверить образ' });
           await expect(demo).toHaveAttribute('href', demoReportPath);
-          await expect(hero.getByRole('link', { name: 'Проверить образ' })).toHaveAttribute(
-            'href',
-            '/scans/new',
-          );
+          await expect(startScan).toHaveAttribute('href', '/scans/new');
+          await expect(demo).toBeInViewport({ ratio: 1 });
+          await expect(startScan).toBeInViewport({ ratio: 1 });
           await expect(
             page
               .getByRole('navigation', { name: 'Основная навигация' })
@@ -234,24 +238,7 @@ for (const width of [320, 375, 768, 1280]) {
             if (i > 0) expect(line.top).toBeGreaterThanOrEqual(lines[i - 1].bottom - 1);
           }
 
-          const signal = page.getByText('Тег может меняться. Дайджест фиксирует образ.', { exact: true });
-          await signal.scrollIntoViewIfNeeded();
-          await expect(signal).toBeVisible();
-          const pulse = page.locator('.home-signal-strip__pulse');
-          await expect(pulse.locator('xpath=ancestor::*[@aria-hidden="true"]').first()).toHaveCount(1);
-          if (motion === 'reduce') await expectStill(pulse);
-          else await expect(pulse).toHaveCSS('animation-name', 'home-signal-strip-travel');
-
-          const questions = page.getByRole('region', { name: 'Вопросы о проверке' });
-          const supported = questions.locator('summary').filter({ hasText: 'Какие образы можно проверить?' });
-          const withoutAi = questions.locator('summary').filter({ hasText: 'Можно ли проверить образ без ИИ?' });
-          await tabTo(page, supported);
-          await page.keyboard.press('Enter');
-          await expect(questions.getByText(/Приватные образы/)).toBeVisible();
-          await tabTo(page, withoutAi);
-          await page.keyboard.press('Space');
-          await expect(questions.getByText(/Данные отправляются внешней модели только с вашего согласия/)).toBeVisible();
-          await expect(questions.getByText(/Приватные образы/)).toBeHidden();
+          await expect(page.getByText('Поддерживаемые образы', { exact: true })).toHaveCount(0);
 
           const tabs = page.getByRole('tablist', { name: 'Ракурсы исследования образа' });
           const image = tabs.getByRole('tab', { name: 'Образ', exact: true });
@@ -260,22 +247,27 @@ for (const width of [320, 375, 768, 1280]) {
           await expectFocusRing(image);
           await expectContrast(image, 3, 'outlineColor');
           await expect(image).toHaveAttribute('aria-selected', 'true');
-          await expect(panel).toContainText('Схема слоёв · вымышленный пример');
+          await expect(panel).toHaveAccessibleDescription('Слои образа · схема');
+          await expect(panel).toContainText(/alpine:3\.21.*дайджест и платформа/);
           await page.keyboard.press('ArrowRight');
           const secrets = tabs.getByRole('tab', { name: 'Секреты', exact: true });
           await expect(secrets).toBeFocused();
           await expect(secrets).toHaveAttribute('aria-selected', 'true');
-          await expect(panel).toContainText(/Подтвердите совпадение/);
-          await expect(panel).toContainText('Схема проверки · не результат анализа');
+          await expect(panel).toContainText(/alpine:latest.*одно совпадение/);
+          await expect(panel).toHaveAccessibleDescription('Совпадение · схема');
           await page.keyboard.press('ArrowRight');
           const coverage = tabs.getByRole('tab', { name: 'Покрытие', exact: true });
           await expect(coverage).toBeFocused();
           await expect(coverage).toHaveAttribute('aria-selected', 'true');
-          await expect(panel).toContainText(/список пакетов не заменяет проверку уязвимостей/);
-          await expect(panel).toContainText('Схема покрытия · не результат проверки');
-          await expectTextFits(panel.getByText(/Отчёт показывает находки/), panel);
-          const diagram = panel.locator('.home__explore-diagram');
+          await expect(panel).toContainText(/Проверки уязвимостей и состава пакетов не дали результата/);
+          await expect(panel).toHaveAccessibleDescription('Покрытие · схема');
+          await expect(panel).toHaveCSS('transition-duration', '0s');
+          await expect(panel).toHaveCSS('opacity', '1');
+          await expectTextFits(panel.getByText(/поиск секретов выполнен/), panel);
+          const diagram = page.locator('.home__explore-diagram');
           await expect(diagram).toHaveAttribute('aria-hidden', 'true');
+          await expect(diagram).toHaveAttribute('data-mode', 'coverage');
+          await expect(diagram.locator('.layer-model__plate--runtime')).toHaveCSS('transition-property', 'none');
           await expect(diagram.locator('a, button, [tabindex="0"]')).toHaveCount(0);
           await expect(page.locator('canvas')).toHaveCount(0);
           await expectNoOverflow(page, width);
@@ -287,7 +279,9 @@ for (const width of [320, 375, 768, 1280]) {
           await page.addStyleTag({
             content: '.home__visual, .home__explore-diagram { display: none !important; }',
           });
-          await demo.focus();
+          await startScan.focus();
+          await page.keyboard.press('Tab');
+          await expectFocusRing(demo);
           await page.keyboard.press('Enter');
           await expect(page).toHaveURL(demoReportPath);
           await expectDemoNote(page);
@@ -313,7 +307,7 @@ for (const width of [320, 375, 768, 1280]) {
           await page.keyboard.press('Tab');
           await expectFocusRing(createLink);
 
-          const records = page.getByRole('link', { name: /^Открыть отчёт:/ });
+          const records = page.getByRole('link', { name: /^(?:Открыть отчёт|Ход проверки):/ });
           const partialRow = records.filter({ hasText: 'partial-demo' });
           const nextRow = records.filter({ hasText: 'empty-demo' });
           await expect(records).toHaveCount(4);
@@ -353,14 +347,27 @@ for (const width of [320, 375, 768, 1280]) {
           await expect(search).toBeVisible();
           await expect(search).toBeDisabled();
           await expect(search).toHaveAccessibleDescription(/В демо поиск отключён.*без запросов и запуска/);
+          await expect(search).toHaveAttribute('placeholder', 'nginx, node, owner/name…');
+          const { leftGap, rightGap } = await search.evaluate((input) => {
+            const [icon, chevron] = input.parentElement?.querySelectorAll(':scope > svg') ?? [];
+            if (!icon || !chevron) throw new Error('Missing Docker Hub search icons');
+            const { left, right } = input.getBoundingClientRect();
+            const style = getComputedStyle(input);
+            const contentLeft = left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+            const contentRight = right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+            return {
+              leftGap: contentLeft - icon.getBoundingClientRect().right,
+              rightGap: chevron.getBoundingClientRect().left - contentRight,
+            };
+          });
+          expect(leftGap, 'search icon clears the placeholder and typed text').toBeGreaterThanOrEqual(4);
+          expect(rightGap, 'chevron clears the text area').toBeGreaterThanOrEqual(4);
           const checks = form.getByRole('group', { name: /Проверки/ });
           await expect(checks.getByRole('checkbox')).toHaveCount(4);
           await expect(checks.getByRole('checkbox', { checked: true })).toHaveCount(1);
           await expect(checks.getByRole('checkbox', { name: /Возможные секреты/ })).toBeChecked();
-          await expect(checks.getByText(/не работающий контейнер и не сервер/)).toBeVisible();
-          await expect(
-            form.getByRole('definition').filter({ hasText: /Публичный Docker Hub\s*Linux amd64 · образ/ }),
-          ).toBeVisible();
+          await expect(checks.getByText(/не работающий контейнер и не сервер/)).toHaveCount(0);
+          await expect(form.getByRole('complementary', { name: 'Перед запуском' })).toHaveCount(0);
           await expect(form.getByText(/Пустой результат не гарантирует безопасность/)).toBeVisible();
           await expect(submit(page)).toBeDisabled();
           await expect(submit(page)).toHaveAccessibleDescription('Демо: запуск реальной проверки отключён.');
@@ -378,31 +385,30 @@ for (const width of [320, 375, 768, 1280]) {
           await page.keyboard.press('Tab');
           await expectFocusRing(form.getByRole('button', { name: 'Использовать адрес' }));
           await page.keyboard.press('Enter');
-          await expect(form.getByRole('complementary', { name: 'Перед запуском' })).toContainText(
-            /library\/nginx:1\.24/,
-          );
-          const confirm = form.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ });
+          const confirmation = form.getByRole('region', { name: '3 Подтверждение' });
+          await expect(confirmation.getByRole('definition').filter({ hasText: 'library/nginx:1.24' })).toHaveCount(1);
+          const confirm = confirmation.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ });
+          await expect(confirm).toHaveAccessibleDescription(/library\/nginx:1\.24.*Поиск секретов/);
           await confirm.focus();
           await page.keyboard.press('Space');
           await expect(confirm).toBeChecked();
           await expect(submit(page)).toBeDisabled();
-          await expect(
-            form.getByText(/Точная проверенная сборка появится в отчёте после подтверждения сервером/),
-          ).toBeVisible();
           const limits = page.getByRole('button', { name: 'Ограничения проверки' });
-          await page.keyboard.press('Shift+Tab');
+          await page.keyboard.press('Tab');
           await expect(limits.and(page.locator(':focus-visible'))).toBeFocused();
           // Keep this soft so a missing ring does not mask the dialog and launch-guard checks.
           await expect
             .soft(limits, 'Limits trigger has a visible keyboard focus indicator')
             .toHaveCSS('outline-style', 'solid');
           const { dialog, trigger, close } = await openInfoDialog(page, 'Ограничения проверки');
-          await expect(
-            dialog.getByText(/не исследует Dockerfile, права работающего контейнера или сервер/),
-          ).toBeVisible();
+          await expect(dialog).toHaveAttribute('data-presentation', 'sheet');
+          await expect(dialog.getByText(/Linux amd64 из публичного Docker Hub/)).toBeVisible();
+          await expect(dialog.getByText(/не исследует Dockerfile, права работающего контейнера или сервер/)).toBeVisible();
           await expect(
             dialog.getByText(/Перед передачей данных внешнему провайдеру запросим согласие/),
           ).toBeVisible();
+          await page.keyboard.press('Tab');
+          await expectFocusRing(dialog.getByRole('region', { name: 'Содержимое панели' }));
           await page.keyboard.press('Tab');
           await expect(close).toBeFocused();
           await dismissInfoDialog(page, dialog, trigger);
@@ -546,6 +552,9 @@ for (const width of [320, 375, 768, 1280]) {
             dialog.getByText('Закреплённая цель: Ещё не подтверждено', { exact: true }),
           ).toBeVisible();
           await expect(dialog.getByText('Частичный результат', { exact: true })).toBeVisible();
+          await expect(dialog).toHaveAttribute('data-presentation', 'sheet');
+          await page.keyboard.press('Shift+Tab');
+          await expect(dialog.getByRole('region', { name: 'Содержимое панели' })).toBeFocused();
           await page.keyboard.press('Shift+Tab');
           await expect(close).toBeFocused();
           await dismissInfoDialog(page, dialog, trigger);
@@ -650,6 +659,527 @@ for (const width of [320, 375, 768, 1280, 1440]) {
   });
 }
 
+function scrollLanding(page: Page, top: number) {
+  return page.evaluate(async (top) => {
+    window.scrollTo({ top, behavior: 'instant' });
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  }, top);
+}
+
+function chapterScrollTop(track: Locator, progress: number) {
+  return track.evaluate((element, ratio) => {
+    const stage = element.firstElementChild;
+    if (!(stage instanceof HTMLElement)) throw new Error('Missing chapter stage');
+    const { top, height } = element.getBoundingClientRect();
+    if (element.hasAttribute('data-chapters-pinned')) {
+      const inset = Number.parseFloat(getComputedStyle(stage).insetBlockStart);
+      return scrollY + top - inset + ratio * (element.clientHeight - stage.offsetHeight);
+    }
+    return scrollY + top - innerHeight * 0.86 + ratio * (height + innerHeight * 0.32);
+  }, progress);
+}
+
+// The frame survives preference changes; resolve and measure the current child in one browser callback.
+function artworkOffset(frame: Locator, selector: string) {
+  return frame.evaluate((element, selector) => {
+    const artwork = element.querySelector(selector);
+    if (!artwork) throw new Error(`Missing artwork: ${selector}`);
+    const { left, top } = artwork.getBoundingClientRect();
+    const bounds = element.getBoundingClientRect();
+    return { x: left - bounds.left, y: top - bounds.top };
+  }, selector);
+}
+
+async function beamOffsetY(page: Page) {
+  return (await artworkOffset(page.locator('.home__hero-scan'), '.home__hero-beam')).y;
+}
+
+function transformOffset(artwork: Locator, axis: 'm41' | 'm42') {
+  return artwork.evaluate((element, axis) => {
+    const transform = getComputedStyle(element).transform;
+    return transform === 'none' ? 0 : new DOMMatrixReadOnly(transform)[axis];
+  }, axis);
+}
+
+function ribbonEntryPosition(band: Locator, progress: number) {
+  return band.evaluate((element, progress) => {
+    const { top, height } = element.getBoundingClientRect();
+    return window.scrollY + top - document.documentElement.clientHeight + height * progress;
+  }, progress);
+}
+
+async function bringRibbonIntoView(ticker: Locator) {
+  const top = await ticker.evaluate(
+    (element) => window.scrollY + element.getBoundingClientRect().bottom - innerHeight / 2,
+  );
+  await scrollLanding(ticker.page(), top);
+}
+
+
+for (const width of [320, 1280]) {
+  test.describe(`${width}px landing motion`, () => {
+    test.use({
+      viewport: { width, height: width === 320 ? 568 : 800 },
+      isMobile: width === 320,
+      hasTouch: width === 320,
+    });
+
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(() => {
+        Reflect.deleteProperty(window, 'ScrollTimeline');
+        Reflect.deleteProperty(window, 'ViewTimeline');
+      });
+    });
+
+    test('landing: visibly follows scroll without native timelines and holds still at idle', async ({ page }, testInfo) => {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.goto('/');
+      expect(await page.evaluate(() => 'ScrollTimeline' in window || 'ViewTimeline' in window)).toBe(false);
+      // Disable declarative scroll timelines too, without masking any ordinary autoplay animations.
+      await page.addStyleTag({
+        content: '.home__hero-scan *, .home__ticker * { animation-timeline: auto !important; }',
+      });
+      const beam = page.locator('.home__hero-beam');
+      const ticker = page.locator('.home__ticker');
+      await expect(beam).toBeInViewport({ ratio: 0.9 });
+      await expect(ticker).toHaveAttribute('aria-hidden', 'true');
+      await expect(page.getByRole('button', { name: /автопрокрутк/i })).toHaveCount(0);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+      const beamY = () => beamOffsetY(page);
+      const startY = await beamY();
+      const beamSize = await beam.boundingBox();
+      expect(beamSize?.width).toBeGreaterThan(width * 0.8);
+      expect(beamSize?.height).toBeGreaterThan(50);
+      await expect(page.locator('.home__visual-intro')).toHaveCSS('opacity', '1');
+      await page.screenshot({ path: testInfo.outputPath('hero-first-viewport.png') });
+      await scrollLanding(page, 24);
+      await expect.poll(beamY, { message: 'the wide scan starts on the first small scroll' }).toBeGreaterThan(startY + 35);
+      await scrollLanding(page, 100);
+      await expect.poll(beamY, { message: 'visible first scroll advances the wide scan' }).toBeGreaterThan(startY + 150);
+      await expect(beam).toBeInViewport({ ratio: 0.9 });
+      const midY = await beamY();
+      await page.screenshot({ path: testInfo.outputPath('hero-first-scroll.png') });
+      await scrollLanding(page, 200);
+      await expect.poll(beamY).toBeGreaterThan(midY + 150);
+      const forwardY = await beamY();
+      await page.waitForTimeout(300);
+      expect(await beamY(), 'hero scan does not drift at a fixed scroll position').toBeCloseTo(forwardY, 1);
+      await scrollLanding(page, 100);
+      await expect.poll(beamY, { message: 'reverse scroll retraces the same scan position' }).toBeCloseTo(midY, 1);
+      await scrollLanding(page, 0);
+      await expect.poll(beamY).toBeCloseTo(startY, 1);
+
+      const visual = page.locator('.home__visual');
+      const previewEntry = await visual.evaluate((element) =>
+        Math.max(0, Math.round(window.scrollY + element.getBoundingClientRect().top - innerHeight * 0.64)),
+      );
+      const previewY = () => transformOffset(visual.locator('.home__visual-shift'), 'm42');
+      await scrollLanding(page, previewEntry);
+      await expect(visual.locator('.home__preview')).toBeInViewport({ ratio: 0.12 });
+      const initialPreviewY = await previewY();
+      await scrollLanding(page, previewEntry + 230);
+      await expect.poll(previewY, { message: 'the illustration moves relative to the page' }).toBeLessThan(initialPreviewY - 24);
+      await scrollLanding(page, previewEntry);
+      await expect.poll(previewY).toBeCloseTo(initialPreviewY, 1);
+
+      const item = ticker.locator('.home__marquee-item').first();
+      const rowY = () => transformOffset(item.locator('.home__ticker-swap'), 'm42');
+      const horizontalX = () => transformOffset(item, 'm41');
+      const midEntry = await ribbonEntryPosition(page.locator('.home__ticker-band'), 0.4);
+      await scrollLanding(page, midEntry);
+      await expect.poll(rowY, { message: 'the ribbon starts swapping as it enters' }).toBeLessThan(-8);
+      const midRowY = await rowY();
+      await bringRibbonIntoView(ticker);
+      await expect(ticker).toBeInViewport();
+      const alternate = ticker.getByText(/LOOK UNDER THE TAG/).nth(1);
+      await expect.poll(rowY).toBeLessThan(midRowY - 8);
+      const forwardRowY = await rowY();
+      await expect.poll(horizontalX, { message: 'the visible ribbon travels horizontally at fixed scroll' }).toBeLessThan(-24);
+      const activeX = await horizontalX();
+      await expect.poll(horizontalX).toBeLessThan(activeX - 24);
+      const timing = await item.evaluate((element) => {
+        const timing = element.getAnimations()[0]?.effect?.getTiming();
+        return { iterations: timing?.iterations, duration: timing?.duration };
+      });
+      expect(timing).toEqual({ iterations: 1, duration: 4900 });
+      await expect.poll(() => item.evaluate((element) => element.getAnimations()[0]?.playState), { timeout: 6500 }).toBe('finished');
+      await expect(alternate).toBeInViewport();
+      const finalX = await horizontalX();
+      await page.waitForTimeout(250);
+      expect(await horizontalX()).toBeCloseTo(finalX, 1);
+      expect(await rowY()).toBeCloseTo(forwardRowY, 1);
+      await scrollLanding(page, midEntry);
+      await expect.poll(rowY).toBeCloseTo(midRowY, 1);
+      await scrollLanding(page, 0);
+      await expect.poll(rowY).toBeCloseTo(0, 1);
+      await bringRibbonIntoView(ticker);
+      expect(await item.evaluate((element) => element.getAnimations()[0]?.playState)).toBe('finished');
+
+      const art = page.locator('.home__feature-art--layers');
+      await expect(art).toHaveCSS('opacity', '0');
+      await expect(page.getByRole('heading', { name: /Что требует обновления/ })).toBeVisible();
+      await art.scrollIntoViewIfNeeded();
+      await expect(art).toHaveCSS('opacity', '1');
+      await expectNoOverflow(page, width);
+    });
+
+    test('landing: scans the preview, separates layers, shifts the diagram, and aligns the closing lens', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.goto('/');
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const stack = page.locator('.home__stack-frame');
+      const sweep = page.locator('.home__stack-sweep');
+      const scrollAt = (element: Locator, fraction: number) => element.evaluate((node, part) =>
+        Math.max(0, Math.round(window.scrollY + node.getBoundingClientRect().top - innerHeight * part)), fraction,
+      );
+      const stackStart = await scrollAt(stack, 0.82);
+      await scrollLanding(page, stackStart);
+      const startSweep = await transformOffset(sweep, 'm42');
+      await scrollLanding(page, stackStart + 150);
+      await expect.poll(() => transformOffset(sweep, 'm42')).toBeGreaterThan(startSweep + 24);
+
+      const artworks = [
+        ['.home__feature-art--layers', 'home-layers-separate'],
+        ['.home__feature-art--rings', 'home-ring-sweep'],
+        ['.home__feature-art--signal', 'home-signal-pulse'],
+      ];
+      for (const [selector, animation] of artworks) {
+        const art = page.locator(selector);
+        await art.scrollIntoViewIfNeeded();
+        await expect(art).toHaveAttribute('data-art-revealed', 'true');
+        const states = () => art.evaluate((node, name) => node.getAnimations({ subtree: true })
+          .filter((effect): effect is CSSAnimation => effect instanceof CSSAnimation && effect.animationName === name)
+          .map((effect) => effect.playState), animation);
+        await expect.poll(async () => (await states()).includes('finished')).toBe(true);
+      }
+
+      const diagram = page.locator('.layer-model');
+      const runtime = diagram.locator('.layer-model__plate--runtime');
+      const secrets = page.getByRole('tab', { name: 'Секреты' });
+      const originX = await transformOffset(runtime, 'm41');
+      if (width === 320) await secrets.tap();
+      else await secrets.click();
+      await expect(diagram).toHaveAttribute('data-mode', 'secrets');
+      await expect.poll(() => transformOffset(runtime, 'm41')).toBeGreaterThan(originX + 25);
+      await expect(diagram.locator('.layer-model__candidate')).toHaveCSS('opacity', '1');
+
+      const report = page.locator('.home__report-list');
+      const exposure = page.locator('.home__report-exposure-track');
+      const reportStart = await scrollAt(report, 0.82);
+      await scrollLanding(page, reportStart);
+      await expect.poll(() => transformOffset(exposure, 'm42')).toBeCloseTo(0, 0);
+      await scrollLanding(page, reportStart + 180);
+      await expect.poll(() => transformOffset(exposure, 'm42')).toBeGreaterThan(45);
+
+      const outro = page.locator('.home__outro');
+      const lens = page.locator('.home__lens-aperture-track');
+      const lensAngle = () => lens.evaluate((node) => {
+        const { a, b } = new DOMMatrixReadOnly(getComputedStyle(node).transform);
+        return Math.atan2(b, a) * 180 / Math.PI;
+      });
+      const lensStart = await scrollAt(outro, 0.98);
+      await scrollLanding(page, lensStart);
+      await expect.poll(lensAngle).toBeCloseTo(-30, 0);
+      await scrollLanding(page, lensStart + Math.ceil((width === 320 ? 568 : 800) * 0.42));
+      await expect.poll(lensAngle).toBeCloseTo(0, 0);
+      await scrollLanding(page, lensStart);
+      await expect.poll(lensAngle, { message: 'the lens opens again on reverse scroll' }).toBeCloseTo(-30, 0);
+      await expectNoOverflow(page, width);
+    });
+
+    test('landing: vertical scroll advances both chapter scenes without displacing their controls', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.goto('/');
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const explorer = page.locator('.home__explore .home__chapter-track');
+      const runbook = page.locator('.home__runbook .home__chapter-track');
+      const selected = explorer.getByRole('tab', { selected: true });
+      const panel = explorer.getByRole('tabpanel');
+      const status = runbook.getByRole('status');
+      await expect(explorer).toHaveAttribute('data-chapters-pinned', '');
+      await expect(runbook).toHaveAttribute('data-chapters-pinned', '');
+      const to = async (track: Locator, ratio: number) => scrollLanding(page, await chapterScrollTop(track, ratio));
+      const stageTop = (track: Locator) => track.locator('.home__chapter-stage').evaluate((stage) => stage.getBoundingClientRect().top);
+
+      await to(explorer, 0.11);
+      await expect(selected).toHaveText(/Образ/);
+      const pinnedTop = await stageTop(explorer);
+      await to(explorer, 0.34);
+      await expect(selected).toHaveText(/Образ/);
+      await to(explorer, 0.48);
+      await expect(selected).toHaveText(/Секреты/);
+      await expect(panel).toContainText(/одно совпадение/);
+      await to(explorer, 0.32);
+      await expect(selected).toHaveText(/Секреты/);
+      await to(explorer, 0.82);
+      await expect(selected).toHaveText(/Покрытие/);
+      await expect(panel).toContainText(/поэтому отчёт частичный/);
+      expect(await stageTop(explorer)).toBeCloseTo(pinnedTop, 0);
+      await to(explorer, 0.48);
+      await expect(selected).toHaveText(/Секреты/);
+      await expect(explorer.locator('.home__explore-tabs')).toHaveAttribute('data-chapter-direction', 'backward');
+
+      await page.keyboard.press('Tab');
+      await selected.focus();
+      await expect(selected).toBeFocused();
+      await expect(selected.and(explorer.locator(':focus-visible'))).toBeFocused();
+      await to(explorer, 0.82);
+      await expect(selected).toHaveText(/Секреты/);
+      await expect(selected).toBeFocused();
+      await selected.blur();
+
+      for (const [ratio, step] of [[0.10, 1], [0.47, 2], [0.82, 3], [0.47, 2], [0.10, 1]]) {
+        await to(runbook, ratio);
+        await expect(status).toContainText(`Шаг ${step} из 3`);
+      }
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(explorer).not.toHaveAttribute('data-chapters-pinned');
+      await expect(runbook).not.toHaveAttribute('data-chapters-pinned');
+      await to(runbook, 0.82);
+      await expect(status).toContainText('Шаг 1 из 3');
+      await runbook.getByRole('button', { name: 'Следующий шаг' }).click();
+      await expect(status).toContainText('Шаг 2 из 3');
+      await expectNoOverflow(page, width);
+    });
+
+    test('landing: typography reveals section titles once and stays readable under reduced motion', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.addInitScript(() => {
+        document.addEventListener('animationstart', (event) => {
+          if (!(event.target instanceof Element) || !event.animationName.startsWith('home-text-')) return;
+          event.target.closest('.home__text-reveal')?.setAttribute('data-observed-text-animation', event.animationName);
+        });
+      });
+      await page.goto('/');
+      const hero = page.locator('#home-title');
+      await expect(hero).toBeInViewport();
+      await expect(hero).not.toHaveClass(/home__text-reveal/);
+      const entries = [
+        ['#approach-title', 'home-text-shutter'],
+
+        ['#explore-title', 'home-text-scan'],
+
+        ['#outro-title', 'home-text-aperture'],
+      ];
+      for (const [selector, effect] of entries) {
+        const heading = page.locator(selector);
+        await heading.evaluate((node) => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await expect(heading).toHaveAttribute('data-observed-text-animation', effect);
+        await expect(heading).toHaveAttribute('data-text-state', 'revealed');
+        await expect(heading).not.toHaveAttribute('data-text-animate');
+      }
+      await scrollLanding(page, 0);
+      const approach = page.locator('#approach-title');
+      await approach.scrollIntoViewIfNeeded();
+      await expect(approach).not.toHaveAttribute('data-text-animate');
+      await expectStill(approach);
+
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.reload();
+      for (const [selector] of entries) {
+        const heading = page.locator(selector);
+        await heading.scrollIntoViewIfNeeded();
+        await expect(heading).not.toHaveAttribute('data-observed-text-animation');
+        await expectStill(heading);
+      }
+      const outro = page.locator('#outro-title');
+      await expect(outro).toHaveText(/СМОТРИ.*ГЛУБЖЕ\./);
+      await expectStill(outro);
+      await expect(outro.locator('em')).toHaveCSS('clip-path', 'none');
+      await expectNoOverflow(page, width);
+    });
+
+    test('landing: tag illustration follows scroll and the manual step rail keeps keyboard and swipe navigation', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.goto('/');
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const ledger = page.locator('.home__tag-ledger');
+      const shuttle = page.locator('.home__tag-shuttle');
+      const [begin, end] = await ledger.evaluate((element) => {
+        const { top, bottom } = element.getBoundingClientRect();
+        return [scrollY + top - innerHeight * 0.88, scrollY + bottom - innerHeight * 0.51];
+      });
+      await scrollLanding(page, begin);
+      await expect.poll(() => transformOffset(shuttle, 'm41')).toBeCloseTo(0, 0);
+      await scrollLanding(page, end);
+      await expect.poll(() => transformOffset(shuttle, 'm41')).toBeGreaterThan(100);
+      await scrollLanding(page, begin);
+      await expect.poll(() => transformOffset(shuttle, 'm41')).toBeCloseTo(0, 0);
+
+      const section = page.getByRole('region', { name: /^после проверки$/i });
+      const rail = section.getByRole('region', { name: 'Шаги после проверки' });
+      const status = section.getByRole('status');
+      const previous = section.getByRole('button', { name: 'Предыдущий шаг' });
+      const next = section.getByRole('button', { name: 'Следующий шаг' });
+      await scrollLanding(page, await chapterScrollTop(section.locator('.home__chapter-track'), 0.07));
+      await expect(previous).toHaveAttribute('aria-disabled', 'true');
+      await expect(status).toContainText('Шаг 1 из 3');
+      await expect(rail).toHaveCSS('scroll-snap-type', 'x mandatory');
+
+      if (width === 320) {
+        await rail.scrollIntoViewIfNeeded();
+        const box = await rail.boundingBox();
+        if (!box) throw new Error('The manual swipe rail is not rendered');
+        const cdp = await page.context().newCDPSession(page);
+        try {
+          await cdp.send('Input.synthesizeScrollGesture', {
+            x: Math.round(box.x + box.width * 0.83),
+            y: Math.round(box.y + box.height / 2),
+            xDistance: -Math.round(box.width * 0.66),
+            speed: 450,
+            gestureSourceType: 'touch',
+            preventFling: true,
+          });
+          await expect(status).toContainText('Шаг 2 из 3');
+          const beforeVertical = await page.evaluate(() => scrollY);
+          await cdp.send('Input.synthesizeScrollGesture', {
+            x: Math.round(box.x + box.width / 2),
+            y: Math.round(box.y + box.height / 2),
+            yDistance: -110,
+            speed: 400,
+            gestureSourceType: 'touch',
+            preventFling: true,
+          });
+          await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(beforeVertical + 40);
+        } finally {
+          await cdp.detach();
+        }
+        await expect(status).toContainText('Шаг 2 из 3');
+        await next.tap();
+      } else {
+        await next.click();
+        await expect(status).toContainText('Шаг 2 из 3');
+        await expect(next).toBeFocused();
+        await page.keyboard.press('Enter');
+      }
+
+      await expect(status).toContainText('Шаг 3 из 3');
+      await expect(next).toHaveAttribute('aria-disabled', 'true');
+      await rail.focus();
+      await page.keyboard.press('Home');
+      await expect(status).toContainText('Шаг 1 из 3');
+      await page.keyboard.press('ArrowRight');
+      await expect(status).toContainText('Шаг 2 из 3');
+      await expect(rail).toBeFocused();
+
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(shuttle).toHaveCount(0);
+      await expect(ledger.locator('.home__tag-dock > .home__tag-stamp')).toHaveCount(2);
+      await expect(rail).toHaveCSS('scroll-behavior', 'auto');
+      await page.keyboard.press('End');
+      await expect(status).toContainText('Шаг 3 из 3');
+      await expectNoOverflow(page, width);
+    });
+
+    test('landing: hover responds to the mouse without adding motion on touch or in reduced motion', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.goto('/');
+      const card = page.locator('.home__magic-card');
+      const light = card.locator('.home__magic-card-light');
+      const lens = page.locator('.home__outro-lens');
+      const hit = lens.locator('.home__lens-hit-area');
+      const beam = lens.locator('.home__lens-beam');
+      const iris = lens.locator('.home__lens-aperture');
+
+      if (width === 320) {
+        await card.tap();
+        await expect(light).toBeHidden();
+        await expect(hit).toBeHidden();
+        await expect(beam).toBeHidden();
+        await expect(iris).toHaveCSS('transform', 'none');
+        await expectNoOverflow(page, width);
+        return;
+      }
+
+      const lime = page.locator('.home__feature--lime');
+      const layer = lime.locator('.home__feature-art--layers span').first();
+      const startLayer = await transformOffset(layer, 'm42');
+      await lime.hover();
+      await expect.poll(() => transformOffset(layer, 'm42')).toBeLessThan(startLayer - 8);
+      const violet = page.locator('.home__feature--violet');
+      const radar = violet.locator('.home__feature-art--rings i');
+      const radarAngle = () => radar.evaluate((node) => {
+        const { a, b } = new DOMMatrixReadOnly(getComputedStyle(node).transform);
+        return Math.atan2(b, a) * 180 / Math.PI;
+      });
+      await expect.poll(radarAngle).toBeCloseTo(0, 0);
+      await violet.hover();
+      await expect.poll(radarAngle).toBeCloseTo(24, 0);
+      await expect.poll(() => transformOffset(layer, 'm42')).toBeCloseTo(startLayer, 0);
+
+      const lightX = () => light.evaluate((node) => {
+        const x = getComputedStyle(node).backgroundImage.match(/at (-?\d+(?:\.\d+)?)px/)?.[1];
+        return Number(x);
+      });
+      await card.hover({ position: { x: 70, y: 100 } });
+      await expect(light).toHaveCSS('opacity', '1');
+      await expect.poll(lightX).toBeGreaterThan(60);
+      const firstLightX = await lightX();
+      await card.hover({ position: { x: 170, y: 140 } });
+      await expect.poll(lightX).toBeGreaterThan(firstLightX + 80);
+
+      await hit.hover();
+      await expect(light).toHaveCSS('opacity', '0');
+      await expect(beam).toHaveCSS('opacity', '1');
+      await expect(beam.locator('.home__lens-beam-segment')).toHaveCSS('offset-distance', '94%');
+      await expect(iris).not.toHaveCSS('transform', 'none');
+      await page.mouse.move(10, 10);
+      await expect(beam).toHaveCSS('opacity', '0');
+      await expect(iris).toHaveCSS('transform', 'none');
+
+      await hit.hover();
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(beam).toHaveCount(0);
+      await expect(hit).toHaveCount(0);
+      await expect(light).toHaveCount(0);
+      await expect(iris).toHaveCSS('transform', 'none');
+      await expectStill(lens);
+    });
+
+    test('landing: reduced motion is static on load and updates live in both directions', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto('/');
+      const beam = page.locator('.home__hero-beam');
+      const ticker = page.locator('.home__ticker');
+      const original = ticker.getByText(/KNOW YOUR IMAGE/).first();
+      const alternate = ticker.getByText(/LOOK UNDER THE TAG/).first();
+      const preview = page.locator('.home__visual-shift');
+      const art = page.locator('.home__feature-art--layers');
+      const extraMotion = page.locator('.home__stack-sweep, .home__report-exposure-track, .home__lens-aperture-track');
+      await expect(beam).toHaveCount(0);
+      await expect(extraMotion).toHaveCount(0);
+      await expect(page.locator('.home__lens-aperture')).toBeAttached();
+      await expect(preview).toHaveCSS('transform', 'none');
+      await expect(art).toHaveCSS('opacity', '1');
+      await bringRibbonIntoView(ticker);
+      await expectStill(ticker);
+      await expect(original).toBeInViewport();
+      await expect(alternate).toHaveCount(0);
+
+      await scrollLanding(page, 135);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await expect(extraMotion).toHaveCount(3);
+      await expect(beam).toBeInViewport();
+      await expect.poll(() => transformOffset(beam, 'm42')).toBeGreaterThan(215);
+      await bringRibbonIntoView(ticker);
+      const item = ticker.locator('.home__marquee-item').first();
+      await expect.poll(() => transformOffset(item, 'm41')).toBeLessThan(-12);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(alternate).toHaveCount(0);
+      await expect(original).toBeInViewport();
+      await expectStill(ticker);
+      await expect(extraMotion).toHaveCount(0);
+      await expect(beam).toHaveCount(0);
+      await expect(preview).toHaveCSS('transform', 'none');
+      await scrollLanding(page, 100);
+      await expect(beam).toHaveCount(0);
+      await expect(preview).toHaveCSS('transform', 'none');
+      await expect(page.getByRole('button', { name: /автопрокрутк/i })).toHaveCount(0);
+    });
+  });
+}
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`report: text contrast and visible keyboard focus in ${colorScheme} system scheme`, async ({
     page,
@@ -699,6 +1229,66 @@ for (const motion of ['reduce', 'no-preference'] as const) {
   });
 }
 
+test('landing: the demo excerpt expands from the keyboard and links to its report sections', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const guide = page.getByRole('region', { name: 'КАК ЧИТАТЬ ОТЧЁТ.' });
+  const finding = guide.getByRole('button', { name: /Что нашли.*1 возможный секрет/ });
+  const coverage = guide.getByRole('button', { name: /Что не удалось проверить.*2 проверки без результата/ });
+  await expect(finding).toHaveAttribute('aria-expanded', 'true');
+  await finding.focus();
+  await page.keyboard.press('ArrowDown');
+  await expectFocusRing(coverage);
+  await page.keyboard.press('Enter');
+  await expect(coverage).toHaveAttribute('aria-expanded', 'true');
+  await expect(finding).toHaveAttribute('aria-expanded', 'true');
+  await expect(guide.getByText(/не означает «находок нет»/)).toBeVisible();
+  await expectNoOverflow(page, 320);
+  await expectStill(guide);
+  await guide.getByRole('link', { name: 'К покрытию проверки' }).click();
+  await expect(page).toHaveURL(`${demoReportPath}#report-coverage-heading`);
+  await expect(page.getByRole('heading', { name: 'Границы отчёта' })).toBeFocused();
+  await page.goBack();
+  await page.getByRole('link', { name: 'К находке', exact: true }).click();
+  await expect(page).toHaveURL(`${demoReportPath}#scan-report-secrets`);
+  await expect(page.locator('#scan-report-secrets-heading')).toBeFocused();
+});
+
+for (const width of [320, 1280]) {
+  test(`scan limits sheet is anchored and scrolls without moving the page at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 360 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/demo/scans/new');
+    const { dialog, trigger, close } = await openInfoDialog(page, 'Ограничения проверки');
+    const placement = await dialog.evaluate((element) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      return { left, top, rightGap: innerWidth - right, bottomGap: innerHeight - bottom };
+    });
+    expect(placement.rightGap).toBeCloseTo(0);
+    expect(placement.bottomGap).toBeCloseTo(0);
+    if (width === 320) {
+      expect(placement.left).toBeCloseTo(0);
+      expect(placement.top).toBeGreaterThanOrEqual(16);
+    } else {
+      expect(placement.top).toBeCloseTo(0);
+      expect(placement.left).toBeGreaterThan(0);
+    }
+    await page.keyboard.press('Tab');
+    const body = dialog.getByRole('region', { name: 'Содержимое панели' });
+    await expectFocusRing(body);
+    await expectNoOverflow(page, width);
+    if (width === 320) {
+      const outerScroll = await page.evaluate(() => scrollY);
+      await page.keyboard.press('PageDown');
+      await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => scrollY)).toBe(outerScroll);
+      await expect(close).toBeInViewport();
+    }
+    await dismissInfoDialog(page, dialog, trigger);
+  });
+}
+
 test('unknown long route ID does not overflow or render a confirmed report at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto(`/demo/scans/sha256:${'a'.repeat(128)}`);
@@ -721,7 +1311,7 @@ test('unknown long internal stage is replaced with readable status in the 320px 
     running.stage = 'unbroken-' + 's'.repeat(280);
   });
   await page.getByRole('link', { name: 'К списку', exact: true }).click();
-  const row = page.getByRole('link', { name: /Открыть отчёт: .*running-demo/ });
+  const row = page.getByRole('link', { name: /Ход проверки: .*running-demo/ });
   const stage = row.getByText('Проверка продолжается', { exact: true });
   await expect(stage).toBeVisible();
   await expect(page.getByRole('main')).not.toContainText('unbroken-');

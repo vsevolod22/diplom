@@ -7,13 +7,49 @@ import { RouteLoading } from '@/shared/ui/RouteLoading';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
 import { ScanReportOverview } from '@/pages/scans/ScanReportOverview';
 import { VulnAdvisoryCard } from '@/pages/scans/VulnAdvisoryCard';
-import { transitionScanSession } from '@/shared/api/auth/scanSession';
+import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import type { ScanStatus, VulnFinding } from '@/shared/api/scans/scanTransport';
 
 const fetchMock = vi.fn<typeof fetch>();
 const clients: QueryClient[] = [];
 const identity = { id: 'synthetic-ux-owner', email: 'synthetic-ux@example.invalid' };
 const response = (status: number, body?: object) => new Response(body ? JSON.stringify(body) : null, { status, headers: { 'content-type': 'application/json' } });
+
+function mockAccountApi(handleAuth: typeof fetch) {
+  fetchMock.mockImplementation(async (input, init) => {
+    if (String(input) === '/api/v1/auth/chat-consent' && init?.method === 'GET') return response(404);
+    if (String(input) === '/api/v1/auth/ai-usage' && init?.method === 'GET') {
+      const subject = scanSession().subject;
+      if (!subject) throw new Error('Account usage requested without a confirmed owner');
+      const usedMicros = subject === identity.id ? 1_000_000 : 2_000_000;
+      return response(200, {
+        subject,
+        available: true,
+        lifetimeBudget: {
+          limitMicros: 10_000_000,
+          usedMicros,
+          heldMicros: 500_000,
+          remainingMicros: 10_000_000 - usedMicros - 500_000,
+        },
+      });
+    }
+    return handleAuth(input, init);
+  });
+}
+
+function callsTo(path: string, method = 'GET') {
+  return fetchMock.mock.calls.filter(([input, init]) =>
+    String(input) === path && (init?.method ?? 'GET') === method);
+}
+
+function expectNoAccountData() {
+  expect(screen.queryByText(identity.email)).toBeNull();
+  expect(document.getElementById('account-ai-limits')).toBeNull();
+  expect(screen.queryByLabelText('Использование ИИ')).toBeNull();
+  expect(screen.queryByRole('progressbar', { name: 'Остаток лимита ИИ' })).toBeNull();
+  expect(screen.queryByText(/≈ 1\s275 ₽/)).toBeNull();
+}
+
 function mountAccount(mode: 'account' | 'login' = 'account') {
   vi.stubGlobal('fetch', fetchMock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -37,22 +73,28 @@ it('route loading politely announces readiness without fictional percentage or e
 });
 it('pending identity hides private controls, then confirmed anonymous gets login and register', async () => {
   let finish!: (value: Response) => void;
-  fetchMock.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  mockAccountApi(() => new Promise(resolve => { finish = resolve; }));
   const client = mountAccount();
     client.setQueryDefaults(['unrelated-public'], { gcTime: Infinity });
     client.setQueryData(['unrelated-public'], 'preserved');
   expect(await screen.findByRole('status')).toHaveTextContent('Проверяем сессию');
   expect(screen.queryByLabelText('Текущий пароль')).toBeNull();
-  expect(screen.queryByText(identity.email)).toBeNull();
+  expectNoAccountData();
+  expect(callsTo('/api/v1/auth/me')).toHaveLength(1);
+  expect(callsTo('/api/v1/auth/ai-usage')).toHaveLength(0);
   await act(async () => finish(response(401)));
   expect(await screen.findByRole('link', { name: 'Войти' })).toBeVisible();
   expect(screen.getByRole('link', { name: 'Создать аккаунт' })).toBeVisible();
   expect(client.getQueryData(['unrelated-public'])).toBe('preserved');
-  expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+  expect(callsTo('/api/v1/auth/me')).toHaveLength(1);
+  expect(callsTo('/api/v1/auth/ai-usage')).toHaveLength(0);
+  expect(fetchMock.mock.calls.every(([path, init]) =>
+    String(path) === '/api/v1/auth/me' && (init?.method ?? 'GET') === 'GET')).toBe(true);
 });
 it('verified account uses collapsed disclosures and one-attempt confirmation reset on draft edits', async () => {
-  fetchMock.mockResolvedValue(response(200, identity)); mountAccount();
+  mockAccountApi(async () => response(200, identity)); mountAccount();
   expect(await screen.findByText(identity.email)).toBeVisible();
+  expect(await screen.findByRole('progressbar', { name: 'Остаток лимита ИИ' })).toHaveAttribute('aria-valuenow', '85');
   const summary = screen.getByText('Сменить пароль', { exact: true });
   expect(summary.closest('details')).not.toHaveAttribute('open');
   const preferences = screen.getAllByText('Настройки отчётов').find(node => node.closest('summary'))!;
@@ -64,15 +106,25 @@ it('verified account uses collapsed disclosures and one-attempt confirmation res
   fireEvent.change(within(form).getByLabelText('Новый пароль'), { target: { value: 'synthetic-new-password' } });
   fireEvent.change(within(form).getByLabelText('Повторите новый пароль'), { target: { value: 'synthetic-new-password' } });
   fireEvent.submit(form);
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(callsTo('/api/v1/auth/me')).toHaveLength(1);
+  expect(callsTo('/api/v1/auth/ai-usage')).toHaveLength(1);
+  expect(callsTo('/api/v1/auth/change-password', 'POST')).toHaveLength(0);
   const consent = within(form).getByRole('checkbox'); fireEvent.click(consent); expect(consent).toBeChecked();
   fireEvent.change(within(form).getByLabelText('Новый пароль'), { target: { value: 'changed-synthetic-password' } });
   expect(consent).not.toBeChecked(); fireEvent.submit(form);
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(callsTo('/api/v1/auth/me')).toHaveLength(1);
+  expect(callsTo('/api/v1/auth/ai-usage')).toHaveLength(1);
+  expect(callsTo('/api/v1/auth/change-password', 'POST')).toHaveLength(0);
+  expect(fetchMock.mock.calls.every(([path, init]) =>
+    ['/api/v1/auth/me', '/api/v1/auth/ai-usage', '/api/v1/auth/chat-consent'].includes(String(path)) &&
+    (init?.method ?? 'GET') === 'GET')).toBe(true);
+  expect(callsTo('/api/v1/auth/ai-usage')[0][1]).toMatchObject({
+    method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+  });
 });
 it('login pending locks duplicate submit; invalid credentials retain draft and never retry POST', async () => {
   let finish!: (value: Response) => void;
-  fetchMock.mockImplementation(async (_input, init) => init?.method === 'POST' ? new Promise(resolve => { finish = resolve; }) : response(401));
+  mockAccountApi(async (_input, init) => init?.method === 'POST' ? new Promise(resolve => { finish = resolve; }) : response(401));
   mountAccount('login');
   const email = screen.getByLabelText('Email'), password = screen.getByLabelText('Пароль');
   fireEvent.change(email, { target: { value: identity.email } });
@@ -84,6 +136,8 @@ it('login pending locks duplicate submit; invalid credentials retain draft and n
   await act(async () => finish(response(401, { errorCode: 'INVALID_CREDENTIALS' })));
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(email).toHaveValue(identity.email); expect(password).toHaveValue('synthetic-login-password');
+  expect(callsTo('/api/v1/auth/login', 'POST')).toHaveLength(1);
+  expect(callsTo('/api/v1/auth/ai-usage')).toHaveLength(0);
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
 });
 it('partial overview preserves checked zero, unknown failures, visible next steps and exact singular', () => {
@@ -96,19 +150,29 @@ it('partial overview preserves checked zero, unknown failures, visible next step
   render(<ScanReportOverview status={status} onShowFindings={findings} onShowCoverage={coverage} />);
   const row = (name: string) => screen.getByText(name, { exact: true }).closest('div')!;
   expect(row('Уязвимости пакетов')).toHaveAttribute('data-result', 'unknown');
+  expect(row('Уязвимости пакетов')).toHaveTextContent('Не удалось проверить');
   expect(row('Настройки образа')).toHaveAttribute('data-result', 'zero');
+  expect(row('Настройки образа')).toHaveTextContent('0 замечаний');
   expect.soft(row('Возможные секреты')).toHaveTextContent('1 находка');
   expect.soft(document.body.textContent).not.toContain('1 находок');
   expect(screen.getByText(/Результаты неполны/)).toBeVisible();
-  fireEvent.click(screen.getByRole('link', { name: 'Посмотреть возможные секреты' })); expect(findings).toHaveBeenCalledWith('secret');
-  fireEvent.click(screen.getByRole('link', { name: 'Посмотреть ограничения' })); expect(coverage).toHaveBeenCalledTimes(1);
+  const findingsLink = screen.getByRole('link', { name: 'Посмотреть возможные секреты' });
+  expect(findingsLink).toHaveAttribute('href', '#scan-report-secrets');
+  fireEvent.click(findingsLink);
+  expect(findings).toHaveBeenCalledWith('secret');
+  const coverageLink = screen.getByRole('link', { name: 'Что осталось непроверенным' });
+  expect(coverageLink).toHaveAttribute('href', '#scan-a1-coverage');
+  fireEvent.click(coverageLink);
+  expect(coverage).toHaveBeenCalledTimes(1);
 });
 // Owner-scoped disclosure/draft regression, selected independently from report tests.
 it('background identity GET hides private data then restores same-owner context/draft but clears changed owner without POST', async () => {
   let finish!: (value: Response) => void;
-  fetchMock.mockResolvedValueOnce(response(200, identity));
+  const me = vi.fn<typeof fetch>().mockResolvedValueOnce(response(200, identity));
+  mockAccountApi(me);
   const client = mountAccount();
   await screen.findByText(identity.email);
+  expect(await screen.findByRole('progressbar', { name: 'Остаток лимита ИИ' })).toHaveAttribute('aria-valuenow', '85');
   const summary = () => screen.getByText('Сменить пароль', { exact: true }).closest('summary')!;
   fireEvent.click(summary());
   fireEvent.change(screen.getByLabelText('Текущий пароль', { exact: true }), { target: { value: 'synthetic-preserved-current' } });
@@ -116,15 +180,20 @@ it('background identity GET hides private data then restores same-owner context/
   fireEvent.change(screen.getByLabelText('Повторите новый пароль', { exact: true }), { target: { value: 'synthetic-preserved-new' } });
   const preferences = screen.getAllByText('Настройки отчётов').find(node => node.closest('summary'))!.closest('details')!;
   fireEvent.click(preferences.querySelector('summary')!);
-  for (const next of [identity, { id: 'synthetic-next-owner', email: 'next-owner@example.invalid' }]) {
-    fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  for (const [index, next] of [identity, { id: 'synthetic-next-owner', email: 'next-owner@example.invalid' }].entries()) {
+    me.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     await act(async () => { void client.refetchQueries({ queryKey: ['demo-auth', 'me'], exact: true }); });
     await waitFor(() => expect(client.getQueryState(['demo-auth', 'me'])?.fetchStatus).toBe('fetching'));
-    expect(screen.queryByText(identity.email)).toBeNull();
+    expectNoAccountData();
+    expect(callsTo('/api/v1/auth/me')).toHaveLength(index + 2);
+    expect(callsTo('/api/v1/auth/ai-usage')).toHaveLength(index + 1);
     expect(screen.queryByRole('form', { name: 'Смена пароля' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Выйти из аккаунта' })).toBeNull();
     await act(async () => finish(response(200, next)));
     await screen.findByText(next.email);
+    expect(await screen.findByRole('progressbar', { name: 'Остаток лимита ИИ' })).toHaveAttribute(
+      'aria-valuenow', next.id === identity.id ? '85' : '75');
+    expect(callsTo('/api/v1/auth/ai-usage')).toHaveLength(index + 2);
     if (next.id === identity.id) {
       expect(summary().closest('details')).toHaveAttribute('open');
       expect(screen.getByLabelText('Текущий пароль', { exact: true })).toHaveValue('synthetic-preserved-current');
@@ -140,6 +209,11 @@ it('background identity GET hides private data then restores same-owner context/
       expect(screen.getByLabelText('Повторите новый пароль', { exact: true })).toHaveValue('');
     }
   }
+  expect(callsTo('/api/v1/auth/me')).toHaveLength(3);
+  expect(callsTo('/api/v1/auth/ai-usage')).toHaveLength(3);
+  expect(fetchMock.mock.calls.every(([path, init]) =>
+    ['/api/v1/auth/me', '/api/v1/auth/ai-usage', '/api/v1/auth/chat-consent'].includes(String(path)) &&
+    (init?.method ?? 'GET') === 'GET')).toBe(true);
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
 });
 it('DLA is a Debian bulletin not a CVE/NVD link; overview counts findings rather than unique CVEs', () => {
@@ -161,6 +235,6 @@ it('legacy missing coverage is unknown rather than fabricated zero or a safety g
   render(<ScanReportOverview status={{ scanId: 'legacy', state: 'completed' }} onShowFindings={vi.fn()} onShowCoverage={vi.fn()} />);
   expect(document.querySelectorAll('[data-result="unknown"]')).toHaveLength(4);
   expect(document.querySelectorAll('[data-result="zero"]')).toHaveLength(0);
-  expect(screen.getByText('Данных недостаточно для полного вывода')).toBeVisible();
-  expect(screen.getByText(/Неизвестно — не значит ноль/)).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Результаты неполны.' })).toBeVisible();
+  expect(screen.getByText(/Неизвестно — не значит ноль; отсутствие находок не гарантирует безопасность/)).toBeVisible();
 });
