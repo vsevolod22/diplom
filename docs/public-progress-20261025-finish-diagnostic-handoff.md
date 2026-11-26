@@ -1,5 +1,7 @@
 # H7 spec follow-up — finite finish diagnostics; native evidence remains scoped
 
+> Docs cleanup11.11.2026: the obsolete local full-body mirror was retired. The exact historical body is identified by Flownix delta39e2a254-d3d4-4a86-834e-ba107d726bab, not by the current DOC8 version. Raw receipt and all recorded hashes remain unchanged; see [retired-mirror policy](README.md#retired-local-spec-mirrors).
+
 ## Disposition
 
 Fresh pre-apply policy is full/strict/approval=false/spec_first=false/parallel/direct. Full current DOC8v4 and full delta39e2a254-d3d4-4a86-834e-ba107d726bab were reread immediately before APPLY; base4/sourceTASK42/body/ops matched. Prior preparation full reads of DOC15v4/DOC16v4 and empty doc8/source-TASK42 proposed lists remain historical facts. Existing six applied revisions were not replayed.
@@ -24,7 +26,7 @@ The exact normalized `stop` continues the unchanged success-validation path. Non
 
 The complete resulting document was supplied to MCP `validate_spec` with DOC8 and returned **valid:true** before proposal. Proposal returned exactly **1 modified requirement**, “Конечные diagnostic headers без изменения body wire”, **0 added/removed/renamed**. All10 requirement identities remain; scenarios23→24. Nine unrelated requirements and Non-goals remain unchanged.
 
-FULL body: `public-progress-20261025-doc8-finish-diagnostic-full.md` — 30463 UTF-8 bytes, local SHA256 `35de1ceee3cdab73a1100075a03bd32b4678af1233e611241cf35efed36805fa`. Full MCP response was read; no server digest is returned, so machine-exact remote hash equality is not claimed. Both base and resulting local SHA256 values were recomputed before APPLY and matched preparation records; server digest is unavailable. Machine-readable preparation/application/post-validation receipt: `public-progress-20261025-finish-diagnostic-receipt.json`.
+Historical FULL body: Flownix DIP-DOC-8 v5, delta `39e2a254-d3d4-4a86-834e-ba107d726bab`; retired local capture — 30463 UTF-8 bytes, local SHA256 `35de1ceee3cdab73a1100075a03bd32b4678af1233e611241cf35efed36805fa`. Full MCP response was read; no server digest is returned, so machine-exact remote hash equality is not claimed. Both base and resulting local SHA256 values were recomputed before APPLY and matched preparation records; server digest is unavailable. Machine-readable preparation/application/post-validation receipt: `public-progress-20261025-finish-diagnostic-receipt.json`.
 
 ## DOC15 / DOC16 — existing dependency, no duplicate amendments
 

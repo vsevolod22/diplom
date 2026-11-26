@@ -1,5 +1,7 @@
 # Additive errata: public AI historical evidence mapping — H7 / 2026-10-25
 
+> Docs cleanup11.11.2026: obsolete local spec mirrors were retired, not the native evidence or Flownix history. Recorded hashes below are unchanged historical fingerprints. See [retired-mirror policy](README.md#retired-local-spec-mirrors).
+
 ## Authority and limits
 
 New additive record only. H7 run `7aa358d1-d67b-4ddb-b8c0-4c560c16b8f4`, exact work `540f464b-7984-41ae-96f5-c2a16529ce8d`, agent `h7-spec`. Historical JSON, Markdown, attempts, tracker history and applied spec revisions are NOT overwritten. No new browser/provider/native execution, lifecycle, key, raw env or private database access occurred. The following is a fresh static mapping/byte comparison, NOT generation proof.
@@ -39,7 +41,7 @@ Attempt1's dispatched/no-observation consumption remains UNKNOWN per attributed 
 
 ## Current contract reconciliation
 
-Fresh MCP baselines: DOC16v2, DOC15v2, DOC8v3 and DOC9v2. Full new bodies: `docs/public-final-spec-doc16-full-20261025.md` and `docs/public-final-spec-doc15-full-20261025.md`, both sourced from existing DIP-TASK-42, never accepted TASK16. DOC16 includes russian-prose-v2, finite provider errors, advisory bounded Retry-After and a whole-operation45000ms translation UI deadline. DOC15 is needed because frozen source really extends NDJSON v1 errorCode/metadata, not just UI copy. Old strict clients are not falsely called compatible; success/receipt/tuple/seq/byte/write guards remain.
+Fresh MCP baselines: DOC16v2, DOC15v2, DOC8v3 and DOC9v2. Historical full bodies: Flownix DIP-DOC-16 delta `1eef696c-4cdd-4174-bbd9-bebd24447e21` (v2→v3) and DIP-DOC-15 delta `501162c5-2d7e-4695-8dd1-33dd52b17c34` (v2→v3), both sourced from existing DIP-TASK-42, never accepted TASK16; application is recorded in the retained [manifest](public-final-spec-manifest-20261025.md). DOC16 includes russian-prose-v2, finite provider errors, advisory bounded Retry-After and a whole-operation45000ms translation UI deadline. DOC15 is needed because frozen source really extends NDJSON v1 errorCode/metadata, not just UI copy. Old strict clients are not falsely called compatible; success/receipt/tuple/seq/byte/write guards remain.
 
 DOC8's historical LOCAL Apodex/Novita model scope is not rewritten into the public Xing/Phala profile. DOC9's safe-error/no-auto-retry/original-report invariants remain. No DOC8/9 delta is needed for this scoped amendment. No accepted task is reopened. New proposed bodies do not themselves prove source review, deployment, generation, semantic quality or accounting preservation.
 

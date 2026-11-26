@@ -1,5 +1,7 @@
 # H7 v2 — progress / Russian grounded answers / button-only authorization
 
+> Docs cleanup11.11.2026: obsolete local full-body mirrors and the consumed argument packet were retired. Historical bodies are identified by exact Flownix delta IDs below, not by current-document content. Raw JSON receipts, recorded hashes, FAIL outcomes and dates remain unchanged. See [retired-mirror policy](README.md#retired-local-spec-mirrors).
+
 ## Итог 26.10.2026 — native324: 12 PASS / 6 BLOCKED / 0 FAIL
 
 Читаемый итог: [public-progress-20261026-final.md](public-progress-20261026-final.md). Matching JSON/Markdown попытки324479cf-07ee-4d99-983b-2be9d6c000eb, runccbe6b75-d249-441e-bff7-bde2a048ef4b, actual2026-10-26T14:07:32.545Z–14:10:00.794Z: scan completed,161CVE/0TEMP/4страницы; fresh empty-context owner UI login/identity/own report PASS (не anonymous401), foreign404/UI denial, original/count preservation и safety PASS,0guard/pageerrors. Один chat POST: HTTP200 failedNDJSON, provider429 без hint, headers/http_error. Один translation POST: HTTP502 LLM_INVALID_RESPONSE, content/invalid_content, конкретный predicate UNKNOWN. Chat2/history и successful translation/toggle не приняты. Никакой finish_* reason в этом run не наблюдался; старый29f3 non-stop valueUNKNOWN не переписан.
@@ -14,7 +16,7 @@ Following NEW explicit owner authority for ONLY `39e2a254-d3d4-4a86-834e-ba107d7
 
 Owner reports fresh normal diagnostic rollout READY/exit0, all4stores/JWT preserved, rootlint/APItypecheckPASS and final stop-only/fixed-budget/no-fallback source GO; these are attributed facts, not own runtime validation. Historical HOLD/TARGET in the applied fullbody is preparation history, superseded only for this exact application by the new GO. **Native AI/history/translation acceptance remains PENDING; no task closure or generation/semantic/privacy/billing PASS follows.**
 
-Fullbody and exact local integrity: `public-progress-20261025-doc8-finish-diagnostic-full.md`; preparation receipt `public-progress-20261025-finish-diagnostic-receipt.json`; source/native handoff `public-progress-20261025-finish-diagnostic-handoff.md`. Historical snapshots below remain unchanged. New native cancel/progress f60 has10/10 scopedPASS; AI29f3 has9PASS/9BLOCKED/0FAIL, finish/invalid_finish with actual finish value UNKNOWN and translationPosts0/NOT_RUN. No fullAI or semantic/privacy/billing PASS follows, no task closed. Source/suite/runtime distinctions are explicit in the handoff.
+Historical full body: Flownix DIP-DOC-8 v5, delta `39e2a254-d3d4-4a86-834e-ba107d726bab`; exact former local integrity is retained in the preparation receipt `public-progress-20261025-finish-diagnostic-receipt.json`; source/native handoff `public-progress-20261025-finish-diagnostic-handoff.md`. Historical snapshots below remain unchanged. New native cancel/progress f60 has10/10 scopedPASS; AI29f3 has9PASS/9BLOCKED/0FAIL, finish/invalid_finish with actual finish value UNKNOWN and translationPosts0/NOT_RUN. No fullAI or semantic/privacy/billing PASS follows, no task closed. Source/suite/runtime distinctions are explicit in the handoff.
 
 ## Prior six-delta application — ALL SIX APPLIED; saved full documents validated
 
@@ -52,7 +54,7 @@ ONLY the five expressly authorized pending proposals were considered-superseded 
 
 ### Fullbody files and integrity
 
-Full result paths, UTF-8 bytes, SHA-256 and actual raw validation, application receipts and post-apply saved-document validation are recorded in `public-progress-20261025-reconciled-receipts.json`. Each file is a complete document, not an amendment fragment. Files for DOC1/2/8/15/16 are `public-progress-20261025-docN-reconciled-full.md`; actual submitted DOC9 is `public-progress-20261025-doc9-proposed-full.md`. Validator/proposal tools do not return hashes: no machine-exact remote hash comparison is claimed. The old requests JSON is now marked ALREADY_PROPOSED / DO_NOT_REPLAY.
+Historical capture paths, UTF-8 bytes, SHA-256, raw validation, application receipts and post-apply saved-document validation remain in `public-progress-20261025-reconciled-receipts.json`. The exact complete resulting bodies are identified by the six applied Flownix deltas in the tables above; local mirrors were retired during cleanup. Validator/proposal tools did not return hashes: no machine-exact remote hash comparison is claimed. The consumed requests JSON, formerly marked ALREADY_PROPOSED / DO_NOT_REPLAY, was also retired; it is not a replay mechanism.
 
 ### Conservative source contract and qualification boundary
 
@@ -64,7 +66,7 @@ Full result paths, UTF-8 bytes, SHA-256 and actual raw validation, application r
 
 ### Additive transcription erratum — DOC9 only
 
-Actual proposal3c665278-064e-452d-b78a-e4ae8952208d contains `DIP-ТASK-16` with Cyrillic U+0422 in the first Non-goals reference; intended ASCII spelling is `DIP-TASK-16`. All7 requirement identities/bodies are unaffected. The intended reconciled draft is preserved, while the NEW proposed-full mirror records the actual submitted body and passed its own complete raw validation. No unsupported pending edit or unauthorized extra discard/proposal was used. This typographic reference discrepancy is disclosed, not hidden as byte-for-byte equality.
+Actual proposal3c665278-064e-452d-b78a-e4ae8952208d contains `DIP-ТASK-16` with Cyrillic U+0422 in the first Non-goals reference; intended ASCII spelling is `DIP-TASK-16`. All7 requirement identities/bodies are unaffected. At authoring, the intended reconciled draft and the actual submitted-body mirror were recorded separately; the latter passed its own complete raw validation. Those local mirrors are now retired; the actual body remains identified by this exact Flownix delta and the retained raw receipt. No unsupported pending edit or unauthorized extra discard/proposal was used. This typographic reference discrepancy is disclosed, not hidden as byte-for-byte equality.
 
 ### Applied disposition and preserved historical evidence
 
@@ -90,13 +92,13 @@ Coordinator interpretation authorizes removal of separate permission-checkbox UI
 
 ## Existing documents and proposed FULL bodies
 
-| Doc/base | Source | Delta ID | Full resulting local file | Requirements/scenarios | Ops |
+| Doc/base | Source | Delta ID | Historical proposal body | Requirements/scenarios | Ops |
 |---|---|---|---|---|---|
-| DIP-DOC-2 v8 | DIP-TASK-9 | `a8f60d6f-3d4c-429f-9e0e-1d2cdf5339b7` | `public-progress-20261025-doc2-full.md` | 31/50 | 2 added; all29 original unchanged |
-| DIP-DOC-8 v3 | DIP-TASK-42 | `f1f39780-e53d-4d18-a3d9-e345312c67fb` | `public-progress-20261025-doc8-full.md` | 9/21 | 2 modified,1 added; original8 retained |
-| DIP-DOC-9 v2 | DIP-TASK-42 | `e41fc1f0-0703-4d6d-b888-a97fc91a5232` | `public-progress-20261025-doc9-full.md` | 7/12 | 4 modified; original7 retained |
-| DIP-DOC-15 v3 | DIP-TASK-42 | `51d4cad7-64e8-4813-bcfb-c33ee8f15df7` | `public-progress-20261025-doc15-full.md` | 12/22 | 2 modified,1 added; original11 retained |
-| DIP-DOC-16 v3 | DIP-TASK-42 | `5dbc70b3-0514-4991-a780-1b4e9ed8dc79` | `public-progress-20261025-doc16-full.md` | 14/20 | 4 modified; original14 retained |
+| DIP-DOC-2 v8 | DIP-TASK-9 | `a8f60d6f-3d4c-429f-9e0e-1d2cdf5339b7` | Flownix superseded proposal at left | 31/50 | 2 added; all29 original unchanged |
+| DIP-DOC-8 v3 | DIP-TASK-42 | `f1f39780-e53d-4d18-a3d9-e345312c67fb` | Flownix superseded proposal at left | 9/21 | 2 modified,1 added; original8 retained |
+| DIP-DOC-9 v2 | DIP-TASK-42 | `e41fc1f0-0703-4d6d-b888-a97fc91a5232` | Flownix superseded proposal at left | 7/12 | 4 modified; original7 retained |
+| DIP-DOC-15 v3 | DIP-TASK-42 | `51d4cad7-64e8-4813-bcfb-c33ee8f15df7` | Flownix superseded proposal at left | 12/22 | 2 modified,1 added; original11 retained |
+| DIP-DOC-16 v3 | DIP-TASK-42 | `5dbc70b3-0514-4991-a780-1b4e9ed8dc79` | Flownix superseded proposal at left | 14/20 | 4 modified; original14 retained |
 
 All proposal calls carried the ENTIRE resulting document, not fragments. Returned operations contain zero removed or renamed requirements. Unrelated audit/design/landing/admission/resources/cancellation/coverage, success/receipt/authority/delivery limits, LOCAL profile, public fixed free pair and original/provenance/accounting constraints are preserved. DOC9 was necessary because its live v2 explicitly requires a checkbox and hypothesis presentation; no duplicate doc node was created. Historical requirement headings and wire keys may remain for identity/compatibility: they do not require a hypothesis badge or permit speculative new content. Historical saved turns are not retroactively rewritten.
 
@@ -118,7 +120,7 @@ Current doc/component bindings were read and left intact. DOC2 is web-app; DOC8 
 4. Bounded credential-pattern checks on only the five new drafts returned zero private-key PEM, OpenRouter-key, JWT-value or literal bearer-value hits. This is a scoped pattern check, not a universal DLP audit.
 5. No application suites/builds, live browser, HTTP/provider, Docker, private-state/env/key/JWT/DB/holder reads or operational commands were run by this lane. Local fullbody files are intended to match proposal bodies; no machine-exact remote hash verification is claimed.
 
-## Local fullbody integrity
+## Historical local fullbody integrity — mirrors retired
 
 | Doc | UTF-8 bytes | SHA-256 |
 |---|---:|---|

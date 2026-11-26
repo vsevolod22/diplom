@@ -1,13 +1,15 @@
 # H7 spec/evidence reconciliation — 2026-10-25
 
+> Docs cleanup11.11.2026: local full-body mirrors were retired; exact historical bodies are identified by the Flownix deltas below. All bytes/hashes and authoring/application statements below describe the original evidence generation, not the modified manifest or existing local mirrors. Raw receipts are unchanged. See [retired-mirror policy](README.md#retired-local-spec-mirrors).
+
 Run `7aa358d1-d67b-4ddb-b8c0-4c560c16b8f4`; exact work `540f464b-7984-41ae-96f5-c2a16529ce8d`; role acceptance/spec lane; agent `h7-spec`. Participant skill retrieved from MCP because the editor skill catalog did not contain it. Exact claim→context and heartbeat completed. Fresh policy full/strict/approval=false/spec_first=false/parallel/direct. Source read-only; owner declares it FROZEN. HEAD `b73c28a65dc482809de5bc066ef07ed87cf57def` plus other participants' pre-existing source changes, not a clean HEAD-only implementation identity.
 
 ## Deliverables and actual MCP receipts
 
-| Document | Full local resulting body | Delta ID | Base | State | Validation | Requirements / scenarios | Ops |
+| Document | Historical resulting body | Delta ID | Base | State | Validation | Requirements / scenarios | Ops |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DIP-DOC-16 | docs/public-final-spec-doc16-full-20261025.md | 1eef696c-4cdd-4174-bbd9-bebd24447e21 | v2→v3 | applied / pending review label | valid:true | 14 / 20 | 2 modified,3 added,0 removed/renamed |
-| DIP-DOC-15 | docs/public-final-spec-doc15-full-20261025.md | 501162c5-2d7e-4695-8dd1-33dd52b17c34 | v2→v3 | applied / pending review label | valid:true | 11 / 20 | 2 modified,1 added,0 removed/renamed |
+| DIP-DOC-16 | Flownix DIP-DOC-16 v3, delta at right | 1eef696c-4cdd-4174-bbd9-bebd24447e21 | v2→v3 | applied / pending review label | valid:true | 14 / 20 | 2 modified,3 added,0 removed/renamed |
+| DIP-DOC-15 | Flownix DIP-DOC-15 v3, delta at right | 501162c5-2d7e-4695-8dd1-33dd52b17c34 | v2→v3 | applied / pending review label | valid:true | 11 / 20 | 2 modified,1 added,0 removed/renamed |
 
 Both sourced from **DIP-TASK-42**, never accepted TASK16. During initial preparation fresh full DOC16v2/DOC15v2/DOC8v3/DOC9v2 were read; doc-specific/source-TASK42 proposed lists checked twice, including immediately before proposal, and were empty. Exactly two new proposals created; no duplicates, approved/applied history edits, apply calls or task lifecycle writes in that preparation. The later explicitly authorized apply continuation is recorded below. Proposal/apply echoes retain the complete submitted body and original requirement identities; manual full-text correspondence is not a claimed machine remote hash comparison.
 

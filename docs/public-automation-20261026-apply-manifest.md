@@ -1,5 +1,7 @@
 # Public automation — selected-five APPLY receipt, 2026-10-26
 
+> Docs cleanup11.11.2026: obsolete local full-body mirrors were retired. The table identifies the exact historical Flownix revisions, not current document bodies. Raw JSON application receipts and recorded hashes remain unchanged; see [retired-mirror policy](README.md#retired-local-spec-mirrors).
+
 **APPLIED / IMPLEMENTED CONTRACT; NOT AI OR OVERALL RUNTIME ACCEPTANCE.** Project `520a0059-d0f2-4f86-8d93-fc15035a5715`. This new additive manifest supersedes the operational APPLY HOLD for exactly the five selected deltas after explicit coordinator APPLY GO and reported actual rollout READY. It does not retroactively alter any authoring manifest, full body, historical FAIL, discarded proposal or unknown consumption.
 
 ## Fresh checks and actual Flownix application
@@ -8,13 +10,13 @@ Before the first apply, freshly read the full current server documents AND full 
 
 Each selected ID was applied **once**, sequentially, after all ten full reads and policy check. All five calls succeeded without conflict/retry; exact selected proposal bodies were applied without editing.
 
-| Doc | Selected delta | Source | Base → saved | Server applied_at UTC | Ops modified/added | Complete reviewed body |
+| Doc | Selected delta | Source | Base → saved | Server applied_at UTC | Ops modified/added | Historical reviewed body |
 |---|---|---|---|---|---|---|
-| DIP-DOC-2 | `cf2cf23d-f079-4bfa-b843-f07e6484f3cf` | DIP-TASK-9 | 9 → 10 | 20:40:38.917548 | 3/1 | `docs/public-automation-20261026-r2-doc2-full.md` |
-| DIP-DOC-8 | `21561058-ace8-4918-a3a7-14d3290f6170` | DIP-TASK-42 | 5 → 6 | 20:40:41.752161 | 4/2 | `docs/public-automation-20261026-r2-doc8-full.md` |
-| DIP-DOC-9 | `5406fc22-567a-4490-ba03-4875a4a5b994` | DIP-TASK-42 | 3 → 4 | 20:40:45.158836 | 3/3 | `docs/public-automation-20261026-r3-doc9-full.md` |
-| DIP-DOC-15 | `c7c76a73-4fe2-4fd9-9259-55f48e9d577b` | DIP-TASK-42 | 4 → 5 | 20:40:48.132529 | 1/1 | `docs/public-automation-20261026-r2-doc15-full.md` |
-| DIP-DOC-16 | `23d179fc-f49b-40fb-bfec-ec555b6f02c2` | DIP-TASK-42 | 4 → 5 | 20:40:51.144711 | 6/1 | `docs/public-automation-20261026-r2-doc16-full.md` |
+| DIP-DOC-2 | `cf2cf23d-f079-4bfa-b843-f07e6484f3cf` | DIP-TASK-9 | 9 → 10 | 20:40:38.917548 | 3/1 | Flownix DIP-DOC-2 v10, selected delta at left |
+| DIP-DOC-8 | `21561058-ace8-4918-a3a7-14d3290f6170` | DIP-TASK-42 | 5 → 6 | 20:40:41.752161 | 4/2 | Flownix DIP-DOC-8 v6, selected delta at left |
+| DIP-DOC-9 | `5406fc22-567a-4490-ba03-4875a4a5b994` | DIP-TASK-42 | 3 → 4 | 20:40:45.158836 | 3/3 | Flownix DIP-DOC-9 v4, selected delta at left |
+| DIP-DOC-15 | `c7c76a73-4fe2-4fd9-9259-55f48e9d577b` | DIP-TASK-42 | 4 → 5 | 20:40:48.132529 | 1/1 | Flownix DIP-DOC-15 v5, selected delta at left |
+| DIP-DOC-16 | `23d179fc-f49b-40fb-bfec-ec555b6f02c2` | DIP-TASK-42 | 4 → 5 | 20:40:51.144711 | 6/1 | Flownix DIP-DOC-16 v5, selected delta at left |
 
 Each response returned `state=applied` and the saved version above; `review_status=pending` remains the separate unmodified review field because human approval is not required by current policy. This is not a claim of human web-UI approval.
 

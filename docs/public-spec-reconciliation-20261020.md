@@ -1,32 +1,34 @@
 # Public image specifications — reconciliation, updated 2026-10-21
 
+> Docs cleanup11.11.2026: obsolete local base/result mirrors were retired. The tables now identify historical Flownix versions/deltas; original byte counts, hashes and validation/application outcomes are unchanged. They are not hashes of this edited manifest or proof of current runtime. See [retired-mirror policy](README.md#retired-local-spec-mirrors).
+
 ## Deliverable and authority
 
-**All three complete resulting bodies delivered through MCP, not patches or another handoff.** The `*-result-20261020.md` files are the complete submitted `body` values; immutable `*-base-20261020.md` captures remain untouched. DOC1 **v5→v6**, revision `8096b344-f848-4d8b-b1be-7953cee30c49`, and DOC6 **v2→v3**, revision `e613a565-dfe1-4ce6-8bc1-daa710fef535`, are applied from **DIP-TASK-2**. DOC2 **v7→v8**, revision `b5a758c5-af6d-4fdf-b78b-2c268653ed31`, is applied from **DIP-TASK-9**. Each actual entire resulting body was submitted literally to MCP validate/propose/apply; fresh whole-body manual base comparison and independent full readback PASS. This completes document delivery, not task acceptance, runtime recovery or source qualification.
+**All three complete resulting bodies delivered through MCP, not patches or another handoff.** The historical result captures contained the complete submitted `body` values, with separately recorded base captures; those obsolete local mirrors were retired during docs cleanup. Their versions, hashes and exact applied deltas remain recorded here. DOC1 **v5→v6**, revision `8096b344-f848-4d8b-b1be-7953cee30c49`, and DOC6 **v2→v3**, revision `e613a565-dfe1-4ce6-8bc1-daa710fef535`, are applied from **DIP-TASK-2**. DOC2 **v7→v8**, revision `b5a758c5-af6d-4fdf-b78b-2c268653ed31`, is applied from **DIP-TASK-9**. Each actual entire resulting body was submitted literally to MCP validate/propose/apply; fresh whole-body manual base comparison and independent full readback PASS. This completes document delivery, not task acceptance, runtime recovery or source qualification.
 
 Project `DIP`, UUID `520a0059-d0f2-4f86-8d93-fc15035a5715`; repository `diplom`; inspected HEAD `7c47bc5e5b09419378e70c80d59a8c310f662261`. Source working-tree hashes below, not HEAD alone, identify this delivery. Requested document date is 2026-10-20; the terminal's observed UTC clock at hash capture was **2026-10-19T21:56:10Z**. No invented later execution timestamp is asserted.
 
 The original authoring timestamp above is historical, not the clock of this continuation. At 2026-10-21T19:00:20.298144+00:00 the continuation reread handoff FIRST, `flownix-basics`, `flownix-write-spec`, `review-work`, `.flownix` and fresh MCP policy. Policy remains full/strict/approval=false/spec_first=false/parallel/direct (policy updated_at 2026-09-27 15:29:32.870297+00). Approval is not a blocker; no extra human approval cycle is invented. Document validation/propose/apply is user-authorized only after exact fresh base and delta checks. All tracker access uses MCP, not REST/credentials/config search. In the initial read-only/draft pass no tracker mutation occurred. The later authorized document pass created/applied exactly the three new document deltas identified above; authorized evidence/AC comments to TASK2/TASK9 are recorded below. No policy, pre-existing delta, source, task status/progress or closure was mutated. TASK2 history is not repeatedly fetched; its four original AC remain authoritative, not expanded into invented blanket native qualification of every ecosystem enum.
 
-Initial authoring created six captures/results plus this manifest. **This continuation writes ONLY** `docs/public-image-doc1-result-20261020.md`, `docs/public-image-doc2-result-20261020.md`, `docs/public-image-doc6-result-20261020.md`, `docs/public-spec-reconciliation-20261020.md`. Base captures, handoff, original evidence, source, foreign notices, LLM work and pre-existing dirty changes remain untouched. No nested agents, Docker/checker/continuation/native scanner/registry/launchctl commands, lifecycle or protected8080 access, private holders/env/key/JWT/account/ledger inspection, source/build changes, staging, branch or commit.
+Initial authoring created six captures/results plus this manifest. That historical continuation wrote only the three full result mirrors for DOC1/2/6 and this retained reconciliation manifest; the local base/result mirrors are now retired. Base captures, handoff, original evidence, source, foreign notices, LLM work and pre-existing dirty changes remain untouched. No nested agents, Docker/checker/continuation/native scanner/registry/launchctl commands, lifecycle or protected8080 access, private holders/env/key/JWT/account/ledger inspection, source/build changes, staging, branch or commit.
 
 ## Exact live bases and full results
 
 SHA-256 is over exact UTF-8 file bytes, including the final LF. These are **body hashes**, not hashes of the MCP JSON envelope/title/metadata.
 
-| MCP document | Pre-delivery base version / updated_at | Immutable base capture | Bytes | Local capture SHA-256 |
+| MCP document | Pre-delivery base version / updated_at | Historical captured base | Bytes | Local capture SHA-256 |
 | --- | --- | --- | ---: | --- |
-| DIP-DOC-1 `5409b5a8-982e-4027-8c73-310d6aebc0fb` | v5 / `2026-10-15 17:24:56.526557+00` | `public-image-doc1-base-20261020.md` | 30513 | `a04a8d75b7eef33c65da1d7beb5b0bad8e9fcd13594717b6e94a5340e8b9c1a4` |
-| DIP-DOC-2 `dc029ab5-1a3a-4c6f-8604-6e08d14521e6` | v7 / `2026-10-15 17:25:12.622314+00` | `public-image-doc2-base-20261020.md` | 47202 | `e2a4b6641d757c81141e127c8737611ebce73eb11917ccad906a2cf8d682b016` |
-| DIP-DOC-6 `13bf8ba0-23e9-4c3e-ba8f-6dd91382ec30` | v2 / `2026-10-15 19:22:54.459189+00` | `public-image-doc6-base-20261020.md` | 33921 | `af9dca00f23c55cb34593345e3e5e7a66bbacf922eee4e80b391030b8cf236cf` |
+| DIP-DOC-1 `5409b5a8-982e-4027-8c73-310d6aebc0fb` | v5 / `2026-10-15 17:24:56.526557+00` | Flownix DIP-DOC-1 v5 | 30513 | `a04a8d75b7eef33c65da1d7beb5b0bad8e9fcd13594717b6e94a5340e8b9c1a4` |
+| DIP-DOC-2 `dc029ab5-1a3a-4c6f-8604-6e08d14521e6` | v7 / `2026-10-15 17:25:12.622314+00` | Flownix DIP-DOC-2 v7 | 47202 | `e2a4b6641d757c81141e127c8737611ebce73eb11917ccad906a2cf8d682b016` |
+| DIP-DOC-6 `13bf8ba0-23e9-4c3e-ba8f-6dd91382ec30` | v2 / `2026-10-15 19:22:54.459189+00` | Flownix DIP-DOC-6 v2 | 33921 | `af9dca00f23c55cb34593345e3e5e7a66bbacf922eee4e80b391030b8cf236cf` |
 
 Historical capture attribution: DOC-1 was reconstructed from the saved 20261018 draft by reversing documented changes, with a hash matching the previously recorded v5 body hash. DOC-2/6 captures were transcribed from full MCP bodies, not stale pending targets. Fresh MCP reads in this continuation returned v5/v7/v2 and the updated_at values above; no newer requirement/content change was identified in the textual read. **The hashes in this table are independently computed LOCAL CAPTURE hashes, NOT freshly computed remote-content hashes. Exact fresh MCP-content→capture byte equality has NOT been independently established.** Matching versions alone is not a substitute. The user subsequently explicitly authorized whole-body manual comparison without a bridge/hash claim. For DOC2 this comparison was completed against fresh v7: title, Purpose, all 28 requirements and every scenario, and all eight Non-goals paragraphs matched the base capture; no intervening changes were identified. Its v8 readback was likewise compared manually against the full resulting file. No machine remote hash or byte-exact automated comparison is claimed. DOC1 v5 and DOC6 v2 were subsequently reread in full immediately before their delivery, and whole-body manual comparison against their captures PASS: title, Purpose, all original requirements/scenarios, Non-goals and dated trailing sections. Their v6/v3 full readbacks were manually compared with the entire resulting files, not only changed fragments. This is manual textual comparison, not a machine-exact remote hash claim; approval=false introduced no human gate.
 
-| Full body to send, relative to repo root | Bytes | SHA-256 | Requirements / scenarios |
+| Historical submitted full body | Bytes | SHA-256 | Requirements / scenarios |
 | --- | ---: | --- | ---: |
-| `docs/public-image-doc1-result-20261020.md` | 69277 | `614eae92fc4b9511c86c3749c5d1221d772490c2014da175eaa4c097241f02ef` | 39 / 52 |
-| `docs/public-image-doc2-result-20261020.md` | 49647 | `d92649c2069a1a5e8e44d5afdd21d59a13ea42054ef046d28548bf7f46d8a5d8` | 29 / 45 |
-| `docs/public-image-doc6-result-20261020.md` | 46454 | `cf2a0b9e127dd0f41ca1595a200d99ad4680303050dabf14d5feb4b705284116` | 29 / 34 |
+| Flownix DOC1 v6, delta `8096b344-f848-4d8b-b1be-7953cee30c49` | 69277 | `614eae92fc4b9511c86c3749c5d1221d772490c2014da175eaa4c097241f02ef` | 39 / 52 |
+| Flownix DOC2 v8, delta `b5a758c5-af6d-4fdf-b78b-2c268653ed31` | 49647 | `d92649c2069a1a5e8e44d5afdd21d59a13ea42054ef046d28548bf7f46d8a5d8` | 29 / 45 |
+| Flownix DOC6 v3, delta `e613a565-dfe1-4ce6-8bc1-daa710fef535` | 46454 | `cf2a0b9e127dd0f41ca1595a200d99ad4680303050dabf14d5feb4b705284116` | 29 / 34 |
 
 Titles and current component associations are preserved; no metadata/component mutation is needed for these body reconciliations. DOC-1 component DIP-COMP-3; DOC-2 DIP-COMP-1; DOC-6 DIP-COMP-1/3.
 
@@ -186,33 +188,9 @@ pnpm exec tsx --test src/worker/native-debian-normalization.test.ts src/worker/p
 
 5. Scoped tracked `git diff --check`: PASS. These new files were untracked at delivery, so full-file whitespace checks above, not Git's tracked-only check, validate their actual content.
 
-### Reproducible full local body/preservation check
+### Historical local body/preservation check — retired
 
-Run from repository root, read-only (prints result and body hash; does not touch any state):
-
-```sh
-python3 - <<'PY'
-from pathlib import Path
-import hashlib, re
-for n in (1, 2, 6):
-    base = Path(f'docs/public-image-doc{n}-base-20261020.md').read_text()
-    path = Path(f'docs/public-image-doc{n}-result-20261020.md')
-    body = path.read_text()
-    names = re.findall(r'^### Requirement: ([^\n]+)$', body, re.M)
-    old = re.findall(r'^### Requirement: ([^\n]+)$', base, re.M)
-    assert names and len(names) == len(set(names)) and set(old) <= set(names)
-    assert body.count('## Purpose\n') == body.count('## Requirements\n') == 1
-    assert body.endswith('\n') and not body.endswith('\n\n')
-    assert all(line == line.rstrip() for line in body.splitlines())
-    for block in re.split(r'^### Requirement: ', body, flags=re.M)[1:]:
-        contract, *scenarios = re.split(r'^#### Scenario: [^\n]+$', block, flags=re.M)
-        assert re.search(r'\b(SHALL|MUST|SHOULD|MAY)\b', contract) and scenarios
-        for scenario in scenarios:
-            assert all(re.search(r'^- ' + step + r'\b', scenario, re.M)
-                       for step in ('GIVEN', 'WHEN', 'THEN'))
-    print(path, len(names), hashlib.sha256(path.read_bytes()).hexdigest(), 'VALID')
-PY
-```
+The original local checker required the six base/result mirrors removed by the authorized docs cleanup. It is no longer a runnable repository instruction. Its historical PASS and limits above remain unchanged; use the exact Flownix revisions in the continuation-receipts table for historical bodies, not a newer current-document replacement. No historical validation was rerun during cleanup.
 
 ## Evidence boundaries and remaining acceptance
 
