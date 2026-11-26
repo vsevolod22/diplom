@@ -1,0 +1,39 @@
+.home__ticker .home__marquee {
+  --home-marquee-gap: 12px;
+  gap: var(--home-marquee-gap);
+}
+
+.home__ticker .home__marquee-item {
+  /* One of the four copies travels out; the other three still fill the ribbon. */
+  min-inline-size: calc(100% / 3);
+}
+
+.home__ticker-line {
+  display: flex;
+  justify-content: space-between;
+}
+
+.home__ticker .home__ticker-line > .home__ticker-phrase {
+  padding: 0;
+  color: inherit;
+}
+
+.home__ticker-divider {
+  padding-inline: 18px;
+  color: #8055ca;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home__marquee[data-marquee-pass] > .home__marquee-item {
+    animation: home-marquee-pass 4.2s linear 1 forwards;
+  }
+}
+
+@keyframes home-marquee-pass {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(calc(-100% - var(--home-marquee-gap)));
+  }
+}

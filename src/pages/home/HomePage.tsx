@@ -2,6 +2,7 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  Box,
   Fingerprint,
   Layers3,
   ScanLine,
@@ -9,13 +10,71 @@ import {
   Sparkles,
 } from 'lucide-react';
 import * as Tabs from '@radix-ui/react-tabs';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion, useScroll, useTransform } from 'motion/react';
+import { useRef, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { HomeImageWorkspace } from './HomeImageWorkspace';
-import { HomeScanQuestions } from './HomeScanQuestions';
-import { HomeSignalStrip } from './HomeSignalStrip';
+import { HomeReveal } from './HomeReveal';
+import { HomeTicker } from './HomeTicker';
 import './HomePage.css';
 
+const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
+
+function subscribeReducedMotion(onChange: () => void) {
+  const query = window.matchMedia?.(reducedMotionQuery);
+  if (!query) return () => {};
+  if (query.addEventListener) {
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }
+  query.addListener(onChange);
+  return () => query.removeListener(onChange);
+}
+
+function readReducedMotion() {
+  return window.matchMedia?.(reducedMotionQuery).matches ?? true;
+}
+
+function ScrollBeam() {
+  const { scrollY } = useScroll();
+  const y = useTransform(scrollY, [0, 285], [0, 490]);
+  const opacity = useTransform(scrollY, [0, 235, 360], [1, 1, 0]);
+  return <motion.div className="home__hero-beam" style={{ y, opacity }} />;
+}
+
+function ScrollPreview({ target, children }: { target: RefObject<HTMLDivElement | null>; children: ReactNode }) {
+  const { scrollYProgress } = useScroll({ target, offset: ['start 0.9', 'center 0.3'] });
+  const transform = useTransform(scrollYProgress, [0, 1], [
+    'translateY(52px) rotate(1deg)',
+    'translateY(-48px) rotate(-2.5deg)',
+  ]);
+
+  return (
+    <motion.div className="home__visual-shift" style={{ transform }}>
+      <motion.div
+        className="home__visual-intro"
+        initial={{ opacity: 0.65, transform: 'translateY(32px) scale(0.95)' }}
+        animate={{ opacity: 1, transform: 'translateY(0px) scale(1)' }}
+        transition={{ duration: 0.56, ease: [0.23, 1, 0.32, 1] }}
+      >
+        {children}
+      </motion.div>
+    </motion.div>
+  );
+}
+
+function HeroVisual({ children, reducedMotion }: { children: ReactNode; reducedMotion: boolean }) {
+  const target = useRef<HTMLDivElement>(null);
+  return (
+    <div className="home__visual" ref={target}>
+      <div className="home__visual-halo" aria-hidden="true" />
+      <div className="home__orbit home__orbit--outer" aria-hidden="true" />
+      <div className="home__orbit home__orbit--inner" aria-hidden="true" />
+      {reducedMotion ? <div className="home__visual-shift">{children}</div> : (
+        <ScrollPreview target={target}>{children}</ScrollPreview>
+      )}
+    </div>
+  );
+}
 
 const exploreTabs = [
   {
@@ -72,7 +131,7 @@ const reportGuide = [
 ];
 
 export function HomePage() {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useSyncExternalStore(subscribeReducedMotion, readReducedMotion, () => true);
 
   return (
     <main className="home" id="home-top" tabIndex={-1}>
@@ -102,6 +161,9 @@ export function HomePage() {
         </header>
 
         <section className="home__hero" aria-labelledby="home-title">
+          {reducedMotion ? null : (
+            <div className="home__hero-scan" aria-hidden="true"><ScrollBeam /></div>
+          )}
           <div className="home__hero-copy">
             <div className="home__eyebrow">
               <span className="home__eyebrow-icon" aria-hidden="true">
@@ -132,7 +194,6 @@ export function HomePage() {
                   Пример отчёта <ArrowRight size={19} aria-hidden="true" />
                 </Link>
               </div>
-              <p className="home__hero-scope">Публичные образы Docker Hub · Linux amd64</p>
               <p className="home__hero-disclaimer">
                 Запуск — после <Link to="/login">входа</Link>, при наличии доступа. Пример с вымышленными
                 данными доступен без входа.
@@ -140,22 +201,83 @@ export function HomePage() {
             </div>
           </div>
 
-          <motion.div
-            className="home__visual"
-            initial={reducedMotion ? false : { opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.85, delay: 0.24 }}
-          >
-            <div className="home__visual-halo" aria-hidden="true" />
-            <HomeImageWorkspace />
-          </motion.div>
+          <HeroVisual reducedMotion={reducedMotion}>
+            <div className="home__preview">
+              <div className="home__preview-top">
+                <div className="home__preview-dots" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </div>
+                <span>IMAGE / EXPLORER</span>
+                <span className="home__preview-cross" aria-hidden="true">
+                  ✳
+                </span>
+              </div>
+              <div className="home__preview-body">
+                <div className="home__preview-label">
+                  <span className="home__label-spark" aria-hidden="true">
+                    ✳
+                  </span>{' '}
+                  СХЕМА ИССЛЕДОВАНИЯ
+                </div>
+                <div className="home__preview-heading">
+                  Что внутри
+                  <br />
+                  <em>образа?</em>
+                </div>
+                <p className="home__preview-note">Иллюстрация, не результат проверки</p>
+                <ol
+                  className="home__preview-stack"
+                  aria-label="Этапы исследования: образ, слои, пакеты, находки"
+                >
+                  <li className="home__stack-row">
+                    <span className="home__stack-number">01</span>
+                    <Box size={19} aria-hidden="true" />
+                    <span>Образ</span>
+                    <span className="home__stack-end" aria-hidden="true">
+                      ↗
+                    </span>
+                  </li>
+                  <li className="home__stack-row">
+                    <span className="home__stack-number">02</span>
+                    <Layers3 size={19} aria-hidden="true" />
+                    <span>Слои</span>
+                    <span className="home__stack-end" aria-hidden="true">
+                      ↗
+                    </span>
+                  </li>
+                  <li className="home__stack-row">
+                    <span className="home__stack-number">03</span>
+                    <Fingerprint size={19} aria-hidden="true" />
+                    <span>Пакеты</span>
+                    <span className="home__stack-end" aria-hidden="true">
+                      ↗
+                    </span>
+                  </li>
+                  <li className="home__stack-row home__stack-row--accent">
+                    <span className="home__stack-number">04</span>
+                    <ShieldAlert size={19} aria-hidden="true" />
+                    <span>Находки</span>
+                    <span className="home__stack-end" aria-hidden="true">
+                      ↗
+                    </span>
+                  </li>
+                </ol>
+              </div>
+              <div className="home__preview-footer">
+                <span>DOCKER HUB</span>
+                <span>LINUX / AMD64</span>
+              </div>
+            </div>
+          </HeroVisual>
           <a className="home__scroll" href="#approach">
             Что проверяем <ArrowDownRight size={17} aria-hidden="true" />
           </a>
         </section>
       </div>
 
-      <HomeSignalStrip />
+      <HomeTicker reducedMotion={reducedMotion} />
 
       <section className="home__section home__container" id="approach" aria-labelledby="approach-title">
         <div className="home__section-heading">
@@ -175,11 +297,11 @@ export function HomePage() {
               <span>01 / УЯЗВИМОСТИ</span>
               <Layers3 size={25} aria-hidden="true" />
             </div>
-            <div className="home__feature-art home__feature-art--layers" aria-hidden="true">
+            <HomeReveal className="home__feature-art home__feature-art--layers" reducedMotion={reducedMotion} inView>
               <span />
               <span />
               <span />
-            </div>
+            </HomeReveal>
             <div>
               <h3>
                 Что требует
@@ -194,12 +316,12 @@ export function HomePage() {
               <span>02 / СОСТАВ</span>
               <Fingerprint size={25} aria-hidden="true" />
             </div>
-            <div className="home__feature-art home__feature-art--rings" aria-hidden="true">
+            <HomeReveal className="home__feature-art home__feature-art--rings" reducedMotion={reducedMotion} inView>
               <span />
               <span />
               <span />
               <i>✳</i>
-            </div>
+            </HomeReveal>
             <div>
               <h3>
                 Состав имеет
@@ -214,12 +336,12 @@ export function HomePage() {
               <span>03 / КОНТЕКСТ</span>
               <ShieldAlert size={25} aria-hidden="true" />
             </div>
-            <div className="home__feature-art home__feature-art--signal" aria-hidden="true">
+            <HomeReveal className="home__feature-art home__feature-art--signal" reducedMotion={reducedMotion} inView>
               <span>!</span>
               <i />
               <i />
               <i />
-            </div>
+            </HomeReveal>
             <div>
               <h3>
                 Риск, а не
@@ -230,7 +352,13 @@ export function HomePage() {
             </div>
           </article>
         </div>
-        <HomeScanQuestions />
+        <div className="home__onboarding">
+          <details>
+            <summary>Поддерживаемые образы</summary>
+            <p>Публичные образы Docker Hub для Linux amd64. Приватные образы и запущенные контейнеры не проверяются.</p>
+            <p>ИИ-разбор необязателен. Данные отправляются внешней модели только с вашего согласия.</p>
+          </details>
+        </div>
       </section>
 
       <section className="home__explore home__container" aria-labelledby="explore-title">
