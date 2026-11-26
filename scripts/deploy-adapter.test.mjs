@@ -12,8 +12,10 @@ import { spawnSync } from 'node:child_process';
 import { fixture } from './public-refresh-cve-fixtures.mjs';
 import { PROJECT, STATE, LABEL, backupExportOperation, CONFIG_SECRET, runIsolatedDocker } from './public-image-stand.mjs';
 import { expectedPublicLlmConfig, publicLlmEnvironmentOverlay, PUBLIC_LLM_ENV, PUBLIC_LLM_CURRENT_BACKUP_PROGRAM, capturePublicLlmSource, readPublicLlmBinding, loadPublicLlmSettings, PUBLIC_LLM_GATEWAY_PROBE } from './public-llm-stand.mjs';
-import { createDeployAdapter, deployAdapterDiagnostic, WEB_BACKEND_SOURCE_PROBE, AUTH_SCHEMA_PROBE, ADAPTER_READY_PROBE } from './deploy-adapter.mjs';
+import { createDeployAdapter, deployAdapterDiagnostic, WEB_BACKEND_SOURCE_PROBE, ADAPTER_READY_PROBE } from './deploy-adapter.mjs';
 import { PUBLIC_LLM_EXECUTION_MODULES } from './public-llm-build-continuation.mjs';
+import { PUBLIC_AUTH_CURRENT_SCHEMA_PROBE } from './public-llm-stand.mjs';
+import { runAuthSchemaProbe, useLegacyAuthSources } from './deploy-auth-chat-consent.fixture.mjs';
 import { OPENAI_DEPLOYMENT, PUBLIC_IMAGE_OPERATIONS, validateOpenAiDeployment } from './public-llm-source-build.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -62,7 +64,7 @@ function child(root, code, input) {
 export async function adapterFixture(t, { failedStart = null, publishedOperations = false, stopStdout = 'id', stopFault = null, helperTransition = null, lifecycleStdout = 'id', helperLifecycleFault = null } = {}) {
   // Reuse metadata constructors only. Synthetic release files are not activated;
   // reset to the non-CVE profile before invoking any new adapter method.
-  const f=fixture(t), root=f.root, home=temporary(t); sources(root);
+  const f=fixture(t), root=f.root, home=temporary(t); sources(root);useLegacyAuthSources(root,3);
     // Capacity is part of this fake environment, not the developer's free disk.
     const statfs = fsDefault.statfsSync;
     const capacityMock = t.mock.method(fsDefault, 'statfsSync', (...args) => ({ ...statfs(...args), bavail: 8 * 1024 ** 2, bsize: 4096 }));
@@ -216,7 +218,10 @@ export async function adapterFixture(t, { failedStart = null, publishedOperation
         return fs.readFileSync(join(h.backup,'ready.json'),'utf8');
       }
       if(args.at(-1)===WEB_BACKEND_SOURCE_PROBE)return JSON.stringify({version:1,source:sourceHash});
-      if(args.at(-1)===AUTH_SCHEMA_PROBE)return '{"version":3}';
+      if(args.at(-2)===PUBLIC_AUTH_CURRENT_SCHEMA_PROBE){
+        const result=runAuthSchemaProbe({root,path:paths.auth,scratch:data,mode:args.at(-1)});
+        assert.ifError(result.error);assert.equal(result.status,0);return result.stdout;
+      }
       if(args.at(-1).includes('AS jobs'))return '{"jobs":0,"leases":0,"outbox":0}';
       const gateways = name === 'api' ? PUBLIC_LLM_GATEWAY_PROBE + PUBLIC_LLM_GATEWAY_PROBE.replaceAll('llmGateway','openAiGateway').replaceAll('connectLlmGateway','connectOpenAiGateway').replaceAll('llm-egress','openai-egress') : '';
             assert.ok(['api','worker'].includes(name)&&args.includes('--input-type=module'),'unknown fake exec');

@@ -14,11 +14,12 @@ import { spawnSync } from 'node:child_process';
 import { fixture } from './public-refresh-cve-fixtures.mjs';
 import { PROJECT, STATE, LABEL, backupExportOperation, CONFIG_SECRET, runIsolatedDocker } from './public-image-stand.mjs';
 import { expectedPublicLlmConfig, publicLlmEnvironmentOverlay, PUBLIC_LLM_ENV, PUBLIC_LLM_CURRENT_BACKUP_PROGRAM, capturePublicLlmSource, readPublicLlmBinding, loadPublicLlmSettings, PUBLIC_LLM_GATEWAY_PROBE } from './public-llm-stand.mjs';
-import { createDeployAdapter, deployAdapterDiagnostic, WEB_BACKEND_SOURCE_PROBE, AUTH_SCHEMA_PROBE, ADAPTER_READY_PROBE, adapterGatewayProbe } from './deploy-adapter.mjs';
+import { createDeployAdapter, deployAdapterDiagnostic, WEB_BACKEND_SOURCE_PROBE, ADAPTER_READY_PROBE, adapterGatewayProbe } from './deploy-adapter.mjs';
 import * as v5 from './public-llm-stand.mjs';
 import { PUBLIC_LLM_EXECUTION_MODULES } from './public-llm-build-continuation.mjs';
 import { OPENAI_DEPLOYMENT, PUBLIC_IMAGE_OPERATIONS, validateOpenAiDeployment } from './public-llm-source-build.mjs';
 import * as deployment from './public-llm-source-build.mjs';
+import { runAuthSchemaProbe, useLegacyAuthSources } from './deploy-auth-chat-consent.fixture.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const DB = createRequire(join(ROOT, 'server/api/package.json'))('better-sqlite3');
@@ -79,10 +80,12 @@ function child(root, code, input) {
     cwd:join(root,'server/api'),env:{PATH:'/usr/bin:/bin'},input:JSON.stringify(input),encoding:'utf8',timeout:10000,maxBuffer:65536});
   assert.equal(result.error,undefined); assert.equal(result.status,0,'fixture constructor/helper failed: '+result.stderr); return result;
 }
-export async function adapterFixture(t, { historyVersion = 5, publishedVersion = 6, protectedOperations = true, installModuleApi = true, configure = null, migrationFault = null, tamper = null, helperTamper = null, failedStart = null, publishedOperations = false, stopStdout = 'id', stopFault = null, helperTransition = null, lifecycleStdout = 'id', helperLifecycleFault = null, engineHook = null, clockHook = null, qualificationHook = null } = {}) {
+export async function adapterFixture(t, { historyVersion = 5, seedAuthA3 = false, candidateAuthVersion = 4, sourceAuthVersion = seedAuthA3 ? 3 : candidateAuthVersion,
+  authProbe = null, backendSource = null, publishedVersion = 6, protectedOperations = true, installModuleApi = true, configure = null, migrationFault = null, tamper = null, helperTamper = null, failedStart = null, publishedOperations = false, stopStdout = 'id', stopFault = null, helperTransition = null, lifecycleStdout = 'id', helperLifecycleFault = null, engineHook = null, clockHook = null, qualificationHook = null } = {}) {
   // Reuse metadata constructors only. Synthetic release files are not activated;
   // reset to the non-CVE profile before invoking any new adapter method.
   const f=fixture(t), root=f.root, home=temporary(t); sources(root);
+  if(candidateAuthVersion<5)useLegacyAuthSources(root,candidateAuthVersion);
   // A real shared open-file-description flock, not a forged authority flag.
   // Python exits after locking its inherited fd; this Node fixture retains the
   // same description. Parent/child crash behavior is tested by batch27 separately.
@@ -123,7 +126,7 @@ export async function adapterFixture(t, { historyVersion = 5, publishedVersion =
   for(const [name,cmd]of [['llm-egress',['python','-I','openrouter.py']],['openai-egress',s.version===7?['python','-I','moduleapi.py','--serve']:[...OPENAI_DEPLOYMENT.gatewayCommand]]]){
     f.images[name]=clone(f.images.egress);f.images[name].Id='sha256:'+sha(name);f.images[name].RepoTags=[`${PROJECT}-${name}:local`];f.images[name].Config.Cmd=cmd;
   }
-  const allImages=new Map(Object.values(f.images).map(i=>[i.Id,clone(i)])), events=[],diagnostics=[],helperTransitions=[],lifecycleReplies=[];
+  const allImages=new Map(Object.values(f.images).map(i=>[i.Id,clone(i)])), events=[],diagnostics=[],helperTransitions=[],lifecycleReplies=[],httpCalls=[];
   let generation=10, tick=0;
   const timestamp=()=>new Date(Date.UTC(2026,10,1,0,0,++tick)).toISOString();
   const materialize=(name,spec,image)=>{
@@ -150,8 +153,53 @@ export async function adapterFixture(t, { historyVersion = 5, publishedVersion =
   const data=temporary(t);fs.mkdirSync(join(data,'auth'));fs.mkdirSync(join(data,'data'));
   const paths={auth:join(data,'auth/auth.sqlite'),ledger:join(data,'data/ledger.sqlite'),history:join(data,'auth/llm-history.sqlite'),quota:join(data,'auth/llm-usage.sqlite')};
   const authEnv=Object.fromEntries(['AUTH_ORIGIN','AUTH_ALLOW_INSECURE_LOCAL_HTTP','SCAN_BROWSER_ALLOWED_USER_IDS','SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS'].map(k=>[k,model.services.api.environment[k]]));
-  child(root,`import fs from 'node:fs';import {ScanLedger} from './src/ledger/ledger.ts';import {HistoryStore} from './src/llm/history-store.ts';import {QuotaLedger} from './src/llm/quota-ledger.ts';import {quotaPolicyFromEnvironment} from './src/llm/quota-policy.ts';const {paths,authEnv,env}=JSON.parse(fs.readFileSync(0,'utf8'));Object.assign(process.env,authEnv,{AUTH_DB_PATH:paths.auth});const {AuthStore}=await import('./src/auth/auth.store.ts');const a=new AuthStore();a.assertAvailable();a.onModuleDestroy();const l=new ScanLedger(paths.ledger);l.close();const h=new HistoryStore(paths.history,true);h.close();const q=new QuotaLedger(paths.quota,quotaPolicyFromEnvironment(env),Date.now,true);q.close();`,{paths,authEnv,env:s.environment});
-  for(const [kind,path] of Object.entries(paths)) {fs.chmodSync(path,0o600);if(kind==='history')continue;const db=new DB(path);db.exec("CREATE TABLE deploy_test_evidence(value BLOB);INSERT INTO deploy_test_evidence VALUES(X'0001ff')");db.close();}
+  const runFixtureAuth=(seed=false)=>child(root,`import assert from 'node:assert/strict';import fs from 'node:fs';
+    const {path,env,seed}=JSON.parse(fs.readFileSync(0,'utf8'));
+    Object.assign(process.env,env,{AUTH_DB_PATH:path});
+    const {AuthStore}=await import('./src/auth/auth.store.ts');const store=new AuthStore();
+    try {
+      store.assertAvailable();
+      if(seed) {
+        for(const email of ['first@example.test','second@example.test']) {
+          const user=await store.register(email,'synthetic-fixture-password');assert.ok(user);
+          const token=store.createAuthenticatedSession(user);
+          assert.ok(store.sessionForToken(token));
+          if(seed===5&&email.startsWith('second'))store.revoke(token);
+        }
+        if(seed===5)assert.ok(store.rateLimit('login','first@example.test','192.0.2.1'));
+        assert.ok(store.issuePasswordReset('first@example.test'));
+      }
+    } finally {store.onModuleDestroy();}`,{path:paths.auth,env:authEnv,seed});
+  runFixtureAuth(candidateAuthVersion===5?5:seedAuthA3);
+  if(candidateAuthVersion===5){
+    const db=new DB(paths.auth,{fileMustExist:true});
+    try{
+      assert.equal(v5.publicAuthSchemaCurrent(db),5);
+      db.transaction(()=>{
+        db.exec(`INSERT INTO account_report_preferences(user_id,language,auto_summary,revision)
+          SELECT id,'ru',1,'report-automation-v4-remediation' FROM users;
+          UPDATE user_auth_state SET generation=9 WHERE user_id IN (SELECT user_id FROM password_resets);
+          UPDATE trusted_sessions SET generation=9 WHERE token_hash IN (SELECT token_hash FROM sessions WHERE user_id IN (SELECT user_id FROM password_resets));
+          UPDATE password_resets SET generation=9;`);
+        if(sourceAuthVersion<5)db.exec('DROP TABLE account_chat_consent');
+        if(sourceAuthVersion<4)db.exec('DROP TABLE account_report_preferences');
+      }).immediate();
+      assert.equal(v5.publicAuthSchemaCurrent(db),sourceAuthVersion);
+    }finally{db.close();}
+  }else if(seedAuthA3){
+    const db=new DB(paths.auth,{fileMustExist:true});
+    try{
+      // Derive A3 from the real cold schema, dropping only the verified empty A4 addition.
+      db.transaction(()=>{
+        assert.equal(v5.publicAuthSchemaWithPreferences(db),4);
+        assert.equal(db.prepare('SELECT count(*) FROM account_report_preferences').pluck().get(),0);
+        db.exec('DROP TABLE account_report_preferences');
+        assert.equal(v5.publicAuthSchemaWithPreferences(db),3);
+      }).immediate();
+    }finally{db.close();}
+  }
+  child(root,`import fs from 'node:fs';import {ScanLedger} from './src/ledger/ledger.ts';import {HistoryStore} from './src/llm/history-store.ts';import {QuotaLedger} from './src/llm/quota-ledger.ts';import {quotaPolicyFromEnvironment} from './src/llm/quota-policy.ts';const {paths,env}=JSON.parse(fs.readFileSync(0,'utf8'));const l=new ScanLedger(paths.ledger);l.close();const h=new HistoryStore(paths.history,true);h.close();const q=new QuotaLedger(paths.quota,quotaPolicyFromEnvironment(env),Date.now,true);q.close();`,{paths,env:s.environment});
+  for(const [kind,path] of Object.entries(paths)) {fs.chmodSync(path,0o600);if(kind==='history'||kind==='auth'&&candidateAuthVersion===5)continue;const db=new DB(path);db.exec("CREATE TABLE deploy_test_evidence(value BLOB);INSERT INTO deploy_test_evidence VALUES(X'0001ff')");db.close();}
   child(root, `import fs from 'node:fs';import Database from 'better-sqlite3';import {HistoryStore} from './src/llm/history-store.ts';import {hashValue,reportBinding} from './src/llm/history-contract.ts';import {randomUUID} from 'node:crypto';import {fixtureReport,fixtureEnv,reply} from './src/llm/tests/fixtures.ts';import {PUBLIC_IMAGE_PROFILE} from './src/oci/public-image-policy.ts';import {validateReply} from './src/llm/response.ts';import {SUMMARY_STORAGE,summaryRecordHash} from './src/llm/summary-record.ts';import {policyFromEnvironment} from './src/llm/policy.ts';const {path,version}=JSON.parse(fs.readFileSync(0,'utf8'));const h=new HistoryStore(path);const owner='a'.repeat(32),report={...fixtureReport,profile:PUBLIC_IMAGE_PROFILE,findingCounts:{byCheck:{vuln:1,secret:null,sbom:null,config:null},bySeverity:{LOW:1}}};const p=policyFromEnvironment({...fixtureEnv,LLM_FREE_ONLY:'true',LLM_MODEL:'dots-studio/dots-3-note-preview:free',LLM_PROVIDER_ALLOWLIST:'atlas-cloud/fp8',LLM_RETENTION:'no-training',LLM_REQUEST_BUDGET_USD:'0',LLM_INPUT_PRICE_PER_MILLION_USD:'0',LLM_OUTPUT_PRICE_PER_MILLION_USD:'0',LLM_REQUEST_PRICE_USD:'0'});const head=h.snapshot(owner,report.scanId);h.decision(owner,report.scanId,head.epoch,head.revision,{id:randomUUID(),mutationId:randomUUID(),kind:'user-decision',text:'Сохранить решение.',report:reportBinding(report),sources:[]});h.close();const db=new Database(path);const value={...validateReply(reply(report),report,true),findingCount:report.findingCount,coverage:report.coverage,findingCounts:report.findingCounts,contextSelection:{totalFindings:1,selectedFindings:1,omittedFindings:0,strategy:'all-critical-and-unknown-then-severity',selectedFindingIds:[report.findings[0].findingId]}};for(const [n,padding]of [[17,0],[91,4096]]){const scope=hashValue([owner,n===17?report.scanId:randomUUID()]),content=JSON.stringify({version:SUMMARY_STORAGE.version,policyVersion:p.version,value})+' '.repeat(padding);db.prepare('INSERT INTO llm_summary(rowid,scope,content,content_hash) VALUES(?,?,?,?)').run(n,scope,content,summaryRecordHash(scope,content));}db.pragma('user_version='+version);db.close();`, {path:paths.history,version:historyVersion});
   // Real branded OpenAI accounting constructs historical settled/reserved/UNKNOWN
   // liabilities. The transition must not relabel or rewrite any of these bytes.
@@ -216,6 +264,10 @@ export async function adapterFixture(t, { historyVersion = 5, publishedVersion =
             if(name===failedStart && path.endsWith('recipe-candidate.json')) {
               current.State={...current.State,Running:false,Status:'exited',Pid:0,ExitCode:1,FinishedAt:timestamp()};
               events.push('failed-start:'+name);
+            }else if((seedAuthA3||candidateAuthVersion===5)&&name==='api'&&path.endsWith('recipe-candidate.json')){
+              assert.equal(imageVersion(current.Image),'candidate');
+              // Only this fixture's temp auth DB represents the writable candidate volume.
+              runFixtureAuth();events.push('auth:constructor');
             }
             f.containers=f.containers.filter(c=>role(c)!==name);f.containers.push(current);f.attachments();events.push('up:'+name);return '';
     }
@@ -306,8 +358,14 @@ export async function adapterFixture(t, { historyVersion = 5, publishedVersion =
         }
         return fs.readFileSync(join(h.backup,'ready.json'),'utf8');
       }
-      if(args.at(-1)===WEB_BACKEND_SOURCE_PROBE)return JSON.stringify({version:1,source:sourceHash});
-      if(args.at(-1)===AUTH_SCHEMA_PROBE)return '{"version":3}';
+      if(args.at(-1)===WEB_BACKEND_SOURCE_PROBE)return JSON.stringify({version:1,source:backendSource??sourceHash});
+      if(args.at(-2)===v5.PUBLIC_AUTH_CURRENT_SCHEMA_PROBE){
+        assert.equal(name,'api');
+        const overridden=authProbe?.(); if(overridden!==undefined)return overridden;
+        const result=runAuthSchemaProbe({root,path:paths.auth,scratch:data,mode:args.at(-1)});
+        assert.ifError(result.error);assert.equal(result.status,0,'fixture auth schema probe failed: '+result.stderr);
+        return result.stdout;
+      }
       if(args.at(-1)===v5.PUBLIC_LLM_RESERVATION_HEADER_PROGRAM){const db=new DB(paths.history,{readonly:true});try{return JSON.stringify({ready:true,historyVersion:db.pragma('user_version',{simple:true})});}finally{db.close();}}
       if(args.at(-1).includes('AS jobs'))return '{"jobs":0,"leases":0,"outbox":0}';
       const selectedModuleApi=c.Config.Env.includes('LLM_PROVIDER=moduleapi');
@@ -335,7 +393,12 @@ export async function adapterFixture(t, { historyVersion = 5, publishedVersion =
         });
     });
     const freshAdapter=()=>createDeployAdapter({root,home,run:transport,now:()=>{clockHook?.();return performance.now();},Database:DB,checkSource:async()=>{qualificationHook?.();return {typescript:true,bundle:true,openai:true,moduleapi:true};},
-    http:async url=>{assert.ok(url.startsWith('http://127.0.0.1:8081/'));return {status:new URL(url).pathname==='/'?200:401,body:{cancel:async()=>{}}};}});
+    http:async (url,options)=>{
+      assert.ok(url.startsWith('http://127.0.0.1:8081/'));
+      const path=new URL(url).pathname,status=path==='/'?200:401;
+      httpCalls.push({path,status,method:options.method??'GET',headers:options.headers??null});
+      return {status,body:{cancel:async()=>{}}};
+    }});
     const actual=freshAdapter();
   // A separate format-aware facade exposes exactly the same resulting engine
   // census to public CVE/status readers. It never hides the retained :local tag
@@ -383,7 +446,7 @@ export async function adapterFixture(t, { historyVersion = 5, publishedVersion =
   const adapter=Object.fromEntries(Object.entries(codes).map(([name,code])=>[name,async ctx=>{
     try{const value=await actual[name](ctx);if(name==='acquireLock'){assert.match(value.nonce,/^[a-f0-9]{32}$/);operationNonces.push(value.nonce);}return value;}catch(error){diagnostics.push({method:name,...deployAdapterDiagnostic(error),fixtureStack:error.stack});throw Object.assign(Error('withheld'),{code:'DEPLOY_'+code});}
   }]));
-  return {adapter,operationNonces,publicRun,publicCalls,rawAdapter:actual,freshAdapter,releaseSupervisor,acquireSupervisor,root,home,settings,desired,stand:f.stand,paths,images:allImages,networks:f.networks,volumes:f.volumes,refreshAttachments:f.attachments,quotaRows,publishedSelection:clone(s),configuredSelection:clone(configured),events,calls,diagnostics,helperTransitions,lifecycleReplies,role,containers:()=>f.containers,locked:()=>fs.existsSync(join(f.stand,'.operation.lock')),
+  return {adapter,operationNonces,publicRun,publicCalls,rawAdapter:actual,freshAdapter,releaseSupervisor,acquireSupervisor,root,home,settings,desired,stand:f.stand,paths,images:allImages,networks:f.networks,volumes:f.volumes,refreshAttachments:f.attachments,quotaRows,publishedSelection:clone(s),configuredSelection:clone(configured),events,calls,httpCalls,diagnostics,helperTransitions,lifecycleReplies,role,containers:()=>f.containers,locked:()=>fs.existsSync(join(f.stand,'.operation.lock')),
 
         pins:()=>JSON.parse(fs.readFileSync(join(f.stand,'compose.images.json'))),verifyStores(){for(const [kind,path]of Object.entries(paths))assert.deepEqual(fs.readFileSync(path),original[kind],kind+' live bytes changed');}};
 }

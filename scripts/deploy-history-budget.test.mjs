@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { adapterFixture } from './test_deploy_history_v5_batch26_fixture.mjs';
 import { deployAdapterDiagnostic } from './deploy-adapter.mjs';
+import { captureBuildHistory } from './deploy-history-leaf.mjs';
 import * as custody from './deploy-reference-custody.mjs';
 import { captureDeploymentCatalog, archiveHash, DEPLOYMENT_CAPACITY_POLICY } from './public-llm-deployment-catalog.mjs';
 import { capturePublicLlmRetentions, publicLlmRetentionTag } from './public-llm-stand.mjs';
@@ -25,11 +26,11 @@ function tree(path) {
   const result = [];
   const walk = (path, relative = '') => {
     const s = fs.lstatSync(path);
-    const identity = { path: relative, dev: s.dev, ino: s.ino, mode: s.mode, uid: s.uid, nlink: s.nlink };
+    const identity = { path: relative, dev: s.dev, ino: s.ino, mode: s.mode, uid: s.uid, nlink: s.nlink, mtime: s.mtimeMs, ctime: s.ctimeMs };
     if (s.isDirectory()) {
       const names = fs.readdirSync(path).sort(); result.push({ ...identity, names });
       for (const name of names) walk(join(path, name), relative ? relative + '/' + name : name);
-    } else result.push({ ...identity, size: s.size, mtime: s.mtimeMs, ctime: s.ctimeMs, sha256: hash(fs.readFileSync(path)) });
+    } else result.push({ ...identity, size: s.size, sha256: hash(fs.readFileSync(path)) });
   };
   walk(path); return result;
 }
@@ -130,10 +131,10 @@ test('history domains: 35 legacy + 13 complete adapter attempts admit without dr
 
 test('history domains retain independent legacy and adapter limits', () => {
   assert.deepEqual(DEPLOYMENT_CAPACITY_POLICY, { version: 2, active: 32, archived: 16, total: 48, archiveBatch: 8, retainedReferences: 256 });
-  assert.equal(custody.ADAPTER_HISTORY_LIMIT, 48);
-  for (const count of [0, 13, 47, 48]) assert.doesNotThrow(() => custody.assertAdapterHistoryCapacity(count));
-  for (const count of [0, 13, 47]) assert.doesNotThrow(() => custody.assertAdapterHistoryCapacity(count, { reserve: 1 }));
-  for (const [count, options] of [[48, { reserve: 1 }], [49, {}], [-1, {}], [0.5, {}], [NaN, {}], [Infinity, {}], [Number.MAX_SAFE_INTEGER, {}], [0, { reserve: -1 }], [0, { reserve: 2 }], [0, { reserve: true }]]) {
+  assert.equal(custody.ADAPTER_HISTORY_LIMIT, 51);
+  for (const count of [0, 13, 47, 48, 49, 50, 51]) assert.doesNotThrow(() => custody.assertAdapterHistoryCapacity(count));
+  for (const count of [0, 13, 47, 48, 49, 50]) assert.doesNotThrow(() => custody.assertAdapterHistoryCapacity(count, { reserve: 1 }));
+  for (const [count, options] of [[51, { reserve: 1 }], [52, {}], [-1, {}], [0.5, {}], [NaN, {}], [Infinity, {}], [Number.MAX_SAFE_INTEGER, {}], [0, { reserve: -1 }], [0, { reserve: 2 }], [0, { reserve: true }]]) {
     assert.throws(() => custody.assertAdapterHistoryCapacity(count, options), error => custody.referenceCustodyDiagnostic(error) === 'ADAPTER_HISTORY_CAPACITY');
   }
 });
@@ -148,33 +149,57 @@ test('a full valid legacy catalog does not consume current adapter slots', async
   unchanged(); noDispatch(f);
 });
 
-test('attempt 48 is admitted with 47 completed records; its own directory counts and completion stays readable', async t => {
+test('attempt 51 completes with all 50 prior records unchanged and attempt 52 is refused', async t => {
   const f = await adapterFixture(t, { historyVersion: 5 });
-  seedLegacyCatalog(f, { active: 1, archived: 0 });
-  const history = seedAdapterHistory(f, 47), unchanged = preserve(history.rows.map(row => row.dir));
+  const legacy = seedLegacyCatalog(f, { active: 1, archived: 0 }), history = seedAdapterHistory(f, 50);
+  const unchanged = preserve([...legacy.entries.map(e => e.path), legacy.operations, ...history.rows.map(row => row.dir)]);
+  const original = captureBuildHistory(f.root);
   const lease = await f.rawAdapter.acquireLock(web), ctx = { ...web, lease, options: {} };
-  assert.equal(fs.readdirSync(history.parent).length, 48);
+  assert.equal(fs.readdirSync(history.parent).length, 51);
   ctx.plan = await f.rawAdapter.preflight(ctx);
   await f.rawAdapter.releaseLock(ctx);
   unchanged(); noDispatch(f);
-  const added = fs.readdirSync(history.parent).find(name => !history.rows.some(row => row.nonce === name));
-  assert.equal(read(join(history.parent, added, 'complete.json')).outcome, 'pre-mutation-aborted');
-  await assert.rejects(f.rawAdapter.prepare(web), error => deployAdapterDiagnostic(error).code === 'ADAPTER_HISTORY_CAPACITY');
-  // The capacity check must not substitute for validating the 48th completed record.
-  write(join(history.parent, added, 'lease.json'), { version: 2, project: PROJECT, nonce: 'f'.repeat(32) });
+
+  const captured = captureBuildHistory(f.root);
+  assert.equal(captured.count, 51);
+  const prior = history.rows.map(row => row.nonce);
+  assert.deepEqual(captured.completions.map(row => row.nonce), [...prior, lease.nonce].sort());
+  assert.deepEqual(captured.allReferences, original.allReferences);
+  const added = captured.completions.find(row => row.nonce === lease.nonce);
+  assert.equal(added.record.outcome, 'pre-mutation-aborted');
+  captured.verify();
+
+  // Include the lock's parent and its timestamps to detect transient lock creation/removal.
+  const allUnchanged = preserve([f.stand]), before = f.calls.length;
+  const atCapacity = error => deployAdapterDiagnostic(error).code === 'ADAPTER_HISTORY_CAPACITY';
+  await assert.rejects(f.rawAdapter.prepare(web), atCapacity);
+  await assert.rejects(f.rawAdapter.acquireLock(web), atCapacity);
+  allUnchanged();
+  assert.equal(f.calls.length, before);
+  noDispatch(f);
+
+  // A full history must still validate the last admitted completion before refusing a reserve.
+  write(join(added.dir, 'lease.json'), { version: 2, project: PROJECT, nonce: 'f'.repeat(32) });
   await assert.rejects(f.rawAdapter.prepare(web), error => deployAdapterDiagnostic(error).code === 'ADAPTER_HISTORY_EVIDENCE_CHANGED');
+  unchanged();
+  assert.equal(f.calls.length, before);
   noDispatch(f);
 });
 
-test('49 total directories refuse before evidence or engine work, including an excluded owned attempt', async t => {
+test('52 total directories refuse before evidence or engine work, even with an owned attempt', async t => {
   const f = await adapterFixture(t, { historyVersion: 5 });
-  const history = seedAdapterHistory(f, 47);
+  const history = seedAdapterHistory(f, 50);
   const lease = await f.rawAdapter.acquireLock(web), ctx = { ...web, lease, options: {} };
-  const extra = join(history.parent, nonceAt(9999)); mkdir(extra);
-  const before = f.calls.length;
+  mkdir(join(history.parent, nonceAt(9999)));
+  assert.equal(fs.readdirSync(history.parent).length, 52);
+  const unchanged = preserve([f.stand]), before = f.calls.length;
+  assert.throws(() => captureBuildHistory(f.root), /ADAPTER_HISTORY_CAPACITY/);
+  assert.throws(() => captureBuildHistory(f.root, lease.nonce), /ADAPTER_HISTORY_CAPACITY/);
   await assert.rejects(f.rawAdapter.preflight(ctx), error => deployAdapterDiagnostic(error).code === 'ADAPTER_HISTORY_CAPACITY');
+  unchanged();
   assert.equal(f.calls.length, before);
-  assert.equal(fs.readdirSync(history.parent).length, 49);
+  assert.deepEqual(f.events, []);
+  f.verifyStores();
   assert.equal(f.locked(), true, 'the test must not silently release an already owned fence');
 });
 

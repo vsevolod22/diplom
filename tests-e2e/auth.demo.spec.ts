@@ -1,18 +1,1070 @@
-import { expect, test } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import { expect, test as base, type Locator, type Page, type Route } from '@playwright/test';
+import { z } from 'zod';
 
-test('optional account and guest demo at 320px with auth backend offline', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 740 });
-  const scanRequests: string[] = [];
-  page.on('request', request => { if (/\/api\/v1\/(?:browser\/)?scans/.test(request.url())) scanRequests.push(request.url()); });
-  await page.goto('/register');
-  await expect(page.getByRole('heading', { name: /Создайте аккаунт/ })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Смотреть демо без регистрации/ })).toBeVisible();
-  await page.getByLabel('Email').fill('visitor@example.org');
-  await page.getByLabel('Пароль').fill('unique-strong-passphrase');
-  await page.getByRole('button', { name: 'Создать аккаунт' }).click();
-  await expect(page.getByRole('alert')).toContainText('Регистрация и вход сейчас недоступны');
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByRole('link', { name: /Смотреть демо без регистрации/ }).click();
-  await expect(page.getByText('ДЕМО · вымышленные данные')).toBeVisible();
-  expect(scanRequests).toEqual([]);
+const authPath = '/api/v1/auth';
+const me = `GET ${authPath}/me`;
+const readiness = `GET ${authPath}/password-reset/status`;
+const chatConsentPath = `${authPath}/chat-consent`;
+const readChatConsent = `GET ${chatConsentPath}`;
+const putChatConsent = `PUT ${chatConsentPath}`;
+const scans = 'GET /api/v1/browser/scans';
+const widths = [320, 375, 768, 1024, 1280, 1440];
+const owner = { id: 'browser-auth-fixture', email: 'browser-auth@example.invalid' };
+const credentials = { email: owner.email, password: 'я'.repeat(6) }; // 12 UTF-8 bytes
+const newPassword = ' synthetic-new-password ';
+const resetToken = 'expired-fixture_'.padEnd(43, 'x');
+const validToken = 'valid-fixture_'.padEnd(43, 'y');
+const privateScan = {
+  scanId: '11111111-2222-4333-8444-555555555555',
+  state: 'completed',
+  digest: `sha256:${'a'.repeat(64)}`,
+  platform: 'linux/amd64',
+  targetLabel: `docker.io/synthetic/image:${'long-synthetic-tag-'.repeat(5)}latest`,
+};
+
+const json = (route: Route, status: number, body: object) => route.fulfill({ status, json: body });
+const ready = (route: Route) => json(route, 200, { available: true, delivery: 'configured' });
+const unconfigured = (route: Route) =>
+  json(route, 200, {
+    available: false,
+    reason: 'DELIVERY_NOT_CONFIGURED',
+    action: 'CONTACT_OPERATOR',
+  });
+const chatConsentSchema = z.strictObject({
+  subject: z.string(),
+  policyVersion: z
+    .string()
+    .length(64)
+    .regex(/^[0-9a-f]+$/)
+    .nullable(),
+  revision: z
+    .string()
+    .length(32)
+    .regex(/^[0-9a-f]+$/)
+    .nullable(),
 });
+type ChatConsent = z.infer<typeof chatConsentSchema>;
+const savedChatConsent: ChatConsent = {
+  subject: owner.id,
+  policyVersion: 'a'.repeat(64),
+  revision: '1'.repeat(32),
+};
+
+const chatConsentJson = (route: Route, status: number, body: object) =>
+  route.fulfill({ status, json: body, headers: { 'cache-control': 'no-store' } });
+
+type Exchange = { key: string; query: string; body: unknown };
+type Reply = (route: Route, exchange: Exchange) => Promise<void>;
+type SyntheticApi = {
+  replies: Map<string, Reply>;
+  requests: Exchange[];
+  writes: () => Exchange[];
+  signedIn: boolean;
+  chatConsent: ChatConsent;
+};
+
+function allowChatConsentWrites(api: SyntheticApi) {
+  api.replies.set(putChatConsent, (route, { query, body }) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (query) return chatConsentJson(route, 400, { errorCode: 'INVALID_INPUT' });
+    if (request.headers().origin !== url.origin)
+      return chatConsentJson(route, 403, { errorCode: 'INVALID_ORIGIN' });
+    if (request.headers()['content-type'] !== 'application/json')
+      return chatConsentJson(route, 415, { errorCode: 'INVALID_CONTENT_TYPE' });
+    if (!api.signedIn) return chatConsentJson(route, 401, { errorCode: 'UNAUTHORIZED' });
+    const input = chatConsentSchema.safeParse(body);
+    if (!input.success) return chatConsentJson(route, 400, { errorCode: 'INVALID_INPUT' });
+    if (input.data.subject !== owner.id)
+      return chatConsentJson(route, 403, { errorCode: 'SUBJECT_MISMATCH' });
+    if (input.data.revision !== api.chatConsent.revision)
+      return chatConsentJson(route, 409, { errorCode: 'CHAT_CONSENT_CHANGED' });
+    api.chatConsent = { ...input.data, revision: randomBytes(16).toString('hex') };
+    return chatConsentJson(route, 200, api.chatConsent);
+  });
+}
+
+const test = base.extend<{ api: SyntheticApi }>({
+  api: async ({ baseURL, context, page }, run) => {
+    const origin = new URL(baseURL ?? '');
+    if (
+      origin.protocol !== 'http:' ||
+      origin.hostname !== '127.0.0.1' ||
+      !origin.port ||
+      origin.port === '8081'
+    ) {
+      throw new Error('Synthetic auth tests require an isolated loopback frontend, never live :8081');
+    }
+    const requests: Exchange[] = [];
+    const unexpected: string[] = [];
+    const pageErrors: string[] = [];
+    const api: SyntheticApi = {
+      requests,
+      replies: new Map(),
+      signedIn: false,
+      chatConsent: { subject: owner.id, policyVersion: null, revision: null },
+      writes: () => requests.filter(({ key }) => !key.startsWith('GET ')),
+    };
+    api.replies.set(me, (route) => (api.signedIn ? json(route, 200, owner) : route.fulfill({ status: 401 })));
+    api.replies.set(readiness, ready);
+    api.replies.set(`GET ${authPath}/report-preferences`, (route) =>
+      json(route, 200, {
+        subject: owner.id,
+        language: 'original',
+        autoSummary: false,
+        revision: null,
+      }),
+    );
+    api.replies.set(readChatConsent, (route, { query }) => {
+      if (query || route.request().postData() !== null)
+        return chatConsentJson(route, 400, { errorCode: 'INVALID_INPUT' });
+      if (!api.signedIn) return chatConsentJson(route, 401, { errorCode: 'UNAUTHORIZED' });
+      return chatConsentJson(route, 200, api.chatConsent);
+    });
+    api.replies.set(`GET ${authPath}/ai-usage`, (route) => route.fulfill({ status: 503 }));
+    api.replies.set(scans, (route) => json(route, 200, { scans: [], nextCursor: null }));
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    await context.routeWebSocket('**/*', (socket) => socket.close());
+    await context.route('**/*', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const method = request.method();
+      const key = `${method} ${url.pathname}`;
+      if (
+        url.origin === origin.origin &&
+        !url.pathname.startsWith('/api/') &&
+        method === 'GET' &&
+        !request.url().includes(resetToken) &&
+        !request.url().includes(validToken)
+      ) {
+        return route.continue();
+      }
+      const reply = api.replies.get(key);
+      if (
+        url.origin !== origin.origin ||
+        !reply ||
+        url.hash ||
+        request.url().includes(resetToken) ||
+        request.url().includes(validToken)
+      ) {
+        unexpected.push(url.origin === origin.origin ? key : `${method} off-origin`);
+        return route.abort();
+      }
+      let body: unknown;
+      try {
+        body = request.postDataJSON();
+      } catch {
+        if (key !== putChatConsent && key !== readChatConsent) {
+          unexpected.push(key);
+          return route.abort();
+        }
+        body = request.postData();
+      }
+      const exchange = { key, query: url.search, body };
+      requests.push(exchange);
+      return reply(route, exchange);
+    });
+    await run(api);
+    expect(unexpected, 'unexpected requests blocked before they reached a server').toEqual([]);
+    expect(pageErrors, 'uncaught browser errors').toEqual([]);
+  },
+});
+
+test.use({ serviceWorkers: 'block', contextOptions: { reducedMotion: 'reduce' } });
+
+const main = (page: Page) => page.getByRole('main');
+const heading = (page: Page, name: string, level = 1) =>
+  main(page).getByRole('heading', { name, level, exact: true });
+const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true });
+const link = (scope: Page | Locator, name: string) => scope.getByRole('link', { name, exact: true });
+const field = (scope: Page | Locator, name: string) => scope.getByLabel(name, { exact: true });
+const email = (page: Page) => field(main(page), 'Email');
+const password = (page: Page) => field(main(page), 'Пароль');
+const resetSubmit = (page: Page) => button(main(page), 'Сохранить новый пароль');
+const recoverySubmit = (page: Page) => button(main(page), 'Запросить восстановление');
+const changeDisclosure = (page: Page) =>
+  main(page).locator('summary').getByText('Сменить пароль', { exact: true }).locator('..');
+const reportDisclosure = (page: Page) =>
+  main(page).locator('summary').getByText('Настройки отчётов', { exact: true }).locator('..');
+const post = (action: string) => `POST ${authPath}/${action}`;
+const submitted = (action: string, body: unknown): Exchange => ({ key: post(action), query: '', body });
+
+async function tabTo(page: Page, target: Locator) {
+  await expect(target).toBeVisible();
+  for (let attempt = 0; attempt < 24; attempt++) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press('Tab');
+  }
+  await expect(target).toBeFocused();
+}
+
+async function fits(page: Page, targets: Locator[]) {
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(0);
+  for (const target of targets) {
+    await expect(target).toBeVisible();
+    const box = await target.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(-0.5);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width + 0.5);
+  }
+}
+
+async function fillCredentials(page: Page, secret = credentials.password) {
+  await email(page).fill(owner.email.toUpperCase());
+  await password(page).fill(secret);
+}
+
+function holdReply(reply: Reply) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {
+    release,
+    reply: async (route: Route, exchange: Exchange) => {
+      await gate;
+      await reply(route, exchange);
+    },
+  };
+}
+
+test('optional registration outage and clearly labelled guest demo at 320px, without scan traffic', async ({
+  page,
+  api,
+}) => {
+  api.replies.set(post('register'), (route) => json(route, 503, {}));
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/register');
+  await expect(heading(page, 'Создать аккаунт')).toBeVisible();
+  const demo = link(main(page), 'Посмотреть пример без входа');
+  await expect(demo).toHaveAttribute('href', '/demo/scans');
+  await fillCredentials(page);
+  await button(main(page), 'Создать аккаунт').click();
+  await expect(main(page).getByRole('alert')).toHaveText(
+    'Регистрация и вход сейчас недоступны. Демо доступно без аккаунта.',
+  );
+  await fits(page, [demo]);
+  await demo.click();
+  await expect(page).toHaveURL('/demo/scans');
+  await expect(main(page).getByRole('note')).toHaveText(
+    'Демо: вымышленные данные, не результат проверки вашего образа',
+  );
+  await expect(
+    main(page)
+      .getByRole('link', { name: /^Открыть отчёт:/ })
+      .first(),
+  ).toBeVisible();
+  await fits(page, [heading(page, 'Мои проверки')]);
+  expect(api.writes()).toEqual([submitted('register', credentials)]);
+  expect(api.requests.filter(({ key }) => /\/api\/v1\/(?:browser\/)?scans/.test(key))).toEqual([]);
+});
+
+for (const width of widths) {
+  test.describe(`synthetic responsive ${width}px`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    for (const entry of [
+      { path: '/login', name: 'Вход', title: 'Вход', submit: 'Войти', autocomplete: 'current-password' },
+      {
+        path: '/register',
+        name: 'Создать аккаунт',
+        title: 'Регистрация',
+        submit: 'Создать аккаунт',
+        autocomplete: 'new-password',
+      },
+    ]) {
+      test(`${entry.path} keyboard order and visible validation`, async ({ page, api }) => {
+        await page.goto(entry.path);
+        const title = heading(page, entry.name);
+        await expect(page).toHaveTitle(`${entry.title} — OCI / VISION`);
+        await expect(title).toBeVisible();
+        await page.keyboard.press('Tab');
+        await expect(link(page, 'Перейти к содержимому')).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(title).toBeFocused();
+        await tabTo(page, email(page));
+        await page.keyboard.press('Tab');
+        await expect(password(page)).toBeFocused();
+        await expect(password(page)).toHaveAttribute('autocomplete', entry.autocomplete);
+        await page.keyboard.press('Tab');
+        const submit = button(main(page), entry.submit);
+        await expect(submit).toBeFocused();
+        await fits(page, [
+          title,
+          email(page),
+          password(page),
+          submit,
+          link(main(page), 'Посмотреть пример без входа'),
+        ]);
+        await fillCredentials(page, 'short');
+        await submit.press('Enter');
+        const validation = main(page).getByRole('alert');
+        await expect(validation).toContainText('От 12 до 128 байт UTF-8');
+        await expect(password(page)).toBeFocused();
+        await expect(password(page)).toHaveAttribute('aria-invalid', 'true');
+        await expect(password(page)).toHaveAccessibleDescription(/От 12 до 128 байт UTF-8/);
+        await fits(page, [validation, submit]);
+
+        await email(page).fill('local@intranet');
+        await submit.press('Enter');
+        await expect(email(page)).toBeFocused();
+        await expect(email(page)).toHaveAttribute('aria-invalid', 'true');
+        await expect(email(page)).toHaveAccessibleDescription(/Введите корректный email/);
+        await expect(password(page)).not.toHaveAttribute('aria-invalid', 'true');
+        expect(api.writes()).toEqual([]);
+      });
+    }
+
+    test('/forgot-password keyboard access in ready and unavailable states', async ({ page, api }) => {
+      await page.goto('/forgot-password');
+      const input = field(main(page), 'Email аккаунта');
+      await expect(input).toBeEnabled();
+      await tabTo(page, input);
+      await page.keyboard.press('Tab');
+      await expect(recoverySubmit(page)).toBeFocused();
+      await fits(page, [heading(page, 'Восстановить доступ'), input, recoverySubmit(page)]);
+      api.replies.set(readiness, unconfigured);
+      await page.reload();
+      const unavailable = main(page).getByRole('status');
+      await expect(unavailable).toContainText('Письмо не отправлено.');
+      const retry = button(main(page), 'Повторить проверку доступности');
+      await tabTo(page, retry);
+      await expect(recoverySubmit(page)).toBeDisabled();
+      await fits(page, [unavailable, retry, input, recoverySubmit(page)]);
+      expect(api.writes()).toEqual([]);
+    });
+
+    test('/reset-password confirm form', async ({ page, api }) => {
+      await page.goto(`/reset-password#token=${validToken}`);
+      await expect(page).toHaveURL('/reset-password');
+      const input = field(main(page), 'Новый пароль');
+      await expect(input).toBeEnabled();
+      await tabTo(page, input);
+      await page.keyboard.press('Tab');
+      const confirmation = field(main(page), 'Повторите новый пароль');
+      await expect(confirmation).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(resetSubmit(page)).toBeFocused();
+      await fits(page, [heading(page, 'Задать новый пароль'), input, confirmation, resetSubmit(page)]);
+      expect(api.writes()).toEqual([]);
+    });
+
+    test('/account guest gate', async ({ page, api }) => {
+      await page.goto('/account');
+      await expect(heading(page, 'Войдите в свой аккаунт', 2)).toBeVisible();
+      const signIn = link(main(page), 'Войти');
+      await tabTo(page, signIn);
+      await fits(page, [heading(page, 'Аккаунт'), signIn, link(main(page), 'Создать аккаунт')]);
+      await expect(heading(page, 'Безопасность', 2)).toHaveCount(0);
+      expect(api.writes()).toEqual([]);
+    });
+
+    test('/account confirmed, with security and report preferences expanded', async ({ page, api }) => {
+      api.signedIn = true;
+      await page.goto('/account');
+      await expect(main(page).getByText(owner.email, { exact: true })).toBeVisible();
+      await expect(
+        main(page).getByText('Лимиты временно недоступны. Остаток неизвестен.', { exact: true }),
+      ).toBeVisible();
+      await tabTo(page, changeDisclosure(page));
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
+      const current = field(main(page), 'Текущий пароль');
+      await expect(current).toBeFocused();
+      await tabTo(page, reportDisclosure(page));
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Tab');
+      const language = field(main(page), 'Язык исходных описаний уязвимостей');
+      await expect(language).toBeFocused();
+      await expect(language).toHaveValue('original');
+      await expect(language).toBeEnabled();
+      await fits(page, [
+        heading(page, 'Аккаунт'),
+        current,
+        field(main(page), 'Повторите новый пароль'),
+        button(main(page), 'Сменить пароль и выйти везде'),
+        language,
+        field(main(page), 'ИИ-разбор'),
+        button(main(page), 'Сохранить настройки отчётов'),
+      ]);
+      expect(api.writes()).toEqual([]);
+    });
+
+    test('/scans guest gate', async ({ page, api }) => {
+      await page.goto('/scans');
+      await expect(main(page).getByRole('status')).toHaveText('Вход не выполнен или сессия истекла.');
+      const signIn = link(main(page), 'Войти');
+      await tabTo(page, signIn);
+      await fits(page, [heading(page, 'Мои проверки'), signIn, link(main(page), 'Создать аккаунт')]);
+      await expect(main(page).getByRole('link', { name: /^Открыть отчёт:/ })).toHaveCount(0);
+      expect(api.requests.map(({ key }) => key)).toEqual([me]);
+    });
+
+    test('/scans confirmed empty history', async ({ page, api }) => {
+      api.signedIn = true;
+      await page.goto('/scans');
+      await expect(heading(page, 'Проверок пока нет', 2)).toBeVisible();
+      const history = main(page).getByRole('region', { name: 'Мои проверки' });
+      const create = link(history, 'Новая проверка');
+      await expect(history.locator('a[href="/scans/new"]')).toHaveCount(1);
+      await expect(create).toHaveAttribute('href', '/scans/new');
+      await tabTo(page, create);
+      await expect(create.and(page.locator(':focus-visible'))).toBeFocused();
+      await fits(page, [heading(page, 'Мои проверки'), create]);
+      expect(api.requests.filter(({ key }) => key === scans)).toEqual([
+        { key: scans, query: '?limit=50', body: null },
+      ]);
+      expect(api.writes()).toEqual([]);
+    });
+
+    test('/scans confirmed history with a long synthetic image label', async ({ page, api }) => {
+      api.signedIn = true;
+      api.replies.set(scans, (route) => json(route, 200, { scans: [privateScan], nextCursor: null }));
+      await page.goto('/scans');
+      const report = main(page).getByRole('link', {
+        name: `Открыть отчёт: ${privateScan.targetLabel}, ID ${privateScan.scanId}`,
+        exact: true,
+      });
+      await expect(report).toHaveAttribute('href', `/scans/${privateScan.scanId}`);
+      await tabTo(page, report);
+      await fits(page, [heading(page, 'Мои проверки'), report]);
+      expect(api.writes()).toEqual([]);
+    });
+  });
+}
+
+for (const entry of [
+  { path: '/login', action: 'login', name: 'Войти' },
+  { path: '/register', action: 'register', name: 'Создать аккаунт' },
+]) {
+  test(`${entry.path}: invalid email and UTF-8 password never submit`, async ({ page, api }) => {
+    await page.goto(entry.path);
+    await email(page).fill('invalid-email');
+    await password(page).fill(credentials.password);
+    await button(main(page), entry.name).click();
+    await expect(email(page)).toBeFocused();
+    expect(await email(page).evaluate((el: HTMLInputElement) => el.validity.typeMismatch)).toBe(true);
+    for (const invalid of ['я'.repeat(5), 'я'.repeat(65)]) {
+      await fillCredentials(page, invalid);
+      await password(page).press('Enter');
+      await expect(main(page).getByRole('alert')).toContainText('От 12 до 128 байт UTF-8');
+    }
+    expect(api.writes()).toEqual([]);
+  });
+
+  test(`${entry.path}: verified keyboard submission returns to ordinary /scans`, async ({ page, api }) => {
+    const verification = holdReply((route) => json(route, 200, owner));
+    const response = holdReply((route) => {
+      api.signedIn = true;
+      api.replies.set(me, verification.reply);
+      return json(route, entry.action === 'register' ? 201 : 200, owner);
+    });
+    api.replies.set(post(entry.action), response.reply);
+    await page.goto('/scans');
+    const entryLink = link(main(page), entry.name);
+    await tabTo(page, entryLink);
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(entry.path);
+    await expect(page.locator('#site-content')).toBeFocused();
+    await fillCredentials(page);
+    await password(page).press('Enter');
+    try {
+      await expect(button(main(page), 'Подождите…')).toBeDisabled();
+      await expect(email(page)).toBeDisabled();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(entry.path);
+    } finally {
+      response.release();
+    }
+    const requestsAfterPost = () => {
+      const keys = api.requests.map(({ key }) => key);
+      const mutation = keys.indexOf(post(entry.action));
+      return mutation === -1 ? [] : keys.slice(mutation + 1);
+    };
+    try {
+      await expect.poll(requestsAfterPost).toEqual([me]);
+      await expect(page).toHaveURL(entry.path);
+      await expect(email(page)).toBeDisabled();
+    } finally {
+      verification.release();
+    }
+    await expect(page).toHaveURL('/scans');
+    await expect(heading(page, 'Проверок пока нет', 2)).toBeVisible();
+    expect(api.writes()).toEqual([submitted(entry.action, credentials)]);
+    expect(requestsAfterPost()[0]).toBe(me);
+    expect(requestsAfterPost().indexOf(scans)).toBeGreaterThan(0);
+  });
+}
+
+for (const failure of [
+  { action: 'login', status: 401, text: 'Неверный email или пароль.', name: 'Войти' },
+  { action: 'login', status: 429, text: 'Слишком много попыток. Попробуйте позже.', name: 'Войти' },
+  {
+    action: 'login',
+    status: 503,
+    text: 'Регистрация и вход сейчас недоступны. Демо доступно без аккаунта.',
+    name: 'Войти',
+  },
+  {
+    action: 'register',
+    status: 409,
+    text: 'Этот адрес уже зарегистрирован. Войдите в аккаунт.',
+    name: 'Создать аккаунт',
+  },
+]) {
+  test(`/${failure.action}: ${failure.status} stays on form with exact error and one attempt`, async ({
+    page,
+    api,
+  }) => {
+    api.replies.set(post(failure.action), (route) => json(route, failure.status, {}));
+    await page.goto(`/${failure.action}`);
+    await fillCredentials(page);
+    await password(page).press('Enter');
+    await expect(main(page).getByRole('alert')).toHaveText(failure.text);
+    await expect(button(main(page), failure.name)).toBeEnabled();
+    await expect(page).toHaveURL(`/${failure.action}`);
+    expect(api.writes()).toEqual([submitted(failure.action, credentials)]);
+  });
+}
+
+test('/login: successful POST without verified session must not redirect', async ({ page, api }) => {
+  api.replies.set(post('login'), (route) => json(route, 200, owner));
+  await page.goto('/login');
+  await fillCredentials(page);
+  await password(page).press('Enter');
+  await expect(main(page).getByRole('alert')).toHaveText(
+    'Сессия изменилась. Проверьте текущий аккаунт; автоматический переход отменён.',
+  );
+  await expect(page).toHaveURL('/login');
+  expect(api.writes()).toEqual([submitted('login', credentials)]);
+  expect(api.requests.at(-1)?.key).toBe(me);
+});
+
+test('/forgot-password: pending → unactionable status → manual retry → generic 202 receipt', async ({
+  page,
+  api,
+}) => {
+  const pending = holdReply(unconfigured);
+  api.replies.set(readiness, pending.reply);
+  api.replies.set(post('password-reset/request'), (route) => json(route, 202, { status: 'accepted' }));
+  await page.goto('/login');
+  const forgot = link(main(page), 'Забыли пароль?');
+  await tabTo(page, forgot);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/forgot-password');
+  const retry = button(main(page), 'Повторить проверку доступности');
+  try {
+    await expect(main(page).getByRole('status')).toHaveText('Проверяем доступность восстановления…');
+    await expect(retry).toBeDisabled();
+    await expect(recoverySubmit(page)).toBeDisabled();
+  } finally {
+    pending.release();
+  }
+  await expect(main(page).getByRole('status')).toHaveText(
+    'Восстановление сейчас недоступно. Оператору сайта нужно настроить и проверить доставку ссылок восстановления. Письмо не отправлено.',
+  );
+  await expect(recoverySubmit(page)).toBeDisabled();
+  expect(api.writes()).toEqual([]);
+  api.replies.set(readiness, ready);
+  await tabTo(page, retry);
+  await page.keyboard.press('Enter');
+  const input = field(main(page), 'Email аккаунта');
+  await expect(input).toBeEnabled();
+  await expect(input).toBeFocused();
+  await input.fill(owner.email.toUpperCase());
+  await input.press('Enter');
+  const receipt = main(page).getByRole('status');
+  await expect(receipt).toHaveText(/Запрос принят\..*не подтверждение отправки или доставки письма\./);
+  await expect(receipt).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(link(main(page), 'Вернуться ко входу')).toBeFocused();
+  await expect(recoverySubmit(page)).toHaveCount(0);
+  expect(api.requests.filter(({ key }) => key === readiness)).toHaveLength(2);
+  expect(api.writes()).toEqual([submitted('password-reset/request', { email: owner.email })]);
+});
+
+test('/forgot-password: recovery completion does not take focus from another control', async ({ page, api }) => {
+  const pending = holdReply((route) => json(route, 202, { status: 'accepted' }));
+  api.replies.set(post('password-reset/request'), pending.reply);
+  await page.goto('/forgot-password');
+  const input = field(main(page), 'Email аккаунта');
+  const signIn = link(main(page), 'Вернуться ко входу');
+  await input.fill(owner.email);
+  try {
+    await input.press('Enter');
+    await expect(input).toBeDisabled();
+    await tabTo(page, signIn);
+  } finally {
+    pending.release();
+  }
+  await expect(main(page).getByRole('status')).toContainText('Запрос принят.');
+  await expect(signIn).toBeFocused();
+  expect(api.writes()).toEqual([submitted('password-reset/request', { email: owner.email })]);
+});
+
+test('/forgot-password: probe failure, unavailable service, invalid email and submit-time outage', async ({
+  page,
+  api,
+}) => {
+  api.replies.set(readiness, (route) => route.abort('failed'));
+  await page.goto('/forgot-password');
+  await expect(main(page).getByRole('alert')).toHaveText(
+    'Не удалось проверить доступность восстановления. Запрос на смену пароля не отправлен.',
+  );
+  await expect(recoverySubmit(page)).toBeDisabled();
+  const retry = button(main(page), 'Повторить проверку доступности');
+  api.replies.set(readiness, (route) =>
+    json(route, 200, {
+      available: false,
+      reason: 'AUTH_UNAVAILABLE',
+      action: 'CONTACT_OPERATOR',
+    }),
+  );
+  await retry.click();
+  await expect(main(page).getByRole('status')).toHaveText(
+    'Восстановление сейчас недоступно. Сервис аккаунтов недоступен; оператору сайта нужно проверить его работу. Письмо не отправлено.',
+  );
+  await expect(recoverySubmit(page)).toBeDisabled();
+  api.replies.set(readiness, ready);
+  await retry.click();
+  const input = field(main(page), 'Email аккаунта');
+  await input.fill('local@intranet'); // HTML accepts this; the product requires a dotted domain.
+  await input.press('Enter');
+  await expect(main(page).getByRole('alert')).toHaveText(
+    'Введите корректный email длиной не более 254 байт UTF-8.',
+  );
+  expect(api.writes()).toEqual([]);
+  api.replies.set(post('password-reset/request'), (route) =>
+    json(route, 503, { errorCode: 'PASSWORD_RESET_UNAVAILABLE' }),
+  );
+  await input.fill(owner.email);
+  await input.press('Enter');
+  await expect(main(page).getByRole('alert')).toHaveText(
+    'Восстановление недоступно. Оператору сайта нужно проверить настройку восстановления.',
+  );
+  await expect(recoverySubmit(page)).toBeDisabled();
+  await expect(retry).toBeEnabled();
+  expect(api.writes()).toEqual([submitted('password-reset/request', { email: owner.email })]);
+});
+
+for (const sample of [
+  { label: 'missing token', suffix: '' },
+  { label: 'malformed fragment', suffix: '#token=too-short' },
+  { label: 'extra fragment fields', suffix: `#token=${validToken}&extra=1` },
+  { label: 'query token', suffix: '?token=query-placeholder' },
+]) {
+  test(`/reset-password: ${sample.label} is scrubbed and cannot submit`, async ({ page, api }) => {
+    await page.goto(`/reset-password${sample.suffix}`);
+    await expect(page).toHaveURL('/reset-password');
+    await expect(resetSubmit(page)).toBeDisabled();
+    const requestNew = link(main(page), 'запросите новую');
+    await tabTo(page, requestNew);
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL('/forgot-password');
+    expect(api.writes()).toEqual([]);
+  });
+}
+
+test('/reset-password: expired response retires token; mismatch and reload cannot replay', async ({
+  page,
+  api,
+}) => {
+  api.replies.set(post('password-reset/confirm'), (route) =>
+    json(route, 400, { errorCode: 'INVALID_RESET_TOKEN' }),
+  );
+  await page.goto(`/reset-password#token=${resetToken}`);
+  await expect(page).toHaveURL('/reset-password');
+  await expect(heading(page, 'Задать новый пароль')).toBeVisible();
+  const confirmation = field(main(page), 'Повторите новый пароль');
+  await field(main(page), 'Новый пароль').fill(newPassword);
+  await confirmation.fill('mismatched-passphrase');
+  await confirmation.press('Enter');
+  await expect(main(page).getByRole('alert')).toHaveText('Пароль и его повтор не совпадают.');
+  expect(api.writes()).toEqual([]);
+  await confirmation.fill(newPassword);
+  await confirmation.press('Enter');
+  await expect(main(page).getByRole('alert')).toHaveText(
+    'Ссылка недействительна или уже использована. Запросите новую ссылку.',
+  );
+  await expect(resetSubmit(page)).toBeDisabled();
+  expect(await page.content()).not.toContain(resetToken);
+  expect(
+    await page.evaluate(() => JSON.stringify([history.state, { ...localStorage }, { ...sessionStorage }])),
+  ).not.toContain(resetToken);
+  await page.reload();
+  await expect(link(main(page), 'запросите новую')).toBeVisible();
+  await expect(resetSubmit(page)).toBeDisabled();
+  expect(api.writes()).toEqual([submitted('password-reset/confirm', { token: resetToken, newPassword })]);
+});
+
+test('/reset-password: successful confirmation clears the session and redirects to login', async ({
+  page,
+  api,
+}) => {
+  api.signedIn = true;
+  api.replies.set(post('password-reset/confirm'), (route) => {
+    api.signedIn = false;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(`/reset-password#token=${validToken}`);
+  await expect(page).toHaveURL('/reset-password');
+  await field(main(page), 'Новый пароль').fill(newPassword);
+  const confirmation = field(main(page), 'Повторите новый пароль');
+  await confirmation.fill(newPassword);
+  await confirmation.press('Enter');
+  await expect(page).toHaveURL('/login');
+  await expect(main(page).getByRole('status')).toHaveText(
+    'Пароль изменён, прежние сессии этого аккаунта завершены. Войдите с новым паролем.',
+  );
+  await page.goto('/account');
+  await expect(heading(page, 'Войдите в свой аккаунт', 2)).toBeVisible();
+  expect(api.writes()).toEqual([submitted('password-reset/confirm', { token: validToken, newPassword })]);
+});
+
+for (const path of ['/account', '/scans']) {
+  test(`${path}: pending session hides private UI; unavailable status retries to expired gate`, async ({
+    page,
+    api,
+  }) => {
+    const pending = holdReply((route) => route.fulfill({ status: 503 }));
+    api.replies.set(me, pending.reply);
+    await page.goto(path);
+    try {
+      await expect(page.getByText('Проверяем сессию…', { exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Безопасность' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Проверок пока нет' })).toHaveCount(0);
+    } finally {
+      pending.release();
+    }
+    await expect(page.getByRole('alert')).toContainText('Данные скрыты до успешной проверки');
+    api.replies.set(me, (route) => route.fulfill({ status: 401 }));
+    const retry = button(page, 'Повторить проверку сессии');
+    await tabTo(page, retry);
+    await page.keyboard.press('Enter');
+    await expect(main(page).getByText(/Вход не выполнен или сессия истекла/)).toBeVisible();
+    expect(api.requests.map(({ key }) => key)).toEqual([me, me]);
+  });
+}
+
+for (const width of [320, 1280]) {
+  test(`/account: server-backed report preferences recover and persist at ${width}px`, async ({ page, api }) => {
+    await page.setViewportSize({ width, height: 900 });
+    api.signedIn = true;
+    const path = `${authPath}/report-preferences`;
+    const read = `GET ${path}`;
+    const write = `PUT ${path}`;
+    const original = { subject: owner.id, language: 'original', autoSummary: false, revision: null };
+    const saved = { ...original, language: 'ru', revision: 'report-automation-v4-remediation' };
+    const loadFailure = holdReply((route) => route.fulfill({ status: 503 }));
+    api.replies.set(read, loadFailure.reply);
+    await page.goto('/account');
+    const panel = main(page).getByRole('region', { name: 'Настройки отчётов', exact: true });
+    const language = field(panel, 'Язык исходных описаний уязвимостей');
+    const summary = field(panel, 'ИИ-разбор');
+    const save = button(panel, 'Сохранить настройки отчётов');
+    const retry = button(panel, 'Загрузить снова');
+    await tabTo(page, reportDisclosure(page));
+    await page.keyboard.press('Enter');
+    try {
+      await expect(panel.getByRole('status')).toHaveText('Загружаем настройки…');
+      await expect(language).toBeDisabled();
+      await expect(save).toBeDisabled();
+    } finally {
+      loadFailure.release();
+    }
+    await expect(panel.getByRole('alert')).toContainText('Не удалось загрузить настройки.');
+    api.replies.set(read, (route) => json(route, 200, original));
+    await tabTo(page, retry);
+    await page.keyboard.press('Enter');
+    await expect(language).toBeEnabled();
+    await expect(language).toBeFocused();
+    await expect(summary).toHaveValue('off');
+    expect(api.writes()).toEqual([]);
+
+    await language.selectOption('ru');
+    await expect(language).toHaveValue('ru');
+    await fits(page, [language, summary, save]);
+    const failedSave = holdReply((route) => route.fulfill({ status: 503 }));
+    api.replies.set(write, failedSave.reply);
+    await tabTo(page, save);
+    await page.keyboard.press('Enter');
+    try {
+      const pending = panel.getByRole('status');
+      await expect(pending).toHaveText('Сохраняем настройки…');
+      await expect(pending).toBeFocused();
+      await expect(language).toBeDisabled();
+      await expect(language).toHaveValue('ru');
+    } finally {
+      failedSave.release();
+    }
+    await expect(panel.getByRole('alert')).toContainText('Не удалось подтвердить сохранение.');
+    await expect(retry).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(language).toBeFocused();
+    await expect(language).toHaveValue('original');
+    const submission = { key: write, query: '', body: saved };
+    expect(api.writes()).toEqual([submission]);
+
+    api.replies.set(write, (route) => {
+      api.replies.set(read, (nextRoute) => json(nextRoute, 200, saved));
+      return json(route, 200, saved);
+    });
+    await language.selectOption('ru');
+    await tabTo(page, save);
+    await page.keyboard.press('Enter');
+    await expect(panel.getByRole('status')).toHaveText('Настройки сохранены.');
+    await expect(save).toBeFocused();
+    await page.reload();
+    await tabTo(page, reportDisclosure(page));
+    await page.keyboard.press('Enter');
+    await expect(language).toBeEnabled();
+    await expect(language).toHaveValue('ru');
+    await expect(summary).toHaveValue('off');
+    expect(api.writes()).toEqual([submission, submission]);
+  });
+}
+
+const consentPanel = (page: Page) =>
+  main(page).getByRole('region', { name: 'Согласие на ИИ-чат', exact: true });
+const consentSaved = 'Согласие сохранено. Если условия изменятся, чат запросит его заново.';
+const consentRevoked = 'Согласие не сохранено. Дать согласие на действующие условия можно только в чате.';
+const consentRead: Exchange = { key: readChatConsent, query: '', body: null };
+const revokeSubmission = (revision: ChatConsent['revision']): Exchange => ({
+  key: putChatConsent,
+  query: '',
+  body: { subject: owner.id, policyVersion: null, revision },
+});
+
+test('/account: saved chat consent is explicitly revoked and stays revoked after reload', async ({
+  page,
+  api,
+}) => {
+  api.signedIn = true;
+  api.chatConsent = { ...savedChatConsent };
+  allowChatConsentWrites(api);
+  const chatRequests: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.includes('/llm/chat')) chatRequests.push(`${request.method()} ${pathname}`);
+  });
+  await page.goto('/account');
+  const panel = consentPanel(page);
+  const status = panel.getByRole('status');
+  const revoke = button(panel, 'Отозвать согласие');
+  await expect(status).toHaveText(consentSaved);
+  await expect(revoke).toBeEnabled();
+  expect(api.writes()).toEqual([]);
+
+  await tabTo(page, revoke);
+  const beforeRevoke = api.requests.length;
+  await page.keyboard.press('Enter');
+  await expect(status).toHaveText(consentRevoked);
+  await expect(revoke).toHaveCount(0);
+  const submission = revokeSubmission(savedChatConsent.revision);
+  expect(
+    api.requests.slice(beforeRevoke).filter(({ key }) => key === putChatConsent || key === readChatConsent),
+  ).toEqual([submission, consentRead]);
+  expect(api.chatConsent).toEqual({
+    subject: owner.id,
+    policyVersion: null,
+    revision: expect.stringMatching(/^[0-9a-f]{32}$/),
+  });
+  expect(api.chatConsent.revision).not.toBe(savedChatConsent.revision);
+
+  const beforeReload = api.requests.length;
+  await page.reload();
+  await expect(status).toHaveText(consentRevoked);
+  await expect(revoke).toHaveCount(0);
+  expect(api.requests.slice(beforeReload)).toContainEqual(consentRead);
+  expect(api.writes()).toEqual([submission]);
+  expect(chatRequests).toEqual([]);
+});
+
+test('/account: stale chat-consent revoke re-reads without retrying the write', async ({ page, api }) => {
+  api.signedIn = true;
+  api.chatConsent = { ...savedChatConsent };
+  allowChatConsentWrites(api);
+  await page.goto('/account');
+  const panel = consentPanel(page);
+  const status = panel.getByRole('status');
+  const revoke = button(panel, 'Отозвать согласие');
+  await expect(status).toHaveText(consentSaved);
+  // Another session saved the same policy after this page read the original revision.
+  const refreshed = { ...savedChatConsent, revision: '2'.repeat(32) };
+  api.chatConsent = refreshed;
+
+  const beforeRevoke = api.requests.length;
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (reply) => reply.request().method() === 'PUT' && new URL(reply.url()).pathname === chatConsentPath,
+    ),
+    revoke.click(),
+  ]);
+  expect(response.status()).toBe(409);
+  expect(await response.json()).toEqual({ errorCode: 'CHAT_CONSENT_CHANGED' });
+  const staleSubmission = revokeSubmission(savedChatConsent.revision);
+  await expect.poll(() => api.requests.slice(beforeRevoke)).toContainEqual(consentRead);
+  await expect(status).toHaveText(consentSaved);
+  await expect(revoke).toBeEnabled();
+  expect(api.chatConsent).toEqual(refreshed);
+  expect(api.writes()).toEqual([staleSubmission]);
+
+  await revoke.click();
+  await expect(status).toHaveText(consentRevoked);
+  expect(api.writes()).toEqual([staleSubmission, revokeSubmission(refreshed.revision)]);
+});
+
+test('/account: private draft and keyboard focus survive a same-owner check, but not session expiry', async ({
+  page,
+  api,
+}) => {
+  api.signedIn = true;
+  await page.clock.install();
+  await page.goto('/account');
+  await tabTo(page, changeDisclosure(page));
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  const current = field(main(page), 'Текущий пароль');
+  await expect(current).toBeFocused();
+  await page.keyboard.insertText(credentials.password);
+  const checking = main(page).getByRole('region', { name: 'Проверка входа' }).getByRole('status');
+  const sameOwner = holdReply((route) => json(route, 200, owner));
+  api.replies.set(me, sameOwner.reply);
+  try {
+    await page.clock.fastForward(30_001);
+    await expect(checking).toHaveText('Проверяем сессию…');
+    await expect(main(page).getByText(owner.email, { exact: true })).toHaveCount(0);
+    await expect(current).toHaveCount(0);
+  } finally {
+    sameOwner.release();
+  }
+  await expect(current).toHaveValue(credentials.password);
+  await expect(current).toBeFocused();
+  api.replies.set(me, (route) => route.fulfill({ status: 401 }));
+  await page.clock.fastForward(30_001);
+  await expect(heading(page, 'Войдите в свой аккаунт', 2)).toBeVisible();
+  await expect(current).toHaveCount(0);
+  await expect(main(page).getByText(owner.email, { exact: true })).toHaveCount(0);
+  // A later confirmed /me for the same owner must not resurrect the expired draft.
+  api.replies.set(me, (route) => json(route, 200, owner));
+  await page.clock.fastForward(30_001);
+  await expect(changeDisclosure(page).locator('..')).not.toHaveAttribute('open', '');
+  await tabTo(page, changeDisclosure(page));
+  await page.keyboard.press('Enter');
+  await expect(current).toHaveValue('');
+  expect(api.writes()).toEqual([]);
+});
+
+test('/scans: confirmed history is removed after session expiry', async ({ page, api }) => {
+  api.signedIn = true;
+  api.replies.set(scans, (route) => json(route, 200, { scans: [privateScan], nextCursor: null }));
+  await page.clock.install();
+  await page.goto('/scans');
+  const report = main(page).getByRole('link', { name: /^Открыть отчёт:/ });
+  await expect(report).toBeVisible();
+  api.signedIn = false;
+  await page.clock.fastForward(30_001);
+  await expect(main(page).getByRole('status')).toHaveText('Вход не выполнен или сессия истекла.');
+  await expect(report).toHaveCount(0);
+  await expect(main(page).getByRole('link', { name: 'Новая проверка', exact: true })).toHaveCount(0);
+  expect(api.writes()).toEqual([]);
+});
+
+test('/scans: confirmed login without scan permission is not presented as an empty list', async ({
+  page,
+  api,
+}) => {
+  api.signedIn = true;
+  api.replies.set(scans, (route) => route.fulfill({ status: 403 }));
+  await page.goto('/scans');
+  const alert = main(page).getByRole('alert');
+  await expect(alert).toContainText('Вход выполнен, но запуск и история закрыты.');
+  await expect(link(alert, 'Открыть аккаунт')).toHaveAttribute('href', '/account');
+  await expect(heading(page, 'Проверок пока нет', 2)).toHaveCount(0);
+  expect(api.writes()).toEqual([]);
+});
+
+test('/account: keyboard confirmation is required per password attempt; wrong password then success', async ({
+  page,
+  api,
+}) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  api.signedIn = true;
+  api.replies.set(post('change-password'), (route) => json(route, 401, { errorCode: 'INVALID_CREDENTIALS' }));
+  await page.goto('/account');
+  await tabTo(page, changeDisclosure(page));
+  await page.keyboard.press('Enter');
+  const form = main(page).getByRole('form', { name: 'Смена пароля' });
+  await field(form, 'Текущий пароль').fill(credentials.password);
+  await field(form, 'Новый пароль').fill(newPassword);
+  await field(form, 'Повторите новый пароль').fill(newPassword);
+  const confirm = form.getByRole('checkbox');
+  const submit = button(form, 'Сменить пароль и выйти везде');
+  await submit.press('Enter');
+  await expect(confirm).toBeFocused();
+  expect(api.writes()).toEqual([]);
+  await page.keyboard.press('Space');
+  await expect(confirm).toBeChecked();
+  await page.keyboard.press('Tab');
+  await expect(submit).toBeFocused();
+  await page.keyboard.press('Enter');
+  const alert = form.getByRole('alert');
+  await expect(alert).toHaveText('Текущий пароль не подошёл. Проверьте его и попробуйте снова.');
+  await expect(alert).toBeInViewport();
+  await expect(main(page).getByText(owner.email, { exact: true })).toBeVisible();
+  await expect(confirm).not.toBeChecked();
+  api.replies.set(post('change-password'), (route) => {
+    api.signedIn = false;
+    return route.fulfill({ status: 204 });
+  });
+  await confirm.press('Space');
+  await submit.press('Enter');
+  await expect(page).toHaveURL('/login');
+  await expect(main(page).getByRole('status')).toHaveText(
+    'Пароль изменён. Все сессии завершены — войдите с новым паролем.',
+  );
+  const attempt = submitted('change-password', { currentPassword: credentials.password, newPassword });
+  expect(api.writes()).toEqual([attempt, attempt]);
+});
+
+for (const action of ['logout', 'revoke-all']) {
+  test(`/account: ${action} clears confirmed account and private list access`, async ({ page, api }) => {
+    api.signedIn = true;
+    api.replies.set(post(action), (route) => {
+      api.signedIn = false;
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto('/account');
+    await expect(main(page).getByText(owner.email, { exact: true })).toBeVisible();
+    if (action === 'logout') {
+      const logout = button(main(page), 'Выйти из аккаунта');
+      await tabTo(page, logout);
+      await page.keyboard.press('Enter');
+    } else {
+      const disclosure = main(page)
+        .locator('summary')
+        .getByText('Выйти со всех устройств', { exact: true })
+        .locator('..');
+      await tabTo(page, disclosure);
+      await page.keyboard.press('Enter');
+      const form = main(page).getByRole('form', { name: 'Выход со всех устройств' });
+      await field(form, 'Текущий пароль для выхода').fill(credentials.password);
+      await form.getByRole('checkbox').press('Space');
+      await page.keyboard.press('Tab');
+      await expect(button(form, 'Выйти со всех устройств')).toBeFocused();
+      await page.keyboard.press('Enter');
+    }
+    await expect(page).toHaveURL('/login');
+    if (action === 'revoke-all')
+      await expect(main(page).getByRole('status')).toHaveText('Все сессии завершены. Войдите заново.');
+    await page.goto('/scans');
+    await expect(main(page).getByRole('status')).toHaveText('Вход не выполнен или сессия истекла.');
+    expect(api.writes()).toEqual([
+      submitted(action, action === 'logout' ? {} : { currentPassword: credentials.password }),
+    ]);
+    expect(api.requests.some(({ key }) => key === scans)).toBe(false);
+  });
+}
