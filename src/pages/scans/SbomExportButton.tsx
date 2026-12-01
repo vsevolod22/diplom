@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
-import { Button } from '@/shared/ui/scan-primitives';
-import { pinnedTarget, type CheckedSbom } from './scanComparison';
-import { collectSbomExport, downloadSbom } from './sbomExport';
+import { pinnedTarget } from '@/features/scans/saved-report/model/savedTarget';
+import type { CheckedSbom } from '@/features/scans/saved-report/model/types';
 import {
   useVulnerabilityReportConfirmation,
   vulnerabilityReportAccessLost,
-} from './useVulnerabilityReportConfirmation';
+} from '@/features/scans/saved-report/model/useVulnerabilityReportConfirmation';
+import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
+import { Button } from '@/shared/ui/scan-primitives';
+import { collectSbomExport, downloadSbom } from './sbomExport';
 
 type Props = {
   status: ScanStatus;

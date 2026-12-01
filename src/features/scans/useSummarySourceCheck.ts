@@ -1,8 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { QueryState } from '@tanstack/react-query';
-import { loadSavedVulnerabilityReport } from '@/pages/scans/loadScanComparison';
-import { pinnedTarget } from '@/pages/scans/scanComparison';
-import { useVulnerabilityReportConfirmation } from '@/pages/scans/useVulnerabilityReportConfirmation';
 import {
   contextFence,
   matchesSummaryTuple,
@@ -12,6 +9,9 @@ import {
 } from '@/shared/api/scans/llmSummaryClient';
 import type { ScanStatus, ScanTransport, VulnFinding } from '@/shared/api/scans/scanTransport';
 import { useLiveScanSession } from './liveScanContext';
+import { loadSavedVulnerabilityReport } from './saved-report/model/readSavedReport';
+import { pinnedTarget } from './saved-report/model/savedTarget';
+import { useVulnerabilityReportConfirmation } from './saved-report/model/useVulnerabilityReportConfirmation';
 import { sameSummaryFinding, type SavedSummaryEvidence } from './summarySourceEvidence';
 
 type ReadClient = Pick<SummaryClient, 'context' | 'current'>;

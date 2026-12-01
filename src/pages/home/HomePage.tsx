@@ -11,16 +11,15 @@ import {
   Sparkles,
 } from 'lucide-react';
 import * as Accordion from '@radix-ui/react-accordion';
-import * as Tabs from '@radix-ui/react-tabs';
 import { motion, useScroll, useTransform } from 'motion/react';
-import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { useRef, useSyncExternalStore, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { HomeOutroLens, HomeReportTrace } from './HomeFinalMotion';
+import { HeroVisual, ScrollBeam } from './HomeHeroVisual';
 import { HomeMagicCard } from './HomeHoverEffects';
-import { HomeLayerModel } from './HomeLayerModel';
+import { HomeExplorer } from './HomeExplorer';
 import { HomeNextSteps } from './HomeNextSteps';
 import { HomeReveal } from './HomeReveal';
-import { HomeScrollChapters } from './HomeScrollChapters';
 import { HomeTagSwipe } from './HomeTagSwipe';
 import { HomeTextReveal } from './HomeTextReveal';
 import { HomeTicker } from './HomeTicker';
@@ -44,151 +43,11 @@ function readReducedMotion() {
   return window.matchMedia?.(reducedMotionQuery).matches ?? true;
 }
 
-function ScrollBeam() {
-  const { scrollY } = useScroll();
-  const y = useTransform(scrollY, [0, 285], [0, 490]);
-  const opacity = useTransform(scrollY, [0, 235, 360], [1, 1, 0]);
-  return <motion.div className="home__hero-beam" style={{ y, opacity }} />;
-}
-
-function ScrollPreview({ target, children }: { target: RefObject<HTMLDivElement | null>; children: ReactNode }) {
-  const { scrollYProgress } = useScroll({ target, offset: ['start 0.9', 'center 0.3'] });
-  const transform = useTransform(scrollYProgress, [0, 1], [
-    'translateY(52px) rotate(1deg)',
-    'translateY(-48px) rotate(-2.5deg)',
-  ]);
-
-  return (
-    <motion.div className="home__visual-shift" style={{ transform }}>
-      <motion.div
-        className="home__visual-intro"
-        initial={{ opacity: 0.65, transform: 'translateY(32px) scale(0.95)' }}
-        animate={{ opacity: 1, transform: 'translateY(0px) scale(1)' }}
-        transition={{ duration: 0.56, ease: [0.23, 1, 0.32, 1] }}
-      >
-        {children}
-      </motion.div>
-    </motion.div>
-  );
-}
-
-function HeroVisual({ children, reducedMotion }: { children: ReactNode; reducedMotion: boolean }) {
-  const target = useRef<HTMLDivElement>(null);
-  return (
-    <div className="home__visual" ref={target}>
-      <div className="home__visual-halo" aria-hidden="true" />
-      <div className="home__orbit home__orbit--outer" aria-hidden="true" />
-      <div className="home__orbit home__orbit--inner" aria-hidden="true" />
-      {reducedMotion ? <div className="home__visual-shift">{children}</div> : (
-        <ScrollPreview target={target}>{children}</ScrollPreview>
-      )}
-    </div>
-  );
-}
-
 function PreviewSweep({ target }: { target: RefObject<HTMLDivElement | null> }) {
   const { scrollYProgress } = useScroll({ target, offset: ['start 0.86', 'end 0.58'] });
   const transform = useTransform(scrollYProgress, [0, 1], ['translateY(0%)', 'translateY(75%)']);
 
   return <motion.div className="home__stack-sweep" style={{ transform }} aria-hidden="true" />;
-}
-
-const exploreTabs = [
-  {
-    value: 'image',
-    label: 'Образ',
-    number: '01',
-    title: 'Тег на входе. Дайджест в отчёте.',
-    description: (
-      <>Вы выбираете тег Docker Hub, например <code>alpine:3.21</code>. В отчёте остаются дайджест и платформа той сборки, которую проверили.</>
-    ),
-    caption: 'Слои образа · схема',
-  },
-  {
-    value: 'secrets',
-    label: 'Секреты',
-    number: '02',
-    title: 'Совпадение — не утечка.',
-    description: (
-      <>В демо <code>alpine:latest</code> поиск секретов дал одно совпадение. Значение скрыто; отчёт не утверждает, что ключ действующий.</>
-    ),
-    caption: 'Совпадение · схема',
-  },
-  {
-    value: 'coverage',
-    label: 'Покрытие',
-    number: '03',
-    title: 'Сбой — не «чисто».',
-    description: 'В том же демо поиск секретов выполнен. Проверки уязвимостей и состава пакетов не дали результата — поэтому отчёт частичный.',
-    caption: 'Покрытие · схема',
-  },
-] as const;
-
-function HomeExplorer({ reducedMotion }: { reducedMotion: boolean }) {
-  const [scene, setScene] = useState({ chapter: 0, direction: 'forward' });
-  const current = exploreTabs[scene.chapter] ?? exploreTabs[0];
-  const selectChapter = useCallback((chapter: number) => {
-    setScene((previous) => previous.chapter === chapter ? previous : {
-      chapter,
-      direction: chapter > previous.chapter ? 'forward' : 'backward',
-    });
-  }, []);
-
-  return (
-    <HomeScrollChapters chapters={exploreTabs.length} reducedMotion={reducedMotion} onChapter={selectChapter}>
-      <Tabs.Root
-        className="home__explore-tabs"
-        data-chapter-direction={scene.direction}
-        value={current.value}
-        onValueChange={(value) => {
-          const next = exploreTabs.findIndex((tab) => tab.value === value);
-          if (next !== -1) selectChapter(next);
-        }}
-        activationMode="automatic"
-      >
-        <Tabs.List
-          className="home__explore-list"
-          aria-label="Ракурсы исследования образа"
-          data-chapter={scene.chapter}
-        >
-          {exploreTabs.map((tab) => (
-            <Tabs.Trigger className="home__explore-trigger" key={tab.value} value={tab.value}>
-              <span aria-hidden="true">{tab.number} / </span>
-              {tab.label}
-            </Tabs.Trigger>
-          ))}
-        </Tabs.List>
-        <div className="home__explore-stage">
-          <div className="home__explore-panels">
-            {exploreTabs.map((tab) => (
-              <Tabs.Content
-                className="home__explore-panel"
-                key={tab.value}
-                value={tab.value}
-                forceMount
-                inert={tab.value !== current.value}
-                aria-hidden={tab.value !== current.value || undefined}
-                aria-describedby="home-explore-caption"
-              >
-                <div className="home__explore-copy">
-                  <h3>{tab.title}</h3>
-                  <p>{tab.description}</p>
-                </div>
-              </Tabs.Content>
-            ))}
-          </div>
-          <div className="home__explore-art">
-            <div className="home__explore-art-top" aria-hidden="true">
-              <span>OCI / РАЗРЕЗ ОБРАЗА</span>
-              <span>✳ {current.number}</span>
-            </div>
-            <HomeLayerModel mode={current.value} reducedMotion={reducedMotion} />
-            <p className="home__explore-caption" id="home-explore-caption">{current.caption}</p>
-          </div>
-        </div>
-      </Tabs.Root>
-    </HomeScrollChapters>
-  );
 }
 
 const demoReport = '/demo/scans/partial-demo';

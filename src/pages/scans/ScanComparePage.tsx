@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRightLeft } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ScanShell } from '@/features/scans/ScanShell';
+import { nextPairSearch, pairSearch, type Pair } from '@/features/scans/comparison/model/pairSearch';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
@@ -37,15 +38,6 @@ const demoTransport: ScanTransport = {
   },
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-type Pair = { a: string; b: string };
-
-const pairSearch = ({ a, b }: Pair, finding?: string, reassessment = false) =>
-  new URLSearchParams({
-    a,
-    b,
-    ...(finding ? { finding } : {}),
-    ...(reassessment ? { mode: 'db' } : {}),
-  }).toString();
 
 export function ScanComparePage({ demo = false }: { demo?: boolean }) {
   const live = useLiveScanSession();
@@ -208,10 +200,8 @@ function CompareSession({
     }
     setInvalidSearch(null);
     if (!sameSelection) {
-      const reversedPair = selection.a === committed.b && selection.b === committed.a;
-      const nextFindingId = selection.a === committed.a ? findingId : undefined;
       select(committed);
-      setParams(pairSearch(selection, nextFindingId, reassessment && reversedPair));
+      setParams(nextPairSearch(selection, committed, findingId, reassessment));
     } else if (!pending) void result.refetch();
   }
 

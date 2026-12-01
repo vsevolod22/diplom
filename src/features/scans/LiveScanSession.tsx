@@ -2,9 +2,9 @@ import { useMemo, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, LockKeyhole, ScanLine } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import { currentDemoUser } from '@/shared/api/auth/demoAuth';
 import { safeAuthReturnTo } from '@/shared/api/auth/authReturnTo';
-import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
+import { BROWSER_SESSION_QUERY_KEY, readBrowserSession } from '@/shared/api/auth/readBrowserSession';
+import { scanSession } from '@/shared/api/auth/scanSession';
 import { useScanSession } from '@/shared/api/auth/useScanSession';
 import { useSessionRecovery } from '@/shared/api/auth/useSessionRecovery';
 import { createAuthorizedScanTransport } from '@/shared/api/scans/httpScanTransport';
@@ -40,18 +40,8 @@ export function LiveScanSession({ children }: { children: ReactNode }) {
     pathname === '/scans/compare' ? 'Сравнение проверок' : 'Отчёт по образу';
   const authState = { returnTo: safeAuthReturnTo(pathname) };
   const session = useQuery({
-    queryKey: ['demo-auth', 'me'],
-    queryFn: async ({ signal }) => {
-      try {
-        const user = await currentDemoUser(signal);
-        if (signal.aborted) throw new Error('Проверка сессии отменена');
-        transitionScanSession(user?.id ?? null, client);
-        return user;
-      } catch (error) {
-        if (!signal.aborted) transitionScanSession(null, client, false, 'unverified');
-        throw error;
-      }
-    },
+    queryKey: BROWSER_SESSION_QUERY_KEY,
+    queryFn: ({ signal }) => readBrowserSession(client, signal),
     retry: false,
     staleTime: 0,
     refetchOnMount: 'always',

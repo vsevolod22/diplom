@@ -1,8 +1,8 @@
-import { reportEcosystem, pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
+import { loadSavedSbomReport } from '@/features/scans/saved-report/model/readSavedReport';
+import type { SbomRow } from '@/features/scans/saved-report/model/types';
 import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
+import { reportEcosystem, pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
-import { loadSavedSbomReport } from './loadScanComparison';
-import type { SbomRow } from './scanComparison';
 
 export const PACKAGE_LOOKUP_LIMIT = 12;
 export type PackageQuery = SbomRow;

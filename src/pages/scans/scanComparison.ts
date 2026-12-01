@@ -1,20 +1,23 @@
+import { isSavedScan, pinnedTarget } from '@/features/scans/saved-report/model/savedTarget';
+import type {
+  Check,
+  Dataset,
+  SbomMetadata,
+  SbomRow,
+  VulnMetadata,
+} from '@/features/scans/saved-report/model/types';
 import { isCveId } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
-import type { ScanSbom, ScanStatus, ScanVuln, VulnFinding } from '@/shared/api/scans/scanTransport';
+import type { ScanStatus, VulnFinding } from '@/shared/api/scans/scanTransport';
 import type { SavedSeverityEvidence } from './scanSeverityEvidence';
 
-export type Check = 'vuln' | 'sbom';
-export type CheckStatus = NonNullable<NonNullable<ScanStatus['perCheck']>[Check]>;
-export type CheckedVuln = Extract<ScanVuln, { outcome: 'checked' }>;
-export type CheckedSbom = Extract<ScanSbom, { outcome: 'checked' }>;
+export { isSavedScan, pinnedTarget } from '@/features/scans/saved-report/model/savedTarget';
+export type { Check, CheckedSbom, SbomRow } from '@/features/scans/saved-report/model/types';
+
 export type VulnRow = Pick<
   VulnFinding,
   'findingId' | 'cveId' | 'ecosystem' | 'packageName' | 'installedVersion' | 'severity'
 > & { severityEvidence?: SavedSeverityEvidence };
-export type SbomRow = CheckedSbom['components'][number];
-type WithoutVulnRows<T> = T extends CheckedVuln ? Omit<T, 'findings' | 'page' | 'nextCursor'> : never;
-export type VulnMetadata = WithoutVulnRows<CheckedVuln>;
-export type SbomMetadata = Omit<CheckedSbom, 'components' | 'page' | 'nextCursor'>;
-export type Dataset<Metadata, Row> = { metadata: Metadata; rows: Row[] };
+
 export type ScanSnapshot = {
   status: ScanStatus;
   vuln?: Dataset<VulnMetadata, VulnRow>;
@@ -22,20 +25,6 @@ export type ScanSnapshot = {
   invalidReports: Check[];
 };
 
-export const isSavedScan = (status: ScanStatus) =>
-  ['completed', 'partial', 'failed', 'cancelled'].includes(status.state);
-
-export function pinnedTarget(status: ScanStatus) {
-  const { digest, platform, imageReference } = status;
-  if (
-    !digest ||
-    !/^sha256:[a-f0-9]{64}$/.test(digest) ||
-    !platform ||
-    !imageReference?.endsWith(`@${digest}`)
-  )
-    return null;
-  return { digest, platform, image: imageReference, repository: imageReference.slice(0, -digest.length - 1) };
-}
 
 export function coverageLabel(
   coverage?: { outcome: string; reason?: string; errorCode?: string | null } | null,

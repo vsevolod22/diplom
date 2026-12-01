@@ -1,6 +1,6 @@
+import { loadSavedSbomReport } from '@/features/scans/saved-report/model/readSavedReport';
+import type { CheckedSbom, SbomMetadata } from '@/features/scans/saved-report/model/types';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
-import { loadSavedSbomReport } from './loadScanComparison';
-import type { CheckedSbom, SbomMetadata } from './scanComparison';
 
 // Paging and filters are view coordinates, not properties of the saved inventory.
 function metadataKey(report: SbomMetadata) {

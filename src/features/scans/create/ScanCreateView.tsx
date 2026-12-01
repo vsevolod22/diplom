@@ -1,5 +1,4 @@
-import { useRef, useState, type ChangeEventHandler, type FormEventHandler, type KeyboardEventHandler } from 'react';
-import type { FieldErrors, UseFormRegisterReturn } from 'react-hook-form';
+import { useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronRight, LoaderCircle, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ScanShell } from '@/features/scans/ScanShell';
@@ -9,45 +8,12 @@ import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
 import { Button } from '@/shared/ui/scan-primitives';
 
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
-import { OLDER_IMAGE_PRESETS } from '@/pages/scans/imageSelection';
+import { OLDER_IMAGE_PRESETS } from './model/imageSelection';
+import type { ScanCreateViewProps } from './model/viewTypes';
 import { ActiveScanHint } from './ActiveScanHint';
 import { focusScanCreateStep } from './focusScanCreateStep';
-import { ScanImageDiscovery, type ScanImageDiscoveryProps } from './ScanImageDiscovery';
-import { failureDetailMessage, pinnedExample, type FormValues, type ImageEligibility } from './scanCreateSchema';
-
-export type ScanCreateViewProps = ScanImageDiscoveryProps & {
-  live: boolean;
-  restoredAttempt: boolean;
-  errors: FieldErrors<FormValues>;
-  manualReference: UseFormRegisterReturn<'imageReference'>;
-  checkRegistrations: Record<FormValues['checks'][number], UseFormRegisterReturn<'checks'>> | null;
-  localSelected: boolean;
-  localCheckSets: ImageEligibility['allowedCheckSets'];
-  canonicalSelected: FormValues['checks'];
-  checks: FormValues['checks'];
-  eligibilityAccessError: 401 | 403 | null;
-  eligibilityBusy: boolean;
-  eligibilityPending: boolean;
-  submissionPhase: 'rechecking' | 'launching' | null;
-  admissionWaiting: boolean;
-  eligibilityWaiting: boolean;
-  recoveryEligible: boolean;
-  selectionEligible: boolean | undefined;
-  localEligibility: ImageEligibility | null;
-  eligibilityError: string;
-  confirmed: boolean;
-  wait: ScanWait | null;
-  waitLabel: string;
-  waitSeconds: number;
-  samePendingAttempt: boolean;
-  error: string;
-  onSubmit: FormEventHandler<HTMLFormElement>;
-  normalizeManualReference: (showError: boolean) => void;
-  onManualKeyDown: KeyboardEventHandler<HTMLInputElement>;
-  onCheckSetChange: (checks: FormValues['checks']) => void;
-  onConsentChange: ChangeEventHandler<HTMLInputElement>;
-  onRefreshEligibility: () => void;
-};
+import { ScanImageDiscovery } from './ScanImageDiscovery';
+import { failureDetailMessage, pinnedExample } from './scanCreateSchema';
 
 export function ScanCreateView({
   demo, live, busy, restoredAttempt, imageReference, errors, manualReference, checkRegistrations,

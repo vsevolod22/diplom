@@ -1,42 +1,11 @@
+import { ReportCount, type ReportCountUnit } from '@/features/scans/report/ui/ReportCount';
 import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 import type { ScanCheck, ScanStatus } from '@/shared/api/scans/scanTransport';
 import '@/features/scans/scan-journey-motion.css';
 import { ScanImageVerification } from './ScanImageVerification';
 import { isSavedScan } from './scanComparison';
 
-const countForms = {
-  finding: ['находка', 'находки', 'находок'],
-  remark: ['замечание', 'замечания', 'замечаний'],
-  package: ['пакет', 'пакета', 'пакетов'],
-} as const;
-
-export function ReportCount({
-  value,
-  unit,
-  emphasize = false,
-}: {
-  value: number;
-  unit: keyof typeof countForms;
-  emphasize?: boolean;
-}) {
-  const lastHundred = value % 100;
-  const lastDigit = value % 10;
-  const form =
-    lastHundred >= 11 && lastHundred <= 14
-      ? 2
-      : lastDigit === 1
-        ? 0
-        : lastDigit >= 2 && lastDigit <= 4
-          ? 1
-          : 2;
-  return (
-    <>
-      {emphasize ? <strong>{value}</strong> : value} {countForms[unit][form]}
-    </>
-  );
-}
-
-const categories: ReadonlyArray<{ check: ScanCheck; label: string; unit: keyof typeof countForms }> = [
+const categories: ReadonlyArray<{ check: ScanCheck; label: string; unit: ReportCountUnit }> = [
   { check: 'vuln', label: 'Уязвимости пакетов', unit: 'finding' },
   { check: 'secret', label: 'Возможные секреты', unit: 'finding' },
   { check: 'config', label: 'Настройки образа', unit: 'remark' },

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { scanChecks } from '@/shared/api/scans/scanTransport';
 import { publicImageReference } from '@/shared/api/scans/publicImageProfile';
 import { imageFailureDetailSchema, presentImageFailure, type ImageFailureDetail } from '@/shared/api/scans/imageFailure';
-import { repositoryFromReference } from '@/pages/scans/imageSelection';
+import { repositoryFromReference } from './model/imageSelection';
 
 export const pinnedExample = { label: 'nginx · закреплённый пример с большим числом находок', reference: 'registry-1.docker.io/library/nginx@sha256:0dcc88822d45581e65ae329f8be769762bf628d3b2bb7d2a077d4aa5c98b30e3', scannable: false };
 export type ImageSuggestion = { label: string; reference: string; scannable: boolean; reason?: string; kind?: 'tag' | 'repository'; tagConfirmed?: boolean;
@@ -65,9 +65,9 @@ export function deriveScanCreateSelection({
   const selectionEligible = !eligibilityBusy && localEligibility?.imageReference === imageReference && localEligibility.eligible &&
     localEligibility.allowedCheckSets.some(set => set.join(',') === checkIdentity);
 
-  const recoveryEligible = !restoredAttempt || recoveryApproval === JSON.stringify([epoch, imageReference, checkIdentity]) &&
-    !eligibilityBusy && localEligibility?.imageReference === imageReference && localEligibility.eligible &&
-    localEligibility.allowedCheckSets.some(set => set.join(',') === checkIdentity);
+  const recoveryEligible = !restoredAttempt || (
+    selectionEligible && recoveryApproval === JSON.stringify([epoch, imageReference, checkIdentity])
+  );
 
   return { localSelected, localCheckSets, selectionEligible, recoveryEligible };
 }

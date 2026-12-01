@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { usePasswordResetReadiness } from '@/features/auth/model/usePasswordResetReadiness';
 import {
   AuthSecurityError,
   confirmPasswordReset,
-  getPasswordResetStatus,
   normalizeAuthEmail,
   PASSWORD_HINT,
   requestPasswordReset,
@@ -81,16 +81,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
     }
   }, [location.hash, location.search, location.key, location.pathname, mode, navigate, returnTo]);
 
-  const readiness = useQuery({
-    queryKey: ['auth', 'password-reset', 'status'],
-    queryFn: ({ signal }) => getPasswordResetStatus(signal),
-    retry: false,
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    gcTime: 0,
-  });
+  const readiness = usePasswordResetReadiness();
   const ready = readiness.isSuccess && !readiness.isFetching && readiness.data.available && !unavailable;
   const retryDisabled = busy || readiness.isFetching;
 

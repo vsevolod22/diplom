@@ -1,30 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, MouseEventHandler, Ref, RefObject } from 'react';
+import type { KeyboardEvent } from 'react';
 import { Check, ChevronDown, Search } from 'lucide-react';
-import { tagFromReference, validDiscoveryQuery } from '@/pages/scans/imageSelection';
+import { tagFromReference, validDiscoveryQuery } from './model/imageSelection';
+import type { ScanImageDiscoveryProps } from './model/viewTypes';
 import type { ImageSuggestion } from './scanCreateSchema';
-
-export type ScanImageDiscoveryProps = {
-  demo: boolean;
-  busy: boolean;
-  repository: string | null;
-  search: string;
-  tagFilter: string;
-  pickerInput: RefObject<HTMLInputElement | null>;
-  suggestions: ImageSuggestion[];
-  repositories: string[];
-  imageReference: string;
-  discoveryStatus: Ref<HTMLParagraphElement>;
-  restartButton: Ref<HTMLButtonElement>;
-  searchState: 'idle' | 'loading' | 'ready' | 'error' | 'expired';
-  pageState: 'more-available' | 'terminal' | 'quota-exhausted' | null;
-  nextCursor: string | null;
-  retainedResults: boolean;
-  changeDiscovery: (repository: string | null, query: string, navigateStep?: boolean) => void;
-  selectTarget: (target: ImageSuggestion) => void;
-  onMore: MouseEventHandler<HTMLButtonElement>;
-  onRestart: MouseEventHandler<HTMLButtonElement>;
-};
 
 type Option = { id: string; label: string; target?: ImageSuggestion };
 

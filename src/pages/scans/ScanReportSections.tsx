@@ -32,7 +32,7 @@ import { VulnAdvisoryCard } from './VulnAdvisoryCard';
 import { VulnerabilityReportModes } from './VulnerabilityReportModes';
 import { vulnerabilityReportAccessLost } from './useVulnerabilityReportConfirmation';
 import { ScanDependencyPath, type ScanDependencyPathSource } from './ScanDependencyPath';
-import { ReportCount } from './ScanReportOverview';
+import { ReportCount } from '@/features/scans/report/ui/ReportCount';
 import {
   countVulnerabilityIdentifiers,
   identifierCountLabel,

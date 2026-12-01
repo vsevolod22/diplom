@@ -1,0 +1,136 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "OCI / VISION Browser API",
+    "version": "1.0.0",
+    "description": "The same-origin browser contract for reading saved scan history. The internal JWT API is not part of this document."
+  },
+  "paths": {
+    "/api/v1/browser/scans": {
+      "get": {
+        "operationId": "listBrowserScans",
+        "summary": "List a page of saved scans",
+        "description": "Returns scans owned by the authenticated account, newest first by creation order. The first page fixes the upper bound for subsequent pages.",
+        "security": [{ "demoSession": [] }],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum rows to return. Send a decimal integer without a sign or leading zeros. Defaults to 50 when omitted.",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Omit for the first page. For continuation, pass the previous page's non-null nextCursor as an opaque value and query-encode it once. The server checks that both parts are safe integers and that last is at most bound + 1.",
+            "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,14}:[1-9][0-9]{0,14}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of saved scans. An empty page has no continuation.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Do not store the response.",
+                "required": true,
+                "schema": { "type": "string", "enum": ["no-store"] }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BrowserScanListPage" }
+              }
+            }
+          },
+          "400": {
+            "description": "The limit or cursor is invalid.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Do not store the response.",
+                "required": true,
+                "schema": { "type": "string", "enum": ["no-store"] }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["errorCode"],
+                  "properties": {
+                    "errorCode": { "type": "string", "enum": ["INVALID_PAGINATION"] }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid authenticated browser session."
+          },
+          "403": {
+            "description": "Browser scan access is disabled, the account is not permitted, or the request carries an Authorization header or is marked cross-site."
+          },
+          "503": {
+            "description": "Session storage is unavailable (AUTH_UNAVAILABLE) or the scan ledger is unavailable (SCANNER_UNAVAILABLE)."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "demoSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "demo_session",
+        "description": "HttpOnly session cookie sent by the browser."
+      }
+    },
+    "schemas": {
+      "BrowserScanListPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scans", "nextCursor"],
+        "properties": {
+          "scans": {
+            "type": "array",
+            "maxItems": 100,
+            "items": { "$ref": "#/components/schemas/BrowserScanListRow" }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[1-9][0-9]{0,14}:[1-9][0-9]{0,14}$",
+            "description": "Continuation cursor, or null when there are no more rows. Always present."
+          }
+        }
+      },
+      "BrowserScanListRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scanId", "state", "digest", "platform", "targetLabel"],
+        "properties": {
+          "scanId": { "type": "string", "format": "uuid" },
+          "state": {
+            "type": "string",
+            "enum": ["queued", "running", "completed", "partial", "failed", "cancelled"]
+          },
+          "digest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+          "platform": { "type": "string", "enum": ["linux/amd64"] },
+          "targetLabel": {
+            "type": "string",
+            "description": "Display label for the pinned image target, not a URL to request."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+            "description": "UTC creation timestamp with millisecond precision. Omitted if the stored timestamp cannot be converted to UTC; never null."
+          }
+        }
+      }
+    }
+  }
+}

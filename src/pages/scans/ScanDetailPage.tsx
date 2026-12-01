@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import * as Tabs from '@radix-ui/react-tabs';
 
@@ -8,6 +8,11 @@ import { Link, useLocation, useNavigate, useNavigationType, useParams } from 're
 
 import { ScanChatWidget, type ScanChatWidgetControl } from '@/features/scans/ScanChatWidget';
 import { ScanSummaryPanel } from '@/features/scans/ScanSummaryPanel';
+import {
+  filterForReportSource,
+  reportAnchor,
+  reportTabs,
+} from '@/features/scans/report/navigation/reportAnchors';
 import {
   isReportSourceCategory,
   reportSourceTargets,
@@ -31,11 +36,12 @@ import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTrans
 import type { ScanCoverage, ScanStatus } from '@/shared/api/scans/scanTransport';
 import { Alert, Badge, Button, Skeleton } from '@/shared/ui/scan-primitives';
 import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
-import { ScanSelect, ScanSelectVisibility } from '@/shared/ui/ScanSelect';
+import { ScanSelect } from '@/shared/ui/ScanSelect';
 import { ScanReportSections } from './ScanReportSections';
 import { ScanReportOverview } from './ScanReportOverview';
 import { ScanReportEvidencePage } from './ScanReportEvidencePage';
 import { ScanSbomWatchToggle } from './ScanSbomWatchToggle';
+import { ReportPanel } from './detail/ReportPanel';
 import { parseScanReportEvidence } from './scanReportEvidence';
 import './scan-detail-a1.css';
 import '@/features/scans/scan-journey-motion.css';
@@ -44,37 +50,7 @@ import { identifierCountLabel } from '@/shared/api/scans/publicVulnerabilityIden
 
 const unavailableScope = ['live-scans', 'unavailable'] as const;
 const terminalStates = new Set<ScanStatus['state']>(['completed', 'partial', 'failed', 'cancelled']);
-import { summaryFragmentId } from '@/features/scans/summaryFragment';
 
-const reportTabs = [
-  { id: 'findings', label: 'Находки и исправления' },
-  { id: 'coverage', label: 'Что проверено' },
-  { id: 'ai', label: 'Объяснение ИИ' },
-] as const;
-type ReportTab = (typeof reportTabs)[number]['id'];
-
-function reportAnchor(
-  hash: string,
-): { tab: ReportTab; focusId?: string; category?: ReportSourceCategory } | null {
-  const tab = reportTabs.find(({ id }) => hash === `#scan-tab-${id}`);
-  if (tab) return { tab: tab.id };
-  const id = hash.slice(1);
-  if (id === 'scan-a1-ai') return { tab: 'ai', focusId: id };
-  // The summary owns its async targets so report-level navigation never moves focus to them.
-  if (summaryFragmentId(hash)) return { tab: 'ai' };
-  if (id === 'scan-a1-coverage' || id === 'report-coverage-heading') return { tab: 'coverage', focusId: id };
-  for (const category of ['all', 'vuln', 'secret', 'config'] as const) {
-    const target = reportSourceTargets[category];
-    const focusId = category === 'all' ? target : `${target}-heading`;
-    if (id === target || id === focusId) return { tab: 'findings', focusId, category };
-  }
-  return null;
-}
-
-function filterForReportSource(category: ReportSourceCategory, demo: boolean) {
-  if (category === 'vuln') return demo ? 'vulnerability' : 'cve';
-  return category === 'secret' ? 'secret' : 'all';
-}
 
 function focusReportAnchor(id: string) {
   const target = document.getElementById(id);
@@ -83,32 +59,6 @@ function focusReportAnchor(id: string) {
   target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
 }
 
-function ReportPanel({
-  value,
-  tabbed,
-  selected,
-  children,
-}: {
-  value: ReportTab;
-  tabbed: boolean;
-  selected: boolean;
-  children: ReactNode;
-}) {
-  // Keep the same subtree (including pagers and in-flight reads) when a panel is hidden.
-  const hidden = tabbed && !selected;
-  return (
-    <Tabs.Content
-      value={value}
-      forceMount
-      hidden={hidden}
-      inert={hidden}
-      className="scan-a1__tab-panel"
-      {...(!tabbed && { role: undefined, 'aria-labelledby': undefined, tabIndex: undefined, id: undefined })}
-    >
-      <ScanSelectVisibility hidden={hidden}>{children}</ScanSelectVisibility>
-    </Tabs.Content>
-  );
-}
 
 class StatusSnapshotGuard {
   accessFailure: ScanAccessError | null = null;

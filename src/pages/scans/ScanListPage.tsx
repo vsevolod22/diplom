@@ -6,12 +6,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ReactNode,
-  type Ref,
   type RefObject,
 } from 'react';
 import { Link } from 'react-router-dom';
 import { ScanShell } from '@/features/scans/ScanShell';
+import { HistoryAction } from '@/features/scans/history/ui/HistoryAction';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { scanExecutionLabel } from '@/features/scans/scanProgressPresentation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
@@ -39,34 +38,6 @@ const stateTone: Record<ScanStatus['state'], 'neutral' | 'info' | 'warning' | 'd
   failed: 'danger',
   cancelled: 'neutral',
 };
-
-function HistoryAction({
-  children,
-  pending,
-  onActivate,
-  variant = 'secondary',
-  ref,
-}: {
-  children: ReactNode;
-  pending: boolean;
-  onActivate: () => void;
-  variant?: 'secondary' | 'ghost';
-  ref?: Ref<HTMLButtonElement>;
-}) {
-  return (
-    <button
-      ref={ref}
-      type="button"
-      className={`scan-button scan-button--${variant} aria-disabled:cursor-wait aria-disabled:opacity-75`}
-      aria-disabled={pending || undefined}
-      onClick={() => {
-        if (!pending) onActivate();
-      }}
-    >
-      {children}
-    </button>
-  );
-}
 
 const demoPackageScans = compareDemoScans().flatMap((scan) =>
   scan.imageReference ? [{ ...scan, targetLabel: scan.imageReference }] : [],

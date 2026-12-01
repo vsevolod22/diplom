@@ -15,8 +15,9 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AccountBudgetPanel } from '@/features/auth/AccountBudgetPanel';
 import { ChatConsentPanel } from '@/features/auth/ChatConsentPanel';
 import { ReportPreferencesPanel, type ReportPreferencesSuspension } from '@/features/auth/ReportPreferencesPanel';
-import { currentDemoUser, logoutDemoUser, submitDemoCredentials } from '@/shared/api/auth/demoAuth';
-import { scanSession, subscribeScanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
+import { logoutDemoUser, submitDemoCredentials } from '@/shared/api/auth/demoAuth';
+import { BROWSER_SESSION_QUERY_KEY, readBrowserSession } from '@/shared/api/auth/readBrowserSession';
+import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import { useScanSession } from '@/shared/api/auth/useScanSession';
 import { safeAuthReturnTo } from '@/shared/api/auth/authReturnTo';
 import { useSessionRecovery } from '@/shared/api/auth/useSessionRecovery';
@@ -121,18 +122,8 @@ function AuthPageScope({ mode }: { mode: Mode }) {
     };
   }, [mode, discardPreferencesSuspension]);
   const session = useQuery({
-    queryKey: ['demo-auth', 'me'],
-    queryFn: async ({ signal }) => {
-      try {
-        const user = await currentDemoUser(signal);
-        if (signal.aborted) throw new Error('Проверка сессии отменена');
-        transitionScanSession(user?.id ?? null, queryClient);
-        return user;
-      } catch (reason) {
-        if (!signal.aborted) transitionScanSession(null, queryClient, false, 'unverified');
-        throw reason;
-      }
-    },
+    queryKey: BROWSER_SESSION_QUERY_KEY,
+    queryFn: ({ signal }) => readBrowserSession(queryClient, signal),
     retry: false,
     staleTime: 30_000,
     refetchOnWindowFocus: 'always',

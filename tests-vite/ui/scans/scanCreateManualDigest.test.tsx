@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { pinnedExample } from '@/features/scans/create/scanCreateSchema';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
-import { lookupExampleDigest, OLDER_IMAGE_PRESETS } from '@/pages/scans/imageSelection';
+import { lookupExampleDigest, OLDER_IMAGE_PRESETS } from '@/features/scans/create/model/imageSelection';
 
 function manualInput() {
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });

@@ -1,22 +1,22 @@
 import { lazy, Suspense } from 'react';
 import { ArrowUp, MessageCircle } from 'lucide-react';
-import { sameChatBinding, validChatText, type ChatContext, type ChatSource } from '@/shared/api/scans/llmChatContract';
+import { validChatText } from '@/shared/api/scans/llmChatContract';
 
 import { utf8Bytes } from '@/shared/api/scans/vulnAdvisory';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
-import { identifierLabel, identifierCountsTotal } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
+import { identifierCountsTotal } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import { REMEDIATION_SCANNER_DISCLOSURE } from '@/shared/api/scans/llmPublicContract';
 import { Alert, Button } from '@/shared/ui/scan-primitives';
 import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
 
-import { ReportRemediation } from '../ReportRemediation';
 import type { ReportSourceNavigate } from '../reportSourceNavigation';
 import { SafeMarkdown } from '../safeMarkdown';
 import { ChatBubble, ChatThinking } from '../ChatConversation';
 import { clarifyCitedPackageNames } from '../citedPackageNames';
 import { SCAN_CHAT_INPUT_BYTE_LIMIT } from '../scanChatInputFeedback';
-import { checkLabels, severityLabels, sourceLabel, coverageLabel, coverageReason, readinessMessages } from './chatPresentation';
+import { coverageLabel, coverageReason, readinessMessages } from './chatPresentation';
 import { ChatConsentDetails, ChatConsentPrompt } from './ChatConsentPrompt';
+import { ChatSourceList } from './ui/ChatSourceList';
 import type { useScanChat } from './useScanChat';
 
 const ChatMarkdownComposer = lazy(() => import('../ChatMarkdownComposer').then(module => ({ default: module.ChatMarkdownComposer })));
@@ -24,51 +24,6 @@ const ChatMarkdownComposer = lazy(() => import('../ChatMarkdownComposer').then(m
 type ChatViewProps = ReturnType<typeof useScanChat> & {
   onNavigateSource?: ReportSourceNavigate;
 };
-
-function SourceList({
-  sources,
-  current,
-  prefix,
-  onNavigate,
-  disabled,
-}: {
-  sources: ChatSource[];
-  current: ChatContext;
-  prefix: string;
-  onNavigate?: ReportSourceNavigate;
-  disabled: boolean;
-}) {
-  return (
-    <details className="scan-chat-sources" aria-label="Источники ответа">
-      <summary>Источники ({sources.length})</summary>
-      <ul>
-        {sources.map((source) => (
-          <li key={source.finding.findingId} id={`${prefix}-${source.finding.findingId}`} tabIndex={-1}>
-            <details className="scan-chat-source">
-              <summary>
-                <span>{source.finding.check === 'vuln' ? source.finding.cveId : checkLabels[source.finding.check]}</span>
-                <span className="scan-chat-source__severity">{severityLabels[source.finding.severity] ?? 'Неизвестна'}</span>
-                {!sameChatBinding(source, current) ? <span className="scan-chat-source__historical">Исторический</span> : null}
-              </summary>
-              <div className="scan-chat-source__body">
-                {source.finding.check === 'vuln' ? <p>{sourceLabel(identifierLabel(source.finding.cveId))}</p> : null}
-                <p className="scan-chat-source__provenance">
-                  {sameChatBinding(source, current)
-                    ? 'Подтверждено текущим отчётом, не текстом ИИ.'
-                    : 'Исторический источник, не находка текущего отчёта. Переход к текущему образу недоступен.'}
-                </p>
-            <ReportRemediation source={{ findingId: source.finding.findingId, check: source.finding.check,
-              label: source.finding.check === 'vuln' ? source.finding.cveId : checkLabels[source.finding.check], finding: source.finding }}
-              onNavigate={onNavigate} disabled={disabled || !sameChatBinding(source, current)} />
-              </div>
-            </details>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
 
 export function ChatView({ status, snapshot, readiness, question, outgoingQuestion, pending,
   message, operation, available, current, refresh, mutate, setQuestion,
@@ -161,7 +116,7 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
                     turn.reply.text,
                     turn.reply.sources.map(({ finding }) => finding),
                   )} />
-                  <SourceList sources={turn.reply.sources} current={context} prefix={`chat-${turn.id}`}
+                  <ChatSourceList sources={turn.reply.sources} current={context} prefix={`chat-${turn.id}`}
                                       onNavigate={onNavigateSource ? category => current() && !pending && onNavigateSource(category) : undefined}
                                       disabled={pending} />
                 </ChatBubble>

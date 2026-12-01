@@ -4,7 +4,7 @@ import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import type { ScanCreateViewProps } from './ScanCreateView';
+import type { ScanCreateViewProps } from './model/viewTypes';
 import { focusScanCreateStep } from './focusScanCreateStep';
 import { discoveryRepositories, deriveScanCreateSelection, eligibilitySchema, searchPageSchema, formSchema, failureDetailMessage, pinnedExample, type FormValues, type ImageSuggestion } from './scanCreateSchema';
 import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
@@ -14,7 +14,7 @@ import { acknowledgePendingCreateIntent, readPendingCreateIntent, rememberPendin
 import { EligibilityClient, type ScanWait } from '@/shared/api/scans/eligibilityClient';
 import { publicImageReference } from '@/shared/api/scans/publicImageProfile';
 import { parseImageFailureDetail } from '@/shared/api/scans/imageFailure';
-import { lookupExampleDigest, normalizeDockerHubReference, OLDER_IMAGE_PRESETS, repositoryFromReference, tagFromReference, validDiscoveryQuery } from '@/pages/scans/imageSelection';
+import { lookupExampleDigest, normalizeDockerHubReference, OLDER_IMAGE_PRESETS, repositoryFromReference, tagFromReference, validDiscoveryQuery } from './model/imageSelection';
 
 const manualExamples = [...OLDER_IMAGE_PRESETS, pinnedExample];
 
