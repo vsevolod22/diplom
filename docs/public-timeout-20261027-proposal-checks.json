@@ -1,0 +1,32 @@
+{
+  "checked_at_utc": "2026-10-27T06:40:12.419262Z",
+  "documents": [
+    {
+      "doc": "DIP-DOC-8",
+      "local_hash_bytes_retention_structure_server_ops_match": true,
+      "mcp_entire_raw_body_validation": {
+        "valid": true
+      }
+    },
+    {
+      "doc": "DIP-DOC-15",
+      "local_hash_bytes_retention_structure_server_ops_match": true,
+      "mcp_entire_raw_body_validation": {
+        "valid": true
+      }
+    },
+    {
+      "doc": "DIP-DOC-16",
+      "local_hash_bytes_retention_structure_server_ops_match": true,
+      "mcp_entire_raw_body_validation": {
+        "valid": true
+      }
+    }
+  ],
+  "mcp_full_raw_calls": 3,
+  "mcp_valid_true": 3,
+  "proposals": 3,
+  "apply": 0,
+  "runtime_provider_private_git_actions": 0,
+  "note": "Local checks do not manufacture a remote body digest or execute application tests."
+}

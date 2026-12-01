@@ -1,0 +1,10 @@
+{
+  "properties": {
+    "api_key": { "type": "string", "title": "Api Key", "description": "API ключ Trello" },
+    "token": { "type": "string", "title": "Token", "description": "Токен доступа Trello" }
+  },
+  "type": "object",
+  "required": ["api_key", "token"],
+  "title": "TrelloCredRequestDTO",
+  "x-readme-ref-name": "TrelloCredRequestDTO"
+}

@@ -1,0 +1,32 @@
+{
+  "properties": {
+    "email": {
+      "type": "string",
+      "maxLength": 255,
+      "format": "email",
+      "title": "Email",
+      "description": "Email пользователя"
+    },
+    "password": {
+      "type": "string",
+      "maxLength": 40,
+      "minLength": 8,
+      "title": "Password",
+      "description": "Пароль пользователя"
+    },
+    "full_name": {
+      "anyOf": [{ "type": "string", "maxLength": 255 }, { "type": "null" }],
+      "title": "Full Name",
+      "description": "Полное имя пользователя"
+    },
+    "invite_token": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Invite Token",
+      "description": "Токен приглашения в компанию"
+    }
+  },
+  "type": "object",
+  "required": ["email", "password"],
+  "title": "UserRegisterDTO",
+  "x-readme-ref-name": "UserRegisterDTO"
+}

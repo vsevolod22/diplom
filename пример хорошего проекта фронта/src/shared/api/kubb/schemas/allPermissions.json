@@ -1,0 +1,24 @@
+{
+  "type": "string",
+  "enum": [
+    "edit",
+    "view",
+    "delete",
+    "role/edit",
+    "perm/edit",
+    "task/add",
+    "task/edit",
+    "task/view",
+    "task/delete",
+    "file/load",
+    "note/post",
+    "note/edit",
+    "note/view",
+    "note/delete",
+    "note/perm/edit",
+    "note/role/edit",
+    "chat"
+  ],
+  "title": "AllPermissions",
+  "x-readme-ref-name": "AllPermissions"
+}

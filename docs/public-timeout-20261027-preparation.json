@@ -1,0 +1,93 @@
+{
+  "observed_at_utc": "2026-10-27T05:58:55.652779Z",
+  "project_id": "520a0059-d0f2-4f86-8d93-fc15035a5715",
+  "source_node": "DIP-TASK-42",
+  "scope": "docs-only working drafts, no final source freeze receipt observed",
+  "policy": {
+    "profile": "full",
+    "spec_mode": "strict",
+    "require_proposal_approval": false,
+    "spec_first": false,
+    "execution_order": "parallel",
+    "completion_flow": "direct"
+  },
+  "documents": [
+    {
+      "doc": 8,
+      "base_version": 6,
+      "base_mirror": "docs/public-automation-20261026-r2-doc8-full.md",
+      "base_mirror_sha256": "87b03753eb0b1477686c0aea3fce8b58f8869d11f6054202b6786041eca43bc5",
+      "path": "docs/public-timeout-20261027-doc8-working-full.md",
+      "sha256": "a8fbe04d418c8ba2cf3d1e5d0a9358dbeeb8515f05725e8e5047b6251aa1a08e",
+      "bytes": 47719,
+      "requirements": 16,
+      "scenarios": 38,
+      "modified": [
+        "Явная проверенная free-only политика"
+      ],
+      "added": [
+        "Ограниченный timeout только точного public free профиля",
+        "Version-bound public timing composition",
+        "Согласованные public generation и UI deadlines",
+        "Сохранная coordinator-only миграция nonsecret timeout config"
+      ],
+      "removed": [],
+      "renamed": [],
+      "validation": "FULL actual saved body checked locally for OpenSpec structure, all scenarios, retention and LF; NOT MCP validate_spec"
+    },
+    {
+      "doc": 15,
+      "base_version": 5,
+      "base_mirror": "docs/public-automation-20261026-r2-doc15-full.md",
+      "base_mirror_sha256": "21e713dd746d34ee42e9baf74eb0cf6ffa5f2d3a601f185de418e4c0c7a398fb",
+      "path": "docs/public-timeout-20261027-doc15-working-full.md",
+      "sha256": "39f6a30d0ee642445a4ef547f914f034d589e43716a7657083117e0a458d624e",
+      "bytes": 30296,
+      "requirements": 15,
+      "scenarios": 26,
+      "modified": [
+        "Изоляция отмены и устаревших callbacks"
+      ],
+      "added": [
+        "Pending chat grace зависит от admission policy timeout"
+      ],
+      "removed": [],
+      "renamed": [],
+      "validation": "FULL actual saved body checked locally for OpenSpec structure, all scenarios, retention and LF; NOT MCP validate_spec"
+    },
+    {
+      "doc": 16,
+      "base_version": 5,
+      "base_mirror": "docs/public-automation-20261026-r2-doc16-full.md",
+      "base_mirror_sha256": "e04100b1bfc03bd3f643995355ff81fa88c90ab484d3a24bd971a48ed83224d4",
+      "path": "docs/public-timeout-20261027-doc16-working-full.md",
+      "sha256": "2f6cd6239c3f4ad0a5db5e2bf3843a8089846ea387f4a3cb5b49a4239759d532",
+      "bytes": 36225,
+      "requirements": 16,
+      "scenarios": 23,
+      "modified": [
+        "Абсолютный deadline операции translation UI"
+      ],
+      "added": [],
+      "removed": [],
+      "renamed": [],
+      "validation": "FULL actual saved body checked locally for OpenSpec structure, all scenarios, retention and LF; NOT MCP validate_spec"
+    }
+  ],
+  "doc9": {
+    "base_version": 4,
+    "decision": "No amendment: finite operation/cancellation requirement has no contradictory numeric deadline. Shared DOC8 chain supplies summary numeric budgets; original unchanged.",
+    "sha256": "9988d92865b9205500af30febe69b72bc8681f724c72cdb1cd50af8da0a004cd"
+  },
+  "remote_full_body_digest_equality_claimed": false,
+  "base_provenance": "Fresh full MCP docs and four applied delta bodies inspected; local mirrors named in applied receipts. DOC8/15/16 mirrors match prior local receipt hashes; no server digest returned.",
+  "duplicates": "No proposed TASK42 deltas or proposed DOC8/9/15/16 deltas in fresh structural queries; list_docs has no second timeout document.",
+  "mcp_validate_spec_calls": 0,
+  "propose_calls": 0,
+  "submit_calls": 0,
+  "apply_calls": 0,
+  "approve_calls": 0,
+  "native_work_claims": 0,
+  "new_real_requests": 0,
+  "hold": "Independent final source GO + actual deploy + separate coordinator APPLY GO. Re-read full docs, policy and doc/source deltas before full validate/propose; do not submit stale drafts."
+}

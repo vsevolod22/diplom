@@ -1,0 +1,16 @@
+{
+  "properties": {
+    "id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Id",
+      "description": "ID компании (опционально, если задаётся вручную)"
+    },
+    "title": { "type": "string", "title": "Title", "description": "Название компании" },
+    "desc": { "type": "string", "title": "Desc", "description": "Описание компании", "default": "" },
+    "email": { "type": "string", "title": "Email", "description": "Создатель компании" }
+  },
+  "type": "object",
+  "required": ["id", "title", "email"],
+  "title": "CompanyCreateDTO",
+  "x-readme-ref-name": "CompanyCreateDTO"
+}

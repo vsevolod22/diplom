@@ -1,0 +1,12 @@
+{
+  "properties": {
+    "unread": { "type": "integer", "title": "Unread", "description": "Количество непрочитанных уведомлений" },
+    "system": { "type": "integer", "title": "System", "description": "Количество системных уведомлений" },
+    "action": { "type": "integer", "title": "Action", "description": "Количество action-уведомлений" },
+    "info": { "type": "integer", "title": "Info", "description": "Количество информационных уведомлений" }
+  },
+  "type": "object",
+  "required": ["unread", "system", "action", "info"],
+  "title": "CountersResponseDTO",
+  "x-readme-ref-name": "CountersResponseDTO"
+}

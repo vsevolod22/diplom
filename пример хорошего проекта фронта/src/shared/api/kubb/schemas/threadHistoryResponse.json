@@ -1,0 +1,56 @@
+{
+  "properties": {
+    "thread_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Thread Id",
+      "description": "Идентификатор треда"
+    },
+    "messages": {
+      "items": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "Уникальный идентификатор сообщения"
+          },
+          "role": {
+            "description": "Роль отправителя сообщения",
+            "type": "string",
+            "enum": ["user", "assistant", "system"],
+            "title": "MessageRole",
+            "x-readme-ref-name": "MessageRole"
+          },
+          "content": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Content",
+            "description": "Текст сообщения"
+          },
+          "status": { "type": "string", "title": "Status", "description": "Текущий статус сообщения" },
+          "created_at": {
+            "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+            "title": "Created At",
+            "description": "Дата и время создания сообщения"
+          },
+          "updated_at": {
+            "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+            "title": "Updated At",
+            "description": "Дата и время последнего обновления сообщения"
+          }
+        },
+        "type": "object",
+        "required": ["id", "role", "status"],
+        "title": "ThreadMessage",
+        "x-readme-ref-name": "ThreadMessage"
+      },
+      "type": "array",
+      "title": "Messages",
+      "description": "Список сообщений в треде"
+    }
+  },
+  "type": "object",
+  "required": ["thread_id", "messages"],
+  "title": "ThreadHistoryResponse",
+  "x-readme-ref-name": "ThreadHistoryResponse"
+}

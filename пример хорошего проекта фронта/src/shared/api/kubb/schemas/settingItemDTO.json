@@ -1,0 +1,29 @@
+{
+  "properties": {
+    "id": { "type": "string", "title": "Id", "description": "ID настройки" },
+    "group_key": { "type": "string", "title": "Group Key", "description": "Ключ группы настроек" },
+    "event_key": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Event Key",
+      "description": "Ключ события"
+    },
+    "channel": {
+      "description": "Канал доставки уведомления",
+      "type": "string",
+      "enum": ["ws", "email"],
+      "title": "NotificationChannel",
+      "x-readme-ref-name": "NotificationChannel"
+    },
+    "mode": {
+      "description": "Режим уведомления",
+      "type": "string",
+      "enum": ["immediate", "center_only", "off"],
+      "title": "NotificationMode",
+      "x-readme-ref-name": "NotificationMode"
+    }
+  },
+  "type": "object",
+  "required": ["id", "group_key", "channel", "mode"],
+  "title": "SettingItemDTO",
+  "x-readme-ref-name": "SettingItemDTO"
+}

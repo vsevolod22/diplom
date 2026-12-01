@@ -1,0 +1,24 @@
+{
+  "properties": {
+    "meeting_id": { "type": "string", "format": "uuid", "title": "Meeting Id", "description": "ID встречи" },
+    "video_mime": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Video Mime",
+      "description": "MIME-тип видео"
+    },
+    "audio_mime": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Audio Mime",
+      "description": "MIME-тип аудио"
+    },
+    "timeslice_ms": {
+      "anyOf": [{ "type": "integer", "maximum": 30000, "minimum": 200 }, { "type": "null" }],
+      "title": "Timeslice Ms",
+      "description": "Размер чанка (мс)"
+    }
+  },
+  "type": "object",
+  "required": ["meeting_id"],
+  "title": "InitReqDTO",
+  "x-readme-ref-name": "InitReqDTO"
+}

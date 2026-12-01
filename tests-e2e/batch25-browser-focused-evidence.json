@@ -1,0 +1,234 @@
+{
+  "native": true,
+  "screenshots": false,
+  "requests": 50,
+  "blocked": 0,
+  "samples": [
+    {
+      "busy": "true",
+      "articles": 0,
+      "failed": 0,
+      "noAnswer": 0,
+      "alerts": 0,
+      "refreshEnabled": false,
+      "selects": [
+        {
+          "id": "finding-filter",
+          "severityOptions": [
+            "all"
+          ]
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": [
+            "HIGH",
+            "CRITICAL"
+          ]
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        }
+      ]
+    },
+    {
+      "busy": "true",
+      "articles": 0,
+      "failed": 0,
+      "noAnswer": 0,
+      "alerts": 0,
+      "refreshEnabled": false,
+      "selects": [
+        {
+          "id": "finding-filter",
+          "severityOptions": [
+            "all"
+          ]
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": [
+            "HIGH",
+            "CRITICAL"
+          ]
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        }
+      ]
+    },
+    {
+      "busy": "false",
+      "articles": 2,
+      "failed": 2,
+      "noAnswer": 2,
+      "alerts": 0,
+      "refreshEnabled": true,
+      "selects": [
+        {
+          "id": "finding-filter",
+          "severityOptions": [
+            "all"
+          ]
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": [
+            "HIGH",
+            "CRITICAL"
+          ]
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        }
+      ]
+    },
+    {
+      "busy": "false",
+      "articles": 2,
+      "failed": 2,
+      "noAnswer": 2,
+      "alerts": 0,
+      "refreshEnabled": true,
+      "selects": [
+        {
+          "id": "finding-filter",
+          "severityOptions": [
+            "all"
+          ]
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": [
+            "HIGH",
+            "CRITICAL"
+          ]
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        }
+      ]
+    }
+  ],
+  "account": {},
+  "filter": {},
+  "runnerErrors": [
+    "TimeoutError"
+  ],
+  "browserClosed": true
+}

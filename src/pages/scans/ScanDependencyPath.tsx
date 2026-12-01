@@ -1,29 +1,26 @@
 import { useId, useState } from 'react';
-import { hashKey, useQuery, type QueryKey } from '@tanstack/react-query';
+import { hashKey, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
-import {
-  MAX_DEPENDENCY_COMPONENTS,
-  MAX_DEPENDENCY_EDGES,
-  type ScanDependencies,
-} from '@/shared/api/scans/scanDependencies';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
+import {
+  componentKey,
+  findDependencyDetour,
+  findDependencyPath,
+  IMAGE_NODE,
+  OS_NODE,
+  prepareDependencyGraph,
+  type AvailableGraph,
+  type ComponentIdentity,
+  type PreparedGraph,
+} from './scanDependencyPathGraph';
 import './scan-dependency-path.css';
 
-type AvailableGraph = Extract<ScanDependencies, { outcome: 'available' }>;
-type ComponentIdentity = AvailableGraph['components'][number];
 export type ScanDependencyPathSource = {
   queryKey: QueryKey;
   status: ScanStatus;
   read: NonNullable<ScanTransport['dependencies']>;
   isCurrent: () => boolean;
 };
-
-const IMAGE = -1;
-const OS = -2;
-
-const MAX_DEPTH = 24;
-const componentKey = ({ ecosystem, name, version }: ComponentIdentity) =>
-  JSON.stringify([ecosystem, name, version]);
 
 const reasons = {
   NO_GRAPH: 'В сохранённом SBOM нет графа связей. Путь зависимости неизвестен.',
@@ -36,78 +33,6 @@ const reasons = {
   unrooted:
     'Граф не подтверждает путь от образа до этой версии пакета. Это не доказывает отсутствие зависимости и не устанавливает её происхождение.',
 };
-
-type PreparedGraph = {
-  data: AvailableGraph;
-  targets: Map<string, number | null>;
-  parent: Map<number, number>;
-  depthLimited: boolean;
-};
-
-function prepareGraph(data: ScanDependencies, status: ScanStatus): PreparedGraph | keyof typeof reasons {
-  if (data.scanId !== status.scanId) return 'mismatch';
-  if (data.outcome === 'unavailable') return data.reason;
-  if (
-    !status.digest ||
-    !status.platform ||
-    data.platform !== status.platform ||
-    data.image !== status.imageReference ||
-    !data.image.endsWith(`@${status.digest}`)
-  )
-    return 'mismatch';
-
-  const {
-    components,
-    dependencyGraph: { version, edges },
-  } = data;
-  if (version !== 1) return 'invalid';
-  if (components.length > MAX_DEPENDENCY_COMPONENTS || edges.length > MAX_DEPENDENCY_EDGES) return 'limit';
-
-  const adjacent = new Map<number, number[]>();
-  const validNode = (index: number) => Number.isInteger(index) && index >= OS && index < components.length;
-  for (const [from, to] of edges) {
-    if (!validNode(from) || !validNode(to)) return 'invalid';
-    const outgoing = adjacent.get(from);
-    if (outgoing) outgoing.push(to);
-    else adjacent.set(from, [to]);
-  }
-  // Break equal-length ties by component index, independent of the order of the edges.
-  for (const outgoing of adjacent.values()) outgoing.sort((a, b) => a - b);
-
-  const targets = new Map<string, number | null>();
-  components.forEach((component, index) => {
-    const key = componentKey(component);
-    targets.set(key, targets.has(key) ? null : index);
-  });
-
-  // One breadth-first tree per read. OS is reachable only through explicit edges, like any other node.
-  const parent = new Map<number, number>([[IMAGE, IMAGE]]);
-  const queue = [{ node: IMAGE, depth: 0 }];
-  const frontier: number[] = [];
-  for (let index = 0; index < queue.length; index++) {
-    const { node, depth } = queue[index];
-    for (const next of adjacent.get(node) ?? []) {
-      if (parent.has(next)) continue;
-      if (depth === MAX_DEPTH) {
-        frontier.push(next);
-        continue;
-      }
-      parent.set(next, node);
-      queue.push({ node: next, depth: depth + 1 });
-    }
-  }
-  return { data, targets, parent, depthLimited: frontier.some((node) => !parent.has(node)) };
-}
-
-function lookupPath(graph: PreparedGraph, target: ComponentIdentity): number[] | keyof typeof reasons {
-  const index = graph.targets.get(componentKey(target));
-  if (index === undefined) return 'missing';
-  if (index === null) return 'ambiguous';
-  if (!graph.parent.has(index)) return graph.depthLimited ? 'limit' : 'unrooted';
-  const path = [index];
-  while (path[path.length - 1] !== IMAGE) path.push(graph.parent.get(path[path.length - 1])!);
-  return path.reverse();
-}
 
 type Props = { source: ScanDependencyPathSource; target: ComponentIdentity; rowLabel?: string };
 
@@ -122,7 +47,9 @@ export function ScanDependencyPath(props: Props) {
 }
 
 function DependencyDisclosure({ source, target, rowLabel }: Props) {
-  const [open, setOpen] = useState(false);
+  const client = useQueryClient();
+  const [view, setView] = useState<'closed' | 'open' | 'cached'>('closed');
+  const open = view === 'open';
   const panel = useId();
   return (
     <div className="scan-dependency-path">
@@ -140,28 +67,32 @@ function DependencyDisclosure({ source, target, rowLabel }: Props) {
               event.currentTarget.closest('[hidden], [inert]'))
           )
             return;
-          setOpen(!open);
+          // Keep a successful read available for reopening, but release failed or unfinished reads.
+          if (open)
+            setView(client.getQueryState(source.queryKey)?.status === 'success' ? 'cached' : 'closed');
+          else setView('open');
         }}
       >
         <ChevronDown size={16} aria-hidden="true" />
         Путь зависимости
       </button>
       <div id={panel} hidden={!open}>
-        {open ? <DependencyResult source={source} target={target} /> : null}
+        {view !== 'closed' ? <DependencyResult source={source} target={target} open={open} /> : null}
       </div>
     </div>
   );
 }
 
-function DependencyResult({ source, target }: Pick<Props, 'source' | 'target'>) {
+function DependencyResult({ source, target, open }: Pick<Props, 'source' | 'target'> & { open: boolean }) {
   const query = useQuery({
     queryKey: source.queryKey,
+    enabled: open,
     queryFn: async ({ signal }) => {
       if (!source.isCurrent()) throw new Error('Unconfirmed scan status');
       const data = await source.read(source.status.scanId, signal);
       signal.throwIfAborted();
       if (!source.isCurrent()) throw new Error('Unconfirmed scan status');
-      return prepareGraph(data, source.status);
+      return prepareDependencyGraph(data, source.status);
     },
     gcTime: 0,
     staleTime: 'static',
@@ -173,8 +104,9 @@ function DependencyResult({ source, target }: Pick<Props, 'source' | 'target'>) 
     networkMode: 'always',
   });
 
+  if (!open) return null;
   const graph = query.isSuccess && typeof query.data !== 'string' ? query.data : null;
-  const path = graph ? lookupPath(graph, target) : null;
+  const path = graph ? findDependencyPath(graph, target) : null;
   const chain = Array.isArray(path) ? path : null;
   const message = query.isPending
     ? 'Загружаем граф зависимостей…'
@@ -190,28 +122,92 @@ function DependencyResult({ source, target }: Pick<Props, 'source' | 'target'>) 
     <div className="scan-dependency-path__result">
       <p role="status">{message}</p>
       {graph && chain ? (
-        <ol className="scan-dependency-path__chain" aria-label="Подтверждённый путь зависимостей">
-          {chain.map((node) => {
-            const component = graph.data.components[node];
-            return (
-              <li key={node}>
-                {node === IMAGE ? (
-                  <>
-                    <strong>Образ</strong> · {graph.data.image}
-                  </>
-                ) : node === OS ? (
-                  <>
-                    <strong>ОС</strong> · {graph.data.os.name} {graph.data.os.version}
-                  </>
-                ) : (
-                  <>
-                    <strong>{component.name}</strong> · {component.ecosystem} / {component.version}
-                  </>
-                )}
-              </li>
-            );
-          })}
-        </ol>
+        <>
+          <DependencyChain data={graph.data} chain={chain} label="Подтверждённый путь зависимостей" />
+          {chain.length > 2 ? (
+            <DetourSearch key={chain.join(',')} graph={graph} chain={chain} />
+          ) : (
+            <p>Путь прямой: между образом и пакетом нет промежуточных узлов для обхода.</p>
+          )}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function nodeParts(data: AvailableGraph, id: number): [string, string] {
+  if (id === IMAGE_NODE) return ['Образ', data.image];
+  if (id === OS_NODE) return ['ОС', `${data.os.name} ${data.os.version}`];
+  const { name, ecosystem, version } = data.components[id];
+  return [name, `${ecosystem} / ${version}`];
+}
+
+function DependencyChain({ data, chain, label }: { data: AvailableGraph; chain: number[]; label: string }) {
+  return (
+    <ol className="scan-dependency-path__chain" aria-label={label}>
+      {chain.map((node) => {
+        const [name, detail] = nodeParts(data, node);
+        return (
+          <li key={node}>
+            <strong>{name}</strong> · {detail}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function DetourSearch({ graph, chain }: { graph: PreparedGraph; chain: number[] }) {
+  const selectId = useId();
+  const noteId = useId();
+  const [selected, setSelected] = useState<number | null>(null);
+  const [result, setResult] = useState<ReturnType<typeof findDependencyDetour>>(null);
+  const candidates = chain.slice(1, -1);
+  const nodeLabel = selected === null ? '' : nodeParts(graph.data, selected).join(' · ');
+
+  return (
+    <div className="scan-dependency-path__detour">
+      <label htmlFor={selectId}>Промежуточный узел для обхода</label>
+      <select
+        id={selectId}
+        aria-describedby={noteId}
+        value={selected ?? ''}
+        onChange={(event) => {
+          setSelected(candidates.find((id) => String(id) === event.target.value) ?? null);
+          setResult(null);
+        }}
+      >
+        <option value="">Выберите узел показанного пути</option>
+        {candidates.map((id, index) => (
+          <option value={id} key={id}>
+            Шаг {index + 2}: {nodeParts(graph.data, id).join(' · ')}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="scan-a1__link"
+        disabled={selected === null}
+        onClick={() => {
+          if (selected !== null) setResult(findDependencyDetour(graph, chain, selected));
+        }}
+      >
+        Найти путь в обход
+      </button>
+      <p id={noteId} className="scan-dependency-path__note">
+        Поиск использует только сохранённый SBOM. Результат не показывает, исчезнет ли уязвимость после
+        изменения сборки.
+      </p>
+      <p role="status">
+        {result === 'limit'
+          ? `Достигнут предел глубины поиска. Неизвестно, есть ли в сохранённом графе путь без узла «${nodeLabel}».`
+          : result === 'unrooted'
+            ? `В сохранённом графе путь без узла «${nodeLabel}» не найден. Это не доказывает отсутствие зависимости.`
+            : result &&
+              `В сохранённом графе найден путь от того же образа к той же версии пакета без узла «${nodeLabel}».`}
+      </p>
+      {Array.isArray(result) ? (
+        <DependencyChain data={graph.data} chain={result} label="Путь в обход выбранного узла" />
       ) : null}
     </div>
   );

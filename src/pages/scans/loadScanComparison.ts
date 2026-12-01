@@ -2,7 +2,9 @@ import { cveMetadataIdentity } from '@/shared/api/scans/cveDbMetadata';
 import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
 import { countVulnerabilityIdentifiers } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import { normalizeReportQuery, type ReportPage } from '@/shared/api/scans/reportView';
-import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
+import type { ScanStatus, ScanTransport, VulnFinding } from '@/shared/api/scans/scanTransport';
+import type { ScanReportEvidence } from './scanReportEvidence';
+import { projectSeverityEvidence } from './scanSeverityEvidence';
 import {
   isSavedScan,
   pinnedTarget,
@@ -105,25 +107,19 @@ function assertPinned(status: ScanStatus, coverage: CheckStatus, page: CheckedVu
   );
 }
 
-async function loadVuln(
+async function loadVulnRows<Row extends Pick<VulnFinding, 'cveId' | 'ecosystem'>>(
   transport: ScanTransport,
   status: ScanStatus,
   coverage: CheckStatus,
   signal: AbortSignal,
+  project: (row: VulnFinding) => Row,
 ) {
-  const result = await collect<VulnRow, VulnMetadata, CheckedVuln['findings'][number]>({
+  const result = await collect<Row, VulnMetadata, VulnFinding>({
     check: 'vuln',
     expected: coverage.findingCount ?? -1,
     signal,
     identity: (row) => row.findingId,
-    project: ({ findingId, cveId, ecosystem, packageName, installedVersion, severity }) => ({
-      findingId,
-      cveId,
-      ecosystem,
-      packageName,
-      installedVersion,
-      severity,
-    }),
+    project,
     async read(cursor) {
       const report = await transport.vuln(status.scanId, cursor, signal, QUERY);
       assertComplete(report.outcome === 'checked' && report.findingCount === coverage.findingCount);
@@ -142,6 +138,18 @@ async function loadVuln(
     );
   }
   return result;
+}
+
+function loadVuln(transport: ScanTransport, status: ScanStatus, coverage: CheckStatus, signal: AbortSignal) {
+  return loadVulnRows<VulnRow>(transport, status, coverage, signal, (row) => ({
+    findingId: row.findingId,
+    cveId: row.cveId,
+    ecosystem: row.ecosystem,
+    packageName: row.packageName,
+    installedVersion: row.installedVersion,
+    severity: row.severity,
+    severityEvidence: projectSeverityEvidence(row),
+  }));
 }
 
 async function loadSbom(
@@ -195,6 +203,67 @@ async function loadSnapshot(
   }
   const [vuln, sbom] = await Promise.all([load('vuln', loadVuln), load('sbom', loadSbom)]);
   return { status, vuln, sbom, invalidReports };
+}
+
+export async function loadSavedSbomReport(transport: ScanTransport, status: ScanStatus, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const coverage = status.perCheck?.sbom;
+  if (!isSavedScan(status) || !pinnedTarget(status) || coverage?.outcome !== 'checked') return null;
+  return loadSbom(transport, status, coverage, signal);
+}
+
+export async function loadSavedVulnerabilityReport(
+  transport: ScanTransport,
+  status: ScanStatus,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const coverage = status.perCheck?.vuln;
+  if (!isSavedScan(status) || !pinnedTarget(status) || coverage?.outcome !== 'checked') return null;
+  return loadVulnRows(transport, status, coverage, signal, (row) => row);
+}
+
+export async function loadScanReportEvidence(
+  transport: ScanTransport,
+  scanId: string,
+  target: ScanReportEvidence,
+  signal: AbortSignal,
+) {
+  try {
+    const status = await transport.get(scanId, signal);
+    signal.throwIfAborted();
+    const coverage = status.perCheck?.[target.kind];
+    if (
+      status.scanId !== scanId ||
+      !isSavedScan(status) ||
+      !pinnedTarget(status) ||
+      coverage?.outcome !== 'checked'
+    ) {
+      return null;
+    }
+    if (target.kind === 'vuln') {
+      const { rows } = await loadVulnRows(transport, status, coverage, signal, (row) => ({
+        findingId: row.findingId,
+        cveId: row.cveId,
+        ecosystem: row.ecosystem,
+        evidence: row.findingId === target.findingId ? row : null,
+      }));
+      const row = rows.find((item) => item.evidence)?.evidence;
+      return row ? { kind: 'vuln' as const, row, status } : null;
+    }
+    const { rows } = await loadSbom(transport, status, coverage, signal);
+    const row = rows.find(
+      (item) =>
+        item.ecosystem === target.row.ecosystem &&
+        item.name === target.row.name &&
+        item.version === target.row.version,
+    );
+    return row ? { kind: 'sbom' as const, row, status } : null;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (isUnavailable(error)) return null;
+    throw error;
+  }
 }
 
 export async function loadScanComparison(

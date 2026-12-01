@@ -1,0 +1,6 @@
+{
+  "type": "string",
+  "enum": ["operations", "success", "platform"],
+  "title": "TicketOwnerKey",
+  "x-readme-ref-name": "TicketOwnerKey"
+}

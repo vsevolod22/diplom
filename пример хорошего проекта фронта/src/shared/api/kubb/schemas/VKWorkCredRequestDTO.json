@@ -1,0 +1,15 @@
+{
+  "properties": {
+    "access_token": { "type": "string", "title": "Access Token", "description": "OAuth access token" },
+    "org_id": { "type": "string", "title": "Org Id", "description": "ID организации VK Work" },
+    "user_login": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "User Login",
+      "description": "Логин пользователя"
+    }
+  },
+  "type": "object",
+  "required": ["access_token", "org_id"],
+  "title": "VKWorkCredRequestDTO",
+  "x-readme-ref-name": "VKWorkCredRequestDTO"
+}

@@ -1,0 +1,298 @@
+{
+  "agent_instructions": {
+    "before_start": [
+      "Прочитай `AGENTS.md`, `docs/rpd.refactoring.md`, `docs/architecture/forms-query-kubb-and-boundaries-ideas.md`, `docs/tasks/tasks.company.json` и `docs/progress-company.md`.",
+      "Примени правила из `$juniors-best-practice`, `$tanstack-query`, `$react-hook-form` и `$zod` как source-of-truth для качества изменений.",
+      "Выбери ОДНУ задачу со статусом `pending` и наивысшим приоритетом.",
+      "Проверь, что все `dependencies` выбранной задачи имеют статус `done`."
+    ],
+    "during_work": [
+      "Работай только над выбранной задачей и не смешивай несколько wave company-refactor в одном проходе.",
+      "Сохраняй текущее пользовательское поведение и визуальный контракт `company`-страниц.",
+      "TanStack Query владеет server state; RHF + Zod владеют form state и validation; Zustand допустим только для client-only flow state.",
+      "Не редактируй generated Kubb файлы вручную.",
+      "Не удаляй оправданные schema-gap mappers и domain/UI mappers без прямого подтверждения задачи.",
+      "Если public API сужается, в том же diff переведи всех consumers на новый корректный import path.",
+      "Не создавай новые god-hooks, god-stores, neutral shims или service wrappers без реальной архитектурной причины.",
+      "Не трогай несвязанные модули вне `company`, кроме вынужденных import fixes у прямых consumers."
+    ],
+    "before_finish": [
+      "Выполни ВСЕ `test_steps` выбранной задачи.",
+      "Меняй `status` на `done` только после успешной проверки.",
+      "Добавь короткий summary в `docs/progress-company.md`.",
+      "Не удаляй задачи и не меняй их формулировки без отдельного запроса."
+    ]
+  },
+  "tasks": [
+    {
+      "id": "TASK-COMPANY-001",
+      "category": "analysis",
+      "priority": "critical",
+      "description": "Собрать execution matrix для `features/company` и `pages/company`: зафиксировать текущие query/mutation facades, page hooks, dialog hooks, public API exports и распределить их по классам `keep / simplify / split / move / remove-from-public-api`.",
+      "acceptance_criteria": [
+        "Есть явный execution artifact или дополнение к `docs/progress-company.md`, где перечислены все ключевые `company` hooks/modules и verdict по каждому.",
+        "Отдельно выделены keep-зоны: `company-member.mappers.ts`, `company-page.mappers.ts`, Zod form boundary и Kubb transport source-of-truth.",
+        "Матрица связывает конкретные файлы с волнами из `docs/rpd.refactoring.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить, что матрица покрывает `src/features/company/**`, `src/pages/dashboard/company/**` и `src/features/company/index.ts`.",
+        "Шаг 2: Выборочно сверить минимум 8 файлов из матрицы с реальным кодом.",
+        "Шаг 3: Убедиться, что для каждого suspect god-hook или facade указан целевой ownership boundary."
+      ],
+      "dependencies": [],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-002",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Довести query facade слой `company` до единого clean pattern поверх Kubb + TanStack Query: generated hooks/options, bounded `select/enabled/error mapping`, без ручного `useQuery/queryFn` boilerplate.",
+      "acceptance_criteria": [
+        "Company read hooks используют generated Kubb query primitives настолько, насколько это возможно без потери доменного контракта.",
+        "Лишний manual transport/query boilerplate удален.",
+        "Read hooks имеют единообразный и понятный наружный контракт."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить поиском по `src/features/company/model/api` отсутствие ручного `useQuery` boilerplate там, где он больше не нужен.",
+        "Шаг 3: Выборочно открыть обновленные hooks и убедиться, что `enabled/select/error mapping` остались читаемыми."
+      ],
+      "dependencies": ["TASK-COMPANY-001"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-003",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Почистить mutation/orchestration слой `company`: убрать скрытые infrastructure зависимости, выровнять invalidation и сузить wrappers вокруг Kubb mutations без потери доменного API.",
+      "acceptance_criteria": [
+        "Company mutation hooks/services используют текущий QueryClient контекст, а не скрытые global shims, если те не нужны.",
+        "Инвалидация и error handling остаются эквивалентными текущему поведению.",
+        "Wrapper-слой не дублирует Kubb transport typing без доменной ценности."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить company add/edit/delete member flows на уровне кода и invalidation helpers.",
+        "Шаг 3: Убедиться, что diff не тащит infrastructure details в UI consumers."
+      ],
+      "dependencies": ["TASK-COMPANY-002"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-004",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Пересобрать root public API `features/company/index.ts`: оставить только stable feature contract, убрать page-only wiring exports и лишние внутренние связи, сразу обновив всех consumers.",
+      "acceptance_criteria": [
+        "Root barrel `features/company` не экспортирует лишние внутренние helpers без реальной public необходимости.",
+        "Page/module consumers переведены либо на очищенный public API, либо на корректный owner import path.",
+        "Import graph для `company` становится уже и понятнее."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить `src/features/company/index.ts` на отсутствие page-only exports без прямых consumers.",
+        "Шаг 3: Выборочно открыть обновленные consumers и убедиться, что пути импорта соответствуют новой архитектуре."
+      ],
+      "dependencies": ["TASK-COMPANY-003"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-005",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Разделить `pages/company` data-orchestration: вынести из `useCompanyPageModel` bounded data/view responsibilities и уменьшить page-level концентрацию логики без изменения UX.",
+      "acceptance_criteria": [
+        "`useCompanyPageModel` становится тоньше либо разделяется на более bounded page-level hooks.",
+        "Data loading, derived access logic и view-model shaping имеют более явные ownership boundaries.",
+        "Страница `CompanyPage` не получает ухудшенный giant prop contract."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Открыть итоговый `useCompanyPageModel` и убедиться, что он не владеет лишними ответственностями.",
+        "Шаг 3: Проверить, что `CompanyPage.tsx` и связанные consumers компилируются без изменений пользовательского сценария."
+      ],
+      "dependencies": ["TASK-COMPANY-004"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-006",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Разделить member-management flow для page layer: выделить coarse-grained tab/dialog/delete/edit state и подготовить или внедрить page-local Zustand store там, где local state уже является orchestration hub.",
+      "acceptance_criteria": [
+        "Tab/dialog/edit/delete flow state отделен от query и mutation ownership.",
+        "Если вводится Zustand, store хранит только client-only flow state и использует узкие selectors.",
+        "Page/member-management слой становится понятнее и не превращается в god-store."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить, что server state и RHF state не дублируются в store.",
+        "Шаг 3: Выборочно пройтись по open/edit/delete flow handlers и убедиться, что ownership boundary стал явнее."
+      ],
+      "dependencies": ["TASK-COMPANY-005"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-007",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Разрезать `MemberAddDialog` по RHF + Zod + Query boundaries: форма, lookup-query, submit orchestration и surface-model должны стать отдельными bounded зонами.",
+      "acceptance_criteria": [
+        "`use-company-member-add-dialog` перестает быть смешанным orchestration hook или становится заметно тоньше.",
+        "RHF/Zod остаются единственным владельцем формы и submit parsing.",
+        "Lookup-query и surface props больше не спрятаны в одном крупном dialog hook без необходимости."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить, что форма по-прежнему использует `defaultValues`, RHF submit и текущую Zod schema boundary.",
+        "Шаг 3: Убедиться, что lookup flow и server-error mapping не деградировали."
+      ],
+      "dependencies": ["TASK-COMPANY-006"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-008",
+      "category": "refactor",
+      "priority": "medium",
+      "description": "Довести `MemberEditDialog` и общие form hooks до симметричной bounded модели: убрать incidental orchestration и сохранить простой RHF contract.",
+      "acceptance_criteria": [
+        "`MemberEditDialog` использует более прямолинейный form lifecycle без лишних промежуточных слоев.",
+        "Общие company form hooks не разрастаются в dialog/page facades.",
+        "Поведение reset/defaultValues/open-change остается прежним."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить edit dialog open/reset flow на уровне кода.",
+        "Шаг 3: Убедиться, что form helpers не начали дублировать page/dialog responsibilities."
+      ],
+      "dependencies": ["TASK-COMPANY-007"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-009",
+      "category": "cleanup",
+      "priority": "high",
+      "description": "Удалить dead code и stale indirection после company-refactor: лишние exports, stale comments, obsolete helpers и импорты, которые больше не нужны после очистки public API и hook boundaries.",
+      "acceptance_criteria": [
+        "После предыдущих волн в `company` не осталось очевидно мертвых exports/helpers/comments.",
+        "Import graph и file responsibilities соответствуют новой схеме.",
+        "Cleanup не затрагивает justified mappers и working contracts."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить поиск по stale именам/obsolete helpers, удаленным из предыдущих волн.",
+        "Шаг 3: Проверить diff на отсутствие случайного удаления оправданных слоев."
+      ],
+      "dependencies": ["TASK-COMPANY-008"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-010",
+      "category": "verification",
+      "priority": "critical",
+      "description": "Провести финальную верификацию `company` refactor track и зафиксировать post-refactor contract модуля: query/mutation style, page ownership, dialog boundaries и public API.",
+      "acceptance_criteria": [
+        "Есть финальный summary в `docs/progress-company.md` по тому, что упрощено, что разделено и что сознательно оставлено как keep-zone.",
+        "Сборка и typecheck проходят в актуальном состоянии репозитория.",
+        "Итоговая структура `company` соответствует ownership principles из `AGENTS.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить `pnpm run build`.",
+        "Шаг 3: Проверить, что итоговый summary фиксирует remaining boundaries и причины их сохранения."
+      ],
+      "dependencies": ["TASK-COMPANY-009"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-011",
+      "category": "analysis",
+      "priority": "critical",
+      "description": "Спроектировать перенос `pages/company` orchestration внутрь `features/company`: определить новый feature entry component, границы store/data/actions/dialog composition и явно зафиксировать anti-goal — не заменять `useCompanyPageModel` новым god-hook внутри feature-модуля.",
+      "acceptance_criteria": [
+        "Есть явный design artifact в `docs/progress-company.md` или связанном документе, где описана целевая схема: thin page entry -> feature module component -> bounded hooks/store.",
+        "Отдельно зафиксировано, какие сущности должны исчезнуть из `pages/company`, какие переедут в `features/company`, а какие останутся page-level route оболочкой.",
+        "В artifact явно указано, как избежать нового feature-level god-hook: container component, bounded hooks, отсутствие giant prop-bags."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить, что анализ охватывает `CompanyPage.tsx`, `useCompanyPageModel`, `use-company-page-data`, `use-company-page-member-management`, `use-company-page-shell-props` и `use-company-page-flow-store`.",
+        "Шаг 2: Убедиться, что целевая схема уважает ownership matrix из `AGENTS.md`: Query = server state, RHF/Zod = form state, Zustand = only flow state.",
+        "Шаг 3: Убедиться, что в design artifact есть прямой запрет на создание нового mega-hook, который возвращает shell/dialog prop bags целиком."
+      ],
+      "dependencies": ["TASK-COMPANY-010"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-012",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Ввести feature-level entry component для company page, который собирает shell и dialogs внутри `features/company`, а `pages/company/CompanyPage.tsx` сводит к thin route wrapper без orchestration glue.",
+      "acceptance_criteria": [
+        "В `features/company` появился новый entry component уровня feature module, который рендерит `CompanyOverviewShell`, `CompanyMemberAddDialog`, `CompanyMemberEditDialog` и `CompanyMemberDeleteDialog` внутри модуля.",
+        "`CompanyPage.tsx` больше не собирает shell/dialogs вручную и сводится к thin route wrapper.",
+        "Новый feature entry component не опирается на giant return object одного hook и не протаскивает giant prop bags между слоями."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Открыть `CompanyPage.tsx` и убедиться, что он больше не рендерит add/edit/delete/shell composition вручную.",
+        "Шаг 3: Открыть новый feature entry component и убедиться, что он использует composition нескольких bounded hooks/components, а не один mega-hook."
+      ],
+      "dependencies": ["TASK-COMPANY-011"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-013",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Перенести page flow store из `pages/company` на уровень feature-модуля и сузить его до coarse-grained company page flow state, не допуская дублирования query/form state.",
+      "acceptance_criteria": [
+        "`use-company-page-flow-store` больше не живет в `pages/company` и колоцирован рядом с feature module owner-кодом.",
+        "Store по-прежнему хранит только tab/dialog/edit/delete flow state и не получает server state или RHF field state.",
+        "Consumers обновлены без появления новых neutral shims или page-to-feature indirection."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить, что store больше не лежит в `src/pages/dashboard/company/**`.",
+        "Шаг 3: Выборочно проверить selectors/actions store и убедиться, что туда не переехали `company`, `members`, query results или form values."
+      ],
+      "dependencies": ["TASK-COMPANY-012"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-014",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Удалить page-level glue hooks и types, которые после переноса composition в `features/company` стали лишними: `useCompanyPageModel`, `use-company-page-shell-props`, `use-company-page-model.types` и related prop-contract indirection.",
+      "acceptance_criteria": [
+        "Page-level glue hooks/types удалены или сведены к минимальной route concern логике.",
+        "Связи `shellProps`, `memberDialogProps`, `addMemberDialogProps`, `deleteMemberConfirm` больше не путешествуют через page-layer только ради дальнейшего рендера.",
+        "Feature module использует более прямые локальные data/actions/dialog boundaries без giant prop-bag pattern."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить поиском, что `useCompanyPageModel` и связанные glue-types/hooks не используются как orchestration facade.",
+        "Шаг 3: Убедиться, что итоговый код не заменил удаленные page hooks одним новым feature hook, который возвращает тот же giant contract."
+      ],
+      "dependencies": ["TASK-COMPANY-013"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-COMPANY-015",
+      "category": "verification",
+      "priority": "critical",
+      "description": "Провести архитектурную верификацию нового `company` page/feature split: page должен быть thin, feature должен владеть flow composition, но внутри `features/company` не должен появиться новый god-hook или god-store.",
+      "acceptance_criteria": [
+        "Есть итоговый summary в `docs/progress-company.md`, фиксирующий новый межмодульный контракт между `pages/company` и `features/company`.",
+        "`pages/company` использует только thin route composition и public API feature-модуля.",
+        "Внутри `features/company` orchestration реализована через bounded hooks/components/store slices, а не через один mega-hook."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck` или `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить `pnpm run build`.",
+        "Шаг 3: Проверить итоговую структуру feature и убедиться, что нет нового hook, который одновременно владеет query, store, dialog composition и shell prop shaping в одном giant return object."
+      ],
+      "dependencies": ["TASK-COMPANY-014"],
+      "status": "done"
+    }
+  ]
+}

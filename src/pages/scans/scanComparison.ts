@@ -1,5 +1,6 @@
 import { isCveId } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { ScanSbom, ScanStatus, ScanVuln, VulnFinding } from '@/shared/api/scans/scanTransport';
+import type { SavedSeverityEvidence } from './scanSeverityEvidence';
 
 export type Check = 'vuln' | 'sbom';
 export type CheckStatus = NonNullable<NonNullable<ScanStatus['perCheck']>[Check]>;
@@ -8,7 +9,7 @@ export type CheckedSbom = Extract<ScanSbom, { outcome: 'checked' }>;
 export type VulnRow = Pick<
   VulnFinding,
   'findingId' | 'cveId' | 'ecosystem' | 'packageName' | 'installedVersion' | 'severity'
->;
+> & { severityEvidence?: SavedSeverityEvidence };
 export type SbomRow = CheckedSbom['components'][number];
 type WithoutVulnRows<T> = T extends CheckedVuln ? Omit<T, 'findings' | 'page' | 'nextCursor'> : never;
 export type VulnMetadata = WithoutVulnRows<CheckedVuln>;

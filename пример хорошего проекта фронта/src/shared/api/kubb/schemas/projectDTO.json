@@ -1,0 +1,146 @@
+{
+  "properties": {
+    "title": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Title",
+      "description": "Название проекта"
+    },
+    "desc": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Desc",
+      "description": "Описание проекта"
+    },
+    "company_id": { "type": "string", "format": "uuid", "title": "Company Id", "description": "ID компании" },
+    "spec": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Spec",
+      "description": "Специализация проекта"
+    },
+    "role": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Role",
+      "description": "Роль пользователя в проекте"
+    },
+    "is_creator": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Creator",
+      "description": "Является ли текущий пользователь создателем проекта",
+      "default": false
+    },
+    "id": { "type": "string", "format": "uuid", "title": "Id", "description": "ID проекта" },
+    "status": {
+      "type": "string",
+      "enum": ["active", "frozen", "archive"],
+      "title": "ProjectStatus",
+      "description": "Статус проекта",
+      "x-readme-ref-name": "ProjectStatus"
+    },
+    "creator_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Creator Id",
+      "description": "ID пользователя, создавшего проект"
+    },
+    "is_delete": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Delete",
+      "description": "Флаг удаления проекта",
+      "default": false
+    },
+    "created_at": {
+      "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+      "title": "Created At",
+      "description": "Дата и время создания проекта"
+    },
+    "members": {
+      "anyOf": [
+        {
+          "items": {
+            "properties": {
+              "id": { "type": "string", "format": "uuid", "title": "Id", "description": "ID пользователя" },
+              "email": {
+                "anyOf": [{ "type": "string", "maxLength": 255, "format": "email" }, { "type": "null" }],
+                "title": "Email",
+                "description": "Email пользователя",
+                "default": ""
+              },
+              "is_delete": {
+                "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                "title": "Is Delete",
+                "description": "Флаг удаления пользователя",
+                "default": false
+              },
+              "is_superuser": {
+                "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                "title": "Is Superuser",
+                "description": "Является ли пользователь суперпользователем",
+                "default": false
+              },
+              "full_name": {
+                "anyOf": [{ "type": "string", "maxLength": 255 }, { "type": "null" }],
+                "title": "Full Name",
+                "description": "Полное имя"
+              },
+              "company_id": {
+                "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+                "title": "Company Id",
+                "description": "ID компании пользователя"
+              },
+              "image_url": {
+                "anyOf": [{ "type": "string" }, { "type": "null" }],
+                "title": "Image Url",
+                "description": "URL аватара пользователя"
+              },
+              "spec": {
+                "anyOf": [{ "type": "string" }, { "type": "null" }],
+                "title": "Spec",
+                "description": "Специализация пользователя"
+              },
+              "lang": {
+                "anyOf": [{ "type": "string" }, { "type": "null" }],
+                "title": "Lang",
+                "description": "Язык интерфейса",
+                "default": "ru"
+              },
+              "is_meeting_notif": {
+                "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                "title": "Is Meeting Notif",
+                "description": "Получать уведомления о встречах"
+              },
+              "is_summary_notif": {
+                "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                "title": "Is Summary Notif",
+                "description": "Получать уведомления о сводках"
+              },
+              "role": {
+                "anyOf": [{ "type": "string" }, { "type": "null" }],
+                "title": "Role",
+                "description": "Роль пользователя"
+              },
+              "permissions": {
+                "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+                "title": "Permissions",
+                "description": "Список прав пользователя"
+              },
+              "is_invited": {
+                "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                "title": "Is Invited",
+                "description": "Приглашён ли пользователь в проект"
+              }
+            },
+            "type": "object",
+            "title": "ProjectUserBaseDTO",
+            "x-readme-ref-name": "ProjectUserBaseDTO"
+          },
+          "type": "array"
+        },
+        { "type": "null" }
+      ],
+      "title": "Members",
+      "description": "Список участников проекта"
+    }
+  },
+  "type": "object",
+  "title": "ProjectDTO",
+  "x-readme-ref-name": "ProjectDTO"
+}

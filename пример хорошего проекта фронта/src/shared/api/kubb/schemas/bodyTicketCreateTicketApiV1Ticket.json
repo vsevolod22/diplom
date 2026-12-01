@@ -1,0 +1,41 @@
+{
+  "properties": {
+    "ticket_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Ticket Id"
+    },
+    "tema": { "type": "string", "title": "Tema" },
+    "position": { "type": "string", "title": "Position" },
+    "content": { "type": "string", "title": "Content" },
+    "priority": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["low", "medium", "high", "urgent"],
+          "title": "TicketFrontendPriority",
+          "x-readme-ref-name": "TicketFrontendPriority"
+        },
+        { "type": "null" }
+      ]
+    },
+    "owner_key": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["operations", "success", "platform"],
+          "title": "TicketOwnerKey",
+          "x-readme-ref-name": "TicketOwnerKey"
+        },
+        { "type": "null" }
+      ]
+    },
+    "files": {
+      "anyOf": [{ "items": { "type": "string", "format": "binary" }, "type": "array" }, { "type": "null" }],
+      "title": "Files"
+    }
+  },
+  "type": "object",
+  "required": ["tema", "position", "content"],
+  "title": "Body_ticket-create-ticket-api-v1-ticket",
+  "x-readme-ref-name": "Body_ticket-create-ticket-api-v1-ticket"
+}

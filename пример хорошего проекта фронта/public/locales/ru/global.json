@@ -1,0 +1,177 @@
+{
+  "common": {
+    "save": "Сохранить",
+    "cancel": "Отменить",
+    "delete": "Удалить",
+    "edit": "Редактировать",
+    "close": "Закрыть",
+    "confirm": "Подтвердить",
+    "back": "Назад",
+    "next": "Далее",
+    "continue": "Продолжить",
+    "submit": "Отправить",
+    "search": "Поиск",
+    "filter": "Фильтр",
+    "sort": "Сортировать",
+    "loading": "Загрузка...",
+    "error": "Ошибка",
+    "success": "Успешно",
+    "warning": "Предупреждение",
+    "info": "Информация",
+    "yes": "Да",
+    "no": "Нет",
+    "or": "или",
+    "and": "и",
+    "all": "Все",
+    "none": "Нет",
+    "select": "Выбрать",
+    "selected": "Выбрано",
+    "upload": "Загрузить",
+    "download": "Скачать",
+    "export": "Экспорт",
+    "import": "Импорт",
+    "add": "Добавить",
+    "remove": "Удалить",
+    "clear": "Очистить",
+    "reset": "Сбросить",
+    "apply": "Применить",
+    "view": "Просмотр",
+    "preview": "Предпросмотр",
+    "settings": "Настройки",
+    "expand": "Развернуть",
+    "collapse": "Свернуть"
+  },
+  "navigation": {
+    "home": "Главная",
+    "dashboard": "Панель",
+    "main": "Главная",
+    "meetings": "История",
+    "projects": "Мои проекты",
+    "company": "Компания",
+    "admin_panel": "Административная панель",
+    "admin_overview": "Главная",
+    "admin_companies": "Компании",
+    "admin_support": "Поддержка",
+    "admin_about": "О нас",
+    "admin_links": "Ссылки",
+    "settings": "Настройки",
+    "profile": "Профиль",
+    "help_center": "Поддержка",
+    "logout": "Выход",
+    "logout_confirm_title": "Вы точно хотите выйти из аккаунта?",
+    "login": "Вход"
+  },
+  "status": {
+    "active": "Активно",
+    "inactive": "Неактивно",
+    "completed": "Завершено",
+    "pending": "Ожидание",
+    "in_progress": "В процессе",
+    "failed": "Не удалось",
+    "success": "Успешно",
+    "cancelled": "Отменено"
+  },
+  "time": {
+    "today": "Сегодня",
+    "yesterday": "Вчера",
+    "tomorrow": "Завтра",
+    "week": "Неделя",
+    "month": "Месяц",
+    "year": "Год",
+    "now": "Сейчас",
+    "ago": "назад",
+    "in": "через",
+    "days": "дней",
+    "hours": "часов",
+    "minutes": "минут",
+    "seconds": "секунд"
+  },
+  "validation": {
+    "required": "Это поле обязательно",
+    "invalid_email": "Неверный формат email",
+    "invalid_password": "Пароль должен содержать минимум 8 символов",
+    "passwords_not_match": "Пароли не совпадают",
+    "min_length": "Минимальная длина: {{count}} символов",
+    "max_length": "Максимальная длина: {{count}} символов",
+    "invalid_format": "Неверный формат"
+  },
+  "messages": {
+    "save_success": "Изменения успешно сохранены",
+    "save_error": "Не удалось сохранить изменения",
+    "delete_success": "Успешно удалено",
+    "delete_error": "Не удалось удалить",
+    "delete_confirm": "Вы уверены, что хотите удалить это?",
+    "upload_success": "Файл успешно загружен",
+    "upload_error": "Не удалось загрузить файл",
+    "network_error": "Ошибка сети. Проверьте подключение к интернету",
+    "server_error": "Ошибка сервера. Попробуйте позже",
+    "no_data": "Нет данных",
+    "no_results": "Ничего не найдено"
+  },
+  "unsaved_changes": {
+    "title": "Изменения в проекте не сохранены. Сохранить изменения?",
+    "confirm": "Да",
+    "cancel": "Нет"
+  },
+  "user_search": {
+    "placeholder": "Поиск по имени или email",
+    "empty": "Введите запрос для поиска",
+    "no_results": "Пользователи не найдены"
+  },
+  "time_picker": {
+    "label": "Время",
+    "placeholder": "Выберите время",
+    "input_placeholder": "ЧЧ:ММ",
+    "close": "Закрыть"
+  },
+  "media_player": {
+    "play": "Смотреть",
+    "pause": "Пауза",
+    "seek_backward": "Назад {{seconds}} сек",
+    "seek_forward": "Вперед {{seconds}} сек",
+    "volume": "Звук",
+    "fullscreen": "Полный экран",
+    "settings": "Настройки",
+    "speed": "Скорость"
+  },
+  "participants": {
+    "count_one": "{{count}} человек",
+    "count_few": "{{count}} человека",
+    "count_many": "{{count}} человек",
+    "count_other": "{{count}} человек"
+  },
+  "roles": {
+    "super_admin": "Создатель",
+    "admin": "Администратор",
+    "user": "Участник"
+  },
+  "file_size": {
+    "units": ["Б", "КБ", "МБ", "ГБ"]
+  },
+  "date": {
+    "today": "Сегодня",
+    "yesterday": "Вчера",
+    "days_ago_one": "{{count}} день назад",
+    "days_ago_few": "{{count}} дня назад",
+    "days_ago_many": "{{count}} дней назад",
+    "days_ago_other": "{{count}} дней назад"
+  },
+  "relative": {
+    "just_now": "только что",
+    "minutes_one": "{{count}} мин",
+    "minutes_few": "{{count}} мин",
+    "minutes_many": "{{count}} мин",
+    "minutes_other": "{{count}} мин",
+    "hours_one": "{{count}} ч",
+    "hours_few": "{{count}} ч",
+    "hours_many": "{{count}} ч",
+    "hours_other": "{{count}} ч",
+    "days_one": "{{count}} д",
+    "days_few": "{{count}} д",
+    "days_many": "{{count}} д",
+    "days_other": "{{count}} д"
+  },
+  "user_avatar": {
+    "alt": "Аватар пользователя"
+  }
+}

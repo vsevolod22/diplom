@@ -118,7 +118,9 @@ test('malformed, duplicate, unresolved, self and incoming-root edges omit the en
     { ref: osRef, dependsOn: [pkgRef, pkgRef] }, { ref: osRef, dependsOn: Array(1) }]) {
     assert.deepEqual(parsePublic({ ...base, dependencies: [validRow, invalidRow] }), noGraph);
   }
-  for (const dependencies of [null, {}, [validRow, , { ref: pkgRef }]]) {
+  const sparseDependencies: { ref: string; dependsOn?: string[] }[] = [validRow];
+  sparseDependencies[2] = { ref: pkgRef };
+  for (const dependencies of [null, {}, sparseDependencies]) {
     assert.deepEqual(parsePublic({ ...base, dependencies }), noGraph);
   }
   assert.deepEqual(parsePublic({ ...base, dependencies: [validRow], components: [
@@ -171,7 +173,8 @@ test('only recognized public bindings can retain a graph; legacy SBOM parsing is
   ] } } };
   const legacySbom = parseImageSbom(boundRaw, `${target.registry}/${target.repository}@${target.digest}`, 'linux/amd64', legacyBinding);
   assert.equal(legacySbom.dependencyGraph, undefined);
-  const { secret: _secret, ...archive } = publicReport();
+  const archive = publicReport();
+  delete archive.secret;
   const legacyReport = { ...archive, receipt: legacyReceipt, sbom: { outcome: 'checked' as const, sbom: legacySbom } };
   validateArchiveReport(legacyReport, ['sbom']);
   assert.throws(() => validateArchiveReport({ ...legacyReport, sbom: { outcome: 'checked', sbom: {

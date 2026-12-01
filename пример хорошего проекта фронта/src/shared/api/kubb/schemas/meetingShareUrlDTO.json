@@ -1,0 +1,23 @@
+{
+  "properties": {
+    "all_members": {
+      "type": "boolean",
+      "title": "All Members",
+      "description": "Поделиться со всеми участниками",
+      "default": false
+    },
+    "user_ids": {
+      "anyOf": [{ "items": { "type": "string", "format": "uuid" }, "type": "array" }, { "type": "null" }],
+      "title": "User Ids",
+      "description": "ID пользователей"
+    },
+    "emails": {
+      "anyOf": [{ "items": { "type": "string", "format": "email" }, "type": "array" }, { "type": "null" }],
+      "title": "Emails",
+      "description": "Email получателей"
+    }
+  },
+  "type": "object",
+  "title": "MeetingShareUrlDTO",
+  "x-readme-ref-name": "MeetingShareUrlDTO"
+}

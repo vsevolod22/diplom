@@ -1,0 +1,250 @@
+{
+  "properties": {
+    "to_do": {
+      "items": {
+        "properties": {
+          "id": {
+            "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+            "title": "Id",
+            "description": "ID задачи"
+          },
+          "content": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Content",
+            "description": "Текст задачи",
+            "default": ""
+          },
+          "due": {
+            "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+            "title": "Due",
+            "description": "Срок выполнения"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["low", "medium", "high"],
+                "title": "Priority",
+                "x-readme-ref-name": "Priority"
+              },
+              { "type": "null" }
+            ],
+            "description": "Приоритет задачи",
+            "default": "high"
+          },
+          "tags": {
+            "items": { "type": "string" },
+            "type": "array",
+            "title": "Tags",
+            "description": "Список тегов задачи"
+          },
+          "assignee_users": {
+            "anyOf": [
+              {
+                "items": {
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "title": "Id",
+                      "description": "ID пользователя"
+                    },
+                    "email": {
+                      "anyOf": [
+                        { "type": "string", "maxLength": 255, "format": "email" },
+                        { "type": "null" }
+                      ],
+                      "title": "Email",
+                      "description": "Email пользователя",
+                      "default": ""
+                    },
+                    "is_delete": {
+                      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                      "title": "Is Delete",
+                      "description": "Флаг удаления пользователя",
+                      "default": false
+                    },
+                    "is_superuser": {
+                      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                      "title": "Is Superuser",
+                      "description": "Является ли пользователь суперпользователем",
+                      "default": false
+                    },
+                    "full_name": {
+                      "anyOf": [{ "type": "string", "maxLength": 255 }, { "type": "null" }],
+                      "title": "Full Name",
+                      "description": "Полное имя"
+                    },
+                    "company_id": {
+                      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+                      "title": "Company Id",
+                      "description": "ID компании пользователя"
+                    },
+                    "image_url": {
+                      "anyOf": [{ "type": "string" }, { "type": "null" }],
+                      "title": "Image Url",
+                      "description": "URL аватара пользователя"
+                    },
+                    "spec": {
+                      "anyOf": [{ "type": "string" }, { "type": "null" }],
+                      "title": "Spec",
+                      "description": "Специализация пользователя"
+                    },
+                    "lang": {
+                      "anyOf": [{ "type": "string" }, { "type": "null" }],
+                      "title": "Lang",
+                      "description": "Язык интерфейса",
+                      "default": "ru"
+                    },
+                    "is_meeting_notif": {
+                      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                      "title": "Is Meeting Notif",
+                      "description": "Получать уведомления о встречах"
+                    },
+                    "is_summary_notif": {
+                      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                      "title": "Is Summary Notif",
+                      "description": "Получать уведомления о сводках"
+                    },
+                    "role": {
+                      "anyOf": [{ "type": "string" }, { "type": "null" }],
+                      "title": "Role",
+                      "description": "Роль пользователя"
+                    },
+                    "permissions": {
+                      "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+                      "title": "Permissions",
+                      "description": "Список прав пользователя"
+                    }
+                  },
+                  "type": "object",
+                  "title": "UserBaseDTO",
+                  "x-readme-ref-name": "UserBaseDTO"
+                },
+                "type": "array"
+              },
+              { "type": "null" }
+            ],
+            "title": "Assignee Users",
+            "description": "Назначенные пользователи (полные данные)"
+          }
+        },
+        "type": "object",
+        "title": "ToDoWithUsersDataDTO",
+        "x-readme-ref-name": "ToDoWithUsersDataDTO"
+      },
+      "type": "array",
+      "title": "To Do",
+      "description": "Список задач с данными пользователей"
+    },
+    "contain": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Contain",
+      "description": "Краткое содержание"
+    },
+    "summary": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Summary",
+      "description": "Основной summary текста"
+    },
+    "transcribe": {
+      "anyOf": [
+        {
+          "items": {
+            "properties": {
+              "chunk_number": { "type": "integer", "title": "Chunk Number", "description": "Номер чанка" },
+              "texts": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "properties": {
+                        "speaker": {
+                          "anyOf": [{ "type": "integer" }, { "type": "string" }],
+                          "title": "Speaker",
+                          "description": "Идентификатор или имя спикера",
+                          "default": 0
+                        },
+                        "start": {
+                          "type": "number",
+                          "title": "Start",
+                          "description": "Время начала сегмента (сек)",
+                          "default": 0
+                        },
+                        "end": {
+                          "type": "number",
+                          "title": "End",
+                          "description": "Время окончания сегмента (сек)",
+                          "default": 0
+                        },
+                        "text": {
+                          "type": "string",
+                          "title": "Text",
+                          "description": "Распознанный текст сегмента",
+                          "default": ""
+                        }
+                      },
+                      "type": "object",
+                      "title": "SpeakDTO",
+                      "x-readme-ref-name": "SpeakDTO"
+                    },
+                    "type": "array"
+                  },
+                  { "type": "null" }
+                ],
+                "title": "Texts",
+                "description": "Список сегментов речи в чанке"
+              }
+            },
+            "type": "object",
+            "required": ["chunk_number"],
+            "title": "ChunkDTO",
+            "x-readme-ref-name": "ChunkDTO"
+          },
+          "type": "array"
+        },
+        { "type": "null" }
+      ],
+      "title": "Transcribe",
+      "description": "Транскрипция"
+    },
+    "analysis": {
+      "anyOf": [{ "additionalProperties": true, "type": "object" }, { "type": "null" }],
+      "title": "Analysis",
+      "description": "Дополнительный анализ"
+    },
+    "is_finish": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Finish",
+      "description": "Флаг завершения обработки summary",
+      "default": false
+    },
+    "status": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Status",
+      "description": "Текущий статус обработки"
+    },
+    "summary_status": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Summary Status",
+      "description": "Этап формирования summary"
+    },
+    "overall_progress": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "Overall Progress",
+      "description": "Общий прогресс (0-100)"
+    },
+    "processed_chunks": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "Processed Chunks",
+      "description": "Количество обработанных чанков"
+    },
+    "total_chunks": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "Total Chunks",
+      "description": "Общее количество чанков"
+    }
+  },
+  "type": "object",
+  "title": "SummaryToFrontDTO",
+  "x-readme-ref-name": "SummaryToFrontDTO"
+}

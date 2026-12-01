@@ -1,0 +1,28 @@
+{
+  "properties": {
+    "user_id": { "type": "string", "format": "uuid", "title": "User Id", "description": "ID пользователя" },
+    "role": { "type": "string", "title": "Role", "description": "Роль пользователя", "default": "" },
+    "access_token": { "type": "string", "title": "Access Token", "description": "Access токен" },
+    "refresh_token": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Refresh Token",
+      "description": "Refresh токен"
+    },
+    "access_ttl": {
+      "type": "integer",
+      "title": "Access Ttl",
+      "description": "Время жизни access токена (в секундах)",
+      "default": 0
+    },
+    "refresh_ttl": {
+      "type": "integer",
+      "title": "Refresh Ttl",
+      "description": "Время жизни refresh токена (в секундах)",
+      "default": 0
+    }
+  },
+  "type": "object",
+  "required": ["user_id", "access_token"],
+  "title": "TokensDTO",
+  "x-readme-ref-name": "TokensDTO"
+}

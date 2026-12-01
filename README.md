@@ -68,7 +68,7 @@ allowlisted код сервера для 409 вместо одной тольк�
 - [Точный итог, очистка и оставшиеся ограничения](docs/completion-20261111/45-current.md).
 - Старые incident/recovery документы не разрешают повтор использованных команд.
 
-[Документация и evidence](docs/README.md) · [Deployment](docs/deployment.md)
+[Материалы к защите](docs/diploma-submission.md) · [Документация и evidence](docs/README.md) · [Deployment](docs/deployment.md)
 
 ## Пользовательский путь
 
@@ -115,6 +115,8 @@ pnpm build:admin
 
 `pnpm check` объединяет основные проверки и сборки; это не deployment acceptance.
 `pnpm test:e2e` — mock Chromium; нужен установленный Playwright Chromium.
+`pnpm test:e2e:comparison` отдельно проверяет сравнение, хронологию и сценарий
+поиска пакета на фикстурах. Команда сама поднимает изолированный Vite на `4179`.
 `pnpm test:report-integration` — временный Nest API/SQLite и synthetic report,
 не Trivy/Docker/LLM. Native scanner/provider/runtime-проверки — отдельный scope.
 Известные Vite large-chunk warnings не объявлены исправленными этой очисткой.

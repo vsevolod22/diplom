@@ -1,0 +1,78 @@
+{
+  "native": true,
+  "screenshots": false,
+  "requests": 64,
+  "blocked": 0,
+  "samples": [
+    {
+      "busy": "false",
+      "articles": 2,
+      "failed": 2,
+      "noAnswer": 2,
+      "alerts": 0,
+      "refreshEnabled": true,
+      "selects": [
+        {
+          "id": "finding-filter",
+          "severityOptions": [
+            "all"
+          ]
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": [
+            "HIGH",
+            "CRITICAL"
+          ]
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        },
+        {
+          "id": "",
+          "severityOptions": []
+        }
+      ]
+    }
+  ],
+  "account": {
+    "identityVisible": true,
+    "preferences": 1,
+    "details": 4,
+    "passwordFields": 4,
+    "overflow": 0
+  },
+  "filter": {
+    "exercised": true,
+    "rows": 25
+  },
+  "runnerErrors": [
+    "Error"
+  ],
+  "browserClosed": true
+}

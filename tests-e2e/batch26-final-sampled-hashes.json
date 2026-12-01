@@ -1,0 +1,8 @@
+{
+  "tests-vite/ui/scans/chatBatch26.test.tsx": "de208316b73d0e9a9c8a01bdf980d7d1026eaa9e47eb695cbe679c26050c9460",
+  "tests-e2e/batch26-chat.renderer.html": "26a2289f571e54363bde2bb665a84c9621b8fe16e8824ce2fe36a8a7e01c451a",
+  "tests-e2e/batch26-chat.renderer.tsx": "8dfd09b91ed2a60dff09067da9dfe13581a209aa813399ac0360faf14b3b8646",
+  "tests-e2e/batch26-chat.mock.mjs": "06e18ae2394003d977e7e01c7cce1dca0e0e10a02b71c8750f74f0ba1ad3c85d",
+  "tests-e2e/batch26-types.tsconfig.json": "b016cbda54f5f56575985a7620402a50a9d623b21e9559589344c0547eeac8f5",
+  "src/features/scans/ScanChatPanel.tsx": "8c0818b3d0d6b3672caa60aec8dc027597b080f8630414d51c208e97285676ec"
+}

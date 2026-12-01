@@ -1,0 +1,9 @@
+{
+  "properties": {
+    "detail": { "type": "string", "title": "Detail", "description": "Сообщение о результате операции" }
+  },
+  "type": "object",
+  "required": ["detail"],
+  "title": "CredMessageDTO",
+  "x-readme-ref-name": "CredMessageDTO"
+}

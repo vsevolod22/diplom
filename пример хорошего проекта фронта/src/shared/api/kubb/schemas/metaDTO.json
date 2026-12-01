@@ -1,0 +1,47 @@
+{
+  "properties": {
+    "meeting_id": { "type": "string", "format": "uuid", "title": "Meeting Id", "description": "ID встречи" },
+    "user_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "User Id",
+      "description": "ID пользователя"
+    },
+    "created_at": { "type": "number", "title": "Created At", "description": "Timestamp создания" },
+    "finalized_at": {
+      "anyOf": [{ "type": "number" }, { "type": "null" }],
+      "title": "Finalized At",
+      "description": "Timestamp завершения"
+    },
+    "is_finalized": { "type": "boolean", "title": "Is Finalized", "description": "Флаг завершения" },
+    "video_mime": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Video Mime",
+      "description": "MIME видео"
+    },
+    "audio_mime": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Audio Mime",
+      "description": "MIME аудио"
+    },
+    "timeslice_ms": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "Timeslice Ms",
+      "description": "Размер чанка"
+    },
+    "expected_last_seq": {
+      "type": "integer",
+      "title": "Expected Last Seq",
+      "description": "Ожидаемый последний seq"
+    },
+    "from_init_duration_ms": {
+      "anyOf": [{ "type": "number" }, { "type": "null" }],
+      "title": "From Init Duration Ms",
+      "description": "Длительность с момента старта",
+      "default": 0
+    }
+  },
+  "type": "object",
+  "required": ["meeting_id", "created_at", "is_finalized"],
+  "title": "MetaDTO",
+  "x-readme-ref-name": "MetaDTO"
+}

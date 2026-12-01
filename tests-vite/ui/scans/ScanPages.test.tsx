@@ -524,9 +524,11 @@ describe('scan UI fixture versus unavailable production', () => {
     await user.click(trigger);
     const dialog = screen.getByRole('dialog', { name: 'Ограничения проверки' });
     expect(dialog).toBeVisible();
-    expect(dialog).toHaveTextContent('Ограничены размер образа и отдельных файлов');
-    expect(dialog).toHaveTextContent('Найденная в каталоге версия может не пройти эти ограничения');
-    expect(dialog).toHaveTextContent('образ Linux amd64 из публичного Docker Hub, не работающий контейнер и не сервер');
+    expect(dialog).toHaveTextContent('Ограничены размер образа и файлов, число слоёв, время обработки и место на диске');
+    expect(dialog).toHaveTextContent('Если сервер сообщает о превышении, выберите меньшую сборку');
+    expect(dialog).toHaveTextContent('Проверяем образы Linux amd64 из публичного Docker Hub');
+    expect(dialog).toHaveTextContent('Точная сборка появится в отчёте после подтверждения сервером');
+    expect(dialog).toHaveTextContent('Проверяем образ, не работающий контейнер и не сервер');
     expect(dialog).toHaveTextContent('Список пакетов не заменяет проверку уязвимостей');
     expect(dialog).toHaveTextContent('Перед передачей данных внешнему провайдеру запросим согласие');
     await user.keyboard('{Escape}');

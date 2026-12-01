@@ -1,0 +1,66 @@
+{
+  "properties": {
+    "id": { "type": "string", "format": "uuid", "title": "Id", "description": "ID записи" },
+    "item_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Item Id",
+      "description": "ID встречи"
+    },
+    "user_id": { "type": "string", "format": "uuid", "title": "User Id", "description": "ID пользователя" },
+    "created_at": {
+      "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+      "title": "Created At",
+      "description": "Дата создания"
+    },
+    "role": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["super_admin", "admin", "user"],
+          "title": "AllRoles",
+          "x-readme-ref-name": "AllRoles"
+        },
+        { "type": "null" }
+      ],
+      "description": "Роль пользователя"
+    },
+    "permissions": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string",
+            "enum": [
+              "edit",
+              "view",
+              "delete",
+              "role/edit",
+              "perm/edit",
+              "task/add",
+              "task/edit",
+              "task/view",
+              "task/delete",
+              "file/load",
+              "note/post",
+              "note/edit",
+              "note/view",
+              "note/delete",
+              "note/perm/edit",
+              "note/role/edit",
+              "chat"
+            ],
+            "title": "AllPermissions",
+            "x-readme-ref-name": "AllPermissions"
+          },
+          "type": "array"
+        },
+        { "type": "null" }
+      ],
+      "title": "Permissions",
+      "description": "Список прав"
+    }
+  },
+  "type": "object",
+  "required": ["id", "user_id"],
+  "title": "MeetingUserDTO",
+  "x-readme-ref-name": "MeetingUserDTO"
+}

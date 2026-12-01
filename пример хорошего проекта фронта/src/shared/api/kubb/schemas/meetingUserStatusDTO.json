@@ -1,0 +1,54 @@
+{
+  "properties": {
+    "id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Id",
+      "description": "ID записи"
+    },
+    "role": {
+      "type": "string",
+      "enum": ["super_admin", "admin", "user"],
+      "title": "AllRoles",
+      "x-readme-ref-name": "AllRoles",
+      "description": "Роль"
+    },
+    "permissions": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string",
+            "enum": [
+              "edit",
+              "view",
+              "delete",
+              "role/edit",
+              "perm/edit",
+              "task/add",
+              "task/edit",
+              "task/view",
+              "task/delete",
+              "file/load",
+              "note/post",
+              "note/edit",
+              "note/view",
+              "note/delete",
+              "note/perm/edit",
+              "note/role/edit",
+              "chat"
+            ],
+            "title": "AllPermissions",
+            "x-readme-ref-name": "AllPermissions"
+          },
+          "type": "array"
+        },
+        { "type": "null" }
+      ],
+      "title": "Permissions",
+      "description": "Права"
+    }
+  },
+  "type": "object",
+  "required": ["role"],
+  "title": "MeetingUserStatusDTO",
+  "x-readme-ref-name": "MeetingUserStatusDTO"
+}

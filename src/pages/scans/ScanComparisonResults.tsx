@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import {
@@ -13,6 +13,9 @@ import {
   type SbomRow,
   type VulnRow,
 } from './scanComparison';
+import { ScanPackageComparison } from './ScanPackageComparison';
+import { evaluateReleaseDecision } from './scanReleasePolicy';
+import { ScanReleaseSummary } from './ScanReleaseSummary';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -184,10 +187,16 @@ const vulnValue = (row: VulnRow) => `${row.installedVersion} / ${row.severity}`;
 
 type Reassessment = { active: boolean; toggleTo: string };
 
-function CveDelta({ a, b, reassessment }: { a: ScanSnapshot; b: ScanSnapshot; reassessment: Reassessment }) {
+function CveDelta({
+  result,
+  reassessment,
+  offerReassessment,
+}: {
+  result: ReturnType<typeof compareVulnerabilities>;
+  reassessment: Reassessment;
+  offerReassessment: boolean;
+}) {
   const reevaluating = reassessment.active;
-  const result = reevaluating ? compareCveReassessment(a, b) : compareVulnerabilities(a, b);
-  const offerReassessment = !reevaluating && !result.delta && canReassessCve(a, b);
   return (
     <section aria-labelledby="compare-cve" className="scan-compare__delta">
       <h2 id="compare-cve">{reevaluating ? 'Переоценка одной сборки (CVE)' : 'Уязвимости (CVE)'}</h2>
@@ -275,8 +284,7 @@ function CveDelta({ a, b, reassessment }: { a: ScanSnapshot; b: ScanSnapshot; re
   );
 }
 
-function SbomDelta({ a, b }: { a: ScanSnapshot; b: ScanSnapshot }) {
-  const result = compareInventories(a, b);
+function SbomDelta({ result }: { result: ReturnType<typeof compareInventories> }) {
   return (
     <section aria-labelledby="compare-sbom" className="scan-compare__delta">
       <h2 id="compare-sbom">Состав пакетов (SBOM)</h2>
@@ -358,8 +366,43 @@ export function ScanComparisonResults({
   followup?: ReactNode;
   supplement?: ReactNode;
 }) {
+  const [mode, setMode] = useState<'categories' | 'packages'>('categories');
+  const outputId = useId();
+  const reevaluating = reassessment.active;
+  const targetA = pinnedTarget(a.status);
+  const targetB = pinnedTarget(b.status);
+  const canSwitchMode = !reevaluating && targetA && targetB && targetA.digest !== targetB.digest;
+  const cve = useMemo(
+    () => (reevaluating ? compareCveReassessment(a, b) : compareVulnerabilities(a, b)),
+    [a, b, reevaluating],
+  );
+  const inventory = useMemo(() => compareInventories(a, b), [a, b]);
+  const releaseDecision = useMemo(
+    () => evaluateReleaseDecision([a, b], cve, reevaluating),
+    [a, b, cve, reevaluating],
+  );
+  const reports = {
+    A: `${listPath}/${encodeURIComponent(a.status.scanId)}`,
+    B: `${listPath}/${encodeURIComponent(b.status.scanId)}`,
+  };
+  const offerReassessment = !reevaluating && !cve.delta && canReassessCve(a, b);
+  const categories = (
+    <div className="scan-compare__columns">
+      <CveDelta result={cve} reassessment={reassessment} offerReassessment={offerReassessment} />
+      <SbomDelta result={inventory} />
+    </div>
+  );
+
   return (
     <>
+      {releaseDecision ? (
+        <ScanReleaseSummary
+          decision={releaseDecision}
+          snapshots={[a, b]}
+          inventory={inventory}
+          reports={reports}
+        />
+      ) : null}
       <section className="scan-compare__builds" aria-labelledby="compare-builds">
         <header className="scan-compare__builds-heading">
           <h2 id="compare-builds">Сборки A → B</h2>
@@ -371,10 +414,37 @@ export function ScanComparisonResults({
         </div>
       </section>
       {followup}
-      <div className="scan-compare__columns">
-        <CveDelta a={a} b={b} reassessment={reassessment} />
-        <SbomDelta a={a} b={b} />
-      </div>
+      {canSwitchMode ? (
+        <div className="scan-compare-mode">
+          <div className="scan-compare-mode__controls" role="group" aria-label="Режим сравнения">
+            <button
+              type="button"
+              aria-controls={outputId}
+              aria-pressed={mode === 'categories'}
+              onClick={() => setMode('categories')}
+            >
+              По категориям
+            </button>
+            <button
+              type="button"
+              aria-controls={outputId}
+              aria-pressed={mode === 'packages'}
+              onClick={() => setMode('packages')}
+            >
+              По пакетам
+            </button>
+          </div>
+          <div id={outputId}>
+            {mode === 'packages' ? (
+              <ScanPackageComparison cve={cve} inventory={inventory} reports={reports} />
+            ) : (
+              categories
+            )}
+          </div>
+        </div>
+      ) : (
+        categories
+      )}
       {supplement}
     </>
   );

@@ -1,0 +1,102 @@
+.scan-release-summary {
+  overflow-wrap: anywhere;
+}
+
+.scan-release-summary__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.scan-release-summary__outcome {
+  padding: 1px 8px;
+  border: 1px solid var(--wb-control);
+  border-radius: 6px;
+  color: var(--wb-text);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.scan-release-summary__outcome[data-outcome='FAIL'] {
+  background: var(--wb-raised);
+  border-color: currentColor;
+}
+
+.scan-release-summary__rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scan-release-summary__rules li {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding-block-start: 8px;
+  border-top: 1px solid var(--wb-line);
+}
+
+.scan-release-summary__mixed,
+.scan-release-summary__package-result:not(:empty) {
+  display: grid;
+  gap: 4px;
+  padding: 8px 12px;
+  border-inline-start: 2px solid var(--wb-control);
+  background: var(--wb-raised);
+}
+
+.scan-release-summary__mixed h3 {
+  font-weight: 700;
+}
+
+.scan-release-summary__bulletin {
+  border-top: 1px solid var(--wb-line);
+}
+
+.scan-release-summary__bulletin summary {
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.scan-release-summary__fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scan-release-summary__fields label {
+  display: grid;
+  flex: 1 1 9rem;
+  gap: 4px;
+  min-width: 0;
+}
+
+.scan-release-summary__fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--wb-control);
+  border-radius: 8px;
+  background: var(--wb-canvas);
+  color: var(--wb-text);
+  font-size: 1rem;
+}
+
+.scan-release-summary__fields button {
+  min-height: 44px;
+  white-space: normal;
+}
+
+.scan-release-summary :is(a, button, summary, input, select):focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 3px;
+}

@@ -1,0 +1,14 @@
+{
+  "properties": {
+    "email": {
+      "type": "string",
+      "format": "email",
+      "title": "Email",
+      "description": "Email адрес пользователя"
+    }
+  },
+  "type": "object",
+  "required": ["email"],
+  "title": "EmailDTO",
+  "x-readme-ref-name": "EmailDTO"
+}

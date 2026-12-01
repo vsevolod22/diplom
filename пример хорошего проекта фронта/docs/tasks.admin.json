@@ -1,0 +1,323 @@
+{
+  "agent_instructions": {
+    "before_start": [
+      "Прочитай `AGENTS.md`, `rpd.admin.md`, `rpd.refactoring.md`, `tasks.admin.json`, `progress-admin.md`, relevant docs в `docs/**` и `vitepress-docs/docs/**`.",
+      "Посмотри `src/features/company/**`, `src/features/help-center/**`, `src/features/dashboard/**`, `src/pages/dashboard/settings/**` и `src/app/providers/layout/**` только как reference zones для паттернов и анализа границ.",
+      "Примени правила из `$juniors-best-practice`, `$react`, `$react-hook-form`, `$tanstack-query`, `$zod` и `$zustand-state-management` как source-of-truth для качества изменений.",
+      "Выбери ОДНУ задачу со статусом `pending` и наивысшим приоритетом.",
+      "Проверь, что все `dependencies` выбранной задачи имеют статус `done`."
+    ],
+    "during_work": [
+      "Работай только над выбранной задачей и не смешивай несколько admin waves в одном проходе.",
+      "Admin-panel должна строиться как отдельная feature-зона из существующего project shell и ownership-паттернов, а не из параллельного mini-app или новой дизайн-системы.",
+      "Page/route layer должен оставаться thin; feature entry владеет screen assembly; TanStack Query владеет server state; RHF + Zod владеют form state; Zustand допустим только для coarse-grained flow state.",
+      "`src/features/admin/**` не должна иметь direct runtime imports из других `src/features/**`; если нужен общий код, сначала делай bounded extraction в `src/shared/**` или оставляй admin-local implementation.",
+      "Пока backend для части admin-flow отсутствует, допускается временный `Mock Service Worker`, но только как transport mock поверх согласованного contract, а не как источник произвольных данных.",
+      "Не редактируй generated Kubb файлы вручную.",
+      "Не копируй целиком `CompanyPageFeature`, `HelpCenterView`, `SettingsPage` или layout-компоненты; допускается только bounded extraction в `shared` или отдельная admin-local реализация.",
+      "Если API contract слабый или отсутствует, сначала фиксируй это в OpenAPI/Kubb или в одном явном boundary owner-е; не размазывай permissive guards по UI.",
+      "Не создавай новые god-hooks, god-stores, neutral shims, faux API wrappers или broad public barrels без реальной архитектурной причины.",
+      "Не трогай несвязанные модули вне admin scope, кроме вынужденных import fixes или bounded extraction в `shared`."
+    ],
+    "before_finish": [
+      "Выполни ВСЕ `test_steps` выбранной задачи.",
+      "Меняй `status` на `done` только после успешной проверки.",
+      "Добавь короткий summary в `progress-admin.md`.",
+      "Не удаляй задачи и не меняй их формулировки без отдельного запроса."
+    ]
+  },
+  "tasks": [
+    {
+      "id": "TASK-ADMIN-001",
+      "category": "analysis",
+      "priority": "critical",
+      "description": "Собрать execution matrix для internal admin-panel: разметить reuse-кандидатов из `layout/dashboard/company/help-center/settings`, перечислить текущие OpenAPI/Kubb contracts и явные backend gaps для overview, company detail, support inbox и links registry.",
+      "acceptance_criteria": [
+        "Есть явный artifact в `progress-admin.md` или связанном документе, где перечислены reference zones, anti-goals, direct boundary bans и gaps по каждому admin разделу.",
+        "Отдельно перечислены уже существующие canonical contracts: companies CRUD, company users, ticket create, meetings list.",
+        "Отдельно перечислены contract gaps: overview aggregates, support inbox/status, links CRUD, tags/comments, Grafana link, company logo и participant import validation result."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить, что матрица покрывает `src/app/providers/layout/**`, `src/features/company/**`, `src/features/help-center/**`, `src/features/dashboard/**`, `src/pages/dashboard/settings/**` и `src/shared/api/schema/main.yaml`.",
+        "Шаг 2: Выборочно сверить минимум 10 файлов из матрицы с реальным кодом.",
+        "Шаг 3: Убедиться, что по каждому admin разделу указан reference owner, boundary verdict и запрет на direct feature-to-feature imports."
+      ],
+      "dependencies": [],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-002",
+      "category": "infrastructure",
+      "priority": "critical",
+      "description": "Спроектировать и/или внедрить admin route/shell contract: отдельный `/admin/**` namespace, thin `pages/admin/**`, вход только по прямой ссылке и reuse существующего dashboard layout без fork-а.",
+      "acceptance_criteria": [
+        "Admin routes имеют отдельный namespace и не размазываются случайными `if admin` ветками по текущим dashboard pages.",
+        "Текущий layout и dashboard shell переиспользуются без копирования JSX/стилей.",
+        "Для входа в админку нет отдельного пункта в основном dashboard sidebar; доступ идет только по прямой ссылке, а внутренняя admin-навигация не дублирует `LayoutSidebar`."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`, если задача затрагивает runtime-код.",
+        "Шаг 2: Проверить, что `pages/admin/**` остаются thin wrappers и не держат query/form/store orchestration.",
+        "Шаг 3: Выборочно открыть router/layout/sidebar код и убедиться, что вход в админку идет только по прямой ссылке, а reuse/layout ownership остались явными."
+      ],
+      "dependencies": ["TASK-ADMIN-001"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-003",
+      "category": "infrastructure",
+      "priority": "critical",
+      "description": "Зафиксировать admin backend contract register и boundary strategy: определить, какие admin flows идут через существующие generated Kubb contracts, какие требуют расширения OpenAPI, а какие нуждаются во временном одном boundary owner-е до обновления API.",
+      "acceptance_criteria": [
+        "Для каждого admin flow есть verdict `reuse generated` / `extend OpenAPI` / `temporary boundary owner`.",
+        "Для flows без backend отдельно зафиксирован verdict по временному `MSW` handler contract.",
+        "Нет расплывчатого плана с локальными DTO/shadow query keys вместо canonical Kubb contract.",
+        "Описание contract strategy синхронизировано с `rpd.admin.md` и задачами последующих волн."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить, что verdict дан минимум для overview metrics, companies registry/detail, member onboarding, support inbox и links registry.",
+        "Шаг 2: Убедиться, что weak contracts (`CompanyDTO.members`, company logo, ticket inbox/status) и временные `MSW` зоны описаны явно, а не скрыты в UI-плане.",
+        "Шаг 3: Если задача меняет docs/task artifacts, проверить отсутствие противоречий между `rpd.admin.md`, `tasks.admin.json` и `progress-admin.md`."
+      ],
+      "dependencies": ["TASK-ADMIN-001"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-004",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Построить admin overview boundary: period filter, metric cards, query/mapping слой для longfuse + DB aggregates и feature-level screen assembly без giant `useAdminDashboard` hook.",
+      "acceptance_criteria": [
+        "Period filter имеет явный owner boundary и не смешивает committed filter state, form state и query result в одном store.",
+        "Metric values загружаются через canonical query layer с одним boundary owner-ом для внешнего token source.",
+        "Overview screen собирается feature entry component-ом и reuse-ит существующий dashboard shell."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить, что query layer не держит UI-only state, а store не дублирует server snapshots.",
+        "Шаг 3: Выборочно пройтись по filter -> query refresh flow и убедиться, что все overview cards обновляются согласованно."
+      ],
+      "dependencies": ["TASK-ADMIN-002", "TASK-ADMIN-003"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-005",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Собрать companies registry для admin-panel: list/search/open flows, query wrappers поверх generated company contracts, screen assembly и action entrypoints без deep coupling к current `/company` page.",
+      "acceptance_criteria": [
+        "Companies registry использует generated company read contracts и не дублирует query keys вручную.",
+        "Search/filter/navigation ownership явен и не живет в page-level god-hook.",
+        "Admin runtime consumers не тянут `features/company` ни через deep imports, ни через root feature API."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить, что registry layer не импортирует runtime-код из `features/company` и либо использует `shared`, либо собственную admin-local реализацию.",
+        "Шаг 3: Выборочно открыть query wrappers и consumers и убедиться, что cache identity остается за Kubb/TanStack Query."
+      ],
+      "dependencies": ["TASK-ADMIN-002", "TASK-ADMIN-003"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-006",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Реализовать company create/edit/delete boundary для admin-panel: RHF + Zod формы поверх generated company schemas, canonical mutation flow и явное решение по logo contract без ad-hoc локальных типов.",
+      "acceptance_criteria": [
+        "Create/edit company формы используют полные `defaultValues`, `zodResolver(...)` и canonical mutation flow.",
+        "Логика delete компании централизована и не размазана по screen components.",
+        "Logo gap закрыт либо через OpenAPI/Kubb update, либо через один явный boundary owner; локальные permissive DTO не размножаются."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить create/edit/delete flows на уровне form/mutation/cache update.",
+        "Шаг 3: Убедиться, что RHF state не утекает в Zustand и что mutation echoes используются как новая dirtiness baseline."
+      ],
+      "dependencies": ["TASK-ADMIN-005"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-007",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Собрать admin company detail workspace: detail shell, company analytics by period, participants section, Grafana bridge, tags/comments и bounded screen assembly без превращения `features/company` в admin god-module.",
+      "acceptance_criteria": [
+        "Company detail screen имеет явный feature entry и bounded sections вместо одного giant hook.",
+        "Analytics, tags/comments и Grafana bridge не размазываются по page layer и не ломают current `/company` self-service flow.",
+        "Admin company detail не импортирует runtime-код из `features/company`; если что-то общее понадобилось, оно сначала вынесено в `shared`."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить, что company detail page остается thin wrapper.",
+        "Шаг 3: Выборочно открыть company detail sections и убедиться, что store/query/form ownership распределен по `AGENTS.md`, а direct imports из других feature-зон отсутствуют."
+      ],
+      "dependencies": ["TASK-ADMIN-006"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-008",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Построить participant onboarding и member management для admin company detail: импорт email+role, validation/conflicts flow, invitation lifecycle и member edit/delete без shadow-store и без дублирования server state.",
+      "acceptance_criteria": [
+        "Импорт участников имеет явную RHF + Zod boundary и не сводится к ручному textarea parsing в submit handler.",
+        "Validation/conflicts/invitation result живут в canonical mutation/query boundary, а не в ad-hoc Zustand store.",
+        "Member edit/delete reuse-ит proven company patterns, но не копирует legacy module graph целиком."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить import form/defaultValues/server-error mapping и selective update flows.",
+        "Шаг 3: Убедиться, что member table, edit/delete flows и onboarding statuses не дублируют один и тот же server snapshot в нескольких owners."
+      ],
+      "dependencies": ["TASK-ADMIN-007"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-009",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Собрать support inbox для admin-panel: list/detail/status/filter flows, attachment actions и boundary reuse из help-center без смешения пользовательского create-ticket flow и внутреннего admin inbox.",
+      "acceptance_criteria": [
+        "Admin support inbox использует отдельный owner layer и не разрастается как branch внутри `features/help-center`.",
+        "List/detail/status flows опираются на явный backend contract или временный boundary owner, если OpenAPI еще не обновлен.",
+        "Attachment handling и server-error mapping повторяют proven help-center patterns, но без direct runtime imports из `features/help-center`."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить, что support filters не триггерят query-key churn на каждую печать без committed state.",
+        "Шаг 3: Выборочно открыть support modules и убедиться, что admin runtime не импортирует `features/help-center`."
+      ],
+      "dependencies": ["TASK-ADMIN-003", "TASK-ADMIN-007"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-010",
+      "category": "refactor",
+      "priority": "medium",
+      "description": "Собрать links registry для admin-panel: list/create/edit/archive flows, section-driven UI composition и canonical query/mutation boundary без hardcoded массива ссылок в screen component.",
+      "acceptance_criteria": [
+        "Links registry имеет явный owner слой и не живет как константа внутри page/feature component.",
+        "Section/layout composition reuse-ит existing settings/dashboard patterns без их копирования.",
+        "CRUD contract для ссылок описан явно даже если backend rollout идет поэтапно."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить, что links list и edit/create flows не смешивают form state и query cache.",
+        "Шаг 3: Выборочно открыть links modules и убедиться, что там нет захардкоженного registry, который маскирует будущий server state."
+      ],
+      "dependencies": ["TASK-ADMIN-003", "TASK-ADMIN-007"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-011",
+      "category": "cleanup",
+      "priority": "high",
+      "description": "Синхронизировать admin-panel runtime/docs/public API после основных волн: убрать deep-import drift, закрыть временные shims, обновить docs/checklists и зафиксировать final reusable boundaries.",
+      "acceptance_criteria": [
+        "Admin runtime consumers используют согласованные public APIs и не зависят от случайных internals `company/help-center/dashboard`.",
+        "Docs и task artifacts отражают фактическую admin architecture, reuse boundaries и оставшиеся gaps.",
+        "Временные compatibility точки перечислены явно и не становятся скрытым постоянным contract surface."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить targeted поиск по deep imports между admin и reused feature internals.",
+        "Шаг 3: Проверить, что docs/task artifacts не противоречат текущему runtime graph."
+      ],
+      "dependencies": ["TASK-ADMIN-009", "TASK-ADMIN-010"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-012",
+      "category": "verification",
+      "priority": "critical",
+      "description": "Провести финальную verification wave admin-panel: typecheck/build/targeted regression, синхронизация RPD/tasks/progress и фиксация итогового ownership-contract для overview, companies, support и links.",
+      "acceptance_criteria": [
+        "Есть финальный summary в `progress-admin.md` с перечислением реализованных admin разделов, reuse boundaries и осознанно оставленных gaps.",
+        "Проверки проходят в актуальном состоянии репозитория.",
+        "Итоговая admin architecture соответствует `AGENTS.md`, `rpd.admin.md` и company-aligned ownership model."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить `pnpm run build`.",
+        "Шаг 3: Проверить, что `rpd.admin.md`, `tasks.admin.json`, `progress-admin.md` и `ralph.sh` синхронизированы по admin workflow."
+      ],
+      "dependencies": ["TASK-ADMIN-011"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-013",
+      "category": "analysis",
+      "priority": "high",
+      "description": "Собрать понятный feedback-артефакт по второму проходу admin-panel: визуальные gaps, смешанный язык в моках и локалях, порядок исправлений и definition of done для design/copy polish.",
+      "acceptance_criteria": [
+        "Есть отдельный документ `docs/admin/admin-feedback.md` с понятным разбором текущих проблем и очередности работ.",
+        "Feedback опирается на реальные источники проблем: shell, support mocks, links mocks, company detail mocks и `public/locales/ru/admin.json`.",
+        "Backlog расширен follow-up задачами на дизайн, локализацию моков и финальную UX/copy verification."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить, что `docs/admin/admin-feedback.md` содержит блоки про визуальное качество, русскую копию, мок-данные и definition of done.",
+        "Шаг 2: Убедиться, что в feedback упомянуты минимум `src/features/admin/shell/ui/AdminWorkspaceScreen.tsx`, `src/features/admin/support/api.ts`, `src/features/admin/links/api.ts`, `src/features/admin/companies/detail/api.ts` и `public/locales/ru/admin.json`.",
+        "Шаг 3: Проверить, что новые задачи `TASK-ADMIN-014`, `TASK-ADMIN-015` и `TASK-ADMIN-016` добавлены и логически зависят от feedback-артефакта."
+      ],
+      "dependencies": ["TASK-ADMIN-012"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-014",
+      "category": "design",
+      "priority": "high",
+      "description": "Провести дизайн-полировку admin-panel без изобретения нового UI: улучшить ширину контейнера, tabs-структуру, визуальную иерархию, filters, tables и service states, используя только существующие компоненты проекта.",
+      "acceptance_criteria": [
+        "Overview, companies, support и links читаются как единый внутренний продукт, а не как набор изолированных заглушек.",
+        "Широкий контейнер, tabs, summary-блоки, filters, tables и notices собраны только из существующих UI-компонентов проекта без добавления новых авторских кнопок и bespoke-patterns.",
+        "Дизайн остается лаконичным и удобным для операционной работы, а не превращается в отдельную admin-дизайн-систему.",
+        "Изменения остаются внутри `src/features/admin/**` и не нарушают текущие feature boundaries."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выборочно открыть код overview, companies, support и links screens и убедиться, что layout собирается из уже существующих project UI components и не вводит новый кастомный visual layer.",
+        "Шаг 3: Проверить, что filters/tables/tabs/section headers обновлены согласованно минимум в нескольких admin-разделах, а не точечно в одном месте.",
+        "Шаг 4: Проверить, что direct runtime imports из других `src/features/**` не появились."
+      ],
+      "dependencies": ["TASK-ADMIN-013"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-015",
+      "category": "localization",
+      "priority": "high",
+      "description": "Убрать английские обращения, подписи и описания из русской admin surface: очистить `ru`-локали, `MSW`/mock fixtures, fallback-строки, attachment labels, SLA-тексты и статические CTA-копии.",
+      "acceptance_criteria": [
+        "В `public/locales/ru/admin.json` не остается пользовательских английских заголовков, описаний и helper-текстов.",
+        "Mock-данные в `src/features/admin/support/api.ts`, `src/features/admin/links/api.ts`, `src/features/admin/companies/detail/api.ts` и related shell-компонентах больше не показывают английские titles/descriptions/notes в русской версии.",
+        "Default/fallback copy не обходит i18n английскими строками внутри admin components."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить `node -e \"JSON.parse(require('fs').readFileSync('public/locales/ru/admin.json','utf8'))\"`.",
+        "Шаг 3: Выполнить targeted `rg` по `src/features/admin/**` и `public/locales/ru/admin.json` и убедиться, что пользовательский английский текст в admin copy и mock fixtures убран."
+      ],
+      "dependencies": ["TASK-ADMIN-013"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-016",
+      "category": "verification",
+      "priority": "high",
+      "description": "Провести финальную UX/copy verification после design/localization pass: сверить overview, companies, support и links, обновить feedback verdict и зафиксировать остаточные риски в docs.",
+      "acceptance_criteria": [
+        "`docs/admin/admin-feedback.md` обновлен итоговым verdict по закрытым и оставшимся вопросам.",
+        "В `progress-admin.md` есть отдельный summary по design/copy pass и остаточным UX-рискам.",
+        "Русская версия admin-panel не содержит пользовательского английского текста, сохраняет правило входа только по прямой ссылке и использует только существующий UI-kit проекта."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить `pnpm run build`.",
+        "Шаг 3: Проверить синхронность `docs/admin/admin-feedback.md`, `docs/tasks.admin.json`, `docs/progress-admin.md` и актуального admin runtime/copy.",
+        "Шаг 4: Проверить, что в финальном runtime не появились новые выдуманные кнопки или отдельные admin-only UI-patterns вне существующих shared components."
+      ],
+      "dependencies": ["TASK-ADMIN-014", "TASK-ADMIN-015"],
+      "status": "done"
+    }
+  ]
+}

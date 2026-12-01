@@ -1,0 +1,23 @@
+{
+  "properties": {
+    "group_key": { "type": "string", "title": "Group Key", "description": "Ключ группы настроек" },
+    "channel": {
+      "description": "Канал уведомления",
+      "type": "string",
+      "enum": ["ws", "email"],
+      "title": "NotificationChannel",
+      "x-readme-ref-name": "NotificationChannel"
+    },
+    "mode": {
+      "description": "Режим уведомления",
+      "type": "string",
+      "enum": ["immediate", "center_only", "off"],
+      "title": "NotificationMode",
+      "x-readme-ref-name": "NotificationMode"
+    }
+  },
+  "type": "object",
+  "required": ["group_key", "channel", "mode"],
+  "title": "SettingUpdateRequestDTO",
+  "x-readme-ref-name": "SettingUpdateRequestDTO"
+}

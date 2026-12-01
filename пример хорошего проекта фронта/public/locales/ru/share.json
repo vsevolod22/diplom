@@ -1,0 +1,39 @@
+{
+  "title": "Поделиться",
+  "action": {
+    "label": "Выберите действие",
+    "email": "Отправить на почту",
+    "download": "Скачать"
+  },
+  "fileType": {
+    "label": "Выберите тип файла, который хотите экспортировать",
+    "transcript": "Transcript",
+    "summary": "Summary",
+    "todo": "To-Do",
+    "all": "Все файлы"
+  },
+  "format": {
+    "label": "Выберите формат",
+    "txt": "TXT",
+    "pdf": "PDF",
+    "docx": "DOCX",
+    "markdown": "Markdown"
+  },
+  "email": {
+    "label": "Введите почту",
+    "placeholder": "Введите почту"
+  },
+  "validation": {
+    "required_email": "Введите почту",
+    "invalid_email": "Введите корректную почту"
+  },
+  "submit": "Отправить",
+  "toast": {
+    "sending": "Отправляем...",
+    "email_success": "Письмо отправлено",
+    "email_error": "Ошибка отправки на почту",
+    "downloading": "Скачиваем...",
+    "download_success": "Файл скачан",
+    "download_error": "Ошибка скачивания файла"
+  }
+}

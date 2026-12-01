@@ -1,0 +1,9 @@
+{
+  "properties": {
+    "record": { "type": "string", "format": "binary", "title": "Record", "description": "Загружаемый файл" }
+  },
+  "type": "object",
+  "required": ["record"],
+  "title": "Body_file-upload-post-file-api-v1-meeting-meeting-id-record",
+  "x-readme-ref-name": "Body_file-upload-post-file-api-v1-meeting-meeting-id-record"
+}

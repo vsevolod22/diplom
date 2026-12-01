@@ -166,7 +166,10 @@ it('keeps pagination focused through failure and append, then hands off when the
   const reload = screen.getByRole('button', { name: 'Обновить список' });
   more.focus();
   await user.keyboard('{Enter}');
-  expect(screen.getByRole('button', { name: 'Загружаем страницу…' })).toBe(more);
+  expect(screen.getByRole('button', { name: 'Показать ещё' })).toBe(more);
+  expect(screen.getByRole('status', { name: 'Загрузка списка проверок' })).toHaveTextContent(
+    'Загружаем страницу…',
+  );
   expect(more).toHaveFocus();
   expect(more).toHaveAttribute('aria-disabled', 'true');
   expect(reload).toHaveAttribute('aria-disabled', 'true');

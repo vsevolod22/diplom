@@ -1,0 +1,6 @@
+{
+  "type": "string",
+  "enum": ["low", "medium", "high", "urgent"],
+  "title": "TicketFrontendPriority",
+  "x-readme-ref-name": "TicketFrontendPriority"
+}

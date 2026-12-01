@@ -1,0 +1,7 @@
+{
+  "type": "string",
+  "enum": ["active", "frozen", "archive"],
+  "title": "ProjectStatus",
+  "description": "Статусы встреч",
+  "x-readme-ref-name": "ProjectStatus"
+}

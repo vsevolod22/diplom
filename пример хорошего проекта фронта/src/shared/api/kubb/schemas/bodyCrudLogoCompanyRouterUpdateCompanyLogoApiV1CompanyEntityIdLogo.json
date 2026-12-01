@@ -1,0 +1,8 @@
+{
+  "properties": {
+    "file": { "anyOf": [{ "type": "string", "format": "binary" }, { "type": "null" }], "title": "File" }
+  },
+  "type": "object",
+  "title": "Body_crud logo company-router-update-company-logo-api-v1-company-entity-id-logo",
+  "x-readme-ref-name": "Body_crud_logo_company-router-update-company-logo-api-v1-company-entity-id-logo"
+}

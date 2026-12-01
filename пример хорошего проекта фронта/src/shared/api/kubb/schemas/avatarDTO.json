@@ -1,0 +1,7 @@
+{
+  "properties": { "url": { "type": "string", "title": "Url", "description": "URL изображения аватара" } },
+  "type": "object",
+  "required": ["url"],
+  "title": "AvatarDTO",
+  "x-readme-ref-name": "AvatarDTO"
+}

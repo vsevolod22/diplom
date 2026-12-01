@@ -1,0 +1,19 @@
+{
+  "native": true,
+  "screenshots": false,
+  "requests": 30,
+  "blocked": 0,
+  "samples": [],
+  "account": {
+    "identityVisible": true,
+    "preferences": 1,
+    "details": 4,
+    "passwordFields": 4,
+    "overflow": 0,
+    "preferencesOpened": true,
+    "autoSummaryValue": "off"
+  },
+  "filter": {},
+  "runnerErrors": [],
+  "browserClosed": true
+}

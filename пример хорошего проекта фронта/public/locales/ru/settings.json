@@ -1,0 +1,121 @@
+{
+  "title": "Настройки",
+  "sections": {
+    "profile": {
+      "title": "Личная информация",
+      "name_label": "ФИО",
+      "email_label": "Корпоративная почта",
+      "specialization_label": "Должность",
+      "name_placeholder": "Введите ФИО",
+      "email_placeholder": "Введите email",
+      "specialization_placeholder": "Введите специализацию",
+      "help_text": "текст помощь",
+      "avatar": {
+        "upload": "Добавить фото",
+        "delete": "Удалить",
+        "change": "Изменить"
+      },
+      "actions": {
+        "save_name": "Сохранить имя",
+        "reset_name": "Сбросить имя",
+        "save_email": "Сохранить email",
+        "reset_email": "Сбросить email"
+      }
+    },
+    "interface": {
+      "title": "Тема",
+      "themes": {
+        "dark": "Темная",
+        "light": "Светлая",
+        "system": "Системная"
+      }
+    },
+    "language": {
+      "title": "Язык",
+      "options": {
+        "ru": "Русский",
+        "en": "English"
+      }
+    },
+    "notifications": {
+      "title": "Уведомления",
+      "mute_info": {
+        "title": "Отключить все уведомления"
+      },
+      "groups": {
+        "informational": {
+          "title": "Информационные уведомления"
+        },
+        "attention": {
+          "title": "Требуют внимания"
+        }
+      },
+      "items": {
+        "comments_mentions": {
+          "title": "Комментарии и упоминания",
+          "description": "Ответы, новые комментарии, упоминания"
+        },
+        "projects_access": {
+          "title": "Проекты и доступы",
+          "description": "Добавление в проекты, изменение ролей"
+        },
+        "meetings_changes": {
+          "title": "Встречи (изменения)",
+          "description": "Изменение статуса, времени, участников"
+        },
+        "files_materials": {
+          "title": "Файлы и материалы",
+          "description": "Добавление файлов к встречам и проектам"
+        },
+        "meeting_summary_todo": {
+          "title": "Итоги встреч и to-do",
+          "description": "Подтверждение summary и задач"
+        },
+        "task_assignment_changes": {
+          "title": "Назначение и изменения задач",
+          "description": "Назначение, смена ответственного, просрочки"
+        }
+      }
+    },
+    "storage": {
+      "title": "Хранение и экспорт",
+      "export_path_label": "Путь для экспорта",
+      "export_path_placeholder": "Вставить путь",
+      "select_folder": "Выбрать папку",
+      "help_text": "текст помощь"
+    }
+  },
+  "specializations": {
+    "project-manager": "Project Manager",
+    "developer": "Разработчик",
+    "designer": "Дизайнер",
+    "analyst": "Аналитик",
+    "qa": "Тестировщик",
+    "product-owner": "Владелец продукта",
+    "scrum-master": "Scrum Master",
+    "other": "Другое"
+  },
+  "sidebar": {
+    "profile": "Личная информация",
+    "interface": "Тема",
+    "language": "Язык",
+    "notifications": "Уведомления",
+    "storage": "Хранение и экспорт"
+  },
+  "messages": {
+    "avatar_upload_success": "Аватар успешно загружен",
+    "avatar_upload_error": "Не удалось загрузить аватар",
+    "avatar_file_size_exceeds_5mb": "Размер файла превышает 5.0 МБ",
+    "avatar_invalid_format_or_too_large": "Изображение неправильного формата или слишком большое",
+    "avatar_delete_success": "Аватар успешно удалён",
+    "settings_saved": "Настройки сохранены",
+    "settings_error": "Не удалось сохранить настройки"
+  },
+  "validation": {
+    "required": "Это поле обязательно для заполнения",
+    "invalid_email": "Введите корректный email адрес",
+    "min_name_length": "ФИО должно содержать минимум 2 символа",
+    "min_specialization_length": "Специализация должна содержать минимум 2 символа",
+    "invalid_characters": "Недопустимые символы"
+  }
+}

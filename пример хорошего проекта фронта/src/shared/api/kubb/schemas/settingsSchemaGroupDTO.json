@@ -1,0 +1,28 @@
+{
+  "properties": {
+    "group_key": { "type": "string", "title": "Group Key", "description": "Ключ группы" },
+    "label": { "type": "string", "title": "Label", "description": "Название группы" },
+    "description": { "type": "string", "title": "Description", "description": "Описание группы настроек" },
+    "types": {
+      "items": { "type": "string" },
+      "type": "array",
+      "title": "Types",
+      "description": "Список типов уведомлений в группе"
+    },
+    "can_disable": {
+      "type": "boolean",
+      "title": "Can Disable",
+      "description": "Можно ли отключить группу полностью"
+    },
+    "defaults": {
+      "additionalProperties": { "type": "boolean" },
+      "type": "object",
+      "title": "Defaults",
+      "description": "Настройки по умолчанию для каналов"
+    }
+  },
+  "type": "object",
+  "required": ["group_key", "label", "description", "types", "can_disable", "defaults"],
+  "title": "SettingsSchemaGroupDTO",
+  "x-readme-ref-name": "SettingsSchemaGroupDTO"
+}

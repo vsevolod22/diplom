@@ -1,0 +1,17 @@
+{
+  "properties": {
+    "title": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Title",
+      "description": "Новое название компании"
+    },
+    "desc": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Desc",
+      "description": "Новое описание компании"
+    }
+  },
+  "type": "object",
+  "title": "CompanyUpdateDTO",
+  "x-readme-ref-name": "CompanyUpdateDTO"
+}

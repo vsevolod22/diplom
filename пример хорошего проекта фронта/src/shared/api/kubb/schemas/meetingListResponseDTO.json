@@ -1,0 +1,247 @@
+{
+  "properties": {
+    "items": {
+      "items": {
+        "properties": {
+          "title": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Title",
+            "description": "Название встречи"
+          },
+          "url": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Url",
+            "description": "Ссылка на встречу",
+            "default": ""
+          },
+          "record_url": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Record Url",
+            "description": "Ссылка на запись встречи",
+            "default": ""
+          },
+          "record_duration_sec": {
+            "anyOf": [{ "type": "number" }, { "type": "null" }],
+            "title": "Record Duration Sec",
+            "description": "Длительность записи (сек)",
+            "default": 0
+          },
+          "spec": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Spec",
+            "description": "Специализация",
+            "default": ""
+          },
+          "role": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Role",
+            "description": "Роль пользователя на встрече"
+          },
+          "is_creator": {
+            "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+            "title": "Is Creator",
+            "description": "Является ли пользователь создателем встречи",
+            "default": false
+          },
+          "start_datetime": {
+            "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+            "title": "Start Datetime",
+            "description": "Дата и время встречи"
+          },
+          "project_id": {
+            "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+            "title": "Project Id",
+            "description": "ID проекта"
+          },
+          "project_title": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Project Title",
+            "description": "Название проекта"
+          },
+          "is_invited": {
+            "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+            "title": "Is Invited",
+            "description": "Приглашён ли пользователь",
+            "default": false
+          },
+          "tags": {
+            "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+            "title": "Tags",
+            "description": "Список тегов встречи"
+          },
+          "id": { "type": "string", "format": "uuid", "title": "Id", "description": "ID встречи" },
+          "creator_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Creator Id",
+            "description": "ID создателя"
+          },
+          "is_delete": {
+            "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+            "title": "Is Delete",
+            "description": "Флаг удаления встречи"
+          },
+          "members": {
+            "anyOf": [
+              {
+                "items": {
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "title": "Id",
+                      "description": "ID участника"
+                    },
+                    "item_id": {
+                      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+                      "title": "Item Id",
+                      "description": "ID связи"
+                    },
+                    "user_id": {
+                      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+                      "title": "User Id",
+                      "description": "ID пользователя"
+                    },
+                    "note_id": {
+                      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+                      "title": "Note Id",
+                      "description": "ID заметки"
+                    },
+                    "created_at": {
+                      "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+                      "title": "Created At",
+                      "description": "Дата создания"
+                    },
+                    "email": {
+                      "anyOf": [{ "type": "string" }, { "type": "null" }],
+                      "title": "Email",
+                      "description": "Email"
+                    },
+                    "full_name": {
+                      "anyOf": [{ "type": "string" }, { "type": "null" }],
+                      "title": "Full Name",
+                      "description": "ФИО"
+                    },
+                    "is_superuser": {
+                      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                      "title": "Is Superuser",
+                      "description": "Суперпользователь",
+                      "default": false
+                    },
+                    "is_delete": {
+                      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                      "title": "Is Delete",
+                      "description": "Удалён"
+                    },
+                    "company_id": {
+                      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+                      "title": "Company Id",
+                      "description": "ID компании"
+                    },
+                    "image_s3k": {
+                      "anyOf": [{ "type": "string" }, { "type": "null" }],
+                      "title": "Image S3K",
+                      "description": "Путь в S3"
+                    },
+                    "image_url": {
+                      "anyOf": [{ "type": "string" }, { "type": "null" }],
+                      "title": "Image Url",
+                      "description": "URL аватара"
+                    },
+                    "spec": {
+                      "anyOf": [{ "type": "string" }, { "type": "null" }],
+                      "title": "Spec",
+                      "description": "Должность"
+                    },
+                    "is_creator": {
+                      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                      "title": "Is Creator",
+                      "description": "Создатель встречи",
+                      "default": false
+                    },
+                    "is_invited": {
+                      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+                      "title": "Is Invited",
+                      "description": "Приглашён",
+                      "default": false
+                    },
+                    "role": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["super_admin", "admin", "user"],
+                          "title": "AllRoles",
+                          "x-readme-ref-name": "AllRoles"
+                        },
+                        { "type": "null" }
+                      ],
+                      "description": "Роль"
+                    },
+                    "permissions": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "edit",
+                              "view",
+                              "delete",
+                              "role/edit",
+                              "perm/edit",
+                              "task/add",
+                              "task/edit",
+                              "task/view",
+                              "task/delete",
+                              "file/load",
+                              "note/post",
+                              "note/edit",
+                              "note/view",
+                              "note/delete",
+                              "note/perm/edit",
+                              "note/role/edit",
+                              "chat"
+                            ],
+                            "title": "AllPermissions",
+                            "x-readme-ref-name": "AllPermissions"
+                          },
+                          "type": "array"
+                        },
+                        { "type": "null" }
+                      ],
+                      "title": "Permissions",
+                      "description": "Права"
+                    }
+                  },
+                  "type": "object",
+                  "required": ["id"],
+                  "title": "MeetingMemberDTO",
+                  "x-readme-ref-name": "MeetingMemberDTO"
+                },
+                "type": "array"
+              },
+              { "type": "null" }
+            ],
+            "title": "Members",
+            "description": "Список участников встречи"
+          }
+        },
+        "type": "object",
+        "required": ["id", "creator_id", "is_delete"],
+        "title": "MeetingDTO",
+        "x-readme-ref-name": "MeetingDTO"
+      },
+      "type": "array",
+      "title": "Items",
+      "description": "Список встреч"
+    },
+    "next_cursor": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Next Cursor",
+      "description": "Курсор для пагинации"
+    }
+  },
+  "type": "object",
+  "required": ["items"],
+  "title": "MeetingListResponseDTO",
+  "x-readme-ref-name": "MeetingListResponseDTO"
+}

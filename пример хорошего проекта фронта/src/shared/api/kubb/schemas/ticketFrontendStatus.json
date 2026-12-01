@@ -1,0 +1,6 @@
+{
+  "type": "string",
+  "enum": ["new", "in_progress", "waiting_company", "resolved"],
+  "title": "TicketFrontendStatus",
+  "x-readme-ref-name": "TicketFrontendStatus"
+}

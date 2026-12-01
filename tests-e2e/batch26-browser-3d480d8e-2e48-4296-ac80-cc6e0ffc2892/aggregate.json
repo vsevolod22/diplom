@@ -1,0 +1,138 @@
+{
+  "pass": true,
+  "browserClosed": true,
+  "results": [
+    {
+      "width": 320,
+      "mode": "SYNTHETIC_CURRENT_WORKTREE_NOT_NATIVE",
+      "checks": [
+        {
+          "name": "responsive-no-document-overflow",
+          "pass": true
+        },
+        {
+          "name": "persisted-failure-not-generic-pending",
+          "pass": true
+        },
+        {
+          "name": "exact-synthetic-source-navigable",
+          "pass": true
+        },
+        {
+          "name": "stale-history-visible-and-mutations-disabled",
+          "pass": true
+        },
+        {
+          "name": "draft-and-focus-survive-read-refresh",
+          "pass": true
+        },
+        {
+          "name": "read-cancellation-does-not-claim-generation",
+          "pass": true
+        },
+        {
+          "name": "after-refresh-history-and-draft-preserved",
+          "pass": true
+        },
+        {
+          "name": "access-failure-removes-private-prior-view",
+          "pass": true
+        }
+      ],
+      "counts": {
+        "posts": 0,
+        "gets": 9
+      },
+      "denied": 0,
+      "pageErrors": []
+    },
+    {
+      "width": 375,
+      "mode": "SYNTHETIC_CURRENT_WORKTREE_NOT_NATIVE",
+      "checks": [
+        {
+          "name": "responsive-no-document-overflow",
+          "pass": true
+        },
+        {
+          "name": "persisted-failure-not-generic-pending",
+          "pass": true
+        },
+        {
+          "name": "exact-synthetic-source-navigable",
+          "pass": true
+        },
+        {
+          "name": "stale-history-visible-and-mutations-disabled",
+          "pass": true
+        },
+        {
+          "name": "draft-and-focus-survive-read-refresh",
+          "pass": true
+        },
+        {
+          "name": "read-cancellation-does-not-claim-generation",
+          "pass": true
+        },
+        {
+          "name": "after-refresh-history-and-draft-preserved",
+          "pass": true
+        },
+        {
+          "name": "access-failure-removes-private-prior-view",
+          "pass": true
+        }
+      ],
+      "counts": {
+        "posts": 0,
+        "gets": 9
+      },
+      "denied": 0,
+      "pageErrors": []
+    },
+    {
+      "width": 1280,
+      "mode": "SYNTHETIC_CURRENT_WORKTREE_NOT_NATIVE",
+      "checks": [
+        {
+          "name": "responsive-no-document-overflow",
+          "pass": true
+        },
+        {
+          "name": "persisted-failure-not-generic-pending",
+          "pass": true
+        },
+        {
+          "name": "exact-synthetic-source-navigable",
+          "pass": true
+        },
+        {
+          "name": "stale-history-visible-and-mutations-disabled",
+          "pass": true
+        },
+        {
+          "name": "draft-and-focus-survive-read-refresh",
+          "pass": true
+        },
+        {
+          "name": "read-cancellation-does-not-claim-generation",
+          "pass": true
+        },
+        {
+          "name": "after-refresh-history-and-draft-preserved",
+          "pass": true
+        },
+        {
+          "name": "access-failure-removes-private-prior-view",
+          "pass": true
+        }
+      ],
+      "counts": {
+        "posts": 0,
+        "gets": 9
+      },
+      "denied": 0,
+      "pageErrors": []
+    }
+  ]
+}

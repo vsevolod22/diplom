@@ -1,0 +1,31 @@
+stages:
+  - build
+
+variables:
+  IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+
+# Этап сборки и пуша образа
+build:
+  stage: build
+  image: docker:latest
+  before_script:
+    # Повышение лимита пула из докерхаба
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    # Gitlab registry на хосте с гитлабом
+    - echo "$DOCKERHUB_AT" | docker login -u "$DOCKERHUB_USER" --password-stdin
+
+  script: |
+    docker build --cache-from=$CI_REGISTRY_IMAGE:latest -t $IMAGE_TAG -f Dockerfile .
+    if [ "$CI_COMMIT_BRANCH" = "main" ]; then
+      docker tag $IMAGE_TAG $CI_REGISTRY_IMAGE:main-latest
+      docker push $CI_REGISTRY_IMAGE:main-latest
+    elif [ "$CI_COMMIT_BRANCH" = "dev" ]; then
+      docker tag $IMAGE_TAG $CI_REGISTRY_IMAGE:dev-latest    
+      docker push $CI_REGISTRY_IMAGE:dev-latest
+    else
+      echo "Unsupported branch for push to registry"
+    fi
+  only:
+    - merge_requests
+    - main
+    - dev

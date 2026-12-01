@@ -13,28 +13,16 @@
   gap: 12px 16px;
 }
 
-.scan-timeline__filters label {
+.scan-timeline__filters > div {
   display: grid;
+  align-content: start;
   min-width: 0;
   gap: 6px;
 }
 
-.scan-timeline__filters select {
-  width: 100%;
-  min-width: 0;
-  min-height: 48px;
-  padding: 8px 12px;
-  border: 1px solid var(--wb-control);
-  border-radius: 10px;
-  background: var(--wb-surface);
-  color: var(--wb-text);
-  color-scheme: dark;
-  font: inherit;
-}
-
-.scan-timeline__filters select:focus-visible {
-  outline: 2px solid var(--wb-accent);
-  outline-offset: 3px;
+.scan-timeline__filters .scan-select__trigger > span:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .scan-timeline__track {

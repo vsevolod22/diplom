@@ -1,0 +1,9 @@
+{
+  "properties": {
+    "deleted": { "type": "integer", "title": "Deleted", "description": "ID удалённого тикета" }
+  },
+  "type": "object",
+  "required": ["deleted"],
+  "title": "TicketDeletedDTO",
+  "x-readme-ref-name": "TicketDeletedDTO"
+}

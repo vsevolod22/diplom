@@ -1,0 +1,6 @@
+{
+  "type": "string",
+  "enum": ["png", "jpg", "jpeg", "gif"],
+  "title": "ImageType",
+  "x-readme-ref-name": "ImageType"
+}

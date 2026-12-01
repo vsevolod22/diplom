@@ -1,0 +1,6 @@
+{
+  "type": "string",
+  "enum": ["ws", "email"],
+  "title": "NotificationChannel",
+  "x-readme-ref-name": "NotificationChannel"
+}

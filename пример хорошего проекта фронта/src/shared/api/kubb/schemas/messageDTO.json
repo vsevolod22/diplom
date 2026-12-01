@@ -1,0 +1,14 @@
+{
+  "properties": {
+    "message": { "type": "string", "title": "Message", "description": "Сообщение для пользователя" },
+    "errs": {
+      "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+      "title": "Errs",
+      "description": "Список ошибок, если они есть"
+    }
+  },
+  "type": "object",
+  "required": ["message"],
+  "title": "MessageDTO",
+  "x-readme-ref-name": "MessageDTO"
+}

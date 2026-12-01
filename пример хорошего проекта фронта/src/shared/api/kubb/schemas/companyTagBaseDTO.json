@@ -1,0 +1,24 @@
+{
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Id",
+      "description": "Уникальный идентификатор тега"
+    },
+    "title": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Title",
+      "description": "Название тега"
+    },
+    "company_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Company Id",
+      "description": "Идентификатор компании, к которой относится тег"
+    }
+  },
+  "type": "object",
+  "required": ["id"],
+  "title": "CompanyTagBaseDTO",
+  "x-readme-ref-name": "CompanyTagBaseDTO"
+}

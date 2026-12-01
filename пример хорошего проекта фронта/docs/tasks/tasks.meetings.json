@@ -1,0 +1,264 @@
+{
+  "agent_instructions": {
+    "before_start": [
+      "Прочитай `AGENTS.md`, meetings appendix в `docs/rpd.refactoring.md`, `docs/tasks/tasks.meetings.json` и `docs/progress-meetings.md`.",
+      "Посмотри `src/features/company/**` как reference bounded feature ownership и узкого public API.",
+      "Примени правила из `$juniors-best-practice`, `$tanstack-query`, `$react-hook-form` и `$zod` как source-of-truth для качества изменений.",
+      "Если semantics RHF, Zod или TanStack Query неочевидны из кода и `AGENTS.md`, перед изменением boundary сверяйся с Context7.",
+      "Выбери ОДНУ задачу со статусом `pending` и наивысшим приоритетом.",
+      "Проверь, что все `dependencies` выбранной задачи имеют статус `done`."
+    ],
+    "during_work": [
+      "Работай только над выбранной задачей и не смешивай несколько wave meetings-refactor в одном проходе.",
+      "Сохраняй текущее пользовательское поведение и page contracts `meetings`-сценариев.",
+      "TanStack Query владеет server state; RHF + Zod владеют form state и validation; Zustand допустим только для client-only flow state.",
+      "Не редактируй generated Kubb файлы вручную.",
+      "Не создавай новые neutral adapters, ports, shims, god-hooks, god-stores или broad barrels без реальной архитектурной причины.",
+      "Cross-submodule imports разрешены только через sibling `index.ts`; внешние imports должны идти через `@/features/meetings`.",
+      "Если public API сужается или меняется import graph, в том же diff переводи всех runtime consumers, tests и docs на новый корректный путь.",
+      "Не трогай несвязанные модули вне `meetings`, кроме вынужденных import fixes у прямых consumers."
+    ],
+    "before_finish": [
+      "Выполни ВСЕ `test_steps` выбранной задачи.",
+      "Меняй `status` на `done` только после успешной проверки.",
+      "Добавь короткий summary, remaining keep-zones и residual risks в `docs/progress-meetings.md`.",
+      "Не удаляй задачи и не меняй их формулировки без отдельного запроса."
+    ]
+  },
+  "tasks": [
+    {
+      "id": "TASK-MEETINGS-001",
+      "category": "analysis",
+      "priority": "critical",
+      "description": "Собрать execution matrix для гибридного `features/meetings`: разметить legacy и новые файлы как `keep / move / split / remove / shim`, отдельно перечислить direct runtime consumers и hardcoded tests/docs, завязанные на старый graph.",
+      "acceptance_criteria": [
+        "Есть явный artifact в `docs/progress-meetings.md` или связанном документе, где покрыты `src/features/meetings/**`, direct consumers и path-based suites.",
+        "Отдельно перечислены keep-зоны, temporary shims и зоны с самым высоким риском contract drift.",
+        "Матрица явно связывает ключевые файлы и каталоги с волнами из meetings appendix в `docs/rpd.refactoring.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить, что матрица покрывает `src/features/meetings/**`, прямых consumers в `src/pages/dashboard/**` и как минимум одну consumer-точку в `src/features/projects/**`.",
+        "Шаг 2: Выборочно сверить минимум 12 файлов из матрицы с реальным кодом и текущим деревом `meetings`.",
+        "Шаг 3: Убедиться, что отдельно перечислены hardcoded tests/docs, которые читают legacy пути `model/modules/hooks/ui`."
+      ],
+      "dependencies": [],
+      "status": "done"
+    },
+    {
+      "id": "TASK-MEETINGS-002",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Ввести root и submodule public APIs для `meetings`: добавить `index.ts` для `core`, `list`, `form`, `media`, `review`, `comments`, `members` и root `src/features/meetings/index.ts`, затем перевести внутренний import graph на эти границы без расширения compatibility surface.",
+      "acceptance_criteria": [
+        "У root `meetings` и каждого подмодуля есть `index.ts` с явным export surface.",
+        "Cross-submodule imports больше не обходят public API напрямую через legacy `model/modules/hooks/ui`.",
+        "Текущий `src/features/meetings/index.ts` не становится новым permanent contract и используется только как временный compatibility shim там, где это еще необходимо."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить `rg -n \"from '@/features/meetings/(core|list|form|media|review|comments|members)/(?!index\\.api)\" src/features/meetings --pcre2` и убедиться, что новых обходов public API нет.",
+        "Шаг 3: Выборочно открыть root и минимум три submodule `index.ts` и проверить, что они экспортируют только owner-специфичный surface."
+      ],
+      "dependencies": ["TASK-MEETINGS-001"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-MEETINGS-003",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Нормализовать `meetings/core` как canonical server-state boundary: query keys/options, mutation/query wrappers, access normalization и shared list/detail helpers должны жить в `core` без UI и без near-identity wrappers вокруг Kubb.",
+      "acceptance_criteria": [
+        "`core` владеет query/mutation/query-key/options boundary и shared meeting helpers без UI-зависимостей.",
+        "Размазанность query/cache logic по legacy `model/api` и `model/utils` заметно уменьшена.",
+        "Wrapper-слой вокруг transport/query contracts не дублирует Kubb typing и behavior без явной доменной ценности."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить targeted поиск по `src/features/meetings/core` и `src/features/meetings/model/api` и убедиться, что canonical query/mutation helpers перешли под ownership `core`.",
+        "Шаг 3: Запустить или выборочно проверить связанные core/query suites из `tests/features/meetings/**`, `tests/shared/**` и `tests/docs/**`, затронутые задачей."
+      ],
+      "dependencies": ["TASK-MEETINGS-002"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-MEETINGS-004",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Завершить `meetings/list`: `MeetingsCard`, card actions, list utils/hooks и presentation должны стать bounded list-layer без зависимости на legacy `model/*` internals мимо public API.",
+      "acceptance_criteria": [
+        "`MeetingsCard` stack и list-specific hooks/utils живут под ownership `list`.",
+        "List-layer больше не зависит напрямую от legacy internals, которые должны приходить через `core` или `list/index.ts`.",
+        "Public/list contracts остаются читаемыми и не расширяются случайными UI-only exports."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить list runtime и contract suites в `tests/features/meetings/**` и `tests/pages/dashboard/**`, затронутые `MeetingsCard` и meeting list pages.",
+        "Шаг 3: Выполнить `rg -n \"from '@/features/meetings/model|from '@/features/meetings/modules\" src/features/meetings/list src/pages/dashboard --glob '!**/*.test.*'` и убедиться, что новые list consumers не завязаны на legacy пути без причины."
+      ],
+      "dependencies": ["TASK-MEETINGS-003"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-MEETINGS-005",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Завершить `meetings/form`: довести `MeetingDialogs`, `MeetingForm`, `MeetingFormShell`, RHF/Zod schemas и form entities/lookups до единой bounded form boundary, удалить legacy adapters/ports без реальной boundary-value и выровнять defaults/subscriptions по `AGENTS.md` и skills.",
+      "acceptance_criteria": [
+        "`form` становится явным owner-ом create/upload/settings/dialog form stack.",
+        "RHF и Zod boundaries внутри `form` используют полные `defaultValues`, `zodResolver(...)`, узкие subscriptions и не опираются на broad `watch()` без нужды.",
+        "Legacy adapters/ports удалены или оставлены только там, где они несут реальную shape/boundary ценность."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить targeted form/dialog suites в `tests/features/meetings/**`, `tests/pages/dashboard/meeting/**` и `tests/shared/**`, затронутые задачей.",
+        "Шаг 3: Выборочно открыть ключевые form hooks/components и убедиться, что `defaultValues`, `zodResolver`, `useWatch/useFormState` и `Controller` применяются по правилам `AGENTS.md` и skills."
+      ],
+      "dependencies": ["TASK-MEETINGS-004"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-MEETINGS-006",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Завершить `meetings/members`: participants dialog, meeting user role и related access flow должны жить в `members`, а store/selectors, если нужны, должны хранить только coarse UI flow без дублирования server state.",
+      "acceptance_criteria": [
+        "`members` становится owner-ом participants dialog и user-role/access-related UI flow.",
+        "Store/selectors в `members` не дублируют query results, entity details или RHF field state.",
+        "Direct зависимости consumers на legacy members internals сокращены до public API."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить targeted suites для participants/settings/view flows в `tests/features/meetings/**`, `tests/pages/dashboard/meeting/**` и `tests/shared/**`.",
+        "Шаг 3: Выборочно проверить `members` store/hooks и убедиться, что там нет mirrored server state или form state."
+      ],
+      "dependencies": ["TASK-MEETINGS-005"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-MEETINGS-007",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Завершить `meetings/media`: recorder/upload/video stack, ws/webrtc hooks и media UI surfaces должны переехать под ownership `media`, а оставшийся legacy `hooks/*` drift должен быть устранен или сведен к временным shim-ам.",
+      "acceptance_criteria": [
+        "`media` становится owner-ом recorder/upload/video stack и media-specific hooks.",
+        "Legacy `src/features/meetings/hooks/**` больше не является основным runtime contract для media flows.",
+        "Media API/hook boundary остается bounded и не размазывает transport/UI responsibilities."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить targeted recorder/upload/ws suites в `tests/features/meetings/**`, `tests/shared/**` и `tests/features/upload-meeting/**`.",
+        "Шаг 3: Выполнить `rg -n \"src/features/meetings/hooks|from '@/features/meetings/hooks\" tests src` и убедиться, что legacy media imports либо мигрированы, либо явно оправданы как временные shims."
+      ],
+      "dependencies": ["TASK-MEETINGS-006"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-MEETINGS-008",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Завершить `meetings/review`: edit-review dialog/tabs/store/hooks/schema/mappers/services должны жить в `review`, а сохранение summary должно использовать canonical cache update flow с `setQueryData` по умолчанию и без лишнего refetch после canonical echo.",
+      "acceptance_criteria": [
+        "`review` становится owner-ом edit-review runtime/UI/model stack.",
+        "Summary save flow использует canonical cache update path и не делает лишний refetch там, где сервер уже возвращает актуальный state.",
+        "Review-specific stores, schemas, services и types больше не протекают через legacy root/model barrels без необходимости."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить targeted review/edit-summary suites в `tests/features/meetings/**`, `tests/pages/dashboard/meeting/**`, `tests/shared/**` и `tests/docs/meetings/**`.",
+        "Шаг 3: Выборочно открыть save/mutation flow и убедиться, что `setQueryData` и invalidation соответствуют правилам `AGENTS.md` и `$tanstack-query`."
+      ],
+      "dependencies": ["TASK-MEETINGS-007"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-MEETINGS-009",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Завершить `meetings/comments`: chat API/hooks/types/services/sidebar должны получить явного owner-а в `comments`, а quote/thread/chat types должны перестать вытекать через `review` или legacy `model` root.",
+      "acceptance_criteria": [
+        "`comments` становится owner-ом chat/comments sidebar stack и связанных типов.",
+        "Quote/thread/chat types и services больше не торчат из `review` или legacy `model` root без причины.",
+        "Comments/chat imports между подмодулями проходят через public API, а не через старые внутренние пути."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить targeted chat/comments suites в `tests/features/meetings/**`, `tests/pages/dashboard/meeting/**`, `tests/shared/**` и `tests/docs/meetings/**`.",
+        "Шаг 3: Выполнить `rg -n \"MeetingCommentQuote|UseMeetingChatResult|model/types/chat|model/api/chat\" src/features/meetings src/pages/dashboard` и убедиться, что ownership этих сущностей закреплен в `comments`."
+      ],
+      "dependencies": ["TASK-MEETINGS-008"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-MEETINGS-010",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Перевести direct runtime consumers на `@/features/meetings` и sibling public APIs: pages/features больше не должны импортировать `meetings` через legacy `model/modules/hooks/ui`, а root `index.ts` должен остаться только временным compatibility shim без новых consumers.",
+      "acceptance_criteria": [
+        "Pages и feature consumers используют `@/features/meetings` или корректный sibling public API.",
+        "Новые direct imports из `src/features/meetings/model|modules|hooks|ui` отсутствуют у runtime consumers.",
+        "Compatibility shim `src/features/meetings/index.ts` не получает новых обязанностей и может быть временно оставлен только для migration safety."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить `rg -n \"from '@/features/meetings'\" src tests` и убедиться, что после миграции runtime/tests/docs не остаются на legacy root пути там, где уже должен использоваться `index.ts`.",
+        "Шаг 3: Выполнить `rg -n \"from '@/features/meetings/(model|modules|hooks|ui)'\" src/pages src/features tests` и убедиться, что прямых consumer imports из legacy internals не осталось."
+      ],
+      "dependencies": ["TASK-MEETINGS-009"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-MEETINGS-011",
+      "category": "verification",
+      "priority": "critical",
+      "description": "Обновить path-based и contract-based tests/docs под новый graph `meetings`: suites, checklists и documentation artifacts должны знать `index.ts` и новые owner-подмодули, а legacy hardcoded paths должны быть мигрированы или сняты с контракта.",
+      "acceptance_criteria": [
+        "Tests/docs/checklists, которые раньше опирались на legacy paths, синхронизированы с новым graph.",
+        "Legacy hardcoded paths больше не являются скрытым обязательным contract surface без явной причины.",
+        "Verification artifact фиксирует, какие suites были мигрированы и какие временные compatibility точки еще остались."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Запустить или проверить все затронутые suites из `tests/features/meetings/**`, `tests/pages/dashboard/**`, `tests/shared/**` и `tests/docs/**`, которые читают `meetings` paths или imports.",
+        "Шаг 3: Выполнить `rg -n \"src/features/meetings/(model|modules|hooks|ui)|@/features/meetings'|@/features/meetings\\\"\" tests/docs tests/features tests/pages tests/shared` и убедиться, что contract tests отражают новый graph осознанно."
+      ],
+      "dependencies": ["TASK-MEETINGS-010"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-MEETINGS-012",
+      "category": "cleanup",
+      "priority": "high",
+      "description": "Удалить мертвые legacy exports, stale comments, obsolete shims и остатки tree duplication в `meetings` после того, как runtime consumers и tests/docs уже переведены на новый graph.",
+      "acceptance_criteria": [
+        "После consumer и test migration в `meetings` не осталось очевидно мертвых legacy exports/helpers/comments.",
+        "Cleanup не удаляет оправданные temporary shims, если на них еще есть подтвержденные consumers.",
+        "Итоговый file graph лучше соответствует owner-подмодулям и больше не поддерживает дублирование одной и той же ответственности в двух деревьях."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить поиск по stale legacy именам, удаленным shims и obsolete comments, затронутым предыдущими волнами.",
+        "Шаг 3: Выборочно проверить cleanup diff и убедиться, что не удалены working contracts, на которые еще завязаны runtime/tests/docs."
+      ],
+      "dependencies": ["TASK-MEETINGS-011"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-MEETINGS-013",
+      "category": "verification",
+      "priority": "critical",
+      "description": "Провести финальную верификацию meetings-refactor track: подтвердить новый public API, owner-boundary split, сохранение поведения, зеленые checks и зафиксировать финальный summary в `docs/progress-meetings.md` с keep-zones, residual risks и temporary shims.",
+      "acceptance_criteria": [
+        "Есть финальный summary в `docs/progress-meetings.md` о том, что разделено, что очищено и что сознательно оставлено как keep-zone или temporary shim.",
+        "Сборка и typecheck проходят в актуальном состоянии репозитория.",
+        "Итоговая структура `meetings` соответствует ownership principles из `AGENTS.md` и meetings appendix в `docs/rpd.refactoring.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить `pnpm run build`.",
+        "Шаг 3: Выполнить targeted meetings/page/shared/docs verification suites, затронутые треком, и проверить, что summary фиксирует remaining keep-zones, residual risks и temporary shims."
+      ],
+      "dependencies": ["TASK-MEETINGS-012"],
+      "status": "done"
+    }
+  ]
+}

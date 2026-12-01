@@ -1,6 +1,8 @@
 import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 import type { ScanCheck, ScanStatus } from '@/shared/api/scans/scanTransport';
 import '@/features/scans/scan-journey-motion.css';
+import { ScanImageVerification } from './ScanImageVerification';
+import { isSavedScan } from './scanComparison';
 
 const countForms = {
   finding: ['находка', 'находки', 'находок'],
@@ -191,6 +193,7 @@ export function ScanReportOverview({
           <p className="scan-a1__muted">После исправлений пересоберите образ и проверьте новую сборку.</p>
         </section>
       ) : null}
+      {isSavedScan(status) ? <ScanImageVerification status={status} /> : null}
     </section>
   );
 }

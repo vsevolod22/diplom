@@ -1,0 +1,128 @@
+{
+  "search": {
+    "placeholder": "Search"
+  },
+  "header": {
+    "back": "Back",
+    "title": "Help center",
+    "contact": "Contact us"
+  },
+  "page": {
+    "support_title": "Support"
+  },
+  "topics": {
+    "interface_question": "Interface question",
+    "recording_issue": "Meeting recording issue",
+    "transcription_ai_issue": "Transcription / AI issue",
+    "access_rights": "Access and permissions",
+    "technical_issue": "Technical issue",
+    "suggestion": "Suggestion or idea",
+    "product_question": "Product / pilot / partnership question",
+    "other": "Other"
+  },
+  "faq": {
+    "empty": "No questions found",
+    "load_error": "Failed to load questions. Please refresh the page.",
+    "not_found": "Nothing found",
+    "meetings_recordings": {
+      "title": "Meetings and recordings",
+      "items": {
+        "find_fragment": {
+          "question": "How do I find the right phrase or moment in a meeting recording?",
+          "answer": "Open the needed meeting and use the search within it. You can enter a word or phrase — the system will highlight the matching fragments in the transcript and help you jump to the right spot quickly."
+        },
+        "where_recording": {
+          "question": "Where does the recording appear after the meeting ends?",
+          "answer": "After the meeting ends, it automatically appears in the project selected when it was created. Open the desired project — the meeting will be available in the “My meetings” section. Inside the meeting you’ll find the recording, transcript, and all materials."
+        },
+        "processing_delay": {
+          "question": "Why didn’t the meeting recording appear immediately?",
+          "answer": "Processing can take a few minutes after the meeting ends. If the recording hasn’t appeared within 10–15 minutes, check what stage the upload is at; if nothing changes for a long time, contact support."
+        },
+        "upload_own_audio": {
+          "question": "Can I upload my own audio recording manually?",
+          "answer": "Yes, you can upload an audio recording manually in several ways:\n1. Through the desired project in the “My meetings” section — click “Add” → “Upload meeting”; \n2. From the main screen — click the “Upload meeting” button;\n3. Through the “History” section - click “Add” → “Upload meeting”;\nAfter uploading, the file will be linked to the meeting, and you can start processing and transcription."
+        }
+      }
+    },
+    "projects_access": {
+      "title": "Projects and access",
+      "items": {
+        "add_colleague": {
+          "question": "How do I add a colleague to a project and grant access to meetings?",
+          "answer": "Open the desired project and go to “Settings” → “Members”.\nFind the employee by name or corporate email and add them to the project.\nAdded members get access to all meetings in that project.\nIf the employee is not yet registered, they can create an account with the corporate email added by the company administrator. After signing in, project access will be activated automatically."
+        },
+        "roles": {
+          "question": "What roles are in the project and how do they differ?",
+          "answer": "There are two roles in a project:\n1. Administrator — can manage project settings, add and remove members, configure integrations, change project description and status, and delete the project.\n2. Member — has access to all meetings and materials of the project but cannot change project settings or manage members.\nThe user who created the project is shown as the “creator”. If they hold the Member role, they still get all administrator rights within the project they created."
+        },
+        "limit_access": {
+          "question": "Can access to individual meetings be restricted?",
+          "answer": "Yes, it depends on how the user was added:\n1. Project members have access to all meetings of that project.\n2. Members added directly to a specific meeting get access only to that meeting. Other meetings in the project are unavailable to them.\nThus, access can be limited at the meeting level for external participants."
+        }
+      }
+    },
+    "transcription_ai": {
+      "title": "Transcription and AI",
+      "items": {
+        "transcription_flow": {
+          "question": "How is meeting transcription started and what happens after upload?",
+          "answer": "1. When a meeting is recorded or uploaded, the system automatically starts processing.\n2. You’ll see a notification that the meeting has been successfully uploaded.\n3. Next, the summary and transcript of the meeting are generated — this may take some time.\n4. After processing completes, the results become available in the Summary and Transcript tabs.\nDuring processing, a progress indicator shows how much of the meeting content has been analyzed."
+        },
+        "transcription_time": {
+          "question": "How long does transcription take?",
+          "answer": "Depending on the duration and size of the uploaded file, processing can take from 2 to 15 minutes."
+        },
+        "edit_transcript": {
+          "question": "Can I edit the transcription result?",
+          "answer": "Yes, you can edit the summary and transcript manually right in the meeting interface.\nHow to do it:\n1. Open the needed meeting.\n2. Go to the Summary or Transcript tab.\n3. Click the pencil icon — edit mode will turn on.\n4. Make the necessary changes:\n   4.1. In Summary — edit the summary text;\n   4.2. In Transcript — modify individual lines, participant text, or speaker names.\n5. Click “Save changes” to apply them.\nChanges are saved immediately after confirmation."
+        }
+      }
+    },
+    "technical": {
+      "title": "Technical questions",
+      "items": {
+        "supported_formats": {
+          "question": "Supported file formats ",
+          "answer": "The main audio and video formats are supported (mp3, wav, m4a, etc.). Maximum file size is 500 MB."
+        },
+        "ui_issues": {
+          "question": "What should I do if the interface doesn’t work correctly?",
+          "answer": "Try refreshing the page. If the problem persists, contact support and attach a screenshot or description."
+        }
+      }
+    }
+  },
+  "support_modal": {
+    "title": "If you need help, write to us",
+    "description": "Support request form for sending a question, problem description, and attachments.",
+    "topic_label": "Topic",
+    "topic_placeholder": "Select a topic",
+    "content_label": "Content",
+    "content_placeholder": "Describe what happened or what needs to be solved. If it’s an error, specify on which step it occurs. Attach a file or screenshot if needed.",
+    "file_max_size": "Maximum file size: {{size}} MB",
+    "add_file": "Add file",
+    "submit": "Send",
+    "submitting": "Sending..."
+  },
+  "files": {
+    "delete": "Delete file"
+  },
+  "validation": {
+    "invalid_file": "Invalid file",
+    "file_too_large": "File must not exceed {{size}} MB",
+    "topic_required": "Select a topic",
+    "position_required": "Specify your role",
+    "content_required": "Describe the request",
+    "invalid_file_default": "The file is not suitable for upload"
+  },
+  "form": {
+    "position_default": "Not specified"
+  },
+  "success": {
+    "request_sent": "Request sent"
+  },
+  "errors": {
+    "submit_failed": "Failed to send the request. Please try again later."
+  }
+}

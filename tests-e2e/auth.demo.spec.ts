@@ -829,7 +829,7 @@ for (const width of [320, 1280]) {
 
 const consentPanel = (page: Page) =>
   main(page).getByRole('region', { name: 'Согласие на ИИ-чат', exact: true });
-const consentSaved = 'Согласие сохранено. Если условия изменятся, чат запросит его заново.';
+const consentSaved = 'Согласие сохранено.';
 const consentRevoked = 'Согласие не сохранено. Дать согласие на действующие условия можно только в чате.';
 const consentRead: Exchange = { key: readChatConsent, query: '', body: null };
 const revokeSubmission = (revision: ChatConsent['revision']): Exchange => ({
@@ -967,7 +967,8 @@ test('/scans: confirmed history is removed after session expiry', async ({ page,
   await expect(report).toBeVisible();
   api.signedIn = false;
   await page.clock.fastForward(30_001);
-  await expect(main(page).getByRole('status')).toHaveText('Вход не выполнен или сессия истекла.');
+  const expired = 'Вход не выполнен или сессия истекла.';
+  await expect(main(page).getByRole('status').filter({ hasText: expired })).toHaveText(expired);
   await expect(report).toHaveCount(0);
   await expect(main(page).getByRole('link', { name: 'Новая проверка', exact: true })).toHaveCount(0);
   expect(api.writes()).toEqual([]);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ScanShell } from '@/features/scans/ScanShell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
@@ -8,6 +8,8 @@ import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
 import { ScanListIdentityError, type ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Alert, Button } from '@/shared/ui/scan-primitives';
+import { ScanSelect } from '@/shared/ui/ScanSelect';
+import { ScanPackageHistory } from './ScanPackageHistory';
 import { groupTimeline, timelineEntries } from './scanTimeline';
 import { useScanListPages } from './useScanListPages';
 import './scan-workbench-v2.css';
@@ -61,6 +63,9 @@ function TimelineSession({
   scope: readonly unknown[];
   demo: boolean;
 }) {
+  const filterId = useId();
+  const repositoryId = `${filterId}-repository`;
+  const platformId = `${filterId}-platform`;
   const list = useScanListPages(transport, scope, demo, false);
   const [selection, setSelection] = useState({ repository: '', platform: '' });
   const [requestedOlder, setRequestedOlder] = useState(false);
@@ -148,29 +153,36 @@ function TimelineSession({
       {entries.length ? (
         <>
           <div className="scan-timeline__filters">
-            <label>
-              Репозиторий
-              <select
+            <div>
+              <label htmlFor={repositoryId}>Репозиторий</label>
+              <ScanSelect
+                id={repositoryId}
                 value={repository}
-                onChange={(event) => setSelection({ repository: event.target.value, platform })}
-              >
-                {Array.from(repositories.keys(), (name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Платформа
-              <select
+                options={Array.from(repositories.keys(), (name) => ({ value: name, label: name }))}
+                onValueChange={(repository) => setSelection({ repository, platform })}
+              />
+            </div>
+            <div>
+              <label htmlFor={platformId}>Платформа</label>
+              <ScanSelect
+                id={platformId}
                 value={platform}
-                onChange={(event) => setSelection({ repository, platform: event.target.value })}
-              >
-                {Array.from(platforms?.keys() ?? [], (name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
-            </label>
+                options={Array.from(platforms?.keys() ?? [], (name) => ({ value: name, label: name }))}
+                onValueChange={(platform) => setSelection({ repository, platform })}
+              />
+            </div>
           </div>
+          <ScanPackageHistory
+            entries={entries}
+            builds={builds}
+            repository={repository}
+            platform={platform}
+            hasOlder={hasOlder}
+            unverified={unverified}
+            transport={transport}
+            scope={scope}
+            demo={demo}
+          />
           <section className="scan-timeline__track" aria-labelledby="scan-timeline-builds">
             <header>
               <h2 id="scan-timeline-builds">Сохранённые проверки</h2>

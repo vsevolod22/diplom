@@ -1,0 +1,2 @@
+set -x
+pnpm exec lint-staged

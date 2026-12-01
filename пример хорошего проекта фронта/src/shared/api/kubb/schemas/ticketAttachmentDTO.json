@@ -1,0 +1,15 @@
+{
+  "properties": {
+    "name": { "type": "string", "title": "Name", "description": "Имя файла" },
+    "url": { "type": "string", "title": "Url", "description": "Подписанный URL для скачивания" },
+    "content_type": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Content Type",
+      "description": "MIME-тип файла"
+    }
+  },
+  "type": "object",
+  "required": ["name", "url"],
+  "title": "TicketAttachmentDTO",
+  "x-readme-ref-name": "TicketAttachmentDTO"
+}

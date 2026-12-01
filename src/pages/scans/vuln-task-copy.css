@@ -1,0 +1,44 @@
+.vuln-task-copy__preview {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-inline-size: 0;
+  margin-block-end: 8px;
+}
+
+.vuln-task-copy__preview textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: 8px 12px;
+  resize: vertical;
+  border: 1px solid var(--a1-line, currentColor);
+  border-radius: 8px;
+  background: var(--a1-bg, Canvas);
+  color: inherit;
+  font: inherit;
+  font-size: max(1em, 1rem);
+  overflow-wrap: anywhere;
+}
+
+.vuln-task-copy button:not(:disabled, [aria-disabled='true']) {
+  cursor: pointer;
+}
+
+.vuln-task-copy button[aria-disabled='true'] {
+  cursor: wait;
+  opacity: 0.75;
+}
+
+.vuln-task-copy :is(button, textarea):focus-visible {
+  outline: 2px solid var(--a1-accent, currentColor);
+  outline-offset: 3px;
+}
+
+.vuln-task-copy [role='status'] {
+  overflow-wrap: anywhere;
+}
+
+.vuln-task-copy [role='status']:empty {
+  margin-block-start: -8px;
+}

@@ -1,0 +1,14 @@
+{
+  "properties": {
+    "thread_id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Thread Id",
+      "description": "Идентификатор треда"
+    }
+  },
+  "type": "object",
+  "required": ["thread_id"],
+  "title": "ThreadIdResponse",
+  "x-readme-ref-name": "ThreadIdResponse"
+}

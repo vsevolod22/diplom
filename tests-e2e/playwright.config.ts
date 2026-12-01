@@ -2,6 +2,8 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: '.',
+  // Playwright clears outputDir at startup. Other suites keep evidence in sibling directories.
+  outputDir: '../test-results/browser-regression',
   testMatch: [
     'scans.accessibility.spec.ts',
     'auth.demo.spec.ts',

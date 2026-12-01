@@ -303,9 +303,11 @@ it('explicit fresh grant enables one automatic POST and durable GET reload never
     ),
   ).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Проверить сохранённый разбор' }));
-  await waitFor(() => expect(enable).toBeEnabled());
+  expect(enable).not.toBeInTheDocument();
+  const refreshedEnable = await screen.findByRole('button', { name: 'Включить авторазбор ModuleAPI' });
+  expect(refreshedEnable).toBeEnabled();
   expect(api.posts()).toHaveLength(0);
-  fireEvent.click(enable);
+  fireEvent.click(refreshedEnable);
   await screen.findByText('Проверьте исходную находку');
   expect(api.posts()).toHaveLength(1);
   expect(JSON.parse(String(api.posts()[0][1]?.body))).toEqual({

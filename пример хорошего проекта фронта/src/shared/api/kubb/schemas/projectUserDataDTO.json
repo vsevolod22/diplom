@@ -1,0 +1,111 @@
+{
+  "properties": {
+    "id": { "type": "string", "format": "uuid", "title": "Id", "description": "ID записи" },
+    "email": { "type": "string", "format": "email", "title": "Email", "description": "Email пользователя" },
+    "is_delete": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Delete",
+      "description": "Флаг удаления пользователя",
+      "default": false
+    },
+    "is_superuser": {
+      "type": "boolean",
+      "title": "Is Superuser",
+      "description": "Является ли пользователь суперпользователем",
+      "default": false
+    },
+    "full_name": {
+      "anyOf": [{ "type": "string", "maxLength": 255 }, { "type": "null" }],
+      "title": "Full Name",
+      "description": "Полное имя пользователя"
+    },
+    "image_s3k": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Image S3K",
+      "description": "Путь к аватару в S3"
+    },
+    "company_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Company Id",
+      "description": "ID компании"
+    },
+    "note_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Note Id",
+      "description": "ID заметки"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At",
+      "description": "Дата создания записи"
+    },
+    "is_creator": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Creator",
+      "description": "Является ли пользователь создателем проекта",
+      "default": false
+    },
+    "project_id": { "type": "string", "format": "uuid", "title": "Project Id", "description": "ID проекта" },
+    "user_id": { "type": "string", "format": "uuid", "title": "User Id", "description": "ID пользователя" },
+    "spec": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Spec",
+      "description": "Должность пользователя"
+    },
+    "image_url": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Image Url",
+      "description": "URL аватара пользователя"
+    },
+    "is_invited": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Invited",
+      "description": "Приглашён ли пользователь в проект"
+    },
+    "role": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Role",
+      "description": "Роль пользователя в проекте"
+    },
+    "permissions": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string",
+            "enum": [
+              "edit",
+              "view",
+              "delete",
+              "role/edit",
+              "perm/edit",
+              "task/add",
+              "task/edit",
+              "task/view",
+              "task/delete",
+              "file/load",
+              "note/post",
+              "note/edit",
+              "note/view",
+              "note/delete",
+              "note/perm/edit",
+              "note/role/edit",
+              "chat"
+            ],
+            "title": "AllPermissions",
+            "x-readme-ref-name": "AllPermissions"
+          },
+          "type": "array"
+        },
+        { "type": "null" }
+      ],
+      "title": "Permissions",
+      "description": "Список прав пользователя"
+    }
+  },
+  "type": "object",
+  "required": ["id", "email", "created_at", "project_id", "user_id"],
+  "title": "ProjectUserDataDTO",
+  "description": "Ответ на get",
+  "x-readme-ref-name": "ProjectUserDataDTO"
+}

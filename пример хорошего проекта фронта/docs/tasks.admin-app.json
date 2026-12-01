@@ -1,0 +1,427 @@
+{
+  "agent_instructions": {
+    "before_start": [
+      "Прочитай `AGENTS.md`, `docs/rpd.admin-app.md`, `docs/tasks.admin-app.json`, `docs/progress-admin-app.md` и relevant docs в `docs/**`.",
+      "Посмотри текущие `src/app/**`, `src/pages/**`, `src/features/**`, `src/shared/**`, текущий transition-layer `src/admin-app/**`, а также legacy `src/features/admin/**` и `src/pages/admin/**` только как reference zones для анализа структуры и антипримеров.",
+      "Выбери ОДНУ задачу со статусом `pending` и наивысшим приоритетом.",
+      "Проверь, что все `dependencies` выбранной задачи имеют статус `done`."
+    ],
+    "during_work": [
+      "Работай только над выбранной задачей и не смешивай несколько волн admin-app в одном проходе.",
+      "Цель этого трека: standalone admin workspace со своей структурой `app/pages/features/shared`, а не развитие встроенного `/admin` внутри основного dashboard shell.",
+      "Текущий `src/admin-app/**` считается переходным слоем, а целевой target-state для новой волны — `apps/admin-app/**`.",
+      "`apps/admin-app/**` не должно становиться thin wrapper над текущими `src/app/**`, `src/pages/**`, `src/features/**`, `src/shared/**`, `src/admin-app/**` и legacy `src/features/admin/**`.",
+      "Основное приложение и текущая встроенная admin-зона используются только как reference для структуры, но не как источник runtime-зависимостей по умолчанию.",
+      "Standalone admin должен иметь собственный локальный UI-layer и не тянуть runtime imports из root `src/shared/ui/**`.",
+      "Не оставляй в новом UI promo-блоки и explanatory copy вроде `Операционный контур`, `Компаний в выборке`, `Смежные переходы` и похожие summary-надстройки.",
+      "Не редактируй generated файлы вручную.",
+      "Не трогай несвязанные зоны репозитория вне admin-app scope, кроме обновления docs и `scripts/ralph.sh` под этот новый workflow."
+    ],
+    "before_finish": [
+      "Выполни ВСЕ `test_steps` выбранной задачи.",
+      "Меняй `status` на `done` только после успешной проверки.",
+      "Добавь короткий summary в `docs/progress-admin-app.md`.",
+      "Не удаляй задачи и не меняй их формулировки без отдельного запроса."
+    ]
+  },
+  "tasks": [
+    {
+      "id": "TASK-ADMIN-APP-001",
+      "category": "analysis",
+      "priority": "critical",
+      "description": "Зафиксировать новый execution-contract для отдельного admin-приложения: отдельная структура `src/admin-app/**`, legacy-статус текущего встроенного `/admin` и явный список UI-блоков, которые нужно убрать из нового интерфейса.",
+      "acceptance_criteria": [
+        "Есть отдельный RPD `docs/rpd.admin-app.md` с целевой структурой нового admin-приложения.",
+        "В RPD явно перечислены текущие UI-блоки и тексты, которые не должны переезжать в новое приложение.",
+        "Под новый трек существуют отдельные `tasks`, `progress` и `ralph` workflow mode."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить наличие `docs/rpd.admin-app.md`, `docs/tasks.admin-app.json` и `docs/progress-admin-app.md`.",
+        "Шаг 2: Убедиться, что в RPD явно перечислены блоки `Операционный контур`, `Компаний в выборке`, `Активных фильтров`, `Реестр + карточка`, `Смежные переходы` и связанные explanatory blocks как то, что нужно убрать.",
+        "Шаг 3: Проверить, что `scripts/ralph.sh` поддерживает отдельный workflow mode для нового admin-app трека."
+      ],
+      "dependencies": [],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-002",
+      "category": "infrastructure",
+      "priority": "critical",
+      "description": "Создать scaffold отдельного admin-приложения: `src/admin-app/app`, `src/admin-app/pages`, `src/admin-app/features`, `src/admin-app/shared`, отдельный `main.tsx` и app-level bootstrap без опоры на legacy `/admin` shell.",
+      "acceptance_criteria": [
+        "В репозитории появляется отдельная admin-app структура, повторяющая основной app-shape.",
+        "У admin-app есть собственный entrypoint и app bootstrap.",
+        "Новый scaffold не тянет runtime-код из legacy `src/features/admin/**` и `src/pages/admin/**`."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`, если задача затрагивает runtime-код.",
+        "Шаг 2: Проверить, что `src/admin-app/**` содержит как минимум `app`, `pages`, `features`, `shared` и `main.tsx`.",
+        "Шаг 3: Выполнить targeted `rg` и убедиться, что новый scaffold не импортирует legacy admin runtime по умолчанию."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-001"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-003",
+      "category": "infrastructure",
+      "priority": "critical",
+      "description": "Собрать app-level navigation/layout для отдельного admin-приложения: лаконичная верхняя навигация по разделам, прямые route entrypoints и отказ от legacy explanatory summary/quick-link блоков.",
+      "acceptance_criteria": [
+        "Основная навигация admin-app собрана как app-level contract нового приложения, а не как ответвление старого dashboard sidebar.",
+        "В новом shell отсутствуют блоки `Операционный контур`, `Компаний в выборке`, `Активных фильтров`, `Реестр + карточка`, `Контур работы` и `Смежные переходы`.",
+        "Overview/layout нового admin-app выглядят как рабочая оболочка, а не как набор промо-карточек и explainers."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить код app shell/navigation и убедиться, что новые route entrypoints собраны внутри `src/admin-app/**`.",
+        "Шаг 3: Выполнить targeted `rg` по admin-app UI и убедиться, что перечисленные legacy summary/quick-link блоки не воспроизводятся в новом приложении."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-002"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-004",
+      "category": "feature",
+      "priority": "critical",
+      "description": "Собрать companies flow в новом admin-app: реестр компаний, фильтры, переход в карточку компании по прямой ссылке и рабочий экран без explanatory promo-блоков.",
+      "acceptance_criteria": [
+        "Companies page начинается с полезного рабочего контента: filters + registry + entry в detail, без вспомогательных summary-блоков про контуры и смежные переходы.",
+        "Карточка компании открывается как отдельный route нового admin-app.",
+        "Новый companies flow живет внутри `src/admin-app/features/**` и `src/admin-app/pages/**`."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить, что companies list/detail собраны в новом admin-app namespace.",
+        "Шаг 3: Убедиться, что legacy текстовые блоки из текущего встроенного admin UI не переехали в новый реестр компаний."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-003"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-005",
+      "category": "feature",
+      "priority": "high",
+      "description": "Собрать support flow в новом admin-app: список обращений, фильтры, detail/status сценарии и рабочую подачу без explanatory overlays и legacy quick-link promo blocks.",
+      "acceptance_criteria": [
+        "Support page нового admin-app остается операционной: filters + queue + detail, без лишних explanation cards.",
+        "Все support routes и feature-модули лежат в `src/admin-app/**`.",
+        "Новый UI не копирует встроенный `/admin` shell один в один."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить, что support flow нового admin-app живет вне legacy admin runtime.",
+        "Шаг 3: Убедиться, что support screen не содержит promo summary/quick-link слоев."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-003"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-006",
+      "category": "feature",
+      "priority": "medium",
+      "description": "Собрать links flow в новом admin-app: реестр ссылок, фильтры, create/edit/archive сценарии и лаконичную рабочую подачу без explanatory summary cards.",
+      "acceptance_criteria": [
+        "Links registry выглядит как рабочий реестр, а не как витрина переходов.",
+        "Новый links flow лежит в `src/admin-app/**` и не наследует legacy admin shell copy.",
+        "В UI нет старых explanatory blocks и соседних quick-link секций."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить структуру links modules в новом admin-app.",
+        "Шаг 3: Убедиться, что новый links UI не повторяет встроенные summary/related transitions блоки."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-003"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-007",
+      "category": "localization",
+      "priority": "high",
+      "description": "Очистить copy нового admin-app: убрать английские mock strings, legacy explanatory тексты и служебные описания, которые не несут прямой операционной пользы.",
+      "acceptance_criteria": [
+        "Русская версия нового admin-app не содержит пользовательских английских заголовков, описаний и mock-copy.",
+        "Legacy explanatory тексты и quick-link descriptions не переезжают в новый app shell.",
+        "Copy нового admin-app выглядит как рабочий интерфейс, а не как объясняющий демо-стенд."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`, если задача затрагивает runtime-код.",
+        "Шаг 2: Выполнить targeted `rg` по `src/admin-app/**` и убедиться, что пользовательский английский текст убран.",
+        "Шаг 3: Проверить, что в новом app shell нет legacy explanatory copy из старого встроенного admin UI."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-004", "TASK-ADMIN-APP-005", "TASK-ADMIN-APP-006"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-008",
+      "category": "verification",
+      "priority": "critical",
+      "description": "Провести финальную verification wave для отдельного admin-app: typecheck/build/docs sync, проверка нового scaffold, нового `ralph` workflow и фиксация статуса legacy встроенной админки.",
+      "acceptance_criteria": [
+        "Есть итоговый summary в `docs/progress-admin-app.md` по новому admin-app track.",
+        "Новый `ralph` mode, `RPD`, `tasks` и `progress` синхронизированы между собой.",
+        "Отдельное admin-приложение подтверждено как новый целевой трек, а legacy встроенный `/admin` явно рассматривается как переходный слой."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить `bash -n scripts/ralph.sh`.",
+        "Шаг 3: Проверить синхронность `docs/rpd.admin-app.md`, `docs/tasks.admin-app.json`, `docs/progress-admin-app.md` и `scripts/ralph.sh`."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-007"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-009",
+      "category": "analysis",
+      "priority": "critical",
+      "description": "Собрать refactor-contract для admin-app следующей волны: перечислить все общие admin-app units, которые должны жить в `src/admin-app/shared/**`, и зафиксировать company-like feature-shape как обязательный стандарт для overview, companies, support и links.",
+      "acceptance_criteria": [
+        "В `docs/rpd.admin-app.md` явно зафиксирован отдельный раздел про `src/admin-app/shared/**` и про company-like feature-shape.",
+        "Отдельно перечислено, что в admin-app feature нельзя оставлять screen-only/ui-only структуру.",
+        "Backlog расширен задачами на shared extraction, feature-by-feature refactor и bootstrap verification."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить, что `docs/rpd.admin-app.md` содержит разделы про bootstrap/loading, `src/admin-app/shared/**` и company-like feature-shape.",
+        "Шаг 2: Убедиться, что в RPD явно сказано: admin-app не должен грузиться вместе с основным приложением как runtime-entry по умолчанию.",
+        "Шаг 3: Проверить, что новые задачи `TASK-ADMIN-APP-010`...`TASK-ADMIN-APP-015` добавлены и логически зависят от этого контракта."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-008"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-010",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Вынести и собрать полноценный `src/admin-app/shared/**`: поднять туда все реально общие admin-app shell, frame, providers, navigation, format/helpers и повторно используемые UI/contracts, которые сейчас размазаны по feature-зонам.",
+      "acceptance_criteria": [
+        "В `src/admin-app/shared/**` появляется полный bounded shared layer для admin-app, а не только точечные утилиты.",
+        "Повторяющиеся admin-app units больше не размазаны по `features/overview`, `features/companies`, `features/support` и `features/links`.",
+        "Shared extraction не тянет runtime-код из основного `src/shared/**` без явной причины и не ломает отдельный bootstrap admin-app."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выборочно проверить минимум 3 shared units, которые были подняты в `src/admin-app/shared/**` из feature-local кода.",
+        "Шаг 3: Выполнить targeted `rg` и убедиться, что после extraction общие frame/navigation/helper units больше не дублируются по нескольким admin-app features."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-009"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-011",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Перестроить `src/admin-app/features/companies/**` по company-like feature-shape: feature entry, `model/api`, `model/form`, `model/store`, `modules`, `ui` и thin page integration без top-level screen pile.",
+      "acceptance_criteria": [
+        "Companies feature нового admin-app структурно повторяет ownership-подход `src/features/company/**`, но без runtime reuse из него.",
+        "В companies feature не остается top-level screen/form/store/queries россыпью без явной feature-композиции.",
+        "Page layer остается thin wrapper над feature entry."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Сравнить структуру `src/admin-app/features/companies/**` с company-like contract из RPD и убедиться, что screen assembly живет в feature boundary.",
+        "Шаг 3: Проверить, что direct runtime imports из `src/features/company/**` не появились."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-010"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-012",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Перестроить `src/admin-app/features/support/**` по company-like feature-shape: вынести ownership-слои, собрать feature entry и убрать screen-only/ui-only организацию.",
+      "acceptance_criteria": [
+        "Support feature имеет явные `model/api`, `model/form`, `model/store`, `modules`, `ui` и публичный feature entry.",
+        "Support screen assembly больше не выглядит как top-level screen плюс набор случайных ui/forms файлов.",
+        "Новый support feature использует admin-app shared layer там, где есть повторное использование."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить структуру `src/admin-app/features/support/**` на соответствие company-like contract.",
+        "Шаг 3: Убедиться, что support feature не содержит screen-only/ui-only drift."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-010"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-013",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Перестроить `src/admin-app/features/links/**` по company-like feature-shape: feature entry, ownership-слои, modules/ui разделение и reuse через `src/admin-app/shared/**`.",
+      "acceptance_criteria": [
+        "Links feature собирается как полноценная bounded feature-zone, а не как screen plus helpers.",
+        "Top-level feature files сведены к понятной feature-структуре с ownership boundary.",
+        "Повторяющиеся pieces links feature вынесены в admin-app shared, если они реально используются повторно."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить структуру `src/admin-app/features/links/**` на соответствие company-like contract.",
+        "Шаг 3: Убедиться, что в links feature не осталось screen-only/ui-only организации."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-010"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-014",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Перестроить `src/admin-app/features/overview/**` по тому же feature-contract: overview не должен быть просто экраном с UI, а должен иметь явный feature entry, modules и bounded ownership поверх admin-app shared layer.",
+      "acceptance_criteria": [
+        "Overview больше не живет как один screen-file без feature-композиции.",
+        "Overview использует admin-app shared shell/layout contracts и остается внутри company-like feature-shape, адаптированного под read-only scenario.",
+        "Overview feature не дублирует app shell и не сводится к ui-only implementation."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Проверить, что `src/admin-app/features/overview/**` содержит feature entry и bounded structure, а не только screen-file.",
+        "Шаг 3: Убедиться, что overview не дублирует shared app shell внутри feature."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-010"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-015",
+      "category": "verification",
+      "priority": "critical",
+      "description": "Провести verification отдельного bootstrap и финального feature-contract admin-app: подтвердить, что admin-app не грузится вместе с основным приложением, использует company-like structure и не содержит screen-only/ui-only feature drift.",
+      "acceptance_criteria": [
+        "Подтверждено, что основной `index.html` грузит только основное приложение, а admin-app имеет отдельные `admin.html` и `vite.admin.config.ts`.",
+        "Все admin-app features приведены к согласованной структуре и используют `src/admin-app/shared/**`.",
+        "В `docs/progress-admin-app.md` есть отдельный summary по shared extraction, feature refactor и bootstrap isolation."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec tsc --noEmit --pretty false`.",
+        "Шаг 2: Выполнить `pnpm run build:admin-app`.",
+        "Шаг 3: Проверить `index.html`, `admin.html`, `vite.config.ts` и `vite.admin.config.ts` и убедиться, что admin-app остается отдельным entrypoint.",
+        "Шаг 4: Выполнить targeted `rg` по `src/admin-app/features/**` и убедиться, что финальная структура не скатывается обратно в screen-only/ui-only feature layout."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-011", "TASK-ADMIN-APP-012", "TASK-ADMIN-APP-013", "TASK-ADMIN-APP-014"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-016",
+      "category": "analysis",
+      "priority": "critical",
+      "description": "Зафиксировать migration-contract для standalone admin workspace: целевой перенос из `src/admin-app/**` в `apps/admin-app/**`, собственные package/config boundaries и обязательное дублирование UI-слоя внутрь нового проекта.",
+      "acceptance_criteria": [
+        "В `docs/rpd.admin-app.md` явно зафиксирован новый target-state `apps/admin-app/**` как standalone workspace.",
+        "В RPD отдельно записано, что admin-app должен иметь собственные `package.json`, `tsconfig`, `vite` config, entry html и локальный `src/shared/ui/**`.",
+        "Backlog расширен задачами на scaffold workspace, перенос локального UI, migration features и финальную decoupling verification."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить, что `docs/rpd.admin-app.md` содержит разделы про `apps/admin-app/**`, локальный UI duplication и dependency boundary без runtime imports из root `src/**`.",
+        "Шаг 2: Убедиться, что новые задачи `TASK-ADMIN-APP-017`...`TASK-ADMIN-APP-022` добавлены и логически зависят от этого контракта.",
+        "Шаг 3: Проверить, что `docs/progress-admin-app.md` отражает начало standalone migration wave."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-015"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-017",
+      "category": "infrastructure",
+      "priority": "critical",
+      "description": "Создать standalone workspace `apps/admin-app/**`: отдельный `package.json`, `tsconfig.json`, `vite.config.ts`, `index.html`, локальный `src/**` и команды запуска/сборки вне root `src` namespace.",
+      "acceptance_criteria": [
+        "В репозитории появляется отдельная директория `apps/admin-app/**` с собственными package/config entrypoint файлами.",
+        "Standalone admin получает собственные scripts для `dev`, `build`, `preview` и отдельную сборку вне `src/admin-app/**`.",
+        "Новый workspace не зависит от embedded bootstrap в `src/admin-app/main.tsx` как от production entrypoint."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить наличие `apps/admin-app/package.json`, `apps/admin-app/tsconfig.json`, `apps/admin-app/vite.config.ts`, `apps/admin-app/index.html` и `apps/admin-app/src/main.tsx`.",
+        "Шаг 2: Выполнить typecheck/сборку standalone admin командами нового workspace.",
+        "Шаг 3: Убедиться, что root scripts и/или `scripts/ralph.sh` знают про новый standalone admin entrypoint."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-016"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-ADMIN-APP-018",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Продублировать весь нужный UI-слой внутрь standalone admin workspace: перенести в `apps/admin-app/src/shared/ui/**` кнопки, inputs, selects, tabs, cards, form helpers и все зависимые utils/assets/styles, нужные для самостоятельной сборки admin-приложения.",
+      "acceptance_criteria": [
+        "В `apps/admin-app/src/shared/ui/**` появляется локальный UI-layer, достаточный для работы admin shell и admin features.",
+        "Standalone admin не импортирует runtime UI из root `src/shared/ui/**`.",
+        "Связанные `utils`, `assets`, `styles` и мелкие infra-зависимости UI либо продублированы, либо оформлены как отдельные package boundaries."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить targeted `rg` и убедиться, что в `apps/admin-app/**` нет runtime imports из root `src/shared/ui/**`.",
+        "Шаг 2: Выполнить typecheck/сборку standalone admin после переноса локального UI-layer.",
+        "Шаг 3: Выборочно проверить минимум 5 базовых primitives (`Button`, `Input`, `Select`, `Tabs`, `Card`) внутри `apps/admin-app/src/shared/ui/**`."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-017"],
+      "status": "pending"
+    },
+    {
+      "id": "TASK-ADMIN-APP-019",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Перенести app/shared infrastructure из embedded `src/admin-app/**` в standalone `apps/admin-app/**`: bootstrap, providers, router, shell, navigation, query-client, helpers и admin-app shared contracts.",
+      "acceptance_criteria": [
+        "Standalone workspace содержит собственные `app`, `providers`, `router`, `shared/config`, `shared/lib` и `shared/ui` contracts.",
+        "Новый bootstrap не зависит на runtime от `src/admin-app/**`.",
+        "Shell/navigation/providers собираются внутри standalone admin package как self-contained app-level layer."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить targeted `rg` по `apps/admin-app/**` и убедиться, что bootstrap/shared infra не импортируют runtime код из `src/admin-app/**`.",
+        "Шаг 2: Выполнить typecheck/сборку standalone admin.",
+        "Шаг 3: Проверить, что `apps/admin-app/src/app/**` и `apps/admin-app/src/shared/**` реально содержат рабочий bootstrap и общие contracts."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-018"],
+      "status": "pending"
+    },
+    {
+      "id": "TASK-ADMIN-APP-020",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Перенести feature/page слои в standalone admin workspace: `overview`, `companies`, `support`, `links` должны жить в `apps/admin-app/src/features/**` и `apps/admin-app/src/pages/**` с тем же company-like contract, но уже на локальном UI и локальном bootstrap.",
+      "acceptance_criteria": [
+        "Все основные admin features и pages существуют в `apps/admin-app/src/**`.",
+        "Standalone features не импортируют runtime код из `src/admin-app/**`, `src/features/**`, `src/pages/**` и root `src/shared/**`.",
+        "Feature-shape сохраняет bounded structure `model/modules/ui` и не скатывается в screen-only layout."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить targeted `rg` по `apps/admin-app/src/features/**` на forbidden imports из root `src/**` и embedded `src/admin-app/**`.",
+        "Шаг 2: Выполнить typecheck/сборку standalone admin.",
+        "Шаг 3: Проверить структуру `apps/admin-app/src/features/**` и `apps/admin-app/src/pages/**` на соответствие company-like contract."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-019"],
+      "status": "pending"
+    },
+    {
+      "id": "TASK-ADMIN-APP-021",
+      "category": "infrastructure",
+      "priority": "high",
+      "description": "Настроить package/workspace integration для standalone admin: root scripts, package manager wiring, Ralph workflow, build paths, preview/dev команды и documentation links должны указывать на новый admin workspace вместо embedded `src/admin-app/**`.",
+      "acceptance_criteria": [
+        "Root-level scripts и документация запускают standalone admin workspace, а не старый embedded entrypoint.",
+        "`scripts/ralph.sh` и связанные docs знают, что целевой runtime теперь находится в `apps/admin-app/**`.",
+        "Пути сборки, preview и developer workflow синхронизированы с новым расположением проекта."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `bash -n scripts/ralph.sh`.",
+        "Шаг 2: Проверить root `package.json` и docs на новые команды запуска/сборки standalone admin.",
+        "Шаг 3: Убедиться, что workflow docs больше не описывают `src/admin-app/**` как финальный target-state."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-020"],
+      "status": "pending"
+    },
+    {
+      "id": "TASK-ADMIN-APP-022",
+      "category": "verification",
+      "priority": "critical",
+      "description": "Провести финальную decoupling verification для standalone admin workspace: подтвердить полную сборку отдельного проекта, отсутствие runtime imports из root `src/**` и readiness к архивированию/удалению embedded `src/admin-app/**`.",
+      "acceptance_criteria": [
+        "Standalone admin успешно проходит typecheck и build как отдельный проект.",
+        "Targeted проверки подтверждают отсутствие runtime imports из root `src/**` и embedded `src/admin-app/**`.",
+        "В `docs/progress-admin-app.md` зафиксировано, что standalone workspace стал новым source of truth, а embedded admin рассматривается как legacy migration-layer."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить typecheck standalone admin.",
+        "Шаг 2: Выполнить build standalone admin.",
+        "Шаг 3: Выполнить targeted `rg` по `apps/admin-app/**` и убедиться в отсутствии runtime imports из `src/**` и `src/admin-app/**`.",
+        "Шаг 4: Проверить синхронность `docs/rpd.admin-app.md`, `docs/tasks.admin-app.json`, `docs/progress-admin-app.md`, root `package.json` и `scripts/ralph.sh`."
+      ],
+      "dependencies": ["TASK-ADMIN-APP-021"],
+      "status": "pending"
+    }
+  ]
+}

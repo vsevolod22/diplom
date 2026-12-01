@@ -1,0 +1,127 @@
+{
+  "properties": {
+    "id": { "type": "string", "format": "uuid", "title": "Id", "description": "ID записи участника" },
+    "item_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Item Id",
+      "description": "ID связанной сущности"
+    },
+    "user_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "User Id",
+      "description": "ID пользователя"
+    },
+    "note_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Note Id",
+      "description": "ID заметки"
+    },
+    "creator_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Creator Id",
+      "description": "ID создателя записи"
+    },
+    "created_at": {
+      "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+      "title": "Created At",
+      "description": "Дата создания записи"
+    },
+    "updated_at": {
+      "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+      "title": "Updated At",
+      "description": "Дата обновления записи"
+    },
+    "spec": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Spec",
+      "description": "Должность пользователя"
+    },
+    "email": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Email",
+      "description": "Email пользователя"
+    },
+    "full_name": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Full Name",
+      "description": "Полное имя пользователя"
+    },
+    "is_superuser": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Superuser",
+      "description": "Флаг суперпользователя",
+      "default": false
+    },
+    "is_delete": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Delete",
+      "description": "Флаг удаления пользователя"
+    },
+    "company_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Company Id",
+      "description": "ID компании"
+    },
+    "image_s3k": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Image S3K",
+      "description": "Путь к изображению в S3-хранилище"
+    },
+    "image_url": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Image Url",
+      "description": "URL изображения пользователя"
+    },
+    "is_creator": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Creator",
+      "description": "Является ли пользователь создателем компании",
+      "default": false
+    },
+    "role": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Role",
+      "description": "Роль пользователя"
+    },
+    "permissions": {
+      "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+      "title": "Permissions",
+      "description": "Список прав пользователя"
+    },
+    "lang": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Lang",
+      "description": "Язык пользователя"
+    },
+    "is_meeting_notif": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Meeting Notif",
+      "description": "Уведомления о встречах"
+    },
+    "is_summary_notif": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Summary Notif",
+      "description": "Уведомления о сводках"
+    },
+    "status": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Status",
+      "description": "Статус участника (например, приглашён, активен)"
+    },
+    "invite_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Invite Id",
+      "description": "ID приглашения"
+    },
+    "expires_at": {
+      "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+      "title": "Expires At",
+      "description": "Дата истечения приглашения"
+    }
+  },
+  "type": "object",
+  "required": ["id"],
+  "title": "CompanyMemberDTO",
+  "description": "Обогащённый участник компании (GET — join + user + RBAC)",
+  "x-readme-ref-name": "CompanyMemberDTO"
+}

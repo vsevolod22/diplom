@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "domain": {
+      "type": "string",
+      "title": "Domain",
+      "description": "Домен Atlassian (например, company.atlassian.net)"
+    },
+    "api_token": { "type": "string", "title": "Api Token", "description": "API токен Atlassian" },
+    "email": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Email",
+      "description": "Email пользователя Atlassian (опционально)"
+    }
+  },
+  "type": "object",
+  "required": ["domain", "api_token"],
+  "title": "AtlassianCredRequestDTO",
+  "x-readme-ref-name": "AtlassianCredRequestDTO"
+}

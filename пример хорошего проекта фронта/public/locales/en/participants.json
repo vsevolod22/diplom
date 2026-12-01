@@ -1,0 +1,27 @@
+{
+  "search_placeholder": "Search by name or email",
+  "fallback_name": "No name",
+  "columns": {
+    "name": "Participant",
+    "position": "Position",
+    "role": "Role",
+    "position_empty": "Not specified",
+    "role_empty": "Not specified"
+  },
+  "role_values": {
+    "super_admin": "Creator",
+    "admin": "Admin",
+    "user": "Member"
+  },
+  "actions": {
+    "remove": "Remove participant"
+  },
+  "toolbar": {
+    "label": "Search participant",
+    "open_suggestions": "Open participant suggestions",
+    "empty": "No results"
+  },
+  "list": {
+    "empty": "No participants yet. Add the first one."
+  }
+}

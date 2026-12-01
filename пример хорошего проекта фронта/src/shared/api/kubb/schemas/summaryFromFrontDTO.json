@@ -1,0 +1,142 @@
+{
+  "properties": {
+    "to_do": {
+      "anyOf": [
+        {
+          "items": {
+            "properties": {
+              "id": {
+                "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+                "title": "Id",
+                "description": "ID задачи"
+              },
+              "content": {
+                "anyOf": [{ "type": "string" }, { "type": "null" }],
+                "title": "Content",
+                "description": "Текст задачи",
+                "default": ""
+              },
+              "due": {
+                "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+                "title": "Due",
+                "description": "Срок выполнения"
+              },
+              "priority": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["low", "medium", "high"],
+                    "title": "Priority",
+                    "x-readme-ref-name": "Priority"
+                  },
+                  { "type": "null" }
+                ],
+                "description": "Приоритет задачи",
+                "default": "high"
+              },
+              "tags": {
+                "items": { "type": "string" },
+                "type": "array",
+                "title": "Tags",
+                "description": "Список тегов задачи"
+              },
+              "assignee_ids": {
+                "anyOf": [
+                  { "items": { "type": "string", "format": "uuid" }, "type": "array" },
+                  { "type": "null" }
+                ],
+                "title": "Assignee Ids",
+                "description": "ID назначенных пользователей"
+              }
+            },
+            "type": "object",
+            "title": "ToDoWithUsersIdsDTO",
+            "x-readme-ref-name": "ToDoWithUsersIdsDTO"
+          },
+          "type": "array"
+        },
+        { "type": "null" }
+      ],
+      "title": "To Do",
+      "description": "Список задач с ID пользователей"
+    },
+    "contain": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Contain",
+      "description": "Краткое содержание"
+    },
+    "summary": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Summary",
+      "description": "Основной summary текста"
+    },
+    "transcribe": {
+      "anyOf": [
+        {
+          "items": {
+            "properties": {
+              "chunk_number": { "type": "integer", "title": "Chunk Number", "description": "Номер чанка" },
+              "texts": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "properties": {
+                        "speaker": {
+                          "anyOf": [{ "type": "integer" }, { "type": "string" }],
+                          "title": "Speaker",
+                          "description": "Идентификатор или имя спикера",
+                          "default": 0
+                        },
+                        "start": {
+                          "type": "number",
+                          "title": "Start",
+                          "description": "Время начала сегмента (сек)",
+                          "default": 0
+                        },
+                        "end": {
+                          "type": "number",
+                          "title": "End",
+                          "description": "Время окончания сегмента (сек)",
+                          "default": 0
+                        },
+                        "text": {
+                          "type": "string",
+                          "title": "Text",
+                          "description": "Распознанный текст сегмента",
+                          "default": ""
+                        }
+                      },
+                      "type": "object",
+                      "title": "SpeakDTO",
+                      "x-readme-ref-name": "SpeakDTO"
+                    },
+                    "type": "array"
+                  },
+                  { "type": "null" }
+                ],
+                "title": "Texts",
+                "description": "Список сегментов речи в чанке"
+              }
+            },
+            "type": "object",
+            "required": ["chunk_number"],
+            "title": "ChunkDTO",
+            "x-readme-ref-name": "ChunkDTO"
+          },
+          "type": "array"
+        },
+        { "type": "null" }
+      ],
+      "title": "Transcribe",
+      "description": "Транскрипция по чанкам"
+    },
+    "analysis": {
+      "anyOf": [{ "additionalProperties": true, "type": "object" }, { "type": "null" }],
+      "title": "Analysis",
+      "description": "Дополнительный анализ"
+    }
+  },
+  "type": "object",
+  "title": "SummaryFromFrontDTO",
+  "x-readme-ref-name": "SummaryFromFrontDTO"
+}

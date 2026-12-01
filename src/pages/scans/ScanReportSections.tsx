@@ -24,10 +24,13 @@ import type {
   ScanTransport,
   ScanVuln,
 } from '@/shared/api/scans/scanTransport';
+import { SbomExportButton } from './SbomExportButton';
 import { CursorReportPager, ReportIdentityError } from './CursorReportPager';
 import { fingerprintReportRows } from './reportRowFingerprint';
 import type { PageDescription } from './CursorReportPager';
 import { VulnAdvisoryCard } from './VulnAdvisoryCard';
+import { VulnerabilityReportModes } from './VulnerabilityReportModes';
+import { vulnerabilityReportAccessLost } from './useVulnerabilityReportConfirmation';
 import { ScanDependencyPath, type ScanDependencyPathSource } from './ScanDependencyPath';
 import { ReportCount } from './ScanReportOverview';
 import {
@@ -218,7 +221,7 @@ function viewRowFingerprint(rows: Parameters<typeof fingerprintReportRows>[0], r
     throw error;
   }
 }
-function VulnReport({ status, transport, reportKey, demo, scope, dependencySource }: SectionProps) {
+function VulnReport({ status, transport, reportKey, demo, scope, filter, dependencySource }: SectionProps) {
   const label = 'Уязвимости';
   const [query, setQuery, revision] = useReportSelection<VulnReportQuery>({
     view: 'report-v1',
@@ -229,9 +232,18 @@ function VulnReport({ status, transport, reportKey, demo, scope, dependencySourc
   const supported = !demo && transport.kind === 'live';
   const enabled = terminal.includes(status.state) && !!status.perCheck?.vuln;
   const canFilter = enabled && status.perCheck?.vuln?.outcome === 'checked';
+  const [flatDenied, setFlatDenied] = useState(false);
   const load = useCallback(
-    (cursor: string | undefined, signal: AbortSignal) =>
-      transport.vuln(status.scanId, cursor, signal, supported ? query : undefined),
+    async (cursor: string | undefined, signal: AbortSignal) => {
+      try {
+        const page = await transport.vuln(status.scanId, cursor, signal, supported ? query : undefined);
+        if (!signal.aborted) setFlatDenied(false);
+        return page;
+      } catch (error) {
+        if (!signal.aborted && vulnerabilityReportAccessLost(error)) setFlatDenied(true);
+        throw error;
+      }
+    },
     [transport, status.scanId, supported, query],
   );
   const [loadPage, pending] = usePendingReportLoad(`${reportKey}:${revision}:${JSON.stringify(query)}`, load);
@@ -289,17 +301,8 @@ function VulnReport({ status, transport, reportKey, demo, scope, dependencySourc
     },
     [status, supported],
   );
-  return (
-    <section
-      id="scan-report-vulnerabilities"
-      tabIndex={-1}
-      aria-label={`Результаты ${label}`}
-      className="scan-report-section"
-    >
-      <h3 id="scan-report-vulnerabilities-heading" tabIndex={-1}>
-        {label}
-      </h3>
-      <p className="scan-report-section__intro">Оценка опасности относится к находке, не ко всему образу.</p>
+  const flatReport = (
+    <>
       {/* Controls survive query changes; the keyed pager alone cancels and resets replaced reads. */}
       {!supported ? (
         <UnsupportedReportControls />
@@ -408,6 +411,30 @@ function VulnReport({ status, transport, reportKey, demo, scope, dependencySourc
           )
         }
       </CursorReportPager>
+    </>
+  );
+  return (
+    <section
+      id="scan-report-vulnerabilities"
+      tabIndex={-1}
+      aria-label={`Результаты ${label}`}
+      className="scan-report-section"
+    >
+      <h3 id="scan-report-vulnerabilities-heading" tabIndex={-1}>
+        {label}
+      </h3>
+      <p className="scan-report-section__intro">Оценка опасности относится к находке, не ко всему образу.</p>
+      <VulnerabilityReportModes
+        status={status}
+        transport={transport}
+        scope={scope}
+        demo={demo}
+        visible={filter !== 'secret'}
+        flatDenied={flatDenied}
+        flatPending={pending}
+      >
+        {flatReport}
+      </VulnerabilityReportModes>
     </section>
   );
 }
@@ -588,6 +615,9 @@ function SbomReport({ status, transport, reportKey, demo, scope, dependencySourc
           ) : (
             <>
               {supported ? <SbomCurrentPage components={page.components} onPage={setCurrentPage} /> : null}
+              {open && supported && transport.capabilities.list && scope[0] === 'live-scans' ? (
+                <SbomExportButton status={status} scope={scope} transport={transport} page={page} />
+              ) : null}
               <p>
                 <ReportCount value={page.componentCount} unit="package" /> · ОС {page.os.name}{' '}
                 {page.os.version} · {page.platform}

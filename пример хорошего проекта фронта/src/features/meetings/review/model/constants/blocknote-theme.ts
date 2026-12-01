@@ -1,0 +1,17 @@
+export const blockNoteThemeVariables = {
+  '--bn-colors-editor-background': 'var(--background)',
+  '--bn-colors-editor-text': 'var(--text-tertiary)',
+  '--bn-colors-menu-background': 'var(--fill-secondary)',
+  '--bn-colors-menu-text': 'var(--text-tertiary)',
+  '--bn-colors-tooltip-background': 'var(--fill-secondary)',
+  '--bn-colors-tooltip-text': 'var(--text-tertiary)',
+  '--bn-colors-hovered-background': 'var(--hover-primary)',
+  '--bn-colors-hovered-text': 'var(--text-tertiary)',
+  '--bn-colors-selected-background': 'var(--primary)',
+  '--bn-colors-selected-text': 'var(--on-primary)',
+  '--bn-colors-disabled-background': 'var(--fill-secondary)',
+  '--bn-colors-disabled-text': 'var(--text-secondary)',
+  '--bn-colors-border': 'var(--fill-tertiary)',
+  '--bn-colors-shadow': 'var(--fill-tertiary)',
+  '--bn-colors-side-menu': 'var(--fill-tertiary)',
+} as const;

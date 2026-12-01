@@ -1,0 +1,27 @@
+{
+  "properties": {
+    "org_id": { "type": "string", "title": "Org Id", "description": "ID организации в Яндекс" },
+    "oauth_token": { "type": "string", "title": "Oauth Token", "description": "OAuth токен Яндекс" },
+    "user_login": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "User Login",
+      "description": "Логин пользователя"
+    },
+    "client_id": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Client Id",
+      "description": "Client ID приложения в Yandex OAuth",
+      "default": ""
+    },
+    "client_secret": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Client Secret",
+      "description": "Client Secret приложения",
+      "default": ""
+    }
+  },
+  "type": "object",
+  "required": ["org_id", "oauth_token"],
+  "title": "YandexCredRequestDTO",
+  "x-readme-ref-name": "YandexCredRequestDTO"
+}

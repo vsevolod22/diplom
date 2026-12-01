@@ -1,0 +1,42 @@
+{
+  "socket": {
+    "reconnect_failed": "Не удалось переподключиться к AI-чату",
+    "connect_failed": "Не удалось подключиться к AI-чату",
+    "connection_error": "Ошибка соединения с AI-чатом"
+  },
+  "errors": {
+    "generic": "Ошибка AI-чата",
+    "no_connection": "Нет подключения к AI-чату",
+    "chat_context_missing": "Не удалось определить контекст чата",
+    "send_failed": "Не удалось отправить сообщение",
+    "stream_failed": "Не удалось получить ответ AI"
+  },
+  "widget": {
+    "title": "Ask ai",
+    "close": "Закрыть",
+    "empty": {
+      "title": "Задайте свой вопрос",
+      "scope": "All source",
+      "subtitle": "Поиск будет осуществляться по всему проекту"
+    },
+    "connecting": "Подключаем чат…",
+    "connection_lost": "Сетевое соединение было потеряно",
+    "reload": "Перезагрузить",
+    "try_again": "Попробовать снова",
+    "copy": "Скопировать",
+    "copied": "Скопировано",
+    "new_chat": "Новый чат",
+    "typing": "AI печатает...",
+    "input_placeholder": "Задайте вопрос",
+    "tabs": {
+      "chat": "Чат",
+      "threads": "Чаты"
+    },
+    "threads": {
+      "title": "Чаты",
+      "loading": "Загружаем чаты…",
+      "empty": "Чатов пока нет.",
+      "item": "Чат №{{index}}"
+    }
+  }
+}

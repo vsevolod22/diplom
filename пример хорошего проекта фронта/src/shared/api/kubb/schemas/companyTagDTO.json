@@ -1,0 +1,41 @@
+{
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Id",
+      "description": "Уникальный идентификатор тега"
+    },
+    "title": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Title",
+      "description": "Название тега"
+    },
+    "company_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Company Id",
+      "description": "Идентификатор компании, к которой относится тег"
+    },
+    "creator_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Creator Id",
+      "description": "Идентификатор пользователя, создавшего тег"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At",
+      "description": "Дата и время создания тега"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Updated At",
+      "description": "Дата и время последнего обновления тега"
+    }
+  },
+  "type": "object",
+  "required": ["id", "created_at", "updated_at"],
+  "title": "CompanyTagDTO",
+  "x-readme-ref-name": "CompanyTagDTO"
+}

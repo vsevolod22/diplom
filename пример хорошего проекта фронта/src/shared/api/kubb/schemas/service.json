@@ -1,0 +1,18 @@
+{
+  "type": "string",
+  "enum": [
+    "auth",
+    "gateway",
+    "cred",
+    "registry",
+    "company",
+    "project",
+    "meeting",
+    "admin",
+    "task",
+    "chat",
+    "notification"
+  ],
+  "title": "Service",
+  "x-readme-ref-name": "Service"
+}

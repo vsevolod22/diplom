@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Duplex } from 'node:stream';
@@ -88,11 +88,16 @@ export function inject(app: NestExpressApplication, method: string, path: string
   });
 }
 
+function createQualificationDirectory() {
+  mkdirSync(QUALIFICATION_ROOT, { recursive: true });
+  return realpathSync(mkdtempSync(join(QUALIFICATION_ROOT, 'disposable-')));
+}
+
 export async function qualificationFixture(provider: ProviderName = 'moduleapi', options: {
   timeoutMs?: number; directory?: string; existing?: Existing; forbidGeneration?: boolean;
     quotaClock?: () => number; nativeTransport?: boolean;
 } = {}) {
-  const directory = options.directory ?? realpathSync(mkdtempSync(join(QUALIFICATION_ROOT, 'disposable-')));
+  const directory = options.directory ?? createQualificationDirectory();
   assert(directory.startsWith(QUALIFICATION_ROOT + '/'));
   const historyPath = join(directory, 'llm-history.sqlite'), quotaPath = join(directory, 'llm-usage.sqlite');
   const authPath = join(directory, 'auth.sqlite'), ledgerPath = join(directory, 'ledger.sqlite');

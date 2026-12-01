@@ -9,6 +9,7 @@ import {
 } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { AdvisoryV1 } from '@/shared/api/scans/vulnAdvisory';
 import { ScanDependencyPath, type ScanDependencyPathSource } from './ScanDependencyPath';
+import { VulnTaskCopy } from './VulnTaskCopy';
 import './scan-finding-followup.css';
 
 const severityLabels = {
@@ -60,6 +61,14 @@ function CopyVector({ vector }: { vector: string }) {
     </>
   );
 }
+function nextStep({ fixedVersion, advisory }: VulnFinding) {
+  if (!fixedVersion) return 'Уточните версию исправления у поставщика.';
+  if (!advisory) return 'Сверьте исправление с поставщиком: данные источников неполны или расходятся.';
+  if (advisory.conflicts.includes('fixedVersion')) return 'Сравните версии в бюллетенях источников.';
+  if (advisory.conflictState === 'unknown') return 'Проверьте указанную версию по бюллетеню поставщика.';
+  return 'Проверьте совместимость обновления пакета и повторно просканируйте пересобранный образ.';
+}
+
 export function VulnAdvisoryCard({
   finding,
   comparisonOrigin,
@@ -92,8 +101,10 @@ export function VulnAdvisoryCard({
       : null;
   const incompleteAssessments =
     !advisory || advisory.state === 'omitted' || advisory.conflictState === 'unknown';
-  const representativeSeverity = incompleteAssessments || advisory.conflicts.includes('severity');
-  const representativeFix = incompleteAssessments || advisory.conflicts.includes('fixedVersion');
+  const severityConflict = advisory?.conflicts.includes('severity');
+  const fixConflict = advisory?.conflicts.includes('fixedVersion');
+  const criticalSource =
+    finding.severity !== 'CRITICAL' && advisory?.assessments.some((item) => item.severity === 'CRITICAL');
   const calculator =
     references.length > 0 &&
     advisory?.assessments.some(
@@ -119,39 +130,22 @@ export function VulnAdvisoryCard({
         </div>
         <div className="scan-vuln-row__fix">
           <dt>
-            {representativeFix ? 'Версия исправления · требует сверки' : 'Исправленная версия по отчёту'}
+            {fixConflict ? 'Версия исправления · источники расходятся' : 'Версия исправления по отчёту'}
           </dt>
           <dd>{finding.fixedVersion ?? 'источник не указал'}</dd>
         </div>
       </dl>
-      {advisory?.assessments.some((item) => item.severity === 'CRITICAL') &&
-      finding.severity !== 'CRITICAL' ? (
+      {criticalSource || severityConflict ? (
         <p className="scan-vuln-row__warning">
-          Один из источников считает уязвимость критической; оценки расходятся.
-        </p>
-      ) : null}
-      {representativeSeverity ||
-      representativeFix ||
-      (advisory?.conflicts.length ?? 0) > 0 ||
-      (advisory?.limitations.length ?? 0) > 0 ? (
-        <p className="scan-vuln-row__warning">
-          {representativeSeverity ? 'Опасность требует уточнения. ' : ''}
-          {representativeFix ? 'Версия исправления не подтверждена всеми источниками. ' : ''}
-          {advisory?.conflicts.length ? 'Есть расхождения источников. ' : ''}
-          {advisory?.limitations.length ? 'Часть данных ограничена. ' : ''}
-          {advisory?.conflictState === 'unknown' ? 'Согласованность источников неизвестна. ' : ''}
-          Сверьте сведения в подробностях.
+          {criticalSource
+            ? 'Один из источников считает уязвимость критической.'
+            : 'Источники по-разному оценивают опасность.'}
         </p>
       ) : null}
 
       <div className="scan-vuln-row__action">
         <p>
-          <strong>Следующий шаг.</strong>{' '}
-          {representativeFix
-            ? 'Сверьте исправление с поставщиком: данные источников неполны или расходятся.'
-            : finding.fixedVersion
-              ? 'Проверьте совместимость и обновите пакет или базовый образ до подходящей исправленной версии. Затем пересоберите образ и повторите проверку.'
-              : 'Уточните исправление у поставщика. Неуказанная версия не доказывает, что исправления нет; при его отсутствии оцените замену или ограничение использования пакета.'}
+          <strong>Следующий шаг.</strong> {nextStep(finding)}
         </p>
         {comparisonHref ? (
           <a
@@ -162,6 +156,7 @@ export function VulnAdvisoryCard({
             Сравнить находку
           </a>
         ) : null}
+        <VulnTaskCopy finding={finding} />
       </div>
 
       {identifierKind === 'cve' && dependencySource ? (
@@ -188,6 +183,12 @@ export function VulnAdvisoryCard({
         <p>
           Оценка сканера: {finding.severity}. Источники: {finding.severitySources?.join(', ') || 'неизвестны'}
           .
+        </p>
+        {incompleteAssessments ? <p>По отчёту нельзя установить согласованность всех источников.</p> : null}
+        <p>
+          {finding.fixedVersion
+            ? 'Версия исправления относится к пакету и не определяет Docker-тег. Результат обновления проверяют повторным сканированием образа.'
+            : 'Если версия не указана в отчёте, это не означает, что исправления нет.'}
         </p>
         {advisory?.conflicts.length ? <p>Поля с расхождениями: {advisory.conflicts.join(', ')}</p> : null}
         {advisory?.limitations.length ? (
@@ -285,6 +286,15 @@ export function VulnAdvisoryCard({
         ) : (
           <p>Тип идентификатора не определён; внешние ссылки не сопоставлялись.</p>
         )}
+      </details>
+
+      <details className="scan-vuln-row__details">
+        <summary>Слой пакета</summary>
+        <p><strong>Не сохранён в этом отчёте</strong></p>
+        <p>
+          В отчёте нет подтверждённой привязки этого пакета к слою образа. Ни список слоёв образа,
+          ни сведения о зависимостях в SBOM не позволяют её восстановить.
+        </p>
       </details>
     </li>
   );

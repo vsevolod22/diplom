@@ -1,0 +1,1386 @@
+{
+  "agent_instructions": {
+    "before_start": [
+      "Прочитай top-level workflow_defaults и execution выбранной задачи.",
+      "Выбери ОДНУ pending-задачу с максимальным приоритетом и проверь её dependencies.",
+      "Перед началом зафиксируй, кто будет выполнять роли writer, validator, tester и нужен ли debugger."
+    ],
+    "during_work": [
+      "Orchestrator не должен писать и валидировать вслепую в одном проходе: сначала draft, затем независимая валидация, затем проверки.",
+      "Validator обязан отклонять неподтверждённые утверждения, несоответствие acceptance criteria и слабые cross-links.",
+      "Tester обязан выполнить test_steps и обязательную сборку docs; падения нельзя замалчивать.",
+      "Debugger подключается только при наличии конкретной проблемы от validator/tester и чинит минимальную корневую причину."
+    ],
+    "before_finish": [
+      "Не переводи задачу в done до sign-off от validator и tester.",
+      "В docs/progress-vitepress-docs.md коротко укажи вклад writer, validator, tester и debugger, если он участвовал.",
+      "Если subagents недоступны, выполни тот же role-loop последовательно и явно пометь это как fallback."
+    ]
+  },
+  "workflow_defaults": {
+    "mode": "multi-agent-docs",
+    "required_agents": [
+      "writer",
+      "validator",
+      "tester"
+    ],
+    "optional_agents": [
+      "debugger"
+    ],
+    "handoff_order": [
+      "writer",
+      "validator",
+      "tester",
+      "debugger"
+    ],
+    "required_checks": [
+      "repo-backed claims only",
+      "acceptance criteria coverage",
+      "cross-link and navigation consistency",
+      "cd vitepress-docs && pnpm docs:build"
+    ]
+  },
+  "tasks": [
+    {
+      "id": "TASK-VPD-001",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 1 / Зафиксировать базовую структуру VitePress-документации: обновить главную страницу, sidebar/nav, страницу с принципами документации, обзор архитектуры и RPD внутри `vitepress-docs/docs/**`.",
+      "acceptance_criteria": [
+        "В `vitepress-docs/docs/**` есть базовые entrypoints: home, getting started, documentation principles, architecture overview, RPD.",
+        "Sidebar и nav отражают целевую структуру сайта, а не технический черновик установки.",
+        "Контент написан в формате архитектурной документации без пересказа каждой строки кода.",
+        "В `docs/progress-vitepress-docs.md` есть summary по выполненной волне."
+      ],
+      "test_steps": [
+        "Шаг 1: Обновить базовые страницы и навигацию в `vitepress-docs/docs/**` под docs-формат уровня framework/product docs.",
+        "Шаг 2: Убедиться, что страницы опираются на реальную структуру репозитория и не выдумывают архитектуру.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build`.",
+        "Шаг 4: Добавить запись в `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-002",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 2 / Подготовить onboarding-маршрут для новичка: страницы `guide/first-hour.md` и `guide/how-to-read-the-project.md`, которые объясняют первый час в проекте и рекомендуемый порядок чтения кода.",
+      "acceptance_criteria": [
+        "В `vitepress-docs/docs/guide/**` появились onboarding-страницы для первого знакомства с проектом.",
+        "Маршрут чтения идёт сверху вниз: `src/main.tsx -> app -> pages -> features -> shared`.",
+        "Страницы содержат реальные entrypoints проекта и не дублируют текст RPD.",
+        "В `docs/progress-vitepress-docs.md` добавлено summary по onboarding-маршруту."
+      ],
+      "test_steps": [
+        "Шаг 1: Прочитать ключевые entrypoints (`src/main.tsx`, `src/app/**`, `src/pages/**`) и оформить onboarding-страницы в `vitepress-docs/docs/guide/**`.",
+        "Шаг 2: Проверить, что новичок после чтения понимает, с каких файлов начинать чтение и почему.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build`.",
+        "Шаг 4: Добавить запись в `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-001"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-003",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 2 / Собрать repo map и folder map: оформить страницу `reference/folder-map.md` с картой верхнеуровневых директорий, алиасов и рекомендуемым маршрутом навигации по репозиторию.",
+      "acceptance_criteria": [
+        "В `vitepress-docs/docs/reference/**` есть страница с картой директорий и назначением ключевых зон репозитория.",
+        "Документация объясняет разницу между `app`, `pages`, `features`, `shared`, `components` и инфраструктурными файлами.",
+        "Карта не копирует `tree`, а объясняет, что и зачем искать в каждой зоне.",
+        "Результат отражён в `docs/progress-vitepress-docs.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Пройтись по верхнеуровневым директориям и алиасам проекта (`tsconfig.json`, `vite.config.ts`, `src/**`).",
+        "Шаг 2: Оформить `reference/folder-map.md` так, чтобы она помогала искать нужную ответственность, а не просто перечисляла папки.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build`.",
+        "Шаг 4: Зафиксировать итог в `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-002"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-004",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 2 / Подготовить справочный onboarding-блок: `reference/glossary.md`, `reference/faq.md` и короткую страницу `guide/where-to-start-a-change.md` о том, как безопасно начинать изменение в проекте.",
+      "acceptance_criteria": [
+        "Появились glossary и FAQ с базовыми терминами и повторяющимися вопросами по проекту.",
+        "Есть страница о том, как выбрать точку входа для изменения без хаотичного чтения всего кода.",
+        "Справочные страницы опираются на реальные паттерны проекта и не содержат общих слов.",
+        "В `docs/progress-vitepress-docs.md` есть summary по справочному onboarding-блоку."
+      ],
+      "test_steps": [
+        "Шаг 1: Собрать повторяющиеся термины и типовые вопросы по коду и существующим markdown-артефактам.",
+        "Шаг 2: Оформить glossary, FAQ и страницу о старте изменения в `vitepress-docs/docs/**`.",
+        "Шаг 3: Проверить, что страницы не дублируют onboarding и folder map.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, затем обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-002",
+        "TASK-VPD-003"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-005",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 3 / Описать слои и границы проекта: создать страницу `architecture/layers-and-boundaries.md` с моделью `app / pages / features / shared`, правилами ответственности и маршрутом чтения кода.",
+      "acceptance_criteria": [
+        "В `vitepress-docs/docs/architecture/**` есть страница про слои и их границы.",
+        "На странице объяснено, за что отвечает каждый слой и где проходят границы расширения.",
+        "Текст опирается на реальные директории и импортные связи проекта.",
+        "В `docs/progress-vitepress-docs.md` добавлено summary по архитектурной модели слоёв."
+      ],
+      "test_steps": [
+        "Шаг 1: Изучить структуру `src/app`, `src/pages`, `src/features`, `src/shared` и алиасы из `tsconfig.json`/`vite.config.ts`.",
+        "Шаг 2: Оформить страницу `architecture/layers-and-boundaries.md` с правилами ответственности и анти-паттернами.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build`.",
+        "Шаг 4: Добавить запись в `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-001"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-006",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 3 / Документировать routing и layout shell: создать страницу `architecture/routing-and-layout.md` с картой маршрутов, guard-цепочкой и ролью layout-слоя.",
+      "acceptance_criteria": [
+        "Есть отдельная архитектурная страница про routing, guards и dashboard layout.",
+        "На странице отражены реальные точки входа: `RouterProvider`, `DASHBOARD_ROUTES`, layout и guard-компоненты.",
+        "Документация объясняет, где должна жить навигационная логика, а где нет.",
+        "Итог отражён в `docs/progress-vitepress-docs.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Прочитать `src/app/providers/Router/**` и `src/app/providers/layout/**`.",
+        "Шаг 2: Оформить `architecture/routing-and-layout.md` с маршрутом пользователя и правилами расширения.",
+        "Шаг 3: Убедиться, что описание соответствует текущим route objects и guard-цепочке.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-005"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-007",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 3 / Документировать auth и session flow: создать страницу `architecture/auth-and-session.md` с описанием bootstrap, unauthorized-потока, session manager и связей auth с routing/API.",
+      "acceptance_criteria": [
+        "В архитектурном разделе есть отдельная страница про auth и session.",
+        "Документация связывает `main.tsx`, session manager, auth store и guard-слой.",
+        "На странице объяснены нормальный сценарий и сценарий `401/unauthorized` без фантазий о поведении.",
+        "В `docs/progress-vitepress-docs.md` добавлено summary по auth/session."
+      ],
+      "test_steps": [
+        "Шаг 1: Прочитать auth/session entrypoints в `src/main.tsx`, `src/app/session/**`, `src/app/providers/Router/**`, `src/features/auth/**`.",
+        "Шаг 2: Оформить `architecture/auth-and-session.md` с ключевыми сценариями и ограничениями.",
+        "Шаг 3: Проверить, что текст подтверждается кодом и не спорит с текущим bootstrap/redirect flow.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, затем обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-005",
+        "TASK-VPD-006"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-008",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 3 / Документировать data flow и shared API: создать страницу `architecture/data-flow-and-api.md` про React Query, `shared/api`, adapters и путь данных от page-level сценария до API.",
+      "acceptance_criteria": [
+        "Есть отдельная страница про data flow, shared API и React Query-политику проекта.",
+        "На странице зафиксирован маршрут `page -> feature -> shared/api` и роль query client.",
+        "Документация объясняет, где должна жить orchestration-логика и где API-boundary.",
+        "Результат отражён в `docs/progress-vitepress-docs.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Прочитать `src/shared/api/**`, `src/main.tsx` и representative hooks/adapters из `src/features/**`.",
+        "Шаг 2: Оформить `architecture/data-flow-and-api.md` с примерами реальных паттернов запросов и мутаций.",
+        "Шаг 3: Проверить, что описание не дублирует код и не смешивает page orchestration с API-boundary.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-005"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-009",
+      "category": "documentation",
+      "priority": "medium",
+      "description": "Wave 3 / Документировать cross-cutting infrastructure: оформить страницу `architecture/cross-cutting-infrastructure.md` про theme, i18n, shared config, toaster и runtime/build-конфиги.",
+      "acceptance_criteria": [
+        "В архитектурном разделе есть страница про cross-cutting инфраструктуру.",
+        "На странице объяснено, как theme, i18n, config и уведомления встраиваются в runtime приложения.",
+        "Документация ссылается на реальные провайдеры и конфиги проекта.",
+        "В `docs/progress-vitepress-docs.md` есть summary по cross-cutting инфраструктуре."
+      ],
+      "test_steps": [
+        "Шаг 1: Прочитать `src/app/providers/Theme/**`, `src/shared/config/**`, `src/main.tsx`, `vite.config.ts` и related files.",
+        "Шаг 2: Оформить `architecture/cross-cutting-infrastructure.md` с картой этих подсистем и их точек подключения.",
+        "Шаг 3: Убедиться, что страница не распадается на разрозненные заметки и помогает понять runtime-каркас проекта.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-005"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-010",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 4 / Подготовить feature map для зоны meetings: создать страницу `features/meetings.md`, которая объясняет meeting-сценарии, связанные page entrypoints, feature boundaries и типовые точки изменений.",
+      "acceptance_criteria": [
+        "В `vitepress-docs/docs/features/**` есть обзорная страница по meetings.",
+        "Страница связывает page-level flow (`list`, `create`, `upload`, `view`, `settings`) с feature-слоем meetings.",
+        "Документация отвечает на вопрос, где менять поведение в сценариях встреч, а не пересказывает каждый компонент.",
+        "Итог отражён в `docs/progress-vitepress-docs.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Прочитать `src/pages/dashboard/meeting/**` и релевантные entrypoints из `src/features/meetings/**` и смежных зон.",
+        "Шаг 2: Оформить `features/meetings.md` как обзор домена с потоками, входами и анти-паттернами.",
+        "Шаг 3: Проверить, что страница помогает найти точку изменения для типового meeting-сценария.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, затем обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-006",
+        "TASK-VPD-008"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-011",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 4 / Подготовить feature map для зон projects и company: оформить страницы `features/projects.md` и `features/company.md` с картой сценариев, entrypoints и типовых изменений.",
+      "acceptance_criteria": [
+        "В разделе `features` появились обзорные страницы по projects и company.",
+        "Для обеих зон описаны связки page container -> feature logic -> shared/API.",
+        "Страницы показывают, где проходит граница между экраном и доменной логикой.",
+        "Результат отражён в `docs/progress-vitepress-docs.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Прочитать `src/pages/dashboard/projects/**`, `src/pages/dashboard/project-details/**`, `src/pages/dashboard/company/**`, `src/features/projects/**`, `src/features/company/**`.",
+        "Шаг 2: Оформить `features/projects.md` и `features/company.md` с типовыми сценариями и точками расширения.",
+        "Шаг 3: Убедиться, что страницы не дублируют architecture docs и помогают искать нужную ответственность.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-005",
+        "TASK-VPD-008"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-012",
+      "category": "documentation",
+      "priority": "medium",
+      "description": "Wave 4 / Подготовить обзор support-зон: оформить страницы по `auth`, `help-center` и dashboard shell, чтобы показать вспомогательные пользовательские потоки и их границы относительно core feature-слоя.",
+      "acceptance_criteria": [
+        "В разделе `features` или `concepts` появились страницы по auth/help-center/dashboard support flows.",
+        "На страницах объяснено, где заканчивается app shell и начинается продуктовая зона.",
+        "Документация даёт путь по коду для типовых изменений в access/support-сценариях.",
+        "Итог отражён в `docs/progress-vitepress-docs.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Прочитать `src/pages/utils/auth/**`, `src/pages/dashboard/help-center/**`, `src/features/auth/**`, `src/features/help-center/**`, релевантные app entrypoints.",
+        "Шаг 2: Оформить обзорные страницы для этих support-потоков без line-by-line пересказа.",
+        "Шаг 3: Проверить, что страницы помогают понять границы access/support логики и shell-слоя.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-006",
+        "TASK-VPD-007"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-013",
+      "category": "documentation",
+      "priority": "medium",
+      "description": "Wave 4 / Подготовить карту вторичных доменов: integrations, notifications, participants, share, ai-chat и смежные зоны, оформив компактные обзорные страницы или одну curated map-страницу с точками входа и зонами ответственности.",
+      "acceptance_criteria": [
+        "В docs появился понятный обзор вторичных доменов и их точек входа в коде.",
+        "Карта помогает понять, где искать integrations/notifications/share/participants/ai-chat сценарии.",
+        "Для каждой зоны указан хотя бы один реальный entrypoint и типовая причина изменения.",
+        "В `docs/progress-vitepress-docs.md` есть summary по secondary feature map."
+      ],
+      "test_steps": [
+        "Шаг 1: Прочитать representative entrypoints из `src/features/{integrations,notifications,participants,share,ai-chat}/**` и связанных page/container зон.",
+        "Шаг 2: Оформить компактный, но полезный обзор secondary domains в `vitepress-docs/docs/features/**`.",
+        "Шаг 3: Проверить, что карта не распадается на список папок и помогает новичку понять, зачем эти зоны существуют.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, затем обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-008"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-014",
+      "category": "documentation",
+      "priority": "medium",
+      "description": "Wave 5 / Создать cookbook-рецепт `cookbook/add-new-page-and-route.md`: как добавить новый экран, подключить маршрут и встроить его в существующий layout/guard flow.",
+      "acceptance_criteria": [
+        "В разделе `cookbook` есть страница про добавление новой страницы и маршрута.",
+        "Рецепт опирается на реальные route patterns и layout shell проекта.",
+        "Читатель после страницы понимает, какие файлы смотреть и какие границы не нарушать.",
+        "Результат отражён в `docs/progress-vitepress-docs.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Изучить текущие маршруты и page entrypoints, затем оформить cookbook по добавлению новой страницы.",
+        "Шаг 2: Проверить, что рецепт опирается на реальные паттерны `RouterProvider` и `DASHBOARD_ROUTES`.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build`.",
+        "Шаг 4: Добавить запись в `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-003",
+        "TASK-VPD-006"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-015",
+      "category": "documentation",
+      "priority": "medium",
+      "description": "Wave 5 / Создать cookbook-рецепт `cookbook/add-new-feature.md`: как добавить новую feature-зону или расширить существующую без смешения page orchestration, feature logic и shared-слоя.",
+      "acceptance_criteria": [
+        "В `cookbook` есть практическая страница про добавление или расширение feature-зоны.",
+        "Рецепт объясняет, как распределять ответственность между `pages`, `features` и `shared`.",
+        "В материале есть реальные примеры паттернов проекта, а не абстрактные советы.",
+        "Итог отражён в `docs/progress-vitepress-docs.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Выбрать representative feature patterns из нескольких доменов и оформить cookbook по добавлению новой feature-зоны.",
+        "Шаг 2: Проверить, что рецепт помогает избежать смешения слоёв и бесполезной вложенности.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build`.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-005",
+        "TASK-VPD-010"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-016",
+      "category": "documentation",
+      "priority": "medium",
+      "description": "Wave 5 / Создать cookbook-рецепты по интеграции API и UI-сценариев: `cookbook/integrate-api-query.md` и `cookbook/forms-dialogs-and-shared-ui.md` про query/mutation, формы, диалоги и shared UI/API boundaries.",
+      "acceptance_criteria": [
+        "В разделе `cookbook` есть страницы про интеграцию новой query/mutation и про формы/диалоги/shared UI.",
+        "Рецепты опираются на реальные API/query и UI-паттерны проекта.",
+        "Документация показывает, где должна жить orchestration-логика, а где reusable shared-слой.",
+        "Результат отражён в `docs/progress-vitepress-docs.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Изучить representative API hooks, формы и диалоги в `src/features/**`, `src/pages/**`, `src/shared/**`.",
+        "Шаг 2: Оформить два cookbook-рецепта с короткими примерами и маршрутом по коду.",
+        "Шаг 3: Проверить, что рецепты реально применимы и не дублируют architecture pages.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-008",
+        "TASK-VPD-009"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-017",
+      "category": "documentation",
+      "priority": "medium",
+      "description": "Wave 5 / Провести curated migration материалов из корневой `docs/`: собрать reference-раздел со ссылками на полезные архитектурные артефакты, карты покрытия и чеклисты, не превращая сайт в dump старых markdown-файлов.",
+      "acceptance_criteria": [
+        "В `vitepress-docs/docs/reference/**` есть curated reference-страницы или index, ведущий к действительно полезным внутренним материалам.",
+        "Старые markdown-документы переносятся выборочно и редакторски, а не копируются как есть.",
+        "На страницах явно отделены user-facing docs и внутренние рабочие артефакты команды.",
+        "Итог отражён в `docs/progress-vitepress-docs.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Провести ревизию корневой `docs/` и выбрать только те материалы, которые помогают понимать систему или историю решений.",
+        "Шаг 2: Оформить curated reference/navigation pages в `vitepress-docs/docs/reference/**`.",
+        "Шаг 3: Проверить, что новый reference-раздел остаётся компактным и полезным для читателя docs-сайта.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, затем обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-003",
+        "TASK-VPD-005"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-018",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 6 / Финализировать docs-сайт: вычитать язык, убрать дубли, проверить сквозные ссылки и навигацию, провести финальную сборку и зафиксировать остаточные пробелы в покрытии.",
+      "acceptance_criteria": [
+        "Сайт собирается без ошибок и содержит сквозные переходы между `guide`, `architecture`, `features`, `cookbook`, `reference`.",
+        "Слабые, повторяющиеся и бесполезные страницы убраны или переработаны.",
+        "Остаточные пробелы в покрытии зафиксированы явно, без маскировки под `готово`.",
+        "В `docs/progress-vitepress-docs.md` есть финальный отчет по docs-треку."
+      ],
+      "test_steps": [
+        "Шаг 1: Провести вычитку структуры и содержимого `vitepress-docs/docs/**`, проверить cross-links и навигацию.",
+        "Шаг 2: Выполнить `cd vitepress-docs && pnpm docs:build` и исправить найденные проблемы.",
+        "Шаг 3: Обновить `docs/progress-vitepress-docs.md` финальным summary, перевести задачу в `done` и перечислить остаточные пробелы."
+      ],
+      "dependencies": [
+        "TASK-VPD-004",
+        "TASK-VPD-007",
+        "TASK-VPD-009",
+        "TASK-VPD-010",
+        "TASK-VPD-011",
+        "TASK-VPD-012",
+        "TASK-VPD-013",
+        "TASK-VPD-014",
+        "TASK-VPD-015",
+        "TASK-VPD-016",
+        "TASK-VPD-017"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-019",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 3-4 / Добавить базовый визуальный слой документации: зафиксировать Mermaid-конвенции и встроить первые схемы в onboarding/overview/folder map страницы, чтобы карта проекта читалась быстрее.",
+      "acceptance_criteria": [
+        "В docs зафиксированы правила использования Mermaid: когда диаграмма нужна, какой тип схемы подходит и как подписывать её смысл.",
+        "В ключевых entrypoint-страницах (`guide`, `overview`, `folder map`) появились Mermaid-схемы или текстовые визуальные графики, которые реально ускоряют понимание.",
+        "Диаграммы не декоративные: каждая объясняет конкретный путь чтения, границу слоев или карту репозитория.",
+        "Результат отражён в `docs/progress-vitepress-docs.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Определить набор Mermaid-конвенций для docs-сайта и оформить их в одной из guide/reference страниц.",
+        "Шаг 2: Добавить Mermaid-схемы в onboarding/overview/folder map страницы и проверить, что они улучшают читабельность, а не дублируют текст.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и убедиться, что Mermaid-блоки корректно рендерятся.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-002",
+        "TASK-VPD-003",
+        "TASK-VPD-005"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-020",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 3 / Добавить Mermaid-схемы в архитектурный раздел: визуализировать слои, routing/layout, auth/session и data flow так, чтобы страницы объясняли систему не только текстом, но и наглядной картой потоков.",
+      "acceptance_criteria": [
+        "В архитектурных страницах появились Mermaid-схемы для слоёв, routing/layout shell, auth/session flow и data flow/API boundary.",
+        "Каждая диаграмма привязана к реальному коду и показывает конкретный поток или границу ответственности.",
+        "Схемы читаются без устных пояснений и не противоречат текущему runtime-поведению проекта.",
+        "В `docs/progress-vitepress-docs.md` добавлено summary по визуализации architecture-раздела."
+      ],
+      "test_steps": [
+        "Шаг 1: Пройти по architecture-страницам и определить, какие из них выигрывают от Mermaid flowchart/sequence/graph схем.",
+        "Шаг 2: Добавить Mermaid-блоки в страницы про layers, routing, auth/session и data flow.",
+        "Шаг 3: Сверить диаграммы с реальными entrypoints (`main.tsx`, `RouterProvider`, auth/session, shared/api`) и выполнить `cd vitepress-docs && pnpm docs:build`.",
+        "Шаг 4: Зафиксировать итог в `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-006",
+        "TASK-VPD-007",
+        "TASK-VPD-008",
+        "TASK-VPD-009",
+        "TASK-VPD-019"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-021",
+      "category": "documentation",
+      "priority": "medium",
+      "description": "Wave 4-5 / Добавить Mermaid-диаграммы в feature map и cookbook: визуализировать ключевые пользовательские сценарии, границы зон и пошаговые how-to потоки там, где это делает страницы понятнее.",
+      "acceptance_criteria": [
+        "В feature-страницах и cookbook-страницах появились Mermaid-схемы для ключевых сценариев и маршрутов изменений.",
+        "Диаграммы помогают понять flows в `meetings/projects/company/support/secondary domains` и how-to рецепты без чтения длинных блоков текста.",
+        "На схемах видно, где начинается page orchestration, где feature logic и где shared/API boundary.",
+        "Результат отражён в `docs/progress-vitepress-docs.md`."
+      ],
+      "test_steps": [
+        "Шаг 1: Выбрать страницы feature map и cookbook, где Mermaid реально улучшает понимание пользовательского сценария или рецепта.",
+        "Шаг 2: Добавить Mermaid-схемы в ключевые feature/cookbook страницы и убедиться, что они не дублируют соседние абзацы один в один.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и проверить, что новые схемы не ломают сборку.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-010",
+        "TASK-VPD-011",
+        "TASK-VPD-012",
+        "TASK-VPD-013",
+        "TASK-VPD-014",
+        "TASK-VPD-015",
+        "TASK-VPD-016",
+        "TASK-VPD-019"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-022",
+      "category": "documentation",
+      "priority": "medium",
+      "description": "Wave 6 / Провести финальную вычитку визуального слоя документации: унифицировать Mermaid-стиль, подписи, легенды и убедиться, что диаграммы действительно улучшают читабельность, а не перегружают страницы.",
+      "acceptance_criteria": [
+        "Mermaid-схемы по всему сайту оформлены консистентно и снабжены короткими подписями или пояснениями.",
+        "Слабые, декоративные или дублирующие диаграммы удалены или переработаны.",
+        "Визуальный слой усиливает guide/architecture/features/cookbook, а не спорит с текстом.",
+        "В `docs/progress-vitepress-docs.md` есть отдельное summary по финальной вычитке схем и визуальных примеров."
+      ],
+      "test_steps": [
+        "Шаг 1: Пройтись по страницам со схемами и проверить единообразие Mermaid-стиля, подписей и легенд.",
+        "Шаг 2: Удалить или переработать диаграммы, которые не добавляют смысла или перегружают страницу.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и зафиксировать, что visual layer не ломает сборку.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-020",
+        "TASK-VPD-021"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-023",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Diagram UX / Исправить читаемость Mermaid-диаграмм: переработать typography, padding и wrap-поведение так, чтобы длинные русские и английские подписи целиком помещались в блоки, ромбы и actor labels без обрезания.",
+      "acceptance_criteria": [
+        "Текст в узлах, ромбах, sequence actors и edge labels больше не обрезается на типовых диаграммах проекта.",
+        "Размер шрифта и внутренние отступы подобраны так, чтобы подписи были читаемыми на desktop и mobile без ручного масштабирования браузера.",
+        "Правки ограничены Mermaid renderer/theme layer (`MermaidDiagram.vue`, theme styles, Mermaid config) и не требуют переписывать все существующие схемы вручную.",
+        "В `docs/progress-vitepress-docs.md` добавлено summary по исправлению typography/layout проблем Mermaid."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить проблемные диаграммы в `architecture/data-flow-and-api.md`, `architecture/auth-and-session.md`, `architecture/routing-and-layout.md` и воспроизвести clipping длинных подписей.",
+        "Шаг 2: Скорректировать Mermaid config/CSS/renderer layer так, чтобы длинные подписи переносились или масштабировались без потери читаемости.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и вручную проверить, что текст больше не скрывается в ключевых диаграммах.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-020",
+        "TASK-VPD-021",
+        "TASK-VPD-022"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-024",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Diagram UX / Исправить стратегию рендера больших Mermaid-диаграмм: убрать сценарии, где диаграмма ужимается в длинную полоску с микрошрифтом, и сделать читаемый режим для широких flow/sequence схем.",
+      "acceptance_criteria": [
+        "Широкие Mermaid-диаграммы больше не рендерятся как слишком длинные полосы с нечитаемым шрифтом.",
+        "Для больших схем реализован понятный режим просмотра: адекватный min readable scale, горизонтальный pan/scroll, fit strategy или другой устойчивый UX-подход.",
+        "Ключевые проблемные страницы с широкими диаграммами читаются без потери смысла и без принудительного browser zoom.",
+        "В `docs/progress-vitepress-docs.md` есть summary по large-diagram layout strategy."
+      ],
+      "test_steps": [
+        "Шаг 1: Выявить диаграммы, которые страдают от чрезмерной длины и слишком маленького шрифта, и зафиксировать их как regression set.",
+        "Шаг 2: Реализовать в theme/component layer стратегию показа больших диаграмм без деградации шрифта и структуры.",
+        "Шаг 3: Проверить affected pages вручную и выполнить `cd vitepress-docs && pnpm docs:build`.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-023"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-025",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Diagram UX / Реализовать интерактивный viewer для диаграмм: по клику на Mermaid-диаграмму открывать модалку с увеличением, уменьшением, reset, закрытием по backdrop/Esc и возможностью рассматривать схему как на зрелых docs-сайтах.",
+      "acceptance_criteria": [
+        "Клик по диаграмме открывает отдельную модалку/viewer, а не статичное изображение внутри страницы.",
+        "В viewer доступны zoom in/out, reset, закрытие по кнопке, backdrop и Esc; увеличенную диаграмму можно нормально рассматривать.",
+        "Viewer работает как минимум для Mermaid-диаграмм и не ломает обычный reading flow страницы.",
+        "В `docs/progress-vitepress-docs.md` добавлено summary по интерактивному viewer для диаграмм."
+      ],
+      "test_steps": [
+        "Шаг 1: Спроектировать и реализовать modal/viewer UX для Mermaid diagrams в theme layer.",
+        "Шаг 2: Добавить управление zoom/reset/close и проверить сценарии открытия/закрытия мышью и клавиатурой.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и вручную проверить viewer на нескольких страницах со схемами.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-024"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-026",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Diagram UX / Исправить текущую большую модалку и провести финальную регрессию diagram viewer: привести fullscreen/modal состояние к корректному виду, устранить неправильные размеры/позиционирование и проверить mobile/desktop поведение.",
+      "acceptance_criteria": [
+        "Большая модалка для диаграмм визуально корректна: центрирование, размеры, overflow, backdrop и controls выглядят предсказуемо.",
+        "В fullscreen/modal режиме диаграмма не обрезается странным образом и не выглядит сломанной на desktop и mobile.",
+        "Исправления закрывают текущие известные дефекты broken large modal UX, а не создают новый нестабильный режим.",
+        "В `docs/progress-vitepress-docs.md` есть отдельное summary по modal/fullsreen regression fix."
+      ],
+      "test_steps": [
+        "Шаг 1: Воспроизвести текущие дефекты большой модалки на affected diagrams и зафиксировать список broken scenarios.",
+        "Шаг 2: Исправить modal/fullscreen layout, controls и overflow behavior в theme/component layer.",
+        "Шаг 3: Проверить viewer на desktop/mobile breakpoints и выполнить `cd vitepress-docs && pnpm docs:build`.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-025"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-027",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Diagram UX Regression / Исправить broken modal open flow для Mermaid viewer: по клику на диаграмму должна открываться именно увеличенная SVG-схема, а не пустой/сломанный viewer с битым содержимым или placeholder-изображением.",
+      "acceptance_criteria": [
+        "Клик по Mermaid-диаграмме открывает рабочую модалку с реальной SVG-схемой, а не пустой контейнер, broken image или некорректный placeholder.",
+        "Viewer получает и рендерит тот же diagram content, что и inline-версия на странице, без потери темы, размеров и структуры.",
+        "Открытие, повторное открытие и закрытие модалки работают стабильно для нескольких разных диаграмм подряд.",
+        "В `docs/progress-vitepress-docs.md` добавлено отдельное summary по исправлению broken modal open flow."
+      ],
+      "test_steps": [
+        "Шаг 1: Воспроизвести баг, при котором по клику viewer открывается без схемы или с некорректным содержимым.",
+        "Шаг 2: Исправить передачу SVG/markup/state в modal viewer layer так, чтобы модалка всегда открывала актуальную диаграмму.",
+        "Шаг 3: Проверить открытие/закрытие viewer на нескольких Mermaid-страницах и выполнить `cd vitepress-docs && pnpm docs:build`.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-025",
+        "TASK-VPD-026"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-028",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Diagram UX Regression / Исправить регрессию высоты Mermaid-элементов: узлы и контейнеры схем не должны растягиваться до тысяч пикселей по высоте, если фактический текст занимает всего несколько строк.",
+      "acceptance_criteria": [
+        "Mermaid-узлы, subgraph-блоки и другие контейнеры больше не получают аномальную высоту вроде `2200px`, если в них короткий текст.",
+        "Высота элементов определяется содержимым и layout-логикой схемы, а не сломанными CSS/SVG constraints или viewer transforms.",
+        "Проблемные диаграммы из architecture-раздела больше не содержат пустые вертикальные столбы и гигантские пустые прямоугольники.",
+        "В `docs/progress-vitepress-docs.md` добавлено summary по фиксу oversized node/container regression."
+      ],
+      "test_steps": [
+        "Шаг 1: Воспроизвести регрессию с чрезмерной высотой узлов и контейнеров на affected diagrams и зафиксировать, какие CSS/SVG параметры к ней приводят.",
+        "Шаг 2: Исправить renderer/theme/viewer layer так, чтобы размеры Mermaid-элементов соответствовали реальному содержимому.",
+        "Шаг 3: Перепроверить affected diagrams inline и в viewer, затем выполнить `cd vitepress-docs && pnpm docs:build`.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-023",
+        "TASK-VPD-024",
+        "TASK-VPD-027"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-029",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 7 / Добавить страницу `reference/docs-contribution-workflow.md` с multi-agent процессом написания docs: orchestrator, writer, validator, tester, debugger, handoff-порядок и Definition of Ready/Done для новой документации.",
+      "acceptance_criteria": [
+        "В `vitepress-docs/docs/reference/**` появилась страница про процесс обновления docs через multi-agent loop.",
+        "Страница объясняет различие ролей orchestrator/writer/validator/tester/debugger и когда подключается debugger.",
+        "Контент опирается на реальные артефакты проекта: `scripts/ralph.sh`, `docs/tasks/tasks-vitepress-docs.json`, `docs/progress-vitepress-docs.md`, VitePress config и кодовую базу как источник истины.",
+        "Навигация docs-сайта обновлена так, чтобы страницу можно было найти из reference-раздела."
+      ],
+      "test_steps": [
+        "Шаг 1: Прочитать `scripts/ralph.sh`, `docs/tasks/tasks-vitepress-docs.json`, `docs/progress-vitepress-docs.md` и текущую структуру `vitepress-docs/docs/**`.",
+        "Шаг 2: Оформить `reference/docs-contribution-workflow.md` с role-loop, handoff rules, anti-patterns и минимальным checklist для каждой роли.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и проверить, что страница добавлена в sidebar/reference-навигацию.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Собери черновик страницы и nav/sidebar правки на основе реальных файлов проекта.",
+            "Сделай акцент на потоке работы, а не на абстрактной теории."
+          ],
+          "validator": [
+            "Проверь, что каждая роль и правило подтверждаются текущими артефактами репозитория.",
+            "Удали или перепиши любые неподтверждённые обещания о поведении агентов."
+          ],
+          "tester": [
+            "Проверь navigation discoverability и выполни `cd vitepress-docs && pnpm docs:build`.",
+            "Отдельно убедись, что страница не ломает структуру reference-раздела."
+          ],
+          "debugger": [
+            "Подключайся только если validator/tester нашли противоречие, broken nav или build regression.",
+            "Чини минимальную первопричину в docs/config/theme, не расширяя scope."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-030",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 7 / Добавить страницу `reference/docs-validation-checklist.md` с редакторским и техническим checklist для validator/tester: repo-backed claims, cross-links, sidebar consistency, stale-content check, build-signoff и правила фиксации residual gaps.",
+      "acceptance_criteria": [
+        "В reference-разделе есть отдельная страница с checklist для валидации документации перед переводом задачи в `done`.",
+        "Checklist покрывает как редакторскую часть (факты, дубли, структура, точки входа), так и техническую часть (links/nav/build).",
+        "На странице объяснено, что validator и tester проверяют разное и не дублируют друг друга.",
+        "Страница связана с contribution workflow и не противоречит task/test discipline проекта."
+      ],
+      "test_steps": [
+        "Шаг 1: Собрать из текущих docs-task артефактов повторяющиеся validation criteria и разделить их на validator/tester responsibilities.",
+        "Шаг 2: Оформить `reference/docs-validation-checklist.md` с компактными checklist-блоками и примерами типовых ошибок.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и проверить cross-links между validation checklist и contribution workflow.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-029"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Собери page draft с явным разделением validator и tester responsibilities.",
+            "Привяжи checklist к реальному ритму работы `docs/tasks/tasks-vitepress-docs.json` и `docs/progress-vitepress-docs.md`."
+          ],
+          "validator": [
+            "Проверь, что checklist не включает шаги, которые невозможно подтвердить по текущему repo/process.",
+            "Отметь дубли с contribution workflow и добейся явного различия ролей."
+          ],
+          "tester": [
+            "Проверь cross-links, sidebar discoverability и `cd vitepress-docs && pnpm docs:build`.",
+            "Убедись, что checklist можно реально применить к docs-задаче, а не только прочитать."
+          ],
+          "debugger": [
+            "Исправь broken links, конфликт навигации или слишком расплывчатые checklist-формулировки по результатам validator/tester.",
+            "Не переписывай unrelated docs pages."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-031",
+      "category": "documentation",
+      "priority": "medium",
+      "description": "Wave 7 / Добавить страницу `cookbook/debug-failing-docs-build.md` с практическим маршрутом диагностики проблем docs-сайта: broken links, sidebar/nav drift, VitePress config errors, Mermaid/theme regressions и safe debug order.",
+      "acceptance_criteria": [
+        "В cookbook-разделе появилась практическая debug-страница для docs runtime/build проблем.",
+        "Страница покрывает основные классы сбоев текущего docs-трека: navigation drift, markdown/frontmatter issues, Mermaid/theme regressions, build failures.",
+        "Debug flow опирается на реальные файлы и команды проекта, а не на общий VitePress tutorial.",
+        "Страница связана с contribution workflow и validation checklist как часть одного процесса."
+      ],
+      "test_steps": [
+        "Шаг 1: Проанализировать текущий docs stack (`vitepress-docs/docs/.vitepress/**`, MermaidDiagram component, nav/sidebar config, existing progress entries по UX/regression задачам).",
+        "Шаг 2: Оформить `cookbook/debug-failing-docs-build.md` с safe debug order и признаками типовых поломок.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и проверить, что страница связана с cookbook/reference материалами без broken links.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-029",
+        "TASK-VPD-030"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Собери практический debug-playbook по реальным симптомам и файлам проекта.",
+            "Сфокусируйся на порядке диагностики и минимальных безопасных действиях."
+          ],
+          "validator": [
+            "Сверь каждый debug-сценарий с уже встречавшимися проблемами и фактическими артефактами docs-трека.",
+            "Отсеки советы, которые не подтверждаются текущим устройством репозитория."
+          ],
+          "tester": [
+            "Проверь внутренние ссылки, cookbook discoverability и `cd vitepress-docs && pnpm docs:build`.",
+            "Убедись, что страница реально помогает локализовать сбой быстрее, чем свободный поиск по репозиторию."
+          ],
+          "debugger": [
+            "Используйся только при build/nav/theme проблеме, найденной validator/tester.",
+            "Чини минимальный дефект и не смешивай fix с расширением scope страницы."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-032",
+      "category": "infrastructure",
+      "priority": "critical",
+      "description": "Wave 7 / Провести финальный multi-agent audit docs-процесса: проверить, что новые workflow/reference/cookbook страницы согласованы между собой, `scripts/ralph.sh` и taskboard используют один execution contract, а docs build и навигация проходят без расхождений.",
+      "acceptance_criteria": [
+        "Есть единый execution contract для docs-работы между `scripts/ralph.sh`, `docs/tasks/tasks-vitepress-docs.json` и VitePress RPD/reference pages.",
+        "Страницы про workflow, validation и debug не противоречат друг другу и читаются как один процесс.",
+        "Sidebar/nav покрывают новые страницы, а `cd vitepress-docs && pnpm docs:build` проходит стабильно.",
+        "В `docs/progress-vitepress-docs.md` зафиксирован финальный audit summary с residual gaps, если они остались."
+      ],
+      "test_steps": [
+        "Шаг 1: Сверить `scripts/ralph.sh`, `docs/tasks/tasks-vitepress-docs.json`, `vitepress-docs/docs/roadmap/project-documentation-rpd.md` и новые страницы workflow/checklist/debug на один и тот же execution contract.",
+        "Шаг 2: Выполнить `cd vitepress-docs && pnpm docs:build` и пройтись по nav/sidebar для новых страниц.",
+        "Шаг 3: Зафиксировать audit summary и residual gaps в `docs/progress-vitepress-docs.md`, затем перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-029",
+        "TASK-VPD-030",
+        "TASK-VPD-031"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Собери итоговый audit summary и при необходимости минимально синхронизируй wording между артефактами.",
+            "Не создавай новый процесс, а фиксируй уже внедрённый contract."
+          ],
+          "validator": [
+            "Проверь согласованность execution contract между runner, taskboard, RPD и docs pages.",
+            "Зафиксируй любые остаточные противоречия как residual gaps, а не замалчивай их."
+          ],
+          "tester": [
+            "Выполни nav walkthrough и `cd vitepress-docs && pnpm docs:build`.",
+            "Подтверди, что финальный контур можно реально использовать для следующей docs-задачи."
+          ],
+          "debugger": [
+            "Подключайся только если audit выявил конкретное противоречие или build/navigation regression.",
+            "Исправь минимальную первопричину и верни процесс к консистентному состоянию."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-033",
+      "category": "documentation",
+      "priority": "critical",
+      "description": "Wave 8 / Провести полную multi-agent вычитку всего docs-сайта: пройти все страницы `vitepress-docs/docs/**/*.md`, проверить язык, структуру, дубли, устаревшие формулировки, cross-links и соответствие текущему execution contract.",
+      "acceptance_criteria": [
+        "Пройдены все основные разделы docs-сайта: `guide`, `architecture`, `features`, `cookbook`, `reference`, `roadmap`.",
+        "Исправлены или явно зафиксированы редакторские проблемы: вода, дубли, stale wording, слабые переходы между страницами, неочевидные точки входа.",
+        "Вычитка не превращается в хаотичную перепись всего сайта: сохраняется текущая информационная архитектура и продуктовый стиль документации.",
+        "В `docs/progress-vitepress-docs.md` есть summary по полному docs-proofreading pass с перечислением затронутых зон и residual gaps."
+      ],
+      "test_steps": [
+        "Шаг 1: Пройти весь `vitepress-docs/docs/**` и составить список редакторских и структурных проблем по разделам.",
+        "Шаг 2: Исправить подтверждённые проблемы в существующих страницах, не выдумывая новую архитектуру и не переписывая сайт без необходимости.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и проверить, что после правок не появились broken links, nav drift или новые дубли в navigation.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-032"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Пройди все docs-разделы и внеси редакторские правки в существующие страницы без смены общей структуры сайта.",
+            "Сохраняй фокус на читаемости, последовательности и ясных переходах между страницами."
+          ],
+          "validator": [
+            "Проверь, что правки действительно устраняют stale wording, дубли и слабые cross-links, а не вносят новый субъективный шум.",
+            "Следи, чтобы утверждения и терминология оставались подтверждаемыми по репозиторию и текущему docs contract."
+          ],
+          "tester": [
+            "Проверь навигацию после вычитки и выполни `cd vitepress-docs && pnpm docs:build`.",
+            "Подтверди, что полный proofreading pass не сломал discoverability разделов и внутренних ссылок."
+          ],
+          "debugger": [
+            "Подключайся только если после редакторского прохода возник build/nav/link regression или validator нашёл конкретное противоречие.",
+            "Исправляй минимальную причину без нового расширения scope."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-034",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 8 / Добавить недостающий docs-контент после полной вычитки: создать новые страницы или крупные недостающие секции там, где текущий сайт не отвечает на практические вопросы разработчика, но такой пробел подтверждён по репозиторию.",
+      "acceptance_criteria": [
+        "Новые страницы или крупные секции добавляются только по итогам подтверждённых gap'ов, найденных в `TASK-VPD-033`.",
+        "Каждая новая страница или крупная секция отвечает на конкретный практический вопрос разработчика и встроена в текущую информационную архитектуру сайта.",
+        "Новый контент не дублирует существующие guide/architecture/features/cookbook/reference страницы и опирается на репозиторий, а не на догадки.",
+        "В `docs/progress-vitepress-docs.md` есть summary по gap-fill pass с перечислением добавленных страниц/секций и residual gaps."
+      ],
+      "test_steps": [
+        "Шаг 1: Взять список подтверждённых docs-gap'ов из результата `TASK-VPD-033` и выбрать только те, которые действительно требуют новых страниц или крупных секций.",
+        "Шаг 2: Добавить новый контент в `vitepress-docs/docs/**` и обновить navigation там, где это нужно.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и проверить, что новые страницы встроены в общий маршрут чтения без broken links и дублей.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-033"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Добавляй только тот новый контент, который закрывает реальные gaps после полного proofreading pass.",
+            "Следи, чтобы каждая новая страница отвечала на практический вопрос и была встроена в текущую docs IA."
+          ],
+          "validator": [
+            "Отсей неподтверждённые идеи для новых страниц и проверь, что каждый новый материал закрывает конкретный repo-backed gap.",
+            "Проверь, что новый контент не дублирует уже существующие guide/architecture/features/cookbook/reference страницы."
+          ],
+          "tester": [
+            "Проверь nav/sidebar discoverability для нового контента и выполни `cd vitepress-docs && pnpm docs:build`.",
+            "Убедись, что новые страницы не ломают маршрут чтения и не создают битые cross-links."
+          ],
+          "debugger": [
+            "Исправь только конкретные build/nav/link проблемы или фактические conflicts, выявленные validator/tester.",
+            "Не превращай эту задачу в дополнительный редакторский rework всего сайта."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-035",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 8 / Исправить подтверждённые дефекты docs-сайта после вычитки и gap-fill pass: stale ссылки, противоречия между страницами, nav/sidebar drift, неточные code references, weak Mermaid/context examples и другие конкретные defects, найденные агентами.",
+      "acceptance_criteria": [
+        "Исправлены подтверждённые defects, найденные в `TASK-VPD-033` и `TASK-VPD-034`, без хаотичного расширения scope.",
+        "Документация больше не содержит явных противоречий между related pages, stale code references и неработающих переходов по ключевым разделам.",
+        "Если часть дефектов нельзя закрыть в рамках этой задачи, они явно перечислены как residual gaps, а не замалчиваются.",
+        "В `docs/progress-vitepress-docs.md` есть summary по docs-fix pass с перечислением закрытых и оставшихся проблем."
+      ],
+      "test_steps": [
+        "Шаг 1: Собрать единый список конкретных defects из результатов вычитки, gap-fill pass и validator/tester feedback.",
+        "Шаг 2: Исправить подтверждённые проблемы в `vitepress-docs/docs/**`, `.vitepress/config.mts` и связанных docs-артефактах без лишнего rework.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и перепроверить affected navigation paths, Mermaid pages и cross-links.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-033",
+        "TASK-VPD-034"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Исправляй только подтверждённые defects и документируй, какие именно проблемы закрываются этой задачей.",
+            "Не смешивай defect-fix pass с новым расширением контента, если это не нужно для исправления."
+          ],
+          "validator": [
+            "Проверь, что каждая правка адресует конкретный defect, а не расплывчатое ощущение 'можно улучшить'.",
+            "Убедись, что после фиксов страницы не спорят друг с другом по code references, workflow или терминологии."
+          ],
+          "tester": [
+            "Пройди affected routes/navigation и выполни `cd vitepress-docs && pnpm docs:build`.",
+            "Особо перепроверь Mermaid/context pages, sidebar/nav и страницы с новыми cross-links."
+          ],
+          "debugger": [
+            "Подключайся только если defect-fix pass вызвал точечную regression или если tester нашёл новый блокирующий сбой.",
+            "Исправляй первопричину, не смешивая это с вне-scope polish."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-036",
+      "category": "infrastructure",
+      "priority": "critical",
+      "description": "Wave 8 / Провести финальный whole-site docs sign-off: глобально подтвердить, что после вычитки, добавления нового контента и defect-fix pass docs-сайт консистентен, читаем, проходит build и готов к следующему циклу поддержки через multi-agent workflow.",
+      "acceptance_criteria": [
+        "Все ключевые docs-разделы повторно сверены после `TASK-VPD-033..035` и читаются как единый curated handbook, а не набор разрозненных страниц.",
+        "В `docs/progress-vitepress-docs.md` есть финальный sign-off summary по whole-site pass с residual gaps и рекомендациями для следующего maintenance цикла.",
+        "Navigation, cross-links и обязательный `cd vitepress-docs && pnpm docs:build` проходят стабильно после всего диапазона Wave 8.",
+        "Итоговый report явно фиксирует, где сайт теперь закрывает основные вопросы разработчика, а какие пробелы остаются за пределами текущей волны."
+      ],
+      "test_steps": [
+        "Шаг 1: Повторно пройти `guide`, `architecture`, `features`, `cookbook`, `reference`, `roadmap` после завершения `TASK-VPD-033..035` и проверить, что sections согласованы по стилю, терминологии и маршруту чтения.",
+        "Шаг 2: Выполнить `cd vitepress-docs && pnpm docs:build` и пройти критичные navigation/cross-link маршруты сайта.",
+        "Шаг 3: Зафиксировать final sign-off summary и residual gaps в `docs/progress-vitepress-docs.md`, затем перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-035"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Подготовь финальный sign-off summary по всему docs-сайту и при необходимости внеси минимальные синхронизационные правки.",
+            "Не открывай новый контентный трек; цель этой задачи — финальная консистентность и готовность к следующему maintenance циклу."
+          ],
+          "validator": [
+            "Проверь, что whole-site sign-off не игнорирует реальные residual gaps и что handbook действительно читается как единый продукт.",
+            "Отдельно оцени согласованность guide/architecture/features/cookbook/reference после всех правок Wave 8."
+          ],
+          "tester": [
+            "Выполни финальный build и nav/cross-link walkthrough по ключевым разделам сайта.",
+            "Подтверди, что docs-сайт можно использовать как текущий source of truth для следующего docs maintenance pass."
+          ],
+          "debugger": [
+            "Подключайся только при конкретном финальном blocker'е: broken build, navigation regression или явное противоречие между разделами.",
+            "Исправляй только минимальную причину, необходимую для финального sign-off."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-037",
+      "category": "documentation",
+      "priority": "critical",
+      "description": "Wave 9 / Убрать из публичного handbook внутренние process-страницы и лишний meta-контент: вывести из navigation или полностью удалить из docs-сайта RPD, contribution workflow, validation checklist, debug playbook и другие internal-only материалы, которые не должны быть частью пользовательской документации.",
+      "acceptance_criteria": [
+        "Из публичной navigation исчезают внутренние process-страницы и meta-артефакты, которые не помогают разработчику читать продуктовую документацию.",
+        "RPD и похожие internal-only материалы либо удалены из handbook, либо переведены в непубличный/internal статус без dangling links в guide/cookbook/reference.",
+        "После pruning public docs не ссылаются на process-driven страницы как на обязательный маршрут чтения.",
+        "В `docs/progress-vitepress-docs.md` есть summary по тому, какие страницы и ссылки были вырезаны или переведены во внутренний контур."
+      ],
+      "test_steps": [
+        "Шаг 1: Найти в `vitepress-docs/docs/**` и `.vitepress/config.mts` все упоминания RPD, docs-contribution workflow, docs-validation checklist, debug playbook и других internal-only страниц.",
+        "Шаг 2: Удалить их из публичной navigation и вычистить cross-links из guide/reference/cookbook страниц там, где они мешают основному handbook-маршруту.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и проверить, что после pruning не осталось broken links и пустых navigation entrypoints.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-036"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Вырежи из публичного handbook process-страницы и лишние meta-артефакты, не смешивая это с общим переписыванием сайта.",
+            "Обнови navigation и cross-links так, чтобы основной маршрут чтения стал заметно чище."
+          ],
+          "validator": [
+            "Проверь, что вырезаются именно internal-only материалы, а не полезные public docs-секции.",
+            "Подтверди, что после pruning handbook стал проще и не тащит process/meta-контент в onboarding и feature-reading path."
+          ],
+          "tester": [
+            "Проверь `.vitepress/config.mts`, внутренние ссылки и выполни `cd vitepress-docs && pnpm docs:build`.",
+            "Убедись, что после удаления ссылок не осталось broken nav entries и dangling cross-links."
+          ],
+          "debugger": [
+            "Подключайся только если pruning вызвал broken links, nav regression или конфликт в route structure.",
+            "Исправляй минимальную причину, не открывая новый контентный трек."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-038",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 9 / Найти и убрать пустые, слабые или искусственные страницы и секции handbook'а: в том числе переоценить `features/dashboard-shell.md`, пустые или формальные блоки `Куда идти при типовых изменениях` и другие страницы/подразделы, которые не дают реальной пользы.",
+      "acceptance_criteria": [
+        "Слабые страницы и секции либо удалены, либо объединены с более сильными материалами без потери полезного контекста.",
+        "Для `features/dashboard-shell.md` принято явное решение: удалить, слить в более сильную страницу или существенно переработать; пустой/полупустой entrypoint не остаётся.",
+        "В handbook не остаётся placeholder-like секций и заголовков, которые создают ожидание пользы, но не дают реального маршрута по коду.",
+        "В `docs/progress-vitepress-docs.md` отражено, какие слабые страницы/секции были вырезаны, объединены или переработаны."
+      ],
+      "test_steps": [
+        "Шаг 1: Пройтись по `vitepress-docs/docs/**` и отметить слабые entrypoints, пустые пункты и секции с низкой практической ценностью.",
+        "Шаг 2: Удалить, слить или переработать такие страницы/секции, включая `features/dashboard-shell.md`, если она не тянет на самостоятельную handbook-страницу.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и проверить, что navigation после cleanup не содержит пустых или дублирующих entrypoints.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-037"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Удали или слей слабые страницы и секции так, чтобы handbook стал плотнее и полезнее, а не просто короче.",
+            "Если материал можно спасти через merge в более сильную страницу, делай merge вместо сохранения пустого entrypoint."
+          ],
+          "validator": [
+            "Проверь, что убираются реально слабые и пустые элементы, а не нужные точки входа для понимания проекта.",
+            "Отдельно оцени полезность `dashboard-shell` и формальных блоков `Куда идти при типовых изменениях`."
+          ],
+          "tester": [
+            "Проверь обновлённую navigation и выполни `cd vitepress-docs && pnpm docs:build`.",
+            "Убедись, что после cleanup handbook не потерял важные cross-links и маршруты чтения."
+          ],
+          "debugger": [
+            "Исправляй только build/nav/link regressions или локальные merge-conflicts между страницами.",
+            "Не смешивай этот cleanup с добавлением нового контента."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-039",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 9 / Провести внешний benchmark docs-сайтов и зафиксировать, какие паттерны стоит перенять для handbook'а. Минимальный обязательный референс — `reactuse.org`; при необходимости можно добавить ещё 1-2 компактных docs-референса, но только если они реально помогают улучшить IA, landing и навигацию.",
+      "acceptance_criteria": [
+        "Есть компактный benchmark-артефакт с разбором `reactuse.org` и списком конкретных паттернов: что перенимаем, что не перенимаем и почему.",
+        "Разбор не сводится к вкусовщине: он выделяет применимые решения по IA, landing, навигации, плотности страницы, discoverability и minimal public surface.",
+        "Для каждого паттерна зафиксировано, как именно он применим или неприменим к handbook'у проекта, который описывает кодовую базу, а не hook library.",
+        "Результат отражён в `docs/progress-vitepress-docs.md` и используется как вход для следующей задачи по переписыванию public docs IA."
+      ],
+      "test_steps": [
+        "Шаг 1: Проанализировать `reactuse.org` и при необходимости ещё 1-2 внешних docs-референса, если они помогают понять сильные public-docs паттерны.",
+        "Шаг 2: Зафиксировать benchmark-выводы в docs-артефакте или internal note с явным списком adopt / reject / adapt решений.",
+        "Шаг 3: Проверить, что выводы не противоречат фактической природе текущего handbook'а и не толкают проект к бессмысленному копированию чужой структуры.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-037"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Собери внешний benchmark по `reactuse.org` и, если нужно, ещё 1-2 лаконичным docs-референсам с фокусом на применимые public-docs паттерны.",
+            "Формулируй выводы как конкретные решения для handbook'а, а не как общие впечатления от чужих сайтов."
+          ],
+          "validator": [
+            "Проверь, что benchmark не приводит к слепому копированию чужой структуры и что каждый вывод соотнесён с реальным контекстом этого проекта.",
+            "Отдели действительно полезные public-docs паттерны от неуместных library-docs решений."
+          ],
+          "tester": [
+            "Проверь, что benchmark-артефакт читаем, связан с roadmap/handbook задачами и не создаёт новых broken links или confusing nav entries.",
+            "Если benchmark публикуется в самом docs-сайте, выполни `cd vitepress-docs && pnpm docs:build`."
+          ],
+          "debugger": [
+            "Подключайся только если публикация benchmark-артефакта ломает nav/build или если validator нашёл противоречие в применении внешнего референса.",
+            "Исправляй только конкретную проблему публикации или формулировки."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-040",
+      "category": "infrastructure",
+      "priority": "critical",
+      "description": "Wave 9 / На основе pruning и внешнего benchmark'а переписать public docs IA и ключевые entrypoints handbook'а: сделать сайт проще, короче и ближе к сильным public-docs паттернам, без internal process noise и пустых маршрутов.",
+      "acceptance_criteria": [
+        "Public docs navigation и ключевые entrypoints (`home`, `guide`, `features`, `cookbook`, `reference`) упрощены после pruning и benchmark pass.",
+        "Из handbook исчезает internal-process noise, а главные страницы и переходы становятся ближе к компактной и понятной public-docs модели.",
+        "Новая IA опирается на выводы benchmark'а, но не копирует механически структуру `reactuse.org` или другого внешнего сайта.",
+        "В `docs/progress-vitepress-docs.md` есть summary по новой public docs IA и тому, какие решения были приняты на основе benchmark'а."
+      ],
+      "test_steps": [
+        "Шаг 1: Взять результаты `TASK-VPD-037..039` и определить конкретные правки в IA, navigation и ключевых public entrypoints handbook'а.",
+        "Шаг 2: Обновить `vitepress-docs/docs/**` и `.vitepress/config.mts`, чтобы публичный сайт стал проще, короче и чище.",
+        "Шаг 3: Выполнить `cd vitepress-docs && pnpm docs:build` и пройти критичный маршрут чтения по обновлённым публичным разделам.",
+        "Шаг 4: Обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-037",
+        "TASK-VPD-038",
+        "TASK-VPD-039"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Перепиши public docs IA и ключевые entrypoints handbook'а на основе pruning и benchmark-выводов.",
+            "Добивайся компактности и ясности, а не очередного слоя process/docs around docs."
+          ],
+          "validator": [
+            "Проверь, что новая IA реально упрощает public docs и не вносит новые пустые маршруты, internal noise или дубли.",
+            "Сверь итог с benchmark-выводами и контекстом проекта: handbook должен стать чище, но оставаться полезным для чтения кода."
+          ],
+          "tester": [
+            "Проверь nav/cross-link маршрут по ключевым public страницам и выполни `cd vitepress-docs && pnpm docs:build`.",
+            "Подтверди, что после IA rewrite handbook можно показать как основной public docs site без явного мусора."
+          ],
+          "debugger": [
+            "Подключайся только если IA rewrite породил конкретный build/nav/link blocker.",
+            "Исправляй только минимальную причину, нужную для стабилизации нового public маршрута."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-041",
+      "category": "documentation",
+      "priority": "critical",
+      "description": "Wave 10 / Вынести из `docs/rpd.md` в public handbook каноническую страницу про `feature public API`: что такое root `index.ts`, зачем он нужен, почему `export *` запрещён, когда deep import считается smell и как выглядят допустимые exception paths.",
+      "acceptance_criteria": [
+        "В public docs появляется одна каноническая страница про `feature public API`, а не разрозненные упоминания по нескольким guide/cookbook/reference материалам.",
+        "Страница опирается на реальный код проекта и объясняет root `index.ts`, explicit exports, deep imports, page-local adapters и feature boundaries без task/process шума.",
+        "Существующие разрозненные упоминания в handbook сведены к ссылкам на новую canonical page, а не дублируют её заново.",
+        "В `docs/progress-vitepress-docs.md` есть summary по появлению canonical feature public API docs."
+      ],
+      "test_steps": [
+        "Шаг 1: Собрать из `docs/rpd.md` и текущих handbook-страниц правила про root public API, deep imports и feature boundaries.",
+        "Шаг 2: Создать или переработать public docs-страницу, которая канонически описывает `feature public API` для этого проекта.",
+        "Шаг 3: Обновить cross-links в guide/architecture/cookbook/reference так, чтобы они ссылались на новую canonical page без смысловых дублей.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-040"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Собери одну сильную canonical page про `feature public API` и сведи к ней разрозненные handbook-упоминания.",
+            "Держи фокус на практическом маршруте чтения и изменения кода, а не на process/history из RPD."
+          ],
+          "validator": [
+            "Проверь, что новая страница подтверждается реальным устройством `src/features/*/index.ts`, boundary-правилами и текущими import-паттернами.",
+            "Не допускай расплывчатых формулировок и дублирования существующих cookbook/guide абзацев без новой ценности."
+          ],
+          "tester": [
+            "Проверь cross-links из guide/architecture/cookbook/reference и выполни `cd vitepress-docs && pnpm docs:build`.",
+            "Подтверди, что canonical page действительно замыкает тему, а не создаёт ещё один дублирующий entrypoint."
+          ],
+          "debugger": [
+            "Исправляй только broken links, nav drift или фактические contradictions, найденные validator/tester.",
+            "Не расширяй задачу в общий rewrite handbook'а."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-042",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 10 / Добавить в public docs нормальную reference-страницу `manual vs generated`: где проходит граница между ручным кодом и generated-слоем (`kubb`, OpenAPI schema, codegen scripts), какие файлы считаются source of truth и почему generated-код не редактируют как продуктовую логику.",
+      "acceptance_criteria": [
+        "В handbook есть отдельная понятная страница про `manual vs generated`, а не только рассыпанные упоминания по FAQ и folder map.",
+        "На странице объяснены source-of-truth файлы для generated API: schema, config, scripts и generated output.",
+        "Документация отвечает на практический вопрос: где менять поведение, если проблема выглядит как API/codegen issue, и куда не идти с первой правкой.",
+        "В `docs/progress-vitepress-docs.md` есть summary по manual/generated boundary docs."
+      ],
+      "test_steps": [
+        "Шаг 1: Собрать из `docs/rpd.md`, folder map, FAQ и текущих API/cookbook страниц все repo-backed сигналы про generated-слой.",
+        "Шаг 2: Создать или обновить reference-страницу про `manual vs generated` и встроить её в public docs route без process-only wording.",
+        "Шаг 3: Проверить, что страница не спорит с текущими Kubb/OpenAPI entrypoints и не отправляет разработчика редактировать generated output вручную.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-041"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Собери отдельную public reference-страницу про границу `manual vs generated` и route изменения для API/codegen проблем.",
+            "Пиши как handbook для разработчика, а не как внутренний audit-report."
+          ],
+          "validator": [
+            "Проверь, что описанные source-of-truth и generated boundaries подтверждаются реальными файлами `src/shared/api/kubb/**`, schema/config/scripts и текущими docs.",
+            "Убери любые советы, которые толкают к ручной правке generated output или размывают границу ownership."
+          ],
+          "tester": [
+            "Проверь discoverability новой страницы из reference/API-related материалов и выполни `cd vitepress-docs && pnpm docs:build`.",
+            "Подтверди, что handbook теперь даёт однозначный путь по generated/API проблемам."
+          ],
+          "debugger": [
+            "Исправляй только broken links, nav issues или фактические contradictions вокруг generated boundary.",
+            "Не смешивай задачу с общим API rewrite."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-043",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Wave 10 / Сконцентрировать в одной public docs-странице boundary exceptions и anti-patterns: когда deep import допустим как временное исключение, когда нужен page-local adapter, почему `shared` не должен тянуть feature-логику и какие smells чаще всего ломают слои проекта.",
+      "acceptance_criteria": [
+        "В handbook есть отдельная полезная страница про boundary exceptions и anti-patterns вместо случайных предупреждений по разным страницам.",
+        "На странице явно разделены допустимые temporary exceptions, normal patterns и layer smells.",
+        "Документация использует реальные repo-паттерны проекта: page-local adapters, feature public API, shared boundary, historical deep import exceptions.",
+        "В `docs/progress-vitepress-docs.md` есть summary по boundary exceptions / anti-patterns page."
+      ],
+      "test_steps": [
+        "Шаг 1: Собрать из `docs/rpd.md`, `layers-and-boundaries.md`, cookbook и feature pages все repo-backed правила и исключения по boundary usage.",
+        "Шаг 2: Создать canonical page про boundary exceptions и anti-patterns, не смешивая её с process/task wording.",
+        "Шаг 3: Обновить handbook-ссылки так, чтобы старые рассыпанные предупреждения сокращались до компактных cross-links на новую страницу.",
+        "Шаг 4: Выполнить `cd vitepress-docs && pnpm docs:build`, обновить `docs/progress-vitepress-docs.md` и перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-041"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Собери одну сильную страницу про boundary exceptions и anti-patterns вместо россыпи мелких предупреждений.",
+            "Приводи только те smells и exceptions, которые действительно подтверждаются кодовой базой."
+          ],
+          "validator": [
+            "Проверь разделение на normal pattern, exception и smell; не допускай морализаторства без repo-backed примеров.",
+            "Убедись, что страница не спорит с текущими public API и page-local adapter практиками."
+          ],
+          "tester": [
+            "Проверь cross-links из architecture/cookbook/guide и выполни `cd vitepress-docs && pnpm docs:build`.",
+            "Подтверди, что canonical anti-patterns page реально уменьшает дубли и не ломает маршрут чтения."
+          ],
+          "debugger": [
+            "Исправляй только broken links, nav drift или фактические contradictions, найденные validator/tester.",
+            "Не расширяй задачу в общий layers rewrite."
+          ]
+        }
+      },
+      "status": "done"
+    },
+    {
+      "id": "TASK-VPD-044",
+      "category": "infrastructure",
+      "priority": "critical",
+      "description": "Wave 10 / Провести final docs refactor audit по новым canonical technical pages: проверить, что handbook теперь покрывает `feature public API`, `manual vs generated`, boundary exceptions и anti-patterns без process noise, дублей и конкурирующих entrypoints.",
+      "acceptance_criteria": [
+        "После `TASK-VPD-041..043` handbook имеет явные canonical entrypoints по ключевым техническим темам, которые раньше были спрятаны в `docs/rpd.md` или размазаны по нескольким страницам.",
+        "Guide/architecture/cookbook/reference больше не спорят друг с другом по public API, generated boundaries и boundary exceptions.",
+        "В handbook не осталось конкурирующих entrypoints на те же темы с разным wording и уровнем детализации.",
+        "В `docs/progress-vitepress-docs.md` есть итоговый audit summary по docs refactor wave."
+      ],
+      "test_steps": [
+        "Шаг 1: Сверить новые canonical pages с существующими guide/architecture/cookbook/reference материалами и проверить, что дубли реально убраны или сокращены до cross-links.",
+        "Шаг 2: Выполнить `cd vitepress-docs && pnpm docs:build` и пройти критичный маршрут чтения по новым technical entrypoints.",
+        "Шаг 3: Зафиксировать итоговый refactor summary и residual gaps в `docs/progress-vitepress-docs.md`, затем перевести задачу в `done`."
+      ],
+      "dependencies": [
+        "TASK-VPD-042",
+        "TASK-VPD-043"
+      ],
+      "execution": {
+        "mode": "multi-agent-docs",
+        "agents": {
+          "writer": [
+            "Собери финальный refactor pass вокруг новых canonical technical pages и при необходимости внеси минимальные синхронизационные правки.",
+            "Фокусируйся на консистентности handbook'а, а не на создании новых тем."
+          ],
+          "validator": [
+            "Проверь, что темы из RPD действительно получили public canonical pages и что handbook стал чище, а не просто длиннее.",
+            "Зафиксируй остаточные gaps, если какая-то техническая тема всё ещё размазана по нескольким entrypoints."
+          ],
+          "tester": [
+            "Пройди ключевой маршрут чтения по новым technical pages и выполни `cd vitepress-docs && pnpm docs:build`.",
+            "Подтверди, что docs refactor не породил новые broken links, nav drift или topic duplication."
+          ],
+          "debugger": [
+            "Исправляй только build/nav/link blockers или явные contradictions, найденные на финальном audit.",
+            "Не открывай новый docs scope beyond Wave 10."
+          ]
+        }
+      },
+      "status": "done"
+    }
+  ]
+}

@@ -1522,9 +1522,12 @@ describe('Stage2 unified Findings detail', () => {
     expect(within(findings).getAllByText(/Текст сокращён/)).toHaveLength(2);
     expect(within(findings).getByText(/наличие записи и её содержимое не проверены/)).toBeTruthy();
     expect(within(findings).getByText(/Проверенный русский источник/)).toBeTruthy();
-    const links = within(findings).getAllByRole('link');
-    expect(links.map(link => link.getAttribute('href'))).toEqual(['https://www.cve.org/CVERecord?id=CVE-2026-1234', 'https://nvd.nist.gov/vuln/detail/CVE-2026-1234', 'https://www.first.org/cvss/calculator/3.1']);
-    for (const link of links) {
+    const followup = within(findings).getByRole('link', { name: `Сравнить находку ${f.cveId}: ${f.ecosystem} / ${f.packageName}` });
+    expect(followup).toHaveAttribute('href', `/scans/compare?a=${id}&finding=${f.findingId}`);
+    expect(followup).not.toHaveAttribute('target');
+    const externalLinks = within(findings).getAllByRole('link').filter(link => link !== followup);
+    expect(externalLinks.map(link => link.getAttribute('href'))).toEqual(['https://www.cve.org/CVERecord?id=CVE-2026-1234', 'https://nvd.nist.gov/vuln/detail/CVE-2026-1234', 'https://www.first.org/cvss/calculator/3.1']);
+    for (const link of externalLinks) {
       expect(link.getAttribute('rel')).toBe('noopener noreferrer');
       expect(link.getAttribute('target')).toBe('_blank');
       expect(link.getAttribute('referrerpolicy')).toBe('no-referrer');

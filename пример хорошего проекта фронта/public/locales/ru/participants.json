@@ -1,0 +1,27 @@
+{
+  "search_placeholder": "Поиск по имени или email",
+  "fallback_name": "Без имени",
+  "columns": {
+    "name": "Участник",
+    "position": "Должность",
+    "role": "Роль",
+    "position_empty": "Не указана",
+    "role_empty": "Не указана"
+  },
+  "role_values": {
+    "super_admin": "Создатель",
+    "admin": "Администратор",
+    "user": "Участник"
+  },
+  "actions": {
+    "remove": "Удалить участника"
+  },
+  "toolbar": {
+    "label": "Поиск участника",
+    "open_suggestions": "Открыть подсказки участников",
+    "empty": "Нет элементов"
+  },
+  "list": {
+    "empty": "Здесь пока пусто. Добавьте первого участника."
+  }
+}

@@ -81,7 +81,7 @@ it('labels the source union as contributors, not origins of LOW, and preserves s
   expect(finding.severity).toBe('LOW');
   expect(finding.severitySources).toEqual(['alpine', 'nvd']);
   render(<VulnAdvisoryCard finding={finding} />);
-  expect(screen.getByText(/Опасность требует уточнения\./)).toBeVisible();
+  expect(screen.getByText(/Один из источников считает уязвимость критической/)).toBeVisible();
   openSourceDetails();
   expect(screen.getByText(/Оценка сканера: LOW\. Источники: alpine, nvd/)).toBeVisible();
   expect(screen.queryByText(/Источник severity: alpine, nvd/)).toBeNull();
@@ -103,8 +103,9 @@ it('marks merged conflicting severity and fix as non-authoritative compatibility
   expect(finding.severity).toBe('HIGH');
   expect(finding.fixedVersion).toBe('1.3');
   render(<VulnAdvisoryCard finding={finding} />);
-  expect(screen.getByText(/Опасность требует уточнения\./)).toBeVisible();
-  expect(screen.getByText(/Версия исправления не подтверждена всеми источниками\./)).toBeVisible();
+  expect(screen.getByText('Источники по-разному оценивают опасность.')).toBeVisible();
+  expect(screen.getByText('Версия исправления · источники расходятся')).toBeVisible();
+  expect(screen.getByText('1.3', { selector: 'dd' })).toBeVisible();
   openSourceDetails();
   expect(screen.getByText(/Поля с расхождениями: severity, fixedVersion/)).toBeVisible();
   expect(screen.getAllByText(/исправление источника: 1\.[34]/)).toHaveLength(2);
@@ -121,9 +122,11 @@ it('shows known conflicts as well as incomplete assessment warning at the real c
   expect(finding.advisory?.conflictState).toBe('unknown');
   expect(finding.advisory?.limitations).toContain('assessment_limit');
   render(<VulnAdvisoryCard finding={finding} />);
-  expect(screen.getByText(/Опасность требует уточнения\./)).toBeVisible();
-  expect(screen.getByText(/Версия исправления не подтверждена всеми источниками\./)).toBeVisible();
+  expect(screen.getByText(/Один из источников считает уязвимость критической/)).toBeVisible();
+  expect(screen.getByText(/согласованность всех источников/)).not.toBeVisible();
+  expect(screen.getByText(/Ограничения источника: assessment_limit/)).not.toBeVisible();
   openSourceDetails();
+  expect(screen.getByText(/согласованность всех источников/)).toBeVisible();
   expect(screen.getByText(/Поля с расхождениями: severity/)).toBeVisible();
   expect(screen.getByText(/Ограничения источника: assessment_limit/)).toBeVisible();
 });
@@ -140,6 +143,17 @@ it('renders normalized optional text without Basic payloads or residual nested M
   expect(view.container.textContent).toContain('чувствительные данные скрыты');
 });
 
+it('distinguishes a missing package version from the absence of a fix', () => {
+  const finding = normalized([raw({ FixedVersion: undefined, VendorSeverity: undefined })]).findings[0];
+  render(<VulnAdvisoryCard finding={finding} />);
+  expect(screen.getByText('источник не указал', { selector: 'dd' })).toBeVisible();
+  expect(screen.getByText('Уточните версию исправления у поставщика.')).toBeVisible();
+  const note = screen.getByText(/это не означает, что исправления нет/);
+  expect(note).not.toBeVisible();
+  openSourceDetails();
+  expect(note).toBeVisible();
+});
+
 it('does not invent a headline authority for legacy or omitted advisory metadata', () => {
   const original = normalized().findings[0];
   const legacy = { ...original };
@@ -151,9 +165,16 @@ it('does not invent a headline authority for legacy or omitted advisory metadata
     conflictState: 'unknown' as const, limitations: ['scan_budget' as const] } }]) {
     const view = render(<VulnAdvisoryCard finding={finding} />);
     expect(screen.queryByText(/Источник severity:/)).toBeNull();
-    expect(screen.getByText(/Опасность требует уточнения\./)).toBeVisible();
-    expect(screen.getByText(/Версия исправления не подтверждена всеми источниками\./)).toBeVisible();
-    expect(screen.getByText('Подробности · описание уязвимости и источники', { selector: 'summary' }).closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByText(finding.installedVersion, { selector: 'dd' })).toBeVisible();
+    expect(screen.getByText('1.3', { selector: 'dd' })).toBeVisible();
+    expect(screen.queryByText('Версия исправления · источники расходятся')).toBeNull();
+    const agreementNote = screen.getByText(/согласованность всех источников/);
+    const imageNote = screen.getByText(/не определяет Docker-тег/);
+    expect(agreementNote).not.toBeVisible();
+    expect(imageNote).not.toBeVisible();
+    openSourceDetails();
+    expect(agreementNote).toBeVisible();
+    expect(imageNote).toBeVisible();
     view.unmount();
   }
 });

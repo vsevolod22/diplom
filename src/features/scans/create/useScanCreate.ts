@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ScanCreateViewProps } from './ScanCreateView';
 import { focusScanCreateStep } from './focusScanCreateStep';
-import { discoveryRepositories, deriveScanCreateSelection, eligibilitySchema, searchPageSchema, formSchema, failureDetailMessage, type FormValues, type ImageSuggestion } from './scanCreateSchema';
+import { discoveryRepositories, deriveScanCreateSelection, eligibilitySchema, searchPageSchema, formSchema, failureDetailMessage, pinnedExample, type FormValues, type ImageSuggestion } from './scanCreateSchema';
 import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
 import { scanChecks } from '@/shared/api/scans/scanTransport';
 import { scanSession } from '@/shared/api/auth/scanSession';
@@ -14,7 +14,9 @@ import { acknowledgePendingCreateIntent, readPendingCreateIntent, rememberPendin
 import { EligibilityClient, type ScanWait } from '@/shared/api/scans/eligibilityClient';
 import { publicImageReference } from '@/shared/api/scans/publicImageProfile';
 import { parseImageFailureDetail } from '@/shared/api/scans/imageFailure';
-import { normalizeDockerHubReference, repositoryFromReference, tagFromReference, validDiscoveryQuery } from '@/pages/scans/imageSelection';
+import { lookupExampleDigest, normalizeDockerHubReference, OLDER_IMAGE_PRESETS, repositoryFromReference, tagFromReference, validDiscoveryQuery } from '@/pages/scans/imageSelection';
+
+const manualExamples = [...OLDER_IMAGE_PRESETS, pinnedExample];
 
 // Remembering a convenient target is optional; storage denial must not disable scan creation.
 function readSavedTarget(key: string): string | null {
@@ -392,12 +394,19 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     if (imageReference !== target.reference) attempt.current = null;
     setError('');
   }
-  function normalizeManualReference(showError: boolean) {
+  function normalizeManualReference(explicit: boolean) {
     if (busy || submitting.current) return;
     const raw = getValues('imageReference');
+    const digest = lookupExampleDigest(raw, manualExamples);
+    if (digest) {
+      if (!explicit) return;
+      if ('target' in digest) selectTarget({ ...digest.target, scannable: false });
+      else setFieldError('imageReference', { type: 'manual', message: digest.message }, { shouldFocus: true });
+      return;
+    }
     const normalized = normalizeDockerHubReference(raw);
     if (!normalized) {
-      if (showError) setFieldError('imageReference', {
+      if (explicit) setFieldError('imageReference', {
         type: 'manual',
         message: 'Укажите публичный образ Docker Hub с тегом, например nginx:1.24 или owner/name:Tag. URL, другие реестры и учётные данные не принимаются.',
       }, { shouldFocus: true });
@@ -553,7 +562,11 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
       setPageRequest(value => value + 1);
     },
     onRestart: event => restartSearch(event.currentTarget),
-    onManualKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); normalizeManualReference(true); } },
+    onManualKeyDown: event => {
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      normalizeManualReference(true);
+    },
     onCheckSetChange: set => { ++submissionVersion.current; setValue('checks', [...set]); setConfirmed(false); attempt.current = null; setError(''); },
     onConsentChange: event => { ++submissionVersion.current; setConfirmed(event.target.checked); },
     onRefreshEligibility: () => {

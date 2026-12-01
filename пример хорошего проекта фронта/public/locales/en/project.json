@@ -1,0 +1,221 @@
+{
+  "header": {
+    "title": "Projects",
+    "add": "Add project",
+    "search_placeholder": "Search"
+  },
+  "details": {
+    "not_found": "Project not found",
+    "back_to_projects": "Back to projects",
+    "participants": "Participants",
+    "settings": "Settings",
+    "meetings_title": "My meetings",
+    "dropdown": {
+      "add": "Add",
+      "start": "Start meeting",
+      "upload": "Upload meeting"
+    },
+    "fallback": {
+      "title": "Untitled",
+      "description": "No description"
+    }
+  },
+  "mobile_title": "Projects",
+  "tabs": {
+    "new": "New",
+    "all": "Frozen",
+    "archive": "Archive"
+  },
+  "status": {
+    "active": "Active",
+    "frozen": "Frozen",
+    "archive": "Archive"
+  },
+  "card": {
+    "created_at": "Created {{date}}",
+    "menu": {
+      "edit": "Edit",
+      "delete": "Delete"
+    }
+  },
+  "empty": {
+    "no_projects": "No projects found"
+  },
+  "form": {
+    "info_title": "Project information",
+    "create_title": "Create project",
+    "create_description": "This section helps organize work and keep key details in one place. Provide the project name, goal, and description so participants can quickly navigate tasks and materials.",
+    "edit_title": "Edit project",
+    "edit_description": "Update project information",
+    "about_description": "Projects let you keep chats, files, and individual instructions in one place. Use them for current work or simply to keep things organized.",
+    "fields": {
+      "name": "Project name",
+      "description": "Short description",
+      "status": "Project status"
+    },
+    "placeholders": {
+      "name": "Enter text",
+      "description": "Enter description",
+      "description_hint": "Helps navigate projects"
+    },
+    "status_options": {
+      "active": "Active",
+      "frozen": "Frozen",
+      "archive": "Archive"
+    }
+  },
+  "actions": {
+    "saving": "Saving...",
+    "create": "Create",
+    "creating": "Creating…",
+    "next": "Next",
+    "retry": "Retry",
+    "deleting": "Deleting..."
+  },
+  "create": {
+    "steps": {
+      "meeting": "Creating meeting",
+      "project": "Creating project",
+      "members": "Adding participants"
+    }
+  },
+  "settings": {
+    "title": "Project settings",
+    "navigation": {
+      "about": "Profile",
+      "access": "Participants",
+      "integrations": "Integrations"
+    },
+    "delete": "Delete",
+    "delete_project": "Delete project",
+    "saving": "Saving..."
+  },
+  "integrations": {
+    "title": "Integrations",
+    "actions": {
+      "edit": "Edit",
+      "saving": "Saving...",
+      "save": "Save"
+    },
+    "fields": {
+      "email": {
+        "label": "Email",
+        "placeholder": "Email"
+      }
+    },
+    "providers": {
+      "yandex": {
+        "description": "Integration with Yandex services.",
+        "logo_label": "Ya",
+        "fields": {
+          "org_id": "Organization ID",
+          "user_login": "User login"
+        }
+      },
+      "yandex_calendar": {
+        "description": "Creates meetings from Yandex Calendar automatically and starts recording after a command.",
+        "logo_label": "YC"
+      },
+      "atlassian": {
+        "fields": {
+          "domain": "Domain"
+        }
+      },
+      "outlook": {
+        "description": "Outlook mail and calendar."
+      }
+    },
+    "validation": {
+      "email": "Enter a valid email",
+      "url": "Enter a valid link",
+      "invalid": "Invalid value",
+      "min": "Minimum {{count}} characters",
+      "required": "Required field"
+    },
+    "toasts": {
+      "saved": "Integration saved",
+      "save_error": "Failed to save integration"
+    },
+    "yandex_calendar": {
+      "connected_as": "Connected as {{account}}",
+      "connected": "Connected",
+      "disconnected": "Calendar is not connected yet",
+      "instructions": "Open the Yandex access page, copy the verification code, then paste it here.",
+      "authorizing": "Opening...",
+      "authorize": "Open Yandex access page",
+      "code_label": "Verification code",
+      "submitting": "Connecting...",
+      "submit_code": "Confirm code",
+      "sync_hint": "Yandex Calendar events are imported automatically about once a minute. Recording will be offered 30 seconds before the meeting starts.",
+      "toasts": {
+        "authorization_opened": "Yandex page opened. Paste the verification code here.",
+        "authorization_error": "Failed to open the Yandex access page.",
+        "connected": "Yandex Calendar connected.",
+        "submit_error": "Failed to confirm the Yandex code.",
+        "disconnected": "Yandex Calendar disconnected.",
+        "disconnect_error": "Failed to disconnect Yandex Calendar.",
+        "status_error": "Failed to load Yandex Calendar status."
+      }
+    }
+  },
+  "access": {
+    "default_position": "Project member",
+    "invited_role": "Invited",
+    "unknown_participant": "participant",
+    "messages": {
+      "remove_loading": "Removing participant...",
+      "remove_success": "Participant removed",
+      "remove_error": "Failed to remove participant"
+    },
+    "info": "Added participants will have access to all meetings of this project",
+    "title": "Participants",
+    "add_title": "Add participants",
+    "confirm": {
+      "title": "Remove participant {{name}}?",
+      "fallback_title": "Remove participant?",
+      "yes": "YES",
+      "no": "CANCEL"
+    }
+  },
+  "delete": {
+    "confirm": {
+      "message": "When deleting the project{{name}}, all data will be erased without the possibility of recovery",
+      "yes": "YES",
+      "no": "CANCEL"
+    },
+    "result": {
+      "error": "Failed to delete project",
+      "success": "Project \"{{name}}\" was deleted",
+      "ok": "OK"
+    }
+  },
+  "about": {
+    "changed_fields": {
+      "name": "Name",
+      "description": "Description",
+      "status": "Status"
+    },
+    "save": {
+      "saved_fields": "Saved: {{fields}}",
+      "saved": "Changes saved"
+    },
+    "notifications": {
+      "name_changed": "Project name updated",
+      "description_changed": "Project description updated",
+      "status_changed": "Status updated",
+      "status_info": "Project status: {{status}}"
+    }
+  },
+  "validation": {
+    "required_full": "This field is required",
+    "name_required": "Enter the project name",
+    "description_required": "Enter a short description"
+  },
+  "errors": {
+    "update_project": "Failed to update project",
+    "delete_project": "Failed to delete project",
+    "add_users": "Failed to add participants",
+    "update_role": "Failed to update member role",
+    "create_project": "Failed to create project"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "properties": {
+    "full_name": {
+      "anyOf": [{ "type": "string", "maxLength": 255 }, { "type": "null" }],
+      "title": "Full Name",
+      "description": "Полное имя пользователя"
+    },
+    "email": {
+      "anyOf": [{ "type": "string", "maxLength": 255, "format": "email" }, { "type": "null" }],
+      "title": "Email",
+      "description": "Email пользователя"
+    },
+    "spec": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Spec",
+      "description": "Специализация"
+    },
+    "lang": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Lang",
+      "description": "Язык интерфейса",
+      "default": "ru"
+    },
+    "is_meeting_notif": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Meeting Notif",
+      "description": "Уведомления о встречах"
+    },
+    "is_summary_notif": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Summary Notif",
+      "description": "Уведомления о сводках"
+    }
+  },
+  "type": "object",
+  "title": "UserUpdateMeDTO",
+  "x-readme-ref-name": "UserUpdateMeDTO"
+}

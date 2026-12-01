@@ -1,0 +1,151 @@
+{
+  "pass": true,
+  "browserClosed": true,
+  "sampledSourceStable": true,
+  "sourceHashes": {
+    "before": {
+      "src/features/scans/ScanChatPanel.tsx": "8c0818b3d0d6b3672caa60aec8dc027597b080f8630414d51c208e97285676ec",
+      "src/features/scans/scan-a1.css": "69b6d27c1ff74f29e3be31b85af048a8a26e90965a839b43a27f14ef1eea84d4",
+      "src/pages/scans/scan-detail-a1.css": "b4f39d1a02e84ed4b745fd30198331c61b27fa4df9d9c1321b191fa1c1379b10"
+    },
+    "after": {
+      "src/features/scans/ScanChatPanel.tsx": "8c0818b3d0d6b3672caa60aec8dc027597b080f8630414d51c208e97285676ec",
+      "src/features/scans/scan-a1.css": "69b6d27c1ff74f29e3be31b85af048a8a26e90965a839b43a27f14ef1eea84d4",
+      "src/pages/scans/scan-detail-a1.css": "b4f39d1a02e84ed4b745fd30198331c61b27fa4df9d9c1321b191fa1c1379b10"
+    }
+  },
+  "results": [
+    {
+      "width": 320,
+      "mode": "SYNTHETIC_CURRENT_WORKTREE_NOT_NATIVE",
+      "checks": [
+        {
+          "name": "responsive-no-document-overflow",
+          "pass": true
+        },
+        {
+          "name": "persisted-failure-not-generic-pending",
+          "pass": true
+        },
+        {
+          "name": "exact-synthetic-source-navigable",
+          "pass": true
+        },
+        {
+          "name": "stale-history-visible-and-mutations-disabled",
+          "pass": true
+        },
+        {
+          "name": "draft-and-focus-survive-read-refresh",
+          "pass": true
+        },
+        {
+          "name": "read-cancellation-does-not-claim-generation",
+          "pass": true
+        },
+        {
+          "name": "after-refresh-history-and-draft-preserved",
+          "pass": true
+        },
+        {
+          "name": "access-failure-removes-private-prior-view",
+          "pass": true
+        }
+      ],
+      "counts": {
+        "posts": 0,
+        "gets": 9
+      },
+      "denied": 0,
+      "pageErrors": []
+    },
+    {
+      "width": 375,
+      "mode": "SYNTHETIC_CURRENT_WORKTREE_NOT_NATIVE",
+      "checks": [
+        {
+          "name": "responsive-no-document-overflow",
+          "pass": true
+        },
+        {
+          "name": "persisted-failure-not-generic-pending",
+          "pass": true
+        },
+        {
+          "name": "exact-synthetic-source-navigable",
+          "pass": true
+        },
+        {
+          "name": "stale-history-visible-and-mutations-disabled",
+          "pass": true
+        },
+        {
+          "name": "draft-and-focus-survive-read-refresh",
+          "pass": true
+        },
+        {
+          "name": "read-cancellation-does-not-claim-generation",
+          "pass": true
+        },
+        {
+          "name": "after-refresh-history-and-draft-preserved",
+          "pass": true
+        },
+        {
+          "name": "access-failure-removes-private-prior-view",
+          "pass": true
+        }
+      ],
+      "counts": {
+        "posts": 0,
+        "gets": 9
+      },
+      "denied": 0,
+      "pageErrors": []
+    },
+    {
+      "width": 1280,
+      "mode": "SYNTHETIC_CURRENT_WORKTREE_NOT_NATIVE",
+      "checks": [
+        {
+          "name": "responsive-no-document-overflow",
+          "pass": true
+        },
+        {
+          "name": "persisted-failure-not-generic-pending",
+          "pass": true
+        },
+        {
+          "name": "exact-synthetic-source-navigable",
+          "pass": true
+        },
+        {
+          "name": "stale-history-visible-and-mutations-disabled",
+          "pass": true
+        },
+        {
+          "name": "draft-and-focus-survive-read-refresh",
+          "pass": true
+        },
+        {
+          "name": "read-cancellation-does-not-claim-generation",
+          "pass": true
+        },
+        {
+          "name": "after-refresh-history-and-draft-preserved",
+          "pass": true
+        },
+        {
+          "name": "access-failure-removes-private-prior-view",
+          "pass": true
+        }
+      ],
+      "counts": {
+        "posts": 0,
+        "gets": 9
+      },
+      "denied": 0,
+      "pageErrors": []
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "properties": {
+    "meeting_id": { "type": "string", "format": "uuid", "title": "Meeting Id", "description": "ID встречи" },
+    "is_finalized": { "type": "boolean", "title": "Is Finalized", "description": "Завершена ли запись" },
+    "next_seq": { "type": "integer", "title": "Next Seq", "description": "Следующий ожидаемый seq" },
+    "received_count": {
+      "type": "integer",
+      "title": "Received Count",
+      "description": "Количество полученных чанков"
+    },
+    "from_init_duration_ms": {
+      "anyOf": [{ "type": "number" }, { "type": "null" }],
+      "title": "From Init Duration Ms",
+      "description": "Длительность с момента инициализации",
+      "default": 0
+    }
+  },
+  "type": "object",
+  "required": ["meeting_id", "is_finalized", "next_seq", "received_count"],
+  "title": "StatusRespDTO",
+  "x-readme-ref-name": "StatusRespDTO"
+}

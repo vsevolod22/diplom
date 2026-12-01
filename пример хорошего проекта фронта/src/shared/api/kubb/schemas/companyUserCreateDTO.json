@@ -1,0 +1,37 @@
+{
+  "properties": {
+    "email": { "type": "string", "title": "Email", "description": "Email пользователя" },
+    "spec": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Spec",
+      "description": "Должность пользователя"
+    },
+    "role": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["super_admin", "admin", "user"],
+          "title": "AllRoles",
+          "x-readme-ref-name": "AllRoles"
+        },
+        { "type": "null" }
+      ],
+      "description": "Роль пользователя в компании",
+      "default": "user"
+    },
+    "is_admin": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Admin",
+      "description": "Флаг администратора (из файла)"
+    },
+    "admin": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Admin",
+      "description": "Альтернативный флаг администратора (из файла)"
+    }
+  },
+  "type": "object",
+  "required": ["email"],
+  "title": "CompanyUserCreateDTO",
+  "x-readme-ref-name": "CompanyUserCreateDTO"
+}

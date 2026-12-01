@@ -1,0 +1,45 @@
+path	zone	kind	status	notes	linked_manual_boundary
+src/features/{auth,projects,meetings,integrations}/**	features	manual	documented	TASK-DOC-001 / 38fa8a97: 51 files documented	-
+src/features/participants/**	features	manual	verified-no-op	TASK-DOC-001 / 38fa8a97: public entrypoints audited, existing docs preserved	-
+src/pages/dashboard/{company,help-center,main,meeting,model,project-details,projects,settings}/**	pages	manual	documented	TASK-DOC-002 / 93d21088: 52 files documented	-
+src/app/**	app	manual	documented	TASK-DOC-002 / 93d21088: 10 files documented	-
+src/shared/hooks/**	shared	manual	documented	TASK-DOC-002 / 93d21088: 3 files documented	-
+src/shared/ui/**	shared	manual	documented	TASK-DOC-002 / 93d21088: 12 public UI entrypoints documented	-
+src/shared/utils/**	shared	manual	verified-no-op	TASK-DOC-002 / 93d21088: no public hooks/components in scope	-
+src/shared/ui/{Editable,FileUpload,MediaPlayer}/model/**	shared	manual	excluded	TASK-DOC-002 / 93d21088: 21 internal model/store files excluded from public UI scope	-
+src/shared/api/**	shared-api	manual	documented	TASK-DOC-004 / 76ec0596: 25 manual boundary files documented	-
+src/shared/api/adapters/api-client-config.shared-config-adapter.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/auth-middleware.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/instance.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/model/modules/parse-api-error-detail/detail.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/model/modules/parse-api-error-detail/is-api-error-like.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/model/modules/parse-api-error-detail/message.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/model/modules/parse-api-error-detail/record.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/model/modules/parse-api-error-detail/status.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/model/modules/parse-api-error-detail/types.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/parse-api-error-detail.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ports/api-client-config.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ports/api-paths.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/query-client.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ws/adapters/ws-runtime-config.shared-config-adapter.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ws/build-ws-url.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ws/model/modules/index.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ws/model/modules/ws-base-url-resolution.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ws/model/modules/ws-log-event-context.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ws/model/modules/ws-log-payload.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ws/model/modules/ws-log-sanitizer-core.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ws/model/modules/ws-url-normalization.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ws/model/modules/ws-url-search-params.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ws/ports/ws-runtime-config.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ws/resolve-ws-base-url.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/ws/sanitize-ws-log.ts	shared-api	manual	documented	TASK-DOC-004 manual boundary documented	-
+src/shared/api/kubb/client/**	shared-api	generated	excluded	TASK-DOC-005: 140 regenerated Kubb client artifacts excluded from manual documentation	src/shared/api/request-client.ts;src/shared/api/kubb/.kubb/config.ts
+src/shared/api/kubb/hooks/index.ts	shared-api	generated	excluded	TASK-DOC-005: generated hooks barrel is recreated by codegen and excluded from manual comment-pass	src/shared/api/request-client.ts
+src/shared/api/kubb/index.ts	shared-api	generated	excluded	TASK-DOC-005: generated root kubb barrel is recreated by codegen	src/shared/api/schema-compat.ts
+src/shared/api/kubb/schemas/**	shared-api	generated	excluded	TASK-DOC-005: 91 generated schema artifacts are rebuilt from OpenAPI and excluded from manual documentation	src/shared/api/schema-compat.ts
+src/shared/api/kubb/types/**	shared-api	generated	excluded	TASK-DOC-005: 230 generated type artifacts are rebuilt from OpenAPI and excluded from manual documentation	src/shared/api/schema-compat.ts
+src/shared/api/kubb/.kubb/config.ts	shared-api	manual	tracked-boundary	TASK-DOC-005: manual multipart helper tracked near generated kubb subtree	-
+src/shared/api/request-client.ts	shared-api	manual	tracked-boundary	TASK-DOC-005: manual transport/auth boundary tracked near generated kubb subtree	-
+src/shared/api/query-key-utils.ts	shared-api	manual	tracked-boundary	TASK-DOC-005: manual query-key helper tracked near generated kubb subtree	-
+src/shared/api/schema-compat.ts	shared-api	manual	tracked-boundary	TASK-DOC-005: manual compatibility boundary tracked near generated kubb subtree	-
+src/shared/api/schema/main.yaml	shared-api	generated	excluded	OpenAPI schema artifact excluded from manual documentation	-

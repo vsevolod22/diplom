@@ -1,0 +1,75 @@
+Script started on Mon Apr 20 13:19:14 2026
+[1m[7m%[27m[1m[0m                                                                                              [0m[27m[24m[Jvsevolod@MacBook-Air-Vsevolod autobrief % [K[?2004hccd scripts[1m/[0m[0m [?2004l
+[1m[7m%[27m[1m[0m                                                                                              [0m[27m[24m[Jvsevolod@MacBook-Air-Vsevolod scripts % [K[?2004h../script.sh[1m [0m[0m [?2004l
+Starting SSH tunnels [all] -> v.sevka@85.239.54.176
+
+Forwarded services:
+  LOCAL          REMOTE   SERVICE
+  -------------  -------  -------------------
+  localhost:3000 :3000    grafana
+  localhost:3100 :3100    loki
+  localhost:4222 :4222    nats-jetstream
+  localhost:5432 :5432    postgres
+  localhost:6379 :6379    redis
+  localhost:6432 :6432    pgbouncer
+  localhost:8001 :8001    gateway-api
+  localhost:8002 :8002    meeting-service
+  localhost:8008 :8008    cred-service
+  localhost:8010 :8010    chat-service
+  localhost:8200 :8200    vault
+  localhost:8222 :8222    nats-monitoring
+  localhost:9000 :9000    minio-api
+  localhost:9001 :9001    minio-console
+  localhost:9090 :9090    prometheus
+
+Opening SSH tunnel. Press Ctrl+C to stop.
+Read from remote host 85.239.54.176: Connection reset by peer
+client_loop: send disconnect: Broken pipe
+[1m[7m%[27m[1m[0m                                                                                              [0m[27m[24m[Jvsevolod@MacBook-Air-Vsevolod scripts % [K[?2004h./script.sh[?2004l
+Starting SSH tunnels [all] -> v.sevka@85.239.54.176
+
+Forwarded services:
+  LOCAL          REMOTE   SERVICE
+  -------------  -------  -------------------
+  localhost:3000 :3000    grafana
+  localhost:3100 :3100    loki
+  localhost:4222 :4222    nats-jetstream
+  localhost:5432 :5432    postgres
+  localhost:6379 :6379    redis
+  localhost:6432 :6432    pgbouncer
+  localhost:8001 :8001    gateway-api
+  localhost:8002 :8002    meeting-service
+  localhost:8008 :8008    cred-service
+  localhost:8010 :8010    chat-service
+  localhost:8200 :8200    vault
+  localhost:8222 :8222    nats-monitoring
+  localhost:9000 :9000    minio-api
+  localhost:9001 :9001    minio-console
+  localhost:9090 :9090    prometheus
+
+Opening SSH tunnel. Press Ctrl+C to stop.
+Read from remote host 85.239.54.176: Operation timed out
+client_loop: send disconnect: Broken pipe
+[1m[7m%[27m[1m[0m                                                                                              [0m[27m[24m[Jvsevolod@MacBook-Air-Vsevolod scripts % [K[?2004h./script.sh[?2004l
+Starting SSH tunnels [all] -> v.sevka@85.239.54.176
+
+Forwarded services:
+  LOCAL          REMOTE   SERVICE
+  -------------  -------  -------------------
+  localhost:3000 :3000    grafana
+  localhost:3100 :3100    loki
+  localhost:4222 :4222    nats-jetstream
+  localhost:5432 :5432    postgres
+  localhost:6379 :6379    redis
+  localhost:6432 :6432    pgbouncer
+  localhost:8001 :8001    gateway-api
+  localhost:8002 :8002    meeting-service
+  localhost:8008 :8008    cred-service
+  localhost:8010 :8010    chat-service
+  localhost:8200 :8200    vault
+  localhost:8222 :8222    nats-monitoring
+  localhost:9000 :9000    minio-api
+  localhost:9001 :9001    minio-console
+  localhost:9090 :9090    prometheus
+
+Opening SSH tunnel. Press Ctrl+C to stop.

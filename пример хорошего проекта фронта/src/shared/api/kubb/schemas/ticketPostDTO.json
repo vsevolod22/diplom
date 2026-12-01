@@ -1,0 +1,38 @@
+{
+  "properties": {
+    "id": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "Id",
+      "description": "ID поста в Helpy"
+    },
+    "body": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Body",
+      "description": "Текст сообщения"
+    },
+    "kind": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Kind",
+      "description": "Тип поста: first / reply / note"
+    },
+    "user_id": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "User Id",
+      "description": "ID автора в Helpy"
+    },
+    "created_at": {
+      "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+      "title": "Created At",
+      "description": "Время создания"
+    },
+    "updated_at": {
+      "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+      "title": "Updated At",
+      "description": "Время обновления"
+    }
+  },
+  "additionalProperties": true,
+  "type": "object",
+  "title": "TicketPostDTO",
+  "x-readme-ref-name": "TicketPostDTO"
+}

@@ -1,0 +1,12 @@
+{
+  "properties": {
+    "role": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Role",
+      "description": "Новая роль пользователя"
+    }
+  },
+  "type": "object",
+  "title": "ProjectUserRolePatchDTO",
+  "x-readme-ref-name": "ProjectUserRolePatchDTO"
+}

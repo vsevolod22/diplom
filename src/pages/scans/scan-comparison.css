@@ -27,18 +27,19 @@
 .scan-compare__builds-heading {
   justify-content: space-between;
 }
-.scan-compare .scan-button--secondary {
+.scan-compare__actions .scan-compare__swap {
   gap: 6px;
   background: var(--wb-raised);
   color: var(--wb-text);
   border-color: var(--wb-control);
 }
-.scan-compare .scan-button--secondary:not(:disabled, [aria-disabled='true']):hover {
-  background: var(--wb-line);
-  border-color: var(--wb-accent);
-  color: var(--wb-text);
+@media (hover: hover) and (pointer: fine) {
+  .scan-compare__actions .scan-compare__swap:hover:enabled {
+    background: var(--wb-line);
+    border-color: var(--wb-accent);
+  }
 }
-.scan-compare .scan-button--secondary:disabled {
+.scan-compare__actions .scan-compare__swap:disabled {
   background: var(--wb-raised);
   color: var(--wb-muted);
   opacity: 0.7;
@@ -71,6 +72,7 @@
 }
 .scan-compare__choice {
   display: grid;
+  align-content: start;
   gap: 6px;
   min-width: 0;
 }
@@ -78,21 +80,12 @@
   color: var(--wb-accent);
   margin-right: 4px;
 }
-.scan-compare__choice select {
-  min-width: 0;
-  width: 100%;
-  min-height: 48px;
-  padding: 8px 12px;
-  border: 1px solid var(--wb-control);
-  border-radius: 10px;
-  background: var(--wb-surface);
-  color: var(--wb-text);
-  color-scheme: dark;
-  font: inherit;
+.scan-compare__choice .scan-select__trigger > span:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.scan-compare__choice select:focus-visible {
-  outline: 2px solid var(--wb-accent);
-  outline-offset: 3px;
+.scan-compare__error {
+  font-weight: 650;
 }
 .scan-compare__passport,
 .scan-compare__delta {

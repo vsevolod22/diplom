@@ -1,0 +1,96 @@
+.scan-release-verification {
+  min-width: 0;
+  border: 1px solid var(--wb-line);
+  border-radius: 12px;
+  padding: 0 clamp(12px, 3vw, 20px);
+  background: var(--wb-surface);
+  overflow-wrap: anywhere;
+}
+
+.scan-release-verification > summary,
+.scan-release-verification__recheck > summary {
+  align-content: center;
+  min-height: 44px;
+  width: fit-content;
+  max-width: 100%;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.scan-release-verification > summary:hover,
+.scan-release-verification__recheck > summary:hover {
+  color: var(--wb-accent);
+}
+
+.scan-release-verification form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  max-width: 72ch;
+  padding-block: 4px 16px;
+}
+
+.scan-release-verification label {
+  margin-top: 4px;
+  font-weight: 650;
+}
+
+.scan-release-verification textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 100px;
+  resize: vertical;
+  padding: 8px 12px;
+  border: 1px solid var(--wb-control);
+  border-radius: 8px;
+  background: var(--wb-canvas);
+  color: var(--wb-text);
+  font: inherit;
+  font-family: monospace;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.scan-release-verification textarea[aria-invalid='true'] {
+  border-color: var(--wb-accent);
+}
+
+.scan-release-verification__recheck > summary:focus-visible,
+.scan-release-verification textarea:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 3px;
+}
+
+.scan-release-verification .scan-button {
+  justify-self: start;
+  min-height: 44px;
+}
+
+.scan-release-verification__hint {
+  color: var(--wb-muted);
+}
+
+.scan-release-verification__status {
+  font-weight: 650;
+}
+
+.scan-release-verification__status:empty {
+  position: absolute;
+}
+
+.scan-release-verification__recheck label {
+  display: block;
+  margin-block: 8px 4px;
+}
+
+.scan-release-verification__results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scan-release-verification__results > li {
+  border-top: 1px solid var(--wb-line);
+  padding-block: 8px;
+}

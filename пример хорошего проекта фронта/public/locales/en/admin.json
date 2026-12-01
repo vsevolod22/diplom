@@ -1,0 +1,561 @@
+{
+  "workspace": {
+    "summary_title": "Admin shell contract is ready",
+    "summary_description": "The internal operational workspace now lives under `/admin/**`, reuses the shared dashboard shell, and keeps its own feature boundary for the next admin waves.",
+    "summary_eyebrow": "Operational workspace",
+    "navigation_title": "Primary sections",
+    "navigation_description": "The top tabs keep the main admin routes visible, while nearby workflows stay available as quick operational jumps.",
+    "related_title": "Related workflows",
+    "related_description": "Use the nearby links to move between overview, companies, support, and links without losing your current admin context.",
+    "filters_empty": "No filters applied",
+    "filters_active_count": "Active: {{count}}",
+    "link_action": "Open section",
+    "default_overview_link": "Return to the admin entrypoint and review the available operational surfaces.",
+    "sections": {
+      "filters": "Filters",
+      "registry": "Registry",
+      "queue": "Queue",
+      "detail": "Detail",
+      "contract": "Contract"
+    },
+    "badges": {
+      "direct_access": "Direct access",
+      "internal_tool": "Internal tool"
+    }
+  },
+  "navigation": {
+    "overview": "Home",
+    "companies": "Companies",
+    "support": "Support",
+    "about": "About",
+    "links": "Links"
+  },
+  "overview": {
+    "title": "Admin overview",
+    "subtitle": "Operational entrypoint for internal admin workflows.",
+    "links": {
+      "companies": "Open the companies registry workspace without coupling it to the self-service `/company` flow.",
+      "support": "Reserve a dedicated admin inbox surface for ticket list/detail/status flows.",
+      "links": "Keep the future links registry inside the admin namespace and away from hardcoded settings arrays."
+    }
+  },
+  "companies": {
+    "title": "Admin companies",
+    "subtitle": "Dedicated registry namespace for company operations and future CRUD flows.",
+    "summary_title": "Companies registry boundary is isolated",
+    "summary_description": "The route shell is ready for generated company queries and admin-local screen assembly without importing runtime code from `features/company`.",
+    "filters": {
+      "title": "Registry filters",
+      "description": "RHF owns editable filters while the committed registry query state stays inside the admin companies boundary.",
+      "search_label": "Company name",
+      "search_placeholder": "Search by company title",
+      "status_label": "Status",
+      "status_placeholder": "Select a status",
+      "all_statuses": "All statuses",
+      "submit": "Apply filters",
+      "reset": "Reset"
+    },
+    "registry": {
+      "title": "Companies registry",
+      "description": "Generated company list contracts remain the canonical read boundary for the admin registry.",
+      "count": "Loaded companies: {{count}}",
+      "refreshing": "Refreshing",
+      "no_active_filters": "No committed filters",
+      "filter_search": "Search: {{value}}",
+      "filter_status": "Status: {{value}}",
+      "empty_title": "No companies found",
+      "empty_description": "Adjust or reset the committed filters to inspect the full registry.",
+      "empty_description_value": "No description",
+      "error_title": "Failed to load companies",
+      "error_description": "The canonical company registry request returned an error.",
+      "retry": "Retry",
+      "deleted": "Archived",
+      "columns": {
+        "company": "Company",
+        "status": "Status",
+        "created_at": "Created",
+        "members": "Members",
+        "actions": "Actions"
+      },
+      "actions": {
+        "create": "Create company",
+        "open": "Open workspace"
+      }
+    },
+    "crud": {
+      "logo": {
+        "title": "Company Logo",
+        "description": "The logo is now updated through a dedicated admin route and lands in the company card immediately.",
+        "locked_title": "Logo upload unlocks after create",
+        "locked_description": "Save the company first, then upload the logo through the separate request.",
+        "current_title": "Current logo",
+        "pending_title": "File ready to upload",
+        "empty_value": "No logo has been uploaded yet.",
+        "empty_badge": "No logo",
+        "select": "Choose file",
+        "submit": "Save logo",
+        "submitting": "Uploading",
+        "remove": "Remove file",
+        "ready": "The file will be sent through a separate PATCH request.",
+        "success": "Company logo updated."
+      },
+      "form": {
+        "title_label": "Company name",
+        "title_placeholder": "For example, AutoBrief Operations",
+        "description_label": "Description",
+        "description_placeholder": "Briefly describe the company or operational context.",
+        "status_label": "Status",
+        "submitting": "Saving"
+      },
+      "create": {
+        "title": "Create company",
+        "description": "RHF + Zod own the create fields, and the canonical mutation echo becomes the new baseline after save.",
+        "submit": "Create company",
+        "submit_hint": "After create, the detail cache is warmed from the canonical echo and the companies list is invalidated.",
+        "error_fallback": "Failed to create company."
+      },
+      "edit": {
+        "title": "Edit company",
+        "description": "The PATCH payload is derived only from dirty fields, and the successful mutation echo updates the detail cache and form baseline.",
+        "submit": "Save changes",
+        "submit_hint": "Background refetches do not clobber dirty fields: the form merges the new snapshot through reset with keepDirtyValues.",
+        "error_fallback": "Failed to update company."
+      },
+      "delete": {
+        "title": "Delete company",
+        "description": "The delete flow is centralized inside the admin company boundary and not spread across screen components.",
+        "body": "Deleting `{{title}}` archives the company and returns the canonical server echo for cache sync.",
+        "trigger": "Delete company",
+        "confirm_title": "Confirm deletion",
+        "confirm_description": "Company `{{title}}` will be marked as deleted. Continue?",
+        "confirm": "Yes, delete",
+        "cancel": "Cancel"
+      }
+    },
+    "status": {
+      "active": "Active",
+      "frozen": "Frozen"
+    },
+    "links": {
+      "overview": "Return to the admin overview contract and section index.",
+      "support": "Keep operational handoffs between companies and support inside the admin workspace."
+    }
+  },
+  "validation": {
+    "search_too_long": "Search query is too long.",
+    "company_title_required": "Enter a company name.",
+    "company_title_too_long": "Company name is too long.",
+    "company_desc_too_long": "Company description is too long.",
+    "participant_email_required": "Enter a participant email.",
+    "participant_email_invalid": "Enter a valid work email.",
+    "participant_email_duplicate": "This email is already present in the current import batch.",
+    "participant_invitation_required": "Add at least one onboarding row.",
+    "participant_spec_too_long": "Position is too long.",
+    "support_note_too_long": "The note is too long.",
+    "support_owner_required": "Assign an owner before moving the ticket forward.",
+    "support_resolution_note_required": "Add a resolution note with enough detail.",
+    "link_title_required": "Enter a link title.",
+    "link_title_too_long": "Link title is too long.",
+    "link_href_required": "Enter a destination URL.",
+    "link_href_invalid": "Enter a valid URL.",
+    "link_href_duplicate": "This URL already exists in the links registry.",
+    "link_description_too_long": "Link description is too long.",
+    "link_order_invalid": "Enter a valid ordering value between 1 and 999."
+  },
+  "company_detail": {
+    "title": "Admin company workspace",
+    "subtitle": "Feature-owned detail workspace for company operations, analytics, participants, and draft admin-only integrations.",
+    "summary_title": "The detail workspace stays bounded inside the admin feature zone",
+    "summary_description": "`/admin/companies/:companyId` now assembles edit/delete, analytics, participants and draft operations sections without runtime imports from `features/company`.",
+    "invalid_route_title": "Unable to resolve company",
+    "invalid_route_description": "The route expects a valid `companyId`, so the detail workspace cannot be assembled.",
+    "error_title": "Failed to load company",
+    "error_description": "The canonical company detail query failed.",
+    "retry": "Retry",
+    "refreshing": "Refreshing",
+    "identity_description": "The summary card uses the canonical detail snapshot without a Zustand shadow copy.",
+    "identity": {
+      "created_at": "Created",
+      "members": "Members",
+      "creator": "Creator",
+      "company_id": "Company id"
+    },
+    "analytics": {
+      "title": "Analytics by period",
+      "description": "The period filter stays feature-local, while TanStack Query owns the analytics snapshot for the committed period.",
+      "contract_notice": "This section uses one temporary admin boundary owner until OpenAPI/Kubb exposes canonical company analytics and Grafana contracts.",
+      "error_title": "Failed to load analytics",
+      "error_description": "The temporary analytics boundary did not return a valid snapshot.",
+      "generated_at": "Snapshot refreshed at: {{value}}",
+      "filters": {
+        "period_label": "Period",
+        "period_placeholder": "Select a period",
+        "period_7d": "Last 7 days",
+        "period_30d": "Last 30 days",
+        "period_90d": "Last 90 days",
+        "apply": "Apply period"
+      },
+      "metrics": {
+        "meetings": "Meetings",
+        "participants": "Active participants",
+        "support_load": "Support load",
+        "automation_rate": "Automation rate"
+      }
+    },
+    "participants": {
+      "title": "Participants",
+      "description": "Generated company-user contracts stay canonical for membership records, while one boundary owner normalizes the weak `CompanyDTO.members` read model once.",
+      "contract_notice": "The participant workspace keeps server state inside TanStack Query: generated patch/delete contracts stay canonical for membership changes, while onboarding results live in one explicit admin query/mutation boundary until the import-result contract lands upstream.",
+      "error_title": "Failed to load participants",
+      "error_description": "The company-user contract could not produce the requested participant slice.",
+      "empty_title": "No participants for this status",
+      "empty_description": "Switch status or continue with the onboarding wave to populate this workspace.",
+      "count": "Loaded participants: {{count}}",
+      "filters": {
+        "active": "Active",
+        "frozen": "Frozen"
+      },
+      "columns": {
+        "participant": "Participant",
+        "email": "Email",
+        "role": "Role",
+        "status": "Status",
+        "source": "Boundary source",
+        "created_at": "Created",
+        "actions": "Actions"
+      },
+      "actions": {
+        "edit": "Edit",
+        "delete": "Remove",
+        "read_only": "Read-only fallback row"
+      },
+      "sources": {
+        "generated": "Generated company-user",
+        "merged": "Merged with weak member data",
+        "weak": "Weak `CompanyDTO.members` fallback"
+      },
+      "onboarding": {
+        "title": "Participant onboarding",
+        "description": "RHF owns editable onboarding rows, while the latest validation/conflict/invitation result is stored under one admin query key instead of a shadow store.",
+        "contract_notice": "The import preview/result contract is still a temporary admin boundary owner: it reuses generated company-user writes for delivery, but keeps conflict and invitation statuses inside one canonical Query-owned activity snapshot.",
+        "error_fallback": "Failed to submit participant onboarding.",
+        "fields": {
+          "email": "Work email",
+          "role": "Role",
+          "spec": "Position"
+        },
+        "placeholders": {
+          "email": "name@company.com",
+          "role": "Select role",
+          "spec": "Operations manager"
+        },
+        "actions": {
+          "add_row": "Add row",
+          "remove_row": "Remove row",
+          "submit": "Send invitations",
+          "submitting": "Sending invitations"
+        },
+        "summary": {
+          "total": "Total rows: {{count}}",
+          "invited": "Invited: {{count}}",
+          "conflicts": "Conflicts: {{count}}",
+          "delivery_errors": "Delivery errors: {{count}}"
+        },
+        "empty_results": "No onboarding activity yet. Submit a batch to inspect validation conflicts and invitation statuses.",
+        "results": {
+          "email": "Email",
+          "role": "Role",
+          "outcome": "Outcome",
+          "message": "Message",
+          "invited_at": "Invited at",
+          "outcomes": {
+            "invited": "Invited",
+            "already-member": "Already a member",
+            "duplicate-import": "Duplicate in batch",
+            "delivery-error": "Delivery error"
+          }
+        }
+      },
+      "edit": {
+        "title": "Edit participant",
+        "description": "Update membership status and role for {{participant}} without moving the server snapshot into local state.",
+        "fallback_description": "Update membership role and status.",
+        "identity_label": "Participant",
+        "role_label": "Role",
+        "spec_label": "Position",
+        "status_label": "Status",
+        "submit": "Save changes",
+        "submitting": "Saving changes",
+        "cancel": "Cancel",
+        "error_fallback": "Failed to update participant membership."
+      },
+      "delete": {
+        "title": "Remove participant",
+        "description": "Remove {{participant}} from the company membership list.",
+        "fallback_description": "Remove the selected participant from the company membership list.",
+        "confirm": "Remove participant",
+        "submitting": "Removing participant",
+        "cancel": "Cancel"
+      }
+    },
+    "operations": {
+      "title": "Tags, comments and Grafana bridge",
+      "description": "Draft operational surfaces stay bounded inside the admin detail workspace until canonical contracts are added upstream.",
+      "contract_notice": "Tags/comments and Grafana remain temporary admin boundary-owner contracts. They do not redefine current `/company` or pretend to be canonical transport DTOs.",
+      "error_title": "Failed to load operational add-ons",
+      "error_description": "The temporary operations boundary did not return tags, comments or Grafana metadata.",
+      "tags_title": "Operational tags",
+      "comments_title": "Recent comments",
+      "grafana_title": "Grafana bridge",
+      "grafana_open": "Open Grafana",
+      "no_tags": "No tags yet.",
+      "no_comments": "No comments yet."
+    },
+    "links": {
+      "companies": "Go back to the companies registry shell.",
+      "overview": "Return to the admin workspace entrypoint."
+    }
+  },
+  "support": {
+    "title": "Admin support inbox",
+    "subtitle": "Dedicated inbox owner for ticket list, detail, filters and status updates.",
+    "summary_title": "Support inbox owns its own temporary contract boundary",
+    "summary_description": "The admin support area now keeps list/detail/status flows inside `src/features/admin/support/**` and stays independent from the end-user help center create-ticket UX.",
+    "contract_notice": "This workspace uses one explicit temporary boundary owner until OpenAPI/Kubb exposes canonical admin inbox, detail, status and attachment contracts.",
+    "links": {
+      "overview": "Return to the admin overview entrypoint.",
+      "companies": "Navigate to the companies registry shell for company-scoped support follow-ups."
+    },
+    "filters": {
+      "title": "Inbox filters",
+      "description": "RHF owns editable support filters while the committed inbox query state lives in a small admin-local store.",
+      "search_label": "Search",
+      "search_placeholder": "Search by theme, company or requester",
+      "status_label": "Status",
+      "status_placeholder": "Select a status",
+      "all_statuses": "All statuses",
+      "company_label": "Company",
+      "company_placeholder": "Select a company",
+      "all_companies": "All companies",
+      "owner_label": "Owner",
+      "owner_placeholder": "Select an owner",
+      "owner_all": "Any owner",
+      "date_label": "Updated",
+      "date_placeholder": "Select a period",
+      "date_all": "Any time",
+      "date_today": "Today",
+      "date_7d": "Last 7 days",
+      "date_30d": "Last 30 days",
+      "today": "Today",
+      "last7d": "Last 7 days",
+      "last30d": "Last 30 days",
+      "submit": "Apply filters",
+      "reset": "Reset"
+    },
+    "inbox": {
+      "title": "Support inbox",
+      "description": "TanStack Query owns the inbox snapshot while the selected ticket stays in admin flow state, not inside the form.",
+      "count": "Visible tickets: {{count}}",
+      "refreshing": "Refreshing",
+      "no_active_filters": "No committed filters",
+      "filter_query": "Search: {{value}}",
+      "filter_status": "Status: {{value}}",
+      "filter_company": "Company: {{value}}",
+      "filter_owner": "Owner: {{value}}",
+      "filter_date": "Updated: {{value}}",
+      "empty_title": "No tickets found",
+      "empty_description": "Adjust or reset the committed filters to inspect the full inbox boundary.",
+      "error_title": "Failed to load support inbox",
+      "error_description": "The temporary admin support boundary did not return a valid inbox snapshot.",
+      "columns": {
+        "ticket": "Ticket",
+        "company": "Company",
+        "status": "Status",
+        "updated_at": "Updated",
+        "owner": "Owner"
+      }
+    },
+    "detail": {
+      "title": "Ticket detail",
+      "description": "Detail, attachments and status history stay inside the admin support boundary instead of branching into the user-facing help center.",
+      "refreshing": "Refreshing",
+      "empty_title": "Select a ticket",
+      "empty_description": "Pick a row from the inbox to inspect the temporary admin detail contract.",
+      "error_title": "Failed to load ticket detail",
+      "error_description": "The temporary support detail boundary returned an error.",
+      "history_title": "Status history",
+      "summary_title": "Ticket summary",
+      "attachments_title": "Attachments",
+      "no_attachments": "No attachments on this ticket.",
+      "no_history_note": "No note provided.",
+      "meta": {
+        "requester": "Requester: {{value}}",
+        "email": "Email: {{value}}",
+        "company": "Company: {{value}}",
+        "position": "Position: {{value}}"
+      },
+      "summary": {
+        "created_at": "Created: {{value}}",
+        "updated_at": "Updated: {{value}}",
+        "owner": "Owner: {{value}}"
+      },
+      "actions": {
+        "update_status": "Update status",
+        "open_attachment": "Open",
+        "download_attachment": "Download"
+      }
+    },
+    "status_dialog": {
+      "title": "Update ticket status",
+      "description": "Move `{{ticket}}` through the temporary support workflow without leaking editable state into Query cache.",
+      "fallback_description": "Update the ticket status and owner.",
+      "status_label": "Status",
+      "status_placeholder": "Select a status",
+      "owner_label": "Owner",
+      "owner_placeholder": "Select an owner",
+      "note_label": "Internal note",
+      "note_placeholder": "Capture the next step or resolution summary.",
+      "submit": "Save update",
+      "submitting": "Saving",
+      "cancel": "Cancel",
+      "success": "Ticket status updated.",
+      "error_fallback": "Failed to update the support ticket."
+    },
+    "status": {
+      "new": "New",
+      "in_progress": "In progress",
+      "waiting_company": "Waiting for company",
+      "resolved": "Resolved"
+    },
+    "priority": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "urgent": "Urgent"
+    },
+    "owners": {
+      "unassigned": "Unassigned",
+      "operations": "Operations",
+      "success": "Customer success",
+      "platform": "Platform"
+    },
+    "retry": "Retry"
+  },
+  "links": {
+    "title": "Admin links registry",
+    "subtitle": "Feature-owned workspace for operational links, archive lifecycle and the future canonical CRUD contract.",
+    "summary_title": "Links registry now has its own feature boundary",
+    "summary_description": "The admin links workspace now runs through a dedicated query/mutation boundary instead of a placeholder screen or hardcoded registry array.",
+    "contract_notice": "Until OpenAPI/Kubb exposes canonical links endpoints, this workspace stays on one temporary admin boundary owner with explicit list/create/edit/archive echoes.",
+    "links": {
+      "overview": "Return to the overview contract and section index.",
+      "support": "Switch to the support shell for operational inbox follow-ups."
+    },
+    "filters": {
+      "title": "Registry filters",
+      "description": "RHF owns the editable filter controls; the committed snapshot drives the TanStack Query cache key.",
+      "search_label": "Search",
+      "search_placeholder": "Find a link by title, URL or owner",
+      "section_label": "Section",
+      "section_placeholder": "Choose a section",
+      "all_sections": "All sections",
+      "visibility_label": "Visibility",
+      "visibility_placeholder": "Choose visibility",
+      "all_visibility": "All visibility modes",
+      "status_label": "Status",
+      "status_placeholder": "Choose status",
+      "all_statuses": "All statuses",
+      "submit": "Apply filters",
+      "reset": "Reset filters"
+    },
+    "sections": {
+      "workspace": "Workspace",
+      "analytics": "Analytics",
+      "support": "Support",
+      "customer_success": "Customer success"
+    },
+    "visibility": {
+      "internal": "Internal only",
+      "company": "Company-facing",
+      "public": "Public"
+    },
+    "status": {
+      "active": "Active",
+      "archived": "Archived"
+    },
+    "registry": {
+      "title": "Links registry",
+      "description": "Section-driven composition keeps the registry grouped by operational owner area instead of a single hardcoded list.",
+      "count": "{{count}} links",
+      "active_count": "{{count}} active",
+      "archived_count": "{{count}} archived",
+      "refreshing": "Refreshing",
+      "no_active_filters": "No active filters",
+      "filter_search": "Search: {{value}}",
+      "filter_section": "Section: {{value}}",
+      "filter_visibility": "Visibility: {{value}}",
+      "filter_status": "Status: {{value}}",
+      "error_title": "Failed to load links registry",
+      "error_description": "The temporary links boundary did not return a valid registry snapshot.",
+      "empty_title": "No links match the current filters",
+      "empty_description": "Try another section, status or visibility combination.",
+      "retry": "Retry",
+      "section_count": "{{count}} links in this section",
+      "order_badge": "Order {{value}}",
+      "updated_at": "Updated: {{value}}",
+      "actions": {
+        "create": "Create link",
+        "edit": "Edit",
+        "archive": "Archive"
+      }
+    },
+    "form": {
+      "title_label": "Title",
+      "title_placeholder": "Operational workspace entrypoint",
+      "href_label": "Destination URL",
+      "href_placeholder": "https://...",
+      "description_label": "Description",
+      "description_placeholder": "Explain when operators should use this link and what it unlocks.",
+      "section_label": "Section",
+      "section_placeholder": "Choose a section",
+      "visibility_label": "Visibility",
+      "visibility_placeholder": "Choose visibility",
+      "order_label": "Order",
+      "order_placeholder": "10",
+      "submitting": "Saving…"
+    },
+    "dialogs": {
+      "create": {
+        "title": "Create link entry",
+        "description": "Add a new operational link through the explicit admin registry boundary owner.",
+        "submit": "Create link",
+        "submit_hint": "The saved mutation echo resets the form baseline after the registry cache refreshes.",
+        "error_fallback": "Unable to create the link entry right now."
+      },
+      "edit": {
+        "title": "Edit link entry",
+        "description": "Update an existing link without mixing editable form state into the query cache.",
+        "submit": "Save changes",
+        "submit_hint": "The registry refetch keeps list sections in sync with the canonical mutation echo.",
+        "error_fallback": "Unable to update the link entry right now."
+      },
+      "archive": {
+        "title": "Archive link entry",
+        "description": "Archive \"{{title}}\" and keep it available only through archived registry filters.",
+        "cancel": "Cancel",
+        "submit": "Archive link",
+        "submitting": "Archiving…"
+      }
+    },
+    "contract": {
+      "title": "Draft transport contract",
+      "description": "The runtime stays on a temporary boundary owner today, but the CRUD contract is already explicit and ready for an OpenAPI/Kubb lift.",
+      "items": {
+        "dto": "Each item carries `id`, `title`, `href`, `description`, `section`, `order`, `visibility`, `status` and audit fields.",
+        "filters": "List filters cover `query`, `section`, `visibility` and `status` so cache identity stays specific and future-safe.",
+        "audit": "Archive is modeled as a status transition, not as silent local deletion, and keeps audit metadata in the response echo.",
+        "echo": "Create, edit and archive mutations all return the canonical saved link echo for cache invalidation and future `setQueryData` patching."
+      }
+    }
+  }
+}

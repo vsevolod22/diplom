@@ -160,35 +160,35 @@ it('characterizes wrapperless DOM, disclosures/dialog, pagination, consent and f
     [
       [
         "initial",
-        "b94ffa8526ad77b3a64f2bdfbd5136baf9038fec445f0e13d31ab9ee03ae310b",
+        "3bc602f6d47862c9e0c8ace327cac5af2bc9ec18b8b9b90be2e2164ebf4e4176",
       ],
       [
         "repositories",
-        "08e441daade7daccce902cb3626962a74ed3424aa7a8ad65705879146165e385",
+        "bf51748d3ed6fdad17bd006a8c5b5501d267c90852c1cb579b3c0f5148d0655c",
       ],
       [
         "second-page",
-        "169034cf526abcdf35d1eca3816ed72d6a97f7809df7643a1149ca17b8d7043e",
+        "b2056a0fd319c5f5f3be20ebe0b9bcc324a77f7f99b8d3b9d0efd76993b381f7",
       ],
       [
         "tags",
-        "7ec600e1b5dc17d8edf9470067c7f36a7d152814345c8f965d4ea5b2e92d0375",
+        "dae325bf56d04bf325733f3e474cb31944c4f1d545e6e8756ec7df2c3fd1c68e",
       ],
       [
         "ready",
-        "f959531eeb74ad543e31189aaddf89afe783811ea21a311a256b50aed1222d0a",
+        "ea18b04636f359bd46de9538ab5f36650fd90d0bd4e23de815e71bd29578a4bd",
       ],
       [
         "submitting",
-        "f3852a1a12387fc9e444fb0278ca8e6c74e0b63a263ce96237ef14c18994eea0",
+        "42d0f4c498d69212e7806f12d0d895c1b9a49174fe473186ce3ce7af2240738c",
       ],
       [
         "dialog",
-        "eed4f948dc3a972fd24166ab8479f2ac17051b21e60a87aef6808f3c345af432",
+        "cbbd52bb2acdaf068982d46d5af8ec7644a0cdd7abf6e71a73a6d6f666363ecd",
       ],
       [
         "uncertain",
-        "2a639059179705add77a5bdb231a0bfd7c106a4f4b0f3ca5d5e50ec90ade1330",
+        "9e90f6faaed189abedc9a210eb10965c26a1e279ea13b1a6ac0de6557743943c",
       ],
     ]
   `);
@@ -340,15 +340,15 @@ it('characterizes StrictMode remount recovery: no automatic preflight/replay, ma
     [
       [
         "restored",
-        "43097f40bdbe4415e74e09ad35dd46af24ec6a468b27321c57aa8b4ca1daa501",
+        "b0184704394fe58a2a174d8b9978928f75aaa25028c36705cefde60744029670",
       ],
       [
         "manually-approved",
-        "82ced816386b3c16f46d74bcfb2bbf3d22a7b514d6cfe36e016a7d9a79349993",
+        "43208547dd6f6a09e95d96568b7d852c12c2adf8b4798e9d272a4dacfc58fe01",
       ],
       [
         "replayed",
-        "75e591ce31fe949625631e436223cc20a16a6d89bd9ca3a0672054666c45b4e4",
+        "78c99b3901f013e92e7d4f4b05bd5797ec3fa3901fab7c1a204ffe43ddc1d1c1",
       ],
     ]
   `);
@@ -479,11 +479,11 @@ it('characterizes stale discovery and owner-key remount with abort-ignoring resp
     [
       [
         "cleared",
-        "5c1e9d2b4fe5a2de12ad1bf3671aa8a998026a8bab98414578809a1de07a4e88",
+        "c90e5bb4e01e43f7d044eb0743bc547cbd874ce5ffc9f7613e87ce816e63f150",
       ],
       [
         "new-owner",
-        "5c1e9d2b4fe5a2de12ad1bf3671aa8a998026a8bab98414578809a1de07a4e88",
+        "c90e5bb4e01e43f7d044eb0743bc547cbd874ce5ffc9f7613e87ce816e63f150",
       ],
     ]
   `);
@@ -539,11 +539,11 @@ it('characterizes demo DOM and manual validation without any request', async () 
     [
       [
         "demo",
-        "9bb5810f66d731cd37604adc99ee9e064f3f3e68e4b032b693c757506c8163f4",
+        "b4a7af341540508870c438494a26c05dbb69abebef21cd26434b8d6c6db72cb1",
       ],
       [
         "demo-invalid",
-        "d5a6fb6f7187619f0027679e158b077d77b91459598ba41743474f5fef6d33c3",
+        "2b1711828402942bcb89ffe2211210e07cbf18b33152d9ef7a7b476301e21719",
       ],
     ]
   `);

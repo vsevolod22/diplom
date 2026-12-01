@@ -1,0 +1,63 @@
+{
+  "properties": {
+    "company_count": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Company Count",
+      "description": "Количество компаний",
+      "default": 0
+    },
+    "meeting_count": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Meeting Count",
+      "description": "Количество встреч",
+      "default": 0
+    },
+    "transcription_count": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Transcription Count",
+      "description": "Количество готовых саммари (по компании, если задан company_id)",
+      "default": 0
+    },
+    "members_count": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Members Count",
+      "description": "Количество активных участников компании",
+      "default": 0
+    },
+    "comments_count": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Comments Count",
+      "description": "Количество комментариев в встречах компании",
+      "default": 0
+    },
+    "avg_meeting_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Avg Meeting Seconds",
+      "description": "Средняя длительность записи встречи в компании, в секундах",
+      "default": 0
+    },
+    "yandex_tokens": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Yandex Tokens",
+      "description": "Количество использованных токенов Яндекс API",
+      "default": 0
+    },
+    "giga_tokens": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Giga Tokens",
+      "description": "Количество использованных токенов GigaChat API",
+      "default": 0
+    }
+  },
+  "type": "object",
+  "title": "StatDTO",
+  "x-readme-ref-name": "StatDTO"
+}

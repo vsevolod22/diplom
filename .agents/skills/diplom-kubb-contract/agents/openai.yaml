@@ -1,0 +1,4 @@
+interface:
+  display_name: "Диплом: браузерный API и Kubb"
+  short_description: "Проверка контракта и перенос одного HTTP-вызова"
+  default_prompt: "Используй $diplom-kubb-contract, чтобы проверить готовность listPage к переходу на Kubb без изменения ключей кеша."

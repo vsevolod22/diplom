@@ -10,6 +10,7 @@ import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoIds } from '@/shared/api/scans/scanComparisonFixture';
 import type { ScanListPage, ScanSummary } from '@/shared/api/scans/scanTransport';
+import { chooseScanSelect } from './scanSelectTestUtils';
 
 const repo = 'registry-1.docker.io/example/timeline';
 const otherRepo = 'registry-1.docker.io/example/other';
@@ -74,7 +75,7 @@ it('uses pinned fixture references for demo grouping, shows fixture dates, and l
   const session = live(vi.fn());
   mount(session, true);
   await screen.findByRole('list', { name: 'Сохранённые проверки' });
-  expect(screen.getByRole('combobox', { name: 'Репозиторий' })).toHaveValue(
+  expect(screen.getByRole('combobox', { name: 'Репозиторий' })).toHaveTextContent(
     'registry-1.docker.io/example/compare-demo',
   );
   expect(rows().some((entry) => entry.textContent?.includes(compareDemoIds.a))).toBe(true);
@@ -147,13 +148,32 @@ it('preserves live order and changes builds by exact digest, including repeat an
   );
   expect(within(rows()[2]).getByRole('link')).toHaveAttribute('href', `/scans/compare?a=${id(1)}&b=${id(3)}`);
 
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Платформа' }), 'linux/arm64');
+  const platform = screen.getByRole('combobox', { name: 'Платформа' });
+  platform.focus();
+  await user.keyboard('{Enter}');
+  const arm = within(await screen.findByRole('listbox')).getByRole('option', { name: 'linux/arm64' });
+  await user.keyboard('{ArrowDown}');
+  expect(arm).toHaveFocus();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(platform).toHaveFocus();
+  expect(platform).toHaveTextContent('linux/amd64');
+  expect(rows()).toHaveLength(4);
+  await user.keyboard('{ArrowDown}');
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(platform).toHaveFocus();
+  expect(platform).toHaveTextContent('linux/arm64');
   expect(rows()).toHaveLength(1);
   expect(rows()[0]).toHaveTextContent(id(7));
   expect(within(track()).queryAllByRole('link')).toHaveLength(0);
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Репозиторий' }), otherRepo);
+  const repository = screen.getByRole('combobox', { name: 'Репозиторий' });
+  await chooseScanSelect(repository, otherRepo);
+  expect(repository).toHaveFocus();
+  expect(repository).toHaveTextContent(otherRepo);
+  expect(platform).toHaveTextContent('linux/amd64');
   expect(rows()).toHaveLength(1);
   expect(rows()[0]).toHaveTextContent(id(8));
+  expect(listPage.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, '10:2', '10:2']);
   for (const method of ['list', 'get', 'sbom', 'vuln', 'create', 'cancel'] as const) {
     expect(session.transport[method]).not.toHaveBeenCalled();
   }

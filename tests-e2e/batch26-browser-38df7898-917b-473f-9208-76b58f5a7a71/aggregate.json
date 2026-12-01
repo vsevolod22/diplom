@@ -1,0 +1,48 @@
+{
+  "pass": false,
+  "browserClosed": true,
+  "results": [
+    {
+      "width": 320,
+      "mode": "SYNTHETIC_CURRENT_WORKTREE_NOT_NATIVE",
+      "checks": [],
+      "setupFailure": "Error",
+      "diagnostic": "\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveAttribute\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('region', { name: 'Чат по отчёту' })\nExpected: \u001b[32m\"false\"\u001b[39m\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"to.have.attribute.value\" with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('region', { name: 'Чат по отчёту' })\u001b[22m\n",
+      "bodyDiagnostic": "",
+      "pendingRequests": [],
+      "urlPath": "/tests-e2e/batch26-chat.renderer.html",
+      "denied": 0,
+      "pageErrors": [
+        "[vite] failed to connect to websocket.\nyour current setup:\n  (browser) 127.0.0.1:5173/ <--[HTTP]--> 127.0.0.1:0/ (server)\n  (browser) 127.0.0.1:5173/ <--[WebSocket (failing)]--> 127.0.0.1:0/ (server)\nCheck out your Vite / network configuration and https://vite.dev/config/server-options.html#server-h"
+      ]
+    },
+    {
+      "width": 375,
+      "mode": "SYNTHETIC_CURRENT_WORKTREE_NOT_NATIVE",
+      "checks": [],
+      "setupFailure": "Error",
+      "diagnostic": "\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveAttribute\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('region', { name: 'Чат по отчёту' })\nExpected: \u001b[32m\"false\"\u001b[39m\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"to.have.attribute.value\" with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('region', { name: 'Чат по отчёту' })\u001b[22m\n",
+      "bodyDiagnostic": "",
+      "pendingRequests": [],
+      "urlPath": "/tests-e2e/batch26-chat.renderer.html",
+      "denied": 0,
+      "pageErrors": [
+        "[vite] failed to connect to websocket.\nyour current setup:\n  (browser) 127.0.0.1:5173/ <--[HTTP]--> 127.0.0.1:0/ (server)\n  (browser) 127.0.0.1:5173/ <--[WebSocket (failing)]--> 127.0.0.1:0/ (server)\nCheck out your Vite / network configuration and https://vite.dev/config/server-options.html#server-h"
+      ]
+    },
+    {
+      "width": 1280,
+      "mode": "SYNTHETIC_CURRENT_WORKTREE_NOT_NATIVE",
+      "checks": [],
+      "setupFailure": "Error",
+      "diagnostic": "\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveAttribute\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('region', { name: 'Чат по отчёту' })\nExpected: \u001b[32m\"false\"\u001b[39m\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"to.have.attribute.value\" with timeout 20000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('region', { name: 'Чат по отчёту' })\u001b[22m\n",
+      "bodyDiagnostic": "",
+      "pendingRequests": [],
+      "urlPath": "/tests-e2e/batch26-chat.renderer.html",
+      "denied": 0,
+      "pageErrors": [
+        "[vite] failed to connect to websocket.\nyour current setup:\n  (browser) 127.0.0.1:5173/ <--[HTTP]--> 127.0.0.1:0/ (server)\n  (browser) 127.0.0.1:5173/ <--[WebSocket (failing)]--> 127.0.0.1:0/ (server)\nCheck out your Vite / network configuration and https://vite.dev/config/server-options.html#server-h"
+      ]
+    }
+  ]
+}

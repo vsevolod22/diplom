@@ -20,9 +20,11 @@ test('graph validator accepts canonically sorted wire pairs, including package c
 
 test('graph validator rejects invalid bounds, tuple shapes, directions and numeric order', () => {
   for (const count of [-1, 1.1, NaN, Infinity, 1001]) assert.equal(isSbomDependencyGraph(graph(), count), false);
+  const sparsePair = [-1];
+  sparsePair.length = 2;
   for (const edges of [null, [], [[-1, -2, 0]], [[-1]], [[-1, '0']], [[-1, 0.5]], [[-1, Infinity]], [[-1, -0]],
     [[-3, 0]], [[-1, 11]], [[-1, 0], [-1, 0]], [[-1, 10], [-1, 2]], [[0, 1], [-1, 0]],
-    [[0, -1]], [[1, 1]], Array(1), [[-1, ,]], Array(4097)]) {
+    [[0, -1]], [[1, 1]], Array(1), [sparsePair], Array(4097)]) {
     assert.equal(isSbomDependencyGraph(graph(edges), 11), false);
   }
 });

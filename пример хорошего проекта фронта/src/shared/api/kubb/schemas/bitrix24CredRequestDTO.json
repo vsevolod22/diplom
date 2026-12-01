@@ -1,0 +1,24 @@
+{
+  "properties": {
+    "access_token": { "type": "string", "title": "Access Token", "description": "OAuth access token" },
+    "refresh_token": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Refresh Token",
+      "description": "Refresh token (если доступен)"
+    },
+    "host": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Host",
+      "description": "Домен Bitrix24 (например, example.bitrix24.ru)"
+    },
+    "user_id": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "User Id",
+      "description": "ID пользователя Bitrix24"
+    }
+  },
+  "type": "object",
+  "required": ["access_token"],
+  "title": "Bitrix24CredRequestDTO",
+  "x-readme-ref-name": "Bitrix24CredRequestDTO"
+}

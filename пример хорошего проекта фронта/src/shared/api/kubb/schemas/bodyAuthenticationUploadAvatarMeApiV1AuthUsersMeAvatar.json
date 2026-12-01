@@ -1,0 +1,16 @@
+{
+  "properties": {
+    "file": { "type": "string", "format": "binary", "title": "File" },
+    "file_type": {
+      "default": "png",
+      "type": "string",
+      "enum": ["png", "jpg", "jpeg", "gif"],
+      "title": "ImageType",
+      "x-readme-ref-name": "ImageType"
+    }
+  },
+  "type": "object",
+  "required": ["file"],
+  "title": "Body_authentication-upload-avatar-me-api-v1-auth-users-me-avatar",
+  "x-readme-ref-name": "Body_authentication-upload-avatar-me-api-v1-auth-users-me-avatar"
+}

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Prosto+One&family=Raleway:ital,wght@0,100..900;1,100..900&display=swap"
+      rel="stylesheet"
+    />
+    <link href="https://fonts.googleapis.com/css2?family=Prosto+One&display=swap" rel="stylesheet" />
+    <title>AutoBrief Admin</title>
+    <script>
+      if (window.location.pathname === '/admin.html') {
+        const targetUrl = new URL('/admin', window.location.origin);
+
+        if (window.location.search) {
+          targetUrl.search = window.location.search;
+        }
+
+        if (window.location.hash) {
+          targetUrl.hash = window.location.hash;
+        }
+
+        window.location.replace(targetUrl.toString());
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/admin-app/main.tsx"></script>
+  </body>
+</html>

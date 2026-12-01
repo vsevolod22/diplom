@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRightLeft } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -15,6 +15,7 @@ import {
 } from '@/shared/api/scans/scanComparisonFixture';
 import { isComparisonFindingId, type ScanSummary, type ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Alert, Button, Skeleton } from '@/shared/ui/scan-primitives';
+import { ScanSelect } from '@/shared/ui/ScanSelect';
 import { loadScanComparison, ScanPairUnavailable } from './loadScanComparison';
 import { isSavedScan } from './scanComparison';
 import { ScanComparisonResults } from './ScanComparisonResults';
@@ -61,42 +62,54 @@ export function ScanComparePage({ demo = false }: { demo?: boolean }) {
   );
 }
 
-function ScanOption({
+function scanChoices(scans: ScanSummary[], committed: Pair, selection: Pair) {
+  const labels = new Map([['', 'Выберите проверку']]);
+  const historyIds = new Set(scans.map(({ scanId }) => scanId));
+  for (const id of [committed.a, committed.b, selection.a, selection.b]) {
+    if (id && !historyIds.has(id)) labels.set(id, `Проверка из ссылки · ${id}`);
+  }
+  for (const scan of scans) {
+    const target = scan.targetLabel
+      .replace(/^registry-1\.docker\.io\//, '')
+      .replace(/@sha256:[a-f0-9]{64}$/, '');
+    const digest = scan.digest?.slice(7, 15) ?? 'без digest';
+    labels.set(scan.scanId, `${digest} · ${target} · ${stateLabels[scan.state]} · ${scan.scanId}`);
+  }
+  return Array.from(labels, ([value, label]) => ({ value, label }));
+}
+
+function ScanChoice({
+  id,
   side,
   label,
   value,
-  scans,
+  options,
+  errorId,
   onSelect,
 }: {
+  id: string;
   side: 'A' | 'B';
   label: string;
   value: string;
-  scans: ScanSummary[];
+  options: ReturnType<typeof scanChoices>;
+  errorId?: string;
   onSelect: (id: string) => void;
 }) {
   return (
-    <label className="scan-compare__choice">
-      <span>
+    <div className="scan-compare__choice">
+      <label htmlFor={id}>
         <b>{side}</b> {label}
-      </span>
-      <select required value={value} onChange={(event) => onSelect(event.target.value)}>
-        <option value="">Выберите проверку</option>
-        {value && !scans.some((scan) => scan.scanId === value) ? (
-          <option value={value}>Проверка из ссылки</option>
-        ) : null}
-        {scans.map((scan) => {
-          const label = scan.targetLabel
-            .replace(/^registry-1\.docker\.io\//, '')
-            .replace(/@sha256:[a-f0-9]{64}$/, '');
-          return (
-            <option value={scan.scanId} key={scan.scanId}>
-              {scan.digest?.slice(7, 15) ?? 'без digest'} · {label} · {stateLabels[scan.state]} ·{' '}
-              {scan.scanId.slice(-8)}
-            </option>
-          );
-        })}
-      </select>
-    </label>
+      </label>
+      <ScanSelect
+        id={id}
+        value={value}
+        options={options}
+        onValueChange={onSelect}
+        aria-required="true"
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
+      />
+    </div>
   );
 }
 
@@ -134,6 +147,10 @@ function CompareSession({
   owner: string;
 }) {
   const [params, setParams] = useSearchParams();
+  const formId = useId();
+  const aControlId = `${formId}-a`;
+  const bControlId = `${formId}-b`;
+  const errorId = `${formId}-error`;
   const listPath = demo ? '/demo/scans' : '/scans';
   const list = useScanListPages(transport, scope, demo, false);
   const [pagedHistory, setPagedHistory] = useState(false);
@@ -155,6 +172,10 @@ function CompareSession({
   const shareSearch = pairSearch(committed, findingId, reassessment);
   const [draft, setDraft] = useState({ search: committedSearch, pair: committed });
   const selection = draft.search === committedSearch ? draft.pair : committed;
+  const [invalidSearch, setInvalidSearch] = useState<string | null>(null);
+  const invalidA = invalidSearch === committedSearch && !selection.a;
+  const invalidB = invalidSearch === committedSearch && !selection.b;
+  const options = scanChoices(scans, committed, selection);
   const select = (pair: Pair) => setDraft({ search: committedSearch, pair });
   const valid = !!(committed.a && committed.b);
   const awaitingFollowup = Boolean(findingId && !params.has('b') && !reassessment);
@@ -178,10 +199,19 @@ function CompareSession({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (denied || !selection.a || !selection.b) return;
+    if (denied) return;
+    if (!selection.a || !selection.b) {
+      setInvalidSearch(committedSearch);
+      const firstEmpty = event.currentTarget.elements.namedItem(!selection.a ? aControlId : bControlId);
+      if (firstEmpty instanceof HTMLElement) firstEmpty.focus();
+      return;
+    }
+    setInvalidSearch(null);
     if (!sameSelection) {
+      const reversedPair = selection.a === committed.b && selection.b === committed.a;
+      const nextFindingId = selection.a === committed.a ? findingId : undefined;
       select(committed);
-      setParams(pairSearch(selection, selection.a === committed.a ? findingId : undefined));
+      setParams(pairSearch(selection, nextFindingId, reassessment && reversedPair));
     } else if (!pending) void result.refetch();
   }
 
@@ -222,21 +252,34 @@ function CompareSession({
         {!denied && transport.capabilities.list ? (
           <form onSubmit={submit}>
             <div className="scan-compare__columns">
-              <ScanOption
+              <ScanChoice
+                id={aControlId}
                 side="A"
                 label="Исходная проверка"
                 value={selection.a}
-                scans={scans}
+                options={options}
+                errorId={invalidA ? errorId : undefined}
                 onSelect={(a) => select({ ...selection, a })}
               />
-              <ScanOption
+              <ScanChoice
+                id={bControlId}
                 side="B"
                 label="Повторная проверка"
                 value={selection.b}
-                scans={scans}
+                options={options}
+                errorId={invalidB ? errorId : undefined}
                 onSelect={(b) => select({ ...selection, b })}
               />
             </div>
+            {invalidA || invalidB ? (
+              <p id={errorId} className="scan-compare__error" role="alert">
+                {invalidA && invalidB
+                  ? 'Выберите проверки A и B.'
+                  : invalidA
+                    ? 'Выберите исходную проверку A.'
+                    : 'Выберите повторную проверку B.'}
+              </p>
+            ) : null}
             <div className="scan-compare__actions">
               <button
                 type="submit"
@@ -249,14 +292,14 @@ function CompareSession({
                     ? 'Повторить сравнение'
                     : 'Сравнить'}
               </button>
-              <Button
+              <button
                 type="button"
-                variant="secondary"
+                className="scan-button scan-compare__swap"
                 disabled={!selection.a || !selection.b || selection.a === selection.b}
                 onClick={() => select({ a: selection.b, b: selection.a })}
               >
                 <ArrowRightLeft size={16} aria-hidden="true" /> Поменять A и B
-              </Button>
+              </button>
               {(hasNext || pagedHistory) && !list.firstPageFailed ? (
                 <Button
                   type="button"

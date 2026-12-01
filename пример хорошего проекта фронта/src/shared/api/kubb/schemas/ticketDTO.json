@@ -1,0 +1,18 @@
+{
+  "properties": {
+    "id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Id",
+      "description": "ID обращения"
+    },
+    "tema": { "type": "string", "title": "Tema", "description": "Тема вопроса или обращения" },
+    "work_email": { "type": "string", "title": "Work Email", "description": "Рабочая почта пользователя" },
+    "company": { "type": "string", "title": "Company", "description": "Название компании" },
+    "position": { "type": "string", "title": "Position", "description": "Должность пользователя" },
+    "content": { "type": "string", "title": "Content", "description": "Содержание вопроса или сообщения" }
+  },
+  "type": "object",
+  "required": ["tema", "work_email", "company", "position", "content"],
+  "title": "TicketDTO",
+  "x-readme-ref-name": "TicketDTO"
+}

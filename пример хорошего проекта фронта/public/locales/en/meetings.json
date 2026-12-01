@@ -1,0 +1,496 @@
+{
+  "title": "Meetings",
+  "subtitle": "Manage your meetings and view summaries",
+  "list": {
+    "title": "My meetings",
+    "search_placeholder": "Search",
+    "actions": {
+      "start_meeting": "Start meeting"
+    }
+  },
+  "create_page": {
+    "title_create": "Add meeting",
+    "title_edit": "Edit meeting",
+    "unsaved_dialog": {
+      "title": "Do you really want to delete the created meeting?"
+    }
+  },
+  "actions": {
+    "create": "Create Meeting",
+    "schedule": "Schedule",
+    "join": "Join",
+    "edit": "Edit Meeting",
+    "delete": "Delete Meeting",
+    "cancel": "Cancel Meeting",
+    "start": "Start Meeting",
+    "end": "End Meeting",
+    "export": "Export Summary",
+    "share": "Share"
+  },
+  "upload": {
+    "title": "Add meeting",
+    "toast_invalid": "The file is not valid for upload",
+    "drop": {
+      "uploaded": "File uploaded",
+      "placeholder": "Drop a file here for transcription",
+      "max_size": "Maximum file size 1 GB",
+      "supported_title": "Supported formats:",
+      "supported_audio": "audio (mp3, wav, ogg, flac, aac, m4a, wma)",
+      "supported_video": "video (mp4, mov, mkv, avi, webm, flv)",
+      "replace": "Replace file"
+    },
+    "attach": "Attach file",
+    "aria": {
+      "delete_file": "Delete file"
+    },
+    "errors": {
+      "presigned": "Failed to get upload link",
+      "missing_url": "Response does not contain upload link",
+      "storage": "Failed to upload file to storage",
+      "finish": "Failed to finish file upload",
+      "generic": "An error occurred while uploading the file"
+    }
+  },
+  "delete_dialog": {
+    "title": "Do you really want to delete this meeting?",
+    "confirm": "Yes",
+    "cancel": "No",
+    "processing": "Deleting…"
+  },
+  "filters": {
+    "all": "All Meetings",
+    "upcoming": "Upcoming",
+    "past": "Past",
+    "ongoing": "Ongoing",
+    "cancelled": "Cancelled",
+    "search_placeholder": "Search meetings..."
+  },
+  "form": {
+    "title_label": "Meeting title",
+    "title_placeholder": "Enter meeting title",
+    "description_label": "Description",
+    "description_placeholder": "Add meeting description",
+    "date_label": "Date",
+    "date_placeholder": "Select a date",
+    "time_label": "Time",
+    "time_placeholder": "Select time",
+    "duration_label": "Duration",
+    "participants_title": "Participants",
+    "participants_label": "Participants",
+    "participants_placeholder": "Add participants",
+    "project_label": "Project",
+    "project_placeholder": "Select a project",
+    "create_project": "Create project",
+    "location_label": "Location",
+    "location_placeholder": "Add location or meeting link",
+    "notes_label": "Notes",
+    "notes_placeholder": "Add notes",
+    "participants_search_placeholder": "Search by name or email",
+    "participant_unknown": "No name"
+  },
+  "details": {
+    "organizer": "Organizer",
+    "participants": "Participants",
+    "date": "Date",
+    "time": "Time",
+    "duration": "Duration",
+    "location": "Location",
+    "project": "Project",
+    "status": "Status",
+    "created": "Created",
+    "updated": "Updated",
+    "summary": "Summary",
+    "action_items": "Action Items",
+    "decisions": "Decisions",
+    "recording": "Recording"
+  },
+  "status": {
+    "scheduled": "Scheduled",
+    "ongoing": "Ongoing",
+    "completed": "Completed",
+    "cancelled": "Cancelled",
+    "rescheduled": "Rescheduled"
+  },
+  "duration": {
+    "15min": "15 minutes",
+    "30min": "30 minutes",
+    "45min": "45 minutes",
+    "1hour": "1 hour",
+    "1hour30min": "1 hour 30 minutes",
+    "2hours": "2 hours",
+    "custom": "Custom"
+  },
+  "empty": {
+    "title": "No meetings found",
+    "description": "Create your first meeting to get started",
+    "cta": "Create Meeting"
+  },
+  "messages": {
+    "create_success": "Meeting created successfully",
+    "create_error": "Failed to create meeting",
+    "update_success": "Meeting updated successfully",
+    "update_error": "Failed to update meeting",
+    "delete_success": "Meeting deleted successfully",
+    "delete_error": "Failed to delete meeting",
+    "delete_confirm": "Are you sure you want to delete this meeting?",
+    "cancel_confirm": "Are you sure you want to cancel this meeting?",
+    "join_error": "Failed to join meeting",
+    "start_success": "Meeting started",
+    "end_success": "Meeting ended"
+  },
+  "validation": {
+    "title_required": "Enter meeting title",
+    "project_required": "Select a project",
+    "time_required": "Select a time"
+  },
+  "notifications": {
+    "reminder_5min": "Meeting starts in 5 minutes",
+    "reminder_15min": "Meeting starts in 15 minutes",
+    "reminder_1hour": "Meeting starts in 1 hour",
+    "started": "Meeting has started",
+    "ended": "Meeting has ended"
+  },
+  "comments": {
+    "title": "Comments",
+    "close": "Close",
+    "connecting": "Connecting to chat…",
+    "retry": "Retry",
+    "quote_to_text": "Comment on text",
+    "cancel_comment": "Cancel comment",
+    "input_placeholder": "Comment",
+    "quote_input_placeholder": "Comment on text",
+    "placeholder": "Comment",
+    "reply_to": "Reply to {{author}}",
+    "confirm_delete": "Are you sure you want to delete the comment?",
+    "empty": "No comments yet",
+    "edit_placeholder": "Edit the comment text",
+    "save": "Save",
+    "cancel": "Cancel",
+    "sending": "Sending…",
+    "edit": "Edit",
+    "delete": "Delete",
+    "empty_state_title": "No comments yet",
+    "empty_state_description": "Write something to start the discussion.",
+    "validation_required": "Enter comment text",
+    "not_found": "Comment not found",
+    "edit_not_author": "Only the author can edit",
+    "delete_not_author": "Only the author can delete",
+    "author_unknown": "Unknown user"
+  },
+  "edit_review": {
+    "title": "Editing",
+    "reset": "Reset changes",
+    "save": "Save",
+    "saving": "Saving…",
+    "tabs": {
+      "summary": "Summary",
+      "transcript": "Transcript",
+      "todo": "To-Do"
+    },
+    "actions": {
+      "label": "Tab actions",
+      "export": "Export",
+      "export_unavailable": "Export is not available yet",
+      "copy": "Copy",
+      "copy_unavailable": "Copy is not available yet",
+      "edit": "Edit",
+      "edit_summary": "Edit summary"
+    },
+    "errors": {
+      "summary_load": "Failed to load summary. Please refresh the page."
+    },
+    "progress_stages": {
+      "uploaded": "Uploaded",
+      "chunked": "Chunking",
+      "transcribing": "Transcribing",
+      "speaker_attribution": "Speaker attribution",
+      "summarizing": "Summarizing",
+      "finalizing": "Finalizing",
+      "done": "Done"
+    },
+    "summary": {
+      "empty": "Summary will appear after the meeting is saved and the recording is processed.",
+      "loading": "Loading summary…",
+      "processing": "Summary is still processing. Continue without changes.",
+      "continue_processing": "Continue processing on page",
+      "not_ready": "Summary is available after creating the meeting",
+      "save_success": "Data saved successfully",
+      "save_error": "Failed to save data"
+    },
+    "transcript": {
+      "empty": "Transcript will be available after saving the meeting.",
+      "loading": "Loading transcript…",
+      "empty_after_processing": "Transcript will appear after audio processing.",
+      "empty_no_audio": "No audio was detected in the recording. Transcript is unavailable.",
+      "no_results": "No transcript entries found for “{{query}}”.",
+      "chunk": "Chunk #{{number}}",
+      "speaker_placeholder": "Speaker name",
+      "speaker_fallback": "Speaker",
+      "text_placeholder": "Enter transcript text",
+      "time": "Time",
+      "speaker": "Speaker",
+      "phrase": "Phrase"
+    },
+    "todo": {
+      "title": "To-Do",
+      "empty_after_processing": "To-Do will appear after the meeting is finished and summary is generated.",
+      "loading": "Loading tasks…",
+      "no_results": "No tasks found for “{{query}}”.",
+      "no_items": "No tasks.",
+      "add": "Add task",
+      "create_hint": "No tasks. Create a note so the team won't miss anything.",
+      "removed": "Task removed",
+      "no_deadline": "No deadline",
+      "priority": "Priority: {{value}}",
+      "tags": "Tags: {{tags}}",
+      "no_tags": "No tags",
+      "assignees": "Assignees: {{value}}",
+      "assignee_pending": "Pending",
+      "assignee_none": "Not assigned",
+      "assignee_unknown": "Unknown member",
+      "assignee_no_project": "Select a project",
+      "assignee_no_users": "No project members yet",
+      "assignee_placeholder": "Select assignees",
+      "priority_label": "Priority",
+      "priority_placeholder": "Select priority",
+      "tags_label": "Tags",
+      "tags_hint": "Separate tags with commas.",
+      "deadline_label": "Deadline",
+      "description_label": "Task description",
+      "description_placeholder": "For example, prepare an FAQ",
+      "assignees_label": "Assignees",
+      "project_required": "Select a project to assign assignees.",
+      "loading_assignees": "Loading assignees…",
+      "no_project_users": "No users in the project yet.",
+      "notify": "Assignees will see the task in their notifications.",
+      "delete": "Delete task",
+      "date_placeholder": "Select date",
+      "time_placeholder": "Select time",
+      "date_dialog_title": "Select deadline",
+      "time_label": "Time",
+      "reset": "Reset",
+      "done": "Done",
+      "priority_values": {
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      },
+      "date_time_label": "Date and time"
+    }
+  },
+  "meeting_dialogs": {
+    "participants": {
+      "title": "Participants",
+      "badge_text": "Added participants will only have access to this meeting. Other project meetings will not be available to them.",
+      "search_placeholder": "Search participant",
+      "forbidden_add": "You don't have permission to add participants to this meeting",
+      "columns": {
+        "position": "Position",
+        "role": "Role"
+      }
+    },
+    "settings": {
+      "title": "Meeting settings",
+      "description": "Access, notifications, and integrations will appear here."
+    }
+  },
+  "card": {
+    "columns": {
+      "title": "Meeting title",
+      "duration": "Duration",
+      "project": "Project",
+      "date": "Date",
+      "participants": "Participants",
+      "accesses": "Accesses"
+    },
+    "participant_fallback": "Participant",
+    "no_participants": "No participants",
+    "default_project_title": "Meeting draft",
+    "default_meeting_title": "Meeting draft",
+    "loading": "Loading...",
+    "search_empty": "No meetings found",
+    "empty": "Nothing here yet",
+    "actions": {
+      "title": "Actions",
+      "share": "Share",
+      "settings": "Settings",
+      "participants": "Participants",
+      "create": "Add",
+      "show_all": "All"
+    }
+  },
+  "recording": {
+    "recorder": {
+      "start": "Start recording"
+    },
+    "start_modal": {
+      "title": "Start recording",
+      "description": "Paste the meeting link and choose the project to attach the recording.",
+      "close": "Close",
+      "heading": "Start recording",
+      "link_label": "Paste the link",
+      "link_placeholder": "Enter meeting link",
+      "project_label": "Project",
+      "project_loading": "Loading projects...",
+      "project_placeholder": "Select a project",
+      "project_empty": "No projects available",
+      "project_none_option": "No project",
+      "create_project": "Create project",
+      "start_loading": "Creating meeting...",
+      "start": "Start"
+    },
+    "save_modal": {
+      "title": "Save meeting recording",
+      "close": "Close",
+      "heading": "Meeting finished",
+      "save": "Save meeting",
+      "discard": "Delete"
+    },
+    "preview": {
+      "loading": "Select a screen to record...",
+      "paused": "Paused",
+      "recording": "Recording"
+    },
+    "errors": {
+      "no_video_tracks": "Failed to prepare video stream",
+      "meeting_required": "Could not create a meeting for recording",
+      "webrtc_disconnected": "WebRTC connection lost",
+      "webrtc_failed": "Failed to establish WebRTC connection",
+      "meeting_id_missing": "Meeting ID is not provided"
+    },
+    "screen": {
+      "unsupported": "The getDisplayMedia API is not supported in this browser. Check MediaDevices.getDisplayMedia availability."
+    },
+    "autorecord": {
+      "prompt": {
+        "title": "Time to start recording",
+        "description": "Create a recording for the calendar meeting?",
+        "scheduled_start": "Starts at: {{date}}",
+        "scheduled_start_label": "Start",
+        "provider": "Source: {{provider}}",
+        "provider_label": "Source",
+        "cancel": "Not now",
+        "confirm": "Start recording",
+        "starting": "Starting..."
+      },
+      "errors": {
+        "start_failed": "Failed to start meeting recording."
+      },
+      "toast": {
+        "recording_stopped": "Recording finished and was sent for processing."
+      }
+    }
+  },
+  "view": {
+    "upload": {
+      "processing": "Please wait, processing...",
+      "heading_edit": "Edit meeting",
+      "heading_create": "Add meeting",
+      "upload_button": {
+        "attached": "File attached",
+        "attach": "Attach file"
+      },
+      "primary_action": "Upload meeting",
+      "toast": {
+        "attach_file_required": "Attach a meeting file before sending",
+        "user_missing": "Could not determine user for upload",
+        "success": "Meeting uploaded successfully",
+        "fail": "Failed to upload meeting",
+        "delete_fail": "Failed to delete meeting"
+      },
+      "unsaved": {
+        "title": "Changes are not saved. The uploaded meeting will be deleted. Continue?",
+        "confirm": "Yes",
+        "cancel": "No"
+      },
+      "errors": {
+        "missing_meeting_id": "Could not determine meeting ID for file upload"
+      }
+    },
+    "not_found": {
+      "title": "Meeting not found",
+      "error": "An error occurred while loading the meeting",
+      "back": "Back to meetings list"
+    },
+    "insights": {
+      "search": {
+        "summary": "Search is unavailable for summary",
+        "transcript": "Find a line or speaker",
+        "todo": "Find a task by description"
+      },
+      "copy": {
+        "empty": "Nothing to copy",
+        "clipboard_unavailable": "Clipboard is unavailable",
+        "success": "Content copied",
+        "error": "Failed to copy content"
+      },
+      "copy_tab_aria": "Copy current tab content",
+      "edit_button": {
+        "save": "Save changes",
+        "start": "Switch to edit mode"
+      },
+      "edit_unavailable": "Editing is unavailable",
+      "actions": {
+        "share": "Share insights",
+        "menu": "Insights actions"
+      },
+      "todo": {
+        "no_assignee": "Unassigned",
+        "no_description": "No description",
+        "due_label": "Due: {{value}}"
+      }
+    },
+    "mobile_actions": {
+      "share": "Share",
+      "settings": "Settings"
+    },
+    "export": {
+      "missing_id": "Meeting ID is not provided",
+      "fill_required": "Enter a title and link",
+      "no_tasks": "No tasks to send",
+      "success": "Export sent",
+      "fail": "Failed to send export",
+      "service_label": "Service",
+      "document_title": "Document title",
+      "title_placeholder": "Title",
+      "link_label": "Link",
+      "todo_hint": "All To-Do tasks will be sent ({{count}}).",
+      "submit_pending": "Sending...",
+      "submit": "Send",
+      "dialog_title": "Export"
+    },
+    "player": {
+      "audio_description": "Meeting audio with custom chapters and subtitles.",
+      "video_description": "Meeting recording with custom chapters and subtitles."
+    },
+    "save_bar": {
+      "save": "Save changes"
+    },
+    "fallbacks": {
+      "no_title": "Untitled",
+      "no_project": "No project"
+    },
+    "recording": {
+      "placeholder_description": "Meeting recording about platform updates and roadmap alignment.",
+      "chapters": {
+        "intro": "Introduction",
+        "context": "Meeting context",
+        "metrics": "Metrics",
+        "demo": "Demo",
+        "qa": "Q&A",
+        "wrap": "Wrap-up"
+      }
+    },
+    "participant_roles": {
+      "moderator": "Moderator",
+      "speaker": "Speaker",
+      "viewer": "Listener",
+      "not_specified": "Not specified"
+    },
+    "settings": {
+      "heading": "Meeting settings",
+      "back": "Go back",
+      "only_creator_can_edit": "Only the creator can edit this meeting"
+    }
+  }
+}

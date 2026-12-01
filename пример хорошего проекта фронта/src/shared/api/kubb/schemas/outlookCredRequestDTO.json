@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "client_id": { "type": "string", "title": "Client Id", "description": "Client ID приложения Outlook" },
+    "client_secret": {
+      "type": "string",
+      "title": "Client Secret",
+      "description": "Client Secret приложения Outlook"
+    },
+    "tenant_id": {
+      "type": "string",
+      "title": "Tenant Id",
+      "description": "Tenant ID (идентификатор организации)"
+    }
+  },
+  "type": "object",
+  "required": ["client_id", "client_secret", "tenant_id"],
+  "title": "OutlookCredRequestDTO",
+  "x-readme-ref-name": "OutlookCredRequestDTO"
+}

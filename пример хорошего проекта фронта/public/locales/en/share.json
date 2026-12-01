@@ -1,0 +1,39 @@
+{
+  "title": "Share",
+  "action": {
+    "label": "Choose action",
+    "email": "Send via email",
+    "download": "Download"
+  },
+  "fileType": {
+    "label": "Choose file type to export",
+    "transcript": "Transcript",
+    "summary": "Summary",
+    "todo": "To-Do",
+    "all": "All"
+  },
+  "format": {
+    "label": "Choose format",
+    "txt": "TXT",
+    "pdf": "PDF",
+    "docx": "DOCX",
+    "markdown": "Markdown"
+  },
+  "email": {
+    "label": "Enter email",
+    "placeholder": "Enter email"
+  },
+  "validation": {
+    "required_email": "Enter email",
+    "invalid_email": "Enter a valid email"
+  },
+  "submit": "Send",
+  "toast": {
+    "sending": "Sending...",
+    "email_success": "Email sent",
+    "email_error": "Failed to send email",
+    "downloading": "Downloading...",
+    "download_success": "File downloaded",
+    "download_error": "Failed to download file"
+  }
+}

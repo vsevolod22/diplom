@@ -1,7 +1,7 @@
 // Generic four-store evidence transfer. No live constructors or recovery authority.
 import * as fs from 'node:fs';
 import * as crypto from 'node:crypto';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { recoverySqlite, validateExportManifest } from './public-image-stand.mjs';
@@ -43,30 +43,125 @@ export function qualifyAdapterStoreCopies({root,DB,directory,environment,baselin
     return {constructorPasses:2,ledgerUnchanged:true,historyUnchanged:!migrateHistory,quotaUnchanged:true,historyProof};
   } finally {fs.rmSync(temp,{recursive:true,force:true});verify();}
 }
-export function createAdapterSnapshots({ DB, directory, helper, guard, record, historyVersion=4, migrateHistory=false }) {
-  need([4,5].includes(historyVersion) && typeof migrateHistory==='boolean' && (!migrateHistory || historyVersion===4));
-  const phases = ['fenced',...(migrateHistory?['post-migration']:[]),'before-api','after-api'];
-  const seals = []; let next = 0;
-  const seal = path => {
-    const stamp = s => [s.dev,s.ino,s.mode,s.uid,s.nlink,s.size,s.mtimeMs,s.ctimeMs];
-    const before = fs.lstatSync(path);
-    need(before.isFile() && !before.isSymbolicLink() && before.nlink === 1 && before.uid === process.getuid() &&
-      (before.mode & 0o7777) === 0o600 && before.size <= 256*1024**2);
-    const hash = () => {
-      need(same(stamp(before),stamp(fs.lstatSync(path))));
-      const fd=fs.openSync(path,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW), h=crypto.createHash('sha256'), b=Buffer.alloc(65536);
-      try { need(same(stamp(before),stamp(fs.fstatSync(fd)))); let n; while((n=fs.readSync(fd,b,0,b.length,null)))h.update(b.subarray(0,n)); }
-      finally { fs.closeSync(fd); }
-      need(same(stamp(before),stamp(fs.lstatSync(path))));
-      for(const suffix of ['-wal','-shm','-journal'])need(!fs.existsSync(path+suffix));
-      return h.digest('hex');
-    };
-    const expected=hash(); return () => need(hash()===expected);
+const snapshotStat = path => fs.lstatSync(path,{bigint:true});
+const present = path => fs.lstatSync(path,{throwIfNoEntry:false}) !== undefined;
+const sameInode = (a,b) => a.dev===b.dev && a.ino===b.ino;
+const sameStamp = (a,b) => sameInode(a,b) && ['mode','uid','nlink','size','mtimeNs','ctimeNs'].every(k=>a[k]===b[k]);
+const noSidecars = path => ['-wal','-shm','-journal'].every(suffix=>!present(path+suffix));
+
+function sealSnapshot(path,{bytes,sha256},durable=false) {
+  const stat=snapshotStat(path);
+  need(stat.isFile() && stat.nlink===1n && stat.uid===BigInt(process.getuid()) &&
+    (stat.mode & 0o7777n)===0o600n && stat.size===BigInt(bytes) && bytes>0 && bytes<=256*1024**2);
+  const identity=()=>need(sameStamp(stat,snapshotStat(path)) && noSidecars(path));
+  const verify=(sync=false)=>{
+    identity();
+    const fd=fs.openSync(path,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+    try {
+      need(sameStamp(stat,fs.fstatSync(fd,{bigint:true})));
+      const h=crypto.createHash('sha256'), b=Buffer.alloc(65536); let n,total=0;
+      while((n=fs.readSync(fd,b,0,b.length,null))) {
+        total+=n;need(total<=bytes);h.update(b.subarray(0,n));
+      }
+      need(total===bytes && h.digest('hex')===sha256);
+      if(sync)fs.fsyncSync(fd);
+      need(sameStamp(stat,fs.fstatSync(fd,{bigint:true})));identity();
+    } finally { fs.closeSync(fd); }
   };
-  const verify = () => { guard(); seals.forEach(check=>check()); };
+  verify(durable);
+  return {path,stat,identity,verify};
+}
+
+function privateSnapshotDirectory(path) {
+  const stat=snapshotStat(path);
+  need(stat.isDirectory() && stat.uid===BigInt(process.getuid()) && (stat.mode & 0o7777n)===0o700n);
+  return stat;
+}
+
+function isApfs(path) {
+  // Darwin's numeric statfs type is a runtime VFS ID, not an APFS magic number.
+  const result=spawnSync('/bin/df',['--libxo','json','-P','-Y',resolve(path)],{
+    env:{PATH:'/usr/bin:/bin',LC_ALL:'C'},stdio:['ignore','pipe','pipe'],encoding:'utf8',timeout:2000,maxBuffer:16384,
+  });
+  if(result.error || result.status!==0 || result.signal!==null || result.stderr!=='')return false;
+  try {
+    const filesystems=JSON.parse(result.stdout)['storage-system-information']?.filesystem;
+    return Array.isArray(filesystems) && filesystems.length===1 && filesystems[0]?.type==='apfs';
+  } catch { return false; }
+}
+
+function copySnapshotWithDarwinCp(source,destination) {
+  // Darwin cp -c can fall back to a full local copy. Its exit status is not a byte or CoW proof.
+  const result=spawnSync('/bin/cp',['-c','-p','-n','-P',resolve(source),resolve(destination)],{
+    env:{PATH:'/usr/bin:/bin',LC_ALL:'C'},stdio:'ignore',shell:false,timeout:10000,killSignal:'SIGKILL',
+  });
+  return !result.error && result.status===0 && result.signal===null;
+}
+
+async function reuseSnapshot(source,dir,role,receipt,guard,check) {
+  if(process.platform!=='darwin')return null;
+  const parent=privateSnapshotDirectory(dir);
+  if(parent.dev!==source.stat.dev || !isApfs(dir))return null;
+  const path=join(dir,role+'.sqlite');
+  const checkDestination=()=>need(sameInode(parent,privateSnapshotDirectory(dir)) && !present(path) &&
+    !present(join(dir,'.'+role+'.sqlite.exporting')) && noSidecars(path));
+  await check();guard();source.verify();checkDestination();
+
+  // A failed copy can leave an output. Stage it in a private directory so
+  // fallback never cleans up a pre-existing file or publishes partial bytes.
+  const staging=fs.mkdtempSync(join(dir,'.snapshot-clone-')), partial=join(staging,role+'.sqlite');
+  const stage=privateSnapshotDirectory(staging);
+  const checkStaging=()=>need(sameInode(stage,privateSnapshotDirectory(staging)) && stage.dev===parent.dev);
+  const discardPartial=()=>{
+    checkStaging();
+    if(present(partial)) {
+      const stat=snapshotStat(partial);
+      need(stat.isFile() && stat.uid===stage.uid && stat.nlink===1n && stat.dev===stage.dev);
+      fs.unlinkSync(partial);
+    }
+    need(fs.readdirSync(staging).length===0);
+  };
+  checkStaging();need(!present(partial));
+  let unsupported;
+  try {
+    fs.copyFileSync(source.path,partial,fs.constants.COPYFILE_FICLONE_FORCE|fs.constants.COPYFILE_EXCL);
+  } catch(error) {
+    if(!['ENOTSUP','EOPNOTSUPP','ENOSYS','EXDEV'].includes(error.code))throw error;
+    unsupported=error.code;
+  }
+  let copied=!unsupported;
+  if(unsupported==='ENOSYS') {
+    await check();guard();source.verify();checkDestination();discardPartial();
+    copied=copySnapshotWithDarwinCp(source.path,partial);
+  }
+  checkStaging();
+  const staged=copied?sealSnapshot(partial,receipt,true):null;
+  await check();guard();source.verify();checkDestination();checkStaging();
+  if(!staged) {
+    discardPartial();
+    fs.rmdirSync(staging);syncDirectory(dir);checkDestination();
+    return null;
+  }
+  need(staged.stat.dev===parent.dev && !sameInode(source.stat,staged.stat) && fs.readdirSync(staging).length===1);
+  staged.identity();checkDestination();
+  fs.renameSync(partial,path);
+  const sealed=sealSnapshot(path,receipt);
+  need(sameInode(staged.stat,sealed.stat));
+  fs.rmdirSync(staging);syncDirectory(dir);
+  need(sameInode(parent,privateSnapshotDirectory(dir)));sealed.identity();
+  return sealed;
+}
+
+// Recovery callers retain the full transfer protocol unless explicitly opted in.
+export function createAdapterSnapshots({ DB, directory, helper, guard, record, historyVersion=4, migrateHistory=false, cloneUnchangedSnapshots=false }) {
+  need([4,5].includes(historyVersion) && typeof migrateHistory==='boolean' && (!migrateHistory || historyVersion===4) &&
+    typeof cloneUnchangedSnapshots==='boolean');
+  const phases = ['fenced',...(migrateHistory?['post-migration']:[]),'before-api','after-api'];
+  const seals = [], completed = new Map(); let next = 0;
+  const verify = () => { guard(); seals.forEach(sealed=>sealed.verify()); };
   return Object.freeze({ verify, async capture(phase) {
     need(phase===phases[next]); verify();
-    const dir=join(directory,phase); fs.mkdirSync(dir,{mode:0o700});syncDirectory(directory);
+    const dir=join(directory,phase), captured=[]; fs.mkdirSync(dir,{mode:0o700});syncDirectory(directory);
     await helper(phase,async (id, dispatch, check, receipt) => {
       need(receipt.ready===true && receipt.llmPresent===true);
       for(const group of ['core','llm']) {
@@ -76,8 +171,14 @@ export function createAdapterSnapshots({ DB, directory, helper, guard, record, h
         const manifest=await read({action:'manifest'});validateExportManifest(manifest);
         writeExclusive(join(destination,'private-manifest.json'),JSON.stringify(manifest),0o600);syncDirectory(destination);
         for(const role of ['auth','ledger']) {
-          await transferCurrentBackupSnapshot({dir:destination,role,manifest,readChunk:read,verify:check,phase,group});
-          seals.push(seal(join(destination,role+'.sqlite')));
+          const expected=manifest.receipt[role], key=`${group}/${role}/${expected.bytes}/${expected.sha256}`;
+          const source=cloneUnchangedSnapshots?completed.get(key):null;
+          let sealed=source?await reuseSnapshot(source,destination,role,expected,guard,check):null;
+          if(!sealed) {
+            await transferCurrentBackupSnapshot({dir:destination,role,manifest,readChunk:read,verify:check,phase,group});
+            sealed=sealSnapshot(join(destination,role+'.sqlite'),expected);
+          }
+          seals.push(sealed);captured.push([key,sealed]);
         }
         need(same(manifest,await read({action:'manifest'})));
       }
@@ -91,6 +192,9 @@ export function createAdapterSnapshots({ DB, directory, helper, guard, record, h
     const db=new SnapshotDB(history,{readonly:true,fileMustExist:true});let observedVersion;
     try { observedVersion=reservationHistorySchema(db); } finally { db.close(); }
     need(observedVersion===(migrateHistory&&phase!=='fenced'?5:historyVersion));verify();const result=Object.freeze({core,llm,historyVersion:observedVersion});
-    record('snapshot-'+phase+'.json',result);next++;return result;
+    record('snapshot-'+phase+'.json',result);
+    // Only fully checked and recorded phases of this capture instance may supply bytes.
+    if(cloneUnchangedSnapshots)for(const [key,sealed]of captured)if(!completed.has(key))completed.set(key,sealed);
+    next++;return result;
   }});
 }

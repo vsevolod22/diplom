@@ -1,0 +1,121 @@
+{
+  "title": "Settings",
+  "sections": {
+    "profile": {
+      "title": "Personal Information",
+      "name_label": "Full Name",
+      "email_label": "Email",
+      "specialization_label": "Specialization",
+      "name_placeholder": "Enter full name",
+      "email_placeholder": "Enter email",
+      "specialization_placeholder": "Enter specialization",
+      "help_text": "help text",
+      "avatar": {
+        "upload": "Upload",
+        "delete": "Delete",
+        "change": "Change"
+      },
+      "actions": {
+        "save_name": "Save name",
+        "reset_name": "Reset name",
+        "save_email": "Save email",
+        "reset_email": "Reset email"
+      }
+    },
+    "interface": {
+      "title": "Theme",
+      "themes": {
+        "dark": "Dark Theme",
+        "light": "Light Theme",
+        "system": "Auto Theme"
+      }
+    },
+    "language": {
+      "title": "Language",
+      "options": {
+        "ru": "Русский",
+        "en": "English"
+      }
+    },
+    "notifications": {
+      "title": "Notifications",
+      "mute_info": {
+        "title": "Disable all informational notifications"
+      },
+      "groups": {
+        "informational": {
+          "title": "Informational notifications"
+        },
+        "attention": {
+          "title": "Require attention"
+        }
+      },
+      "items": {
+        "comments_mentions": {
+          "title": "Comments and mentions",
+          "description": "Replies, new comments, mentions"
+        },
+        "projects_access": {
+          "title": "Projects and access",
+          "description": "Added to projects, role changes"
+        },
+        "meetings_changes": {
+          "title": "Meetings (changes)",
+          "description": "Status, time, and participant changes"
+        },
+        "files_materials": {
+          "title": "Files and materials",
+          "description": "Files added to meetings and projects"
+        },
+        "meeting_summary_todo": {
+          "title": "Meeting summary and to-do",
+          "description": "Summary and task confirmations"
+        },
+        "task_assignment_changes": {
+          "title": "Task assignment and updates",
+          "description": "Assignment, owner changes, overdue tasks"
+        }
+      }
+    },
+    "storage": {
+      "title": "Storage and Export",
+      "export_path_label": "Export Path",
+      "export_path_placeholder": "Insert path",
+      "select_folder": "Select Folder",
+      "help_text": "help text"
+    }
+  },
+  "specializations": {
+    "project-manager": "Project Manager",
+    "developer": "Developer",
+    "designer": "Designer",
+    "analyst": "Analyst",
+    "qa": "QA Engineer",
+    "product-owner": "Product Owner",
+    "scrum-master": "Scrum Master",
+    "other": "Other"
+  },
+  "sidebar": {
+    "profile": "Personal Information",
+    "interface": "Theme",
+    "language": "Language",
+    "notifications": "Notifications",
+    "storage": "Storage and Export"
+  },
+  "messages": {
+    "avatar_upload_success": "Avatar uploaded successfully",
+    "avatar_upload_error": "Failed to upload avatar",
+    "avatar_file_size_exceeds_5mb": "File size exceeds 5.0 MB",
+    "avatar_invalid_format_or_too_large": "Image has invalid format or is too large",
+    "avatar_delete_success": "Avatar deleted successfully",
+    "settings_saved": "Settings saved",
+    "settings_error": "Failed to save settings"
+  },
+  "validation": {
+    "required": "This field is required",
+    "invalid_email": "Enter a valid email address",
+    "min_name_length": "Full name must be at least 2 characters",
+    "min_specialization_length": "Specialization must be at least 2 characters",
+    "invalid_characters": "Invalid characters"
+  }
+}

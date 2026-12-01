@@ -1,0 +1,13 @@
+{
+  "properties": {
+    "task_ids": { "items": { "type": "string", "format": "uuid" }, "type": "array", "title": "Task Ids" },
+    "payload": {
+      "anyOf": [{ "additionalProperties": true, "type": "object" }, { "type": "null" }],
+      "title": "Payload"
+    }
+  },
+  "type": "object",
+  "required": ["task_ids"],
+  "title": "Body_task-export-router-send-to-do-to-provider-api-v1-meeting-meeting-id-share-provider-to-do",
+  "x-readme-ref-name": "Body_task-export-router-send-to-do-to-provider-api-v1-meeting-meeting-id-share-provider-to-do"
+}

@@ -8,13 +8,20 @@ import { ScanReportSections } from '@/pages/scans/ScanReportSections';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { compareDemoIds, compareDemoStatus, compareDemoVuln } from '@/shared/api/scans/scanComparisonFixture';
-import type { ScanDependencies } from '@/shared/api/scans/scanDependencies';
+import {
+  MAX_DEPENDENCY_COMPONENTS,
+  MAX_DEPENDENCY_EDGES,
+  type ScanDependencies,
+} from '@/shared/api/scans/scanDependencies';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 
 const scanId = compareDemoIds.a;
 const status = compareDemoStatus(scanId);
 const target = { ecosystem: 'npm', name: 'example-web', version: '1.0.0' } as const;
 const chainName = 'Подтверждённый путь зависимостей';
+const detourName = 'Путь в обход выбранного узла';
+const detourButton = 'Найти путь в обход';
+const selectLabel = 'Промежуточный узел для обхода';
 const pathButton = (label = '') => new RegExp(`^Путь зависимости: ${label}`);
 const buildGraph = (
   components: AvailableGraph['components'],
@@ -79,11 +86,12 @@ function renderReport({
 }
 
 async function showPath(response: ScanDependencies, scan = status) {
+  const read = vi.fn(async () => response);
   const source: ScanDependencyPathSource = {
     status: scan,
     queryKey: ['synthetic-graph', scan.scanId],
     isCurrent: () => true,
-    read: async () => response,
+    read,
   };
   const user = userEvent.setup();
   render(
@@ -92,6 +100,7 @@ async function showPath(response: ScanDependencies, scan = status) {
     </QueryClientProvider>,
   );
   await user.click(screen.getByRole('button', { name: pathButton() }));
+  return { user, read };
 }
 
 afterEach(() => {
@@ -169,6 +178,11 @@ describe('on-demand report dependencies', () => {
     expect(cveChain).toHaveTextContent('example-web · npm / 2.0.0');
     expect(sbomChain).toHaveTextContent('first-parent');
     expect(sbomToggle).toHaveFocus();
+    const sbomRow = within(sbomToggle.closest('li')!);
+    await user.selectOptions(sbomRow.getByRole('combobox', { name: selectLabel }), '0');
+    await user.click(sbomRow.getByRole('button', { name: detourButton }));
+    expect(sbomRow.getByText(/путь без узла .* не найден/)).toBeVisible();
+    expect(within(cveToggle.closest('li')!).getByRole('button', { name: detourButton })).toBeDisabled();
     expect(calls).toEqual(['vuln', 'sbom', 'dependencies']);
     await act(async () => {
       focusManager.setFocused(true);
@@ -273,6 +287,139 @@ describe('on-demand report dependencies', () => {
   });
 });
 
+describe('detours in the saved inventory', () => {
+  it('excludes the selected id, not a name, and keeps both endpoints even with ties and cycles', async () => {
+    const { user, read } = await showPath(
+      buildGraph(
+        [
+          pkg('bridge'),
+          { ...pkg('bridge'), version: '2.0.0' },
+          target,
+          { ...target, version: '2.0.0' },
+          pkg('other'),
+        ],
+        [
+          [-1, 4],
+          [-1, 3],
+          [-1, -2],
+          [-2, 1],
+          [-2, 0],
+          [0, 2],
+          [1, 0],
+          [0, 1],
+          [1, 2],
+          [4, 1],
+        ],
+      ),
+    );
+    const original = await screen.findByRole('list', { name: chainName });
+    const select = screen.getByRole('combobox', { name: selectLabel });
+    const search = screen.getByRole('button', { name: detourButton });
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Выберите узел показанного пути', 'Шаг 2: ОС · debian 12', 'Шаг 3: bridge · npm / 1.0.0']);
+    expect(search).toBeDisabled();
+    await user.tab();
+    expect(select).toHaveFocus();
+    await user.selectOptions(select, '0');
+    expect(screen.queryByRole('list', { name: detourName })).not.toBeInTheDocument();
+    await user.tab();
+    await user.keyboard('{Enter}');
+    expect(search).toHaveFocus();
+    expect(screen.getByText(/найден путь от того же образа к той же версии пакета/)).toHaveAttribute(
+      'role',
+      'status',
+    );
+    const note = /только сохранённый SBOM.*не показывает, исчезнет ли уязвимость/;
+    expect(screen.getByText(note)).toBeVisible();
+    expect(select).toHaveAccessibleDescription(note);
+    const steps = (list: HTMLElement) =>
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
+    expect(steps(screen.getByRole('list', { name: detourName }))).toEqual([
+      `Образ · ${status.imageReference}`,
+      'ОС · debian 12',
+      'bridge · npm / 2.0.0',
+      'example-web · npm / 1.0.0',
+    ]);
+    await user.selectOptions(select, '-2');
+    expect(screen.queryByRole('list', { name: detourName })).not.toBeInTheDocument();
+    await user.click(search);
+    expect(steps(screen.getByRole('list', { name: detourName }))).toEqual([
+      `Образ · ${status.imageReference}`,
+      'other · npm / 1.0.0',
+      'bridge · npm / 2.0.0',
+      'example-web · npm / 1.0.0',
+    ]);
+    expect(steps(original)).toEqual([
+      `Образ · ${status.imageReference}`,
+      'ОС · debian 12',
+      'bridge · npm / 1.0.0',
+      'example-web · npm / 1.0.0',
+    ]);
+    const toggle = screen.getByRole('button', { name: pathButton() });
+    await user.click(toggle);
+    expect(screen.queryByRole('list', { name: detourName })).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(screen.getByRole('button', { name: detourButton })).toBeDisabled();
+    expect(screen.queryByRole('list', { name: detourName })).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: selectLabel }), '0');
+    await user.click(screen.getByRole('button', { name: detourButton }));
+    expect(screen.getByRole('list', { name: detourName })).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start at an unrooted OS or substitute another version of the target', async () => {
+    const { user, read } = await showPath(
+      buildGraph(
+        [pkg('parent'), target, { ...target, version: '2.0.0' }],
+        [
+          [-1, 0],
+          [0, 1],
+          [-1, 2],
+          [-2, 1],
+          [1, -2],
+          [1, 2],
+        ],
+      ),
+    );
+    await user.selectOptions(await screen.findByRole('combobox', { name: selectLabel }), '0');
+    await user.click(screen.getByRole('button', { name: detourButton }));
+    const message = screen.getByText(/В сохранённом графе путь без узла .* не найден/);
+    expect(message).toHaveAttribute('role', 'status');
+    expect(message).toHaveTextContent(/не доказывает/);
+    expect(screen.queryByRole('list', { name: detourName })).not.toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([24, 25])('honors the depth boundary for a detour of %i edges', async (depth) => {
+    const components = Array.from({ length: depth + 1 }, (_, i) => (i === depth ? target : pkg(`p-${i}`)));
+    const longerBranch: [number, number][] = Array.from({ length: depth - 1 }, (_, i) => [i + 1, i + 2]);
+    const { user } = await showPath(buildGraph(components, [[-1, 0], [0, depth], [-1, 1], ...longerBranch]));
+    await user.selectOptions(await screen.findByRole('combobox', { name: selectLabel }), '0');
+    await user.click(screen.getByRole('button', { name: detourButton }));
+    if (depth === 24) {
+      expect(within(screen.getByRole('list', { name: detourName })).getAllByRole('listitem')).toHaveLength(
+        25,
+      );
+    } else {
+      expect(screen.getByText(/Достигнут предел глубины поиска/)).toBeVisible();
+      expect(screen.queryByRole('list', { name: detourName })).not.toBeInTheDocument();
+      expect(screen.queryByText(/не найден/)).not.toBeInTheDocument();
+    }
+  });
+
+  it('explains why a direct path has no detour action', async () => {
+    await showPath(direct);
+    expect(await screen.findByText(/нет промежуточных узлов/)).toBeVisible();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: detourButton })).not.toBeInTheDocument();
+  });
+});
+
 describe('dependency path evidence', () => {
   it('renders one deterministic shortest chain through explicit edges, including the OS node, despite cycles', async () => {
     const preferred = { ...pkg('preferred'), 'bom-ref': 'raw-bom-reference' };
@@ -354,15 +501,24 @@ describe('dependency path evidence', () => {
     [
       buildGraph(
         [target],
-        Array.from({ length: 50_001 }, (): [number, number] => [-1, 0]),
+        Array.from({ length: MAX_DEPENDENCY_EDGES + 1 }, (): [number, number] => [-1, 0]),
       ),
       /в пределах поиска/,
     ],
+    [
+      buildGraph(
+        Array.from({ length: MAX_DEPENDENCY_COMPONENTS + 1 }, () => target),
+        [[-1, 0]],
+      ),
+      /в пределах поиска/,
+    ],
+    [{ outcome: 'unavailable', scanId, reason: 'NO_GRAPH' } as const, /нет графа связей/],
     [{ outcome: 'unavailable', scanId, reason: 'SBOM_NOT_CHECKED' } as const, /Нет подтверждённого SBOM/],
   ] as const)('does not render an unconfirmed chain (%#)', async (response, reason) => {
     await showPath(response);
     expect(await screen.findByText(reason)).toBeVisible();
     expect(screen.queryByRole('list', { name: chainName })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: detourButton })).not.toBeInTheDocument();
   });
 
   it.each([

@@ -28,3 +28,6 @@ test-results/
 
 # Private credentials and operation receipts for the isolated public-image stand.
 .local-public-images/
+
+# Keep the reference frontend's local TLS private keys out of Git.
+/пример хорошего проекта фронта/selfsigned_certs/*.key

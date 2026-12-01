@@ -1,0 +1,15 @@
+email;spec;role;is_admin
+kalentivan@yandex.ru;Разраб;admin;true
+240303vilkov@gmail.co;;super_admin;true
+kalentivan_4@yandex.ru;;user;false
+schubert.walk@yandex.ru;;admin;true
+leoonardo14@yandex.ru;Руководитель;super_admin;true
+fixing-arduous.2p@icloud.com;"Владелец Сексшопа ,,Рубин""";admin;true
+zoja7431@gmail.com;Участник;admin;true
+rykovahanova@gmail.com;string;admin;true
+beo.need@mail.ru;Фрезеровщик;admin;true
+4second.services@gmail.com;Президиум Махачкалы;admin;true
+sergzot2004@gmail.com;Участник;admin;true
+dadaya@g.ru;какой то мужик;user;false
+240303vilkov@gmail.com;;super_admin;true
+kalentivan_45@yandex.ru;Участник;user;false

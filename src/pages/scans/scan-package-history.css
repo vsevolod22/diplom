@@ -1,0 +1,73 @@
+.scan-package-history :is(header, .scan-package-history__form, .scan-package-history__results) {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scan-package-history__form > button {
+  justify-self: start;
+  margin-block-start: 4px;
+}
+
+.scan-package-history__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px 16px;
+}
+
+.scan-package-history__fields label {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 6px;
+}
+
+.scan-package-history__fields :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--wb-control);
+  border-radius: 10px;
+  background: var(--wb-raised);
+  color: var(--wb-text);
+  color-scheme: dark;
+  font: inherit;
+}
+
+.scan-package-history__fields select:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 3px;
+}
+
+.scan-package-history__identity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+
+.scan-package-history .scan-package-history__first {
+  color: var(--wb-accent);
+  font-weight: 650;
+}
+
+.scan-package-history .scan-timeline__entries h3 {
+  margin: 0 0 4px;
+  font-weight: 700;
+}
+
+.scan-package-history .scan-timeline__entries > li[data-result='gap']::before {
+  border-color: var(--wb-muted);
+  border-style: dashed;
+}
+
+.scan-package-history .scan-timeline__entries > li[data-result='found']::before {
+  background: var(--wb-accent);
+}
+
+@media (min-width: 640px) {
+  .scan-package-history__fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+}

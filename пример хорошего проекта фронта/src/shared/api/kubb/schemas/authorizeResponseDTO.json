@@ -1,0 +1,11 @@
+{
+  "properties": {
+    "authorize_url": { "type": "string", "title": "Authorize Url" },
+    "redirect_uri": { "type": "string", "title": "Redirect Uri" },
+    "is_oob": { "type": "boolean", "title": "Is Oob" }
+  },
+  "type": "object",
+  "required": ["authorize_url", "redirect_uri", "is_oob"],
+  "title": "AuthorizeResponseDTO",
+  "x-readme-ref-name": "AuthorizeResponseDTO"
+}

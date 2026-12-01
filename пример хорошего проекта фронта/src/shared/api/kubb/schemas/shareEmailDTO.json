@@ -1,0 +1,30 @@
+{
+  "properties": {
+    "file_name": {
+      "type": "string",
+      "enum": ["summary", "transcribe", "to-do", "all"],
+      "title": "File Name",
+      "description": "Тип выгружаемого файла"
+    },
+    "file_format": {
+      "type": "string",
+      "enum": ["txt", "docx", "pdf", "markdown"],
+      "title": "File Format",
+      "description": "Формат файла"
+    },
+    "emails": {
+      "anyOf": [{ "items": { "type": "string", "format": "email" }, "type": "array" }, { "type": "null" }],
+      "title": "Emails",
+      "description": "Email получателей"
+    },
+    "user_ids": {
+      "anyOf": [{ "items": { "type": "string", "format": "uuid" }, "type": "array" }, { "type": "null" }],
+      "title": "User Ids",
+      "description": "ID пользователей"
+    }
+  },
+  "type": "object",
+  "required": ["file_name", "file_format"],
+  "title": "ShareEmailDTO",
+  "x-readme-ref-name": "ShareEmailDTO"
+}

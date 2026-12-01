@@ -1,0 +1,73 @@
+{
+  "native": true,
+  "synthetic": false,
+  "screenshots": false,
+  "requests": 89,
+  "denied": 0,
+  "nonGetBlocked": 0,
+  "apiStatus": {
+    "200": 42
+  },
+  "observations": {
+    "report375": {
+      "overflow": 0,
+      "overview": true,
+      "rows": 25,
+      "chat": true,
+      "busy": "true",
+      "alerts": 0,
+      "autoSummaryOff": true
+    },
+    "report1280": {
+      "overflow": 0,
+      "overview": true,
+      "rows": 25,
+      "chat": true,
+      "busy": "true",
+      "alerts": 0,
+      "autoSummaryOff": true
+    },
+    "savedMetadata": {
+      "/llm/history": {
+        "status": 200,
+        "turns": 2,
+        "failed": 2,
+        "pending": false
+      },
+      "/llm/summary": {
+        "status": 200,
+        "present": true
+      }
+    },
+    "controls": {
+      "pageSizes": 3,
+      "next": 1,
+      "severity": 1
+    },
+    "pagination": {
+      "before": 25,
+      "after": 25,
+      "offset": null,
+      "nextEnabled": true
+    },
+    "reload": {
+      "overview": true,
+      "busy": "true",
+      "draftCleared": true
+    },
+    "accountDisclosure": {
+      "accountRoute": true,
+      "passwordInputs": 0,
+      "providerDisclosure": 0,
+      "horizontalOverflow": 0
+    }
+  },
+  "runnerErrors": [
+    {
+      "step": "chatDraft",
+      "type": "TimeoutError"
+    }
+  ],
+  "privateStorageRetained": true,
+  "browserClosed": true
+}

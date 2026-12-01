@@ -1,0 +1,63 @@
+{
+  "finished_at_utc": "2026-10-27T06:01:49.783954Z",
+  "task_progress_comment_id": "07b9d74c-f544-4f15-b3a4-0b7f3c37cedc",
+  "results": [
+    {
+      "doc": 8,
+      "saved_body_sha256_matches": true,
+      "inert_full_payload_matches": true
+    },
+    {
+      "doc": 15,
+      "saved_body_sha256_matches": true,
+      "inert_full_payload_matches": true
+    },
+    {
+      "doc": 16,
+      "saved_body_sha256_matches": true,
+      "inert_full_payload_matches": true
+    }
+  ],
+  "text_checks": [
+    {
+      "path": "docs/public-timeout-20261027-doc15-working-full.md",
+      "utf8_lf_no_trailing_whitespace": true
+    },
+    {
+      "path": "docs/public-timeout-20261027-doc16-working-full.md",
+      "utf8_lf_no_trailing_whitespace": true
+    },
+    {
+      "path": "docs/public-timeout-20261027-doc8-working-full.md",
+      "utf8_lf_no_trailing_whitespace": true
+    },
+    {
+      "path": "docs/public-timeout-20261027-full-validate-inputs.json",
+      "utf8_lf_no_trailing_whitespace": true
+    },
+    {
+      "path": "docs/public-timeout-20261027-handoff.md",
+      "utf8_lf_no_trailing_whitespace": true
+    },
+    {
+      "path": "docs/public-timeout-20261027-preparation.json",
+      "utf8_lf_no_trailing_whitespace": true
+    },
+    {
+      "path": "docs/public-timeout-20261027-prepare.py",
+      "utf8_lf_no_trailing_whitespace": true
+    },
+    {
+      "path": "docs/public-timeout-20261027-source-snapshot.json",
+      "utf8_lf_no_trailing_whitespace": true
+    }
+  ],
+  "source_changes_since_nonatomic_snapshot": [],
+  "source_freeze_or_independent_GO_claimed": false,
+  "mcp_raw_validate_calls": 0,
+  "proposal_apply_submit_approve_calls": 0,
+  "native_work_claims": 0,
+  "real_requests_this_lane": 0,
+  "app_test_runs_this_lane": 0,
+  "hold": true
+}

@@ -1,0 +1,423 @@
+{
+  "agent_instructions": {
+    "before_start": [
+      "Прочитай `AGENTS.md`, `docs/rpd.refactoring.md`, `docs/reports/KUBB_FIRST_PORTS_ADAPTERS_MAPPERS_AUDIT.md`, `docs/tasks/tasks.kubb.json` и `docs/progress.md`.",
+      "Выбери ОДНУ задачу со статусом `pending` и наивысшим приоритетом.",
+      "Проверь, что все `dependencies` выбранной задачи имеют статус `done`."
+    ],
+    "during_work": [
+      "Работай только над выбранной задачей и не смешивай несколько wave cleanup/refactor в одном проходе.",
+      "Сохраняй пользовательское поведение и import/public contracts, пока в том же diff не переведены все consumers выбранного слоя.",
+      "Удаляй только те слои, которые в аудите отмечены как `явно не оправдано` или `нейтральные boundary shims`, либо явно указаны в задаче.",
+      "Не трогай justified mappers, schema-gap shields, transport boundaries и websocket/query orchestration без отдельного указания задачи.",
+      "Если adapter/port/shim можно убрать, в том же diff переведи consumers на прямой import из feature public API или реального owner-модуля.",
+      "`feature-internals.ts` не заменяй новым super-barrel; переводи consumers на direct feature public APIs.",
+      "Не добавляй новые adapters/ports/shims как замену удаляемому boilerplate без отдельного архитектурного оправдания.",
+      "Generated Kubb файлы не редактируй вручную; generated contracts остаются transport source-of-truth."
+    ],
+    "before_finish": [
+      "Выполни ВСЕ `test_steps` из задачи.",
+      "Меняй `status` на `done` только после успешной проверки.",
+      "Добавь короткий summary в `docs/progress.md`.",
+      "Не удаляй задачи и не меняй их формулировки без отдельного запроса."
+    ]
+  },
+  "tasks": [
+    {
+      "id": "TASK-KUBB-001",
+      "category": "analysis",
+      "priority": "critical",
+      "description": "Собрать migration register по текущим query/mutation модулям и разделить их на классы A/B/C из `docs/rpd.refactoring.md`.",
+      "acceptance_criteria": [
+        "В репозитории есть артефакт с классификацией текущих query/mutation модулей по классам A/B/C.",
+        "Для каждого high-risk модуля указана причина, почему его нельзя заменять direct generated hook.",
+        "В артефакте выделены low-risk кандидаты для первых волн миграции."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить, что классификация покрывает `src/features/**/model/api/**`, relevant page-level hooks и shared query helpers.",
+        "Шаг 2: Выборочно сверить минимум 5 модулей с реальным кодом и убедиться, что класс определен корректно.",
+        "Шаг 3: Убедиться, что документ явно связывает классы модулей с wave-планом из `docs/rpd.refactoring.md`."
+      ],
+      "dependencies": [],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-002",
+      "category": "infrastructure",
+      "priority": "critical",
+      "description": "Актуализировать `kubb.config.ts` под целевую миграционную модель: безопасный `pluginOas`, явные настройки `pluginReactQuery`, сохранение кастомного `request-client`.",
+      "acceptance_criteria": [
+        "`kubb.config.ts` отражает целевую migration strategy из RPD и не содержит опасных/неподтвержденных опций.",
+        "`pluginReactQuery` явно задает только нужные типы generated hooks и не генерирует лишний surface без потребителя.",
+        "Конфиг остается совместим с кастомным `request-client` и текущей схемой генерации."
+      ],
+      "test_steps": [
+        "Шаг 1: Сверить обновленный конфиг с официальной документацией Kubb через Context7 или официальные docs.",
+        "Шаг 2: Выполнить `pnpm exec kubb generate --config kubb.config.ts`.",
+        "Шаг 3: Выполнить `pnpm run typecheck` и убедиться, что только конфигурационные изменения не ломают репозиторий."
+      ],
+      "dependencies": ["TASK-KUBB-001"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-003",
+      "category": "infrastructure",
+      "priority": "critical",
+      "description": "Зафиксировать единую query key strategy для generated/manual query layer и закрыть конфликт форматов ключей.",
+      "acceptance_criteria": [
+        "Выбран и реализован единый формат query keys для generated и manual слоя.",
+        "Shared utilities для `invalidateQueries`/`setQueryData`/predicate matching работают с выбранной стратегией.",
+        "Нет неконтролируемого сосуществования двух несовместимых форматов ключей."
+      ],
+      "test_steps": [
+        "Шаг 1: Сгенерировать Kubb output и проверить форму generated query keys на нескольких representative endpoint-ах.",
+        "Шаг 2: Проверить совместимость `src/shared/api/query-key-utils.ts` и feature-specific query key helpers с новым форматом.",
+        "Шаг 3: Выполнить `pnpm run typecheck` и релевантные tests/query assertions, если они есть."
+      ],
+      "dependencies": ["TASK-KUBB-002"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-004",
+      "category": "infrastructure",
+      "priority": "high",
+      "description": "Упростить и стабилизировать pipeline генерации: scripts/package commands/docs должны соответствовать новой remote-schema и codegen модели.",
+      "acceptance_criteria": [
+        "Команды генерации воспроизводимы и соответствуют фактическому способу получения OpenAPI схемы.",
+        "В репозитории нет устаревших scripts/описаний, противоречащих текущему `kubb.config.ts`.",
+        "Поток `generate -> typecheck` документирован и выполняется локально."
+      ],
+      "test_steps": [
+        "Шаг 1: Проверить `package.json` и связанные scripts на соответствие реальному pipeline генерации.",
+        "Шаг 2: Выполнить актуальную команду генерации и затем `pnpm run typecheck`.",
+        "Шаг 3: Проверить, что документация/комментарии в репозитории не описывают больше удаленный legacy pipeline."
+      ],
+      "dependencies": ["TASK-KUBB-003"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-005",
+      "category": "documentation",
+      "priority": "high",
+      "description": "Задокументировать правила использования generated query primitives: когда допустим direct generated hook, а когда обязателен feature-level adapter.",
+      "acceptance_criteria": [
+        "Есть документ или раздел docs с правилами A/B/C-моделей использования generated query layer.",
+        "В правилах отдельно описаны простые reads, thin wrappers и complex mutations.",
+        "Документация опирается на реальные примеры из кода проекта."
+      ],
+      "test_steps": [
+        "Шаг 1: Открыть документ и проверить наличие критериев для классов A/B/C.",
+        "Шаг 2: Убедиться, что в документе есть минимум по одному примеру для direct generated use, thin wrapper и manual orchestration.",
+        "Шаг 3: Сверить документ с `docs/rpd.refactoring.md` и убедиться, что они не противоречат друг другу."
+      ],
+      "dependencies": ["TASK-KUBB-003"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-006",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Мигрировать low-risk auth и notifications read hooks на generated query primitives без изменения пользовательского поведения.",
+      "acceptance_criteria": [
+        "Простые auth/notifications reads больше не собирают вручную `queryFn` поверх raw client function там, где это не нужно.",
+        "Доменные имена и текущий UI-contract сохранены.",
+        "Проверены `enabled`, `staleTime`, error handling и query key behavior."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Прогнать релевантные tests или targeted smoke-check для auth/notifications read сценариев.",
+        "Шаг 3: Сверить diff и убедиться, что не затронуты complex mutation/cache модули."
+      ],
+      "dependencies": ["TASK-KUBB-005"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-007",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Мигрировать low-risk company и projects read hooks на generated query primitives, сохранив существующие query key contracts.",
+      "acceptance_criteria": [
+        "Простые company/projects reads переведены на generated `QueryOptions` и/или generated hooks.",
+        "Feature-level файлы сохраняются только там, где добавляют доменное имя, `enabled`, `select` или error mapping.",
+        "Инвалидация и cache matching по company/project query keys продолжают работать."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Проверить representative company/project read сценарии и related query key helpers.",
+        "Шаг 3: Убедиться, что generated/manual query keys остаются совместимыми."
+      ],
+      "dependencies": ["TASK-KUBB-006"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-008",
+      "category": "refactor",
+      "priority": "medium",
+      "description": "Мигрировать low-risk integrations и ai-chat read hooks на generated query primitives, не ломая page-level consumers.",
+      "acceptance_criteria": [
+        "Простые reads в integrations/ai-chat больше не дублируют ручной transport/query boilerplate.",
+        "Page-level consumers получают прежние данные и loading/error semantics.",
+        "Нет лишнего распространения инфраструктурных generated имен в UI-слой."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Прогнать релевантные tests или targeted smoke-check по integrations/ai-chat сценариям.",
+        "Шаг 3: Проверить, что page-level query keys и enabled logic не деградировали."
+      ],
+      "dependencies": ["TASK-KUBB-007"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-009",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Перевести medium-risk meeting read hooks и adapters на generated query primitives, сохранив thin-wrapper модель там, где нужна доменная логика.",
+      "acceptance_criteria": [
+        "Meeting read hooks больше не дублируют transport/query boilerplate там, где это можно заменить generated primitives.",
+        "Adapters с `enabled`, `select`, derived state и page-specific semantics остаются явными и читаемыми.",
+        "Meeting-related query key predicates продолжают корректно матчиться."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Прогнать релевантные tests или targeted smoke-check для meeting read flows.",
+        "Шаг 3: Проверить, что page-level hooks и shared predicates по meetings не сломаны."
+      ],
+      "dependencies": ["TASK-KUBB-008"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-010",
+      "category": "refactor",
+      "priority": "medium",
+      "description": "Мигрировать simple write flows на generated mutation primitives там, где нет optimistic cache choreography.",
+      "acceptance_criteria": [
+        "Простые мутации не собирают вручную transport boilerplate без необходимости.",
+        "Feature-level wrappers сохраняют доменные имена и onSuccess/onError semantics, если они важны.",
+        "Миграция не затрагивает complex mutations класса C."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Проверить representative simple mutation flows и их invalidation behavior.",
+        "Шаг 3: Убедиться, что complex mutation модули не были затронуты этим шагом."
+      ],
+      "dependencies": ["TASK-KUBB-009"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-011",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Актуализировать company/project/notifications mutations: использовать generated transport primitives, но сохранить текущую invalidation-логику и доменные адаптеры.",
+      "acceptance_criteria": [
+        "Mutation hooks в этих доменах используют generated transport/mutation primitives настолько, насколько это возможно без потери поведения.",
+        "Инвалидация по query keys остается совместимой с выбранной query key strategy.",
+        "UI-слой не начинает напрямую зависеть от инфраструктурных generated имен."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Проверить representative invalidation flows после company/project/notifications writes.",
+        "Шаг 3: Убедиться, что mutation side-effects эквивалентны прежнему поведению."
+      ],
+      "dependencies": ["TASK-KUBB-010"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-012",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Перевести complex meeting/participants mutations на generated transport primitives без потери optimistic update, rollback и predicate-based cache logic.",
+      "acceptance_criteria": [
+        "Complex meeting/participants mutations сохраняют прежнее cache behavior и пользовательские сценарии.",
+        "Сокращен ручной transport boilerplate, но orchestration-логика не деградировала.",
+        "Есть явное подтверждение паритета поведения для optimistic update/rollback flows."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Прогнать релевантные tests или targeted checks по delete/update/add meeting/participants flows.",
+        "Шаг 3: Сверить optimistic update и rollback semantics с исходным поведением."
+      ],
+      "dependencies": ["TASK-KUBB-011"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-013",
+      "category": "cleanup",
+      "priority": "high",
+      "description": "Удалить мертвые ручные query wrappers, устаревшие shared helpers и лишний boilerplate, который стал избыточен после миграции.",
+      "acceptance_criteria": [
+        "В проекте не осталось очевидно мертвых manual query wrappers, дублирующих generated primitives.",
+        "Shared helpers либо удалены, либо сведены к тем, что реально поддерживают доменные сценарии.",
+        "Импортная поверхность стала проще и не содержит legacy обходных путей."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Проверить поиск по репозиторию на основные legacy wrappers/shims и убедиться, что остатки осознанны.",
+        "Шаг 3: Выполнить `pnpm run build`."
+      ],
+      "dependencies": ["TASK-KUBB-012"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-014",
+      "category": "verification",
+      "priority": "critical",
+      "description": "Провести финальную верификацию migration track и зафиксировать post-migration contract generated/manual query layer.",
+      "acceptance_criteria": [
+        "Сборка, typecheck и генерация проходят в актуальном состоянии репозитория.",
+        "Есть финальный summary по тому, какие зоны переведены на codegen полностью, какие остались thin wrappers и какие сознательно остались manual.",
+        "Документация и `docs/progress.md` отражают итоговое состояние migration track."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm exec kubb generate --config kubb.config.ts`.",
+        "Шаг 2: Выполнить `pnpm run typecheck` и `pnpm run build`.",
+        "Шаг 3: Проверить, что финальный отчет явно фиксирует remaining manual boundaries и причины их сохранения."
+      ],
+      "dependencies": ["TASK-KUBB-013"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-015",
+      "category": "analysis",
+      "priority": "critical",
+      "description": "Подготовить execution matrix cleanup-track на основе `docs/reports/KUBB_FIRST_PORTS_ADAPTERS_MAPPERS_AUDIT.md`: зафиксировать точные группы файлов для удаления, схлопывания и прямой замены imports, отдельно подтвердив keep-зоны для justified layers.",
+      "acceptance_criteria": [
+        "Есть обновленный execution artifact или явное дополнение к существующему audit/RPD, где каждая cleanup-волна связана с конкретными файлами и consumers.",
+        "Отдельно перечислены слои, которые не входят в cleanup, потому что они являются schema-gap shields, domain/UI mappers или реальными infrastructure boundaries.",
+        "Для `feature-internals.ts` выделен список основных consumer-групп, чтобы дальнейшие задачи не шли вслепую."
+      ],
+      "test_steps": [
+        "Шаг 1: Сверить execution matrix с `docs/reports/KUBB_FIRST_PORTS_ADAPTERS_MAPPERS_AUDIT.md` и убедиться, что cleanup охватывает все группы `явно не оправдано`, `нейтральные boundary shims` и `feature-internals.ts`.",
+        "Шаг 2: Выборочно проверить минимум 8 файлов из разных групп и убедиться, что keep/remove verdict не противоречит реальному коду.",
+        "Шаг 3: Убедиться, что execution matrix не включает justified schema-gap shields и domain mappers."
+      ],
+      "dependencies": ["TASK-KUBB-014"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-016",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Удалить low-risk unjustified feature adapters/ports: trivial access-token, current-user, role/error context и похожие thin wrappers, сразу переведя всех consumers на прямые imports из реальных owner-модулей.",
+      "acceptance_criteria": [
+        "Удалены low-risk unjustified layers из notifications, ai-chat, projects user context, help-center current user, integrations auth role/error, upload-meeting current user и meetings token helpers.",
+        "Consumers больше не импортируют удаленные adapters/ports и используют прямые imports из feature public APIs или owner-модулей.",
+        "Не затронуты justified mappers, schema-gap shields и transport/websocket boundaries."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Проверить поиском по репозиторию, что импорты удаленных low-risk adapters/ports больше не встречаются.",
+        "Шаг 3: Выборочно открыть несколько обновленных consumers и убедиться, что замена действительно ведет к реальному owner-модулю, а не к новому shim."
+      ],
+      "dependencies": ["TASK-KUBB-015"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-017",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Убрать оставшийся unjustified feature-level boilerplate и thin registries: auth page forms registry, projects company users wrapper и сопутствующие мелкие no-op helpers вроде лишних runtime guards поверх strong generated contracts.",
+      "acceptance_criteria": [
+        "Удалены unjustified thin wrappers и registries, которые не добавляют доменной логики.",
+        "Сопутствующие мелкие no-op helpers вроде лишнего `isCompanyUsersResponse` убраны там, где generated Kubb contract уже строгий.",
+        "Feature public API после cleanup остается читаемым и не заменяется новым adapter-layer."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Проверить поиском, что thin wrapper файлы из этой волны либо удалены, либо перестали использоваться.",
+        "Шаг 3: Выборочно сверить минимум 3 обновленных места с generated Kubb contracts и убедиться, что direct/owner import не ухудшил type-safety."
+      ],
+      "dependencies": ["TASK-KUBB-016"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-018",
+      "category": "refactor",
+      "priority": "high",
+      "description": "Удалить neutral app/pages/provider boundary shims и перевести consumers на прямые imports из реальных app/pages/features public APIs.",
+      "acceptance_criteria": [
+        "Убраны neutral shims в `src/app/model/adapters/**`, `src/app/providers/**/model/adapters/**`, `src/pages/utils/auth/model/adapters/**` и аналогичных app/pages re-export слоях, где они были лишней абстракцией.",
+        "Router/layout/theme/app consumers импортируют реальные owner-модули напрямую.",
+        "Не создан новый app-level shim взамен удаленных файлов."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Выполнить `pnpm run build`, так как import blast radius этой волны высокий.",
+        "Шаг 3: Проверить поиском, что импорты удаленных app/pages/provider shims отсутствуют."
+      ],
+      "dependencies": ["TASK-KUBB-017"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-019",
+      "category": "refactor",
+      "priority": "medium",
+      "description": "Удалить neutral feature/shared shims в `features` и `shared/ui`: participants shared shims, upload-meeting shared shims, integrations neutral shims, dashboard-shell shim и internal shared-ui model adapters, где это просто import boilerplate.",
+      "acceptance_criteria": [
+        "Neutral shims из feature/shared зон убраны там, где они не скрывали реальную границу или поведение.",
+        "Связанные boundary-файлы и consumers переведены на прямые owner imports в том же diff.",
+        "Shared UI и feature modules продолжают компилироваться без новых обходных abstraction layers."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Проверить поиском, что imports удаленных neutral feature/shared shims больше не встречаются.",
+        "Шаг 3: Выборочно открыть минимум 5 измененных consumers в `features` и `shared/ui` и убедиться, что direct imports не нарушили intended ownership."
+      ],
+      "dependencies": ["TASK-KUBB-018"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-020",
+      "category": "refactor",
+      "priority": "critical",
+      "description": "Полностью устранить `src/pages/dashboard/model/adapters/feature-internals.ts`: перевести всех consumers на direct feature public APIs, обновить barrels и удалить page-level super-barrel.",
+      "acceptance_criteria": [
+        "`src/pages/dashboard/model/adapters/feature-internals.ts` удален.",
+        "Все бывшие consumers используют прямые imports из `@/features/**` или других реальных public APIs.",
+        "Не создан новый аналогичный super-barrel взамен `feature-internals.ts`."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Выполнить `pnpm run build`, потому что затрагивается широкий набор page-level consumers и типов.",
+        "Шаг 3: Проверить поиском, что импорт `@/pages/dashboard/model/adapters/feature-internals` больше не встречается в репозитории."
+      ],
+      "dependencies": ["TASK-KUBB-019"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-021",
+      "category": "cleanup",
+      "priority": "high",
+      "description": "Удалить мертвые файлы, устаревшие exports и комментарии после cleanup волн, а также привести feature public barrels и docs references в согласованное состояние.",
+      "acceptance_criteria": [
+        "После удаления unjustified layers и shims не осталось dangling exports, мертвых port types и stale comments про старые import paths.",
+        "Feature public barrels отражают новую прямую import-модель и не содержат обходных legacy re-export patterns без необходимости.",
+        "Документы `docs/reports/KUBB_FIRST_PORTS_ADAPTERS_MAPPERS_AUDIT.md`, `docs/rpd.refactoring.md` и/или `docs/progress.md` не противоречат фактическому состоянию cleanup-track."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Проверить поиском по репозиторию основные удаленные пути/символы и убедиться, что остатки либо отсутствуют, либо явно оправданы.",
+        "Шаг 3: Выборочно открыть обновленные barrels/comments и убедиться, что они больше не ссылаются на `feature-internals` и удаленные shims."
+      ],
+      "dependencies": ["TASK-KUBB-020"],
+      "status": "done"
+    },
+    {
+      "id": "TASK-KUBB-022",
+      "category": "verification",
+      "priority": "critical",
+      "description": "Провести финальную верификацию cleanup-track и зафиксировать post-cleanup contract: какие adapters/ports/mappers осознанно остались, а какие были удалены как лишний boilerplate.",
+      "acceptance_criteria": [
+        "Typecheck и build проходят в актуальном состоянии репозитория после cleanup-track.",
+        "Есть финальный summary по оставшимся justified layers и по удаленным unjustified/neutral shims.",
+        "Документация и `docs/progress.md` отражают финальное состояние cleanup-track."
+      ],
+      "test_steps": [
+        "Шаг 1: Выполнить `pnpm run typecheck`.",
+        "Шаг 2: Выполнить `pnpm run build`.",
+        "Шаг 3: Проверить, что финальный summary явно фиксирует remaining justified layers и причины их сохранения."
+      ],
+      "dependencies": ["TASK-KUBB-021"],
+      "status": "done"
+    }
+  ]
+}

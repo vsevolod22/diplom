@@ -1,0 +1,268 @@
+{
+  "schemaVersion": 1,
+  "scope": "native-public8081-report-automation",
+  "attemptId": "25544b30-2211-41b2-bfc8-190864c3d4b0",
+  "runId": "28708110-971e-4a1f-aafa-bcd08fb597ca",
+  "origin": "http://127.0.0.1:8081",
+  "actuallyRun": true,
+  "startedAt": "2026-10-31T16:59:42.445Z",
+  "finishedAt": "2026-10-31T17:01:01.807Z",
+  "scanReceipt": {
+    "scanId": "902b37fa-90ac-4d8c-894d-056a2f9c098e",
+    "launchHttpStatus": 202,
+    "receiptAccepted": true
+  },
+  "guard": {
+    "blockedRequests": 0,
+    "benignAborts": 0,
+    "overflow": 0,
+    "events": []
+  },
+  "mode": "full",
+  "maxAccounts": 1,
+  "maxScans": 1,
+  "maxGenerationPosts": 4,
+  "requiredChecks": [
+    "secret",
+    "sbom",
+    "vuln",
+    "config"
+  ],
+  "generationWaitMs": 135000,
+  "metadataWaitMs": 45000,
+  "generationAdmissions": {
+    "total": 1,
+    "summaryPosts": 1,
+    "chatPosts": 0,
+    "translationPosts": 0,
+    "halted": true
+  },
+  "requiredCases": [
+    "tooling",
+    "owner_registration",
+    "preferences_original",
+    "native_scan",
+    "estimate",
+    "coverage_click",
+    "report",
+    "always_open_chat",
+    "summary_initial_missing",
+    "summary",
+    "chat_1",
+    "chat_2",
+    "history_reload",
+    "summary_reload_no_post",
+    "summary_reload_restore",
+    "preferences_ru",
+    "translation",
+    "translation_toggle",
+    "preferences_fresh_context",
+    "fresh_login",
+    "history_fresh_login",
+    "summary_fresh_login_restore",
+    "anonymous_denial",
+    "settings_owner_isolation",
+    "preservation",
+    "safety"
+  ],
+  "passiveSummaryReads": 2,
+  "summaryRetention": "durable-owner-scan",
+  "admittedSummaryObservation": {
+    "admitted": true,
+    "consumption": "UNKNOWN",
+    "capture": "ERROR_CAPTURED",
+    "code": "LLM_HTTP_ERROR",
+    "httpStatus": 502,
+    "errorCode": "LLM_INVALID_RESPONSE",
+    "providerDiagnostic": {
+      "phase": "grounding",
+      "reason": "unknown_identifier"
+    },
+    "deliveryKind": "http-error",
+    "runnerLine": 383
+  },
+  "policy": {
+    "model": "dots-studio/dots-3-note-preview:free",
+    "endpoint": "atlas-cloud/fp8",
+    "retention": "no-training",
+    "freeOnly": true,
+    "noFallback": true,
+    "automationRevision": "report-automation-v4-remediation"
+  },
+  "serverEgressIndependentlyObserved": false,
+  "billingIndependentlyVerified": false,
+  "semanticAccuracy": "unverified-requires-memory-only-human-review",
+  "ownershipScope": "fresh-owner-login-and-anonymous-denial-not-foreign-owner",
+  "preferenceScope": "same-owner-browser-local-and-empty-context-not-foreign-owner",
+  "payloadArtifacts": false,
+  "credentialsPersisted": false,
+  "screenshots": false,
+  "har": false,
+  "storageState": false,
+  "createdRuntimeDataAutomaticallyDeleted": false,
+  "cases": {
+    "tooling": {
+      "status": "PASS",
+      "code": "VERIFIED"
+    },
+    "owner_registration": {
+      "status": "PASS",
+      "code": "VERIFIED"
+    },
+    "preferences_original": {
+      "status": "PASS",
+      "code": "VERIFIED",
+      "explicitConsent": true,
+      "noAdditionalPosts": true
+    },
+    "native_scan": {
+      "status": "PASS",
+      "code": "VERIFIED",
+      "scanId": "902b37fa-90ac-4d8c-894d-056a2f9c098e",
+      "digest": "sha256:01393fe5a51489b63da0ab51aa8e0a7ff9990132917cf20cfc3d46f5e36c0e48",
+      "platform": "linux/amd64",
+      "state": "completed"
+    },
+    "estimate": {
+      "status": "PASS",
+      "code": "VERIFIED"
+    },
+    "coverage_click": {
+      "status": "PASS",
+      "code": "VERIFIED",
+      "noAdditionalPosts": true
+    },
+    "report": {
+      "status": "PASS",
+      "code": "VERIFIED",
+      "pages": 4,
+      "vulnerabilities": 161
+    },
+    "always_open_chat": {
+      "status": "PASS",
+      "code": "VERIFIED"
+    },
+    "summary_initial_missing": {
+      "status": "PASS",
+      "code": "VERIFIED",
+      "httpStatus": 404,
+      "errorCode": "LLM_SUMMARY_MISSING"
+    },
+    "summary": {
+      "status": "BLOCKED",
+      "code": "LLM_HTTP_ERROR",
+      "httpStatus": 502,
+      "errorCode": "LLM_INVALID_RESPONSE",
+      "providerDiagnostic": {
+        "phase": "grounding",
+        "reason": "unknown_identifier"
+      },
+      "deliveryKind": "http-error",
+      "runnerLine": 383
+    },
+    "chat_1": {
+      "status": "BLOCKED",
+      "code": "PROVIDER_STOP_NO_RETRY",
+      "httpStatus": 502,
+      "providerDiagnostic": {
+        "phase": "grounding",
+        "reason": "unknown_identifier"
+      },
+      "runnerLine": 882
+    },
+    "chat_2": {
+      "status": "BLOCKED",
+      "code": "PROVIDER_STOP_NO_RETRY",
+      "httpStatus": 502,
+      "providerDiagnostic": {
+        "phase": "grounding",
+        "reason": "unknown_identifier"
+      },
+      "runnerLine": 882
+    },
+    "history_reload": {
+      "status": "BLOCKED",
+      "code": "PREREQUISITE_UNAVAILABLE",
+      "runnerLine": 918
+    },
+    "summary_reload_no_post": {
+      "status": "BLOCKED",
+      "code": "PREREQUISITE_UNAVAILABLE",
+      "runnerLine": 904
+    },
+    "summary_reload_restore": {
+      "status": "BLOCKED",
+      "code": "PREREQUISITE_UNAVAILABLE",
+      "runnerLine": 912
+    },
+    "preferences_ru": {
+      "status": "BLOCKED",
+      "code": "PROVIDER_STOP_NO_RETRY",
+      "runnerLine": 924
+    },
+    "translation": {
+      "status": "BLOCKED",
+      "code": "PROVIDER_STOP_NO_RETRY",
+      "httpStatus": 502,
+      "providerDiagnostic": {
+        "phase": "grounding",
+        "reason": "unknown_identifier"
+      },
+      "runnerLine": 930
+    },
+    "translation_toggle": {
+      "status": "BLOCKED",
+      "code": "PREREQUISITE_UNAVAILABLE",
+      "runnerLine": 957
+    },
+    "preferences_fresh_context": {
+      "status": "BLOCKED",
+      "code": "PREREQUISITE_UNAVAILABLE",
+      "runnerLine": 978
+    },
+    "fresh_login": {
+      "status": "BLOCKED",
+      "code": "PREREQUISITE_UNAVAILABLE",
+      "runnerLine": 973
+    },
+    "history_fresh_login": {
+      "status": "BLOCKED",
+      "code": "PREREQUISITE_UNAVAILABLE",
+      "runnerLine": 986
+    },
+    "summary_fresh_login_restore": {
+      "status": "BLOCKED",
+      "code": "PREREQUISITE_UNAVAILABLE",
+      "runnerLine": 993
+    },
+    "anonymous_denial": {
+      "status": "PASS",
+      "code": "VERIFIED",
+      "httpStatus": 401,
+      "noAdditionalPosts": true
+    },
+    "settings_owner_isolation": {
+      "status": "BLOCKED",
+      "code": "SECOND_OWNER_NOT_AUTHORIZED"
+    },
+    "preservation": {
+      "status": "PASS",
+      "code": "VERIFIED",
+      "costMicros": 0,
+      "countsUnchanged": true,
+      "originalUnchanged": true
+    },
+    "safety": {
+      "status": "PASS",
+      "code": "VERIFIED",
+      "accountsCreated": 1,
+      "scanLaunches": 1,
+      "chatPosts": 0,
+      "translationPosts": 0,
+      "blockedRequests": 0,
+      "pageErrors": 0,
+      "browserClosed": true,
+      "nativeScanMayRemainActive": false
+    }
+  }
+}

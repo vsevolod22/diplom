@@ -1,0 +1,103 @@
+{
+  "tabs": {
+    "users": "Users",
+    "roles": "Roles"
+  },
+  "member_add": {
+    "title": "Add member"
+  },
+  "member_edit": {
+    "title": "Edit details"
+  },
+  "form": {
+    "full_name": "Full name",
+    "full_name_placeholder": "Enter full name",
+    "corporate_email": "Corporate email",
+    "corporate_email_placeholder": "Enter corporate email",
+    "position": "Position",
+    "position_placeholder": "Enter position",
+    "role": "Role",
+    "role_placeholder": "Select role"
+  },
+  "validation": {
+    "full_name": "Enter full name",
+    "corporate_email": "Enter a valid email",
+    "position": "Select a position",
+    "role": "Select a role"
+  },
+  "errors": {
+    "fill_required": "Fill in required fields",
+    "invalid_email": "Enter a valid email",
+    "user_not_found": "User not found",
+    "multiple_users": "Multiple users found, refine the email",
+    "add_member_failed": "Failed to add member",
+    "company_load_failed": "Failed to load company data.",
+    "no_company_assigned": "No company specified for the current user. Contact the administrator."
+  },
+  "actions": {
+    "saving": "Saving...",
+    "save": "Save"
+  },
+  "overview": {
+    "add_member": "Add",
+    "members_title": "Members",
+    "error": {
+      "title": "Failed to load company",
+      "retry": "Retry"
+    }
+  },
+  "roles": {
+    "admin": {
+      "title": "Administrator",
+      "permissions": {
+        "meetings": { "scope": "For all meetings", "description": "Create, edit, delete, share" },
+        "projects": { "scope": "For all projects", "description": "Create, edit, change status, delete" },
+        "comments": { "scope": "For all comments:", "description": "Write, quote, delete, reply" },
+        "access": { "scope": "Access for all meetings and projects:", "description": "Add, remove" },
+        "users": { "scope": "Users:", "description": "Invite, edit, delete, change roles" },
+        "integrations": { "scope": "Integrations:", "description": "Configure, provide data" }
+      }
+    },
+    "member": {
+      "title": "User",
+      "permissions": {
+        "meetings": { "scope": "For own meetings", "description": "Create, edit, delete, share" },
+        "projects": { "scope": "For own projects", "description": "Create, edit, change status, delete" },
+        "comments": { "scope": "For own comments:", "description": "Write, quote, delete, reply" },
+        "access": { "scope": "Access for own meetings and projects:", "description": "Add, remove" },
+        "users": { "scope": "Users:", "description": "View" },
+        "integrations": { "scope": "Integrations:", "description": "View" }
+      }
+    }
+  },
+  "defaults": {
+    "no_name": "Untitled",
+    "no_description": "No description",
+    "company_name": "Company",
+    "no_description_fallback": "No description."
+  },
+  "user_card": {
+    "actions": "Member actions",
+    "edit": "Edit",
+    "delete": "Delete",
+    "email": "Email",
+    "position": "Position",
+    "no_position": "Not specified"
+  },
+  "guard": {
+    "access_limited": "Access limited",
+    "no_company_title": "You haven't been added to a company yet",
+    "contact_admin": "Please contact your company administrator",
+    "refresh": "Refresh",
+    "refreshing": "Refreshing...",
+    "logout": "Log out"
+  },
+  "member_delete": {
+    "title": "Remove member?",
+    "description": "Are you sure you want to remove {{name}} from the company? Their access will be stopped.",
+    "confirm": "Remove",
+    "processing": "Removing...",
+    "cancel": "Cancel",
+    "self_forbidden": "You can't remove yourself from the company"
+  }
+}

@@ -1,0 +1,78 @@
+import { describe, expect, it, vi } from 'vitest';
+import { loadScanReportEvidence } from '@/pages/scans/loadScanComparison';
+import { parseScanReportEvidence, scanReportEvidenceHash } from '@/pages/scans/scanReportEvidence';
+import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
+import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
+import { compareDemoIds } from '@/shared/api/scans/scanComparisonFixture';
+
+const target = { kind: 'vuln', findingId: 'a-CVE-2099-1001' } as const;
+const signal = () => new AbortController().signal;
+
+describe('scan report evidence links', () => {
+  it('keeps the full SBOM tuple, including URL punctuation', () => {
+    const evidence = {
+      kind: 'sbom',
+      row: { ecosystem: 'npm', name: '@team/x+y', version: '1.0+build' },
+    } as const;
+    expect(parseScanReportEvidence(scanReportEvidenceHash(evidence))).toEqual(evidence);
+    expect(parseScanReportEvidence('#scan-report-vulnerabilities')).toBeUndefined();
+    expect(parseScanReportEvidence('#scan-evidence?kind=vuln&id=first&id=second')).toBeNull();
+    expect(parseScanReportEvidence('#scan-evidence?kind=sbom&ecosystem=other&name=x&version=y')).toBeNull();
+  });
+
+  it('loads only the selected category and returns only the exact row', async () => {
+    const sbom = vi.fn(fixtureScanTransport.sbom);
+    const result = await loadScanReportEvidence(
+      { ...fixtureScanTransport, sbom },
+      compareDemoIds.a,
+      target,
+      signal(),
+    );
+    expect(result).toMatchObject({
+      kind: 'vuln',
+      row: { findingId: target.findingId, fixedVersion: '2.0.0' },
+    });
+    expect(sbom).not.toHaveBeenCalled();
+    await expect(
+      loadScanReportEvidence(fixtureScanTransport, compareDemoIds.b, target, signal()),
+    ).resolves.toBeNull();
+  });
+
+  it('does not substitute another SBOM version', async () => {
+    const evidence = {
+      kind: 'sbom',
+      row: { ecosystem: 'npm', name: 'example-web', version: '2.0.0' },
+    } as const;
+    await expect(
+      loadScanReportEvidence(fixtureScanTransport, compareDemoIds.a, evidence, signal()),
+    ).resolves.toBeNull();
+    await expect(
+      loadScanReportEvidence(fixtureScanTransport, compareDemoIds.b, evidence, signal()),
+    ).resolves.toMatchObject({
+      kind: 'sbom',
+      row: evidence.row,
+    });
+  });
+
+  it.each([new ScanNotFoundError(), new ScanAccessError(403)])(
+    'conceals unavailable reports (%s)',
+    async (error) => {
+      const get = vi.fn().mockRejectedValue(error);
+      const vuln = vi.fn(fixtureScanTransport.vuln);
+      await expect(
+        loadScanReportEvidence({ ...fixtureScanTransport, get, vuln }, compareDemoIds.a, target, signal()),
+      ).resolves.toBeNull();
+      expect(vuln).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects a row from a report whose platform does not match the confirmed status', async () => {
+    const get = vi.fn(async (id: string) => ({
+      ...(await fixtureScanTransport.get(id)),
+      platform: 'linux/arm64',
+    }));
+    await expect(
+      loadScanReportEvidence({ ...fixtureScanTransport, get }, compareDemoIds.a, target, signal()),
+    ).rejects.toThrow('Inconsistent saved report');
+  });
+});

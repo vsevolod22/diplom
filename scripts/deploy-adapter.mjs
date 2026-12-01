@@ -835,7 +835,8 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     const p=contextPlan(ctx);need(p.phase==='fenced','SNAPSHOT_STAGE');
     const directory=join(p.audit,'snapshots');fs.mkdirSync(directory,{mode:0o700});syncDirectory(p.audit);
     p.snapshots=createAdapterSnapshots({DB:database(),directory,helper:(phase,work)=>backupHelper(p,phase,work),guard:()=>guard(p),record:p.record,
-      historyVersion:p.historyVersion,migrateHistory:p.historyMigration!=='none'});
+      historyVersion:p.historyVersion,migrateHistory:p.historyMigration!=='none',
+      cloneUnchangedSnapshots:!p.migration&&!p.authMigration&&p.historyMigration==='none'});
     p.baseline=await p.snapshots.capture('fenced');assertFourStoreTransition(p.baseline,p.baseline);p.phase='snapshotted';
     return {durable:true,attempt:p.nonce,stores:structuredClone(p.baseline)};
   }

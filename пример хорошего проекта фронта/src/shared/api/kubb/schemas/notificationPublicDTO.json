@@ -1,0 +1,79 @@
+{
+  "properties": {
+    "id": { "type": "string", "title": "Id", "description": "Уникальный идентификатор уведомления" },
+    "eventKey": { "type": "string", "title": "Eventkey", "description": "Ключ события" },
+    "type": {
+      "type": "string",
+      "title": "Type",
+      "description": "Тип уведомления (например, system, action, info)"
+    },
+    "priority": {
+      "type": "integer",
+      "title": "Priority",
+      "description": "Приоритет уведомления (чем выше — тем важнее)"
+    },
+    "status": {
+      "type": "string",
+      "title": "Status",
+      "description": "Статус уведомления (например, unread, read)"
+    },
+    "title": { "type": "string", "title": "Title", "description": "Заголовок уведомления" },
+    "body": { "type": "string", "title": "Body", "description": "Текст уведомления" },
+    "aggregateCount": {
+      "type": "integer",
+      "title": "Aggregatecount",
+      "description": "Количество агрегированных событий"
+    },
+    "createdAt": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Createdat",
+      "description": "Дата и время создания уведомления (ISO строка)"
+    },
+    "context": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Context",
+      "description": "Контекст уведомления (дополнительные данные)"
+    },
+    "actorId": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Actorid",
+      "description": "ID инициатора события"
+    },
+    "actorInfo": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Actorinfo",
+      "description": "Информация об инициаторе"
+    },
+    "producer": { "type": "string", "title": "Producer", "description": "Источник события" },
+    "correlationId": {
+      "type": "string",
+      "title": "Correlationid",
+      "description": "ID для связывания событий"
+    },
+    "idempotencyKey": { "type": "string", "title": "Idempotencykey", "description": "Ключ идемпотентности" },
+    "payload": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Payload",
+      "description": "Полезная нагрузка уведомления"
+    }
+  },
+  "type": "object",
+  "required": [
+    "id",
+    "eventKey",
+    "type",
+    "priority",
+    "status",
+    "title",
+    "body",
+    "aggregateCount",
+    "producer",
+    "correlationId",
+    "idempotencyKey"
+  ],
+  "title": "NotificationPublicDTO",
+  "x-readme-ref-name": "NotificationPublicDTO"
+}

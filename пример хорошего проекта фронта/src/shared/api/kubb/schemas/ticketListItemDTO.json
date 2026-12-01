@@ -1,0 +1,217 @@
+{
+  "properties": {
+    "id": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "Id",
+      "description": "ID тикета (Helpy topic_id)"
+    },
+    "name": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Name",
+      "description": "Заголовок тикета"
+    },
+    "body": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Body",
+      "description": "Тело тикета"
+    },
+    "user_email": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "User Email",
+      "description": "Email отправителя"
+    },
+    "user_name": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "User Name",
+      "description": "Имя отправителя"
+    },
+    "current_status": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Current Status",
+      "description": "Сырой статус Helpy"
+    },
+    "waiting_on": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Waiting On",
+      "description": "Кто отвечает следующим"
+    },
+    "status": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["new", "in_progress", "waiting_company", "resolved"],
+          "title": "TicketFrontendStatus",
+          "x-readme-ref-name": "TicketFrontendStatus"
+        },
+        { "type": "null" }
+      ],
+      "description": "Статус для фронта"
+    },
+    "priority": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["low", "medium", "high", "urgent"],
+          "title": "TicketFrontendPriority",
+          "x-readme-ref-name": "TicketFrontendPriority"
+        },
+        { "type": "null" }
+      ],
+      "description": "Приоритет для фронта"
+    },
+    "helpy_priority": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Helpy Priority",
+      "description": "Сырой приоритет Helpy"
+    },
+    "owner_key": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["operations", "success", "platform"],
+          "title": "TicketOwnerKey",
+          "x-readme-ref-name": "TicketOwnerKey"
+        },
+        { "type": "null" }
+      ],
+      "description": "Категория ответственной команды"
+    },
+    "closed_date": {
+      "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+      "title": "Closed Date",
+      "description": "Дата закрытия"
+    },
+    "forum_id": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "Forum Id",
+      "description": "ID форума в Helpy"
+    },
+    "assigned_user_id": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "Assigned User Id",
+      "description": "ID назначенного агента"
+    },
+    "team_list": {
+      "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+      "title": "Team List",
+      "description": "Теги команды"
+    },
+    "tag_list": {
+      "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+      "title": "Tag List",
+      "description": "Произвольные теги"
+    },
+    "private": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Private",
+      "description": "Приватный тикет"
+    },
+    "created_at": {
+      "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+      "title": "Created At",
+      "description": "Создан"
+    },
+    "updated_at": {
+      "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+      "title": "Updated At",
+      "description": "Обновлён"
+    },
+    "company": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Company",
+      "description": "Компания пользователя"
+    },
+    "position": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Position",
+      "description": "Должность пользователя"
+    },
+    "work_email_meta": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Work Email Meta",
+      "description": "Рабочая почта"
+    },
+    "description": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Description",
+      "description": "Текст обращения без метаданных"
+    },
+    "posts": {
+      "anyOf": [
+        {
+          "items": {
+            "properties": {
+              "id": {
+                "anyOf": [{ "type": "integer" }, { "type": "null" }],
+                "title": "Id",
+                "description": "ID поста в Helpy"
+              },
+              "body": {
+                "anyOf": [{ "type": "string" }, { "type": "null" }],
+                "title": "Body",
+                "description": "Текст сообщения"
+              },
+              "kind": {
+                "anyOf": [{ "type": "string" }, { "type": "null" }],
+                "title": "Kind",
+                "description": "Тип поста: first / reply / note"
+              },
+              "user_id": {
+                "anyOf": [{ "type": "integer" }, { "type": "null" }],
+                "title": "User Id",
+                "description": "ID автора в Helpy"
+              },
+              "created_at": {
+                "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+                "title": "Created At",
+                "description": "Время создания"
+              },
+              "updated_at": {
+                "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+                "title": "Updated At",
+                "description": "Время обновления"
+              }
+            },
+            "additionalProperties": true,
+            "type": "object",
+            "title": "TicketPostDTO",
+            "x-readme-ref-name": "TicketPostDTO"
+          },
+          "type": "array"
+        },
+        { "type": "null" }
+      ],
+      "title": "Posts",
+      "description": "Сообщения и system-уведомления"
+    },
+    "files": {
+      "anyOf": [
+        {
+          "items": {
+            "properties": {
+              "name": { "type": "string", "title": "Name", "description": "Имя файла" },
+              "url": { "type": "string", "title": "Url", "description": "Подписанный URL для скачивания" },
+              "content_type": {
+                "anyOf": [{ "type": "string" }, { "type": "null" }],
+                "title": "Content Type",
+                "description": "MIME-тип файла"
+              }
+            },
+            "type": "object",
+            "required": ["name", "url"],
+            "title": "TicketAttachmentDTO",
+            "x-readme-ref-name": "TicketAttachmentDTO"
+          },
+          "type": "array"
+        },
+        { "type": "null" }
+      ],
+      "title": "Files",
+      "description": "Вложения тикета"
+    }
+  },
+  "additionalProperties": true,
+  "type": "object",
+  "title": "TicketListItemDTO",
+  "x-readme-ref-name": "TicketListItemDTO"
+}

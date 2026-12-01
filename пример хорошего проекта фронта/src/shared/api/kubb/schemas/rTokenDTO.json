@@ -1,0 +1,12 @@
+{
+  "properties": {
+    "refresh_token": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Refresh Token",
+      "description": "Refresh токен для получения нового access токена"
+    }
+  },
+  "type": "object",
+  "title": "RTokenDTO",
+  "x-readme-ref-name": "RTokenDTO"
+}

@@ -1,0 +1,77 @@
+{
+  "dialog": {
+    "title": "Notifications",
+    "open_settings": "Open notification settings",
+    "clear_all": "Clear all"
+  },
+  "group": {
+    "important": "Important",
+    "system": "System",
+    "info": "Info",
+    "show_more": "Show more",
+    "collapse": "Collapse",
+    "empty": "No notifications in this group"
+  },
+  "list": {
+    "empty": "No notifications"
+  },
+  "settings": {
+    "loading": "Loading notification settings",
+    "error": "Failed to load notification settings",
+    "save_error": "Failed to save notification settings",
+    "save_success": "Notification settings saved",
+    "retry": "Retry",
+    "unsupported": "Temporarily unavailable",
+    "groups": {
+      "informational": {
+        "badge": "Informational",
+        "title": "Informational notifications",
+        "description": "Changes and updates that affect all participants in bulk"
+      },
+      "important": {
+        "badge": "Important",
+        "title": "Important notifications",
+        "description": "Situations that directly relate to the participant"
+      },
+      "system": {
+        "badge": "System",
+        "title": "System notifications",
+        "description": "Alerts about data processing failures and other critical situations. Cannot be disabled"
+      }
+    },
+    "items": {
+      "comments": {
+        "title": "Comments",
+        "description": "New comments in meetings, replies to your comments"
+      },
+      "meetings": {
+        "title": "Meetings",
+        "description": "Changes to the transcript and summary in a meeting, editing the date, title, participants"
+      },
+      "projects": {
+        "title": "Projects",
+        "description": "Editing the project title, description, and participants"
+      },
+      "platform_updates": {
+        "title": "Platform updates",
+        "description": "Description and release dates of new functionality on the platform"
+      },
+      "meeting_summary_generation": {
+        "title": "Meeting summary generation",
+        "description": "Notification that processing is complete and the transcript, summary, and to-do list are generated"
+      },
+      "todo_list": {
+        "title": "To-do list",
+        "description": "Assignment or removal of a task from the participant"
+      },
+      "projects_meetings": {
+        "title": "Projects and meetings",
+        "description": "Deletion and creation of a project or meeting"
+      },
+      "roles_access": {
+        "title": "Roles and access",
+        "description": "Changes to a participant's role, adding or removing a participant from a meeting or project"
+      }
+    }
+  }
+}

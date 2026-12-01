@@ -36,8 +36,9 @@ it.each(['negative','ready-detail','malformed','fresh-negative'] as const)('B1/B
   fireEvent.click(preset);
   expect(screen.getByRole('checkbox', { name: 'Возможные секретыПоиск ключей и паролей' })).toBeChecked();
   const consent = screen.getByRole('checkbox', {
-    name: `Подтверждаю выбранную цель и область: ${target} · Поиск секретов`,
+    name: 'Подтверждаю выбранную цель и область. Отметка не запускает проверку.',
   });
+  expect(consent).toHaveAccessibleDescription(`Выбранный образ ${target} Выбранные проверки Поиск секретов`);
   expect(consent).not.toBeChecked();
   if (kind === 'negative') {
     expect(await screen.findByText(/Образ превысил ограничения проверки\./)).toBeVisible();

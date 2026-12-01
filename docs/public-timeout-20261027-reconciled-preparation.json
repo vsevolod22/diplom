@@ -1,0 +1,36 @@
+{
+  "prepared_at_utc": "2026-10-27T06:31:56.123608Z",
+  "documents": [
+    {
+      "doc": 8,
+      "base_version": 6,
+      "path": "docs/public-timeout-20261027-doc8-reconciled-full.md",
+      "bytes": 49191,
+      "sha256": "76dbcf0e351f96d0aa40522d10f38e99b3cc3bb8a1857098605b895bc3e5a2fe",
+      "requirements": 16,
+      "scenarios": 39
+    },
+    {
+      "doc": 15,
+      "base_version": 5,
+      "path": "docs/public-timeout-20261027-doc15-reconciled-full.md",
+      "bytes": 30208,
+      "sha256": "be8eb3b4fb0f7b71d596d64bd93cc2242cc75e49ac050a335f7b2bf4b93e3343",
+      "requirements": 15,
+      "scenarios": 26
+    },
+    {
+      "doc": 16,
+      "base_version": 5,
+      "path": "docs/public-timeout-20261027-doc16-reconciled-full.md",
+      "bytes": 36137,
+      "sha256": "1dba9f59497bd09061ea44264671b2d1f2254010b89778db5e9e51f8a41d531f",
+      "requirements": 16,
+      "scenarios": 23
+    }
+  ],
+  "source_GO": "Coordinator-reported chain SOURCE GO; migration recheck/direct stand test pending",
+  "apply_hold": true,
+  "mcp_validation": "not yet called",
+  "proposals": []
+}

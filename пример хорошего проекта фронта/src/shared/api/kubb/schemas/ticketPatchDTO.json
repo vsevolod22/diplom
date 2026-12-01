@@ -1,0 +1,42 @@
+{
+  "properties": {
+    "status": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["new", "in_progress", "waiting_company", "resolved"],
+          "title": "TicketFrontendStatus",
+          "x-readme-ref-name": "TicketFrontendStatus"
+        },
+        { "type": "null" }
+      ],
+      "description": "Новый статус"
+    },
+    "owner_key": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["operations", "success", "platform"],
+          "title": "TicketOwnerKey",
+          "x-readme-ref-name": "TicketOwnerKey"
+        },
+        { "type": "null" }
+      ],
+      "description": "Категория ответственной команды"
+    },
+    "assigned_user_id": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "Assigned User Id",
+      "description": "ID агента Helpy"
+    },
+    "note": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Note",
+      "description": "Комментарий, добавляется как post"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "title": "TicketPatchDTO",
+  "x-readme-ref-name": "TicketPatchDTO"
+}

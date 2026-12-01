@@ -196,7 +196,7 @@ it('public search candidates are selectable but never claim scannability or auth
   expect(screen.getByText(/Запуск недоступен: сканер недоступен/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Ограничения проверки' }));
   const limits = screen.getByRole('dialog', { name: 'Ограничения проверки' });
-  expect(within(limits).getByText(/Ограничены размер образа и отдельных файлов/)).toBeVisible();
+  expect(within(limits).getByText(/Ограничены размер образа и файлов, число слоёв/)).toBeVisible();
   fireEvent.click(within(limits).getByRole('button', { name: 'Закрыть' }));
   expect(screen.queryByRole('dialog', { name: 'Ограничения проверки' })).toBeNull();
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 180)); });

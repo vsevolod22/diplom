@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   compareDemoIds,
   compareDemoRevision,
@@ -22,10 +22,29 @@ const extra = Array.from({ length: 50 }, (_, i) => ({
   fixedVersion: null,
 }));
 const pair = (a: string, b: string, demo = false) => `${demo ? '/demo' : ''}/scans/compare?a=${a}&b=${b}`;
+const choice = (page: Page, side: 'A' | 'B') =>
+  page.getByRole('combobox', { name: side === 'A' ? 'A Исходная проверка' : 'B Повторная проверка' });
+const scanOption = (listbox: Locator, id: string) =>
+  listbox.getByRole('option', { name: new RegExp(` · ${id}$`) });
+
+async function chooseScan(page: Page, side: 'A' | 'B', id: string) {
+  const trigger = choice(page, side);
+  await trigger.click();
+  await scanOption(page.getByRole('listbox'), id).click();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toContainText(id);
+}
 
 function liveFixture(id: string) {
   const source = id === aId ? a : b;
-  const findings = [...extra, ...source.vuln.findings];
+  const findings = [
+    ...extra,
+    ...source.vuln.findings.map((finding) =>
+      finding.cveId === 'CVE-2099-1002'
+        ? { ...finding, severity: id === aId ? 'MEDIUM' : 'HIGH', severitySources: id === aId ? ['nvd'] : ['ghsa'] }
+        : finding,
+    ),
+  ];
   const findingCount = findings.length;
   const identifierCounts = { cve: findingCount, debianTemp: 0 };
   return {
@@ -80,7 +99,7 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
               state: status.state,
               platform: status.platform,
               digest: status.digest,
-              targetLabel: 'registry-1.docker.io/example/compare-demo:demo',
+              targetLabel: status.imageReference,
             },
           ],
           nextCursor: second ? null : '2:2',
@@ -146,13 +165,30 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
   });
 
   await page.goto('/scans');
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.getByText('Сверить образы релиза', { exact: true }).click();
+  const batch = page.getByRole('form', { name: 'Сверка образов релиза' });
+  await batch.getByRole('textbox', { name: 'Образы и платформы' }).fill(
+    `${a.sbom.image} ${a.sbom.platform}\n${a.sbom.image} linux/arm64\n${b.sbom.image} ${b.sbom.platform}`,
+  );
+  const verify = batch.getByRole('button', { name: 'Сверить', exact: true });
+  await verify.focus();
+  await page.keyboard.press('Enter');
+  await expect(batch.getByRole('link', { name: 'Открыть отчёт — строка 1' })).toHaveAttribute('href', `/scans/${aId}`);
+  await expect(batch.getByText('Найден отчёт для другой платформы:')).toBeVisible();
+  await expect(batch.getByText(/Не найден в загруженном списке/)).toBeVisible();
+  expect(reads.some((url) => url.searchParams.get('cursor') === '2:2')).toBe(false);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 760 });
   await page.getByRole('link', { name: 'Сравнить проверки' }).click();
   const more = page.getByRole('button', { name: 'Загрузить ещё проверки' });
   await more.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Все проверки загружены' })).toBeFocused();
-  await page.getByLabel('A Исходная проверка').selectOption(aId);
-  await page.getByLabel('B Повторная проверка').selectOption(bId);
+  await chooseScan(page, 'A', aId);
+  await chooseScan(page, 'B', bId);
+  await expect(page).toHaveURL('/scans/compare');
+  expect(reads.filter((url) => url.pathname.startsWith(`${list}/`))).toHaveLength(0);
   await page.getByRole('button', { name: 'Сравнить', exact: true }).click();
   await expect(page).toHaveURL(pair(aId, bId));
   await expect(page.getByRole('heading', { name: 'Сборки A → B' })).toBeVisible();
@@ -173,13 +209,33 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
   await expect(note).toHaveValue('Обновил example-web');
   await expect(before.getByText(a.status.digest, { exact: true })).toBeVisible();
   await expect(after.getByText(b.status.digest, { exact: true })).toBeVisible();
+  await expect(choice(page, 'B')).toHaveText(`Проверка из ссылки · ${bId}`);
+  await chooseScan(page, 'B', aId);
+  await chooseScan(page, 'B', bId);
   await page.getByRole('button', { name: 'Поменять A и B' }).click();
+  await expect(choice(page, 'A')).toHaveText(`Проверка из ссылки · ${bId}`);
+  await expect(page).toHaveURL(pair(aId, bId));
   await page.getByRole('button', { name: 'Сравнить', exact: true }).click();
   await expect(page).toHaveURL(pair(bId, aId));
   await expect(before.getByText(b.status.digest, { exact: true })).toBeVisible();
   await expect(note).toHaveValue('');
   await cve.getByText('Появилось', { exact: true }).click();
   await expect(cve.getByText('CVE-2099-1001', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'По пакетам' }).click();
+  await page.locator('summary').filter({ hasText: 'npm / example-web' }).click();
+  const change = page.getByRole('region', { name: 'Что изменилось в оценке: CVE-2099-1002' });
+  await expect(change.getByText('Сохранённые источники: ghsa')).toBeVisible();
+  await expect(change.getByText('Сохранённые источники: nvd')).toBeVisible();
+  await expect(change.getByText(/Сохранённые наборы источников различаются/)).toBeVisible();
+  await expect(change.getByText(/нельзя установить, почему сканер/)).toBeVisible();
+  await page.getByRole('link', { name: 'Открыть CVE-2099-1001, example-web 1.0.0 в отчёте B' }).click();
+  const evidenceHeading = page.getByRole('heading', { name: 'Находка из отчёта CVE' });
+  await expect(evidenceHeading).toBeFocused();
+  await expect(page.getByRole('list', { name: 'Выбранная находка' })).toContainText('CVE-2099-1001');
+  await expect(page.getByRole('list', { name: 'Выбранная находка' })).not.toContainText('CVE-2099-1002');
+  await page.reload();
+  await expect(page.getByRole('list', { name: 'Выбранная находка' })).toContainText('CVE-2099-1001');
 
   for (const code of [404, 403]) {
     missingCode = code;
@@ -189,6 +245,10 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
     await expect(page.getByRole('heading', { name: 'Сборки A → B' })).toHaveCount(0);
     await expect(page.getByText(a.status.digest, { exact: true })).toHaveCount(0);
     await expect(note).toHaveCount(0);
+    expect(reads.filter((url) => /\/(sbom|vuln)$/.test(url.pathname))).toHaveLength(count);
+    await page.goto(`/scans/${missing}#scan-evidence?kind=vuln&id=a-CVE-2099-1001`);
+    await expect(page.getByText('Запись отчёта недоступна.')).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Выбранная находка' })).toHaveCount(0);
     expect(reads.filter((url) => /\/(sbom|vuln)$/.test(url.pathname))).toHaveLength(count);
   }
   expect(rejected).toEqual([]);
@@ -218,7 +278,7 @@ test('demo is offline, has keyboard-operable detail and keeps independent SBOM a
   });
   await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/demo/scans/compare');
-  await expect(page.getByLabel('A Исходная проверка')).toBeEnabled();
+  await expect(choice(page, 'A')).toBeEnabled();
   const link = page.getByRole('link', { name: 'Демо: обновление пакета' });
   await link.focus();
   await page.keyboard.press('Enter');
@@ -229,8 +289,66 @@ test('demo is offline, has keyboard-operable detail and keeps independent SBOM a
   await page.keyboard.press('Enter');
   await expect(cve.getByText('CVE-2099-1001', { exact: true })).toBeVisible();
   await expect(page.getByText(compareDemoRevision)).toBeVisible();
+  const byPackage = page.getByRole('button', { name: 'По пакетам' });
+  await byPackage.focus();
+  await page.keyboard.press('Enter');
+  await expect(byPackage).toHaveAttribute('aria-pressed', 'true');
+  const packages = page.getByRole('region', { name: 'Пакеты', exact: true });
+  await packages.locator('summary').filter({ hasText: 'npm / example-web' }).click();
+  await expect(packages.getByText('CVE-2099-1001', { exact: true })).toBeVisible();
+  await expect(packages.getByText('CVE-2099-1002', { exact: true })).toBeVisible();
+  const changesOnly = packages.getByRole('checkbox', { name: 'Только изменения' });
+  await changesOnly.focus();
+  await page.keyboard.press('Space');
+  await expect(changesOnly).toBeChecked();
+  await expect(packages.getByText('deb / base-files')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await packages.getByRole('link', { name: 'Открыть example-web 2.0.0 в SBOM B' }).click();
+  await expect(page.getByRole('heading', { name: 'Запись из SBOM' })).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Запись из SBOM' })).toContainText('2.0.0');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.goBack();
+  await page.getByRole('button', { name: 'По пакетам' }).click();
+  await packages.locator('summary').filter({ hasText: 'npm / example-web' }).click();
+  await packages.getByRole('link', { name: 'Открыть результаты CVE в отчёте B' }).click();
+  await expect(page).toHaveURL(`/demo/scans/${compareDemoIds.b}#scan-report-vulnerabilities`);
+  await expect(page.getByRole('heading', { name: 'Уязвимости', exact: true })).toBeFocused();
+  await page.goBack();
+  await page.getByRole('button', { name: 'По категориям' }).click();
+  await expect(cve).toBeVisible();
+
   await page.getByRole('link', { name: 'Открыть отчёт A' }).click();
   await expect(page.getByText('CVE-2099-1001', { exact: false }).first()).toBeVisible();
+  const reportModes = page.getByRole('group', { name: 'Представление уязвимостей' });
+  const groupPackages = reportModes.getByRole('button', { name: 'По пакетам' });
+  await groupPackages.focus();
+  await page.keyboard.press('Enter');
+  const grouped = page.getByRole('list', { name: 'Пакеты с находками' });
+  await grouped.locator('summary').filter({ hasText: 'example-web' }).click();
+  await expect(grouped.getByText(/Исправление указано: 1 · Исправление не указано: 1/)).toBeVisible();
+  await expect(grouped.getByRole('link', { name: /Открыть находку CVE-2099-1001/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await reportModes.getByRole('button', { name: 'Список' }).click();
+  const layer = page.getByText('Слой пакета', { exact: true }).first();
+  await layer.focus();
+  await page.keyboard.press('Enter');
+  await expect(layer.locator('..').getByText('Не сохранён в этом отчёте', { exact: true })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.getByText('Сверить образ', { exact: true }).click();
+  const verification = page.getByRole('form', { name: 'Сверка образа' });
+  await verification.getByRole('textbox', { name: 'Ссылка на манифест указанной платформы' }).fill(a.sbom.image);
+  const platform = verification.getByRole('textbox', { name: 'Платформа' });
+  await platform.fill(a.sbom.platform);
+  await platform.press('Enter');
+  await expect(verification.getByRole('status')).toContainText('Совпали сохранённые идентификаторы.');
+  await page.getByText('Сверить образ', { exact: true }).click();
+  const taskCopy = page.getByRole('button', { name: /^Скопировать для задачи: CVE-2099-1001/ });
+  await taskCopy.focus();
+  await page.keyboard.press('Enter');
+  const preview = page.getByRole('textbox', { name: 'Текст для задачи' });
+  await expect(preview).toHaveValue(/Пакет: example-web\nУстановленная версия: 1\.0\.0/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await taskCopy.click();
   const pathButton = page.getByRole('button', { name: /^Путь зависимости: CVE-2099-1001/ });
   const path = page.getByRole('list', { name: 'Подтверждённый путь зависимостей' });
   await expect(path).toHaveCount(0);
@@ -274,8 +392,8 @@ test('follows a selected CVE and navigates from the timeline to same-digest reas
   await followupLink.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByText('Выберите повторную проверку B для выбранной находки.')).toBeVisible();
-  await expect(page.getByLabel('A Исходная проверка')).toHaveValue(compareDemoIds.a);
-  await page.getByLabel('B Повторная проверка').selectOption(compareDemoIds.b);
+  await expect(choice(page, 'A')).toContainText(compareDemoIds.a);
+  await chooseScan(page, 'B', compareDemoIds.b);
   await page.getByRole('button', { name: 'Сравнить', exact: true }).click();
   const focus = page.getByRole('region', { name: 'Сравнение выбранной находки' });
   await expect(page).toHaveURL(`${pair(compareDemoIds.a, compareDemoIds.b, true)}&finding=a-CVE-2099-1001`);
@@ -291,6 +409,20 @@ test('follows a selected CVE and navigates from the timeline to same-digest reas
   await page.getByRole('link', { name: 'Хронология проверок' }).click();
   await expect(page.getByRole('heading', { name: 'Хронология проверок' })).toBeVisible();
   await expect(page.getByText(/2 сборок, 4 проверок/)).toBeVisible();
+  for (const [name, value] of [
+    ['Репозиторий', 'registry-1.docker.io/example/compare-demo'],
+    ['Платформа', 'linux/amd64'],
+  ]) {
+    const filter = page.getByRole('combobox', { name });
+    await filter.focus();
+    await page.keyboard.press('ArrowDown');
+    const menu = page.getByRole('listbox');
+    await expect(menu.getByRole('option', { name: value, exact: true })).toBeFocused();
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(filter).toBeFocused();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page
     .getByRole('link', {
       name: `Сравнить проверки этой сборки: от ${compareDemoIds.b} к ${compareDemoIds.reassessment}`,
@@ -307,6 +439,11 @@ test('follows a selected CVE and navigates from the timeline to same-digest reas
   await expect(
     page.getByRole('region', { name: 'Состав пакетов (SBOM)' }).getByText('Без изменений: 3.'),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Поменять A и B' }).click();
+  await page.getByRole('button', { name: 'Сравнить', exact: true }).click();
+  await expect(page).toHaveURL(`${pair(compareDemoIds.reassessment, compareDemoIds.b, true)}&mode=db`);
+  await reassessment.getByText('Только в A', { exact: true }).click();
+  await expect(reassessment.getByText('CVE-2099-1004', { exact: true })).toBeVisible();
   await reassessment.getByRole('link', { name: 'Обычное сравнение CVE' }).click();
   await expect(standardCve.getByText(/разные релизы базы CVE/)).toBeVisible();
   expect(rejected).toEqual([]);
@@ -329,10 +466,172 @@ test('swap hover keeps dark contrast and does not style a disabled action', asyn
   await swap.hover();
   await expect(swap).toHaveCSS('background-color', 'rgb(65, 64, 84)');
   await expect(swap).toHaveCSS('color', 'rgb(250, 248, 255)');
-  await page.getByLabel('B Повторная проверка').selectOption(compareDemoIds.a);
+  await page.getByRole('button', { name: 'Повторить сравнение' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(swap).toBeFocused();
+  await expect(swap).toHaveCSS('outline-style', 'solid');
+  await expect(swap).toHaveCSS('outline-color', 'rgb(209, 255, 94)');
+  await chooseScan(page, 'B', compareDemoIds.a);
   await expect(swap).toBeDisabled();
   await swap.hover();
   await expect(swap).toHaveCSS('background-color', 'rgb(41, 38, 60)');
+});
+
+test.describe('touch interaction', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 760 } });
+
+  test('swap does not retain hover after a tap', async ({ page, context, baseURL }) => {
+    await context.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      return url.origin === baseURL && !url.pathname.startsWith('/api/') && route.request().method() === 'GET'
+        ? route.continue()
+        : route.abort();
+    });
+    await page.goto(pair(compareDemoIds.a, compareDemoIds.b, true));
+    const swap = page.getByRole('button', { name: 'Поменять A и B' });
+    await swap.tap();
+    await expect(choice(page, 'A')).toContainText(compareDemoIds.b);
+    await expect(page).toHaveURL(pair(compareDemoIds.a, compareDemoIds.b, true));
+    await expect(swap).toHaveCSS('background-color', 'rgb(41, 38, 60)');
+  });
+});
+
+test('comparison picks distinct checks with the same digest at 320 px and submits only a complete pair', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.routeWebSocket('**/*', (socket) => socket.close());
+  await context.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    return url.origin === baseURL && !url.pathname.startsWith('/api/') && route.request().method() === 'GET'
+      ? route.continue()
+      : route.abort();
+  });
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto('/demo/scans/compare');
+  const submit = page.getByRole('button', { name: 'Сравнить', exact: true });
+  const aChoice = choice(page, 'A');
+  const bChoice = choice(page, 'B');
+  await submit.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText('Выберите проверки A и B.');
+  await expect(aChoice).toBeFocused();
+  await expect(aChoice).toHaveAccessibleDescription('Выберите проверки A и B.');
+  await expect(bChoice).toHaveAttribute('aria-invalid', 'true');
+
+  await chooseScan(page, 'A', compareDemoIds.a);
+  await submit.click();
+  await expect(bChoice).toBeFocused();
+  await expect(bChoice).toHaveAccessibleDescription('Выберите повторную проверку B.');
+  await expect(aChoice).not.toHaveAttribute('aria-invalid');
+
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('listbox');
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  const placeholder = menu.getByRole('option', { name: 'Выберите проверку' });
+  await expect(placeholder).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(scanOption(menu, compareDemoIds.partial)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(bChoice).toBeFocused();
+  await expect(bChoice).toHaveText('Выберите проверку');
+
+  await page.keyboard.press('ArrowDown');
+  const shortDigest = b.status.digest?.slice(7, 15) ?? '';
+  for (const id of [compareDemoIds.b, compareDemoIds.reassessment, compareDemoIds.partial]) {
+    await expect(scanOption(menu, id)).toContainText(shortDigest);
+  }
+  await page.keyboard.press('ArrowDown');
+  await expect(scanOption(menu, compareDemoIds.partial)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(scanOption(menu, compareDemoIds.reassessment)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveCount(0);
+  await expect(bChoice).toBeFocused();
+  await expect(bChoice).toContainText(compareDemoIds.reassessment);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page).toHaveURL('/demo/scans/compare');
+
+  await chooseScan(page, 'B', compareDemoIds.partial);
+  await chooseScan(page, 'B', compareDemoIds.b);
+  await expect(page).toHaveURL('/demo/scans/compare');
+  await expect(page.getByRole('heading', { name: 'Сборки A → B' })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await submit.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(pair(compareDemoIds.a, compareDemoIds.b, true));
+  await expect(page.getByRole('heading', { name: 'Сборки A → B' })).toBeVisible();
+});
+
+test('checks a release package, hands it off for follow-up, and explains a USER regression offline', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const rejected: string[] = [];
+  await context.routeWebSocket('**/*', (socket) => socket.close());
+  await context.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === baseURL && !url.pathname.startsWith('/api/') && route.request().method() === 'GET') {
+      return route.continue();
+    }
+    rejected.push(`${route.request().method()} ${url.pathname}`);
+    return route.abort();
+  });
+  await page.setViewportSize({ width: 320, height: 760 });
+  const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  const fillPackage = async (panel: Locator, version: string) => {
+    await panel.getByRole('combobox', { name: 'Экосистема' }).selectOption('npm');
+    await panel.getByRole('textbox', { name: 'Имя пакета' }).fill('example-web');
+    await panel.getByRole('textbox', { name: 'Точная версия' }).fill(version);
+  };
+
+  await page.goto('/demo/scans');
+  await page.getByText('Проверить пакет в образах', { exact: true }).click();
+  const impact = page.getByRole('form', { name: 'Проверить пакет в образах' });
+  await impact.getByRole('radio', { name: 'Состав релиза' }).check();
+  const unknownImage = `registry-1.docker.io/example/unknown@sha256:${'f'.repeat(64)}`;
+  await impact.locator('textarea').fill([a.sbom.image, b.sbom.image, unknownImage].map((image) => `${image} linux/amd64`).join('\n'));
+  await fillPackage(impact, '1.0.0');
+  await impact.getByRole('button', { name: 'Проверить пакет' }).press('Enter');
+  const results = page.getByRole('region', { name: 'Результаты поиска пакета' });
+  await expect(results.getByRole('region', { name: 'Версия найдена (1)' })).toContainText(a.status.digest);
+  await expect(results.getByRole('region', { name: 'Не найдена в проверенном SBOM (1)' })).toContainText(b.status.digest);
+  await expect(results.getByRole('region', { name: 'Нет достоверного SBOM (1)' })).toContainText(unknownImage);
+  expect(await noOverflow()).toBe(true);
+
+  await impact.getByRole('button', { name: 'Сохранить в лист проверки' }).click();
+  const checklist = page.getByRole('region', { name: 'Лист перепроверки пакета' });
+  await checklist.getByRole('button', { name: 'Сохранить черновик как лист' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Подтвердить сохранение' }).click();
+  await checklist.getByRole('combobox', { name: 'Новый образ, строка 1', exact: true }).click();
+  await page.getByRole('listbox').getByRole('option', { name: new RegExp(`проверка ${compareDemoIds.b}$`) }).click();
+  await checklist.getByRole('button', { name: 'Перепроверить SBOM' }).click();
+  await expect(checklist.getByText('Обнаружена другая версия', { exact: true })).toBeVisible();
+  await expect(checklist.getByText('Подтверждённых SBOM: 1 из 3.')).toBeVisible();
+  expect(await noOverflow()).toBe(true);
+
+  await page.goto('/demo/scans/timeline');
+  const history = page.getByRole('region', { name: 'История версии пакета' });
+  await fillPackage(history, '1.0.0');
+  await history.getByRole('button', { name: 'Найти версию' }).press('Enter');
+  await expect(history.getByText('Версия впервые обнаружена среди проверенных в этой выборке.')).toBeVisible();
+  await expect(history.getByText('Обнаружены другие версии:', { exact: false })).toContainText('2.0.0');
+  expect(await noOverflow()).toBe(true);
+
+  // This direction changes the synthetic USER from nonzero to default root.
+  await page.goto(pair(compareDemoIds.b, compareDemoIds.a, true));
+  const decision = page.getByRole('region', { name: 'Решение по релизу' });
+  await expect(decision.getByText('FAIL', { exact: true }).first()).toBeVisible();
+  await decision.getByText('Проверить версию пакета из бюллетеня', { exact: true }).click();
+  await fillPackage(decision, '2.0.0');
+  await decision.getByRole('button', { name: 'Сверить с SBOM' }).press('Enter');
+  await expect(decision.getByText('Точная версия есть в SBOM A и не найдена в SBOM B.')).toBeVisible();
+  await expect(decision.getByText('При этом USER ухудшился.')).toBeVisible();
+  expect(await noOverflow()).toBe(true);
+  expect(rejected).toEqual([]);
 });
 
 test('measures local fixture replay, not scan duration', async ({ browser, baseURL }) => {

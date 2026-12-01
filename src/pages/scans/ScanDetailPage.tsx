@@ -34,6 +34,9 @@ import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
 import { ScanSelect, ScanSelectVisibility } from '@/shared/ui/ScanSelect';
 import { ScanReportSections } from './ScanReportSections';
 import { ScanReportOverview } from './ScanReportOverview';
+import { ScanReportEvidencePage } from './ScanReportEvidencePage';
+import { ScanSbomWatchToggle } from './ScanSbomWatchToggle';
+import { parseScanReportEvidence } from './scanReportEvidence';
 import './scan-detail-a1.css';
 import '@/features/scans/scan-journey-motion.css';
 
@@ -170,8 +173,23 @@ const stateTone: Record<ScanStatus['state'], 'neutral' | 'info' | 'warning' | 'd
 export function ScanDetailPage({ demo = false }: { demo?: boolean }) {
   const { scanId = '' } = useParams();
   const live = useLiveScanSession();
+  const { hash } = useLocation();
+  const evidence = parseScanReportEvidence(hash);
+  const pageKey = JSON.stringify([demo, live?.scope, scanId]);
+  if (evidence !== undefined) {
+    return (
+      <ScanReportEvidencePage
+        key={JSON.stringify([pageKey, evidence])}
+        demo={demo}
+        scanId={scanId}
+        evidence={evidence}
+        transport={demo ? fixtureScanTransport : (live?.transport ?? unavailableScanTransport)}
+        scope={demo ? ['fixture'] : (live?.scope ?? unavailableScope)}
+      />
+    );
+  }
   // Remount all page state before requesting a different route, subject or session.
-  return <ScanDetailContent key={JSON.stringify([demo, live?.scope, scanId])} demo={demo} />;
+  return <ScanDetailContent key={pageKey} demo={demo} />;
 }
 
 function ScanDetailContent({ demo }: { demo: boolean }) {
@@ -809,6 +827,14 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
               </button>
             ) : null}
           </Alert>
+        ) : null}
+        {!demo &&
+        live?.scope[2] &&
+        showSnapshot &&
+        !staleSnapshot &&
+        scan.isFetchedAfterMount &&
+        scan.data ? (
+          <ScanSbomWatchToggle owner={live.scope[2]} status={scan.data} />
         ) : null}
         {showSnapshot && scan.data ? (
           <Tabs.Root

@@ -1,0 +1,1661 @@
+path	classification	linked_manual_boundary	generated_exception_reason
+src/app/providers/index.ts	manual	-	-
+src/app/providers/layout/Layout.tsx	manual	-	-
+src/app/providers/layout/LayoutHeader/LayoutHeader.tsx	manual	-	-
+src/app/providers/layout/LayoutSidebar/components/LogoutConfirmDialog.tsx	manual	-	-
+src/app/providers/layout/LayoutSidebar/LayoutSidebar.tsx	manual	-	-
+src/app/providers/layout/LayoutSidebar/model/modules/sidebar-footer-action-handler.ts	manual	-	-
+src/app/providers/layout/LayoutSidebar/model/modules/sidebar-footer-actions.ts	manual	-	-
+src/app/providers/layout/LayoutSidebar/model/modules/sidebar-link-sections.ts	manual	-	-
+src/app/providers/layout/LayoutSidebar/model/modules/sidebar-link-state.ts	manual	-	-
+src/app/providers/layout/LayoutSidebar/model/modules/sidebar-menu-classnames.ts	manual	-	-
+src/app/providers/layout/LayoutSidebar/model/sidebar-item.types.ts	manual	-	-
+src/app/providers/layout/LayoutSidebar/sidebarConfig.ts	manual	-	-
+src/app/providers/layout/LayoutSidebar/ui/SidebarFooterMenuItems.tsx	manual	-	-
+src/app/providers/layout/LayoutSidebar/ui/SidebarLinkMenuItems.tsx	manual	-	-
+src/app/providers/router/guards/AuthRoute.tsx	manual	-	-
+src/app/providers/router/guards/CompanyGuard.tsx	manual	-	-
+src/app/providers/router/guards/ProtectedRoute.tsx	manual	-	-
+src/app/providers/router/guards/route-guard-contract.ts	manual	-	-
+src/app/providers/router/loader/userLoader.tsx	manual	-	-
+src/app/providers/router/RouterProvider.tsx	manual	-	-
+src/app/providers/router/routes/routes.tsx	manual	-	-
+src/app/providers/theme/model/theme-dom.ts	manual	-	-
+src/app/providers/theme/model/theme-provider-context.ts	manual	-	-
+src/app/providers/theme/model/theme-storage.ts	manual	-	-
+src/app/providers/theme/ThemeProvider.tsx	manual	-	-
+src/app/styles/globals.css	manual	-	-
+src/app/styles/index.css	manual	-	-
+src/features/ai-chat/index.ts	manual	-	-
+src/features/ai-chat/model/ai-chat-connection-signature.ts	manual	-	-
+src/features/ai-chat/model/ai-chat-websocket.service.ts	manual	-	-
+src/features/ai-chat/model/api/use-get-latest-thread.ts	manual	-	-
+src/features/ai-chat/model/api/use-get-thread-messages.ts	manual	-	-
+src/features/ai-chat/model/api/use-get-user-threads.ts	manual	-	-
+src/features/ai-chat/model/api/use-send-ai-message.ts	manual	-	-
+src/features/ai-chat/model/auth-boundary.ts	manual	-	-
+src/features/ai-chat/model/modules/chat-thread-flow.ts	manual	-	-
+src/features/ai-chat/model/modules/ui-message.ts	manual	-	-
+src/features/ai-chat/model/types.ts	manual	-	-
+src/features/ai-chat/model/useAiChat.ts	manual	-	-
+src/features/ai-chat/ui/AskAiWidget.tsx	manual	-	-
+src/features/ai-chat/ui/components/ActionButtons.tsx	manual	-	-
+src/features/ai-chat/ui/components/AnimatedAssistantText.tsx	manual	-	-
+src/features/ai-chat/ui/components/ChatInput.tsx	manual	-	-
+src/features/ai-chat/ui/components/HeaderBar.tsx	manual	-	-
+src/features/ai-chat/ui/components/MessagesPane.tsx	manual	-	-
+src/features/ai-chat/ui/components/ThreadsPane.tsx	manual	-	-
+src/features/ai-chat/ui/model/modules/widget-ui-helpers.ts	manual	-	-
+src/features/ai-chat/ui/model/types/ask-ai-widget.types.ts	manual	-	-
+src/features/ai-chat/ui/model/widget-messages.ts	manual	-	-
+src/features/auth/index.ts	manual	-	-
+src/features/auth/model/api/index.ts	manual	-	-
+src/features/auth/model/api/login/use-login.ts	manual	-	-
+src/features/auth/model/api/password-recovery/use-password-recovery.ts	manual	-	-
+src/features/auth/model/api/password-recovery/use-reset-password.ts	manual	-	-
+src/features/auth/model/api/password-recovery/use-verify-code.ts	manual	-	-
+src/features/auth/model/api/refresh-token/refresh-token-response.ts	manual	-	-
+src/features/auth/model/api/refresh-token/use-refresh-token.ts	manual	-	-
+src/features/auth/model/api/register/use-register.ts	manual	-	-
+src/features/auth/model/api/users/auth-user-response.ts	manual	-	-
+src/features/auth/model/api/users/current-user-query-options.ts	manual	-	-
+src/features/auth/model/api/users/list-users-query-options.ts	manual	-	-
+src/features/auth/model/api/users/list-users-response.ts	manual	-	-
+src/features/auth/model/api/users/use-current-user.ts	manual	-	-
+src/features/auth/model/api/users/use-list-users.ts	manual	-	-
+src/features/auth/model/api/utils/format-error.ts	manual	-	-
+src/features/auth/model/form/forgot-password-form.control.ts	manual	-	-
+src/features/auth/model/form/index.ts	manual	-	-
+src/features/auth/model/form/login-form.control.ts	manual	-	-
+src/features/auth/model/form/password-field.schema.ts	manual	-	-
+src/features/auth/model/form/register-form.control.ts	manual	-	-
+src/features/auth/model/form/reset-password-form.control.ts	manual	-	-
+src/features/auth/model/form/validation-messages.ts	manual	-	-
+src/features/auth/model/form/verify-code-form.control.ts	manual	-	-
+src/features/auth/model/hooks/index.ts	manual	-	-
+src/features/auth/model/hooks/useAuthFormLifecycle.ts	manual	-	-
+src/features/auth/model/hooks/useAuthForms.ts	manual	-	-
+src/features/auth/model/hooks/useAuthNavigation.ts	manual	-	-
+src/features/auth/model/hooks/useSubmitOnEnter.ts	manual	-	-
+src/features/auth/model/index.ts	manual	-	-
+src/features/auth/model/modules/auth-form/auth-form-navigation.ts	manual	-	-
+src/features/auth/model/modules/auth-form/auth-form-submit.ts	manual	-	-
+src/features/auth/model/modules/auth-form/index.ts	manual	-	-
+src/features/auth/model/modules/auth-form/password-validator-state.ts	manual	-	-
+src/features/auth/model/routes/auth-routes.ts	manual	-	-
+src/features/auth/model/routes/index.ts	manual	-	-
+src/features/auth/model/session/app-session-manager.ts	manual	-	-
+src/features/auth/model/session/auth-initializer-refresh.ts	manual	-	-
+src/features/auth/model/session/auth-session-contract.ts	manual	-	-
+src/features/auth/model/session/AuthInitializer.tsx	manual	-	-
+src/features/auth/model/session/index.ts	manual	-	-
+src/features/auth/model/session/session-manager.ts	manual	-	-
+src/features/auth/model/store/authStore.ts	manual	-	-
+src/features/auth/model/store/index.ts	manual	-	-
+src/features/auth/model/store/passwordRecoveryStore.ts	manual	-	-
+src/features/auth/model/types/index.ts	manual	-	-
+src/features/auth/model/ui-types.ts	manual	-	-
+src/features/auth/modules/login/index.ts	manual	-	-
+src/features/auth/modules/login/LoginForm.tsx	manual	-	-
+src/features/auth/modules/register/index.ts	manual	-	-
+src/features/auth/modules/register/model/types/register-form.types.ts	manual	-	-
+src/features/auth/modules/register/RegisterForm.tsx	manual	-	-
+src/features/auth/modules/reset-password/ForgotPasswordForm.tsx	manual	-	-
+src/features/auth/modules/reset-password/index.ts	manual	-	-
+src/features/auth/modules/reset-password/model/verification-code.ts	manual	-	-
+src/features/auth/modules/reset-password/PasswordValidator.tsx	manual	-	-
+src/features/auth/modules/reset-password/ResetPasswordForm.tsx	manual	-	-
+src/features/auth/modules/reset-password/ui/VerificationCodeInput.tsx	manual	-	-
+src/features/auth/modules/reset-password/VerifyCodeForm.tsx	manual	-	-
+src/features/auth/ui/AuthBackButton/AuthBackButton.tsx	manual	-	-
+src/features/auth/ui/AuthBackButton/index.ts	manual	-	-
+src/features/auth/ui/AuthCard/AuthCard.tsx	manual	-	-
+src/features/auth/ui/AuthCard/index.ts	manual	-	-
+src/features/auth/ui/AuthFormWrapper/AuthFormWrapper.tsx	manual	-	-
+src/features/auth/ui/AuthFormWrapper/index.ts	manual	-	-
+src/features/auth/ui/AuthHeader/AuthHeader.tsx	manual	-	-
+src/features/auth/ui/AuthHeader/index.ts	manual	-	-
+src/features/auth/ui/AuthNavLink/AuthNavLink.tsx	manual	-	-
+src/features/auth/ui/AuthNavLink/index.ts	manual	-	-
+src/features/auth/ui/PasswordInput/index.ts	manual	-	-
+src/features/auth/ui/PasswordInput/PasswordInput.tsx	manual	-	-
+src/features/auth/ui/PasswordValidator/data.ts	manual	-	-
+src/features/auth/ui/PasswordValidator/getPasswordValidation.ts	manual	-	-
+src/features/auth/ui/PasswordValidator/index.ts	manual	-	-
+src/features/auth/ui/PasswordValidator/PasswordValidator.tsx	manual	-	-
+src/features/auth/ui/PasswordValidator/PasswordValidatorProgress.tsx	manual	-	-
+src/features/company/index.ts	manual	-	-
+src/features/company/model/api/company-member.service.ts	manual	-	-
+src/features/company/model/api/use-company-details.ts	manual	-	-
+src/features/company/model/api/use-list-company-users.ts	manual	-	-
+src/features/company/model/api/utils/format-company-error.ts	manual	-	-
+src/features/company/model/api/utils/invalidate-company-queries.ts	manual	-	-
+src/features/company/model/constants/company-roles.ts	manual	-	-
+src/features/company/model/constants/company-tabs.ts	manual	-	-
+src/features/company/model/form/company-member-form.ts	manual	-	-
+src/features/company/model/mappers/company-member.mappers.ts	manual	-	-
+src/features/company/model/mappers/company-page.mappers.ts	manual	-	-
+src/features/company/model/modules/company-page-members.ts	manual	-	-
+src/features/company/model/store/use-company-page-flow-store.ts	manual	-	-
+src/features/company/model/types/company.ts	manual	-	-
+src/features/company/modules/CompanyOverview/CompanyOverviewError.tsx	manual	-	-
+src/features/company/modules/CompanyOverview/CompanyOverviewSection.tsx	manual	-	-
+src/features/company/modules/CompanyOverview/CompanyOverviewSkeleton.tsx	manual	-	-
+src/features/company/modules/CompanyPageFeature/CompanyPageFeature.tsx	manual	-	-
+src/features/company/modules/MemberAddDialog/CompanyMemberAddDialog.tsx	manual	-	-
+src/features/company/modules/MemberAddDialog/use-company-member-add-dialog-form.ts	manual	-	-
+src/features/company/modules/MemberAddDialog/use-company-member-add-dialog-submit.ts	manual	-	-
+src/features/company/modules/MemberDeleteDialog/CompanyMemberDeleteDialog.tsx	manual	-	-
+src/features/company/modules/MemberEditDialog/CompanyMemberEditDialog.tsx	manual	-	-
+src/features/company/modules/MemberEditDialog/use-company-member-edit-dialog-form.ts	manual	-	-
+src/features/company/ui/CompanyMemberFormFields.tsx	manual	-	-
+src/features/company/ui/CompanyMemberFormShell.tsx	manual	-	-
+src/features/company/ui/RoleCard.tsx	manual	-	-
+src/features/company/ui/UserCard.tsx	manual	-	-
+src/features/company/ui/UserField.tsx	manual	-	-
+src/features/dashboard/BackButton.tsx	manual	-	-
+src/features/dashboard/DashboardPageHeader.tsx	manual	-	-
+src/features/dashboard/DashboardPageLayout.tsx	manual	-	-
+src/features/dashboard/index.ts	manual	-	-
+src/features/dashboard/modules/index.ts	manual	-	-
+src/features/help-center/index.ts	manual	-	-
+src/features/help-center/model/api/build-support-request-payload.ts	manual	-	-
+src/features/help-center/model/api/mutations.ts	manual	-	-
+src/features/help-center/model/constants/faq.ts	manual	-	-
+src/features/help-center/model/form/schema.ts	manual	-	-
+src/features/help-center/model/form/support-form.control.ts	manual	-	-
+src/features/help-center/model/hooks/use-support-request-form.ts	manual	-	-
+src/features/help-center/model/modules/help-center-faq-topics.ts	manual	-	-
+src/features/help-center/model/modules/support-request-file-state.ts	manual	-	-
+src/features/help-center/model/store/selectors.ts	manual	-	-
+src/features/help-center/model/store/store.ts	manual	-	-
+src/features/help-center/model/types/help-center.ts	manual	-	-
+src/features/help-center/modules/HelpCenterView/HelpCenterView.tsx	manual	-	-
+src/features/help-center/modules/HelpCenterView/types.ts	manual	-	-
+src/features/help-center/modules/SupportModal/SupportModal.tsx	manual	-	-
+src/features/help-center/modules/SupportModal/SupportModalForm.tsx	manual	-	-
+src/features/help-center/modules/SupportModal/types.ts	manual	-	-
+src/features/help-center/ui/FAQAccordion/FAQAccordion.tsx	manual	-	-
+src/features/help-center/ui/FAQAccordion/types.ts	manual	-	-
+src/features/help-center/ui/HelpCenterSearch/HelpCenterSearch.tsx	manual	-	-
+src/features/help-center/ui/HelpCenterSearch/types.ts	manual	-	-
+src/features/help-center/ui/SupportFileUpload/SupportFileUpload.tsx	manual	-	-
+src/features/help-center/ui/SupportFileUpload/types.ts	manual	-	-
+src/features/integrations/index.ts	manual	-	-
+src/features/integrations/model/api/use-integration-creds.ts	manual	-	-
+src/features/integrations/model/auth-boundary.ts	manual	-	-
+src/features/integrations/model/constants/integration-providers.ts	manual	-	-
+src/features/integrations/model/constants/project-integrations.ts	manual	-	-
+src/features/integrations/model/form/project-integrations-form.control.ts	manual	-	-
+src/features/integrations/model/hooks/use-integration-creds.ts	manual	-	-
+src/features/integrations/model/modules/integration-row-state.ts	manual	-	-
+src/features/integrations/model/modules/project-integrations-provider-state.ts	manual	-	-
+src/features/integrations/model/modules/project-integrations-tab-state.ts	manual	-	-
+src/features/integrations/model/project-boundary.ts	manual	-	-
+src/features/integrations/model/types.ts	manual	-	-
+src/features/integrations/model/ui-types.ts	manual	-	-
+src/features/integrations/modules/ProjectIntegrationsTab.tsx	manual	-	-
+src/features/integrations/ui/IntegrationLogo.tsx	manual	-	-
+src/features/integrations/ui/IntegrationRow.tsx	manual	-	-
+src/features/integrations/ui/IntegrationRowActions.tsx	manual	-	-
+src/features/integrations/ui/IntegrationRowFields.tsx	manual	-	-
+src/features/integrations/ui/ProjectIntegrationsSkeletonList.tsx	manual	-	-
+src/features/meetings/hooks/meeting-recorder-ws-url.ts	manual	-	-
+src/features/meetings/hooks/model/modules/webrtc-recorder/connection.ts	manual	-	-
+src/features/meetings/hooks/model/modules/webrtc-recorder/video-stats.ts	manual	-	-
+src/features/meetings/hooks/useCombinedMediaStream.ts	manual	-	-
+src/features/meetings/hooks/useWebRTCRecorder.ts	manual	-	-
+src/features/meetings/hooks/useWebSocketRecorder.ts	manual	-	-
+src/features/meetings/index.ts	manual	-	-
+src/features/meetings/model/adapters/edit-review-project-users.projects-adapter.ts	manual	-	-
+src/features/meetings/model/adapters/meeting-form-dialog-dependencies.features-adapter.ts	manual	-	-
+src/features/meetings/model/api/chat/chat-query-adapter.ts	manual	-	-
+src/features/meetings/model/api/chat/chat-websocket.service.ts	manual	-	-
+src/features/meetings/model/api/meeting-query-keys.ts	manual	-	-
+src/features/meetings/model/api/upload-meeting-file/use-upload-meeting-file.ts	manual	-	-
+src/features/meetings/model/api/use-create-meeting.ts	manual	-	-
+src/features/meetings/model/api/use-delete-meeting.ts	manual	-	-
+src/features/meetings/model/api/use-meeting-summary.ts	manual	-	-
+src/features/meetings/model/api/use-update-meeting-summary.ts	manual	-	-
+src/features/meetings/model/api/use-update-meeting.ts	manual	-	-
+src/features/meetings/model/constants/blocknote-theme.ts	manual	-	-
+src/features/meetings/model/constants/chat.ts	manual	-	-
+src/features/meetings/model/constants/participants-badge.ts	manual	-	-
+src/features/meetings/model/form/create-meeting-form.control.ts	manual	-	-
+src/features/meetings/model/form/edit-review-form.control.ts	manual	-	-
+src/features/meetings/model/hooks/meeting-form-participant-suggestions.ts	manual	-	-
+src/features/meetings/model/hooks/model/modules/edit-review-controller-state.ts	manual	-	-
+src/features/meetings/model/hooks/model/modules/meeting-chat-state.ts	manual	-	-
+src/features/meetings/model/hooks/model/modules/meeting-form-entities-state.ts	manual	-	-
+src/features/meetings/model/hooks/useBlockNoteTheme.ts	manual	-	-
+src/features/meetings/model/hooks/useCommentItem.ts	manual	-	-
+src/features/meetings/model/hooks/useEditReviewController.ts	manual	-	-
+src/features/meetings/model/hooks/useEditReviewData.ts	manual	-	-
+src/features/meetings/model/hooks/useEditReviewForm.ts	manual	-	-
+src/features/meetings/model/hooks/useMeetingCardActions.ts	manual	-	-
+src/features/meetings/model/hooks/useMeetingChat.ts	manual	-	-
+src/features/meetings/model/hooks/useMeetingFormEntities.ts	manual	-	-
+src/features/meetings/model/hooks/useMeetingMutations.ts	manual	-	-
+src/features/meetings/model/hooks/useMeetingPrefill.ts	manual	-	-
+src/features/meetings/model/hooks/useMeetingSettingsDialogModel.ts	manual	-	-
+src/features/meetings/model/hooks/useMeetingUserRole.ts	manual	-	-
+src/features/meetings/model/hooks/useReviewEditing.ts	manual	-	-
+src/features/meetings/model/hooks/useSummaryEditor.ts	manual	-	-
+src/features/meetings/model/hooks/useTranscriptRows.ts	manual	-	-
+src/features/meetings/model/index.ts	manual	-	-
+src/features/meetings/model/mappers/chat-tree.ts	manual	-	-
+src/features/meetings/model/mappers/meeting-summary.ts	manual	-	-
+src/features/meetings/model/mappers/transcript.ts	manual	-	-
+src/features/meetings/model/ports/edit-review-project-users.port.ts	manual	-	-
+src/features/meetings/model/ports/meeting-form-dialog-dependencies.port.ts	manual	-	-
+src/features/meetings/model/services/commentItemInteractions.ts	manual	-	-
+src/features/meetings/model/services/commentThread.ts	manual	-	-
+src/features/meetings/model/services/editReviewSnapshots.ts	manual	-	-
+src/features/meetings/model/services/meetingChatCommands.ts	manual	-	-
+src/features/meetings/model/services/meetingChatFormatting.ts	manual	-	-
+src/features/meetings/model/store/edit-review.store.ts	manual	-	-
+src/features/meetings/model/store/meeting-user-role.store.ts	manual	-	-
+src/features/meetings/model/types/chat.ts	manual	-	-
+src/features/meetings/model/types/meeting-summary.ts	manual	-	-
+src/features/meetings/model/utils/mapMeetings.ts	manual	-	-
+src/features/meetings/model/utils/meetingList.ts	manual	-	-
+src/features/meetings/model/utils/normalize-meeting-access.ts	manual	-	-
+src/features/meetings/modules/comments-sidebar/CommentsSidebar.tsx	manual	-	-
+src/features/meetings/modules/comments-sidebar/model/comments-sidebar-target.ts	manual	-	-
+src/features/meetings/modules/comments-sidebar/model/comments-sidebar-ui.types.ts	manual	-	-
+src/features/meetings/modules/comments-sidebar/model/use-comments-sidebar-controller.ts	manual	-	-
+src/features/meetings/modules/comments-sidebar/ui/CommentActions.tsx	manual	-	-
+src/features/meetings/modules/comments-sidebar/ui/CommentComposer.tsx	manual	-	-
+src/features/meetings/modules/comments-sidebar/ui/CommentItem.tsx	manual	-	-
+src/features/meetings/modules/comments-sidebar/ui/CommentsEmptyState.tsx	manual	-	-
+src/features/meetings/modules/comments-sidebar/ui/CommentsSidebarComposer.tsx	manual	-	-
+src/features/meetings/modules/comments-sidebar/ui/CommentsSidebarStatus.tsx	manual	-	-
+src/features/meetings/modules/comments-sidebar/ui/CommentsSkeleton.tsx	manual	-	-
+src/features/meetings/modules/comments-sidebar/ui/CommentsThread.tsx	manual	-	-
+src/features/meetings/modules/comments-sidebar/ui/QuotePreview.tsx	manual	-	-
+src/features/meetings/modules/edit-review/EditReviewDialog.tsx	manual	-	-
+src/features/meetings/modules/edit-review/EditReviewDialog.types.ts	manual	-	-
+src/features/meetings/modules/edit-review/EditReviewSelectionPopover.tsx	manual	-	-
+src/features/meetings/modules/edit-review/EditReviewTabs.tsx	manual	-	-
+src/features/meetings/modules/edit-review/EditReviewTabs.types.ts	manual	-	-
+src/features/meetings/modules/edit-review/EditReviewTabsHeader.tsx	manual	-	-
+src/features/meetings/modules/edit-review/EditReviewTabsPanels.tsx	manual	-	-
+src/features/meetings/modules/edit-review/index.ts	manual	-	-
+src/features/meetings/modules/edit-review/model/edit-review-tabs-state.ts	manual	-	-
+src/features/meetings/modules/edit-review/model/quote-highlight.ts	manual	-	-
+src/features/meetings/modules/edit-review/model/use-edit-review-quote-navigation.ts	manual	-	-
+src/features/meetings/modules/edit-review/model/use-edit-review-selection.ts	manual	-	-
+src/features/meetings/modules/edit-review/tabs/index.ts	manual	-	-
+src/features/meetings/modules/edit-review/tabs/model/todo-tab-utils.ts	manual	-	-
+src/features/meetings/modules/edit-review/tabs/ProcessingState.tsx	manual	-	-
+src/features/meetings/modules/edit-review/tabs/ProcessingState.types.ts	manual	-	-
+src/features/meetings/modules/edit-review/tabs/SummaryTab.tsx	manual	-	-
+src/features/meetings/modules/edit-review/tabs/SummaryTab.types.ts	manual	-	-
+src/features/meetings/modules/edit-review/tabs/TodoTab.tsx	manual	-	-
+src/features/meetings/modules/edit-review/tabs/TodoTab.types.ts	manual	-	-
+src/features/meetings/modules/edit-review/tabs/TranscriptTab.tsx	manual	-	-
+src/features/meetings/modules/edit-review/tabs/TranscriptTab.types.ts	manual	-	-
+src/features/meetings/modules/edit-review/tabs/ui/TodoItem.tsx	manual	-	-
+src/features/meetings/modules/edit-review/tabs/ui/TodoItemAssigneesField.tsx	manual	-	-
+src/features/meetings/modules/edit-review/tabs/ui/TodoReadonlyList.tsx	manual	-	-
+src/features/meetings/modules/edit-review/tabs/ui/TranscriptRows.tsx	manual	-	-
+src/features/meetings/modules/MeetingDialogs/index.ts	manual	-	-
+src/features/meetings/modules/MeetingDialogs/meeting-participants-mappers.ts	manual	-	-
+src/features/meetings/modules/MeetingDialogs/model/meeting-participants-state.ts	manual	-	-
+src/features/meetings/modules/MeetingDialogs/model/types/meeting-participants-dialog.types.ts	manual	-	-
+src/features/meetings/members/MeetingDialogs/MeetingParticipantsDialog.tsx	manual	-	-
+src/features/meetings/modules/MeetingDialogs/SettingsDialog.tsx	manual	-	-
+src/features/meetings/modules/MeetingDialogs/SettingsDialog.types.ts	manual	-	-
+src/features/meetings/modules/MeetingDialogs/ui/MeetingParticipantsDeleteConfirmDialog.tsx	manual	-	-
+src/features/meetings/modules/MeetingDialogs/useMeetingParticipantsAdapter.ts	manual	-	-
+src/features/meetings/modules/MeetingForm/MeetingBasicInfo.tsx	manual	-	-
+src/features/meetings/modules/MeetingForm/MeetingBasicInfo.types.ts	manual	-	-
+src/features/meetings/modules/MeetingForm/MeetingFormActions.tsx	manual	-	-
+src/features/meetings/modules/MeetingForm/MeetingFormActions.types.ts	manual	-	-
+src/features/meetings/modules/MeetingFormShell/index.ts	manual	-	-
+src/features/meetings/modules/MeetingFormShell/MeetingFormShell.tsx	manual	-	-
+src/features/meetings/modules/MeetingFormShell/MeetingFormShell.types.ts	manual	-	-
+src/features/meetings/modules/MeetingFormShell/MeetingFormShellSkeleton.tsx	manual	-	-
+src/features/meetings/modules/MeetingRecorder/MeetingRecorder.tsx	manual	-	-
+src/features/meetings/modules/MeetingsCard/createColumns.registry.tsx	manual	-	-
+src/features/meetings/modules/MeetingsCard/createColumns.tsx	manual	-	-
+src/features/meetings/modules/MeetingsCard/createColumns.types.ts	manual	-	-
+src/features/meetings/modules/MeetingsCard/MeetingAccessesCell.tsx	manual	-	-
+src/features/meetings/modules/MeetingsCard/MeetingActionDialogs.tsx	manual	-	-
+src/features/meetings/modules/MeetingsCard/MeetingActionsCell.tsx	manual	-	-
+src/features/meetings/modules/MeetingsCard/MeetingParticipantsCell.tsx	manual	-	-
+src/features/meetings/modules/MeetingsCard/MeetingsCard.tsx	manual	-	-
+src/features/meetings/modules/MeetingsCard/MeetingsCard.types.ts	manual	-	-
+src/features/meetings/modules/MeetingsCard/MeetingsCard.ui.types.ts	manual	-	-
+src/features/meetings/modules/MeetingsCard/MeetingsCardDesktopView.tsx	manual	-	-
+src/features/meetings/modules/MeetingsCard/MeetingsCardMobileView.tsx	manual	-	-
+src/features/meetings/modules/MeetingsCard/MeetingsCardSkeleton.tsx	manual	-	-
+src/features/meetings/modules/MeetingsCard/MobileMeetingCard.tsx	manual	-	-
+src/features/meetings/modules/MeetingsCard/MobileParticipants.tsx	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/RecordingVideoPreview/index.ts	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/RecordingVideoPreview/RecordingVideoPreview.tsx	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/RecordingVideoPreview/RecordingVideoPreview.types.ts	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/SaveRecordingModal/index.ts	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/SaveRecordingModal/SaveRecordingModal.tsx	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/SaveRecordingModal/SaveRecordingModal.types.ts	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/ScreenRecorder/index.ts	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/ScreenRecorder/ScreenRecorder.helpers.ts	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/ScreenRecorder/ScreenRecorder.tsx	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/StartRecordingModal/index.ts	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/StartRecordingModal/model/start-recording-modal-state.ts	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/StartRecordingModal/StartRecordingModal.tsx	manual	-	-
+src/features/meetings/modules/RecordMeetingVideo/StartRecordingModal/types.ts	manual	-	-
+src/features/meetings/ui/index.ts	manual	-	-
+src/features/meetings/ui/TodoDueDatePicker/TodoDueDatePicker.tsx	manual	-	-
+src/features/meetings/ui/TodoDueDatePicker/TodoDueDatePicker.types.ts	manual	-	-
+src/features/notifications/formatNotificationDate.ts	manual	-	-
+src/features/notifications/index.ts	manual	-	-
+src/features/notifications/mock.ts	manual	-	-
+src/features/notifications/model/api/notification-clear-group-mapper.ts	manual	-	-
+src/features/notifications/model/api/use-archive-notification.ts	manual	-	-
+src/features/notifications/model/api/use-clear-all-notifications.ts	manual	-	-
+src/features/notifications/model/api/use-clear-info-notifications.ts	manual	-	-
+src/features/notifications/model/api/use-clear-notifications-group.ts	manual	-	-
+src/features/notifications/model/api/use-mark-notification-ack.ts	manual	-	-
+src/features/notifications/model/api/use-mark-notification-read.ts	manual	-	-
+src/features/notifications/model/api/use-notification-counters-query.ts	manual	-	-
+src/features/notifications/model/api/use-notifications-query.ts	manual	-	-
+src/features/notifications/model/auth-boundary.ts	manual	-	-
+src/features/notifications/model/modules/notification-component/notification-component-helpers.ts	manual	-	-
+src/features/notifications/model/modules/notification-dialog/notification-dialog-items.ts	manual	-	-
+src/features/notifications/model/modules/notification-dialog/notification-dialog-navigation.ts	manual	-	-
+src/features/notifications/model/modules/notification-dialog/notification-dialog-query-keys.ts	manual	-	-
+src/features/notifications/model/modules/notification-dialog/notification-dialog-socket-events.ts	manual	-	-
+src/features/notifications/model/notification-dialog-adapter.ts	manual	-	-
+src/features/notifications/model/notifications-websocket.service.ts	manual	-	-
+src/features/notifications/model/types/notification-dialog-ui.types.ts	manual	-	-
+src/features/notifications/model/use-notification-dialog.ts	manual	-	-
+src/features/notifications/modules/settings-notifications/model/api/use-notification-settings-query.ts	manual	-	-
+src/features/notifications/modules/settings-notifications/model/api/use-notification-settings-schema-query.ts	manual	-	-
+src/features/notifications/modules/settings-notifications/model/notification-settings-adapter.ts	manual	-	-
+src/features/notifications/modules/settings-notifications/model/settings-notification-groups.ts	manual	-	-
+src/features/notifications/modules/settings-notifications/model/settings-notifications-ui.types.ts	manual	-	-
+src/features/notifications/modules/settings-notifications/model/types.ts	manual	-	-
+src/features/notifications/modules/settings-notifications/model/use-settings-notifications.ts	manual	-	-
+src/features/notifications/modules/settings-notifications/model/use-update-notification-settings.ts	manual	-	-
+src/features/notifications/modules/settings-notifications/SettingsNotificationsSection.tsx	manual	-	-
+src/features/notifications/modules/settings-notifications/ui/SettingsMuteInfoCard.tsx	manual	-	-
+src/features/notifications/modules/settings-notifications/ui/SettingsNotificationBadge.tsx	manual	-	-
+src/features/notifications/modules/settings-notifications/ui/SettingsNotificationCategory.tsx	manual	-	-
+src/features/notifications/modules/settings-notifications/ui/SettingsNotificationRow.tsx	manual	-	-
+src/features/notifications/modules/settings-notifications/ui/SettingsNotificationsSkeleton.tsx	manual	-	-
+src/features/notifications/NotificationDialog.tsx	manual	-	-
+src/features/notifications/NotificationGroup.tsx	manual	-	-
+src/features/notifications/NotificationItem.tsx	manual	-	-
+src/features/notifications/NotificationList.tsx	manual	-	-
+src/features/notifications/types.ts	manual	-	-
+src/features/participants/index.ts	manual	-	-
+src/features/participants/model/hooks/useParticipantsManager.ts	manual	-	-
+src/features/participants/model/modules/participant-suggestions.ts	manual	-	-
+src/features/participants/model/modules/participants-display.ts	manual	-	-
+src/features/participants/model/modules/participants-manager-state.ts	manual	-	-
+src/features/participants/model/modules/participants-manager-transitions.ts	manual	-	-
+src/features/participants/model/modules/participants-toolbar-state.ts	manual	-	-
+src/features/participants/model/shared-boundary.ts	manual	-	-
+src/features/participants/model/types.ts	manual	-	-
+src/features/participants/model/ui-types.ts	manual	-	-
+src/features/participants/model/utils/participant-selection.ts	manual	-	-
+src/features/participants/model/utils/participants.ts	manual	-	-
+src/features/participants/modules/model/types/participants-toolbar.types.ts	manual	-	-
+src/features/participants/modules/participantColumns.tsx	manual	-	-
+src/features/participants/modules/ParticipantsList.tsx	manual	-	-
+src/features/participants/modules/ParticipantsToolbar.tsx	manual	-	-
+src/features/participants/modules/ui/ParticipantsToolbarSuggestions.tsx	manual	-	-
+src/features/participants/ParticipantsManager.tsx	manual	-	-
+src/features/projects/index.ts	manual	-	-
+src/features/projects/model/api/format-project-error.ts	manual	-	-
+src/features/projects/model/api/project-query-keys.ts	manual	-	-
+src/features/projects/model/api/use-add-project-users.ts	manual	-	-
+src/features/projects/model/api/use-create-project.ts	manual	-	-
+src/features/projects/model/api/use-delete-project-user.ts	manual	-	-
+src/features/projects/model/api/use-delete-project.ts	manual	-	-
+src/features/projects/model/api/use-get-project.ts	manual	-	-
+src/features/projects/model/api/use-list-projects.ts	manual	-	-
+src/features/projects/model/api/use-project-users.ts	manual	-	-
+src/features/projects/model/api/use-update-project-user-role.ts	manual	-	-
+src/features/projects/model/api/use-update-project.ts	manual	-	-
+src/features/projects/model/form/edit-project-form.control.ts	manual	-	-
+src/features/projects/model/form/project-about-form.control.ts	manual	-	-
+src/features/projects/model/form/project-info-form.control.ts	manual	-	-
+src/features/projects/model/form/validation-messages.ts	manual	-	-
+src/features/projects/model/hooks/use-project-about-tab.ts	manual	-	-
+src/features/projects/model/hooks/useProjectForms.ts	manual	-	-
+src/features/projects/model/modules/create-project/create-project-participant.ts	manual	-	-
+src/features/projects/model/modules/create-project/create-project-submit.ts	manual	-	-
+src/features/projects/model/modules/project-settings/project-access-participants.ts	manual	-	-
+src/features/projects/model/modules/project-settings/project-settings-access.ts	manual	-	-
+src/features/projects/model/store/useCreateProjectStore.ts	manual	-	-
+src/features/projects/model/types/index.ts	manual	-	-
+src/features/projects/model/ui-types.ts	manual	-	-
+src/features/projects/model/utils/project-members.ts	manual	-	-
+src/features/projects/modules/create-project/CreateProjectDialog.tsx	manual	-	-
+src/features/projects/modules/create-project/model/types/create-project-dialog.types.ts	manual	-	-
+src/features/projects/modules/create-project/project-participants.ts	manual	-	-
+src/features/projects/modules/create-project/ProjectInfoForm.tsx	manual	-	-
+src/features/projects/modules/delete-project/ConfirmDeleteDialog.tsx	manual	-	-
+src/features/projects/modules/delete-project/DeleteResultDialog.tsx	manual	-	-
+src/features/projects/modules/delete-project/model/types/delete-project-dialog.types.ts	manual	-	-
+src/features/projects/modules/edit-project/EditProjectDialog.tsx	manual	-	-
+src/features/projects/modules/edit-project/model/types/edit-project-dialog.types.ts	manual	-	-
+src/features/projects/modules/settings/model/types/project-about-tab.types.ts	manual	-	-
+src/features/projects/modules/settings/model/types/project-access-tab.types.ts	manual	-	-
+src/features/projects/modules/settings/model/types/project-settings-dialog.types.ts	manual	-	-
+src/features/projects/modules/settings/model/types/project-settings-state.types.ts	manual	-	-
+src/features/projects/modules/settings/project-members.ts	manual	-	-
+src/features/projects/modules/settings/ProjectAboutTab.tsx	manual	-	-
+src/features/projects/modules/settings/ProjectAccessTab.tsx	manual	-	-
+src/features/projects/modules/settings/ProjectSettingsDialog.tsx	manual	-	-
+src/features/projects/ui/DialogFooter/DialogFooter.tsx	manual	-	-
+src/features/projects/ui/ProjectCard.tsx	manual	-	-
+src/features/projects/ui/ProjectCardSkeleton.tsx	manual	-	-
+src/features/projects/ui/ProjectDialogWrapper/ProjectDialogWrapper.tsx	manual	-	-
+src/features/projects/ui/ProjectFormContainer/ProjectFormContainer.tsx	manual	-	-
+src/features/projects/ui/ProjectFormField/ProjectFormField.tsx	manual	-	-
+src/features/projects/ui/ProjectFormFooter/ProjectFormFooter.tsx	manual	-	-
+src/features/projects/ui/ProjectFormSkeleton/ProjectFormSkeleton.tsx	manual	-	-
+src/features/projects/ui/ProjectInfoHeader/ProjectInfoHeader.tsx	manual	-	-
+src/features/projects/ui/ProjectSettingsSkeleton/ProjectSettingsSkeleton.tsx	manual	-	-
+src/features/projects/ui/ProjectsHeader.tsx	manual	-	-
+src/features/projects/ui/ProjectsTabs.tsx	manual	-	-
+src/features/projects/ui/ProjectStatusRadioGroup/index.ts	manual	-	-
+src/features/projects/ui/ProjectStatusRadioGroup/ProjectStatusRadioGroup.tsx	manual	-	-
+src/features/projects/ui/README.md	manual	-	-
+src/features/projects/ui/SettingsNavigation/SettingsNavigation.tsx	manual	-	-
+src/features/projects/ui/TeamMemberRow/TeamMemberRow.tsx	manual	-	-
+src/features/share/index.ts	manual	-	-
+src/features/share/model/adapters/share-api.shared-adapter.ts	manual	-	-
+src/features/share/model/api/use-download-meeting-share.ts	manual	-	-
+src/features/share/model/api/use-send-meeting-share-email.ts	manual	-	-
+src/features/share/model/constants.ts	manual	-	-
+src/features/share/model/modules/share-meeting-dialog-form-reducer.ts	manual	-	-
+src/features/share/model/modules/share-meeting-dialog-state.ts	manual	-	-
+src/features/share/model/modules/share-meeting-dialog-submit-executor.ts	manual	-	-
+src/features/share/model/modules/share-meeting-dialog-submit.ts	manual	-	-
+src/features/share/model/ports/share-api.port.ts	manual	-	-
+src/features/share/model/share-boundary.ts	manual	-	-
+src/features/share/model/types.ts	manual	-	-
+src/features/share/model/utils/share-file-mapping.ts	manual	-	-
+src/features/share/modules/ActionSelector.tsx	manual	-	-
+src/features/share/modules/EmailField.tsx	manual	-	-
+src/features/share/modules/FileTypeToggle.tsx	manual	-	-
+src/features/share/modules/FormatToggle.tsx	manual	-	-
+src/features/share/modules/ShareMeetingDialogForm.tsx	manual	-	-
+src/features/share/modules/ShareMeetingDialogSubmitButton.tsx	manual	-	-
+src/features/share/ShareMeetingDialog.tsx	manual	-	-
+src/features/upload-meeting/index.ts	manual	-	-
+src/features/upload-meeting/model/api/format-upload-meeting-error.ts	manual	-	-
+src/features/upload-meeting/model/api/use-upload-meeting-file.ts	manual	-	-
+src/features/upload-meeting/model/constants.ts	manual	-	-
+src/features/upload-meeting/model/modules/upload-meeting-dialog-state.ts	manual	-	-
+src/features/upload-meeting/model/modules/upload-meeting-file-error.ts	manual	-	-
+src/features/upload-meeting/model/modules/upload-meeting-file-pipeline.ts	manual	-	-
+src/features/upload-meeting/model/shared-boundary.ts	manual	-	-
+src/features/upload-meeting/model/utils.ts	manual	-	-
+src/features/upload-meeting/modules/UploadMeetingDialog/UploadMeetingDialog.tsx	manual	-	-
+src/features/upload-meeting/ui/UploadMeetingsFileItem.tsx	manual	-	-
+src/global.d.ts	manual	-	-
+src/main.tsx	manual	-	-
+src/pages/dashboard/company/CompanyPage.tsx	manual	-	-
+src/pages/dashboard/help-center/HelpCenterPage.tsx	manual	-	-
+src/pages/dashboard/index.ts	manual	-	-
+src/pages/dashboard/main/MainPage.tsx	manual	-	-
+src/pages/dashboard/main/model/hooks/useDashboardProjects.ts	manual	-	-
+src/pages/dashboard/main/model/hooks/useRecordingFlow.ts	manual	-	-
+src/pages/dashboard/main/ui/DashboardProjectsSection.tsx	manual	-	-
+src/pages/dashboard/main/ui/MainPageFallback.tsx	manual	-	-
+src/pages/dashboard/main/ui/MainPageQuickActions.tsx	manual	-	-
+src/pages/dashboard/meeting/create/CreateMeetingsPage.tsx	manual	-	-
+src/pages/dashboard/meeting/create/model/hooks/use-create-meetings-page-create-model.ts	manual	-	-
+src/pages/dashboard/meeting/create/model/hooks/use-create-meetings-page-create-model.types.ts	manual	-	-
+src/pages/dashboard/meeting/create/model/hooks/use-draft-meeting-guard.ts	manual	-	-
+src/pages/dashboard/meeting/create/model/hooks/use-meeting-dialogs.ts	manual	-	-
+src/pages/dashboard/meeting/create/model/hooks/use-meeting-mutations.ts	manual	-	-
+src/pages/dashboard/meeting/create/model/hooks/use-meeting-prefill.ts	manual	-	-
+src/pages/dashboard/meeting/list/MeetingsPage.tsx	manual	-	-
+src/pages/dashboard/meeting/list/model/hooks/useMeetingsInfiniteScroll.ts	manual	-	-
+src/pages/dashboard/meeting/list/modules/MeetingsPageHeader.tsx	manual	-	-
+src/pages/dashboard/meeting/model/modules/meeting-prefill.ts	manual	-	-
+src/pages/dashboard/meeting/settings/model/hooks/use-meeting-settings-page-model.ts	manual	-	-
+src/pages/dashboard/meeting/settings/model/hooks/use-meeting-settings-page-model.types.ts	manual	-	-
+src/pages/dashboard/meeting/upload/model/hooks/use-create-meetings-page-upload-model.ts	manual	-	-
+src/pages/dashboard/meeting/upload/model/hooks/use-create-meetings-page-upload-model.types.ts	manual	-	-
+src/pages/dashboard/meeting/upload/model/hooks/use-meeting-dialogs.ts	manual	-	-
+src/pages/dashboard/meeting/upload/model/hooks/use-meeting-mutations.ts	manual	-	-
+src/pages/dashboard/meeting/upload/model/hooks/use-meeting-prefill.ts	manual	-	-
+src/pages/dashboard/meeting/upload/model/hooks/use-upload-meeting-submit.ts	manual	-	-
+src/pages/dashboard/meeting/upload/model/hooks/use-upload-prefill.ts	manual	-	-
+src/pages/dashboard/meeting/upload/model/modules/upload-meeting-form-payload.ts	manual	-	-
+src/pages/dashboard/meeting/upload/ui/ProcessingDialog.tsx	manual	-	-
+src/pages/dashboard/meeting/upload/UploadMeetingPage.tsx	manual	-	-
+src/pages/dashboard/meeting/view/MeetingPage.tsx	manual	-	-
+src/pages/dashboard/meeting/view/model/buildChaptersTrack.ts	manual	-	-
+src/pages/dashboard/meeting/view/model/constants.ts	manual	-	-
+src/pages/dashboard/meeting/view/model/hooks/useMeetingDetails.ts	manual	-	-
+src/pages/dashboard/meeting/view/model/hooks/useShareMeetingExport.ts	manual	-	-
+src/pages/dashboard/meeting/view/model/insights-tabs-config.ts	manual	-	-
+src/pages/dashboard/meeting/view/model/meeting-insights-copy.ts	manual	-	-
+src/pages/dashboard/meeting/view/model/meeting-page-utils.ts	manual	-	-
+src/pages/dashboard/meeting/view/model/modules/meeting-details-mapper.ts	manual	-	-
+src/pages/dashboard/meeting/view/model/types.ts	manual	-	-
+src/pages/dashboard/meeting/view/model/utils.ts	manual	-	-
+src/pages/dashboard/meeting/view/modules/MeetingCommentsArea.tsx	manual	-	-
+src/pages/dashboard/meeting/view/modules/MeetingContentSection.tsx	manual	-	-
+src/pages/dashboard/meeting/view/modules/MeetingHeaderSectionSkeleton.tsx	manual	-	-
+src/pages/dashboard/meeting/view/modules/MeetingInsightsTabs.tsx	manual	-	-
+src/pages/dashboard/meeting/view/modules/MeetingInsightsTabs.types.ts	manual	-	-
+src/pages/dashboard/meeting/view/modules/MeetingInsightsTabsHeader.tsx	manual	-	-
+src/pages/dashboard/meeting/view/modules/MeetingMainContent.tsx	manual	-	-
+src/pages/dashboard/meeting/view/modules/MeetingRecordingSectionSkeleton.tsx	manual	-	-
+src/pages/dashboard/meeting/view/modules/MeetingReviewSection.tsx	manual	-	-
+src/pages/dashboard/meeting/view/ui/AskAiButton.tsx	manual	-	-
+src/pages/dashboard/meeting/view/ui/export-insights.constants.ts	manual	-	-
+src/pages/dashboard/meeting/view/ui/ExportInsightsDialog.tsx	manual	-	-
+src/pages/dashboard/meeting/view/ui/ExportInsightsDialog.types.ts	manual	-	-
+src/pages/dashboard/meeting/view/ui/ExportInsightsDialogContent.tsx	manual	-	-
+src/pages/dashboard/meeting/view/ui/MeetingMetaItem.tsx	manual	-	-
+src/pages/dashboard/meeting/view/ui/MeetingPageState.tsx	manual	-	-
+src/pages/dashboard/meeting/view/ui/MeetingPlatformBadge.tsx	manual	-	-
+src/pages/dashboard/meeting/view/ui/MeetingSaveBar.tsx	manual	-	-
+src/pages/dashboard/meeting/view/ui/MeetingVideoPlayer.tsx	manual	-	-
+src/pages/dashboard/meeting/view/ui/MobileMeetingActions.tsx	manual	-	-
+src/pages/dashboard/model/hooks/use-recording-flow-save-handler.ts	manual	-	-
+src/pages/dashboard/model/hooks/use-recording-flow-start-handler.ts	manual	-	-
+src/pages/dashboard/model/hooks/useRecordingFlow.ts	manual	-	-
+src/pages/dashboard/model/hooks/useRecordingFlow.types.ts	manual	-	-
+src/pages/dashboard/model/modules/recording-flow-dialogs.ts	manual	-	-
+src/pages/dashboard/model/modules/recording-flow.ts	manual	-	-
+src/pages/dashboard/project-details/model/hooks/useProjectMeetingsInfiniteScroll.ts	manual	-	-
+src/pages/dashboard/project-details/model/useProjectDetailsData.ts	manual	-	-
+src/pages/dashboard/project-details/modules/ProjectDetailsPageContent.tsx	manual	-	-
+src/pages/dashboard/project-details/ProjectDetailsPage.tsx	manual	-	-
+src/pages/dashboard/projects/model/statusFilterByTab.ts	manual	-	-
+src/pages/dashboard/projects/model/transformProject.ts	manual	-	-
+src/pages/dashboard/projects/model/useProjectsPageModel.ts	manual	-	-
+src/pages/dashboard/projects/modules/ProjectsView.tsx	manual	-	-
+src/pages/dashboard/projects/ProjectDetailsPage/hooks/useProjectMeetings.ts	manual	-	-
+src/pages/dashboard/projects/ProjectDetailsPage/lib/formatDateTime.ts	manual	-	-
+src/pages/dashboard/projects/ProjectDetailsPage/lib/mapMeetingToCard.ts	manual	-	-
+src/pages/dashboard/projects/ProjectDetailsPage/ui/ProjectDetailsSkeleton.tsx	manual	-	-
+src/pages/dashboard/projects/ProjectsPage.tsx	manual	-	-
+src/pages/dashboard/settings/model/constants/settings-sections.ts	manual	-	-
+src/pages/dashboard/settings/model/form/adapter.ts	manual	-	-
+src/pages/dashboard/settings/model/form/settings-form.ts	manual	-	-
+src/pages/dashboard/settings/model/hooks/useUpdateUser.tsx	manual	-	-
+src/pages/dashboard/settings/model/hooks/useUploadAvatar.tsx	manual	-	-
+src/pages/dashboard/settings/modules/AvatarUpload.tsx	manual	-	-
+src/pages/dashboard/settings/modules/FieldActionButtons.tsx	manual	-	-
+src/pages/dashboard/settings/modules/LanguageRadioGroup.tsx	manual	-	-
+src/pages/dashboard/settings/modules/SettingsSidebar.tsx	manual	-	-
+src/pages/dashboard/settings/modules/UpdateUserSection.tsx	manual	-	-
+src/pages/dashboard/settings/SettingsPage.tsx	manual	-	-
+src/pages/dashboard/settings/ui/EditableInputField.tsx	manual	-	-
+src/pages/dashboard/settings/ui/SettingsInput.tsx	manual	-	-
+src/pages/dashboard/settings/ui/SettingsSection.tsx	manual	-	-
+src/pages/dashboard/settings/ui/ThemeCard.tsx	manual	-	-
+src/pages/utils/auth/forgot-password/ForgotPasswordPage.tsx	manual	-	-
+src/pages/utils/auth/login/LoginPage.tsx	manual	-	-
+src/pages/utils/auth/model/create-auth-page.ts	manual	-	-
+src/pages/utils/auth/register/RegisterPage.tsx	manual	-	-
+src/pages/utils/auth/reset-password/ResetPasswordPage.tsx	manual	-	-
+src/pages/utils/auth/ui/AuthPageContainer.ts	manual	-	-
+src/pages/utils/auth/verify-code/VerifyCodePage.tsx	manual	-	-
+src/pages/utils/error/ErrorPage.tsx	manual	-	-
+src/pages/utils/index.ts	manual	-	-
+src/pages/utils/not-found/NotFoundPage.tsx	manual	-	-
+src/shared/api/config.ts	manual	-	-
+src/shared/api/format-api-error-message.ts	manual	-	-
+src/shared/api/kubb-client-config.ts	manual	-	-
+src/shared/api/kubb/.kubb/config.ts	manual	-	-
+src/shared/api/kubb/client/deleteApiV1AuthUsersMe.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1AuthUsersMeAvatar.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1AuthUsersUserId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1CompanyCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1CompanyCompanyIdProject.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1CompanyUserCompanyIdUserId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1CredConfluenceCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1CredJiraCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1CredsConfluenceCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1CredsJiraCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1CredsYandexTrackerCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1CredsYandexWikiCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1CredYandexTrackerCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1CredYandexWikiCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1MeetingMeetingId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1MeetingMeetingIdFile.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1MeetingMeetingIdTaskTaskId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1MeetingsMeetingIdSummary.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1MeetingUserMeetingIdUserId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1MeetingWebrtcConnId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1NotificationsNotificationId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1PostTitle.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1ProjectProjectId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1ProjectProjectIdMeeting.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/deleteApiV1ProjectUserProjectIdUserId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1AuthUsers.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1AuthUsersMe.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1AuthUsersUserId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CheckApi.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1Company.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CompanyCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CompanyCompanyIdProject.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CompanyCompanyIdProvider.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CompanyUserCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CredConfluenceCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CredJiraCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CredProviderExists.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CredsConfluenceCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CredsJiraCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CredsYandexTrackerCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CredsYandexWikiCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CredYandexTrackerCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1CredYandexWikiCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1FilesKey.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1Meeting.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1MeetingMeetingId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1MeetingMeetingIdFile.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1MeetingMeetingIdShareFileNameFileFormatDownload.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1MeetingMeetingIdShareFileNameFileFormatEmail.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1MeetingMeetingIdTask.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1MeetingMeetingIdTaskTaskId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1MeetingsMeetingIdSummary.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1MeetingsMeetingIdSummaryChunkAll.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1MeetingsMeetingIdSummaryChunkLast.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1MeetingsMeetingIdSummaryChunkNumber.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1MeetingUserMeetingId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1MeetingWebrtcHealth.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1Notifications.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1NotificationsArchive.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1NotificationsCounters.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1NotificationSettings.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1Post.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1PostTitle.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1Project.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1ProjectProjectId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1ProjectProjectIdMeeting.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1ProjectUserProjectId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1Tag.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1ThreadsByUserUserId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1ThreadsByUserUserIdLatest.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1ThreadsThreadId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1UtilsHealth.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1UtilsHealthName.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1UtilsHealthStatus.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1UtilsLogsArchive.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getApiV1UtilsLogsName.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getMetrics.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/getRoot.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/index.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/operations.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1AuthUsersAvatarUserId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1AuthUsersMe.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1AuthUsersMePassword.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1AuthUsersUserId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1CompanyCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1CompanyUserCompanyIdUserId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1CredConfluenceCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1CredJiraCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1CredsConfluenceCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1CredsJiraCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1CredsYandexTrackerCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1CredsYandexWikiCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1CredYandexTrackerCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1CredYandexWikiCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1MeetingMeetingId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1MeetingMeetingIdFileFileId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1MeetingMeetingIdTask.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1MeetingsMeetingIdSummary.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1MeetingsMeetingIdSummaryChunk.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1MeetingUserMeetingIdUserId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1NotificationsNotificationIdAck.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1NotificationsNotificationIdRead.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1PostTitle.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1ProjectProjectId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/patchApiV1ProjectUserProjectIdUserIdRole.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1AuthLoginAccessToken.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1AuthLoginTestToken.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1AuthPasswordRecovery.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1AuthResetPasswordWithCodeToken.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1AuthTokenRefresh.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1AuthUsers.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1AuthUsersMeAvatar.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1AuthUsersSignup.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1AuthVerifyPasswordRecoveryCode.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1Company.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1CompanyUserCompanyIdAddUsers.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1CredConfluenceCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1CredJiraCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1CredsConfluenceCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1CredsJiraCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1CredsYandexTrackerCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1CredsYandexWikiCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1CredYandexTrackerCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1CredYandexWikiCompanyId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1Meeting.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1MeetingMeetingIdFile.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1MeetingMeetingIdTask.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1MeetingMeetingIdTaskTaskId.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1MeetingsMeetingIdSummary.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1MeetingUserMeetingIdAddUsers.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1MeetingWebrtcCandidate.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1MeetingWebrtcOffer.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1NotificationsClear.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1NotificationsClearAll.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1NotificationsClearGroupGroup.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1Post.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1Project.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1ProjectUserProjectIdAddUsers.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/postApiV1Ticket.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/client/putApiV1NotificationSettings.ts	generated	src/shared/api/request-client.ts	OpenAPI client operations are regenerated by Kubb; runtime transport/auth/error policy is controlled only in manual request-client boundary.
+src/shared/api/kubb/hooks/index.ts	generated	src/shared/api/request-client.ts	Generated hooks barrel is recreated during codegen; manual boundary keeps runtime contract stable.
+src/shared/api/kubb/hooks/useDeleteApiV1AuthUsersMe.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1AuthUsersMeAvatar.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1AuthUsersUserId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1CompanyCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1CompanyCompanyIdProject.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1CompanyUserCompanyIdUserId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1CredConfluenceCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1CredJiraCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1CredsConfluenceCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1CredsJiraCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1CredsYandexTrackerCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1CredsYandexWikiCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1CredYandexTrackerCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1CredYandexWikiCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1MeetingMeetingId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1MeetingMeetingIdFile.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1MeetingMeetingIdTaskTaskId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1MeetingsMeetingIdSummary.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1MeetingUserMeetingIdUserId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1MeetingWebrtcConnId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1NotificationsNotificationId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1PostTitle.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1ProjectProjectId.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1ProjectProjectIdMeeting.ts	manual	-	-
+src/shared/api/kubb/hooks/useDeleteApiV1ProjectUserProjectIdUserId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1AuthUsers.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1AuthUsersMe.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1AuthUsersUserId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CheckApi.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1Company.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CompanyCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CompanyCompanyIdProject.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CompanyCompanyIdProvider.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CompanyUserCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CredConfluenceCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CredJiraCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CredProviderExists.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CredsConfluenceCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CredsJiraCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CredsYandexTrackerCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CredsYandexWikiCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CredYandexTrackerCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1CredYandexWikiCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1FilesKey.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1Meeting.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1MeetingMeetingId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1MeetingMeetingIdFile.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1MeetingMeetingIdShareFileNameFileFormatDownload.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1MeetingMeetingIdShareFileNameFileFormatEmail.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1MeetingMeetingIdTask.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1MeetingMeetingIdTaskTaskId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1MeetingsMeetingIdSummary.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1MeetingsMeetingIdSummaryChunkAll.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1MeetingsMeetingIdSummaryChunkLast.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1MeetingsMeetingIdSummaryChunkNumber.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1MeetingUserMeetingId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1MeetingWebrtcHealth.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1Notifications.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1NotificationsArchive.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1NotificationsCounters.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1NotificationSettings.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1Post.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1PostTitle.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1Project.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1ProjectProjectId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1ProjectProjectIdMeeting.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1ProjectUserProjectId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1Tag.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1ThreadsByUserUserId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1ThreadsByUserUserIdLatest.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1ThreadsThreadId.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1UtilsHealth.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1UtilsHealthName.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1UtilsHealthStatus.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1UtilsLogsArchive.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetApiV1UtilsLogsName.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetMetrics.ts	manual	-	-
+src/shared/api/kubb/hooks/useGetRoot.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1AuthUsersAvatarUserId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1AuthUsersMe.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1AuthUsersMePassword.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1AuthUsersUserId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1CompanyCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1CompanyUserCompanyIdUserId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1CredConfluenceCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1CredJiraCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1CredsConfluenceCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1CredsJiraCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1CredsYandexTrackerCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1CredsYandexWikiCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1CredYandexTrackerCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1CredYandexWikiCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1MeetingMeetingId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1MeetingMeetingIdFileFileId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1MeetingMeetingIdTask.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1MeetingsMeetingIdSummary.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1MeetingsMeetingIdSummaryChunk.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1MeetingUserMeetingIdUserId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1NotificationsNotificationIdAck.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1NotificationsNotificationIdRead.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1PostTitle.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1ProjectProjectId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePatchApiV1ProjectUserProjectIdUserIdRole.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1AuthLoginAccessToken.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1AuthLoginTestToken.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1AuthPasswordRecovery.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1AuthResetPasswordWithCodeToken.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1AuthTokenRefresh.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1AuthUsers.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1AuthUsersMeAvatar.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1AuthUsersSignup.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1AuthVerifyPasswordRecoveryCode.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1Company.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1CompanyUserCompanyIdAddUsers.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1CredConfluenceCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1CredJiraCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1CredsConfluenceCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1CredsJiraCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1CredsYandexTrackerCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1CredsYandexWikiCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1CredYandexTrackerCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1CredYandexWikiCompanyId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1Meeting.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1MeetingMeetingIdFile.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1MeetingMeetingIdTask.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1MeetingMeetingIdTaskTaskId.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1MeetingsMeetingIdSummary.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1MeetingUserMeetingIdAddUsers.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1MeetingWebrtcCandidate.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1MeetingWebrtcOffer.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1NotificationsClear.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1NotificationsClearAll.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1NotificationsClearGroupGroup.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1Post.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1Project.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1ProjectUserProjectIdAddUsers.ts	manual	-	-
+src/shared/api/kubb/hooks/usePostApiV1Ticket.ts	manual	-	-
+src/shared/api/kubb/hooks/usePutApiV1NotificationSettings.ts	manual	-	-
+src/shared/api/kubb/index.ts	generated	src/shared/api/schema-compat.ts	Generated kubb root barrel is recreated with codegen outputs; manual schema-compat boundary is the controlled integration point for consumers.
+src/shared/api/kubb/schemas/aiChatLatestThreadResponse.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/aiChatMessage.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/aiChatThreadResponse.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/aiChatThreadsResponse.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/allPermissions.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/allRoles.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/answerWebRTCDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/bodyAuthenticationRoutingLoginAccessToken.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/bodyAuthenticationRoutingUpdateUserAvatar.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/bodyAuthenticationRoutingUploadAvatarMe.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/bodyRoutingDeleteFile.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/bodyRoutingPatchFile.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/bodyRoutingPostFile.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/bodyRoutingRouterGetChunkAll.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/bodyTicketRoutingRouterTicket.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/checkLifeDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/chunkDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/chunkPatchDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/companyCreateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/companyDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/companyStatus.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/companyUpdateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/companyUserCreateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/companyUserDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/companyUserStatus.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/companyUserStatusDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/fileType.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/HTTPValidationError.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/iceCandidateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/imageType.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/integrationCredExistsObject.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/integrationCredExistsResponse.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/integrationProviderSlug.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/listChunkPatchDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/listTaskPatchUpdateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/meetingCreateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/meetingDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/meetingFileDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/meetingListDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/meetingStatus.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/meetingSummaryDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/meetingUpdateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/meetingUserCreateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/meetingUserDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/meetingUserStatusDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/notificationClearGroup.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/notificationSettingChannel.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/notificationSettingDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/notificationSettingGroupKey.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/notificationSettingMode.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/okDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/passwordRecoveryRequestDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/passwordRecoveryVerifyCodeRequestDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/passwordRecoveryVerifyCodeResponseDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/passwordResetCodeRequestDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/postDataDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/postDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/projectCreateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/projectDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/projectStatus.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/projectUpdateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/projectUserDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/projectUserNoteDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/projectUserRolePatchDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/provider.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/rTokenDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/SDPMessageDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/service.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/srcApiRoutesCompaniesCoreDtoConfluenceCredsDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/srcApiRoutesCompaniesCoreDtoJiraCredsDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/srcApiRoutesCompaniesCoreDtoOutlookCredsDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/srcApiRoutesCompaniesCoreDtoYandexTrackerCredsDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/srcApiRoutesCompaniesCoreDtoYandexWikiCredsDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/srcApiRoutesCredsCoreDtoConfluenceCredsDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/srcApiRoutesCredsCoreDtoJiraCredsDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/srcApiRoutesCredsCoreDtoOutlookCredsDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/srcApiRoutesCredsCoreDtoYandexTrackerCredsDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/srcApiRoutesCredsCoreDtoYandexWikiCredsDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/summaryDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/taskBodyDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/taskCreateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/taskDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/taskPatchUpdateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/tFilter.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/ticketDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/updatePasswordDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/userCreateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/userRegisterDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/userUpdateDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/userUpdateMeDTO.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/schemas/validationError.json	generated	src/shared/api/schema-compat.ts	JSON schema artifacts are regenerated by codegen; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/AiChatLatestThreadResponse.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/AiChatMessage.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/AiChatThreadResponse.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/AiChatThreadsResponse.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/AllPermissions.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/AllRoles.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/AnswerWebRTCDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/BodyAuthenticationRoutingLoginAccessToken.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/BodyAuthenticationRoutingUpdateUserAvatar.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/BodyAuthenticationRoutingUploadAvatarMe.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/BodyRoutingDeleteFile.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/BodyRoutingPatchFile.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/BodyRoutingPostFile.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/BodyRoutingRouterGetChunkAll.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/BodyTicketRoutingRouterTicket.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/CheckLifeDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ChunkDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ChunkPatchDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/CompanyCreateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/CompanyDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/CompanyStatus.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/CompanyUpdateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/CompanyUserCreateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/CompanyUserDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/CompanyUserStatus.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/CompanyUserStatusDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1AuthUsersMe.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1AuthUsersMeAvatar.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1AuthUsersUserId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1CompanyCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1CompanyCompanyIdProject.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1CompanyUserCompanyIdUserId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1CredConfluenceCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1CredJiraCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1CredsConfluenceCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1CredsJiraCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1CredsYandexTrackerCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1CredsYandexWikiCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1CredYandexTrackerCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1CredYandexWikiCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1MeetingMeetingId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1MeetingMeetingIdFile.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1MeetingMeetingIdTaskTaskId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1MeetingsMeetingIdSummary.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1MeetingUserMeetingIdUserId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1MeetingWebrtcConnId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1NotificationsNotificationId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1PostTitle.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1ProjectProjectId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1ProjectProjectIdMeeting.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/DeleteApiV1ProjectUserProjectIdUserId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/FileType.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1AuthUsers.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1AuthUsersMe.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1AuthUsersUserId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CheckApi.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1Company.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CompanyCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CompanyCompanyIdProject.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CompanyCompanyIdProvider.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CompanyUserCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CredConfluenceCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CredJiraCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CredProviderExists.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CredsConfluenceCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CredsJiraCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CredsYandexTrackerCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CredsYandexWikiCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CredYandexTrackerCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1CredYandexWikiCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1FilesKey.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1Meeting.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1MeetingMeetingId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1MeetingMeetingIdFile.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1MeetingMeetingIdShareFileNameFileFormatDownload.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1MeetingMeetingIdShareFileNameFileFormatEmail.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1MeetingMeetingIdTask.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1MeetingMeetingIdTaskTaskId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1MeetingsMeetingIdSummary.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1MeetingsMeetingIdSummaryChunkAll.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1MeetingsMeetingIdSummaryChunkLast.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1MeetingsMeetingIdSummaryChunkNumber.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1MeetingUserMeetingId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1MeetingWebrtcHealth.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1Notifications.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1NotificationsArchive.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1NotificationsCounters.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1NotificationSettings.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1Post.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1PostTitle.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1Project.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1ProjectProjectId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1ProjectProjectIdMeeting.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1ProjectUserProjectId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1Tag.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1ThreadsByUserUserId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1ThreadsByUserUserIdLatest.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1ThreadsThreadId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1UtilsHealth.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1UtilsHealthName.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1UtilsHealthStatus.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1UtilsLogsArchive.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetApiV1UtilsLogsName.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetMetrics.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/GetRoot.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/HTTPValidationError.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/IceCandidateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ImageType.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/index.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/IntegrationCredExistsObject.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/IntegrationCredExistsResponse.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/IntegrationProviderSlug.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ListChunkPatchDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ListTaskPatchUpdateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/MeetingCreateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/MeetingDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/MeetingFileDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/MeetingListDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/MeetingStatus.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/MeetingSummaryDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/MeetingUpdateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/MeetingUserCreateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/MeetingUserDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/MeetingUserStatusDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/NotificationClearGroup.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/NotificationSettingChannel.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/NotificationSettingDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/NotificationSettingGroupKey.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/NotificationSettingMode.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/OkDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PasswordRecoveryRequestDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PasswordRecoveryVerifyCodeRequestDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PasswordRecoveryVerifyCodeResponseDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PasswordResetCodeRequestDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1AuthUsersAvatarUserId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1AuthUsersMe.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1AuthUsersMePassword.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1AuthUsersUserId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1CompanyCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1CompanyUserCompanyIdUserId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1CredConfluenceCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1CredJiraCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1CredsConfluenceCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1CredsJiraCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1CredsYandexTrackerCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1CredsYandexWikiCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1CredYandexTrackerCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1CredYandexWikiCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1MeetingMeetingId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1MeetingMeetingIdFileFileId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1MeetingMeetingIdTask.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1MeetingsMeetingIdSummary.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1MeetingsMeetingIdSummaryChunk.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1MeetingUserMeetingIdUserId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1NotificationsNotificationIdAck.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1NotificationsNotificationIdRead.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1PostTitle.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1ProjectProjectId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PatchApiV1ProjectUserProjectIdUserIdRole.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1AuthLoginAccessToken.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1AuthLoginTestToken.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1AuthPasswordRecovery.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1AuthResetPasswordWithCodeToken.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1AuthTokenRefresh.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1AuthUsers.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1AuthUsersMeAvatar.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1AuthUsersSignup.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1AuthVerifyPasswordRecoveryCode.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1Company.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1CompanyUserCompanyIdAddUsers.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1CredConfluenceCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1CredJiraCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1CredsConfluenceCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1CredsJiraCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1CredsYandexTrackerCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1CredsYandexWikiCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1CredYandexTrackerCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1CredYandexWikiCompanyId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1Meeting.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1MeetingMeetingIdFile.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1MeetingMeetingIdTask.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1MeetingMeetingIdTaskTaskId.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1MeetingsMeetingIdSummary.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1MeetingUserMeetingIdAddUsers.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1MeetingWebrtcCandidate.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1MeetingWebrtcOffer.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1NotificationsClear.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1NotificationsClearAll.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1NotificationsClearGroupGroup.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1Post.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1Project.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1ProjectUserProjectIdAddUsers.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostApiV1Ticket.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostDataDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PostDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ProjectCreateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ProjectDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ProjectStatus.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ProjectUpdateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ProjectUserDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ProjectUserNoteDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ProjectUserRolePatchDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/Provider.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/PutApiV1NotificationSettings.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/RTokenDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/SDPMessageDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/Service.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/SrcApiRoutesCompaniesCoreDtoConfluenceCredsDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/SrcApiRoutesCompaniesCoreDtoJiraCredsDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/SrcApiRoutesCompaniesCoreDtoOutlookCredsDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/SrcApiRoutesCompaniesCoreDtoYandexTrackerCredsDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/SrcApiRoutesCompaniesCoreDtoYandexWikiCredsDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/SrcApiRoutesCredsCoreDtoConfluenceCredsDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/SrcApiRoutesCredsCoreDtoJiraCredsDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/SrcApiRoutesCredsCoreDtoOutlookCredsDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/SrcApiRoutesCredsCoreDtoYandexTrackerCredsDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/SrcApiRoutesCredsCoreDtoYandexWikiCredsDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/SummaryDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/TaskBodyDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/TaskCreateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/TaskDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/TaskPatchUpdateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/TFilter.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/TicketDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/UpdatePasswordDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/UserCreateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/UserRegisterDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/UserUpdateDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/UserUpdateMeDTO.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/types/ValidationError.ts	generated	src/shared/api/schema-compat.ts	DTO/type artifacts are regenerated from OpenAPI; only schema-compat boundary is maintained manually for app usage constraints.
+src/shared/api/kubb/zod/aiChatLatestThreadResponseSchema.ts	manual	-	-
+src/shared/api/kubb/zod/aiChatMessageSchema.ts	manual	-	-
+src/shared/api/kubb/zod/aiChatThreadResponseSchema.ts	manual	-	-
+src/shared/api/kubb/zod/aiChatThreadsResponseSchema.ts	manual	-	-
+src/shared/api/kubb/zod/allPermissionsSchema.ts	manual	-	-
+src/shared/api/kubb/zod/allRolesSchema.ts	manual	-	-
+src/shared/api/kubb/zod/answerWebRTCDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/bodyAuthenticationRoutingLoginAccessTokenSchema.ts	manual	-	-
+src/shared/api/kubb/zod/bodyAuthenticationRoutingUpdateUserAvatarSchema.ts	manual	-	-
+src/shared/api/kubb/zod/bodyAuthenticationRoutingUploadAvatarMeSchema.ts	manual	-	-
+src/shared/api/kubb/zod/bodyRoutingDeleteFileSchema.ts	manual	-	-
+src/shared/api/kubb/zod/bodyRoutingPatchFileSchema.ts	manual	-	-
+src/shared/api/kubb/zod/bodyRoutingPostFileSchema.ts	manual	-	-
+src/shared/api/kubb/zod/bodyRoutingRouterGetChunkAllSchema.ts	manual	-	-
+src/shared/api/kubb/zod/bodyTicketRoutingRouterTicketSchema.ts	manual	-	-
+src/shared/api/kubb/zod/checkLifeDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/chunkDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/chunkPatchDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/companyCreateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/companyDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/companyStatusSchema.ts	manual	-	-
+src/shared/api/kubb/zod/companyUpdateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/companyUserCreateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/companyUserDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/companyUserStatusDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/companyUserStatusSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1AuthUsersMeAvatarSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1AuthUsersMeSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1AuthUsersUserIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1CompanyCompanyIdProjectSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1CompanyCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1CompanyUserCompanyIdUserIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1CredConfluenceCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1CredJiraCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1CredsConfluenceCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1CredsJiraCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1CredsYandexTrackerCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1CredsYandexWikiCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1CredYandexTrackerCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1CredYandexWikiCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1MeetingMeetingIdFileSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1MeetingMeetingIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1MeetingMeetingIdTaskTaskIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1MeetingsMeetingIdSummarySchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1MeetingUserMeetingIdUserIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1MeetingWebrtcConnIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1NotificationsNotificationIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1PostTitleSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1ProjectProjectIdMeetingSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1ProjectProjectIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/deleteApiV1ProjectUserProjectIdUserIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/fileTypeSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1AuthUsersMeSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1AuthUsersSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1AuthUsersUserIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CheckApiSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CompanyCompanyIdProjectSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CompanyCompanyIdProviderSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CompanyCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CompanySchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CompanyUserCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CredConfluenceCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CredJiraCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CredProviderExistsSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CredsConfluenceCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CredsJiraCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CredsYandexTrackerCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CredsYandexWikiCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CredYandexTrackerCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1CredYandexWikiCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1FilesKeySchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingMeetingIdFileSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingMeetingIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingMeetingIdShareFileNameFileFormatDownloadSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingMeetingIdShareFileNameFileFormatEmailSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingMeetingIdTaskSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingMeetingIdTaskTaskIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingsMeetingIdSummaryChunkAllSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingsMeetingIdSummaryChunkLastSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingsMeetingIdSummaryChunkNumberSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingsMeetingIdSummarySchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingUserMeetingIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1MeetingWebrtcHealthSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1NotificationsArchiveSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1NotificationsCountersSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1NotificationSettingsSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1NotificationsSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1PostSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1PostTitleSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1ProjectProjectIdMeetingSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1ProjectProjectIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1ProjectSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1ProjectUserProjectIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1TagSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1ThreadsByUserUserIdLatestSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1ThreadsByUserUserIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1ThreadsThreadIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1UtilsHealthNameSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1UtilsHealthSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1UtilsHealthStatusSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1UtilsLogsArchiveSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getApiV1UtilsLogsNameSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getMetricsSchema.ts	manual	-	-
+src/shared/api/kubb/zod/getRootSchema.ts	manual	-	-
+src/shared/api/kubb/zod/HTTPValidationErrorSchema.ts	manual	-	-
+src/shared/api/kubb/zod/iceCandidateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/imageTypeSchema.ts	manual	-	-
+src/shared/api/kubb/zod/index.ts	manual	-	-
+src/shared/api/kubb/zod/integrationCredExistsObjectSchema.ts	manual	-	-
+src/shared/api/kubb/zod/integrationCredExistsResponseSchema.ts	manual	-	-
+src/shared/api/kubb/zod/integrationProviderSlugSchema.ts	manual	-	-
+src/shared/api/kubb/zod/listChunkPatchDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/listTaskPatchUpdateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/meetingCreateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/meetingDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/meetingFileDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/meetingListDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/meetingStatusSchema.ts	manual	-	-
+src/shared/api/kubb/zod/meetingSummaryDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/meetingUpdateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/meetingUserCreateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/meetingUserDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/meetingUserStatusDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/notificationClearGroupSchema.ts	manual	-	-
+src/shared/api/kubb/zod/notificationSettingChannelSchema.ts	manual	-	-
+src/shared/api/kubb/zod/notificationSettingDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/notificationSettingGroupKeySchema.ts	manual	-	-
+src/shared/api/kubb/zod/notificationSettingModeSchema.ts	manual	-	-
+src/shared/api/kubb/zod/okDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/passwordRecoveryRequestDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/passwordRecoveryVerifyCodeRequestDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/passwordRecoveryVerifyCodeResponseDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/passwordResetCodeRequestDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1AuthUsersAvatarUserIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1AuthUsersMePasswordSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1AuthUsersMeSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1AuthUsersUserIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1CompanyCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1CompanyUserCompanyIdUserIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1CredConfluenceCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1CredJiraCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1CredsConfluenceCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1CredsJiraCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1CredsYandexTrackerCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1CredsYandexWikiCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1CredYandexTrackerCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1CredYandexWikiCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1MeetingMeetingIdFileFileIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1MeetingMeetingIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1MeetingMeetingIdTaskSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1MeetingsMeetingIdSummaryChunkSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1MeetingsMeetingIdSummarySchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1MeetingUserMeetingIdUserIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1NotificationsNotificationIdAckSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1NotificationsNotificationIdReadSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1PostTitleSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1ProjectProjectIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/patchApiV1ProjectUserProjectIdUserIdRoleSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1AuthLoginAccessTokenSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1AuthLoginTestTokenSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1AuthPasswordRecoverySchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1AuthResetPasswordWithCodeTokenSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1AuthTokenRefreshSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1AuthUsersMeAvatarSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1AuthUsersSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1AuthUsersSignupSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1AuthVerifyPasswordRecoveryCodeSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1CompanySchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1CompanyUserCompanyIdAddUsersSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1CredConfluenceCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1CredJiraCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1CredsConfluenceCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1CredsJiraCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1CredsYandexTrackerCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1CredsYandexWikiCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1CredYandexTrackerCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1CredYandexWikiCompanyIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1MeetingMeetingIdFileSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1MeetingMeetingIdTaskSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1MeetingMeetingIdTaskTaskIdSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1MeetingSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1MeetingsMeetingIdSummarySchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1MeetingUserMeetingIdAddUsersSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1MeetingWebrtcCandidateSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1MeetingWebrtcOfferSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1NotificationsClearAllSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1NotificationsClearGroupGroupSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1NotificationsClearSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1PostSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1ProjectSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1ProjectUserProjectIdAddUsersSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postApiV1TicketSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postDataDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/postDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/projectCreateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/projectDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/projectStatusSchema.ts	manual	-	-
+src/shared/api/kubb/zod/projectUpdateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/projectUserDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/projectUserNoteDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/projectUserRolePatchDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/providerSchema.ts	manual	-	-
+src/shared/api/kubb/zod/putApiV1NotificationSettingsSchema.ts	manual	-	-
+src/shared/api/kubb/zod/rTokenDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/SDPMessageDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/serviceSchema.ts	manual	-	-
+src/shared/api/kubb/zod/srcApiRoutesCompaniesCoreDtoConfluenceCredsDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/srcApiRoutesCompaniesCoreDtoJiraCredsDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/srcApiRoutesCompaniesCoreDtoOutlookCredsDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/srcApiRoutesCompaniesCoreDtoYandexTrackerCredsDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/srcApiRoutesCompaniesCoreDtoYandexWikiCredsDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/srcApiRoutesCredsCoreDtoConfluenceCredsDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/srcApiRoutesCredsCoreDtoJiraCredsDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/srcApiRoutesCredsCoreDtoOutlookCredsDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/srcApiRoutesCredsCoreDtoYandexTrackerCredsDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/srcApiRoutesCredsCoreDtoYandexWikiCredsDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/summaryDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/taskBodyDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/taskCreateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/taskDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/taskPatchUpdateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/tFilterSchema.ts	manual	-	-
+src/shared/api/kubb/zod/ticketDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/updatePasswordDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/userCreateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/userRegisterDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/userUpdateDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/userUpdateMeDTOSchema.ts	manual	-	-
+src/shared/api/kubb/zod/validationErrorSchema.ts	manual	-	-
+src/shared/api/parse-api-error.ts	manual	-	-
+src/shared/api/query-client.ts	manual	-	-
+src/shared/api/query-key-utils.ts	manual	-	-
+src/shared/api/request-client.ts	manual	-	-
+src/shared/api/schema-compat.ts	manual	-	-
+src/shared/api/schema/main.yaml	manual	-	-
+src/shared/api/ws/build-ws-url.ts	manual	-	-
+src/shared/api/ws/resolve-ws-base-url.ts	manual	-	-
+src/shared/api/ws/sanitize-ws-log.ts	manual	-	-
+src/shared/api/ws/ws-utils.ts	manual	-	-
+src/shared/assets/Auth/arrowLeft.svg	manual	-	-
+src/shared/assets/Auth/AutoBrief Privacy Policy.pdf	manual	-	-
+src/shared/assets/Auth/Offer to provide access to the «AutoBrief» Service.pdf	manual	-	-
+src/shared/assets/Auth/Оферта_о_предоставлении_доступа_к_Сервису_«AutoBrief».pdf	manual	-	-
+src/shared/assets/Auth/Политика_конфиденциальности_сервиса_«AutoBrief».pdf	manual	-	-
+src/shared/assets/icons/ArrowDown.svg	manual	-	-
+src/shared/assets/icons/ArrowElbowDownLeft.svg	manual	-	-
+src/shared/assets/icons/ArrowLeft.svg	manual	-	-
+src/shared/assets/icons/ArrowSort.svg	manual	-	-
+src/shared/assets/icons/Bell.svg	manual	-	-
+src/shared/assets/icons/Calendar.svg	manual	-	-
+src/shared/assets/icons/ChatSend.svg	manual	-	-
+src/shared/assets/icons/Company.svg	manual	-	-
+src/shared/assets/icons/Copy.svg	manual	-	-
+src/shared/assets/icons/Danger.svg	manual	-	-
+src/shared/assets/icons/DialogArrow.svg	manual	-	-
+src/shared/assets/icons/Edit.svg	manual	-	-
+src/shared/assets/icons/EllipsisVertical.svg	manual	-	-
+src/shared/assets/icons/FAQ.svg	manual	-	-
+src/shared/assets/icons/Folder.svg	manual	-	-
+src/shared/assets/icons/History.svg	manual	-	-
+src/shared/assets/icons/Home.svg	manual	-	-
+src/shared/assets/icons/Internet.svg	manual	-	-
+src/shared/assets/icons/Lock.svg	manual	-	-
+src/shared/assets/icons/logo.svg	manual	-	-
+src/shared/assets/icons/Logout.svg	manual	-	-
+src/shared/assets/icons/Mail.svg	manual	-	-
+src/shared/assets/icons/MediaPlayerFullscreen.svg	manual	-	-
+src/shared/assets/icons/MediaPlayerPlay.svg	manual	-	-
+src/shared/assets/icons/MediaPlayerSeekBackward.svg	manual	-	-
+src/shared/assets/icons/MediaPlayerSeekForward.svg	manual	-	-
+src/shared/assets/icons/MediaPlayerSettings.svg	manual	-	-
+src/shared/assets/icons/MessagePoints.svg	manual	-	-
+src/shared/assets/icons/NewChat.svg	manual	-	-
+src/shared/assets/icons/Pencil.svg	manual	-	-
+src/shared/assets/icons/Plus.svg	manual	-	-
+src/shared/assets/icons/Search.svg	manual	-	-
+src/shared/assets/icons/Settings.svg	manual	-	-
+src/shared/assets/icons/Share.svg	manual	-	-
+src/shared/assets/icons/TryAgain.svg	manual	-	-
+src/shared/assets/icons/TwoUsers.svg	manual	-	-
+src/shared/assets/icons/Upload.svg	manual	-	-
+src/shared/assets/icons/Users.svg	manual	-	-
+src/shared/assets/icons/UserSuccess.svg	manual	-	-
+src/shared/assets/integration/amocrm.svg	manual	-	-
+src/shared/assets/integration/bitrix24.svg	manual	-	-
+src/shared/assets/integration/confluence.svg	manual	-	-
+src/shared/assets/integration/Jina.svg	manual	-	-
+src/shared/assets/integration/OutlookCalendar.svg	manual	-	-
+src/shared/assets/integration/tracker.svg	manual	-	-
+src/shared/assets/integration/trello.svg	manual	-	-
+src/shared/assets/integration/VKWorkMail.svg	manual	-	-
+src/shared/assets/integration/yandex360.svg	manual	-	-
+src/shared/assets/integration/yandex360Calendar.svg	manual	-	-
+src/shared/assets/Settings/DarkTheme.svg	manual	-	-
+src/shared/assets/Settings/LightTheme.svg	manual	-	-
+src/shared/assets/Settings/SystemTheme.svg	manual	-	-
+src/shared/config/disableConsole.ts	manual	-	-
+src/shared/config/i18n/i18n.ts	manual	-	-
+src/shared/constants/language.ts	manual	-	-
+src/shared/constants/roles.ts	manual	-	-
+src/shared/constants/storage.ts	manual	-	-
+src/shared/hooks/index.ts	manual	-	-
+src/shared/hooks/useDebounceCallback/useDebounceCallback.ts	manual	-	-
+src/shared/hooks/useDebounceValue/useDebounceValue.ts	manual	-	-
+src/shared/hooks/useDeferredReset/useDeferredReset.ts	manual	-	-
+src/shared/hooks/useDidUpdate/useDidUpdate.ts	manual	-	-
+src/shared/hooks/useDisplayMedia/useDisplayMedia.ts	manual	-	-
+src/shared/hooks/useImage/useImage.ts	manual	-	-
+src/shared/hooks/useIntersectionObserver/useIntersectionObserver.tsx	manual	-	-
+src/shared/hooks/useIsInView/useIsInView.tsx	manual	-	-
+src/shared/hooks/useIsomorphicLayoutEffect/useIsomorphicLayoutEffect.ts	manual	-	-
+src/shared/hooks/useKeyPress/useKeyPress.ts	manual	-	-
+src/shared/hooks/useLanguage/useLanguage.ts	manual	-	-
+src/shared/hooks/useMobile/useMobile.ts	manual	-	-
+src/shared/hooks/useMount/useMount.ts	manual	-	-
+src/shared/hooks/useOnClickOutside/useOnClickOutside.ts	manual	-	-
+src/shared/hooks/useOrientation/useOrientation.ts	manual	-	-
+src/shared/hooks/useProfileUser/useProfileUser.ts	manual	-	-
+src/shared/hooks/useQuery/model/modules/query-data.ts	manual	-	-
+src/shared/hooks/useQuery/model/modules/query-refetch-interval.ts	manual	-	-
+src/shared/hooks/useQuery/model/modules/query-request-action.ts	manual	-	-
+src/shared/hooks/useQuery/model/modules/query-retry.ts	manual	-	-
+src/shared/hooks/useQuery/useQuery.ts	manual	-	-
+src/shared/hooks/useRefState/useRefState.ts	manual	-	-
+src/shared/hooks/useRerender/useRerender.ts	manual	-	-
+src/shared/hooks/useTextSelection/useTextSelection.ts	manual	-	-
+src/shared/hooks/useTheme/useTheme.ts	manual	-	-
+src/shared/ui/Accordion/Accordion.tsx	manual	-	-
+src/shared/ui/AlertDialog/AlertDialog.tsx	manual	-	-
+src/shared/ui/animate-ui/components/base/progress.tsx	manual	-	-
+src/shared/ui/animate-ui/primitives/base/progress.tsx	manual	-	-
+src/shared/ui/animate-ui/primitives/texts/counting-number.tsx	manual	-	-
+src/shared/ui/AppLink/AppLink.tsx	manual	-	-
+src/shared/ui/Avatar/Avatar.tsx	manual	-	-
+src/shared/ui/Badge/Badge.tsx	manual	-	-
+src/shared/ui/Button/Button.tsx	manual	-	-
+src/shared/ui/Calendar/Calendar.tsx	manual	-	-
+src/shared/ui/Card/Card.tsx	manual	-	-
+src/shared/ui/Checkbox/Сheckbox.tsx	manual	-	-
+src/shared/ui/Combobox/Combobox.tsx	manual	-	-
+src/shared/ui/Command/Command.tsx	manual	-	-
+src/shared/ui/Command/index.ts	manual	-	-
+src/shared/ui/DashboardShell/BackButton.tsx	manual	-	-
+src/shared/ui/DashboardShell/DashboardPageHeader.tsx	manual	-	-
+src/shared/ui/DashboardShell/DashboardPageLayout.tsx	manual	-	-
+src/shared/ui/DashboardShell/index.ts	manual	-	-
+src/shared/ui/Dialog/Dialog.tsx	manual	-	-
+src/shared/ui/Drawer/Drawer.tsx	manual	-	-
+src/shared/ui/DropdownMenu/DropdownMenu.tsx	manual	-	-
+src/shared/ui/Editable/Editable.tsx	manual	-	-
+src/shared/ui/Editable/model/editable-shared-boundary.ts	manual	-	-
+src/shared/ui/Editable/model/modules/editable-interactions.ts	manual	-	-
+src/shared/ui/Editable/model/modules/editable-lifecycle.ts	manual	-	-
+src/shared/ui/Editable/model/store.ts	manual	-	-
+src/shared/ui/EditTable/EditTable.tsx	manual	-	-
+src/shared/ui/EditTable/index.ts	manual	-	-
+src/shared/ui/FileUpload/FileUpload.tsx	manual	-	-
+src/shared/ui/FileUpload/model/file-upload-shared-boundary.ts	manual	-	-
+src/shared/ui/FileUpload/model/modules/file-upload-file.ts	manual	-	-
+src/shared/ui/FileUpload/model/modules/file-upload-transfer.ts	manual	-	-
+src/shared/ui/FileUpload/model/store.ts	manual	-	-
+src/shared/ui/Form/Form.tsx	manual	-	-
+src/shared/ui/FormError/FormError.tsx	manual	-	-
+src/shared/ui/index.ts	manual	-	-
+src/shared/ui/InfoAlert/InfoAlert.tsx	manual	-	-
+src/shared/ui/Input/Input.tsx	manual	-	-
+src/shared/ui/InputGroup/InputGroup.tsx	manual	-	-
+src/shared/ui/InputOTP/InputOTP.tsx	manual	-	-
+src/shared/ui/Label/Label.tsx	manual	-	-
+src/shared/ui/LiveWaveform/LiveWaveform.tsx	manual	-	-
+src/shared/ui/Loader/Loader.tsx	manual	-	-
+src/shared/ui/MediaPlayer/MediaPlayer.tsx	manual	-	-
+src/shared/ui/MediaPlayer/model/constants.ts	manual	-	-
+src/shared/ui/MediaPlayer/model/context.ts	manual	-	-
+src/shared/ui/MediaPlayer/model/hooks.ts	manual	-	-
+src/shared/ui/MediaPlayer/model/index.ts	manual	-	-
+src/shared/ui/MediaPlayer/model/media-player-shared-boundary.ts	manual	-	-
+src/shared/ui/MediaPlayer/model/modules/index.ts	manual	-	-
+src/shared/ui/MediaPlayer/model/modules/media-player-events.ts	manual	-	-
+src/shared/ui/MediaPlayer/model/modules/media-player-keyboard.ts	manual	-	-
+src/shared/ui/MediaPlayer/model/store.ts	manual	-	-
+src/shared/ui/MediaPlayer/model/types.ts	manual	-	-
+src/shared/ui/MediaPlayer/modules/index.ts	manual	-	-
+src/shared/ui/MediaPlayer/modules/media-elements.tsx	manual	-	-
+src/shared/ui/MediaPlayer/modules/overlays.tsx	manual	-	-
+src/shared/ui/MediaPlayer/modules/playback-controls.tsx	manual	-	-
+src/shared/ui/MediaPlayer/modules/portal-tooltip.tsx	manual	-	-
+src/shared/ui/MediaPlayer/modules/seek.tsx	manual	-	-
+src/shared/ui/MediaPlayer/modules/settings.tsx	manual	-	-
+src/shared/ui/Message/Message.tsx	manual	-	-
+src/shared/ui/Popover/Popover.tsx	manual	-	-
+src/shared/ui/RadioGroup/RadioGroup.tsx	manual	-	-
+src/shared/ui/Response/Response.tsx	manual	-	-
+src/shared/ui/Scroller/Scroller.tsx	manual	-	-
+src/shared/ui/ScrollSpy/ScrollSpy.tsx	manual	-	-
+src/shared/ui/SearchInput/SearchInput.tsx	manual	-	-
+src/shared/ui/Select/Select.tsx	manual	-	-
+src/shared/ui/Separator/Separator.tsx	manual	-	-
+src/shared/ui/Sheet/Sheet.tsx	manual	-	-
+src/shared/ui/ShimmeringText/ShimmeringText.tsx	manual	-	-
+src/shared/ui/Sidebar/Sidebar.tsx	manual	-	-
+src/shared/ui/Skeleton/Skeleton.tsx	manual	-	-
+src/shared/ui/Slider/Slider.tsx	manual	-	-
+src/shared/ui/Sonner/Sonner.tsx	manual	-	-
+src/shared/ui/Spinner/Spinner.tsx	manual	-	-
+src/shared/ui/Switch/Switch.tsx	manual	-	-
+src/shared/ui/Table/Table.tsx	manual	-	-
+src/shared/ui/Tabs/Tabs.tsx	manual	-	-
+src/shared/ui/Textarea/Textarea.tsx	manual	-	-
+src/shared/ui/TextTooltip/TextTooltip.tsx	manual	-	-
+src/shared/ui/TimePicker/TimePicker.tsx	manual	-	-
+src/shared/ui/ToggleGroup/ToggleGroup.tsx	manual	-	-
+src/shared/ui/Tooltip/Tooltip.tsx	manual	-	-
+src/shared/ui/UnsavedChangesDialog/UnsavedChangesDialog.tsx	manual	-	-
+src/shared/ui/UserAvatar/index.ts	manual	-	-
+src/shared/ui/UserAvatar/UserAvatar.tsx	manual	-	-
+src/shared/ui/UserSearchDropdown/UserSearchDropdown.tsx	manual	-	-
+src/shared/ui/VisuallyHiddenInput/index.ts	manual	-	-
+src/shared/ui/VisuallyHiddenInput/VisuallyHiddenInput.tsx	manual	-	-
+src/shared/ui/VoiceButton/VoiceButton.tsx	manual	-	-
+src/shared/utils/avatarCache.ts	manual	-	-
+src/shared/utils/cn/cn.test.ts	manual	-	-
+src/shared/utils/cn/cn.ts	manual	-	-
+src/shared/utils/composeRefs/composeRefs.ts	manual	-	-
+src/shared/utils/date/combineDateAndTimeToISO.ts	manual	-	-
+src/shared/utils/date/formatDate.test.ts	manual	-	-
+src/shared/utils/date/formatDate.ts	manual	-	-
+src/shared/utils/date/formatMonthYearRu.ts	manual	-	-
+src/shared/utils/date/formatRelativeTime.ts	manual	-	-
+src/shared/utils/date/monthToNumber.ts	manual	-	-
+src/shared/utils/date/parseRussianDate/parseRussianDate.test.ts	manual	-	-
+src/shared/utils/date/parseRussianDate/parseRussianDate.ts	manual	-	-
+src/shared/utils/fileSize.ts	manual	-	-
+src/shared/utils/formErrors/formErrors.ts	manual	-	-
+src/shared/utils/get-strict-context.tsx	manual	-	-
+src/shared/utils/getInitials/getInitials.ts	manual	-	-
+src/shared/utils/getRetry/getRetry.ts	manual	-	-
+src/shared/utils/index.ts	manual	-	-
+src/shared/utils/isTarget/isTarget.ts	manual	-	-
+src/shared/utils/mediaAudioDiagnostics.ts	manual	-	-
+src/shared/utils/participants.ts	manual	-	-
+src/shared/utils/roles.ts	manual	-	-
+src/shared/utils/sanitizeAvatar/sanitizeAvatar.test.ts	manual	-	-
+src/shared/utils/sanitizeAvatar/sanitizeAvatar.ts	manual	-	-
+src/shared/utils/search.ts	manual	-	-
+src/vite-env.d.ts	manual	-	-

@@ -168,6 +168,22 @@
   padding: clamp(18px, 3vw, 35px);
   background: var(--a1-surface);
 }
+.scan-report-evidence {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.scan-report-evidence > .scan-vuln-list {
+  width: 100%;
+  min-width: 0;
+}
+.scan-report-evidence > dl dd {
+  margin: 0;
+}
+.scan-report-evidence > dl dd + dt {
+  margin-top: 8px;
+}
 .scan-a1-detail .scan-a1__coverage {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));

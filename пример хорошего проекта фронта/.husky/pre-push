@@ -1,0 +1,4 @@
+set -x
+pnpm run typecheck
+pnpm run test
+pnpm run build

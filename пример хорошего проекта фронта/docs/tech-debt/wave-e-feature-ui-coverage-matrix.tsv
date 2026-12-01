@@ -1,0 +1,146 @@
+path	feature_domain	baseline_loc	baseline_has_inline_types_or_props	baseline_decomposition_candidate	baseline_candidate_reason	current_loc	current_has_inline_types_or_props	current_decomposition_candidate	current_candidate_reason	freeze_violation_codes	coverage_status	status_rationale
+src/features/ai-chat/ui/AskAiWidget.tsx	ai-chat	724	yes	yes	loc>200;inline-types-props	192	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/ai-chat/ui/components/ActionButtons.tsx	ai-chat	-	-	no	-	110	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/ai-chat/ui/components/AnimatedAssistantText.tsx	ai-chat	-	-	no	-	69	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/ai-chat/ui/components/ChatInput.tsx	ai-chat	-	-	no	-	85	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/ai-chat/ui/components/HeaderBar.tsx	ai-chat	-	-	no	-	26	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/ai-chat/ui/components/MessagesPane.tsx	ai-chat	-	-	no	-	154	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/ai-chat/ui/components/ThreadsPane.tsx	ai-chat	-	-	no	-	50	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/auth/model/session/AuthInitializer.tsx	auth	-	-	no	-	115	yes	yes	inline-types-props	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/auth/modules/login/LoginForm.tsx	auth	89	no	no	-	96	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/auth/modules/register/RegisterForm.tsx	auth	158	no	no	-	193	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/auth/modules/reset-password/ForgotPasswordForm.tsx	auth	99	no	no	-	105	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/auth/modules/reset-password/PasswordValidator.tsx	auth	77	no	no	-	77	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/auth/modules/reset-password/ResetPasswordForm.tsx	auth	135	no	no	-	143	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/auth/modules/reset-password/ui/VerificationCodeInput.tsx	auth	37	yes	yes	inline-types-props	39	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/auth/modules/reset-password/VerifyCodeForm.tsx	auth	157	no	no	-	169	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/auth/ui/AuthBackButton/AuthBackButton.tsx	auth	40	yes	yes	inline-types-props	42	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/auth/ui/AuthCard/AuthCard.tsx	auth	27	yes	yes	inline-types-props	24	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/auth/ui/AuthFormWrapper/AuthFormWrapper.tsx	auth	20	yes	yes	inline-types-props	18	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/auth/ui/AuthHeader/AuthHeader.tsx	auth	14	no	no	-	14	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/auth/ui/AuthNavLink/AuthNavLink.tsx	auth	25	yes	yes	inline-types-props	24	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/auth/ui/PasswordInput/PasswordInput.tsx	auth	36	yes	yes	inline-types-props	38	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/auth/ui/PasswordValidator/PasswordValidator.tsx	auth	78	no	no	-	78	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/auth/ui/PasswordValidator/PasswordValidatorProgress.tsx	auth	18	no	no	-	18	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/company/modules/CompanyOverview/CompanyOverviewError.tsx	company	28	yes	yes	inline-types-props	34	yes	yes	inline-types-props	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/company/modules/CompanyOverview/CompanyOverviewSection.tsx	company	110	yes	yes	inline-types-props	149	yes	yes	inline-types-props	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/company/modules/CompanyOverview/CompanyOverviewSkeleton.tsx	company	71	no	no	-	79	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/company/modules/CompanyPageFeature/CompanyPageFeature.tsx	company	-	-	no	-	62	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/company/modules/MemberAddDialog/CompanyMemberAddDialog.tsx	company	262	yes	yes	loc>200;inline-types-props	62	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/company/modules/MemberDeleteDialog/CompanyMemberDeleteDialog.tsx	company	-	-	no	-	93	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/company/modules/MemberEditDialog/CompanyMemberEditDialog.tsx	company	199	yes	yes	inline-types-props	82	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/company/ui/CompanyMemberFormFields.tsx	company	-	-	no	-	94	yes	yes	inline-types-props	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/company/ui/CompanyMemberFormShell.tsx	company	-	-	no	-	97	yes	yes	inline-types-props	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/company/ui/RoleCard.tsx	company	26	no	no	-	42	yes	yes	inline-types-props	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/company/ui/UserCard.tsx	company	100	no	no	-	99	yes	yes	inline-types-props	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/company/ui/UserField.tsx	company	19	no	no	-	33	yes	yes	inline-types-props	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/dashboard/BackButton.tsx	dashboard	2	no	no	-	2	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/dashboard/DashboardPageHeader.tsx	dashboard	2	no	no	-	2	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/dashboard/DashboardPageLayout.tsx	dashboard	2	no	no	-	2	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/help-center/modules/HelpCenterView/HelpCenterView.tsx	help-center	79	yes	yes	inline-types-props	72	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/help-center/modules/SupportModal/SupportModal.tsx	help-center	81	yes	yes	inline-types-props	122	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/help-center/modules/SupportModal/SupportModalForm.tsx	help-center	135	yes	yes	inline-types-props	122	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/help-center/ui/FAQAccordion/FAQAccordion.tsx	help-center	82	yes	yes	inline-types-props	75	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/help-center/ui/HelpCenterSearch/HelpCenterSearch.tsx	help-center	31	yes	yes	inline-types-props	27	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/help-center/ui/SupportFileUpload/SupportFileUpload.tsx	help-center	36	yes	yes	inline-types-props	41	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/integrations/modules/ProjectIntegrationsTab.tsx	integrations	149	yes	yes	inline-types-props	159	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/integrations/ui/IntegrationLogo.tsx	integrations	27	yes	yes	inline-types-props	20	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/integrations/ui/IntegrationRow.tsx	integrations	273	yes	yes	loc>200;inline-types-props	195	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/integrations/ui/IntegrationRowActions.tsx	integrations	-	-	no	-	31	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/integrations/ui/IntegrationRowFields.tsx	integrations	-	-	no	-	68	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/integrations/ui/ProjectIntegrationsSkeletonList.tsx	integrations	42	yes	yes	inline-types-props	38	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/comments-sidebar/CommentsSidebar.tsx	meetings	420	yes	yes	loc>200;inline-types-props	185	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/comments-sidebar/ui/CommentActions.tsx	meetings	34	yes	yes	inline-types-props	33	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/comments-sidebar/ui/CommentComposer.tsx	meetings	132	yes	yes	inline-types-props	124	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/comments-sidebar/ui/CommentItem.tsx	meetings	189	yes	yes	inline-types-props	178	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/comments-sidebar/ui/CommentsEmptyState.tsx	meetings	17	no	no	-	17	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/meetings/modules/comments-sidebar/ui/CommentsSidebarComposer.tsx	meetings	-	-	no	-	57	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/comments-sidebar/ui/CommentsSidebarStatus.tsx	meetings	-	-	no	-	35	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/comments-sidebar/ui/CommentsSkeleton.tsx	meetings	19	no	no	-	19	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/meetings/modules/comments-sidebar/ui/CommentsThread.tsx	meetings	112	yes	yes	inline-types-props	77	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/comments-sidebar/ui/QuotePreview.tsx	meetings	52	yes	yes	inline-types-props	49	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/EditReviewDialog.tsx	meetings	117	yes	yes	inline-types-props	115	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/EditReviewSelectionPopover.tsx	meetings	-	-	no	-	56	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/EditReviewTabs.tsx	meetings	604	yes	yes	loc>200;inline-types-props	195	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/EditReviewTabsHeader.tsx	meetings	-	-	no	-	69	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/EditReviewTabsPanels.tsx	meetings	-	-	no	-	128	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/tabs/ProcessingState.tsx	meetings	73	yes	yes	inline-types-props	72	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/tabs/SummaryTab.tsx	meetings	253	yes	yes	loc>200;inline-types-props	125	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/tabs/TodoTab.tsx	meetings	605	yes	yes	loc>200;inline-types-props	179	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/tabs/TranscriptTab.tsx	meetings	446	yes	yes	loc>200;inline-types-props	200	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/tabs/ui/TodoItem.tsx	meetings	-	-	no	-	166	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/tabs/ui/TodoItemAssigneesField.tsx	meetings	-	-	no	-	99	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/tabs/ui/TodoReadonlyList.tsx	meetings	-	-	no	-	112	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/edit-review/tabs/ui/TranscriptRows.tsx	meetings	-	-	no	-	157	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/members/MeetingDialogs/MeetingParticipantsDialog.tsx	meetings	275	yes	yes	loc>200;inline-types-props	175	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingDialogs/SettingsDialog.tsx	meetings	266	yes	yes	loc>200;inline-types-props	198	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingDialogs/ui/MeetingParticipantsDeleteConfirmDialog.tsx	meetings	-	-	no	-	51	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingForm/MeetingBasicInfo.tsx	meetings	210	yes	yes	loc>200;inline-types-props	192	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingForm/MeetingFormActions.tsx	meetings	56	yes	yes	inline-types-props	51	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingFormShell/MeetingFormShell.tsx	meetings	51	yes	yes	inline-types-props	43	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingFormShell/MeetingFormShellSkeleton.tsx	meetings	77	yes	yes	inline-types-props	84	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingRecorder/MeetingRecorder.tsx	meetings	82	yes	yes	inline-types-props	68	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingsCard/createColumns.registry.tsx	meetings	-	-	no	-	149	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingsCard/createColumns.tsx	meetings	436	no	yes	loc>200	29	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingsCard/MeetingAccessesCell.tsx	meetings	-	-	no	-	36	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingsCard/MeetingActionDialogs.tsx	meetings	54	yes	yes	inline-types-props	50	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingsCard/MeetingActionsCell.tsx	meetings	-	-	no	-	152	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingsCard/MeetingParticipantsCell.tsx	meetings	-	-	no	-	98	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingsCard/MeetingsCard.tsx	meetings	314	yes	yes	loc>200;inline-types-props	162	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingsCard/MeetingsCardDesktopView.tsx	meetings	-	-	no	-	117	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingsCard/MeetingsCardMobileView.tsx	meetings	-	-	no	-	71	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingsCard/MeetingsCardSkeleton.tsx	meetings	44	yes	yes	inline-types-props	54	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingsCard/MobileMeetingCard.tsx	meetings	187	yes	yes	inline-types-props	188	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/MeetingsCard/MobileParticipants.tsx	meetings	36	yes	yes	inline-types-props	41	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/RecordMeetingVideo/RecordingVideoPreview/RecordingVideoPreview.tsx	meetings	113	yes	yes	inline-types-props	117	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/RecordMeetingVideo/SaveRecordingModal/SaveRecordingModal.tsx	meetings	75	yes	yes	inline-types-props	75	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/RecordMeetingVideo/ScreenRecorder/ScreenRecorder.tsx	meetings	192	yes	yes	inline-types-props	175	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/meetings/modules/RecordMeetingVideo/StartRecordingModal/StartRecordingModal.tsx	meetings	200	no	no	-	187	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/meetings/ui/TodoDueDatePicker/TodoDueDatePicker.tsx	meetings	125	yes	yes	inline-types-props	126	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/notifications/modules/settings-notifications/SettingsNotificationsSection.tsx	notifications	88	no	no	-	88	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/notifications/modules/settings-notifications/ui/SettingsMuteInfoCard.tsx	notifications	23	yes	yes	inline-types-props	19	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/notifications/modules/settings-notifications/ui/SettingsNotificationBadge.tsx	notifications	21	yes	yes	inline-types-props	17	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/notifications/modules/settings-notifications/ui/SettingsNotificationCategory.tsx	notifications	73	yes	yes	inline-types-props	57	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/notifications/modules/settings-notifications/ui/SettingsNotificationRow.tsx	notifications	42	yes	yes	inline-types-props	32	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/notifications/modules/settings-notifications/ui/SettingsNotificationsSkeleton.tsx	notifications	41	yes	yes	inline-types-props	51	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/notifications/NotificationDialog.tsx	notifications	103	no	no	-	103	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/notifications/NotificationGroup.tsx	notifications	153	yes	yes	inline-types-props	144	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/notifications/NotificationItem.tsx	notifications	141	yes	yes	inline-types-props	136	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/notifications/NotificationList.tsx	notifications	90	yes	yes	inline-types-props	76	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/participants/modules/participantColumns.tsx	participants	149	no	no	-	149	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/participants/modules/ParticipantsList.tsx	participants	117	yes	yes	inline-types-props	112	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/participants/modules/ParticipantsToolbar.tsx	participants	238	yes	yes	loc>200;inline-types-props	183	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/participants/modules/ui/ParticipantsToolbarSuggestions.tsx	participants	-	-	no	-	61	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/participants/ParticipantsManager.tsx	participants	144	yes	yes	inline-types-props	119	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/modules/create-project/CreateProjectDialog.tsx	projects	431	yes	yes	loc>200;inline-types-props	190	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/modules/create-project/ProjectInfoForm.tsx	projects	58	yes	yes	inline-types-props	163	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/modules/delete-project/ConfirmDeleteDialog.tsx	projects	49	yes	yes	inline-types-props	90	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/modules/delete-project/DeleteResultDialog.tsx	projects	51	yes	yes	inline-types-props	93	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/modules/edit-project/EditProjectDialog.tsx	projects	122	yes	yes	inline-types-props	121	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/modules/settings/ProjectAboutTab.tsx	projects	85	yes	yes	inline-types-props	167	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/modules/settings/ProjectAccessTab.tsx	projects	256	yes	yes	loc>200;inline-types-props	196	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/modules/settings/ProjectSettingsDialog.tsx	projects	373	yes	yes	loc>200;inline-types-props	200	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/ui/DialogFooter/DialogFooter.tsx	projects	63	yes	yes	inline-types-props	51	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/ui/ProjectCard.tsx	projects	160	yes	yes	inline-types-props	163	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/ui/ProjectCardSkeleton.tsx	projects	24	no	no	-	28	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/projects/ui/ProjectDialogWrapper/ProjectDialogWrapper.tsx	projects	43	yes	yes	inline-types-props	106	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/ui/ProjectFormContainer/ProjectFormContainer.tsx	projects	35	yes	yes	inline-types-props	29	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/ui/ProjectFormField/ProjectFormField.tsx	projects	39	yes	yes	inline-types-props	31	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/ui/ProjectFormFooter/ProjectFormFooter.tsx	projects	93	yes	yes	inline-types-props	83	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/ui/ProjectFormSkeleton/ProjectFormSkeleton.tsx	projects	40	no	no	-	40	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/projects/ui/ProjectInfoHeader/ProjectInfoHeader.tsx	projects	48	yes	yes	inline-types-props	42	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/ui/ProjectSettingsSkeleton/ProjectSettingsSkeleton.tsx	projects	57	no	no	-	57	no	no	-	-	not-applicable	not a baseline candidate and remains outside freeze-list
+src/features/projects/ui/ProjectsHeader.tsx	projects	83	yes	yes	inline-types-props	80	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/ui/ProjectsTabs.tsx	projects	47	yes	yes	inline-types-props	45	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/ui/ProjectStatusRadioGroup/ProjectStatusRadioGroup.tsx	projects	55	yes	yes	inline-types-props	54	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/ui/SettingsNavigation/SettingsNavigation.tsx	projects	97	yes	yes	inline-types-props	84	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/projects/ui/TeamMemberRow/TeamMemberRow.tsx	projects	62	yes	yes	inline-types-props	47	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/share/modules/ActionSelector.tsx	share	34	yes	yes	inline-types-props	29	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/share/modules/EmailField.tsx	share	30	yes	yes	inline-types-props	25	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/share/modules/FileTypeToggle.tsx	share	32	yes	yes	inline-types-props	27	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/share/modules/FormatToggle.tsx	share	32	yes	yes	inline-types-props	27	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/share/modules/ShareMeetingDialogForm.tsx	share	42	yes	yes	inline-types-props	30	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/share/modules/ShareMeetingDialogSubmitButton.tsx	share	34	yes	yes	inline-types-props	28	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/share/ShareMeetingDialog.tsx	share	201	no	yes	loc>200	198	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/upload-meeting/modules/UploadMeetingDialog/UploadMeetingDialog.tsx	upload-meeting	118	yes	yes	inline-types-props	119	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list
+src/features/upload-meeting/ui/UploadMeetingsFileItem.tsx	upload-meeting	36	yes	yes	inline-types-props	36	no	no	-	-	refactored	decomposition candidate closure or new split component now outside freeze-list

@@ -1,0 +1,50 @@
+{
+  "properties": {
+    "chunk_number": { "type": "integer", "title": "Chunk Number", "description": "Номер чанка" },
+    "texts": {
+      "anyOf": [
+        {
+          "items": {
+            "properties": {
+              "speaker": {
+                "anyOf": [{ "type": "integer" }, { "type": "string" }],
+                "title": "Speaker",
+                "description": "Идентификатор или имя спикера",
+                "default": 0
+              },
+              "start": {
+                "type": "number",
+                "title": "Start",
+                "description": "Время начала сегмента (сек)",
+                "default": 0
+              },
+              "end": {
+                "type": "number",
+                "title": "End",
+                "description": "Время окончания сегмента (сек)",
+                "default": 0
+              },
+              "text": {
+                "type": "string",
+                "title": "Text",
+                "description": "Распознанный текст сегмента",
+                "default": ""
+              }
+            },
+            "type": "object",
+            "title": "SpeakDTO",
+            "x-readme-ref-name": "SpeakDTO"
+          },
+          "type": "array"
+        },
+        { "type": "null" }
+      ],
+      "title": "Texts",
+      "description": "Список сегментов речи в чанке"
+    }
+  },
+  "type": "object",
+  "required": ["chunk_number"],
+  "title": "ChunkDTO",
+  "x-readme-ref-name": "ChunkDTO"
+}

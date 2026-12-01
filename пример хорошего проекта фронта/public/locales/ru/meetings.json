@@ -1,0 +1,497 @@
+{
+  "title": "Встречи",
+  "subtitle": "Управляйте своими встречами",
+  "list": {
+    "title": "Мои встречи",
+    "search_placeholder": "Найти",
+    "actions": {
+      "start_meeting": "Начать встречу"
+    }
+  },
+  "create_page": {
+    "title_create": "Добавление встречи",
+    "title_edit": "Редактирование встречи",
+    "unsaved_dialog": {
+      "title": "Вы действительно хотите удалить созданную встречу?"
+    }
+  },
+  "actions": {
+    "create": "Создать встречу",
+    "edit": "Редактировать",
+    "delete": "Удалить",
+    "join": "Присоединиться",
+    "schedule": "Запланировать",
+    "cancel": "Отменить встречу",
+    "reschedule": "Перенести",
+    "view_details": "Подробнее"
+  },
+  "delete_dialog": {
+    "title": "Вы действительно хотите удалить встречу?",
+    "confirm": "Да",
+    "cancel": "Нет",
+    "processing": "Удаление"
+  },
+  "upload": {
+    "title": "Добавление встречи",
+    "toast_invalid": "Файл не подходит для загрузки",
+    "drop": {
+      "uploaded": "Файл загружен",
+      "placeholder": "Вставьте сюда файл для транскрипции",
+      "max_size": "Максимальный размер файла 1 гб",
+      "supported_title": "Поддерживаемые форматы:",
+      "supported_audio": "audio (mp3, wav, ogg, flac, aac, m4a, wma)",
+      "supported_video": "video (mp4, mov, mkv, avi, webm, flv)",
+      "replace": "Заменить файл"
+    },
+    "attach": "Прикрепить файл",
+    "aria": {
+      "delete_file": "Удалить файл"
+    },
+    "errors": {
+      "presigned": "Не удалось получить ссылку для загрузки файла",
+      "missing_url": "Ответ не содержит ссылки для загрузки файла",
+      "storage": "Не удалось загрузить файл в хранилище",
+      "finish": "Не удалось завершить загрузку файла",
+      "generic": "Произошла ошибка при загрузке файла"
+    }
+  },
+  "filters": {
+    "all": "Все встречи",
+    "upcoming": "Предстоящие",
+    "past": "Прошедшие",
+    "today": "Сегодня",
+    "this_week": "На этой неделе",
+    "this_month": "В этом месяце"
+  },
+  "form": {
+    "title_label": "Название встречи",
+    "title_placeholder": "Введите название встречи",
+    "description_label": "Описание",
+    "description_placeholder": "Добавьте описание встречи",
+    "date_label": "Дата",
+    "date_placeholder": "Выберите дату",
+    "time_label": "Время",
+    "time_placeholder": "Выберите время",
+    "duration_label": "Длительность",
+    "participants_title": "Участники",
+    "participants_label": "Участники",
+    "participants_placeholder": "Добавить участников",
+    "project_label": "Проект",
+    "project_placeholder": "Выберите проект",
+    "create_project": "Создать проект",
+    "location_label": "Место проведения",
+    "location_placeholder": "Ссылка или адрес",
+    "reminder_label": "Напоминание",
+    "notes_label": "Заметки",
+    "submit": "Создать встречу",
+    "update": "Обновить встречу",
+    "participants_search_placeholder": "Поиск по имени или email",
+    "participant_unknown": "Без имени"
+  },
+  "status": {
+    "scheduled": "Запланирована",
+    "in_progress": "Идёт сейчас",
+    "completed": "Завершена",
+    "cancelled": "Отменена",
+    "rescheduled": "Перенесена"
+  },
+  "duration": {
+    "15min": "15 минут",
+    "30min": "30 минут",
+    "45min": "45 минут",
+    "1hour": "1 час",
+    "1_5hour": "1.5 часа",
+    "2hours": "2 часа",
+    "custom": "Произвольная"
+  },
+  "reminder": {
+    "none": "Без напоминания",
+    "5min": "За 5 минут",
+    "10min": "За 10 минут",
+    "15min": "За 15 минут",
+    "30min": "За 30 минут",
+    "1hour": "За 1 час",
+    "1day": "За 1 день"
+  },
+  "card": {
+    "participants_count": "{{count}} участник",
+    "participants_count_plural": "{{count}} участника",
+    "participants_count_many": "{{count}} участников",
+    "starts_in": "Начнётся через",
+    "started": "Началась",
+    "ended": "Завершилась",
+    "no_description": "Описание отсутствует",
+    "no_participants": "Нет участников",
+    "columns": {
+      "title": "Название встречи",
+      "duration": "Время",
+      "project": "Проект",
+      "date": "Дата",
+      "participants": "Участники",
+      "accesses": "Доступы"
+    },
+    "participant_fallback": "Участник",
+    "default_project_title": "Черновик встречи",
+    "default_meeting_title": "Черновик встречи",
+    "loading": "Загрузка...",
+    "search_empty": "Встречи не найдены",
+    "empty": "Тут пока ничего нет",
+    "actions": {
+      "title": "Действия",
+      "share": "Поделиться",
+      "settings": "Настройки",
+      "participants": "Участники",
+      "create": "Добавить",
+      "show_all": "Все"
+    }
+  },
+  "messages": {
+    "create_success": "Встреча успешно создана",
+    "create_error": "Не удалось создать встречу",
+    "update_success": "Встреча обновлена",
+    "update_error": "Не удалось обновить встречу",
+    "delete_success": "Встреча удалена",
+    "delete_error": "Не удалось удалить встречу",
+    "delete_confirm": "Вы уверены, что хотите удалить эту встречу?",
+    "cancel_confirm": "Вы уверены, что хотите отменить эту встречу?",
+    "no_meetings": "У вас пока нет встреч",
+    "no_upcoming": "Нет предстоящих встреч",
+    "no_past": "Нет прошедших встреч",
+    "loading": "Загрузка встреч..."
+  },
+  "validation": {
+    "title_required": "Введите название встречи",
+    "project_required": "Выберите проект",
+    "time_required": "Выберите время"
+  },
+  "details": {
+    "title": "Детали встречи",
+    "organizer": "Организатор",
+    "date_time": "Дата и время",
+    "duration": "Длительность",
+    "participants": "Участники",
+    "location": "Место проведения",
+    "description": "Описание",
+    "notes": "Заметки",
+    "created_at": "Создана",
+    "updated_at": "Обновлена"
+  },
+  "comments": {
+    "title": "Комментарии",
+    "close": "Закрыть",
+    "connecting": "Подключаем чат…",
+    "retry": "Повторить",
+    "quote_to_text": "Комментарий к тексту",
+    "cancel_comment": "Отменить комментарий",
+    "input_placeholder": "Комментарий",
+    "quote_input_placeholder": "Комментарий к тексту",
+    "placeholder": "Комментарий",
+    "reply_to": "Ответ {{author}}",
+    "confirm_delete": "Вы действительно хотите удалить комментарий?",
+    "empty": "Тут пока нет комментариев",
+    "edit_placeholder": "Измените текст комментария",
+    "save": "Сохранить",
+    "cancel": "Отмена",
+    "sending": "Отправка…",
+    "edit": "Редактировать",
+    "delete": "Удалить",
+    "empty_state_title": "Здесь пока нет комментариев",
+    "empty_state_description": "Напишите что-нибудь, чтобы начать обсуждение.",
+    "validation_required": "Введите текст комментария",
+    "not_found": "Комментарий не найден",
+    "edit_not_author": "Редактировать может только автор",
+    "delete_not_author": "Удалять может только автор",
+    "author_unknown": "Неизвестный пользователь"
+  },
+  "edit_review": {
+    "title": "Редактирование",
+    "reset": "Сбросить изменения",
+    "save": "Сохранить",
+    "saving": "Сохранение…",
+    "tabs": {
+      "summary": "Summary",
+      "transcript": "Transcript",
+      "todo": "To-Do"
+    },
+    "actions": {
+      "label": "Действия с вкладками",
+      "export": "Экспортировать",
+      "export_unavailable": "Экспорт пока недоступен",
+      "copy": "Копировать",
+      "copy_unavailable": "Копировать пока недоступно",
+      "edit": "Редактировать",
+      "edit_summary": "Редактировать summary"
+    },
+    "errors": {
+      "summary_load": "Не удалось загрузить summary. Попробуйте обновить страницу."
+    },
+    "progress_stages": {
+      "uploaded": "Файл загружен",
+      "chunked": "Разбиение на части",
+      "transcribing": "Расшифровка",
+      "speaker_attribution": "Определение спикеров",
+      "summarizing": "Суммаризация",
+      "finalizing": "Финализация",
+      "done": "Готово"
+    },
+    "summary": {
+      "empty": "Summary появится после сохранения встречи и обработки записи.",
+      "loading": "Загружаем summary…",
+      "processing": "Summary ещё генерируется. Продолжите без изменений.",
+      "continue_processing": "Продолжить обработку на странице",
+      "not_ready": "Summary доступен после создания встречи",
+      "save_success": "Данные успешно сохранены",
+      "save_error": "Не удалось сохранить данные"
+    },
+    "transcript": {
+      "empty": "Транскрипт станет доступен после сохранения встречи.",
+      "loading": "Загружаем транскрипт…",
+      "empty_after_processing": "Расшифровка появится после обработки аудио.",
+      "empty_no_audio": "В записи не обнаружен звук. Транскрипция недоступна.",
+      "no_results": "Реплики не найдены по запросу «{{query}}».",
+      "chunk": "Чанк №{{number}}",
+      "speaker_placeholder": "Имя спикера",
+      "speaker_fallback": "Спикер",
+      "text_placeholder": "Введите текст реплики",
+      "time": "Время",
+      "speaker": "Спикер",
+      "phrase": "Фраза"
+    },
+    "todo": {
+      "title": "To-Do",
+      "empty_after_processing": "To-Do появится после завершения встречи и генерации summary.",
+      "loading": "Загружаем задачи…",
+      "no_results": "Задачи не найдены по запросу «{{query}}».",
+      "no_items": "Нет задач.",
+      "add": "Добавить задачу",
+      "create_hint": "Нет задач. Создайте заметку, чтобы команда ничего не пропустила.",
+      "removed": "Задача удалена",
+      "no_deadline": "Без дедлайна",
+      "priority": "Приоритет: {{value}}",
+      "tags": "Теги: {{tags}}",
+      "no_tags": "Теги не указаны",
+      "assignees": "Исполнители: {{value}}",
+      "assignee_pending": "На уточнении",
+      "assignee_none": "Не назначены",
+      "assignee_unknown": "Неизвестный участник",
+      "assignee_no_project": "Выберите проект",
+      "assignee_no_users": "Нет участников проекта",
+      "assignee_placeholder": "Выберите исполнителей",
+      "priority_label": "Приоритет",
+      "priority_placeholder": "Выберите приоритет",
+      "tags_label": "Теги",
+      "tags_hint": "Разделяйте теги запятыми.",
+      "deadline_label": "Дедлайн",
+      "description_label": "Описание задачи",
+      "description_placeholder": "Например, подготовить FAQ",
+      "assignees_label": "Исполнители",
+      "project_required": "Выберите проект, чтобы назначить исполнителей.",
+      "loading_assignees": "Загружаем участников…",
+      "no_project_users": "В проекте пока нет пользователей.",
+      "notify": "Исполнители увидят задачу в своих уведомлениях.",
+      "delete": "Удалить задачу",
+      "date_placeholder": "Выберите дату",
+      "time_placeholder": "Выберите время",
+      "date_dialog_title": "Выберите дедлайн",
+      "time_label": "Время",
+      "reset": "Сбросить",
+      "done": "Готово",
+      "priority_values": {
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      },
+      "date_time_label": "Дата и время"
+    }
+  },
+  "meeting_dialogs": {
+    "participants": {
+      "title": "Участники",
+      "badge_text": "Добавленные участники будут иметь доступ только к данной встрече. Остальные встречи проекта им будут не доступны.",
+      "search_placeholder": "Поиск участника",
+      "forbidden_add": "У вас нет прав, чтобы добавлять участников на эту встречу",
+      "columns": {
+        "position": "Должность",
+        "role": "Роль"
+      }
+    },
+    "settings": {
+      "title": "Настройки встречи",
+      "description": "Здесь появятся параметры доступа, уведомлений и интеграций."
+    }
+  },
+  "recording": {
+    "recorder": {
+      "start": "Начать запись встречи"
+    },
+    "start_modal": {
+      "title": "Начать запись встречи",
+      "description": "Вставьте ссылку на встречу и выберите проект, к которому будет привязана запись.",
+      "close": "Закрыть",
+      "heading": "Начать запись встречи",
+      "link_label": "Вставьте ссылку",
+      "link_placeholder": "Введите ссылку на встречу",
+      "project_label": "Проект",
+      "project_loading": "Загрузка проектов...",
+      "project_placeholder": "Выберите проект",
+      "project_empty": "Нет доступных проектов",
+      "project_none_option": "Без проекта",
+      "create_project": "Создать проект",
+      "start_loading": "Создание встречи...",
+      "start": "Начать"
+    },
+    "save_modal": {
+      "title": "Сохранить запись встречи",
+      "close": "Закрыть",
+      "heading": "Встреча завершена",
+      "save": "Сохранить встречу",
+      "discard": "Удалить"
+    },
+    "preview": {
+      "loading": "Выберите экран для записи...",
+      "paused": "Пауза",
+      "recording": "Запись идет"
+    },
+    "errors": {
+      "no_video_tracks": "Не удалось подготовить видеопоток",
+      "meeting_required": "Не удалось создать встречу для записи",
+      "webrtc_disconnected": "WebRTC соединение прервано",
+      "webrtc_failed": "Не удалось установить WebRTC соединение",
+      "meeting_id_missing": "Не указан meetingId"
+    },
+    "screen": {
+      "unsupported": "API getDisplayMedia не поддерживается в этом браузере. Проверьте поддержку MediaDevices.getDisplayMedia"
+    },
+    "autorecord": {
+      "prompt": {
+        "title": "Пора начать запись",
+        "description": "Создать запись встречи из календаря?",
+        "scheduled_start": "Начало: {{date}}",
+        "scheduled_start_label": "Начало",
+        "provider": "Источник: {{provider}}",
+        "provider_label": "Источник",
+        "cancel": "Не сейчас",
+        "confirm": "Начать запись",
+        "starting": "Запускаем..."
+      },
+      "errors": {
+        "start_failed": "Не удалось начать запись встречи."
+      },
+      "toast": {
+        "recording_stopped": "Запись завершена и отправлена на обработку."
+      }
+    }
+  },
+  "view": {
+    "upload": {
+      "processing": "Подождите, идёт обработка…",
+      "heading_edit": "Редактирование встречи",
+      "heading_create": "Добавление встречи",
+      "upload_button": {
+        "attached": "Файл прикреплён",
+        "attach": "Прикрепить файл"
+      },
+      "primary_action": "Загрузить встречу",
+      "toast": {
+        "attach_file_required": "Прикрепите файл встречи перед отправкой",
+        "user_missing": "Не удалось определить пользователя для загрузки",
+        "success": "Встреча успешно загружена",
+        "fail": "Не удалось загрузить встречу",
+        "delete_fail": "Не удалось удалить встречу"
+      },
+      "unsaved": {
+        "title": "Изменения не сохранены. Загруженная встреча будет удалена. Продолжить?",
+        "confirm": "Да",
+        "cancel": "Нет"
+      },
+      "errors": {
+        "missing_meeting_id": "Не удалось определить идентификатор встречи для загрузки файла"
+      }
+    },
+    "not_found": {
+      "title": "Встреча не найдена",
+      "error": "Произошла ошибка при загрузке встречи",
+      "back": "Вернуться к списку встреч"
+    },
+    "insights": {
+      "search": {
+        "summary": "Поиск недоступен для summary",
+        "transcript": "Найти реплику или спикера",
+        "todo": "Найти задачу по описанию"
+      },
+      "copy": {
+        "empty": "Нечего копировать",
+        "clipboard_unavailable": "Буфер обмена недоступен",
+        "success": "Содержимое скопировано",
+        "error": "Не удалось скопировать содержимое"
+      },
+      "copy_tab_aria": "Скопировать содержимое текущей вкладки",
+      "edit_button": {
+        "save": "Сохранить изменения",
+        "start": "Перейти в режим редактирования"
+      },
+      "edit_unavailable": "Редактирование недоступно",
+      "actions": {
+        "share": "Поделиться инсайтами",
+        "menu": "Действия с инсайтами"
+      },
+      "todo": {
+        "no_assignee": "Не назначено",
+        "no_description": "Без описания",
+        "due_label": "Срок: {{value}}"
+      }
+    },
+    "mobile_actions": {
+      "share": "Поделиться",
+      "settings": "Настройки"
+    },
+    "export": {
+      "missing_id": "Не указан идентификатор встречи",
+      "fill_required": "Заполните название и ссылку",
+      "no_tasks": "Нет задач для отправки",
+      "success": "Экспорт отправлен",
+      "fail": "Не удалось отправить экспорт",
+      "service_label": "Сервисы",
+      "document_title": "Название документа",
+      "title_placeholder": "Название",
+      "link_label": "Ссылка",
+      "todo_hint": "Будут отправлены все задачи To-Do ({{count}}).",
+      "submit_pending": "Отправляем...",
+      "submit": "Отправить",
+      "dialog_title": "Экспортировать"
+    },
+    "player": {
+      "audio_description": "Аудиозапись встречи с пользовательскими таймингами и субтитрами.",
+      "video_description": "Запись встречи с пользовательскими таймингами и субтитрами."
+    },
+    "save_bar": {
+      "save": "Сохранить изменения"
+    },
+    "fallbacks": {
+      "no_title": "Без названия",
+      "no_project": "Без проекта"
+    },
+    "recording": {
+      "placeholder_description": "Запись встречи по запуску обновлений платформы и согласованию дорожной карты.",
+      "chapters": {
+        "intro": "Вступление",
+        "context": "Контекст встречи",
+        "metrics": "Метрики",
+        "demo": "Демо",
+        "qa": "Q&A",
+        "wrap": "Итоги"
+      }
+    },
+    "participant_roles": {
+      "moderator": "Модератор",
+      "speaker": "Докладчик",
+      "viewer": "Слушатель",
+      "not_specified": "Не указана"
+    },
+    "settings": {
+      "heading": "Настройки встречи",
+      "back": "Вернуться назад",
+      "only_creator_can_edit": "Редактировать встречу может только создатель или администратор"
+    }
+  }
+}

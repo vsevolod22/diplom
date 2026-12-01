@@ -1,0 +1,73 @@
+{
+  "properties": {
+    "title": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Title",
+      "description": "Название встречи"
+    },
+    "url": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Url",
+      "description": "Ссылка на встречу",
+      "default": ""
+    },
+    "record_url": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Record Url",
+      "description": "Ссылка на запись встречи",
+      "default": ""
+    },
+    "record_duration_sec": {
+      "anyOf": [{ "type": "number" }, { "type": "null" }],
+      "title": "Record Duration Sec",
+      "description": "Длительность записи (сек)",
+      "default": 0
+    },
+    "spec": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Spec",
+      "description": "Специализация",
+      "default": ""
+    },
+    "role": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Role",
+      "description": "Роль пользователя на встрече"
+    },
+    "is_creator": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Creator",
+      "description": "Является ли пользователь создателем встречи",
+      "default": false
+    },
+    "start_datetime": {
+      "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }],
+      "title": "Start Datetime",
+      "description": "Дата и время встречи"
+    },
+    "project_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Project Id",
+      "description": "ID проекта"
+    },
+    "project_title": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Project Title",
+      "description": "Название проекта"
+    },
+    "is_invited": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Invited",
+      "description": "Приглашён ли пользователь",
+      "default": false
+    },
+    "tags": {
+      "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+      "title": "Tags",
+      "description": "Список тегов встречи"
+    }
+  },
+  "type": "object",
+  "title": "MeetingUpdateDTO",
+  "x-readme-ref-name": "MeetingUpdateDTO"
+}

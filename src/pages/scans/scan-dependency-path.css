@@ -21,7 +21,7 @@
   transform: rotate(180deg);
 }
 
-.scan-dependency-path__toggle:focus-visible {
+.scan-dependency-path :is(select, button):focus-visible {
   outline: 2px solid var(--a1-accent, currentColor);
   outline-offset: 3px;
 }
@@ -52,4 +52,50 @@
 
 .scan-dependency-path__chain > li::marker {
   color: var(--a1-accent, currentColor);
+}
+
+.scan-dependency-path__detour {
+  display: grid;
+  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-block-start: 16px;
+}
+
+.scan-dependency-path__detour select {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding-inline: 8px;
+  border: 1px solid var(--a1-line, currentColor);
+  background: var(--a1-surface, Canvas);
+  color: var(--a1-ink, CanvasText);
+  font: inherit;
+}
+
+.scan-dependency-path__detour button {
+  max-width: 100%;
+  min-height: 44px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.scan-dependency-path__detour button:disabled {
+  color: var(--a1-muted, GrayText);
+  text-decoration: none;
+  cursor: default;
+}
+
+.scan-dependency-path__detour .scan-dependency-path__note {
+  margin: 0;
+  color: var(--a1-muted, currentColor);
+}
+
+.scan-dependency-path__detour [role='status'] {
+  margin: 0;
+}
+
+.scan-dependency-path__detour .scan-dependency-path__chain {
+  margin-block-start: 0;
 }

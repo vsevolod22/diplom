@@ -1,0 +1,139 @@
+{
+  "started_at_utc": "2026-10-27T06:01:05.874258Z",
+  "finished_at_utc": "2026-10-27T06:01:05.878871Z",
+  "atomic": false,
+  "purpose": "Read-only source snapshot, NOT author freeze/independent GO/deployment or credential hashes",
+  "head": "22856f6181e33c8c760fc7f6a47d442de050e1de",
+  "records": [
+    {
+      "path": "server/api/src/llm/policy.ts",
+      "bytes": 5584,
+      "sha256": "cc47f49d89fd281c575b262b6f19aee72faa1096d39f5e00ca497ce260264799"
+    },
+    {
+      "path": "server/api/src/llm/openrouter-transport.ts",
+      "bytes": 10617,
+      "sha256": "e5dc4ad28eb3b2876c770599303f62fedefc9414a301fa280594b9a91588c5b9"
+    },
+    {
+      "path": "server/api/src/llm/llm.service.ts",
+      "bytes": 17296,
+      "sha256": "a45c9e0c05f1ac3ddee97411222e473caf7bbf41d7568a044820bdc9bf691ad3"
+    },
+    {
+      "path": "server/api/src/llm/history.service.ts",
+      "bytes": 21339,
+      "sha256": "e5a91c15fc0741c4ac26bb27186d6f1b32151356d0f782e5fe8f166f1a0152b3"
+    },
+    {
+      "path": "server/api/src/llm/translation.service.ts",
+      "bytes": 9731,
+      "sha256": "ecb4ea3305e8fb3eaeda398d6e62a233b0aa23b9bad2f468e0d3bc9e692ae286"
+    },
+    {
+      "path": "server/api/src/llm/openrouter-provider.ts",
+      "bytes": 12462,
+      "sha256": "deb84bd357f097ee0ffb9533b164cabab9ee543a556f531a354c7b842c5cdf3b"
+    },
+    {
+      "path": "server/api/src/llm/PUBLIC-TIMEOUT-CONTRACT.md",
+      "bytes": 7258,
+      "sha256": "35c111cc2d6f825c8dfc793decbdb4e32aa6b135b2a5ecd75a7fb747ae7a8bda"
+    },
+    {
+      "path": "server/deploy/gateway/proxy.py",
+      "bytes": 6183,
+      "sha256": "8f062a529d0da6047c23573126242588c48212f787f9c434be41ae5e27d9596c"
+    },
+    {
+      "path": "server/deploy/gateway/openrouter.py",
+      "bytes": 1169,
+      "sha256": "12d3adf1da14154c3b0213c802e4bbeac86d9dfd0b115efba32541939afec489"
+    },
+    {
+      "path": "server/deploy/gateway/test_openrouter.py",
+      "bytes": 7230,
+      "sha256": "1a0cbabb3ab5507924f3464746648a919710555f879bdde74daedf7af45b998e"
+    },
+    {
+      "path": "server/deploy/gateway/test_proxy.py",
+      "bytes": 7082,
+      "sha256": "97c322ebf1f329eb55d10a7ff42a090bb43ab63ace788594870bc49fdb791aa6"
+    },
+    {
+      "path": "server/deploy/public-stand.nginx.conf",
+      "bytes": 15359,
+      "sha256": "86d3c11a92564bc33fd33dd113dc339a977ceecb81e37647ae61ab3ad77f4a76"
+    },
+    {
+      "path": "scripts/public-llm-config.py",
+      "bytes": 14389,
+      "sha256": "62733a2b482456db61f5ff6cbbd27328545754511596a1c7f8074db3b53c904f"
+    },
+    {
+      "path": "scripts/public-llm-stand.mjs",
+      "bytes": 104024,
+      "sha256": "e2c338037eca85ecb13c2de2aa432b83f8deaad0735bd6ca85cfcc2364e1214a"
+    },
+    {
+      "path": "scripts/public-cve-bridge-llm-fixtures.mjs",
+      "bytes": 7648,
+      "sha256": "6844af1c6d773f94d31abbf10002386a13b49c120df59bc779adb88c00912046"
+    },
+    {
+      "path": "scripts/test_public_cve_llm_integration.mjs",
+      "bytes": 6576,
+      "sha256": "a1cca0761833558a9d8d09472cc88e9eac18ed717521bddb936386bcc890cfd8"
+    },
+    {
+      "path": "scripts/test_public_llm_timing.mjs",
+      "bytes": 10540,
+      "sha256": "5c3141d15bd5afb1bc3edfec04da2dcd5af7f9a91ad8e06b3b171f123b22fbd2"
+    },
+    {
+      "path": "scripts/test_public_llm_config.py",
+      "bytes": 14511,
+      "sha256": "9f41e06bb93bb2d90808baddeb3b1eb281f86e10b3ac677e1d193d488938344d"
+    },
+    {
+      "path": "src/shared/api/scans/llmSummaryClient.ts",
+      "bytes": 14330,
+      "sha256": "77f1fed0bf5e5568576d7ae2128afe263ed5185815df127d941fd1d0c6ff22c5"
+    },
+    {
+      "path": "src/shared/api/scans/llmChatClient.ts",
+      "bytes": 16340,
+      "sha256": "35b1134a5852faaef933dae87b017793a84fafb8a256310d28ab58e49f721530"
+    },
+    {
+      "path": "src/shared/api/scans/advisoryTranslationClient.ts",
+      "bytes": 10834,
+      "sha256": "6144dea2351460db0a1f4011d1a76146c1dac81e4a5639da76a9caabc9354a63"
+    },
+    {
+      "path": "src/features/scans/ScanSummaryPanel.tsx",
+      "bytes": 22334,
+      "sha256": "0b208da296fbe94920267f0e2ae96012d088480d13a785ac9688d3bc14c0c9d4"
+    },
+    {
+      "path": "src/features/scans/ScanChatPanel.tsx",
+      "bytes": 36135,
+      "sha256": "8ad6f3acb24394dbfd70ee75f0726690a9105eac657cb82a2349fe64739c2b16"
+    },
+    {
+      "path": "src/features/scans/AdvisoryTranslationPanel.tsx",
+      "bytes": 19214,
+      "sha256": "fdde2c4141392645f8320eae382feb491323eca57d4540ee6eb6594ff159cf2e"
+    },
+    {
+      "path": "server/api/src/llm/tests/request-timeouts.test.ts",
+      "bytes": 13936,
+      "sha256": "baa3566c59463f7f781f92a13a236b8f341a326950fdea8033a173669a771e45"
+    },
+    {
+      "path": "tests-vite/ui/scans/llmDeadlines.test.ts",
+      "bytes": 6378,
+      "sha256": "7a58e23326517f18a19ced6bc2272d0b5bb3b4ca61fc0d39eaa73095158572b1"
+    }
+  ]
+}

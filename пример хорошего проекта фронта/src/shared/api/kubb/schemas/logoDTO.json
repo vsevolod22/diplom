@@ -1,0 +1,7 @@
+{
+  "properties": { "url": { "type": "string", "title": "Url", "description": "URL логотипа компании" } },
+  "type": "object",
+  "required": ["url"],
+  "title": "LogoDTO",
+  "x-readme-ref-name": "LogoDTO"
+}

@@ -1,0 +1,42 @@
+{
+  "socket": {
+    "reconnect_failed": "Failed to reconnect to AI chat",
+    "connect_failed": "Failed to connect to AI chat",
+    "connection_error": "AI chat connection error"
+  },
+  "errors": {
+    "generic": "AI chat error",
+    "no_connection": "No connection to AI chat",
+    "chat_context_missing": "Unable to determine chat context",
+    "send_failed": "Failed to send message",
+    "stream_failed": "Failed to receive AI response"
+  },
+  "widget": {
+    "title": "Ask ai",
+    "close": "Close",
+    "empty": {
+      "title": "Ask your question",
+      "scope": "All source",
+      "subtitle": "Search will be performed across the entire project"
+    },
+    "connecting": "Connecting to chat…",
+    "connection_lost": "Network connection was lost",
+    "reload": "Reload",
+    "try_again": "Try again",
+    "copy": "Copy",
+    "copied": "Copied",
+    "new_chat": "New chat",
+    "typing": "AI is typing...",
+    "input_placeholder": "Ask a question",
+    "tabs": {
+      "chat": "Chat",
+      "threads": "Chats"
+    },
+    "threads": {
+      "title": "Chats",
+      "loading": "Loading chats…",
+      "empty": "No chats yet.",
+      "item": "Chat #{{index}}"
+    }
+  }
+}

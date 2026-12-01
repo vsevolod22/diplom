@@ -1,0 +1,13 @@
+{
+  "properties": {
+    "status": {
+      "type": "string",
+      "title": "Status",
+      "description": "Статус наличия учетных данных (например, exists / not_exists)"
+    }
+  },
+  "type": "object",
+  "required": ["status"],
+  "title": "CredExistsDTO",
+  "x-readme-ref-name": "CredExistsDTO"
+}

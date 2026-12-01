@@ -1,0 +1,150 @@
+@import 'tailwindcss';
+/*@import "./fonts.css";*/
+@import './globals.css';
+@import 'tw-animate-css';
+/* Ensure Tailwind picks up Streamdown's utility classes so Markdown lists render correctly */
+@source "../../../../node_modules/streamdown/dist/*.js";
+
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant light (&:where(html:not(.dark) *));
+
+@theme {
+  --spacing: 0.25rem; /* 4px */
+
+  /* Размеры */
+  --header-height: 3rem;
+  --sidebar-width: 10rem;
+  --sidebar-width-mobile: 14rem;
+  --main-height: calc(100vh - var(--header-height));
+
+  --font-inter: 'Inter', sans-serif;
+  --font-raleway: 'Raleway', sans-serif;
+  --font-prosto: 'Prosto One', sans-serif;
+
+  /* ==================== ЦВЕТА (используют переменные из globals.css) ==================== */
+
+  /* Buttons */
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-button-secondary: var(--button-secondary);
+  --color-button-secondary-hover: var(--button-secondary-hover);
+  --color-button-disabled-bg: var(--button-disabled-bg);
+  --color-button-disabled-text: var(--button-disabled-text);
+  --color-destructive: var(--destructive);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-on-primary: var(--on-primary);
+  --color-on-surface: var(--on-surface);
+  --color-on-background: var(--on-background);
+
+  --color-status-active: var(--status-active);
+  --color-status-frozen: var(--status-frozen);
+  --color-status-frozen-text: var(--status-frozen-text);
+
+  /* Text */
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-tertiary: var(--text-tertiary);
+  --color-text-quaternary: var(--text-quaternary);
+  --color-text-comment-primary: var(--comment-text-primary);
+  --color-text-comment-secondary: var(--comment-text-secondary);
+  --color-bg-comment-sidebar: var(--comment-sidebar-bg);
+  --color-border-comment-sidebar: var(--comment-sidebar-border);
+  --color-bg-comment-card: var(--comment-card-bg);
+  --color-border-comment-card: var(--comment-card-border);
+  --color-bg-comment-quote: var(--comment-quote-bg);
+  --color-border-comment-quote: var(--comment-quote-border);
+  --color-bg-comment-chip: var(--comment-chip-bg);
+  --color-text-comment-chip: var(--comment-chip-text);
+  --color-comment-accent: var(--comment-accent);
+  --color-comment-timeline: var(--comment-timeline);
+
+  /* Comment sidebar tokens (utility class aliases) */
+  --color-comment-sidebar-border: var(--comment-sidebar-border);
+  --color-comment-card-border: var(--comment-card-border);
+  --color-comment-card-bg: var(--comment-card-bg);
+  --color-comment-quote-border: var(--comment-quote-border);
+  --color-comment-quote-bg: var(--comment-quote-bg);
+  --color-comment-chip-bg: var(--comment-chip-bg);
+  --color-comment-chip-text: var(--comment-chip-text);
+  --color-comment-accent: var(--comment-accent);
+  --color-comment-timeline: var(--comment-timeline);
+  --color-comment-sidebar-bg: var(--comment-sidebar-bg);
+
+  --color-accent: var(--accent);
+
+  /* Fills */
+  --color-fill-primary: var(--fill-primary);
+  --color-fill-secondary: var(--fill-secondary);
+  --color-fill-tertiary: var(--fill-tertiary);
+  --color-fill-quaternary: var(--fill-quaternary);
+
+  /* Hover states */
+  --color-hover-primary: var(--hover-primary);
+  --color-hover-secondary: var(--hover-secondary);
+  --color-hover-tertiary: var(--hover-tertiary);
+
+  /* Legacy / Compatibility */
+  --color-background: var(--background);
+  --color-background-secondary: var(--background-secondary);
+  --color-foreground: var(--foreground);
+  --color-border: var(--border);
+
+  --color-danger: #ff6a55;
+
+  /* CUSTOM BREAKPOINT  */
+  --breakpoint-xs: 450px;
+  --animate-dropdown-enter-from-top: dropdown-enter-from-top 0.2s ease-out;
+}
+
+/* Ключевые кадры для прокрутки лоадера */
+@keyframes loader-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(359deg);
+  }
+}
+
+/* Анимация мигания каретки для OTP */
+@keyframes caret-blink {
+  0%,
+  70%,
+  100% {
+    opacity: 1;
+  }
+  20%,
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Анимация мигания каретки для OTP */
+@keyframes caret-blink {
+  0%,
+  70%,
+  100% {
+    opacity: 1;
+  }
+  20%,
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes dropdown-enter-from-top {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+#root {
+  min-height: 100vh;
+}

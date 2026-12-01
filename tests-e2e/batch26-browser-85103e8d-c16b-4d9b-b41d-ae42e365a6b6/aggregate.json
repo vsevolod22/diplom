@@ -1,0 +1,30 @@
+{
+  "pass": false,
+  "browserClosed": true,
+  "results": [
+    {
+      "width": 320,
+      "mode": "SYNTHETIC_CURRENT_WORKTREE_NOT_NATIVE",
+      "checks": [],
+      "setupFailure": "Error",
+      "denied": 0,
+      "pageErrors": []
+    },
+    {
+      "width": 375,
+      "mode": "SYNTHETIC_CURRENT_WORKTREE_NOT_NATIVE",
+      "checks": [],
+      "setupFailure": "Error",
+      "denied": 0,
+      "pageErrors": []
+    },
+    {
+      "width": 1280,
+      "mode": "SYNTHETIC_CURRENT_WORKTREE_NOT_NATIVE",
+      "checks": [],
+      "setupFailure": "Error",
+      "denied": 0,
+      "pageErrors": []
+    }
+  ]
+}

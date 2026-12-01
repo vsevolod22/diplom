@@ -1,0 +1,6 @@
+{
+  "type": "string",
+  "enum": ["super_admin", "admin", "user"],
+  "title": "AllRoles",
+  "x-readme-ref-name": "AllRoles"
+}

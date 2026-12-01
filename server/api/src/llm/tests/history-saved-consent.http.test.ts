@@ -100,11 +100,11 @@ for (const provider of ['free', 'paid'] as const) {
         policy: () => null, provider: () => assert.fail('legacy adapter lookup') }, quotas,
       () => { leases++; return () => { leases--; }; }, origin, historyRuntime);
       app.get(LlmService).history = () => service;
-      let beforePublication: (() => Promise<void>) | undefined;
+      const hooks: { beforePublication?: () => Promise<void> } = {};
       const generate = service.generate.bind(service);
       t.mock.method(service, 'generate', async (...args: Parameters<typeof generate>) => {
         const result = await generate(...args);
-        await beforePublication?.();
+        await hooks.beforePublication?.();
         return result;
       });
       await app.listen(0, '127.0.0.1');
@@ -236,7 +236,7 @@ for (const provider of ['free', 'paid'] as const) {
       assert.equal((rows().at(-1) as { state: string }).state, 'dispatched', 'missing receipt does not release dispatched liability');
 
       await save(revised.consent.policyVersion);
-      beforePublication = async () => { await save(null); await save(revised.consent.policyVersion); };
+      hooks.beforePublication = async () => { await save(null); await save(revised.consent.policyVersion); };
       await denied(await post(await input(), 'application/x-ndjson'));
       assert.equal(sends, 4); assert.equal(leases, 0);
       assert.equal((await get('history')).turns.at(-1).state, 'completed', 'revocation blocks new delivery, not passive reads of committed history');

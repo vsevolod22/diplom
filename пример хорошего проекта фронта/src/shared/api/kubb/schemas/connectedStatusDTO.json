@@ -1,0 +1,13 @@
+{
+  "properties": {
+    "connected": { "type": "boolean", "title": "Connected" },
+    "external_account_id": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "External Account Id"
+    }
+  },
+  "type": "object",
+  "required": ["connected"],
+  "title": "ConnectedStatusDTO",
+  "x-readme-ref-name": "ConnectedStatusDTO"
+}

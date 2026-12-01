@@ -1,0 +1,9 @@
+{
+  "properties": {
+    "token": { "type": "string", "format": "uuid", "title": "Token", "description": "UUID токена" }
+  },
+  "type": "object",
+  "required": ["token"],
+  "title": "RecTokenDTO",
+  "x-readme-ref-name": "RecTokenDTO"
+}

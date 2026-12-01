@@ -19,6 +19,13 @@ import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/sca
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { ScanListIdentityError, type ScanStatus, type ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Alert, Badge } from '@/shared/ui/scan-primitives';
+import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
+import { ScanBulletinChecklist } from './ScanBulletinChecklist';
+import { ScanPackageImpact } from './ScanPackageImpact';
+import { ScanReleaseVerification } from './ScanReleaseVerification';
+import { ScanFailureSummary } from './ScanFailureSummary';
+import { ScanSbomWatchPanel } from './ScanSbomWatchPanel';
+import type { BulletinDraft } from './scanBulletinChecklistModel';
 import { useScanListPages } from './useScanListPages';
 import './scan-workbench-v2.css';
 import '@/features/scans/scan-journey-motion.css';
@@ -61,21 +68,35 @@ function HistoryAction({
   );
 }
 
+const demoPackageScans = compareDemoScans().flatMap((scan) =>
+  scan.imageReference ? [{ ...scan, targetLabel: scan.imageReference }] : [],
+);
+
 export function ScanListPage({ demo = false }: { demo?: boolean }) {
   const live = useLiveScanSession();
   const transport = demo ? fixtureScanTransport : (live?.transport ?? unavailableScanTransport);
   const scope = demo ? ['scans', 'fixture'] : (live?.scope ?? ['live-scans', 'unavailable']);
-  return <ScanListSession key={JSON.stringify(scope)} transport={transport} scope={scope} demo={demo} />;
+  return (
+    <ScanListSession
+      key={JSON.stringify(scope)}
+      transport={transport}
+      scope={scope}
+      demo={demo}
+      owner={demo ? 'demo' : (live?.scope[2] ?? '')}
+    />
+  );
 }
 
 function ScanListSession({
   transport,
   scope,
   demo,
+  owner,
 }: {
   transport: ScanTransport;
   scope: readonly unknown[];
   demo: boolean;
+  owner: string;
 }) {
   const stateId = useId();
   const list = useScanListPages(transport, scope, demo);
@@ -86,6 +107,7 @@ function ScanListSession({
   const emptyHistory = snapshot?.scans.length === 0;
   const showEmptyHistory = emptyHistory && !list.pending && !list.error && !list.refreshError;
   const [retryingInitial, setRetryingInitial] = useState(false);
+  const [bulletinDraft, setBulletinDraft] = useState<BulletinDraft | null>(null);
   const showInitialRetry = canList && !denied && !snapshot;
   const initialRetryPending = showInitialRetry && retryingInitial && list.pending;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -154,6 +176,9 @@ function ScanListSession({
             ) : null}
           </div>
         </header>
+        {!demo && owner && canList && !denied ? (
+          <ScanSbomWatchPanel owner={owner} scope={scope} transport={transport} />
+        ) : null}
         <p
           className="sr-only"
           role="status"
@@ -264,6 +289,37 @@ function ScanListSession({
                 : 'Здесь появятся отчёты по вашим образам.'}
             </p>
           </div>
+        ) : null}
+        {snapshot && owner && !list.error ? (
+          <ScanFailureSummary scans={snapshot.scans} transport={transport} demo={demo} />
+        ) : null}
+        {!demo && snapshot ? (
+          <ScanReleaseVerification
+            scans={snapshot.scans}
+            complete={snapshot.nextCursor === null && !list.pending && !list.error && !list.refreshError}
+            transport={transport}
+          />
+        ) : null}
+        {snapshot && owner ? (
+          <>
+            {demo ? <p>Для поиска пакетов в демо используется отдельный набор сохранённых SBOM.</p> : null}
+            <ScanPackageImpact
+              scans={demo ? demoPackageScans : snapshot.scans}
+              complete={snapshot.nextCursor === null && !list.pending && !list.error && !list.refreshError}
+              transport={transport}
+              scope={scope}
+              demo={demo}
+              onSaveBulletin={setBulletinDraft}
+            />
+            <ScanBulletinChecklist
+              owner={owner}
+              demo={demo}
+              scans={demo ? demoPackageScans : snapshot.scans}
+              transport={transport}
+              scope={scope}
+              draft={bulletinDraft}
+            />
+          </>
         ) : null}
         {snapshot && snapshot.scans.length > 0 ? (
           <div className="workbench-v2__history" aria-busy={list.pending}>

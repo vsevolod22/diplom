@@ -10,6 +10,7 @@ import { Button } from '@/shared/ui/scan-primitives';
 
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
 import { OLDER_IMAGE_PRESETS } from '@/pages/scans/imageSelection';
+import { ActiveScanHint } from './ActiveScanHint';
 import { focusScanCreateStep } from './focusScanCreateStep';
 import { ScanImageDiscovery, type ScanImageDiscoveryProps } from './ScanImageDiscovery';
 import { failureDetailMessage, pinnedExample, type FormValues, type ImageEligibility } from './scanCreateSchema';
@@ -194,6 +195,9 @@ export function ScanCreateView({
               <div><dt>Выбранный образ</dt><dd className="workbench-v2__reference">{imageReference || 'Пока не выбран'}</dd></div>
               <div><dt>Выбранные проверки</dt><dd>{canonicalSelected.map(check => scanCheckLabels[check]).join(', ') || 'Пока не выбраны'}</dd></div>
             </dl>
+            {!demo && live && eligibilityAccessError === null ? (
+              <ActiveScanHint image={imageReference} checks={canonicalSelected} eligibility={localEligibility} busy={busy} />
+            ) : null}
             <label className="workbench-v2__consent">
               <input
                 type="checkbox"

@@ -1,0 +1,9 @@
+{
+  "properties": {
+    "cleared": { "type": "integer", "title": "Cleared", "description": "Количество очищенных уведомлений" }
+  },
+  "type": "object",
+  "required": ["cleared"],
+  "title": "ClearResponseDTO",
+  "x-readme-ref-name": "ClearResponseDTO"
+}

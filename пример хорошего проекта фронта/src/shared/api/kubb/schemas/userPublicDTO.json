@@ -1,0 +1,76 @@
+{
+  "properties": {
+    "id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Id",
+      "description": "ID пользователя"
+    },
+    "email": {
+      "anyOf": [{ "type": "string", "maxLength": 255, "format": "email" }, { "type": "null" }],
+      "title": "Email",
+      "description": "Email пользователя",
+      "default": ""
+    },
+    "is_delete": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Delete",
+      "description": "Флаг удаления пользователя",
+      "default": false
+    },
+    "is_superuser": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Superuser",
+      "description": "Является ли пользователь суперпользователем",
+      "default": false
+    },
+    "full_name": {
+      "anyOf": [{ "type": "string", "maxLength": 255 }, { "type": "null" }],
+      "title": "Full Name",
+      "description": "Полное имя"
+    },
+    "company_id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Company Id",
+      "description": "ID компании пользователя"
+    },
+    "image_url": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Image Url",
+      "description": "URL аватара пользователя"
+    },
+    "spec": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Spec",
+      "description": "Специализация пользователя"
+    },
+    "lang": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Lang",
+      "description": "Язык интерфейса",
+      "default": "ru"
+    },
+    "is_meeting_notif": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Meeting Notif",
+      "description": "Флаг уведомлений о встречах"
+    },
+    "is_summary_notif": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Summary Notif",
+      "description": "Флаг уведомлений о сводках"
+    },
+    "role": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Role",
+      "description": "Роль пользователя"
+    },
+    "permissions": {
+      "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+      "title": "Permissions",
+      "description": "Список прав пользователя"
+    }
+  },
+  "type": "object",
+  "title": "UserPublicDTO",
+  "x-readme-ref-name": "UserPublicDTO"
+}

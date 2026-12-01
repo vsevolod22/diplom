@@ -1,0 +1,1 @@
+{ "type": "string", "enum": ["low", "medium", "high"], "title": "Priority", "x-readme-ref-name": "Priority" }

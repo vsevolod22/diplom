@@ -1,0 +1,118 @@
+.scan-bulletin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding: clamp(12px, 3vw, 20px);
+  border: 1px solid var(--wb-line, var(--border));
+  border-radius: 12px;
+  background: var(--wb-surface, var(--card));
+  color: var(--wb-text, var(--card-foreground));
+  overflow-wrap: anywhere;
+}
+
+.scan-bulletin :is(h2, h3, h4, p, ol),
+.scan-bulletin-dialog p {
+  margin: 0;
+}
+
+.scan-bulletin h2 {
+  font-size: 1.125rem;
+}
+.scan-bulletin :is(h2, h3, h4, label) {
+  font-weight: 700;
+}
+.scan-bulletin p {
+  max-width: 72ch;
+}
+.scan-bulletin p:empty {
+  position: absolute;
+}
+.scan-bulletin__hint {
+  color: var(--wb-muted, var(--muted-foreground));
+}
+.scan-bulletin__error {
+  color: var(--destructive);
+}
+
+.scan-bulletin__panel,
+.scan-bulletin__row,
+.scan-bulletin__fields,
+.scan-bulletin__result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.scan-bulletin__panel,
+.scan-bulletin__row {
+  border-top: 1px solid var(--wb-line, var(--border));
+  padding-block: 12px 4px;
+}
+
+.scan-bulletin__preview {
+  padding-inline-start: 1.5em;
+  list-style: decimal;
+}
+.scan-bulletin__rows {
+  padding: 0;
+  list-style: none;
+}
+.scan-bulletin__row {
+  gap: 12px;
+  padding-block-end: 12px;
+}
+.scan-bulletin__fields {
+  max-width: 72ch;
+}
+
+.scan-bulletin__fields input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--wb-control, var(--input));
+  border-radius: 8px;
+  background: var(--wb-canvas, var(--background));
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.scan-bulletin__fields input[aria-invalid='true'] {
+  border-color: var(--destructive);
+}
+.scan-bulletin :is(h2, input):focus-visible {
+  outline: 2px solid var(--wb-accent, var(--ring));
+  outline-offset: 3px;
+}
+.scan-bulletin__result a {
+  width: fit-content;
+  text-decoration: underline;
+}
+
+.scan-bulletin__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.scan-bulletin__actions .scan-button {
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.scan-bulletin__actions .scan-button[aria-disabled='true'] {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.scan-bulletin-dialog {
+  padding: 16px;
+  gap: 12px;
+  overflow-y: auto;
+}

@@ -63,6 +63,9 @@ import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
 import { Alert, Button, Skeleton } from '@/shared/ui/scan-primitives';
 import { clarifyCitedPackageNames } from './citedPackageNames';
+import { SummarySourceCheck } from './SummarySourceCheck';
+import { collectSavedSummarySources, type SavedSummaryEvidence } from './summarySourceEvidence';
+import { useSummarySourceCheck } from './useSummarySourceCheck';
 import { summaryContextId, summaryFragmentId, summaryParagraphId, summarySourcesId } from './summaryFragment';
 import './scan-summary-panel.css';
 
@@ -252,10 +255,12 @@ function SummaryScope({
   const [quotaBlock, setQuotaBlock] = useState<Extract<LlmUsage, { available: true }> | null>(null);
   const [unsupportedReport, setUnsupportedReport] = useState(false);
   const [missingResult, setMissingResult] = useState(false);
-  const [result, setResult] = useState<{
-    reply: SummaryReply;
-    sources: SummarySource[];
-  } | null>(null);
+  const [result, setResult] = useState<({ sources: SummarySource[] } & (
+    | ({ kind: 'saved' } & SavedSummaryEvidence)
+    | { kind: 'generated'; reply: SummaryReply }
+  )) | null>(null);
+  const savedResult = result?.kind === 'saved' && !pending ? result : null;
+  const verification = useSummarySourceCheck(status, transport, client, context, savedResult);
   const request = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const contextRef = useRef<SummaryContext | null>(null);
@@ -416,14 +421,13 @@ function SummaryScope({
               if (reply === null) return null;
               if (!reply || !matchesSummaryTuple(reply, next)) throw new SummaryError('STALE');
               if (live()) setPhase('verification');
-              const sources = await collectSummarySources(transport, status, signal);
-              const verified = verifiedSummarySources(reply, sources);
+              const evidence = await collectSavedSummarySources(transport, status, reply, signal);
               if (signal.aborted || !client.current()) throw new SummaryError('STALE');
               const after = await client.context(status.scanId, signal);
               checkContext(after);
               if (contextFence(after) !== contextFence(next) || signal.aborted || !client.current())
                 throw new SummaryError('STALE');
-              return { reply, sources: verified };
+              return { reply, ...evidence };
             },
           ),
           stopped,
@@ -431,7 +435,7 @@ function SummaryScope({
         if (!live()) return;
         setMissingResult(value === null);
         if (value) {
-          setResult(value);
+          setResult({ ...value, kind: 'saved' });
           setQuotaBlock(null);
           setMessage('');
           recovered = true;
@@ -631,7 +635,7 @@ function SummaryScope({
       if (contextFence(after) !== contextFence(accepted)) throw new SummaryError('STALE');
       if (!allowSummaryAutomation(preferences, after)) throw new ReportAutomationError('DISCLOSURE');
       if (generation.current === version && !controller.signal.aborted && automationCurrent())
-        setResult(value);
+        setResult({ ...value, kind: 'generated' });
     } catch (error) {
       if (generation.current === version && current()) {
         setUnsupportedReport(isUnsupportedSummaryReport(error));
@@ -1014,7 +1018,9 @@ function SummaryScope({
           <details
             className="scan-summary-explanation"
             onToggle={(event) => {
-              if (!event.currentTarget.open) delete event.currentTarget.dataset.contentsJump;
+              if (event.currentTarget.open) return;
+              delete event.currentTarget.dataset.contentsJump;
+              if (verification.active) verification.close();
             }}
           >
             <summary ref={explanationToggle}>
@@ -1053,6 +1059,14 @@ function SummaryScope({
                             }
                             disabled={pending}
                           />
+                          {savedResult?.citedCves.has(source.findingId) ? (
+                            <SummarySourceCheck
+                              source={source}
+                              paragraph={number}
+                              verification={verification}
+                              buttonRef={trackSavedCheck}
+                            />
+                          ) : null}
                         </li>
                       ))}
                     </ul>

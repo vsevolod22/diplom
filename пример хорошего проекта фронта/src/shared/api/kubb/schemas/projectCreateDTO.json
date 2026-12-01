@@ -1,0 +1,51 @@
+{
+  "properties": {
+    "title": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Title",
+      "description": "Название проекта"
+    },
+    "desc": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Desc",
+      "description": "Описание проекта"
+    },
+    "company_id": { "type": "string", "format": "uuid", "title": "Company Id", "description": "ID компании" },
+    "spec": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Spec",
+      "description": "Специализация проекта"
+    },
+    "role": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Role",
+      "description": "Роль пользователя в проекте"
+    },
+    "is_creator": {
+      "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+      "title": "Is Creator",
+      "description": "Является ли пользователь создателем проекта",
+      "default": false
+    },
+    "id": {
+      "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }],
+      "title": "Id",
+      "description": "ID создаваемого проекта"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["active", "frozen", "archive"],
+      "title": "ProjectStatus",
+      "description": "Статус проекта",
+      "x-readme-ref-name": "ProjectStatus"
+    },
+    "members": {
+      "anyOf": [{ "items": { "type": "string", "format": "uuid" }, "type": "array" }, { "type": "null" }],
+      "title": "Members",
+      "description": "Список ID участников проекта"
+    }
+  },
+  "type": "object",
+  "title": "ProjectCreateDTO",
+  "x-readme-ref-name": "ProjectCreateDTO"
+}

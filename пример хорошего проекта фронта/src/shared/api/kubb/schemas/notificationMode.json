@@ -1,0 +1,6 @@
+{
+  "type": "string",
+  "enum": ["immediate", "center_only", "off"],
+  "title": "NotificationMode",
+  "x-readme-ref-name": "NotificationMode"
+}

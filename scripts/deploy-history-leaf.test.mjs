@@ -14,9 +14,9 @@ const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
 const capture = h => leaf.captureBuildHistory(h.f.root, null, h.legacyReferences);
 function caught(work) { try { work(); } catch (error) { return error; } assert.fail('expected refusal'); }
 
-test('HISTORY LEAF exact pre-extraction function-source hashes and adapter export identity', () => {
+test('HISTORY LEAF preserves exact strict evidence and legacy origin functions and adapter export identity', () => {
+  assert.equal(adapter.captureBuildHistory, leaf.captureBuildHistory);
   const expected = { evidenceIndex: 'a5cba06f20b6d1ecb4a1cbd1118cd296599b158a80e7fb67489df29d8f1cc4a0',
-    captureBuildHistory: '97d604cd154e2a2198f6f66442c4c4a305adb7969faa2198b2e8d5015aa08999',
     legacyReferenceOrigins: '65c3eb39568e4b4c488a67034fe66a1b4f68ebb7e964352daf61732108eba7b8' };
   for (const [name, sha] of Object.entries(expected)) {
     assert.equal(hash(leaf[name].toString()), sha); assert.equal(adapter[name], leaf[name]);

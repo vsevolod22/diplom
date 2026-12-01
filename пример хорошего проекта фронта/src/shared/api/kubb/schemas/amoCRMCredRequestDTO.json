@@ -1,0 +1,35 @@
+{
+  "properties": {
+    "access_token": { "type": "string", "title": "Access Token", "description": "OAuth access token" },
+    "token_type": {
+      "type": "string",
+      "title": "Token Type",
+      "description": "Тип токена",
+      "default": "Bearer"
+    },
+    "expires_in": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "Expires In",
+      "description": "Время жизни access токена (в секундах)"
+    },
+    "ext_expires_in": {
+      "anyOf": [{ "type": "integer" }, { "type": "null" }],
+      "title": "Ext Expires In",
+      "description": "Дополнительное время жизни токена (в секундах)"
+    },
+    "refresh_token": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Refresh Token",
+      "description": "Refresh token"
+    },
+    "host": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "title": "Host",
+      "description": "Домен amoCRM (например, example.amocrm.ru)"
+    }
+  },
+  "type": "object",
+  "required": ["access_token"],
+  "title": "AmoCRMCredRequestDTO",
+  "x-readme-ref-name": "AmoCRMCredRequestDTO"
+}

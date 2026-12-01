@@ -1,0 +1,4 @@
+interface:
+  display_name: "Диплом: перенос React-модулей"
+  short_description: "Перенос экранов и фич с проверкой поведения"
+  default_prompt: "Используй $diplom-refactor-ui, чтобы перенести imageSelection к форме создания и проверить поведение до и после."

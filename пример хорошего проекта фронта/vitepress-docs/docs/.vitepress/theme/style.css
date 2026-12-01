@@ -1,0 +1,283 @@
+.vp-mermaid {
+  margin: 24px 0;
+  padding: 20px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 14px;
+  background: var(--vp-c-bg-soft);
+}
+
+.vp-mermaid__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.vp-mermaid__open-button,
+.vp-mermaid-viewer__button {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 999px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.vp-mermaid__open-button {
+  padding: 9px 14px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.vp-mermaid__open-button:hover,
+.vp-mermaid-viewer__button:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.vp-mermaid__open-button:focus-visible,
+.vp-mermaid__diagram:focus-visible,
+.vp-mermaid-viewer__button:focus-visible,
+.vp-mermaid-viewer__dialog:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
+.vp-mermaid__diagram {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable both-edges;
+  cursor: zoom-in;
+}
+
+.vp-mermaid__diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  overflow: visible;
+}
+
+.vp-mermaid-viewer__diagram svg {
+  display: block;
+  width: var(--vp-mermaid-viewer-svg-width, auto);
+  max-width: none;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 16px;
+  background: var(--vp-c-bg);
+  box-shadow: 0 18px 60px rgb(15 23 42 / 0.14);
+}
+
+.vp-mermaid--scroll .vp-mermaid__diagram {
+  padding-bottom: 10px;
+}
+
+.vp-mermaid--scroll .vp-mermaid__diagram svg {
+  max-width: none;
+  margin: 0;
+}
+
+:where(.vp-mermaid__diagram, .vp-mermaid-viewer__diagram) :where(.label text, .nodeLabel, .edgeLabel, .messageText, .noteText) {
+  fill: var(--vp-c-text-1);
+}
+
+:where(.vp-mermaid__diagram, .vp-mermaid-viewer__diagram) :where(.nodeLabel, .edgeLabel, .nodeLabel *, .edgeLabel *) {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
+}
+
+:where(.vp-mermaid__diagram, .vp-mermaid-viewer__diagram) :where(.nodeLabel p, .edgeLabel p) {
+  margin: 0;
+}
+
+:where(.vp-mermaid__diagram, .vp-mermaid-viewer__diagram) :where(.label foreignObject, .nodeLabel foreignObject, .edgeLabel foreignObject) {
+  overflow: visible;
+}
+
+:where(.vp-mermaid__diagram, .vp-mermaid-viewer__diagram) :where(.label foreignObject > div, .nodeLabel foreignObject > div, .edgeLabel foreignObject > div) {
+  display: block;
+  max-width: 100%;
+  padding: 2px 8px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+:where(.vp-mermaid__diagram, .vp-mermaid-viewer__diagram) :where(.cluster rect, .actor, .labelBox, .note) {
+  stroke: var(--vp-c-divider);
+}
+
+:where(.vp-mermaid__diagram, .vp-mermaid-viewer__diagram) :where(.cluster rect, .actor, .labelBox, .note, .node rect, .node path, .node polygon) {
+  stroke-width: 1.25px;
+}
+
+.vp-mermaid__fallback {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.vp-mermaid__hint {
+  margin: 12px 0 0;
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.vp-mermaid__error {
+  margin: 12px 0 0;
+  color: var(--vp-c-danger-1);
+  font-size: 13px;
+}
+
+body.vp-mermaid-viewer-open {
+  overflow: hidden;
+}
+
+.vp-mermaid-viewer {
+  --vp-mermaid-viewer-gap: clamp(12px, 3vw, 24px);
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--vp-z-index-sidebar) + 20);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: max(var(--vp-mermaid-viewer-gap), env(safe-area-inset-top));
+  padding-right: max(var(--vp-mermaid-viewer-gap), env(safe-area-inset-right));
+  padding-bottom: max(var(--vp-mermaid-viewer-gap), env(safe-area-inset-bottom));
+  padding-left: max(var(--vp-mermaid-viewer-gap), env(safe-area-inset-left));
+  background: rgb(15 23 42 / 0.72);
+  backdrop-filter: blur(4px);
+  overscroll-behavior: contain;
+}
+
+.vp-mermaid-viewer__dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1600px, 100%);
+  height: min(960px, 100%);
+  max-width: 100%;
+  max-height: 100%;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 20px;
+  background: var(--vp-c-bg);
+  box-shadow: 0 24px 80px rgb(15 23 42 / 0.28);
+  overflow: hidden;
+}
+
+.vp-mermaid-viewer__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+}
+
+.vp-mermaid-viewer__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vp-mermaid-viewer__title {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.vp-mermaid-viewer__subtitle {
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.vp-mermaid-viewer__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.vp-mermaid-viewer__button {
+  min-width: 42px;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.vp-mermaid-viewer__button--primary {
+  background: var(--vp-c-brand-soft);
+  border-color: var(--vp-c-brand-1);
+}
+
+.vp-mermaid-viewer__button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.vp-mermaid-viewer__button:disabled:hover {
+  border-color: var(--vp-c-divider);
+  color: var(--vp-c-text-1);
+}
+
+.vp-mermaid-viewer__viewport {
+  flex: 1;
+  overflow: auto;
+  padding: 20px;
+  background: var(--vp-c-bg-soft);
+  overscroll-behavior: contain;
+}
+
+.vp-mermaid-viewer__canvas {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: max-content;
+  min-width: 100%;
+  min-height: 100%;
+}
+
+.vp-mermaid-viewer__diagram {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: max-content;
+  min-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .vp-mermaid {
+    padding: 16px;
+  }
+
+  .vp-mermaid-viewer {
+    --vp-mermaid-viewer-gap: 12px;
+  }
+
+  .vp-mermaid-viewer__dialog {
+    border-radius: 16px;
+  }
+
+  .vp-mermaid-viewer__toolbar {
+    padding: 14px;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .vp-mermaid-viewer__controls {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .vp-mermaid-viewer__viewport {
+    padding: 14px;
+  }
+}

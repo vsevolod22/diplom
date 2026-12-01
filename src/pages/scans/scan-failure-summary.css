@@ -1,0 +1,57 @@
+.scan-failure-summary {
+  min-width: 0;
+  padding-inline: clamp(12px, 3vw, 20px);
+  border: 1px solid var(--wb-line);
+  border-radius: 12px;
+  background: var(--wb-surface);
+  overflow-wrap: anywhere;
+}
+.scan-failure-summary__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding-block: 8px;
+  text-align: left;
+  font-weight: 700;
+  cursor: pointer;
+}
+.scan-failure-summary__toggle svg {
+  flex: none;
+}
+.scan-failure-summary__toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.scan-failure-summary__toggle:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .scan-failure-summary__toggle:hover {
+    color: var(--wb-accent);
+  }
+}
+.scan-failure-summary section:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  padding-block: 4px 16px;
+}
+.scan-failure-summary__group {
+  border-top: 1px solid var(--wb-line);
+  padding-top: 10px;
+}
+.scan-failure-summary__group h3 {
+  font-weight: 650;
+}
+.scan-failure-summary__group p {
+  color: var(--wb-muted);
+}
+.scan-failure-summary__group ul {
+  padding-inline-start: 1.25rem;
+  list-style: disc;
+}
+.scan-failure-summary section > button {
+  justify-self: start;
+}

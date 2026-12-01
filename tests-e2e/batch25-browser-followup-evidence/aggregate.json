@@ -1,0 +1,83 @@
+{
+  "native": true,
+  "synthetic": false,
+  "screenshots": false,
+  "requests": 140,
+  "denied": 0,
+  "nonGetBlocked": 0,
+  "apiStatus": {
+    "200": 74
+  },
+  "observations": {
+    "report375": {
+      "overflow": 0,
+      "overview": true,
+      "rows": 25,
+      "chat": true,
+      "busy": "false",
+      "alerts": 0,
+      "autoSummaryOff": true
+    },
+    "report1280": {
+      "overflow": 0,
+      "overview": true,
+      "rows": 25,
+      "chat": true,
+      "busy": "false",
+      "alerts": 0,
+      "autoSummaryOff": true
+    },
+    "savedMetadata": {
+      "/llm/history": {
+        "status": 200,
+        "turns": 2,
+        "failed": 2,
+        "pending": false
+      },
+      "/llm/summary": {
+        "status": 200,
+        "present": true
+      }
+    },
+    "controls": {
+      "pageSizes": 3,
+      "next": 1,
+      "severity": 1
+    },
+    "pagination": {
+      "before": 25,
+      "after": 25,
+      "offset": 25,
+      "firstRowChanged": true,
+      "nextEnabled": true
+    },
+    "chatDraft": {
+      "focused": true,
+      "refreshControl": 1,
+      "preservedAfterRead": true,
+      "busy": "true"
+    },
+    "reload": {
+      "overview": true,
+      "busy": "true",
+      "draftCleared": true
+    },
+    "accountDisclosure": {
+      "accountRoute": true,
+      "passwordInputs": 0,
+      "providerDisclosure": 0,
+      "horizontalOverflow": 0
+    },
+    "historyVisibility": {
+      "busy": "true",
+      "failedArticles": 0,
+      "articles": 0,
+      "retryControls": 0,
+      "genericNoAnswer": 0,
+      "actionableError": false
+    }
+  },
+  "runnerErrors": [],
+  "privateStorageRetained": true,
+  "browserClosed": true
+}

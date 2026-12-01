@@ -32,7 +32,8 @@ it('B3 first page renders immediately; next failure preserves accepted rows; exp
   })); mount();
   await screen.findByRole('link', { name: new RegExp(row(2).scanId) });
   expect(paths).toEqual([`${root}?limit=50`]);
-  expect(screen.getByRole('status')).toHaveTextContent('Загружено проверок: 1.');
+  const listStatus = screen.getByRole('status', { name: 'Загрузка списка проверок' });
+  expect(listStatus).toHaveTextContent('Загружено проверок: 1.');
   const report = screen.getByRole('link', { name: `Открыть отчёт: ${row(2).targetLabel}, ID ${row(2).scanId}` });
   expect(report).toHaveAttribute('href', `/scans/${row(2).scanId}`);
   expect(report).toHaveAccessibleDescription('Завершён');
@@ -40,17 +41,17 @@ it('B3 first page renders immediately; next failure preserves accepted rows; exp
   expect(report.querySelector('a, button, input, select, textarea, summary, [tabindex]')).toBeNull();
   expect(screen.getByText('Завершён')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
-  expect(screen.getByRole('status')).toHaveTextContent('Загружаем страницу…');
+  expect(listStatus).toHaveTextContent('Загружаем страницу…');
   await screen.findByRole('alert');
   expect(screen.getByRole('alert')).toHaveTextContent('Новые данные не загружены. Показаны последние полученные проверки.');
   expect(screen.getByRole('link', { name: new RegExp(row(2).scanId) })).toBeVisible();
   expect(paths).toHaveLength(2); failed = false;
-  expect(screen.getByRole('status')).toHaveTextContent('Загружено проверок: 1.');
+  expect(listStatus).toHaveTextContent('Загружено проверок: 1.');
   fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку страницы' }));
-  expect(screen.getByRole('status')).toHaveTextContent('Загружаем страницу…');
+  expect(listStatus).toHaveTextContent('Загружаем страницу…');
   await screen.findByRole('link', { name: new RegExp(row(1).scanId) }); expect(paths).toHaveLength(3);
   expect(document.querySelector('.workbench-v2__snapshot')).toHaveTextContent('Загружено проверок: 2.');
-  expect(screen.getByRole('status')).toHaveTextContent('Загружено проверок: 2.');
+  expect(listStatus).toHaveTextContent('Загружено проверок: 2.');
 });
 it('B3 initial error retries explicitly; failed first-page reload preserves accepted history', async () => {
   let reads = 0;
@@ -170,7 +171,7 @@ it('B1 background polling keeps visual feedback but never mutates the list live 
     </LiveScanContext.Provider>
   </MemoryRouter></QueryClientProvider>);
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  const region = screen.getByRole('status');
+  const region = screen.getByRole('status', { name: 'Загрузка списка проверок' });
   const link = screen.getByRole('link', { name: new RegExp(active.scanId) });
   link.focus();
   const updates: string[] = [];

@@ -1,0 +1,6 @@
+{
+  "type": "string",
+  "enum": ["OUTLOOK", "JIRA", "CONFLUENCE", "YANDEX", "TRELLO", "BITRIX24", "VK_WORK"],
+  "title": "Provider",
+  "x-readme-ref-name": "Provider"
+}
