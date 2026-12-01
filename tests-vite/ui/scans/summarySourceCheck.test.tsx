@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LiveScanContext } from '@/features/scans/liveScanContext';
-import { ScanSummaryPanel } from '@/features/scans/ScanSummaryPanel';
+import { ScanSummaryPanel } from '@/features/report-summary';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { saveReportPreferences } from '@/shared/api/preferences/reportPreferences';
 import { createAuthorizedScanTransport } from '@/shared/api/scans/httpScanTransport';

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { deriveScanCreateSelection } from '@/features/scans/create/scanCreateSchema';
+import { deriveScanCreateSelection } from '@/features/scan-create/scanCreateSchema';
 
 type SelectionInput = Parameters<typeof deriveScanCreateSelection>[0];
 

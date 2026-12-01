@@ -1,6 +1,6 @@
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { reportSourceTargets } from '@/features/scans/reportSourceNavigation';
+import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { isComparisonFindingId } from '@/shared/api/scans/scanTransport';
 import { scanReportEvidenceHash } from './scanReportEvidence';
 import {

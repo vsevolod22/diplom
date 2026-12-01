@@ -4,7 +4,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ScanChatWidget } from '@/features/scans/ScanChatWidget';
+import { ScanChatWidget } from '@/features/report-chat';
 import { createChatClient } from '@/shared/api/scans/llmChatClient';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { MODULEAPI_COST_BASIS, MODULEAPI_MODEL, moduleApiDisclosureSchema } from '@/shared/api/scans/llmPublicContract';

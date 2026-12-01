@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { filterForReportSource, reportAnchor } from '@/features/scans/report/navigation/reportAnchors';
+import { filterForReportSource, reportAnchor } from '@/pages/scans/detail/reportAnchors';
 
 it.each(['findings', 'coverage', 'ai'])('selects the %s tab without moving focus', (tab) => {
   expect(reportAnchor(`#scan-tab-${tab}`)).toStrictEqual({ tab });

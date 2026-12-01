@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AdvisoryTranslationPanel } from '@/features/scans/AdvisoryTranslationPanel';
+import { AdvisoryTranslationPanel } from '@/features/advisory-translation';
 import { hasTranslationText } from '@/shared/api/scans/advisoryTranslationContract';
 import { isComparisonFindingId, type VulnFinding } from '@/shared/api/scans/scanTransport';
 import { canonicalReferences, FIRST_CALCULATOR, validCvssVector } from '@/shared/api/scans/vulnAdvisory';

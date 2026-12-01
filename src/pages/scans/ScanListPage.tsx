@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { Link } from 'react-router-dom';
 import { ScanShell } from '@/features/scans/ScanShell';
-import { HistoryAction } from '@/features/scans/history/ui/HistoryAction';
+import { HistoryAction, useScanListPages } from '@/features/scan-history';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { scanExecutionLabel } from '@/features/scans/scanProgressPresentation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
@@ -25,7 +25,6 @@ import { ScanReleaseVerification } from './ScanReleaseVerification';
 import { ScanFailureSummary } from './ScanFailureSummary';
 import { ScanSbomWatchPanel } from './ScanSbomWatchPanel';
 import type { BulletinDraft } from './scanBulletinChecklistModel';
-import { useScanListPages } from './useScanListPages';
 import './scan-workbench-v2.css';
 import '@/features/scans/scan-journey-motion.css';
 

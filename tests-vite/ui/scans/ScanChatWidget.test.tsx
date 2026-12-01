@@ -3,16 +3,16 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ScanChatWidget } from '@/features/scans/ScanChatWidget';
+import { ScanChatWidget } from '@/features/report-chat';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { createChatClient } from '@/shared/api/scans/llmChatClient';
-import type { ReportSourceNavigate } from '@/features/scans/reportSourceNavigation';
+import type { ReportSourceNavigate } from '@/features/report-sources/navigation';
 import { chatApi, sourceTransport, status } from './llmChatFixtures';
 
 // These are widget/transport lifecycle tests, NOT BlockNote rendering tests.
 // The explicit lightweight textarea adapter supplies controlled Markdown and focus
 // only; real contenteditable behavior is covered by BlockNoteChatComposer.test.tsx.
-vi.mock('@/features/scans/ChatMarkdownComposer', () => ({
+vi.mock('@/features/report-chat/ui/ChatMarkdownComposer', () => ({
   ChatMarkdownComposer: (props: {
     value: string;
     onChange(value: string): void;

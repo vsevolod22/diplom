@@ -15,7 +15,7 @@ const server = await createServer({
   logLevel: 'error',
 });
 const sourcePaths = [
-  'src/features/scans/ScanChatPanel.tsx',
+  'src/features/report-chat/ui/ScanChatPanel.tsx',
   'src/features/scans/scan-a1.css',
   'src/pages/scans/scan-detail-a1.css',
 ];

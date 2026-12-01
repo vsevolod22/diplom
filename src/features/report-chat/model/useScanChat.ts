@@ -10,7 +10,7 @@ import { collectSummarySources, type SummarySource } from '@/shared/api/scans/ll
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { isPaidDisclosure } from '@/shared/api/scans/llmPublicContract';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
-import { scanChatInputFeedback } from '../scanChatInputFeedback';
+import { scanChatInputFeedback } from './scanChatInputFeedback';
 import { chatErrorMessage, chatPresentation, readinessMessages, type ChatOperation, type ChatRequestPhase, type ChatSnapshot as Snapshot } from './chatPresentation';
 
 type ScanChatOptions = {

@@ -12,7 +12,7 @@ import {
   ReportSourceLink,
   isReportSourceCategory,
   reportSourceTargets,
-} from '@/features/scans/reportSourceNavigation';
+} from '@/features/report-sources/navigation';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { saveReportPreferences } from '@/shared/api/preferences/reportPreferences';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';

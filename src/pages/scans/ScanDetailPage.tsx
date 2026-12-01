@@ -6,20 +6,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CheckCircle2, CircleDashed, CircleOff, LockKeyhole, XCircle } from 'lucide-react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 
-import { ScanChatWidget, type ScanChatWidgetControl } from '@/features/scans/ScanChatWidget';
-import { ScanSummaryPanel } from '@/features/scans/ScanSummaryPanel';
+import { ScanChatWidget, type ScanChatWidgetControl } from '@/features/report-chat';
+import { ScanSummaryPanel } from '@/features/report-summary';
 import {
   filterForReportSource,
   reportAnchor,
   reportTabs,
-} from '@/features/scans/report/navigation/reportAnchors';
+} from './detail/reportAnchors';
 import {
   isReportSourceCategory,
   reportSourceTargets,
   type ReportSourceCategory,
-} from '@/features/scans/reportSourceNavigation';
+} from '@/features/report-sources/navigation';
 import { scanSession } from '@/shared/api/auth/scanSession';
-import { AdvisoryTranslationScope } from '@/features/scans/AdvisoryTranslationPanel';
+import { AdvisoryTranslationScope } from '@/features/advisory-translation';
 import { ScanShell } from '@/features/scans/ScanShell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 

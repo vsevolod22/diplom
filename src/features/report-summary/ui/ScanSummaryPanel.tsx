@@ -22,10 +22,10 @@ import {
   useReportPreferences,
   useReportPreferencesSyncStatus,
 } from '@/shared/api/preferences/reportPreferences';
-import { OpenAiDisclosure } from './OpenAiDisclosure';
+import { OpenAiDisclosure } from '@/features/scans/OpenAiDisclosure';
 import { isPaidDisclosure, REMEDIATION_SCANNER_DISCLOSURE } from '@/shared/api/scans/llmPublicContract';
-import { ReportRemediation } from './ReportRemediation';
-import { ReportSourceLink, type ReportSourceNavigate } from './reportSourceNavigation';
+import { ReportRemediation, clarifyCitedPackageNames } from '@/features/report-sources';
+import { ReportSourceLink, type ReportSourceNavigate } from '@/features/report-sources/navigation';
 import {
   createUsageClient,
   UsageError,
@@ -62,12 +62,12 @@ import {
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
 import { Alert, Button } from '@/shared/ui/scan-primitives';
-import { clarifyCitedPackageNames } from './citedPackageNames';
+
 import { SummarySourceCheck } from './SummarySourceCheck';
-import { collectSavedSummarySources, type SavedSummaryEvidence } from './summarySourceEvidence';
-import { useSummarySourceCheck } from './useSummarySourceCheck';
-import { summaryContextId, summaryFragmentId, summaryParagraphId, summarySourcesId } from './summaryFragment';
-import { SummaryProgress, type SummaryPhase } from './summary/ui/SummaryProgress';
+import { collectSavedSummarySources, type SavedSummaryEvidence } from '../model/summarySourceEvidence';
+import { useSummarySourceCheck } from '../model/useSummarySourceCheck';
+import { summaryContextId, summaryFragmentId, summaryParagraphId, summarySourcesId } from '../model/summaryFragment';
+import { SummaryProgress, type SummaryPhase } from './SummaryProgress';
 import './scan-summary-panel.css';
 
 type Props = {

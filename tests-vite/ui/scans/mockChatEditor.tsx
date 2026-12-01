@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 // Transport/history tests need controlled string input, not ProseMirror layout.
 // Real BlockNote rendering, input rules, paste and focus are tested in Chromium
 // by BlockNoteChatComposer.test.tsx and blocknote-chat-layout.mjs.
-vi.mock('@/features/scans/ChatMarkdownComposer', () => ({
+vi.mock('@/features/report-chat/ui/ChatMarkdownComposer', () => ({
   ChatMarkdownComposer: (props: {
     value: string;
     onChange(value: string): void;

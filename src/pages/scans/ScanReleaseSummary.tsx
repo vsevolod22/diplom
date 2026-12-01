@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { reportSourceTargets } from '@/features/scans/reportSourceNavigation';
+import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
 import { isComparisonFindingId } from '@/shared/api/scans/scanTransport';
 import type { compareInventories, ScanSnapshot, SbomRow } from './scanComparison';

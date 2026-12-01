@@ -28,7 +28,7 @@ vi.mock('@/features/scans/MagicCard', () => ({
   MagicCard: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock('@/features/scans/ScanScene', () => ({ ScanScene: () => null }));
-vi.mock('@/features/scans/ScanSummaryPanel', () => ({ ScanSummaryPanel: () => null }));
+vi.mock('@/features/report-summary', () => ({ ScanSummaryPanel: () => null }));
 vi.mock('@/pages/scans/ScanReportSections', () => ({
   ScanReportSections: () => <p>Отдельные сохранённые результаты</p>,
 }));

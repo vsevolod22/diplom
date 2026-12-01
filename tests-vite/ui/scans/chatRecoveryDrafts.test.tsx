@@ -4,7 +4,7 @@ import { webcrypto } from 'node:crypto';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ScanChatPanel } from '@/features/scans/ScanChatPanel';
+import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { ChatError, createChatClient } from '@/shared/api/scans/llmChatClient';
 import { OPENAI_COST_BASIS, OPENAI_MODEL } from '@/shared/api/scans/llmPublicContract';
@@ -24,8 +24,8 @@ import { publicChatApi, unknownPublicMetadata } from './publicLlmFixtures';
 
 // Legacy decision-state regressions exercise the real keyed controller through an
 // explicit test-only probe, not a claim that these removed controls exist in ChatView.
-vi.mock('@/features/scans/chat/ChatView', async importOriginal => {
-  const original = await importOriginal<typeof import('@/features/scans/chat/ChatView')>();
+vi.mock('@/features/report-chat/ui/ChatView', async importOriginal => {
+  const original = await importOriginal<typeof import('@/features/report-chat/ui/ChatView')>();
   const { LegacyDecisionController } = await import('./legacyDecisionController');
   return { ChatView: (props: Parameters<typeof original.ChatView>[0]) => <>
     <original.ChatView {...props} />

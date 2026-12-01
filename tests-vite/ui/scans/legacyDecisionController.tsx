@@ -1,5 +1,5 @@
-import type { useScanChat } from '@/features/scans/chat/useScanChat';
-import { sourceLabel } from '@/features/scans/chat/chatPresentation';
+import type { useScanChat } from '@/features/report-chat/model/useScanChat';
+import { sourceLabel } from '@/features/report-chat/model/chatPresentation';
 import { validChatText } from '@/shared/api/scans/llmChatContract';
 
 type Model = Pick<ReturnType<typeof useScanChat>, 'snapshot' | 'context' | 'available' | 'decision' | 'setDecision' | 'selectedIds' | 'setSelectedIds' | 'mutate'>;

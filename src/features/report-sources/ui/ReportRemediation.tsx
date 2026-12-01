@@ -1,7 +1,7 @@
 import { publicSafeFinding, type LlmFinding } from '@/shared/api/scans/llmFindingContract';
 import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
 import { LlmFindingDetails } from './LlmFindingDetails';
-import { ReportSourceLink, type ReportSourceNavigate } from './reportSourceNavigation';
+import { ReportSourceLink, type ReportSourceNavigate } from '../navigation';
 import './ReportRemediation.css';
 
 type RemediationFacts = {

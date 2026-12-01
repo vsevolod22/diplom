@@ -11,7 +11,7 @@ import { Alert, Button } from '@/shared/ui/scan-primitives';
 import { ScanSelect } from '@/shared/ui/ScanSelect';
 import { ScanPackageHistory } from './ScanPackageHistory';
 import { groupTimeline, timelineEntries } from './scanTimeline';
-import { useScanListPages } from './useScanListPages';
+import { useScanListPages } from '@/features/scan-history';
 import './scan-workbench-v2.css';
 import './scan-timeline.css';
 

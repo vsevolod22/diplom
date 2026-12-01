@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { AdvisoryTranslationScope } from '@/features/scans/AdvisoryTranslationPanel';
+import { AdvisoryTranslationScope } from '@/features/advisory-translation';
 import { VulnAdvisoryCard } from '@/pages/scans/VulnAdvisoryCard';
 import { parseCurrentVuln } from '@/shared/api/scans/scanTransport';
 import { parseVulnFindings } from '../../../server/api/src/worker/vuln-findings';

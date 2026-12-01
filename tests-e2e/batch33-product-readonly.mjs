@@ -32,8 +32,9 @@ const binding = (a, b) => ['scanId', 'digest', 'platform', 'reportVersion'].ever
 export const REVIEW_SOURCE = Object.freeze([...new Set([...SHARED_TOOL_SOURCE,
   'tests-e2e/batch33-product-readonly.mjs', 'tests-e2e/batch33-product-readonly.test.mjs',
   'src/pages/scans/ScanReportOverview.tsx', 'src/pages/scans/ScanReportSections.tsx',
-  'src/features/scans/ReportRemediation.tsx', 'src/features/scans/LlmFindingDetails.tsx',
-  'src/features/scans/reportSourceNavigation.tsx',
+  'src/features/report-sources/ui/ReportRemediation.tsx', 'src/features/report-sources/ui/LlmFindingDetails.tsx',
+  'src/features/report-sources/ui/ReportSourceLink.tsx',
+  'src/features/report-sources/model/reportSourceNavigation.ts',
 ])].sort());
 export async function reviewFingerprint() {
   const rows = [];

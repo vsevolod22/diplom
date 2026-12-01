@@ -26,7 +26,7 @@ import type {
   VulnFinding,
 } from '@/shared/api/scans/scanTransport';
 
-vi.mock('@/features/scans/ScanSummaryPanel', () => ({
+vi.mock('@/features/report-summary', () => ({
   ScanSummaryPanel: () => <p>Отдельная панель сводки</p>,
 }));
 class Observer {

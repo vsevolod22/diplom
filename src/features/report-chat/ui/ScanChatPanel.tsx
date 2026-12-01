@@ -3,9 +3,9 @@ import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession
 
 import type { ChatClient } from '@/shared/api/scans/llmChatClient';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
-import type { ReportSourceNavigate } from './reportSourceNavigation';
-import { ChatView } from './chat/ChatView';
-import { useScanChat } from './chat/useScanChat';
+import type { ReportSourceNavigate } from '@/features/report-sources/navigation';
+import { ChatView } from './ChatView';
+import { useScanChat } from '../model/useScanChat';
 
 type Props = { status: ScanStatus; transport: ScanTransport; client?: ChatClient; onNavigateSource?: ReportSourceNavigate };
 const sessionKey = () => JSON.stringify(scanSession());

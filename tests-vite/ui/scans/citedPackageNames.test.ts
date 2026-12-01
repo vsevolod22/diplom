@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { clarifyCitedPackageNames } from '@/features/scans/citedPackageNames';
+import { clarifyCitedPackageNames } from '@/features/report-sources';
 import { publicSafeFinding } from '@/shared/api/scans/llmFindingContract';
 
 function packageFinding(packageName: string) {

@@ -14,7 +14,7 @@ import { chatApi, scanId, sourceTransport, status } from '../llmChatFixtures';
 
 // The actual Detail, Widget, ChatPanel/controller/view and HTTP chat client remain mounted.
 // This adapter covers controlled Markdown/ref focus, not native BlockNote geometry.
-vi.mock('@/features/scans/ChatMarkdownComposer', () => ({
+vi.mock('@/features/report-chat/ui/ChatMarkdownComposer', () => ({
   ChatMarkdownComposer: (props: {
     value: string;
     onChange(value: string): void;
@@ -29,7 +29,7 @@ vi.mock('@/features/scans/ChatMarkdownComposer', () => ({
     onChange={event => props.onChange(event.target.value)} />,
 }));
 // Keep unrelated summary automation and result-category pagination out of this navigation regression.
-vi.mock('@/features/scans/ScanSummaryPanel', () => ({ ScanSummaryPanel: () => null }));
+vi.mock('@/features/report-summary', () => ({ ScanSummaryPanel: () => null }));
 vi.mock('@/pages/scans/ScanReportSections', () => ({ ScanReportSections: () => null }));
 
 const owner = 'question-link-owner';

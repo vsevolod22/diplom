@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { pinnedTarget } from '@/features/scans/saved-report/model/savedTarget';
-import type { CheckedSbom } from '@/features/scans/saved-report/model/types';
+import { pinnedTarget } from '@/features/saved-report';
+import type { CheckedSbom } from '@/features/saved-report';
 import {
   useVulnerabilityReportConfirmation,
   vulnerabilityReportAccessLost,
-} from '@/features/scans/saved-report/model/useVulnerabilityReportConfirmation';
+} from '@/features/saved-report';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/scan-primitives';
 import { collectSbomExport, downloadSbom } from './sbomExport';

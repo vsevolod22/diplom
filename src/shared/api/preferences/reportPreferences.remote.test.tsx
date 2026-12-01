@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers/AppProviders';
-import { ScanSummaryPanel } from '@/features/scans/ScanSummaryPanel';
+import { ScanSummaryPanel } from '@/features/report-summary';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import {
   MODULEAPI_COST_BASIS,

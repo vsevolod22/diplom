@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveScanSession } from '@/features/scans/LiveScanSession';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
-import { normalizeDockerHubReference, OLDER_IMAGE_PRESETS, validDiscoveryQuery } from '@/features/scans/create/model/imageSelection';
+import { normalizeDockerHubReference, OLDER_IMAGE_PRESETS, validDiscoveryQuery } from '@/features/scan-create/model/imageSelection';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 
 const clients: QueryClient[] = [];

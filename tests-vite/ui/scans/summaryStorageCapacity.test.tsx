@@ -3,7 +3,7 @@ import { webcrypto } from 'node:crypto';
 import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ScanSummaryPanel } from '@/features/scans/ScanSummaryPanel';
+import { ScanSummaryPanel } from '@/features/report-summary';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 import { saveReportPreferences } from '@/shared/api/preferences/reportPreferences';
 import { SummaryError, summaryErrorMessage } from '@/shared/api/scans/llmSummaryClient';

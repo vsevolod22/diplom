@@ -1,9 +1,9 @@
 import {
   loadSavedSbomReport,
   loadSavedVulnerabilityReport,
-} from '@/features/scans/saved-report/model/readSavedReport';
-import { isSavedScan, pinnedTarget } from '@/features/scans/saved-report/model/savedTarget';
-import type { Check } from '@/features/scans/saved-report/model/types';
+} from '@/features/saved-report';
+import { isSavedScan, pinnedTarget } from '@/features/saved-report';
+import type { Check } from '@/features/saved-report';
 import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanTransport, VulnFinding } from '@/shared/api/scans/scanTransport';
 import type { ScanSnapshot, VulnRow } from './scanComparison';

@@ -1,15 +1,15 @@
 import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowUp, Minus, RefreshCw, Sparkles } from 'lucide-react';
-import { ChatBubble } from '@/features/scans/ChatConversation';
+import { ChatBubble } from '@/features/report-chat/ui/ChatConversation';
 import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
-import { ChatMarkdownComposer } from '@/features/scans/ChatMarkdownComposer';
-import { scanChatInputFeedback } from '@/features/scans/scanChatInputFeedback';
+import { ChatMarkdownComposer } from '@/features/report-chat/ui/ChatMarkdownComposer';
+import { scanChatInputFeedback } from '@/features/report-chat/model/scanChatInputFeedback';
 import { validChatText } from '@/shared/api/scans/llmChatContract';
 import '@/app/styles/index.css';
 import '@/features/scans/scan-a1.css';
 import '@/pages/scans/scan-detail-a1.css';
-import '@/features/scans/scan-chat-widget.css';
+import '@/features/report-chat/ui/scan-chat-widget.css';
 
 // This fixture never sends a question: submission is captured in memory only.
 function ControlledComposer() {

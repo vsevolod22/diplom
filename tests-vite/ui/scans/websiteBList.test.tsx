@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@t
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { useScanListPages } from '@/pages/scans/useScanListPages';
+import { useScanListPages } from '@/features/scan-history';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
 import { LiveScanSession } from '@/features/scans/LiveScanSession';
 import { LiveScanContext } from '@/features/scans/liveScanContext';

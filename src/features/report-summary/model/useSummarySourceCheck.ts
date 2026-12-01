@@ -8,10 +8,12 @@ import {
   type SummarySource,
 } from '@/shared/api/scans/llmSummaryClient';
 import type { ScanStatus, ScanTransport, VulnFinding } from '@/shared/api/scans/scanTransport';
-import { useLiveScanSession } from './liveScanContext';
-import { loadSavedVulnerabilityReport } from './saved-report/model/readSavedReport';
-import { pinnedTarget } from './saved-report/model/savedTarget';
-import { useVulnerabilityReportConfirmation } from './saved-report/model/useVulnerabilityReportConfirmation';
+import { useLiveScanSession } from '@/features/scans/liveScanContext';
+import {
+  loadSavedVulnerabilityReport,
+  pinnedTarget,
+  useVulnerabilityReportConfirmation,
+} from '@/features/saved-report';
 import { sameSummaryFinding, type SavedSummaryEvidence } from './summarySourceEvidence';
 
 type ReadClient = Pick<SummaryClient, 'context' | 'current'>;

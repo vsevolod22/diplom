@@ -7,8 +7,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ScanSummaryPanel } from '@/features/scans/ScanSummaryPanel';
-import { ReportRemediation } from '@/features/scans/ReportRemediation';
+import { ScanSummaryPanel } from '@/features/report-summary';
+import { ReportRemediation } from '@/features/report-sources/ui/ReportRemediation';
 
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 import { saveReportPreferences } from '@/shared/api/preferences/reportPreferences';
@@ -137,7 +137,7 @@ it.each(['secret', 'vuln'] as const)(
 );
 
 it('scopes new source visuals to summary while retaining the shared 44px navigation target', () => {
-  const css = readFileSync('src/features/scans/ReportRemediation.css', 'utf8');
+  const css = readFileSync('src/features/report-sources/ui/ReportRemediation.css', 'utf8');
   expect(css).not.toMatch(/(?:^|\n)\.report-remediation(?:__heading|__eyebrow)\s*\{/);
   expect(css).toContain('.scan-summary-panel .report-remediation__heading');
   expect(css).toMatch(/(?:^|\n)\.report-remediation__navigation a\s*\{[^}]*display: inline-flex;[^}]*min-height: 44px;/);
@@ -345,7 +345,7 @@ it('places passive diagnostics after the actionable error and does not POST agai
 });
 
 it('scopes motion to one pending activity cue and native disclosure, with static reduced-motion fallbacks', () => {
-  const css = readFileSync('src/features/scans/scan-summary-panel.css', 'utf8');
+  const css = readFileSync('src/features/report-summary/ui/scan-summary-panel.css', 'utf8');
 
   expect(css).toContain('@media (max-width: 600px)');
   expect(css).toContain('minmax(0, 1fr)');

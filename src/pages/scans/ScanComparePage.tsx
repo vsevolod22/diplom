@@ -23,7 +23,7 @@ import { ScanComparisonResults } from './ScanComparisonResults';
 import { ScanConfigComparison } from './ScanConfigComparison';
 import { ScanFindingFollowup } from './ScanFindingFollowup';
 import { ScanPairNote } from './ScanPairNote';
-import { useScanListPages } from './useScanListPages';
+import { useScanListPages } from '@/features/scan-history';
 import './scan-workbench-v2.css';
 import './scan-comparison.css';
 

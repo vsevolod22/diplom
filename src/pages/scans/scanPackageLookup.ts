@@ -1,5 +1,5 @@
-import { loadSavedSbomReport } from '@/features/scans/saved-report/model/readSavedReport';
-import type { SbomRow } from '@/features/scans/saved-report/model/types';
+import { loadSavedSbomReport } from '@/features/saved-report';
+import type { SbomRow } from '@/features/saved-report';
 import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
 import { reportEcosystem, pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';

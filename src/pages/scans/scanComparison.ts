@@ -1,17 +1,17 @@
-import { isSavedScan, pinnedTarget } from '@/features/scans/saved-report/model/savedTarget';
+import { isSavedScan, pinnedTarget } from '@/features/saved-report';
 import type {
   Check,
   Dataset,
   SbomMetadata,
   SbomRow,
   VulnMetadata,
-} from '@/features/scans/saved-report/model/types';
+} from '@/features/saved-report';
 import { isCveId } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { ScanStatus, VulnFinding } from '@/shared/api/scans/scanTransport';
 import type { SavedSeverityEvidence } from './scanSeverityEvidence';
 
-export { isSavedScan, pinnedTarget } from '@/features/scans/saved-report/model/savedTarget';
-export type { Check, CheckedSbom, SbomRow } from '@/features/scans/saved-report/model/types';
+export { isSavedScan, pinnedTarget } from '@/features/saved-report';
+export type { Check, CheckedSbom, SbomRow } from '@/features/saved-report';
 
 export type VulnRow = Pick<
   VulnFinding,

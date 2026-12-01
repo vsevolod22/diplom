@@ -58,7 +58,7 @@ const started = performance.now();
 const productionPaths = [
   'src/pages/scans/ScanDetailPage.tsx', 'src/pages/scans/ScanReportSections.tsx', 'src/pages/scans/CursorReportPager.tsx',
   'src/pages/scans/reportRowFingerprint.ts', 'src/pages/scans/VulnAdvisoryCard.tsx', 'src/pages/scans/scan-detail-a1.css',
-  'src/features/scans/ScanSummaryPanel.tsx', 'src/features/scans/ScanChatPanel.tsx', 'src/features/scans/safeMarkdown.tsx',
+  'src/features/report-summary/ui/ScanSummaryPanel.tsx', 'src/features/report-chat/ui/ScanChatPanel.tsx', 'src/features/scans/safeMarkdown.tsx',
   'src/features/scans/safeMarkdownPolicy.ts', 'src/features/scans/SafeMarkdownRenderer.tsx',
   'src/shared/api/scans/llmChatClient.ts', 'src/shared/api/scans/llmChatContract.ts',
   'src/shared/api/scans/scanTransport.ts', 'src/shared/api/scans/httpScanTransport.ts', 'src/shared/api/scans/cveDbMetadata.ts',

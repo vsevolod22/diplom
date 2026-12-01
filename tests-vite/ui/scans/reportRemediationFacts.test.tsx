@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ReportRemediation, reportRemediationFacts } from '@/features/scans/ReportRemediation';
+import { ReportRemediation, reportRemediationFacts } from '@/features/report-sources/ui/ReportRemediation';
 import { publicSafeFinding, type LlmFinding } from '@/shared/api/scans/llmFindingContract';
 import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
 

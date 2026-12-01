@@ -523,7 +523,7 @@ test('progress acceptance requires all actual DOM facts; unknown or partial samp
 
 test('product chat composer is auto-open in current JSX while readiness metadata remains independently strict', () => {
   const source = readFileSync(new URL('./public-product-live.mjs', import.meta.url), 'utf8');
-  const ui = readFileSync(new URL('../src/features/scans/ScanChatPanel.tsx', import.meta.url), 'utf8');
+  const ui = readFileSync(new URL('../src/features/report-chat/ui/ScanChatPanel.tsx', import.meta.url), 'utf8');
   const openChat = source.slice(source.indexOf('      const openChat = async'), source.indexOf('      const readChat = async'));
   assert.equal(ui.includes("'Открыть чат'"), false); assert.ok(ui.includes('Генерация не проверена.'));
   assert.ok(openChat.includes("getByRole('textbox', { name: 'Вопрос чату', exact: true })"));

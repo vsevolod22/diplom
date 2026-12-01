@@ -4,8 +4,8 @@ import { webcrypto } from 'node:crypto';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ScanSummaryPanel } from '@/features/scans/ScanSummaryPanel';
-import { ScanChatPanel } from '@/features/scans/ScanChatPanel';
+import { ScanSummaryPanel } from '@/features/report-summary';
+import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import {
   REPORT_AUTOMATION_REVISION,

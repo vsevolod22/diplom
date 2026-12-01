@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { chatPresentation, readinessMessages, type ChatSnapshot } from '@/features/scans/chat/chatPresentation';
+import { chatPresentation, readinessMessages, type ChatSnapshot } from '@/features/report-chat/model/chatPresentation';
 import { chatReadinessSchema, type ChatContext, type ChatReadiness } from '@/shared/api/scans/llmChatContract';
 import { MODULEAPI_COST_BASIS, MODULEAPI_MODEL, moduleApiDisclosureSchema, openAiDisclosureSchema } from '@/shared/api/scans/llmPublicContract';
 import { binding, context, history } from './llmChatFixtures';

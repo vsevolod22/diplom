@@ -1,5 +1,5 @@
-import { reportSourceTargets, type ReportSourceCategory } from '../../reportSourceNavigation';
-import { summaryFragmentId } from '../../summaryFragment';
+import { reportSourceTargets, type ReportSourceCategory } from '@/features/report-sources/navigation';
+import { summaryFragmentId } from '@/features/report-summary/navigation';
 
 export const reportTabs = [
   { id: 'findings', label: 'Находки и исправления' },

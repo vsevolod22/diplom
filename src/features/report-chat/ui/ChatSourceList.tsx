@@ -1,9 +1,9 @@
 import { sameChatBinding, type ChatContext, type ChatSource } from '@/shared/api/scans/llmChatContract';
 import { identifierLabel } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 
-import { ReportRemediation } from '../../ReportRemediation';
-import type { ReportSourceNavigate } from '../../reportSourceNavigation';
-import { checkLabels, severityLabels, sourceLabel } from '../chatPresentation';
+import { ReportRemediation } from '@/features/report-sources';
+import type { ReportSourceNavigate } from '@/features/report-sources/navigation';
+import { checkLabels, severityLabels, sourceLabel } from '../model/chatPresentation';
 
 export function ChatSourceList({
   sources,

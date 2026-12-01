@@ -3,7 +3,7 @@ import { validChatText, type ChatContext, type ChatHistory, type ChatReadiness }
 import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
 import type { LlmUsage } from '@/shared/api/scans/llmUsageClient';
 import { isPaidDisclosure } from '@/shared/api/scans/llmPublicContract';
-import { scanChatInputFeedback } from '../scanChatInputFeedback';
+import { scanChatInputFeedback } from './scanChatInputFeedback';
 
 export type ChatOperation = 'read' | 'chat' | 'decision';
 export type ChatRequestPhase = 'checking' | 'answering' | 'verifying';

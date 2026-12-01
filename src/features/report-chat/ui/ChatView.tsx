@@ -9,17 +9,17 @@ import { REMEDIATION_SCANNER_DISCLOSURE } from '@/shared/api/scans/llmPublicCont
 import { Alert, Button } from '@/shared/ui/scan-primitives';
 import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
 
-import type { ReportSourceNavigate } from '../reportSourceNavigation';
-import { SafeMarkdown } from '../safeMarkdown';
-import { ChatBubble, ChatThinking } from '../ChatConversation';
-import { clarifyCitedPackageNames } from '../citedPackageNames';
-import { SCAN_CHAT_INPUT_BYTE_LIMIT } from '../scanChatInputFeedback';
-import { coverageLabel, coverageReason, readinessMessages } from './chatPresentation';
+import type { ReportSourceNavigate } from '@/features/report-sources/navigation';
+import { SafeMarkdown } from '@/features/scans/safeMarkdown';
+import { ChatBubble, ChatThinking } from './ChatConversation';
+import { clarifyCitedPackageNames } from '@/features/report-sources';
+import { SCAN_CHAT_INPUT_BYTE_LIMIT } from '../model/scanChatInputFeedback';
+import { coverageLabel, coverageReason, readinessMessages } from '../model/chatPresentation';
 import { ChatConsentDetails, ChatConsentPrompt } from './ChatConsentPrompt';
-import { ChatSourceList } from './ui/ChatSourceList';
-import type { useScanChat } from './useScanChat';
+import { ChatSourceList } from './ChatSourceList';
+import type { useScanChat } from '../model/useScanChat';
 
-const ChatMarkdownComposer = lazy(() => import('../ChatMarkdownComposer').then(module => ({ default: module.ChatMarkdownComposer })));
+const ChatMarkdownComposer = lazy(() => import('./ChatMarkdownComposer').then(module => ({ default: module.ChatMarkdownComposer })));
 
 type ChatViewProps = ReturnType<typeof useScanChat> & {
   onNavigateSource?: ReportSourceNavigate;

@@ -3,9 +3,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { pinnedExample } from '@/features/scans/create/scanCreateSchema';
+import { pinnedExample } from '@/features/scan-create/scanCreateSchema';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
-import { lookupExampleDigest, OLDER_IMAGE_PRESETS } from '@/features/scans/create/model/imageSelection';
+import { lookupExampleDigest, OLDER_IMAGE_PRESETS } from '@/features/scan-create/model/imageSelection';
 
 function manualInput() {
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });

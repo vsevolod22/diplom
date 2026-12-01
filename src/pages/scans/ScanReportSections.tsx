@@ -30,7 +30,7 @@ import { fingerprintReportRows } from './reportRowFingerprint';
 import type { PageDescription } from './CursorReportPager';
 import { VulnAdvisoryCard } from './VulnAdvisoryCard';
 import { VulnerabilityReportModes } from './VulnerabilityReportModes';
-import { vulnerabilityReportAccessLost } from './useVulnerabilityReportConfirmation';
+import { vulnerabilityReportAccessLost } from '@/features/saved-report';
 import { ScanDependencyPath, type ScanDependencyPathSource } from './ScanDependencyPath';
 import { ReportCount } from '@/features/scans/report/ui/ReportCount';
 import {

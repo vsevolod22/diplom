@@ -13,7 +13,7 @@ import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTranspor
 import { json, sourceTransport, status } from './llmChatFixtures';
 import { lifetimeContext, lifetimeReply, lifetimeUsage } from './lifetimeBudgetFixtures';
 
-vi.mock('@/features/scans/ScanChatWidget', () => ({ ScanChatWidget: () => null }));
+vi.mock('@/features/report-chat', () => ({ ScanChatWidget: () => null }));
 
 const reply = {
   ...lifetimeReply,
