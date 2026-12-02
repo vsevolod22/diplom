@@ -6,7 +6,7 @@ import {
 type Props = { disclosure: Disclosure & { lifetimeUserCostMicros?: number }; chat?: boolean };
 
 /** Consent still describes external data handling; account limits live in the profile. */
-export function OpenAiDisclosure({ disclosure, chat = false }: Props) {
+export function PaidProviderDisclosure({ disclosure, chat = false }: Props) {
   return (
     <div className="scan-ai-disclosure" aria-label={`Условия ${disclosure.provider}`}>
       <div className="scan-ai-disclosure__heading">Условия передачи данных · {disclosure.provider}</div>

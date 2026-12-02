@@ -20,7 +20,6 @@ import {
   useReportPreferences,
   useReportPreferencesSyncStatus,
 } from '@/shared/api/preferences/reportPreferences';
-import { OpenAiDisclosure } from '@/features/scans/OpenAiDisclosure';
 import { isPaidDisclosure, REMEDIATION_SCANNER_DISCLOSURE } from '@/shared/api/scans/llmPublicContract';
 import { ReportRemediation, ReportSourceLink, clarifyCitedPackageNames } from '@/features/report-sources';
 import type { ReportSourceNavigate } from '@/features/report-sources/navigation';
@@ -61,6 +60,7 @@ import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
 import { Alert, Button } from '@/shared/ui/scan-primitives';
 
+import { PaidProviderDisclosure } from './PaidProviderDisclosure';
 import { SummarySourceCheck } from './SummarySourceCheck';
 import { collectSavedSummarySources, type SavedSummaryEvidence } from '../model/summarySourceEvidence';
 import { useSummarySourceCheck } from '../model/useSummarySourceCheck';
@@ -722,7 +722,7 @@ function SummaryScope({
       ) : null}
       {paidDisclosure && operation !== 'lookup' && !capacityFailure ? (
         <div className="scan-summary-panel__terms" id="scan-summary-provider-terms">
-          <OpenAiDisclosure disclosure={paidDisclosure} />
+          <PaidProviderDisclosure disclosure={paidDisclosure} />
           <p className="scan-summary-panel__limits">
             Запросы к провайдеру платные; расчёт расходов — оценка, не счёт.
             {paidDisclosure.provider === 'ModuleAPI' ? ' Тариф провайдера не подтверждён.' : null}
@@ -903,7 +903,7 @@ function SummaryScope({
                 Кнопка «Повторить разбор» может отправить новый запрос. Предыдущий запрос уже мог быть обработан.
               </p>
               {paidDisclosure ? (
-                <div id="scan-summary-provider-terms"><OpenAiDisclosure disclosure={paidDisclosure} /></div>
+                <div id="scan-summary-provider-terms"><PaidProviderDisclosure disclosure={paidDisclosure} /></div>
               ) : null}
               <button
                 ref={trackSavedCheck}

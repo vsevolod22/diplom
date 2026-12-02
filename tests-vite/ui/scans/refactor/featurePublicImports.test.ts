@@ -16,8 +16,10 @@ const FEATURES = new Set([
   'scan-status',
   'report-sources',
 ]);
+const SUMMARY_DISCLOSURE_ENTRY = 'src/features/report-summary/disclosure.ts';
 const PUBLIC_ENTRIES = new Set([
   ...Array.from(FEATURES, (feature) => `src/features/${feature}/index.ts`),
+  SUMMARY_DISCLOSURE_ENTRY,
   'src/features/report-summary/navigation.ts',
   'src/features/report-sources/navigation.ts',
   'src/features/scan-status/state.ts',
@@ -98,7 +100,7 @@ function importViolation(importer: string, target: string) {
       return 'Internal modules should import the implementation directly, not their own index.ts';
     }
   } else if (!PUBLIC_ENTRIES.has(target)) {
-    return 'Use the feature root or its agreed navigation entry instead of a private module';
+    return 'Use the feature root or an agreed public entry instead of a private module';
   }
 }
 
@@ -179,7 +181,18 @@ function findStaticRuntimePaths(
   });
 }
 
-it('keeps the heavy Markdown renderer off static paths from detail, chat and shared Markdown', () => {
+it('keeps the summary panel and its CSS off static paths from disclosure and report preferences', () => {
+  const eagerPaths = findStaticRuntimePaths(
+    [SUMMARY_DISCLOSURE_ENTRY, 'src/features/auth/ReportPreferencesPanel.tsx'],
+    (path) =>
+      path === 'src/features/report-summary/index.ts' ||
+      path === 'src/features/report-summary/ui/ScanSummaryPanel.tsx',
+    (request) => /(?:^|\/)scan-summary-panel\.css$/i.test(request),
+  );
+  expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
+});
+
+it('keeps the Markdown renderer and chat editor off static paths from detail, chat and shared Markdown', () => {
   const entries = [
     'src/pages/scans/ScanDetailPage.tsx',
     'src/features/report-chat/index.ts',
@@ -187,8 +200,8 @@ it('keeps the heavy Markdown renderer off static paths from detail, chat and sha
   ];
   const eagerPaths = findStaticRuntimePaths(
     entries,
-    (path) => /\/SafeMarkdownRenderer\.[cm]?tsx?$/.test(path),
-    (request) => /^(?:streamdown|remark-gfm)(?:\/|$)/.test(request),
+    (path) => /\/(?:SafeMarkdownRenderer|ChatMarkdownComposer)\.[cm]?tsx?$/.test(path),
+    (request) => /^(?:streamdown|remark-gfm)(?:\/|$)|^@blocknote\//.test(request),
   );
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
 });

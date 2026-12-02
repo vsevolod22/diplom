@@ -13,7 +13,7 @@ import {
   type ReportPreferences,
   type ReportPreferencesInput,
 } from '@/shared/api/preferences/reportPreferences';
-import { OpenAiDisclosure } from '@/features/scans/OpenAiDisclosure';
+import { PaidProviderDisclosure } from '@/features/report-summary/disclosure';
 import './ReportPreferencesPanel.css';
 
 type Choice = Pick<ReportPreferencesInput, 'language' | 'autoSummary'>;
@@ -351,7 +351,7 @@ export function ReportPreferencesPanel({
         >
           {paidConsent ? (
             <>
-              <OpenAiDisclosure disclosure={paidConsent.disclosure} />
+              <PaidProviderDisclosure disclosure={paidConsent.disclosure} />
               <p>
                 Согласие для {paidConsent.disclosure.provider} действует на этом устройстве. При смене условий подтвердите его в отчёте.
               </p>

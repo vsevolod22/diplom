@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import { OpenAiDisclosure } from '@/features/scans/OpenAiDisclosure';
+import { PaidProviderDisclosure } from '@/features/report-summary/disclosure';
 import {
   MODULEAPI_COST_BASIS,
   MODULEAPI_MODEL,
@@ -18,7 +18,7 @@ afterEach(cleanup);
 it.each([false, true])(
   'retains concise privacy and provider-specific consent without cost UI, chat=%s',
   (chat) => {
-    const view = render(<OpenAiDisclosure disclosure={base} chat={chat} />);
+    const view = render(<PaidProviderDisclosure disclosure={base} chat={chat} />);
     expect(screen.getByText(/Внешнему провайдеру передаются очищенные находки/)).toBeVisible();
     expect(screen.getByText(/ZDR не подтверждён/)).toBeVisible();
     expect(screen.getByText(/провайдера и версии условий/)).toBeVisible();
@@ -31,7 +31,7 @@ it.each([false, true])(
 it.each([1, 5_000_000, 10_000_000, 1_000_000_000])(
   'does not leak declared limit %i into report or chat',
   (limit) => {
-    const view = render(<OpenAiDisclosure disclosure={{ ...base, lifetimeUserCostMicros: limit }} />);
+    const view = render(<PaidProviderDisclosure disclosure={{ ...base, lifetimeUserCostMicros: limit }} />);
     expect(view.container).not.toHaveTextContent(/\$|лимит|остаток|стоим/i);
   },
 );
@@ -39,10 +39,10 @@ it.each([1, 5_000_000, 10_000_000, 1_000_000_000])(
 it('keeps legacy and capped contracts display-compatible without inventing free or unlimited usage', () => {
   const legacy = { ...base };
   delete legacy.lifetimeUserCostMicros;
-  const view = render(<OpenAiDisclosure disclosure={legacy} />);
+  const view = render(<PaidProviderDisclosure disclosure={legacy} />);
   expect(view.container).not.toHaveTextContent(/бесплат|без лимит|\$/i);
   view.rerender(
-    <OpenAiDisclosure
+    <PaidProviderDisclosure
       disclosure={{
         ...base,
         monetaryLimit: 'capped',
@@ -64,7 +64,7 @@ it('retains unknown ModuleAPI retention and no direct-OpenAI equivalence claim',
     retention: 'unknown',
     tariffVerified: false,
   });
-  const view = render(<OpenAiDisclosure disclosure={disclosure} chat />);
+  const view = render(<PaidProviderDisclosure disclosure={disclosure} chat />);
   expect(screen.getByText(/Условия хранения и использования данных для обучения неизвестны/)).toBeVisible();
   expect(screen.getByText(/не гарантирует эквивалентности прямому OpenAI/)).toBeVisible();
   expect(view.container).not.toHaveTextContent(/платн|бесплат|стоим|бюджет|\$/i);
