@@ -1,9 +1,9 @@
 import { useId, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRightLeft } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { ScanShell } from '@/features/scans/ScanShell';
-import { nextPairSearch, pairSearch, type Pair } from '@/features/scans/comparison/navigation';
+import { pairSearch, type Pair } from '@/features/scans/comparison/navigation';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
@@ -12,11 +12,11 @@ import {
   compareDemoIds,
   compareDemoRevision,
   compareDemoScans,
-  isCompareDemoId,
 } from '@/shared/api/scans/scanComparisonFixture';
-import { isComparisonFindingId, type ScanSummary, type ScanTransport } from '@/shared/api/scans/scanTransport';
+import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Alert, Button, Skeleton } from '@/shared/ui/scan-primitives';
 import { ScanSelect } from '@/shared/ui/ScanSelect';
+import { useComparePair } from './compare/useComparePair';
 import { loadScanComparison, ScanPairUnavailable } from './loadScanComparison';
 import { isSavedScan } from './scanComparison';
 import { ScanComparisonResults } from './ScanComparisonResults';
@@ -37,7 +37,7 @@ const demoTransport: ScanTransport = {
     return { scans: compareDemoScans(), nextCursor: null };
   },
 };
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 
 export function ScanComparePage({ demo = false }: { demo?: boolean }) {
   const live = useLiveScanSession();
@@ -138,7 +138,22 @@ function CompareSession({
   demo: boolean;
   owner: string;
 }) {
-  const [params, setParams] = useSearchParams();
+  const {
+    committed,
+    findingId,
+    reassessment,
+    valid,
+    awaitingFollowup,
+    invalidLink,
+    committedSearch,
+    shareSearch,
+    selection,
+    select,
+    sameSelection,
+    invalidA,
+    invalidB,
+    submitSelection,
+  } = useComparePair(demo);
   const formId = useId();
   const aControlId = `${formId}-a`;
   const bControlId = `${formId}-b`;
@@ -149,32 +164,7 @@ function CompareSession({
   const hasNext = Boolean(list.snapshot?.nextCursor);
   const denied = list.error instanceof ScanAccessError;
   const scans = denied ? [] : (list.snapshot?.scans.filter(isSavedScan) ?? []);
-  const parseId = (key: 'a' | 'b') => {
-    const values = params.getAll(key);
-    const id = values[0] ?? '';
-    return values.length === 1 && (demo ? isCompareDemoId(id) : uuid.test(id)) ? id : '';
-  };
-  const committed = { a: parseId('a'), b: parseId('b') };
-  const findings = params.getAll('finding');
-  const findingId =
-    committed.a && findings.length === 1 && isComparisonFindingId(findings[0]) ? findings[0] : undefined;
-  const modes = params.getAll('mode');
-  const reassessment = modes.length === 1 && modes[0] === 'db';
-  const committedSearch = pairSearch(committed);
-  const shareSearch = pairSearch(committed, findingId, reassessment);
-  const [draft, setDraft] = useState({ search: committedSearch, pair: committed });
-  const selection = draft.search === committedSearch ? draft.pair : committed;
-  const [invalidSearch, setInvalidSearch] = useState<string | null>(null);
-  const invalidA = invalidSearch === committedSearch && !selection.a;
-  const invalidB = invalidSearch === committedSearch && !selection.b;
   const options = scanChoices(scans, committed, selection);
-  const select = (pair: Pair) => setDraft({ search: committedSearch, pair });
-  const valid = !!(committed.a && committed.b);
-  const awaitingFollowup = Boolean(findingId && !params.has('b') && !reassessment);
-  const invalidLink =
-    !valid &&
-    !awaitingFollowup &&
-    (params.has('a') || params.has('b') || params.has('finding') || params.has('mode'));
   const result = useQuery({
     queryKey: [...scope, 'compare', committed.a, committed.b],
     queryFn: ({ signal }) => loadScanComparison(transport, committed.a, committed.b, signal),
@@ -186,23 +176,19 @@ function CompareSession({
     networkMode: 'always',
   });
   const pending = valid && result.isFetching && !denied;
-  const sameSelection = pairSearch(selection) === committedSearch;
+
   const snapshots = !denied && result.isSuccess && !pending ? result.data : null;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (denied) return;
-    if (!selection.a || !selection.b) {
-      setInvalidSearch(committedSearch);
+    const outcome = submitSelection();
+    if (outcome === 'incomplete') {
       const firstEmpty = event.currentTarget.elements.namedItem(!selection.a ? aControlId : bControlId);
       if (firstEmpty instanceof HTMLElement) firstEmpty.focus();
       return;
     }
-    setInvalidSearch(null);
-    if (!sameSelection) {
-      select(committed);
-      setParams(nextPairSearch(selection, committed, findingId, reassessment));
-    } else if (!pending) void result.refetch();
+    if (outcome === 'repeat' && !pending) void result.refetch();
   }
 
   return (
