@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { ScanSummaryPanel } from '@/features/report-summary';
@@ -376,6 +376,13 @@ const summaryContext: SummaryContext = {
   },
 };
 
+function RoutedSummaryPanel({ client }: { client: SummaryClient }) {
+  const location = useLocation();
+  return (
+    <ScanSummaryPanel client={client} status={status} transport={{} as ScanTransport} reportLocation={location} />
+  );
+}
+
 it('never starts summary automation when the production preferences read fails', async () => {
   window.history.replaceState(null, '', '/scans/report');
   localStorage.setItem(legacyKey, JSON.stringify({ version: 1, automationRevision: revision, ...granted }));
@@ -384,7 +391,7 @@ it('never starts summary automation when the production preferences read fails',
   const client: SummaryClient = { current: () => true, context: async () => summaryContext, summary };
   render(
     <AppProviders>
-      <ScanSummaryPanel client={client} status={status} transport={{} as ScanTransport} />
+      <RoutedSummaryPanel client={client} />
     </AppProviders>,
   );
   await waitFor(() => expect(readReportPreferencesSyncStatus()).toBe('error'));
@@ -412,7 +419,7 @@ it.each([false, true])(
     render(
       <AppProviders>
         <button type="button">Outside summary</button>
-        <ScanSummaryPanel client={client} status={status} transport={{} as ScanTransport} />
+        <RoutedSummaryPanel client={client} />
       </AppProviders>,
     );
     const user = userEvent.setup();

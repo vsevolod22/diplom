@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -10,7 +9,6 @@ import {
   useSyncExternalStore,
   type MouseEvent,
 } from 'react';
-import { UNSAFE_LocationContext } from 'react-router-dom';
 import {
   REPORT_AUTOMATION_REVISION,
   persistReportPreferences,
@@ -74,6 +72,7 @@ type Props = {
   status: ScanStatus;
   transport: ScanTransport;
   client?: SummaryClient;
+  reportLocation?: { hash: string };
   onNavigateSource?: ReportSourceNavigate;
 };
 const sessionKey = () => JSON.stringify(scanSession());
@@ -173,6 +172,7 @@ function SummaryScope({
   status,
   transport,
   client: providedClient,
+  reportLocation,
   onNavigateSource,
   preferences,
   onEnableAutomation,
@@ -218,19 +218,18 @@ function SummaryScope({
   const heading = useRef<HTMLHeadingElement>(null);
   const panel = useRef<HTMLElement>(null);
   const contentsLabelId = useId();
-  // The report supplies router context, but the summary can also render on its own.
-  const location = useContext(UNSAFE_LocationContext)?.location;
   const initialIntent = useRef<SummaryIntent | undefined>(
-    summaryFragmentId(location?.hash ?? '') ? undefined : 'automatic',
+    summaryFragmentId(reportLocation?.hash ?? '') ? undefined : 'automatic',
   );
   const resultReady = !!result && !pending;
+  // Depend on location identity so revisiting the same hash reveals the target again.
   useEffect(() => {
-    const id = summaryFragmentId(location?.hash ?? '');
+    const id = summaryFragmentId(reportLocation?.hash ?? '');
     const section = panel.current;
     if (!id || !resultReady || !section || section.closest('[hidden], [inert]')) return;
     const target = section.ownerDocument.getElementById(id);
     if (target && section.contains(target)) revealSummarySection(target, false);
-  }, [location, resultReady]);
+  }, [reportLocation, resultReady]);
   const explanationToggle = useRef<HTMLElement>(null);
   const retryOrCancel = useRef<HTMLButtonElement | null>(null);
   const restoreActionFocus = useRef(false);

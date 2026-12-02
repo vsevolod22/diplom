@@ -625,6 +625,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                     key={JSON.stringify(['summary', scope, scan.data])}
                     status={scan.data}
                     transport={transport}
+                    reportLocation={location}
                     onNavigateSource={navigateSource}
                   />
                 </ReportPanel>

@@ -142,6 +142,27 @@ it.each([
   },
 );
 
+it('reveals the same fragment again on repeat navigation without reloading the saved summary', async () => {
+  const hash = '#scan-summary-paragraph-2';
+  const { router, requests } = mount(hash, Promise.resolve(json(reply)));
+  await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+  const target = document.getElementById(hash.slice(1));
+  expect(target).toBeVisible();
+  const otherControl = screen.getByRole('button', { name: 'Фокус вне разбора' });
+  otherControl.focus();
+  const requestCount = requests.length;
+  scroll.mockClear();
+
+  await act(async () => {
+    await router.navigate(`/scans/${status.scanId}${hash}`, { replace: true });
+  });
+
+  expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'start', behavior: 'instant' });
+  expect(scroll.mock.contexts[0]).toBe(target);
+  expect(otherControl).toHaveFocus();
+  expect(requests).toHaveLength(requestCount);
+});
+
 it('keeps a copied link read-only on a cache miss even with valid automation consent', async () => {
   const { requests } = mount(
     '#scan-summary-paragraph-1',
