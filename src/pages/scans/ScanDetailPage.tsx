@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import * as Tabs from '@radix-ui/react-tabs';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 
@@ -15,7 +14,7 @@ import {
   statusQueryOptions,
   useScanStatusHints,
 } from '@/features/scan-status';
-import { isActiveScanState, isTerminalScanState } from '@/features/scan-status/state';
+import { isActiveScanState } from '@/features/scan-status/state';
 import { ReportCoverage, ReportImageConfiguration } from '@/features/scans/report';
 import { filterForReportSource, reportAnchor, reportCoverageIds, reportTabs } from '@/features/scans/report/navigation';
 import {
@@ -34,9 +33,9 @@ import { ScanProgressPanel } from '@/features/scans/ScanProgressPanel';
 import { scanCheckLabels, scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
-import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
+import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanCoverage, ScanStatus } from '@/shared/api/scans/scanTransport';
-import { Alert, Badge, Button, Skeleton } from '@/shared/ui/scan-primitives';
+import { Alert, Badge, Skeleton } from '@/shared/ui/scan-primitives';
 import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
 import { ScanSelect } from '@/shared/ui/ScanSelect';
 import { ScanReportSections } from './ScanReportSections';
@@ -44,6 +43,8 @@ import { ScanReportOverview } from './ScanReportOverview';
 import { ScanReportEvidencePage } from './ScanReportEvidencePage';
 import { ScanSbomWatchToggle } from './ScanSbomWatchToggle';
 import { ReportPanel } from './detail/ReportPanel';
+import { ScanCancellationControls } from './detail/ScanCancellationControls';
+import { canCancelScanState, useScanCancellation } from './detail/useScanCancellation';
 import { parseScanReportEvidence } from './scanReportEvidence';
 import './scan-detail-a1.css';
 import '@/features/scans/scan-journey-motion.css';
@@ -113,29 +114,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   const scope = live?.scope ?? unavailableScope;
   const scanQueryKey = scanStatusQueryKey(demo, scope, scanId);
   const [snapshotGuard] = useState(() => getStatusSnapshotGuard(queryClient, scanQueryKey, scanId));
-  const cancellation = useMutation({
-    mutationFn: (id: string) => {
-      const current = queryClient.getQueryState<ScanStatus>(scanQueryKey);
-      if (
-        !enabled ||
-        snapshotGuard.accessFailure ||
-        current?.status !== 'success' ||
-        current.data?.scanId !== id ||
-        !['queued', 'running'].includes(current.data.state)
-      ) {
-        throw new Error('Для отмены требуется свежий подтверждённый статус');
-      }
-      return transport.cancel(id);
-    },
-    onSuccess: async (_, id) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...scope, 'scan', id] }),
-        queryClient.invalidateQueries({ queryKey: [...scope, 'results', id] }),
-        queryClient.invalidateQueries({ queryKey: [...scope, 'sbom', id] }),
-        queryClient.invalidateQueries({ queryKey: [...scope, 'vuln', id] }),
-      ]);
-    },
-  });
+  const cancellation = useScanCancellation({ queryClient, scanQueryKey, snapshotGuard, enabled, transport, scope });
   const scan = useQuery(
     statusQueryOptions({ queryClient, scanQueryKey, scanId, transport, snapshotGuard, demo, enabled }),
   );
@@ -403,69 +382,17 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
           ) : null}
         </div>
         <div className="scan-a1__state-aside">
-          {!demo && transport.capabilities.cancel && ['queued', 'running'].includes(scan.data.state) ? (
-            <AlertDialog.Root>
-              <AlertDialog.Trigger asChild>
-                <Button variant="secondary" type="button" disabled={staleSnapshot || cancellation.isPending}>
-                  {cancellation.isPending ? 'Отменяем…' : 'Отменить скан'}
-                </Button>
-              </AlertDialog.Trigger>
-              <AlertDialog.Portal>
-                <AlertDialog.Overlay className="scan-info-overlay" />
-                <AlertDialog.Content className="scan-info-dialog scan-cancel-dialog">
-                  <AlertDialog.Title className="text-xl font-semibold">Отменить скан?</AlertDialog.Title>
-                  <AlertDialog.Description className="text-sm leading-relaxed">
-                    Сохранённые результаты завершённых проверок останутся доступны. Остальные проверки
-                    прервутся после подтверждения сервером.
-                  </AlertDialog.Description>
-                  <div className="flex flex-wrap justify-end gap-3">
-                    <AlertDialog.Cancel asChild>
-                      <Button variant="secondary" type="button">
-                        Продолжить сканирование
-                      </Button>
-                    </AlertDialog.Cancel>
-                    <AlertDialog.Action asChild>
-                      <Button
-                        type="button"
-                        disabled={staleSnapshot || cancellation.isPending}
-                        onClick={() => {
-                          if (!staleSnapshot && !cancellation.isPending) cancellation.mutate(scanId);
-                        }}
-                      >
-                        Подтвердить отмену
-                      </Button>
-                    </AlertDialog.Action>
-                  </div>
-                </AlertDialog.Content>
-              </AlertDialog.Portal>
-            </AlertDialog.Root>
-          ) : null}
-          {cancellation.isError && !['cancelling', 'cancelled'].includes(scan.data.state) ? (
-            <Alert role="alert" tone="warning">
-              <p>
-                {isTerminalScanState(scan.data.state)
-                  ? `Сервер подтвердил итог: ${stateLabels[scan.data.state]}. Отмена не подтверждена.`
-                  : cancellation.error instanceof ScanAccessError
-                    ? cancellation.error.status === 401
-                      ? 'Сессия недействительна. Для проверки результата отмены войдите заново.'
-                      : 'Нет разрешения проверить отмену этого скана.'
-                    : cancellation.error instanceof ScanHttpError &&
-                        [400, 409].includes(cancellation.error.status)
-                      ? 'Сервер отклонил запрос отмены. Обновите статус скана.'
-                      : 'Не удалось подтвердить отмену: результат запроса неизвестен. Проверьте статус перед повторной отменой.'}
-              </p>
-              {!isTerminalScanState(scan.data.state) && !(cancellation.error instanceof ScanAccessError) ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={scan.isFetching}
-                  onClick={() => void scan.refetch({ cancelRefetch: false })}
-                >
-                  {scan.isFetching ? 'Получаем статус…' : 'Проверить статус отмены'}
-                </Button>
-              ) : null}
-            </Alert>
-          ) : null}
+          <ScanCancellationControls
+            canCancel={!demo && transport.capabilities.cancel && canCancelScanState(scan.data.state)}
+            state={scan.data.state}
+            staleSnapshot={staleSnapshot}
+            pending={cancellation.isPending}
+            failed={cancellation.isError}
+            error={cancellation.error}
+            statusFetching={scan.isFetching}
+            onCancel={() => cancellation.mutate(scanId)}
+            onCheckStatus={() => void scan.refetch({ cancelRefetch: false })}
+          />
         </div>
       </div>
     ) : null;

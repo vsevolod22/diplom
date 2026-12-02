@@ -1012,6 +1012,10 @@ test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET'
     instances: Array<EventTarget & { url: string; closeCalls: number }>;
   };
   await page.addInitScript(() => {
+    // Keep the 2s polling timer idle here so only SSE and explicit invalidation can cause a status read.
+    const setInterval = window.setInterval.bind(window);
+    window.setInterval = (handler, delay, ...args) =>
+      setInterval(handler, delay === 2_000 ? 60_000 : delay, ...args);
     class FakeEventSource extends EventTarget {
       static instances: FakeEventSource[] = [];
       closeCalls = 0;
@@ -1033,7 +1037,7 @@ test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET'
       ? new Event('open')
       : new MessageEvent('scan', { data: JSON.stringify({ scanId, state: 'cancelled', percent: null }) }));
   }, { type, scanId });
-  const sawStatusRead = (from: number) => api.requests.slice(from).some((entry) => entry.key === read && !entry.query);
+  const statusReads = () => api.requests.filter((entry) => entry.key === read && !entry.query).length;
 
   await page.goto(`/scans/${scanId}`);
   const running = main(page).getByText('Выполняется', { exact: true });
@@ -1043,16 +1047,15 @@ test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET'
   const openStream = [{ url: `${path}/events`, closeCalls: 0 }];
   await expect(running).toBeVisible();
   await expect.poll(streams).toEqual(openStream);
-  const beforeOpen = api.requests.length;
+  expect(statusReads()).toBe(1);
   await emit('open');
   await expect(realtime).toHaveText('SSE: подключён; этап подтверждается GET');
-  await expect.poll(() => sawStatusRead(beforeOpen)).toBe(true);
+  await expect.poll(statusReads).toBe(2);
 
-  const beforeHint = api.requests.length;
   api.replies.set(read, hinted.reply);
   try {
     await emit('scan');
-    await expect.poll(() => sawStatusRead(beforeHint)).toBe(true);
+    await expect.poll(statusReads).toBe(3);
     await expect(running).toBeVisible();
     await expect(trigger).toBeEnabled();
     await expect(notice).toBeHidden();
@@ -1073,8 +1076,10 @@ test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET'
   try {
     await button(dialog, 'Подтвердить отмену').click();
     await expect.poll(api.writes).toEqual(expectedWrite);
-    const afterPost = api.requests.indexOf(api.writes()[0]) + 1;
-    await expect.poll(() => sawStatusRead(afterPost)).toBe(true);
+    await expect.poll(statusReads).toBe(4);
+    expect(api.requests.filter(({ key }) => key === read || key === cancel).map(({ key }) => key)).toEqual([
+      read, read, read, cancel, read,
+    ]);
     await expect(running).toBeVisible();
     await expect(notice).toBeHidden();
     expect(await streams()).toEqual(openStream);
