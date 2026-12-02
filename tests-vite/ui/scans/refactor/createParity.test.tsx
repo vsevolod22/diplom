@@ -320,6 +320,22 @@ it('characterizes wrapperless DOM, disclosures/dialog, pagination, consent and f
   `);
 });
 
+it('remounts the picker for repository tags without replacing the open manual disclosure or its input', async () => {
+  const server = api(); mount(); await tick();
+  const input = manual();
+  const disclosure = input.closest('details');
+  const repositories = screen.getByRole('combobox');
+  fireEvent.change(repositories, { target: { value: 'acme/widget' } }); await tick(350);
+  fireEvent.click(screen.getByRole('option', { name: /^acme\/widget/ })); await tick(350);
+
+  const tags = screen.getByRole('combobox', { name: 'Версия образа (тег)' });
+  expect(tags).not.toBe(repositories);
+  expect(tags).toHaveFocus();
+  expect(screen.getByRole('textbox', { name: 'Адрес образа в Docker Hub' })).toBe(input);
+  expect(disclosure).toHaveAttribute('open');
+  expect(server.posts).toHaveLength(0);
+});
+
 it('characterizes StrictMode remount recovery: no automatic preflight/replay, manual approval and original idempotency key', async () => {
   const server = api(); const view = mount(true); await tick();
   fireEvent.change(manual(), { target: { value: target } }); await tick(150);
