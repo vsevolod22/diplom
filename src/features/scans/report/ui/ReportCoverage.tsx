@@ -8,7 +8,7 @@ import {
 import { identifierCountLabel } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { ScanCheck, ScanCoverage, ScanStatus } from '@/shared/api/scans/scanTransport';
 import { reportCoverageIds } from '../navigation';
-import { coverageLabels } from './coverageLabels';
+import { coverageLabels } from '../coverageLabels';
 
 const coverageIcons = {
   checked: CheckCircle2,

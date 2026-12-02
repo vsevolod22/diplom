@@ -1,7 +1,7 @@
 import { reportSourceFocusId, reportSourceTargets } from '@/features/report-sources/navigation';
 import { scanReasonLabel } from '@/features/scans/scanProgressPresentation';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
-import { coverageLabels } from './coverageLabels';
+import { coverageLabels } from '../coverageLabels';
 
 export function ReportImageConfiguration({ config }: { config: NonNullable<ScanStatus['config']> }) {
   return (
