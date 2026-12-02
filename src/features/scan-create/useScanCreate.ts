@@ -1,19 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { useForm, useWatch } from 'react-hook-form';
-import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ScanCreateViewProps } from './model/viewTypes';
+import { useCreateEligibility, useCreateEligibilityPreview } from './model/useCreateEligibility';
 import { useImageDiscovery } from './model/useImageDiscovery';
+import { imageFailureMessage } from './model/imageFailureMessage';
 import { deriveScanCreateSelection, eligibilitySchema, formSchema, failureDetailMessage, pinnedExample, type FormValues, type ImageSuggestion } from './scanCreateSchema';
 import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
 import { scanChecks } from '@/shared/api/scans/scanTransport';
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { acknowledgePendingCreateIntent, readPendingCreateIntent, rememberPendingCreateIntent, type PendingCreateIntent } from '@/shared/api/scans/pendingCreateIntent';
-import { EligibilityClient, type ScanWait } from '@/shared/api/scans/eligibilityClient';
+import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
 import { publicImageReference } from '@/shared/api/scans/publicImageProfile';
-import { parseImageFailureDetail } from '@/shared/api/scans/imageFailure';
 import { lookupExampleDigest, normalizeDockerHubReference, OLDER_IMAGE_PRESETS } from './model/imageSelection';
 
 const manualExamples = [...OLDER_IMAGE_PRESETS, pinnedExample];
@@ -27,16 +27,6 @@ function writeSavedTarget(key: string, value: string | null) {
     if (value === null) sessionStorage.removeItem(key);
     else sessionStorage.setItem(key, value);
   } catch { /* The current form and owner-bound pending intent remain usable without storage. */ }
-}
-
-function imageFailureMessage(error: unknown): string | null {
-  if (!(error instanceof ScanHttpError) || !('failureDetail' in error) || error.failureDetail === undefined) return null;
-  try {
-    return failureDetailMessage(parseImageFailureDetail(error.failureDetail));
-  } catch {
-    // Malformed optional detail is not evidence. Keep the generic error and all existing retry gates.
-    return null;
-  }
 }
 
 
@@ -72,33 +62,19 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
   const submitting = useRef(false);
   const [error, setError] = useState('');
   const selectedTarget = useRef<ImageSuggestion | null>(null);
-  const [localEligibility, setLocalEligibility] = useState<z.infer<typeof eligibilitySchema> | null>(null);
-  const [eligibilityBusy, setEligibilityBusy] = useState(false);
-  const [eligibilityPending, setEligibilityPending] = useState(false);
-  const [eligibilityRefresh, setEligibilityRefresh] = useState(0);
-  const manualEligibilityRefresh = useRef(false);
-  const [eligibilityAccessError, setEligibilityAccessError] = useState<401 | 403 | null>(null);
   const savedIdentity = useRef('');
   const attempt = useRef<PendingCreateIntent | null>(initialIntent);
   const [restoredAttempt, setRestoredAttempt] = useState(!!initialIntent);
-  const [recoveryApproval, setRecoveryApproval] = useState('');
   // Changing back to the same values must not revive a preflight for an earlier consent.
   const submissionVersion = useRef(0);
-  const [eligibilityWait, setEligibilityWait] = useState<ScanWait | null>(null);
   const [admissionWait, setAdmissionWait] = useState<ScanWait | null>(null);
-  const [eligibilityError, setEligibilityError] = useState('');
-  const eligibilityClient = useMemo(() => subject && !demo ? new EligibilityClient(
-    () => scanSession().subject === subject && scanSession().generation === epoch, wait => {
-      setEligibilityWait(wait);
-      setLocalEligibility(previous => previous ? { ...previous, eligible: false } : null);
-    }) : null, [subject, epoch, demo]);
-  useEffect(() => {
-    eligibilityClient?.activate();
-    manualEligibilityRefresh.current = false;
-    setEligibilityAccessError(null);
-    setLocalEligibility(null); setEligibilityWait(null); setAdmissionWait(null); setEligibilityError(''); setError(''); setSubmissionPhase(null);
-    return () => eligibilityClient?.retire();
-  }, [eligibilityClient]);
+  const resetSubmissionState = useCallback(() => {
+    setAdmissionWait(null); setError(''); setSubmissionPhase(null);
+  }, []);
+  const {
+    preview, requestFresh, localEligibility, eligibilityBusy, eligibilityPending, eligibilityAccessError,
+    eligibilityError, eligibilityWait, recoveryApproval, clearPreview, clearPreviewBusy, recordAccessDenial, retryEligibility,
+  } = useCreateEligibility(subject, epoch, demo, resetSubmissionState);
   const wait = admissionWait ?? eligibilityWait;
   const waitLabel = wait ? {
     admission: 'Ожидание допуска запуска', capacity: 'Сервер проверки допуска заполнен',
@@ -135,65 +111,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
   const eligibilityReference = publicImageReference.safeParse(imageReference).success ? imageReference : null;
   const canonicalSelected = scanChecks.filter(check => checks.includes(check));
   const checkIdentity = canonicalSelected.join(',');
-  useEffect(() => {
-    setRecoveryApproval('');
-    setEligibilityPending(false);
-    if (!eligibilityClient || !eligibilityReference) {
-      setLocalEligibility(null); setEligibilityBusy(false);
-      return;
-    }
-    if (restoredAttempt && !manualEligibilityRefresh.current) {
-      setEligibilityBusy(false);
-      return;
-    }
-    let mounted = true;
-    const current = () => mounted && scanSession().subject === subject && scanSession().generation === epoch;
-    setEligibilityBusy(true);
-    setLocalEligibility(previous => previous?.imageReference === eligibilityReference ? { ...previous, eligible: false } : null);
-    const timer = window.setTimeout(async () => {
-      try {
-        const validate = (value: unknown) => {
-          const result = eligibilitySchema.parse(value);
-          if (result.imageReference !== eligibilityReference || result.eligible &&
-            !result.allowedCheckSets.some(set => set.join(',') === (checkIdentity || 'secret'))) throw new Error('Eligibility identity mismatch');
-          return result;
-        };
-        const manual = manualEligibilityRefresh.current;
-        manualEligibilityRefresh.current = false;
-        const selectedChecks = checkIdentity ? checkIdentity.split(',') : ['secret'];
-        setEligibilityPending(true);
-        const result = manual
-          ? await eligibilityClient.retryAuthorization(eligibilityReference, selectedChecks, validate, current)
-          : validate(await eligibilityClient.request(eligibilityReference, selectedChecks, false, current));
-        if (current()) {
-          setLocalEligibility(result); setEligibilityError('');
-          if (manual && result.eligible) setRecoveryApproval(JSON.stringify([epoch, eligibilityReference, checkIdentity]));
-          setEligibilityAccessError(previous => manual && previous === 403 ? null : previous);
-        }
-      } catch (reason) {
-        if (!current()) return;
-        if (reason instanceof ScanAccessError) setEligibilityAccessError(reason.status);
-        if (reason instanceof ScanHttpError && reason.status === 429) {
-          setLocalEligibility(previous => previous ? { ...previous, eligible: false } : null);
-        } else {
-          setLocalEligibility(null);
-          setEligibilityError(imageFailureMessage(reason) ?? (reason instanceof ScanAccessError ? reason.status === 401 ? 'Сессия недействительна. Войдите заново.' : 'Аккаунту не выдан доступ к сканированию.' : 'Не удалось проверить доступность. Повторите проверку вручную.'));
-        }
-      }
-      finally {
-        if (current()) {
-          setEligibilityPending(false);
-          setEligibilityBusy(false);
-        }
-      }
-    }, 150);
-    return () => { mounted = false; window.clearTimeout(timer); };
-  }, [eligibilityClient, subject, epoch, eligibilityReference, checkIdentity, eligibilityRefresh, restoredAttempt]);
-  useEffect(() => {
-    const refresh = () => { if (!restoredAttempt && eligibilityClient?.focusAllowed()) setEligibilityRefresh(value => value + 1); };
-    window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, [eligibilityClient, restoredAttempt]);
+  useCreateEligibilityPreview(preview, eligibilityReference, checkIdentity, restoredAttempt);
   const onOwnerChange = useCallback((resetDiscoveryInputs: () => void) => {
     ++submissionVersion.current;
     // Reset the picker after invalidating the old submit and before restoring the form.
@@ -201,11 +119,11 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     setConfirmed(false); attempt.current = null; selectedTarget.current = null;
     const pending = !demo ? readPendingCreateIntent({ subject, generation: epoch }) : null;
     setRestoredAttempt(!!pending);
-    setLocalEligibility(null);
+    clearPreview();
     // Restore only the same revalidated owner's intent, never consent or eligibility.
     const saved = subject ? readSavedTarget(`scan-target-v1:${subject}`) : null;
     if (pending) {
-      setEligibilityBusy(false);
+      clearPreviewBusy();
       attempt.current = pending;
       setValue('imageReference', pending.target);
       setValue('checks', scanChecks.filter(check => pending.checks.split(',').includes(check)));
@@ -213,7 +131,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
       selectedTarget.current = { label: 'Сохранённая закреплённая цель', reference: saved, scannable: false };
       setValue('imageReference', saved);
     } else setValue('imageReference', '');
-  }, [demo, subject, epoch, setValue]);
+  }, [demo, subject, epoch, setValue, clearPreview, clearPreviewBusy]);
   const discovery = useImageDiscovery({
     demo, subject, epoch, sessionIdentity, busy, onOwnerChange,
     isSubmitting: () => submitting.current,
@@ -262,7 +180,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     });
     if (retained && retained.key !== attempt.current?.key) {
       attempt.current = retained;
-      setRestoredAttempt(true); setConfirmed(false); setLocalEligibility(null);
+      setRestoredAttempt(true); setConfirmed(false); clearPreview();
       setError('Для этой цели сохранён неподтверждённый запуск. Проверьте допуск вручную и подтвердите повтор с прежним ключом.');
       return;
     }
@@ -282,8 +200,8 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     setError('');
     try {
       if (!sameAttempt || restoredAttempt) {
-        if (eligibilityClient) setSubmissionPhase('rechecking');
-        const result = eligibilityClient ? eligibilitySchema.parse(await eligibilityClient.request(values.imageReference, selected, true, current)) : null;
+        if (requestFresh) setSubmissionPhase('rechecking');
+        const result = requestFresh ? eligibilitySchema.parse(await requestFresh(values.imageReference, selected, current)) : null;
         if (!current()) return;
         if (!result?.eligible || result.imageReference !== values.imageReference ||
           !result.allowedCheckSets.some(set => set.join(',') === selected.join(','))) {
@@ -309,8 +227,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     } catch (reason) {
       if (!current()) return;
       if (reason instanceof ScanAccessError) {
-        setEligibilityAccessError(reason.status);
-        setLocalEligibility(previous => previous ? { ...previous, eligible: false } : null);
+        recordAccessDenial(reason.status);
         setError(reason.status === 403 ? 'Аккаунту не выдан доступ к сканированию. Проверьте разрешение на странице аккаунта.' : 'Сессия недействительна. Войдите заново.');
       } else if (reason instanceof ScanHttpError && reason.status === 400) {
         setError('Сервер отклонил цель или параметры сканирования. Скан не создан.');
@@ -388,13 +305,10 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     onCheckSetChange: set => { ++submissionVersion.current; setValue('checks', [...set]); setConfirmed(false); attempt.current = null; setError(''); },
     onConsentChange: event => { ++submissionVersion.current; setConfirmed(event.target.checked); },
     onRefreshEligibility: () => {
-      if (submitting.current || eligibilityBusy || eligibilityWaiting || admissionWaiting || eligibilityAccessError === 401) return;
-      manualEligibilityRefresh.current = true;
-      setEligibilityBusy(true);
-      setLocalEligibility(previous => previous ? { ...previous, eligible: false } : null);
+      if (submitting.current || eligibilityWaiting || admissionWaiting || !retryEligibility()) return;
       setConfirmed(false);
       setError('');
-      setEligibilityWait(null); setAdmissionWait(null); setEligibilityRefresh(value => value + 1);
+      setAdmissionWait(null);
     },
   };
 }

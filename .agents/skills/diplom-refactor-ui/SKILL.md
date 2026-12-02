@@ -14,17 +14,27 @@ description: >-
 
 | Пример задачи | Где сделать разрез | Как поймать неэквивалентный перенос |
 |---|---|---|
-| «Верни `imageSelection` форме» | Начни с `src/pages/scans/imageSelection.ts`. Четыре исходных потребителя в `features/scans/create`: `ScanCreateView`, `ScanImageDiscovery`, `scanCreateSchema`, `useScanCreate`. Перемести листовой модуль в `create/model`; оставь одну RHF-форму. | Ручной ввод и выбор подсказки дают прежние значения. Демо не делает запросов. Перемонтирование не запускает повторную отправку. Проверить `scanCreateManualDigest`, `task53RepositoryTags` и `createParity`. |
+| «Раздели создание и поиск образа» | Вход — `src/pages/scans/ScanCreatePage.tsx`; владельцы внутри `src/features/scan-create/`: `useScanCreate.ts` (одна RHF-форма, подключение допуска и явный submit), `ScanCreateView.tsx` и `ScanImageDiscovery.tsx` (UI). `model/imageSelection.ts` уже здесь; `model/useImageDiscovery.ts` и `model/parseImageDiscoveryPage.ts` уже выделены в `02f35a3`. Не переноси их повторно. | Ручной ввод и выбор подсказки дают прежние значения; поздний поиск не меняет теги и фокус, demo не делает запросов. Существующее покрытие: `scanCreateManualDigest`, `task53RepositoryTags`, `createParity`, `imageDiscoveryPage`. |
 | «Раздели историю, отчёт или сравнение» | Различай `useScanListPages` (дозагрузка истории), `CursorReportPager` (видимая страница отчёта) и `loadScanComparison` (полный сохранённый набор). Выделяй reader одного отчёта, а не общий pager для всех трёх. В `ScanDetailPage` отделяй представление до переноса `StatusSnapshotGuard` и эффекта `subscribeEvents`. | Сбой второй страницы сохраняет подтверждённые строки, отказ в доступе скрывает их. SSE только инициирует чтение, не заменяет статус. В compare A/B упорядочены; черновик выбора не меняет URL до применения. |
 | «Вынеси чат или сводку из detail» | `ScanChatWidget` оставь владельцем окна и возврата фокуса, `useScanChat` — владельцем текущей операции, `ScanSummaryPanel` — владельцем проверки контекста сводки. Не поднимай статический импорт редактора в общий индекс. | Свернуть и снова открыть окно во время ответа → тот же черновик и одна отправка. Ссылка на сохранённую сводку не инициирует генерацию. Не подменяй `hidden`/`inert` размонтированием. |
 | «Разложи HomePage» | Вынеси `HomeExplorer` вместе с `exploreTabs`, не меняя CSS и не добавляя отдельный `matchMedia` на каждый дочерний компонент. | Клавиатурное переключение не заменяет узел иллюстрации; reduced motion применяется и при смене настройки на открытой странице; CTA ведут по прежним адресам. |
 
-**Приёмка.** Из корня выполни на старой и новой реализации один и тот же релевантный Vitest и локальный Playwright на синтетических данных. Для `imageSelection`:
+**Шаг 7:** discovery завершён на `02f35a3`; eligibility (`model/useCreateEligibility.ts` в рабочем дереве) остаётся в работе до проверки. Допуск привязан к `subject + generation`, точному образу и набору проверок, но не заменяет свежий preflight при новом или восстановленном запуске. Не выноси вместе с ним submit: согласие, блокировка повторной отправки и ключ идемпотентности остаются у `useScanCreate`. Refresh допуска и восстановление не должны автоматически отправлять create.
+
+**Приёмка.** Из корня выполни на старой и новой реализации один и тот же релевантный Vitest и локальный Playwright на синтетических данных. Для формы и discovery:
 
 ```sh
-pnpm exec vitest run tests-vite/ui/scans/scanCreateManualDigest.test.tsx tests-vite/ui/scans/task53RepositoryTags.test.tsx tests-vite/ui/scans/refactor/createParity.test.tsx
+pnpm exec vitest run tests-vite/ui/scans/scanCreateManualDigest.test.tsx tests-vite/ui/scans/task53RepositoryTags.test.tsx tests-vite/ui/scans/refactor/createParity.test.tsx tests-vite/ui/scans/refactor/imageDiscoveryPage.test.ts
 pnpm exec playwright test -c tests-e2e/playwright.config.ts scans.accessibility.spec.ts -g 'demo history and create'
 ```
+
+Для будущей проверки eligibility/submit на длинном ручном reference:
+
+```sh
+pnpm exec playwright test -c tests-e2e/scan-create-long-reference.config.ts scan-create-long-reference.spec.ts
+```
+
+Это отдельный мок-сценарий на `127.0.0.1:4197`, без живого API. Перед запуском проверь `webServer.cwd`: если Playwright ищет конфиг Vite в `tests-e2e/tests-e2e/`, зафиксируй блокер (см. §7 плана), не переключайся на стенд.
 
 Для пары используй `pnpm test:e2e:comparison`, для чата — `ordinary-chat-consent.mock.spec.ts` из основного конфига; остальные команды — в §7 общего плана. Перед запуском проверь loopback, заглушки и `webServer.cwd`; не используй live-вариант, если мок не стартует. При изменении импортов проверь `pnpm typecheck`, при изменении entry/lazy/CSS — также `pnpm build` и `pnpm build:admin`.
 

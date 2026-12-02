@@ -586,6 +586,50 @@ it('characterizes demo DOM and manual validation without any request', async () 
   `);
 });
 
+it('serializes eligibility previews and keeps launch blocked after an old selection resolves', async () => {
+  const server = api();
+  const oldPreview = deferred<Response>();
+  const currentPreview = deferred<Response>();
+  const currentTarget = 'registry-1.docker.io/acme/other:CurrentTag';
+  server.eligibility
+    .mockImplementationOnce(() => oldPreview.promise)
+    .mockImplementationOnce(() => currentPreview.promise);
+  const previewRequests = () => server.trace
+    .filter(call => call.path === '/api/v1/browser/scans/images/eligibility')
+    .map(({ method, body }) => ({ method, body }));
+  const oldRequest = { method: 'POST', body: { imageReference: target, checks: ['secret'] } };
+  const currentRequest = { method: 'POST', body: { imageReference: currentTarget, checks: ['secret', 'config'] } };
+
+  mount(); await tick();
+  const input = manual();
+  const launch = screen.getByRole('button', { name: 'Запустить проверку' });
+  fireEvent.change(input, { target: { value: target } }); await tick(150);
+  expect(previewRequests()).toEqual([oldRequest]);
+  fireEvent.click(consent());
+  expect(consent()).toBeChecked();
+
+  fireEvent.change(input, { target: { value: currentTarget } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Настройки/ }));
+  expect(consent()).not.toBeChecked();
+  fireEvent.click(consent());
+  await tick(150);
+  expect(previewRequests()).toEqual([oldRequest]);
+  expect(launch).toBeDisabled();
+
+  await act(async () => oldPreview.resolve(eligibleResponse(target))); await tick();
+  expect(previewRequests()).toEqual([oldRequest, currentRequest]);
+  expect(consent()).toBeChecked();
+  expect(consent()).toHaveAccessibleDescription(new RegExp(currentTarget.replaceAll('.', '\\.')));
+  expect(launch).toHaveAccessibleDescription('Проверяем доступность запуска для выбранного образа…');
+  expect(launch).toBeDisabled();
+
+  await act(async () => currentPreview.resolve(eligibleResponse(currentTarget))); await tick();
+  expect(launch).toHaveAccessibleDescription('Можно запускать проверку.');
+  expect(launch).toBeEnabled();
+  expect(previewRequests()).toEqual([oldRequest, currentRequest]);
+  expect(server.posts).toHaveLength(0);
+});
+
 it('keeps eligibility Retry focused and blocks duplicate activation while its request is pending', async () => {
   const server = api(); mount(); await tick();
   fireEvent.change(manual(), { target: { value: target } }); await tick(150);
