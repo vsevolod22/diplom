@@ -1,6 +1,5 @@
 import {
   ArrowDownRight,
-  ArrowRight,
   ArrowUpRight,
   Box,
   Fingerprint,
@@ -16,6 +15,7 @@ import { useRef, useSyncExternalStore, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { reportCoverageIds } from '@/features/scans/report/navigation';
+import { HomeActionLinks } from './HomeActionLinks';
 import { HomeOutroLens, HomeReportTrace } from './HomeFinalMotion';
 import { HeroVisual, ScrollBeam } from './HomeHeroVisual';
 import { HomeMagicCard } from './HomeHoverEffects';
@@ -191,14 +191,7 @@ export function HomePage() {
                 Узнайте, что скрывает образ Docker Hub: уязвимости, возможные секреты и состав пакетов.
                 Находки и следующие шаги — в одном отчёте.
               </p>
-              <div className="home__actions">
-                <Link className="home__button home__button--primary" to="/scans/new">
-                  Проверить образ <ArrowUpRight size={19} aria-hidden="true" />
-                </Link>
-                <Link className="home__button home__button--outline" to="/demo/scans/partial-demo">
-                  Пример отчёта <ArrowRight size={19} aria-hidden="true" />
-                </Link>
-              </div>
+              <HomeActionLinks placement="hero" />
 
             </div>
           </div>
@@ -380,14 +373,7 @@ export function HomePage() {
           <p className="home__outro-copy">
             Начните с образа. Или посмотрите пример отчёта — без регистрации.
           </p>
-          <div className="home__actions home__actions--outro">
-            <Link className="home__button home__button--primary" to="/scans/new">
-              Проверить образ <ArrowUpRight size={19} aria-hidden="true" />
-            </Link>
-            <Link className="home__button home__button--outline" to="/demo/scans/partial-demo">
-              Пример отчёта <ArrowRight size={19} aria-hidden="true" />
-            </Link>
-          </div>
+          <HomeActionLinks placement="outro" />
           <div className="home__back-top">
             <a href="#home-top">Наверх ↑</a>
           </div>

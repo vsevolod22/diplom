@@ -41,6 +41,23 @@ describe('HomePage', () => {
     expect(hero.queryByText(/Запуск — после/)).not.toBeInTheDocument();
   });
 
+  it('keeps the same ordered destinations in the hero and closing actions', () => {
+    renderHome();
+    const hero = screen.getByRole('region', { name: /ОБРАЗ.*БЕЗОПАСНО/i });
+    const outro = screen.getByRole('region', { name: /СМОТРИ.*ГЛУБЖЕ/i });
+    const expected = [
+      ['Проверить образ', '/scans/new'],
+      ['Пример отчёта', '/demo/scans/partial-demo'],
+    ];
+    for (const section of [hero, outro]) {
+      const links = within(section).getAllByRole('link').slice(0, 2);
+      for (const [index, [name, path]] of expected.entries()) {
+        expect(links[index]).toHaveAccessibleName(name);
+        expect(links[index]).toHaveAttribute('href', path);
+      }
+    }
+  });
+
   it('keeps the explorer tabs interactive without duplicating setup guidance', async () => {
     const user = userEvent.setup();
     const { container } = renderHome();
