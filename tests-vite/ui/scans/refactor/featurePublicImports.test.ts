@@ -193,9 +193,10 @@ it('keeps the heavy Markdown renderer off static paths from detail, chat and sha
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
 });
 
-it('keeps report navigation, pagination contract and scan state dependencies in local non-TSX source', () => {
+it('keeps navigation and pure scan contracts in local non-TSX source', () => {
   const entries = [
     'src/features/scans/report/navigation.ts',
+    'src/features/scans/comparison/navigation.ts',
     'src/features/scans/report/paginationContract.ts',
     'src/features/report-sources/navigation.ts',
     'src/features/scan-status/state.ts',

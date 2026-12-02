@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRightLeft } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ScanShell } from '@/features/scans/ScanShell';
-import { nextPairSearch, pairSearch, type Pair } from '@/features/scans/comparison/model/pairSearch';
+import { nextPairSearch, pairSearch, type Pair } from '@/features/scans/comparison/navigation';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';

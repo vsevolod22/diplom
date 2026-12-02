@@ -563,6 +563,26 @@ test('comparison picks distinct checks with the same digest at 320 px and submit
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(pair(compareDemoIds.a, compareDemoIds.b, true));
   await expect(page.getByRole('heading', { name: 'Сборки A → B' })).toBeVisible();
+
+  const reportB = page
+    .getByRole('region', { name: 'Сборки A → B' })
+    .getByRole('link', { name: 'Открыть отчёт B', exact: true });
+  const expectComparison = async (appliedB: string, selectedB = appliedB) => {
+    await expect(page).toHaveURL(pair(compareDemoIds.a, appliedB, true));
+    await expect(aChoice).toContainText(compareDemoIds.a);
+    await expect(bChoice).toContainText(selectedB);
+    await expect(reportB).toHaveAttribute('href', `/demo/scans/${appliedB}`);
+    await expect(reportB).toBeVisible();
+  };
+
+  await chooseScan(page, 'B', compareDemoIds.partial);
+  await expectComparison(compareDemoIds.b, compareDemoIds.partial);
+  await submit.click();
+  await expectComparison(compareDemoIds.partial);
+  await page.goBack();
+  await expectComparison(compareDemoIds.b);
+  await page.goForward();
+  await expectComparison(compareDemoIds.partial);
 });
 
 test('checks a release package, hands it off for follow-up, and explains a USER regression offline', async ({

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { nextPairSearch, pairSearch } from '@/features/scans/comparison/model/pairSearch';
+import { nextPairSearch, pairSearch } from '@/features/scans/comparison/navigation';
 
 const committed = { a: 'scan-a', b: 'scan-b' };
 const finding = 'CVE-2099-1004';

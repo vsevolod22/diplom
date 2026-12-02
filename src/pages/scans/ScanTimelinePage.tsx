@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { pairSearch } from '@/features/scans/comparison/navigation';
 import { ScanShell } from '@/features/scans/ScanShell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { stateLabels } from '@/features/scans/scanStateLabels';
@@ -46,7 +47,7 @@ function TimelineCompareLink({ path, a, b, label }: { path: string; a: string; b
   return (
     <Link
       className="workbench-v2__text-link"
-      to={`${path}?${new URLSearchParams({ a, b })}`}
+      to={`${path}?${pairSearch({ a, b })}`}
       aria-label={`${label}: от ${a} к ${b}`}
     >
       {label}
