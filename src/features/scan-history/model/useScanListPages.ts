@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
+import { isActiveScanState } from '@/features/scan-status/state';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { ScanListIdentityError, type ScanSummary, type ScanTransport } from '@/shared/api/scans/scanTransport';
 
 const ACTIVE_BATCH_SIZE = 5;
 const ACTIVE_REFRESH_MS = 2000;
-const isActive = (scan: ScanSummary) => ['queued', 'running', 'cancelling'].includes(scan.state);
+const isActive = ({ state }: ScanSummary) => isActiveScanState(state);
 type Snapshot = { scans: ScanSummary[]; nextCursor: string | null; cursors: string[] };
 type ListFailure = { error: Error; source: 'first-page' | 'next-page' | 'refresh' };
 

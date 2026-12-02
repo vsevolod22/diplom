@@ -1,4 +1,5 @@
 import { reportSourceTargets } from '@/features/report-sources/navigation';
+import { isActiveScanState } from '@/features/scan-status/state';
 import { reportCoverageIds } from '@/features/scans/report/navigation';
 import { ReportCount, type ReportCountUnit } from '@/features/scans/report/ui/ReportCount';
 import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
@@ -30,7 +31,7 @@ export function ScanReportOverview({
   onShowCoverage: () => void;
 }) {
   const snapshot = scanCheckSnapshot(status);
-  const active = ['queued', 'running', 'cancelling'].includes(status.state);
+  const active = isActiveScanState(status.state);
   const rows = categories.map((category) => {
     const entry = snapshot.entries.find((item) => item.check === category.check);
     // Only a matching, published checked result is evidence of a count, including zero.

@@ -11,6 +11,7 @@ import {
 import { Link } from 'react-router-dom';
 import { ScanShell } from '@/features/scans/ScanShell';
 import { HistoryAction, useScanListPages } from '@/features/scan-history';
+import { isActiveScanState } from '@/features/scan-status/state';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { scanExecutionLabel } from '@/features/scans/scanProgressPresentation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
@@ -302,7 +303,7 @@ function ScanListSession({
             </div>
             <ol className="workbench-v2__records">
               {snapshot.scans.map((scan) => {
-                const active = ['queued', 'running', 'cancelling'].includes(scan.state);
+                const active = isActiveScanState(scan.state);
                 const action = active ? 'Ход проверки' : 'Открыть отчёт';
                 const phaseInBadge = scan.state === 'queued' || scan.state === 'cancelling';
                 const id = encodeURIComponent(scan.scanId);

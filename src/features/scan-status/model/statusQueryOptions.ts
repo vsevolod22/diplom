@@ -3,12 +3,7 @@ import type { QueryClient, QueryKey, UseQueryOptions } from '@tanstack/react-que
 import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 
-export const terminalStates: ReadonlySet<ScanStatus['state']> = new Set([
-  'completed',
-  'partial',
-  'failed',
-  'cancelled',
-]);
+import { isActiveScanState, isTerminalScanState } from '../state';
 
 class StatusSnapshotGuard {
   accessFailure: ScanAccessError | null = null;
@@ -105,7 +100,7 @@ export function statusQueryOptions({
         }
         snapshotGuard.retainable = true;
         // An older in-flight poll must not reopen a scan after another GET confirmed its terminal state.
-        if (previous && terminalStates.has(previous.state) && next.state !== previous.state) return previous;
+        if (previous && isTerminalScanState(previous.state) && next.state !== previous.state) return previous;
         return next;
       } catch (error) {
         if (!signal.aborted) {
@@ -128,7 +123,7 @@ export function statusQueryOptions({
             return false;
           const snapshot = query.state.data;
           // Durable checkpoints do not emit SSE events; poll while active even when the stream is connected.
-          return snapshot && ['queued', 'running', 'cancelling'].includes(snapshot.state) ? 2000 : false;
+          return snapshot && isActiveScanState(snapshot.state) ? 2000 : false;
         },
   };
 }

@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { isActiveScanState } from '@/features/scan-status/state';
 import type { ScanOutcome, ScanStatus } from '@/shared/api/scans/scanTransport';
 import {
   scanCheckLabels,
@@ -23,7 +24,7 @@ const outcomeLabels: Record<ScanOutcome, string> = {
 
 export function ScanProgressPanel({ scan, compact = false, list = false }: Props) {
   const descriptionId = useId();
-  const active = ['queued', 'running', 'cancelling'].includes(scan.state);
+  const active = isActiveScanState(scan.state);
   const snapshot = scanCheckSnapshot(scan);
   const { percent, source, awaitingCompletion } = scanProgressPresentation(scan);
   const percentText =

@@ -1,7 +1,7 @@
+import { isTerminalScanState } from '@/features/scan-status/state';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 
-export const isSavedScan = (status: ScanStatus) =>
-  ['completed', 'partial', 'failed', 'cancelled'].includes(status.state);
+export const isSavedScan = (status: ScanStatus) => isTerminalScanState(status.state);
 
 export function pinnedTarget(status: ScanStatus) {
   const { digest, platform, imageReference } = status;

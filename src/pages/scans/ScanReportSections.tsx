@@ -3,6 +3,7 @@ import { hashKey, QueryClientContext } from '@tanstack/react-query';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import '@/features/scans/scan-journey-motion.css';
 import { reportSourceFocusId, reportSourceTargets } from '@/features/report-sources/navigation';
+import { isTerminalScanState } from '@/features/scan-status/state';
 import { scanReasonLabel } from '@/features/scans/scanProgressPresentation';
 import { ScanCheckFailure } from '@/features/scans/ScanCheckFailure';
 import {
@@ -47,7 +48,6 @@ type Props = {
   filter: string;
   onResetFilter: () => void;
 };
-const terminal = ['completed', 'partial', 'failed', 'cancelled'];
 const outcomes = {
   checked: 'Выполнено',
   failed: 'Сбой · не проверено',
@@ -231,7 +231,7 @@ function VulnReport({ status, transport, reportKey, demo, scope, filter, depende
     severity: null,
   });
   const supported = !demo && transport.kind === 'live';
-  const enabled = terminal.includes(status.state) && !!status.perCheck?.vuln;
+  const enabled = isTerminalScanState(status.state) && !!status.perCheck?.vuln;
   const canFilter = enabled && status.perCheck?.vuln?.outcome === 'checked';
   const [flatDenied, setFlatDenied] = useState(false);
   const load = useCallback(
@@ -525,7 +525,7 @@ function SbomReport({ status, transport, reportKey, demo, scope, dependencySourc
     name: null,
   });
   const supported = !demo && transport.kind === 'live';
-  const enabled = terminal.includes(status.state) && !!status.perCheck?.sbom;
+  const enabled = isTerminalScanState(status.state) && !!status.perCheck?.sbom;
   const canFilter = enabled && status.perCheck?.sbom?.outcome === 'checked';
   const load = useCallback(
     (cursor: string | undefined, signal: AbortSignal) =>
@@ -663,7 +663,7 @@ function SecretReport({ status, transport, reportKey, demo, scope, filter, onRes
     linePresence: null,
   });
   const supported = !demo && transport.kind === 'live';
-  const canFilter = terminal.includes(status.state) && status.perCheck?.secret?.outcome === 'checked';
+  const canFilter = isTerminalScanState(status.state) && status.perCheck?.secret?.outcome === 'checked';
   const load = useCallback(
     (cursor: string | undefined, signal: AbortSignal) =>
       transport.results(status.scanId, cursor, signal, supported ? query : undefined),
@@ -686,7 +686,7 @@ function SecretReport({ status, transport, reportKey, demo, scope, filter, onRes
               (result.scannerVersion != null && result.scannerVersion !== coverage?.scannerVersion))))
       )
         throw new ReportIdentityError();
-      if (!demo && coverage?.status === 'checked' && !terminal.includes(status.state))
+      if (!demo && coverage?.status === 'checked' && !isTerminalScanState(status.state))
         throw new ReportIdentityError();
       return {
         checked: coverage?.status === 'checked',

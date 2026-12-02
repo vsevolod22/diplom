@@ -13,8 +13,8 @@ import {
   recoverableStatusError,
   scanStatusQueryKey,
   statusQueryOptions,
-  terminalStates,
 } from '@/features/scan-status';
+import { isActiveScanState, isTerminalScanState } from '@/features/scan-status/state';
 import { ReportCoverage, ReportImageConfiguration } from '@/features/scans/report';
 import { filterForReportSource, reportAnchor, reportCoverageIds, reportTabs } from '@/features/scans/report/navigation';
 import {
@@ -187,7 +187,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     enabled: demo && enabled && scan.isSuccess && scan.data.scanId === scanId,
     retry: false,
   });
-  const active = showSnapshot && !!scan.data && ['queued', 'running', 'cancelling'].includes(scan.data.state);
+  const active = showSnapshot && !!scan.data && isActiveScanState(scan.data.state);
   const tabbedReport = showSnapshot && !staleSnapshot && scan.data?.state === 'completed';
   const showSummary = tabbedReport && !demo && !!live;
   const showChat = !demo && !!live && showSnapshot && !staleSnapshot && !active;
@@ -526,7 +526,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
           {cancellation.isError && !['cancelling', 'cancelled'].includes(scan.data.state) ? (
             <Alert role="alert" tone="warning">
               <p>
-                {terminalStates.has(scan.data.state)
+                {isTerminalScanState(scan.data.state)
                   ? `Сервер подтвердил итог: ${stateLabels[scan.data.state]}. Отмена не подтверждена.`
                   : cancellation.error instanceof ScanAccessError
                     ? cancellation.error.status === 401
@@ -537,7 +537,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                       ? 'Сервер отклонил запрос отмены. Обновите статус скана.'
                       : 'Не удалось подтвердить отмену: результат запроса неизвестен. Проверьте статус перед повторной отменой.'}
               </p>
-              {!terminalStates.has(scan.data.state) && !(cancellation.error instanceof ScanAccessError) ? (
+              {!isTerminalScanState(scan.data.state) && !(cancellation.error instanceof ScanAccessError) ? (
                 <Button
                   type="button"
                   variant="secondary"

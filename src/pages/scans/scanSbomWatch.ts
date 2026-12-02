@@ -1,3 +1,4 @@
+import { isActiveScanState } from '@/features/scan-status/state';
 import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 
@@ -54,7 +55,7 @@ export function sbomWatchStatus(status: ScanStatus): SbomWatchStatus {
   const entry = scanCheckSnapshot(status).entries.find(({ check }) => check === 'sbom');
   if (!entry) return 'unknown';
   // Active progress can confirm a checkpoint, but cannot prove report publication.
-  if (status.state === 'queued' || status.state === 'running' || status.state === 'cancelling')
+  if (isActiveScanState(status.state))
     return 'waiting';
   if (entry.result) return entry.outcome === 'checked' ? 'ready' : 'not-produced';
   if (
