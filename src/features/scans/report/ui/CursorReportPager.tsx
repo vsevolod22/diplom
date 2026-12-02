@@ -6,19 +6,9 @@ import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { ReportCursorResetError, ReportQueryError, ReportViewContractError } from '@/shared/api/scans/reportView';
 import { CveReportContractError } from '@/shared/api/scans/cveDbMetadata';
 import { Alert, Button } from '@/shared/ui/scan-primitives';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ReportIdentityError, type PageDescription } from '../paginationContract';
+import { ReportPageNavigation } from './ReportPageNavigation';
 
-export type PageDescription = {
-  checked: boolean;
-  identity: string;
-  rowIds: string[];
-  rowFingerprint: string;
-  total: number | null;
-  wholeTotal?: number | null;
-  offset?: number;
-  nextCursor: string | null;
-};
-export class ReportIdentityError extends Error {}
 class ReportReplayError extends ReportIdentityError {}
 
 type Entry = {
@@ -240,34 +230,41 @@ function PagerSession<T>({ reportKey, queryKey, label, enabled, waiting, load, d
       void fetchPage({ cursor, index, start });
     } catch { /* A non-report-v1 cursor does not authorize arbitrary page jumps. */ }
   }
-  const numberedNavigation = (position: 'top' | 'bottom') => {
-    if (!page || !numberedPageSize || pageCount < 2 || page.description.offset === undefined) return null;
-    const indexes = Array.from({ length: pageCount }, (_, index) => index)
-      .filter(index => index === 0 || index === pageCount - 1 || Math.abs(index - page.index) <= 1);
-    // Native pending disable blurs the focused button; Go/request guards reject repeated activation.
-    return <nav className="scan-report-numbered-pages" aria-label={`Пагинация ${label} · ${position === 'top' ? 'сверху' : 'снизу'}`}>
-      <button type="button" aria-label="Предыдущая страница" disabled={historyInvalid || denied || page.index === 0} aria-disabled={pending || undefined} onClick={() => goToPage(page.index - 1)}><ChevronLeft size={18} aria-hidden="true" /></button>
-      {indexes.map((index, i) => <span key={index}>
-        {i > 0 && index > indexes[i - 1] + 1 ? <span className="scan-report-page-gap" aria-hidden="true">…</span> : null}
-        <button type="button" aria-label={`Страница ${index + 1}`} aria-current={index === page.index ? 'page' : undefined}
-          disabled={historyInvalid || denied} aria-disabled={pending || undefined} onClick={() => goToPage(index)}>{index + 1}</button>
-      </span>)}
-      <button type="button" aria-label="Следующая страница" disabled={historyInvalid || denied || page.index === pageCount - 1} aria-disabled={pending || undefined} onClick={() => goToPage(page.index + 1)}><ChevronRight size={18} aria-hidden="true" /></button>
-    </nav>;
+  const navigation = (position: 'top' | 'bottom') => {
+    const blocked = historyInvalid || denied;
+    if (numberedPageSize && page && page.description.offset !== undefined) {
+      return pageCount < 2 ? null : (
+        <ReportPageNavigation
+          mode="numbered"
+          label={label}
+          position={position}
+          pending={pending}
+          blocked={blocked}
+          pageIndex={page.index}
+          pageCount={pageCount}
+          onGoToPage={goToPage}
+        />
+      );
+    }
+    return navigable ? (
+      <ReportPageNavigation
+        mode="cursor"
+        label={label}
+        position={position}
+        pending={pending}
+        blocked={blocked}
+        canGoBack={!!previous}
+        canGoForward={nextCursor !== null}
+        onPrevious={() => {
+          if (previous) void fetchPage({ ...previous, index: (page?.index ?? 0) - 1 });
+        }}
+        onNext={() => {
+          if (page && nextCursor !== null)
+            void fetchPage({ cursor: nextCursor, index: page.index + 1, start: page.start + page.description.rowIds.length });
+        }}
+      />
+    ) : null;
   };
-  const navigation = (position: 'top' | 'bottom') => numberedPageSize && page?.description.offset !== undefined ? numberedNavigation(position) : navigable ? (
-    <nav className="scan-report-pages__controls" aria-label={`Пагинация ${label} · ${position === 'top' ? 'сверху' : 'снизу'}`}>
-      <strong>Страницы {label}</strong>
-      <Button type="button" variant="secondary" disabled={pending || historyInvalid || !previous || denied}
-        onClick={() => previous && void fetchPage({ ...previous, index: (page?.index ?? 0) - 1 })}>
-        Назад · {label}{position === 'top' ? ' · сверху' : ''}
-      </Button>
-      <Button type="button" variant="secondary" disabled={pending || historyInvalid || nextCursor === null || denied}
-        onClick={() => page && nextCursor !== null && void fetchPage({ cursor: nextCursor, index: page.index + 1, start: page.start + page.description.rowIds.length })}>
-        Далее · {label}{position === 'top' ? ' · сверху' : ''}
-      </Button>
-    </nav>
-  ) : null;
   return (
     <div className="scan-report-pages" aria-busy={pending}>
       {controls?.(pending)}
