@@ -217,8 +217,18 @@ for (const { width, zoom } of [
       const status = confirmation.locator('#scan-launch-help');
       const waitStatus = confirmation.getByRole('status', { name: 'Ожидание сервера' });
       const countdown = confirmation.locator('.scan-create-page__wait');
-      // Catalog feedback has its own status; count only populated launch announcements.
-      const launchAnnouncements = form.getByRole('status').and(form.locator(':not([aria-label="Состояние поиска Docker Hub"])')).filter({ hasText: /\S/ });
+      async function launchAnnouncements() {
+        // Catalog feedback and the optional history lookup announce different actions.
+        const statuses = form.getByRole('status').and(form.locator(':not([aria-label="Состояние поиска Docker Hub"])'))
+          .filter({ hasText: /\S/ });
+        const lookup = form.getByRole('button', { name: 'Найти такой же активный запуск', exact: true });
+        if (await lookup.count() === 0) return statuses;
+        const describedBy = await lookup.getAttribute('aria-describedby');
+        expect(describedBy).toMatch(/^\S+$/);
+        const lookupStatus = form.locator(`[id=${JSON.stringify(describedBy)}]`);
+        await expect(form.getByRole('status').and(lookupStatus)).toHaveCount(1);
+        return statuses.and(form.locator(`:not([id=${JSON.stringify(describedBy)}])`));
+      }
       const spinner = status.locator('.scan-create-page__spinner');
       const refresh = confirmation.getByRole('button', { name: 'Проверить доступность снова' });
       const secret = form.getByRole('checkbox', { name: /^Возможные секреты/ });
@@ -242,8 +252,9 @@ for (const { width, zoom } of [
       const expectLaunchStatus = async (message: string) => {
         await expect(status).toBeVisible();
         await expect(status).toHaveText(message);
-        await expect(launchAnnouncements).toHaveCount(1);
-        await expect(launchAnnouncements).toHaveText(message);
+        const announcements = await launchAnnouncements();
+        await expect(announcements).toHaveCount(1);
+        await expect(announcements).toHaveText(message);
         await expect(form.getByText(message).filter({ visible: true })).toHaveCount(1);
         await expect(confirmation.getByRole('alert')).toHaveCount(0);
         await expect(countdown).toHaveCount(0);
@@ -361,7 +372,7 @@ for (const { width, zoom } of [
         const sheet = page.getByRole('dialog', { name: 'Ограничения проверки' });
         await expect(sheet).toBeVisible();
         await expect(sheet).toHaveAttribute('data-presentation', 'sheet');
-        await expect(sheet).toContainText('образ Linux amd64 из публичного Docker Hub');
+        await expect(sheet).toContainText('образы Linux amd64 из публичного Docker Hub');
         await page.keyboard.press('Escape');
         await expect(sheet).toHaveCount(0);
         await expect(limits).toBeFocused();
@@ -427,7 +438,7 @@ for (const { width, zoom } of [
         await page.keyboard.press('Enter');
         admission.release();
         await expect(waitStatus).toContainText('скан не создан; повтор пока недоступен');
-        await expect(launchAnnouncements).toHaveCount(1);
+        await expect(await launchAnnouncements()).toHaveCount(1);
         await expect(status).toBeEmpty();
         await expect(countdown).toBeVisible();
         await expect(countdown).toHaveText(/^Сервер пока не принимает новый запуск\. Скан не создан; повтор не раньше чем через \d+ с\. Это не гарантия доступности; автоматического запуска нет\.$/);
@@ -450,7 +461,7 @@ for (const { width, zoom } of [
         expect(eligibilityRequests).toEqual(expectedValidation);
         await page.clock.fastForward(61_000);
         await expect(waitStatus).toContainText('можно повторить вручную');
-        await expect(launchAnnouncements).toHaveCount(1);
+        await expect(await launchAnnouncements()).toHaveCount(1);
         await expect(countdown).toHaveText('Скан не создан; можно повторить вручную. Это не гарантия доступности; автоматического запуска нет.');
         await expect(submit).toHaveAttribute('aria-describedby', waitId!);
         await expect(submit).toHaveAccessibleDescription('Ожидание сервера');
