@@ -95,6 +95,13 @@ function staticRuntimeSpecifier(statement: ts.Statement) {
 }
 
 function importViolation(importer: string, target: string) {
+  if (importer.startsWith('src/features/') && target.startsWith('src/pages/')) {
+    return 'Features must not import pages';
+  }
+  if (importer.startsWith('src/shared/') && target.startsWith('src/features/')) {
+    return 'Shared modules must not import features';
+  }
+
   const [src, layer, feature] = target.split('/');
   if (src !== 'src' || layer !== 'features' || !FEATURES.has(feature)) return;
 
@@ -108,7 +115,7 @@ function importViolation(importer: string, target: string) {
   }
 }
 
-it('keeps scan feature imports on their public entries', () => {
+it('keeps production imports within layer boundaries and on scan feature public entries', () => {
   const options = compilerOptions();
   const unseenEntries = new Set(PUBLIC_ENTRIES);
   const violations: string[] = [];
