@@ -17,6 +17,7 @@ const FEATURES = new Set([
   'report-sources',
 ]);
 const SUMMARY_DISCLOSURE_ENTRY = 'src/features/report-summary/disclosure.ts';
+const ACCOUNT_ROUTE = 'src/pages/auth/DemoAuthPage.tsx';
 const PUBLIC_ENTRIES = new Set([
   ...Array.from(FEATURES, (feature) => `src/features/${feature}/index.ts`),
   SUMMARY_DISCLOSURE_ENTRY,
@@ -181,9 +182,9 @@ function findStaticRuntimePaths(
   });
 }
 
-it('keeps the summary panel and its CSS off static paths from disclosure and report preferences', () => {
+it('keeps the summary panel and its CSS off static paths from disclosure and account', () => {
   const eagerPaths = findStaticRuntimePaths(
-    [SUMMARY_DISCLOSURE_ENTRY, 'src/features/auth/ReportPreferencesPanel.tsx'],
+    [SUMMARY_DISCLOSURE_ENTRY, ACCOUNT_ROUTE],
     (path) =>
       path === 'src/features/report-summary/index.ts' ||
       path === 'src/features/report-summary/ui/ScanSummaryPanel.tsx',
@@ -192,8 +193,10 @@ it('keeps the summary panel and its CSS off static paths from disclosure and rep
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
 });
 
-it('keeps the Markdown renderer and chat editor off static paths from detail, chat and shared Markdown', () => {
+it('keeps the Markdown renderer and chat editor off static paths from report, account and public entries', () => {
   const entries = [
+    'src/main.tsx',
+    ACCOUNT_ROUTE,
     'src/pages/scans/ScanDetailPage.tsx',
     'src/features/report-chat/index.ts',
     'src/shared/ui/safe-markdown/index.ts',

@@ -3,10 +3,14 @@ import {
   type PaidDisclosure as Disclosure,
 } from '@/shared/api/scans/llmPublicContract';
 
-type Props = { disclosure: Disclosure & { lifetimeUserCostMicros?: number }; chat?: boolean };
+type Props = { disclosure: Disclosure & { lifetimeUserCostMicros?: number } };
+
+export function PaidProviderDisclosure({ disclosure }: Props) {
+  return <PaidProviderDisclosureContent disclosure={disclosure} />;
+}
 
 /** Consent still describes external data handling; account limits live in the profile. */
-export function PaidProviderDisclosure({ disclosure, chat = false }: Props) {
+export function PaidProviderDisclosureContent({ disclosure, chat = false }: Props & { chat?: boolean }) {
   return (
     <div className="scan-ai-disclosure" aria-label={`Условия ${disclosure.provider}`}>
       <div className="scan-ai-disclosure__heading">Условия передачи данных · {disclosure.provider}</div>

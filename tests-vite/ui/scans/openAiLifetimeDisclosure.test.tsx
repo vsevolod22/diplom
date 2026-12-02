@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { PaidProviderDisclosure } from '@/features/report-summary/disclosure';
+import { PaidProviderDisclosureContent } from '@/features/report-summary/ui/PaidProviderDisclosure';
 import {
   MODULEAPI_COST_BASIS,
   MODULEAPI_MODEL,
@@ -18,7 +19,9 @@ afterEach(cleanup);
 it.each([false, true])(
   'retains concise privacy and provider-specific consent without cost UI, chat=%s',
   (chat) => {
-    const view = render(<PaidProviderDisclosure disclosure={base} chat={chat} />);
+    const view = render(
+      chat ? <PaidProviderDisclosureContent disclosure={base} chat /> : <PaidProviderDisclosure disclosure={base} />,
+    );
     expect(screen.getByText(/Внешнему провайдеру передаются очищенные находки/)).toBeVisible();
     expect(screen.getByText(/ZDR не подтверждён/)).toBeVisible();
     expect(screen.getByText(/провайдера и версии условий/)).toBeVisible();
@@ -64,7 +67,7 @@ it('retains unknown ModuleAPI retention and no direct-OpenAI equivalence claim',
     retention: 'unknown',
     tariffVerified: false,
   });
-  const view = render(<PaidProviderDisclosure disclosure={disclosure} chat />);
+  const view = render(<PaidProviderDisclosureContent disclosure={disclosure} chat />);
   expect(screen.getByText(/Условия хранения и использования данных для обучения неизвестны/)).toBeVisible();
   expect(screen.getByText(/не гарантирует эквивалентности прямому OpenAI/)).toBeVisible();
   expect(view.container).not.toHaveTextContent(/платн|бесплат|стоим|бюджет|\$/i);

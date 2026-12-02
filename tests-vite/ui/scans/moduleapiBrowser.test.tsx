@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanSummaryPanel } from '@/features/report-summary';
 import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel';
 import { PaidProviderDisclosure } from '@/features/report-summary/disclosure';
+import { PaidProviderDisclosureContent } from '@/features/report-summary/ui/PaidProviderDisclosure';
 import { LlmUsagePanel } from '@/features/scans/LlmUsagePanel';
 import { ReportPreferencesPanel } from '@/features/auth/ReportPreferencesPanel';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -214,7 +215,7 @@ afterEach(() => {
 });
 
 it('truthful ModuleAPI disclosure never labels recipient OpenAI or promises no training, storage, model or tariff verification', () => {
-  render(<PaidProviderDisclosure disclosure={disclosure} chat />);
+  render(<PaidProviderDisclosureContent disclosure={disclosure} chat />);
   const conditions = screen.getByLabelText('Условия ModuleAPI');
   expect(conditions).toHaveTextContent('ModuleAPI · gpt-5.4-mini');
   expect(conditions).toHaveTextContent('Внешнему провайдеру передаются очищенные находки');
@@ -236,7 +237,9 @@ it.each([
 ])('corrective request consent is ModuleAPI summary-specific: %j', ({ provider, chat, notice }) => {
   const value = provider === 'ModuleAPI' ? disclosure : lifetimeContext.disclosure;
   if (!value || value.provider === 'OpenRouter') throw new Error('Expected paid disclosure');
-  const view = render(<PaidProviderDisclosure disclosure={value} chat={chat} />);
+  const view = render(
+    chat ? <PaidProviderDisclosureContent disclosure={value} chat /> : <PaidProviderDisclosure disclosure={value} />,
+  );
   const correction = screen.queryByText(/На один разбор возможно до 2 запросов к ModuleAPI/);
   if (notice) {
     expect(correction).toBeVisible();
