@@ -988,6 +988,107 @@ test('/scans: confirmed login without scan permission is not presented as an emp
   expect(api.writes()).toEqual([]);
 });
 
+test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET', async ({ page, api }) => {
+  api.signedIn = true;
+  const { scanId } = privateScan;
+  const path = `/api/v1/browser/scans/${scanId}`;
+  const read = `GET ${path}`;
+  const cancel = `POST ${path}/cancel`;
+  const snapshot = { scanId, state: 'running', checks: ['secret'], perCheck: { secret: null }, result: null };
+  const runningReply: Reply = (route) => json(route, 200, snapshot);
+  const hinted = holdReply(runningReply);
+  const cancelled = holdReply((route) => json(route, 200, { ...snapshot, state: 'cancelled' }));
+  api.replies.set(read, runningReply);
+  api.replies.set(cancel, (route) => {
+    api.replies.set(read, cancelled.reply);
+    return json(route, 200, { scanId, state: 'cancelled' });
+  });
+  // The terminal report mounts the chat availability probe even with the chat closed.
+  api.replies.set(`GET ${path}/llm/chat/context`, (route) =>
+    json(route, 409, { errorCode: 'LLM_REPORT_UNAVAILABLE' }),
+  );
+
+  type DetailEvents = typeof EventSource & {
+    instances: Array<EventTarget & { url: string; closeCalls: number }>;
+  };
+  await page.addInitScript(() => {
+    class FakeEventSource extends EventTarget {
+      static instances: FakeEventSource[] = [];
+      closeCalls = 0;
+      constructor(readonly url: string) {
+        super();
+        FakeEventSource.instances.push(this);
+      }
+      close() {
+        this.closeCalls++;
+      }
+    }
+    Object.defineProperty(window, 'EventSource', { value: FakeEventSource });
+  });
+  const streams = () => page.evaluate(() =>
+    (window.EventSource as DetailEvents).instances.map(({ url, closeCalls }) => ({ url, closeCalls })),
+  );
+  const emit = (type: 'open' | 'scan') => page.evaluate(({ type, scanId }) => {
+    (window.EventSource as DetailEvents).instances[0].dispatchEvent(type === 'open'
+      ? new Event('open')
+      : new MessageEvent('scan', { data: JSON.stringify({ scanId, state: 'cancelled', percent: null }) }));
+  }, { type, scanId });
+  const sawStatusRead = (from: number) => api.requests.slice(from).some((entry) => entry.key === read && !entry.query);
+
+  await page.goto(`/scans/${scanId}`);
+  const running = main(page).getByText('Выполняется', { exact: true });
+  const trigger = button(main(page), 'Отменить скан');
+  const notice = main(page).getByText(/Сканирование отменено\. Сохранённых результатов завершённых проверок нет/);
+  const realtime = main(page).getByRole('status', { name: 'Состояние realtime' });
+  const openStream = [{ url: `${path}/events`, closeCalls: 0 }];
+  await expect(running).toBeVisible();
+  await expect.poll(streams).toEqual(openStream);
+  const beforeOpen = api.requests.length;
+  await emit('open');
+  await expect(realtime).toHaveText('SSE: подключён; этап подтверждается GET');
+  await expect.poll(() => sawStatusRead(beforeOpen)).toBe(true);
+
+  const beforeHint = api.requests.length;
+  api.replies.set(read, hinted.reply);
+  try {
+    await emit('scan');
+    await expect.poll(() => sawStatusRead(beforeHint)).toBe(true);
+    await expect(running).toBeVisible();
+    await expect(trigger).toBeEnabled();
+    await expect(notice).toBeHidden();
+    expect(await streams()).toEqual(openStream);
+  } finally {
+    hinted.release();
+  }
+
+  const dialog = page.getByRole('alertdialog', { name: 'Отменить скан?', exact: true });
+  await trigger.click();
+  await button(dialog, 'Продолжить сканирование').click();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  expect(api.writes()).toEqual([]);
+
+  await trigger.click();
+  const expectedWrite = [{ key: cancel, query: '', body: {} }];
+  try {
+    await button(dialog, 'Подтвердить отмену').click();
+    await expect.poll(api.writes).toEqual(expectedWrite);
+    const afterPost = api.requests.indexOf(api.writes()[0]) + 1;
+    await expect.poll(() => sawStatusRead(afterPost)).toBe(true);
+    await expect(running).toBeVisible();
+    await expect(notice).toBeHidden();
+    expect(await streams()).toEqual(openStream);
+  } finally {
+    cancelled.release();
+  }
+
+  await expect(notice).toBeVisible();
+  await expect(trigger).toHaveCount(0);
+  await expect(realtime).toHaveText('Скан отменён; realtime остановлен');
+  await expect.poll(streams).toEqual([{ url: `${path}/events`, closeCalls: 1 }]);
+  expect(api.writes()).toEqual(expectedWrite);
+});
+
 test('/account: keyboard confirmation is required per password attempt; wrong password then success', async ({
   page,
   api,
