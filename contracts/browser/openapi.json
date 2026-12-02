@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "OCI / VISION Browser API",
-    "version": "1.0.0",
-    "description": "The same-origin browser contract for reading saved scan history. The internal JWT API is not part of this document."
+    "version": "1.1.0",
+    "description": "The same-origin browser contract for reading saved scan history and password reset availability. The internal JWT API is not part of this document."
   },
   "paths": {
     "/api/v1/browser/scans": {
@@ -77,6 +77,30 @@
           }
         }
       }
+    },
+    "/api/v1/auth/password-reset/status": {
+      "get": {
+        "operationId": "getPasswordResetStatus",
+        "summary": "Read password reset availability",
+        "description": "Public read of service readiness. It does not check whether an account exists or send a message.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The service is ready or reports why reset is unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": { "type": "string", "enum": ["no-store"] }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasswordResetStatus" }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -89,6 +113,32 @@
       }
     },
     "schemas": {
+      "PasswordResetStatus": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["available", "delivery"],
+            "properties": {
+              "available": { "type": "boolean", "enum": [true] },
+              "delivery": { "type": "string", "enum": ["configured"] }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["available", "reason", "action"],
+            "properties": {
+              "available": { "type": "boolean", "enum": [false] },
+              "reason": {
+                "type": "string",
+                "enum": ["DELIVERY_NOT_CONFIGURED", "DELIVERY_CONFIGURATION_INVALID", "AUTH_UNAVAILABLE"]
+              },
+              "action": { "type": "string", "enum": ["CONTACT_OPERATOR"] }
+            }
+          }
+        ]
+      },
       "BrowserScanListPage": {
         "type": "object",
         "additionalProperties": false,

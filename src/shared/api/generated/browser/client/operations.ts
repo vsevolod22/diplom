@@ -8,5 +8,9 @@ export const operations = {
   "listBrowserScans": {
     "path": "/api/v1/browser/scans",
     "method": "get"
+  },
+  "getPasswordResetStatus": {
+    "path": "/api/v1/auth/password-reset/status",
+    "method": "get"
   }
 }

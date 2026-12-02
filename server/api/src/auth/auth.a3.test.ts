@@ -11,7 +11,7 @@ import Database from 'better-sqlite3';
 import { AuthStore, PASSWORD_RESET_TTL_MS, validPassword } from './auth.store.js';
 import { AuthModule } from './auth.module.js';
 import { AuthController, originForRequest } from './auth.controller.js';
-import { PasswordResetService, type PasswordResetDelivery } from './password-reset.service.js';
+import { PasswordResetService, type PasswordResetDelivery, type PasswordResetStatus } from './password-reset.service.js';
 
 const password = 'synthetic-password-1234', nextPassword = 'synthetic-next-password-5678';
 const origin = 'https://auth.example';
@@ -235,6 +235,38 @@ test('A3 HTTP password byte boundaries and revoke-all expire every subject cooki
     const absent = await post('revoke-all', { currentPassword });
     assert.equal(absent.status, 401); assert.deepEqual(await absent.json(), { errorCode: 'UNAUTHORIZED' });
   } finally { await app.close(); f.close(); }
+});
+
+test('A3 HTTP GET /api/v1/auth/password-reset/status is anonymous and never sends', async t => {
+  const f = fixture();
+  const send = t.mock.fn(async () => { assert.fail('password reset status must not send'); });
+  const configured: PasswordResetDelivery = { resetPageUrl: `${origin}/reset`, send };
+  const expectStatus = async (expected: PasswordResetStatus, delivery?: PasswordResetDelivery) => {
+    const app = await NestFactory.create(delivery ? AuthModule.withPasswordReset(delivery) : AuthModule, { logger: false, abortOnError: false });
+    try {
+      await app.listen(0, '127.0.0.1');
+      const { port } = app.getHttpServer().address() as { port: number };
+      const response = await fetch(`http://127.0.0.1:${port}/api/v1/auth/password-reset/status`, {
+        method: 'GET', credentials: 'omit', redirect: 'error',
+      });
+      const payload = await response.json();
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
+      assert.equal(response.headers.get('set-cookie'), null);
+      assert.deepEqual(payload, expected);
+      assert.equal(send.mock.callCount(), 0);
+    } finally { await app.close(); }
+  };
+  try {
+    await expectStatus({ available: false, reason: 'DELIVERY_NOT_CONFIGURED', action: 'CONTACT_OPERATOR' });
+    await expectStatus({ available: false, reason: 'DELIVERY_CONFIGURATION_INVALID', action: 'CONTACT_OPERATOR' },
+      { ...configured, resetPageUrl: `${origin}/reset?invalid=1` });
+    await expectStatus({ available: true, delivery: 'configured' }, configured);
+    // The existing SQLite file cannot be a parent directory, so the real store cannot open this path.
+    process.env.AUTH_DB_PATH = join(f.path, 'unavailable.sqlite');
+    await expectStatus({ available: false, reason: 'AUTH_UNAVAILABLE', action: 'CONTACT_OPERATOR' }, configured);
+  } finally { f.close(); }
 });
 
 test('A3 isolated real HTTP: exact origin/DTO/UTF8/envelope, disabled reset, nondisclosure, secure invalidation and untrusted forwarding', async () => {

@@ -16,15 +16,22 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const route = '/api/v1/browser/scans';
+const scansRoute = '/api/v1/browser/scans';
+const passwordResetStatusRoute = '/api/v1/auth/password-reset/status';
 const schema = {
   openapi: '3.0.3',
   info: { title: 'Codegen test', version: '1' },
   paths: {
-    [route]: {
+    [scansRoute]: {
       get: {
         operationId: 'listBrowserScans',
         responses: { 200: { $ref: '#/components/responses/Page' } },
+      },
+    },
+    [passwordResetStatusRoute]: {
+      get: {
+        operationId: 'getPasswordResetStatus',
+        responses: { 200: { description: 'Password reset status' } },
       },
     },
   },
@@ -96,19 +103,50 @@ function fails(result, ...messages) {
   for (const message of messages) assert.match(`${result.stdout}\n${result.stderr}`, message);
 }
 
-test('rejects non-pilot operations and external sources before invoking pnpm', (t) => {
+test('requires exactly the two allowlisted paths before invoking pnpm', (t) => {
   const repo = fixture(t);
-  const get = schema.paths[route].get;
+  const scans = schema.paths[scansRoute];
+  const status = schema.paths[passwordResetStatusRoute];
+  const extraRoute = '/api/v1/auth/me';
+  const withoutPnpm = '';
+
+  repo.setSchema({ ...schema, paths: { ...schema.paths, [extraRoute]: status } });
+  fails(repo.run('check', withoutPnpm), /expected exactly 2 allowlisted paths/);
+  repo.setSchema({ ...schema, paths: { [scansRoute]: scans } });
+  fails(repo.run('check', withoutPnpm), /expected exactly 2 allowlisted paths/);
+  repo.setSchema({ ...schema, paths: { [passwordResetStatusRoute]: status } });
+  fails(repo.run('check', withoutPnpm), /expected exactly 2 allowlisted paths/);
+  repo.setSchema({ ...schema, paths: { [scansRoute]: scans, [extraRoute]: status } });
+  fails(repo.run('check', withoutPnpm), /expected only GET \/api\/v1\/auth\/password-reset\/status with operationId getPasswordResetStatus/);
+});
+
+test('requires only GET with the exact operationId on each path before invoking pnpm', (t) => {
+  const repo = fixture(t);
+  const withoutPnpm = '';
+  for (const [route, { get }] of Object.entries(schema.paths)) {
+    const expected = new RegExp(`expected only GET ${route} with operationId ${get.operationId}`);
+    for (const pathItem of [{ get, post: get }, { post: get }, { get: { ...get, operationId: 'wrongId' } }]) {
+      repo.setSchema({ ...schema, paths: { ...schema.paths, [route]: pathItem } });
+      fails(repo.run('check', withoutPnpm), expected);
+    }
+  }
+});
+
+test('rejects invalid snapshots and external sources before invoking pnpm', (t) => {
+  const repo = fixture(t);
   const withoutPnpm = '';
   repo.setSchema({ ...schema, openapi: '3.1.0' });
   fails(repo.run('check', withoutPnpm), /expected an OpenAPI 3\.0\.3 document/);
-  repo.setSchema({ ...schema, paths: { [route]: { get, post: get } } });
-  fails(repo.run('check', withoutPnpm), /expected only GET.*listBrowserScans/);
   repo.setSchema({ ...schema, components: { responses: { Page: { $ref: 'other.json#/Page' } } } });
   fails(repo.run('generate', withoutPnpm), /\/components\/responses\/Page\/\$ref: only same-document/);
   repo.setSchema({ ...schema, components: { examples: { page: { externalValue: 'file:///other.json' } } } });
   fails(repo.run('check', withoutPnpm), /externalValue is not allowed/);
-  repo.setSchema({ ...schema, paths: { [route]: { get: { operationId: 'listBrowserScans' } } } });
+  repo.setSchema({ ...schema, servers: [{ url: 'https://example.invalid' }] });
+  fails(repo.run('check', withoutPnpm), /only the same-origin server \/ is allowed/);
+  repo.setSchema({
+    ...schema,
+    paths: { ...schema.paths, [scansRoute]: { get: { operationId: 'listBrowserScans' } } },
+  });
   fails(repo.run('check', withoutPnpm), /OpenAPI schema validation failed/, /required property 'responses'/);
 });
 
@@ -116,6 +154,9 @@ test('detects missing, changed and extra files without writing; generate replace
   const repo = fixture(t);
   ok(repo.run('generate'));
   ok(repo.run('check'));
+  const types = readdirSync(join(repo.output, 'types'));
+  assert.ok(types.includes('ListBrowserScans.ts'));
+  assert.ok(types.includes('GetPasswordResetStatus.ts'));
 
   const barrel = join(repo.output, 'index.ts');
   const expectedBarrel = readFileSync(barrel);

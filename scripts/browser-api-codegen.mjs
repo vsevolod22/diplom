@@ -21,7 +21,10 @@ const project = fileURLToPath(new URL('../', import.meta.url));
 const input = 'contracts/browser/openapi.json';
 const output = 'src/shared/api/generated/browser';
 const config = 'kubb.config.ts';
-const route = '/api/v1/browser/scans';
+const allowedOperations = [
+  ['/api/v1/browser/scans', 'listBrowserScans'],
+  ['/api/v1/auth/password-reset/status', 'getPasswordResetStatus'],
+];
 
 function directory(root, relative, create = false) {
   let path = root;
@@ -74,16 +77,19 @@ function validateSnapshot(bytes) {
   ) {
     throw new Error(`${input}: expected an OpenAPI 3.0.3 document`);
   }
-  const pathItem = schema.paths?.[route];
-  if (
-    !isObject(schema.paths) ||
-    Object.keys(schema.paths).length !== 1 ||
-    !isObject(pathItem) ||
-    Object.keys(pathItem).length !== 1 ||
-    !isObject(pathItem.get) ||
-    pathItem.get.operationId !== 'listBrowserScans'
-  ) {
-    throw new Error(`${input}: expected only GET ${route} with operationId listBrowserScans`);
+  if (!isObject(schema.paths) || Object.keys(schema.paths).length !== allowedOperations.length) {
+    throw new Error(`${input}: expected exactly ${allowedOperations.length} allowlisted paths`);
+  }
+  for (const [route, operationId] of allowedOperations) {
+    const pathItem = schema.paths[route];
+    if (
+      !isObject(pathItem) ||
+      Object.keys(pathItem).length !== 1 ||
+      !isObject(pathItem.get) ||
+      pathItem.get.operationId !== operationId
+    ) {
+      throw new Error(`${input}: expected only GET ${route} with operationId ${operationId}`);
+    }
   }
 
   function visit(value, at) {
