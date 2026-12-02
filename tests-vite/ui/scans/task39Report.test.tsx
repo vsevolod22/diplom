@@ -1,12 +1,12 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { CursorReportPager } from '@/pages/scans/CursorReportPager';
+import { CursorReportPager } from '@/features/scans/report/pagination';
 import { ScanReportSections } from '@/pages/scans/ScanReportSections';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { parseCurrentStatus, parseCurrentVuln } from '@/shared/api/scans/scanTransport';
 import { createAuthorizedScanTransport, ScanAccessError } from '@/shared/api/scans/httpScanTransport';
-import type { PageDescription } from '@/pages/scans/CursorReportPager';
+import type { PageDescription } from '@/features/scans/report/pagination';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 
 const cursorAt = (offset: number) => btoa(JSON.stringify({ v: 1, q: 'c'.repeat(64), r: 'd'.repeat(64), o: offset }))

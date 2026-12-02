@@ -5,7 +5,7 @@ import { pageSbom, pageSecrets, pageVuln } from '../../../../server/api/src/scan
 import { parseCurrentResults, parseCurrentSbom, parseCurrentVuln, parseCurrentStatus, BROWSER_SCANS_PATH } from '@/shared/api/scans/scanTransport';
 import { reportViewSearch, reportViewIdentity, ReportQueryError } from '@/shared/api/scans/reportView';
 import { createAuthorizedScanTransport } from '@/shared/api/scans/httpScanTransport';
-import { CursorReportPager } from '@/pages/scans/CursorReportPager';
+import { CursorReportPager } from '@/features/scans/report/pagination';
 import { ScanReportSections } from '@/pages/scans/ScanReportSections';
 import { fingerprintReportRows } from '@/pages/scans/reportRowFingerprint';
 

@@ -4,7 +4,7 @@ import { parseReportQuery, ReportViewError } from '../../../../server/api/src/sc
 import { pageSbom, pageSecrets, pageVuln } from '../../../../server/api/src/scans/report-page';
 import { parseCurrentResults, parseCurrentSbom, parseCurrentVuln } from '@/shared/api/scans/scanTransport';
 import { reportViewSearch, reportViewIdentity, ReportViewContractError } from '@/shared/api/scans/reportView';
-import { CursorReportPager } from '@/pages/scans/CursorReportPager';
+import { CursorReportPager } from '@/features/scans/report/pagination';
 import { fingerprintReportRows } from '@/pages/scans/reportRowFingerprint';
 
 // Independent regressions for the corrected R1–R5 defects, using actual pure backend pages.

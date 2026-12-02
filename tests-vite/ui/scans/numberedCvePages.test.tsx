@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import { CursorReportPager, type PageDescription } from '@/pages/scans/CursorReportPager';
+import { CursorReportPager, type PageDescription } from '@/features/scans/report/pagination';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 afterEach(cleanup);
 const token = (offset: number) => btoa(JSON.stringify({ v: 1, q: 'a'.repeat(64), r: 'b'.repeat(64), o: offset })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

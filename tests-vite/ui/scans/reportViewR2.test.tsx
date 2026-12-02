@@ -4,7 +4,7 @@ import { fireEvent, render as renderUi, cleanup, screen, waitFor, within } from 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { ScanReportSections } from '@/pages/scans/ScanReportSections';
-import { CursorReportPager } from '@/pages/scans/CursorReportPager';
+import { CursorReportPager } from '@/features/scans/report/pagination';
 import { SecretReportControls } from '@/pages/scans/ReportViewControls';
 import { fingerprintReportRows } from '@/pages/scans/reportRowFingerprint';
 import { createAuthorizedScanTransport, ScanHttpError } from '@/shared/api/scans/httpScanTransport';

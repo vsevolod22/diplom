@@ -27,9 +27,8 @@ import type {
   ScanVuln,
 } from '@/shared/api/scans/scanTransport';
 import { SbomExportButton } from './SbomExportButton';
-import { CursorReportPager, ReportIdentityError } from './CursorReportPager';
+import { CursorReportPager, ReportIdentityError, type PageDescription } from '@/features/scans/report/pagination';
 import { fingerprintReportRows } from './reportRowFingerprint';
-import type { PageDescription } from './CursorReportPager';
 import { VulnAdvisoryCard } from './VulnAdvisoryCard';
 import { VulnerabilityReportModes } from './VulnerabilityReportModes';
 import { vulnerabilityReportAccessLost } from '@/features/saved-report';

@@ -56,7 +56,7 @@ const sockets = new Set();
 let server, browser, origin, port, timeoutTriggered = false;
 const started = performance.now();
 const productionPaths = [
-  'src/pages/scans/ScanDetailPage.tsx', 'src/pages/scans/ScanReportSections.tsx', 'src/pages/scans/CursorReportPager.tsx',
+  'src/pages/scans/ScanDetailPage.tsx', 'src/pages/scans/ScanReportSections.tsx', 'src/features/scans/report/ui/CursorReportPager.tsx',
   'src/pages/scans/reportRowFingerprint.ts', 'src/pages/scans/VulnAdvisoryCard.tsx', 'src/pages/scans/scan-detail-a1.css',
   'src/features/report-summary/ui/ScanSummaryPanel.tsx', 'src/features/report-chat/ui/ScanChatPanel.tsx', 'src/shared/ui/safe-markdown/safeMarkdown.tsx',
   'src/shared/ui/safe-markdown/safeMarkdownPolicy.ts', 'src/shared/ui/safe-markdown/SafeMarkdownRenderer.tsx',
