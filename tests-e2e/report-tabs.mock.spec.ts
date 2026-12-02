@@ -1,4 +1,5 @@
 import { expect, test as base, type Page } from '@playwright/test';
+import { REPORT_AUTOMATION_REVISION } from '../src/shared/api/preferences/reportPreferences';
 import {
   meta,
   scanId,
@@ -28,14 +29,41 @@ const node = { outcome: 'unsupported', reason: 'NODE_INVENTORY_UNKNOWN' };
 const os = { outcome: 'checked' };
 const scannerVersion = '0.69.3';
 const sourceLinkName = 'Открыть раздел «Возможные секреты»';
+const originalAdvisory = 'Synthetic package advisory.';
+const translationFinding: (typeof vulnRows)[number] = {
+  ...vulnRows[0],
+  findingId: `vuln-${'d'.repeat(64)}`,
+  advisory: {
+    schemaVersion: 1,
+    state: 'available',
+    conflicts: [],
+    conflictState: 'none',
+    limitations: [],
+    references: [],
+    assessments: [
+      {
+        source: 'nvd',
+        provenanceRef: `target-${'e'.repeat(64)}`,
+        language: 'en',
+        title: { state: 'available', value: originalAdvisory, redacted: false },
+        description: { state: 'available', value: 'Fixture only.', redacted: false },
+        severity: 'CRITICAL',
+        fixedVersion: '2.0',
+        cvss: null,
+      },
+    ],
+  },
+};
 
-const test = base.extend<{ failedCheck: boolean; reportReads: URL[] }>({
+const test = base.extend<{ failedCheck: boolean; translationDenied: boolean; reportReads: URL[] }>({
   failedCheck: [false, { option: true }],
-  reportReads: async ({ context, baseURL, failedCheck }, run) => {
+  translationDenied: [false, { option: true }],
+  reportReads: async ({ context, baseURL, failedCheck, translationDenied }, run) => {
     expect(baseURL).toMatch(/^http:\/\/127\.0\.0\.1:(?:4178|4189)$/);
     const origin = new URL(baseURL ?? '').origin;
     const reads: URL[] = [];
     const blocked: string[] = [];
+    const visibleFindings = translationDenied ? [translationFinding, ...vulnRows.slice(1)] : vulnRows;
     await context.routeWebSocket('**/*', (socket) => socket.close());
     await context.route('**/*', async (route) => {
       const request = route.request();
@@ -51,7 +79,12 @@ const test = base.extend<{ failedCheck: boolean; reportReads: URL[] }>({
       reads.push(url);
       if (pathname === '/api/v1/auth/me') return get(owner);
       if (pathname === '/api/v1/auth/report-preferences') {
-        return get({ subject: owner.id, language: 'original', autoSummary: false, revision: null });
+        return get({
+          subject: owner.id,
+          language: translationDenied ? 'ru' : 'original',
+          autoSummary: false,
+          revision: translationDenied ? REPORT_AUTOMATION_REVISION : null,
+        });
       }
       if (pathname === apiPath) {
         return get({
@@ -78,7 +111,7 @@ const test = base.extend<{ failedCheck: boolean; reportReads: URL[] }>({
       if (pathname === `${apiPath}/vuln`) {
         if (params.get('view') !== 'report-v1') {
           return get(
-            vulnWire({ findings: vulnRows, nextCursor: null, page: undefined, os, node, scannerVersion }),
+            vulnWire({ findings: visibleFindings, nextCursor: null, page: undefined, os, node, scannerVersion }),
           );
         }
         const cursor = params.get('cursor');
@@ -94,9 +127,9 @@ const test = base.extend<{ failedCheck: boolean; reportReads: URL[] }>({
             page: meta({ limit, returnedCount: 0, totalCount: null, matchedCount: null }),
           });
         }
-        const findings = vulnRows.slice(offset, offset + limit);
+        const findings = visibleFindings.slice(offset, offset + limit);
         const nextCursor =
-          offset + limit < vulnRows.length
+          offset + limit < visibleFindings.length
             ? Buffer.from(
                 JSON.stringify({ v: 1, q: 'b'.repeat(64), r: 'c'.repeat(64), o: offset + limit }),
               ).toString('base64url')
@@ -128,6 +161,10 @@ const test = base.extend<{ failedCheck: boolean; reportReads: URL[] }>({
                 : undefined,
           }),
         );
+      }
+      const translationApi = `${apiPath}/llm/translation`;
+      if (translationDenied && (pathname === `${translationApi}/context` || pathname === `${translationApi}/readiness`)) {
+        return get({}, 403);
       }
       if (pathname === `${apiPath}/llm/context`)
         return get({ ...binding, ...unavailable, summaryResultRead: true });
@@ -398,6 +435,38 @@ test('saved AI and chat citations switch to findings and focus a previously filt
   await jump();
   expect(reportReads.filter((url) => url.pathname === `${apiPath}/llm/summary`)).toHaveLength(1);
   expect(reportReads.filter((url) => url.pathname === `${apiPath}/llm/history`)).toHaveLength(1);
+});
+
+test.describe('advisory translation denied', () => {
+  test.use({ translationDenied: true });
+  test('keeps the original and only reads translation conditions after opening or retrying', async ({
+    page,
+    reportReads,
+  }) => {
+    const contextReads = () => reportReads.filter((url) => url.pathname === `${apiPath}/llm/translation/context`);
+    await page.goto(`${reportPath}#scan-report-vulnerabilities`);
+    const advisory = page.getByText('Подробности · описание уязвимости и источники', { exact: true }).first();
+    const panel = page.getByRole('region', { name: `Перевод ${translationFinding.cveId}, источник nvd, оценка 1` });
+    const denied = panel.getByRole('alert');
+    const refresh = panel.getByRole('button', { name: 'Обновить условия перевода' });
+    await expect(advisory).toBeVisible();
+    expect(contextReads()).toHaveLength(0);
+    await advisory.focus();
+    await page.keyboard.press('Enter');
+    await expect(denied).toContainText('Доступ к переводу этого отчёта не подтверждён');
+    await expect(page.getByText(originalAdvisory, { exact: false })).toBeVisible();
+    expect(contextReads()).toHaveLength(1);
+    expect(Object.fromEntries(contextReads()[0].searchParams)).toEqual({
+      findingId: translationFinding.findingId,
+      assessmentIndex: '0',
+    });
+    await refresh.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => contextReads().length).toBe(2);
+    await expect(denied).toContainText('Оригинал не изменён');
+    await expect(panel.getByRole('button', { name: 'Перевести', exact: true })).toHaveCount(0);
+    await expect(page.getByText(originalAdvisory, { exact: false })).toBeVisible();
+  });
 });
 
 test.describe('partial report', () => {

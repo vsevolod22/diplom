@@ -45,6 +45,7 @@ import {
 } from '@/shared/api/scans/advisoryTranslationContract';
 import { sameChatBinding } from '@/shared/api/scans/llmChatContract';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
+import { AdvisoryTranslationPanelView } from './AdvisoryTranslationPanelView';
 
 const ReportScope = createContext<ScanStatus | null>(null);
 export function AdvisoryTranslationScope({
@@ -340,98 +341,50 @@ function TranslationScope({
           </p>
         </details>
       ) : null}
-      {available ? (
-        <button type="button" className="scan-a1__link" disabled={pending} onClick={() => void operate('read')}>
-          Обновить условия перевода
-        </button>
-      ) : null}
-      {ready && !pending && !result ? (
-        <button
-          type="button"
-          className="scan-a1__link"
-          onClick={() => void operate('manual')}
-        >
-          {message ? 'Повторить перевод' : 'Перевести'}
-        </button>
-      ) : null}
-      {authorized && !pending && !message && snapshot && (!snapshot.readiness.localReady || !context?.enabled) ? (
-        <p role="status">
-          {result
-            ? 'Новый перевод недоступен. Доступен ранее полученный перевод.'
-            : 'Перевод недоступен. Показан оригинал.'}
-        </p>
-      ) : null}
-      {operation !== null ? (
-        <>
-          <p role="status">{operation === 'read' ? 'Проверяем условия перевода…' : 'Готовим перевод…'}</p>
-          <button
-            type="button"
-            className="scan-a1__link"
-            onClick={() => {
-              clear();
-              setNotice({
-                action: operation,
-                message: operation === 'read'
-                  ? 'Ожидание перевода остановлено.'
-                  : translationErrorMessage(new TranslationError('ABORTED')),
-              });
-            }}
-          >
-            Отменить ожидание перевода
-          </button>
-        </>
-      ) : null}
-      {!pending && message ? <p role="alert">{message}</p> : null}
-      {result ? (
-        <div>
-          <p>Машинный перевод на русский · не официальный текст NVD или БДУ. Сверяйте с оригиналом.</p>
-          <div role="group" aria-label="Отображение перевода">
-            <button
-              type="button"
-              className="scan-a1__link"
-              aria-pressed={!showTranslation}
-              onClick={() => setShowTranslation(false)}
-            >
-              Оригинал
-            </button>
-            <button
-              type="button"
-              className="scan-a1__link"
-              aria-pressed={showTranslation}
-              onClick={() => setShowTranslation(true)}
-            >
-              Перевод
-            </button>
-          </div>
-          {showTranslation ? (
-            <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              {result.translation.title !== null ? (
-                <p>
-                  <strong>Перевод заголовка: </strong>
-                  {result.translation.title}
-                </p>
-              ) : null}
-              {result.translation.description !== null ? (
-                <p>
-                  <strong>Перевод описания: </strong>
-                  {result.translation.description}
-                </p>
-              ) : null}
-              <p>
-                {result.provider} · {result.model} · {result.generatedAt}
-              </p>
-            </div>
-          ) : (
-            <p>Показан оригинальный текст источника выше.</p>
-          )}
-          {assessment.title.state === 'truncated' || assessment.description.state === 'truncated' ? (
-            <p>Исходный текст сокращён; перевод не восстанавливает пропущенное.</p>
-          ) : null}
-          {assessment.title.redacted || assessment.description.redacted ? (
-            <p>Скрытые поля не переводились и не восстанавливались.</p>
-          ) : null}
-        </div>
-      ) : null}
+      <AdvisoryTranslationPanelView
+        refresh={available ? { disabled: pending, onClick: () => void operate('read') } : null}
+        manual={
+          ready && !pending && !result
+            ? { label: message ? 'Повторить перевод' : 'Перевести', onClick: () => void operate('manual') }
+            : null
+        }
+        unavailableMessage={
+          authorized && !pending && !message && snapshot && (!snapshot.readiness.localReady || !context?.enabled)
+            ? result
+              ? 'Новый перевод недоступен. Доступен ранее полученный перевод.'
+              : 'Перевод недоступен. Показан оригинал.'
+            : null
+        }
+        waiting={
+          operation !== null
+            ? {
+                message: operation === 'read' ? 'Проверяем условия перевода…' : 'Готовим перевод…',
+                onCancel: () => {
+                  clear();
+                  setNotice({
+                    action: operation,
+                    message: operation === 'read'
+                      ? 'Ожидание перевода остановлено.'
+                      : translationErrorMessage(new TranslationError('ABORTED')),
+                  });
+                },
+              }
+            : null
+        }
+        alertMessage={!pending && message ? message : null}
+        result={
+          result
+            ? {
+                reply: result,
+                showTranslation,
+                onShowTranslationChange: setShowTranslation,
+                showTruncatedWarning:
+                  assessment.title.state === 'truncated' || assessment.description.state === 'truncated',
+                showRedactedWarning: assessment.title.redacted || assessment.description.redacted,
+              }
+            : null
+        }
+      />
     </section>
   );
 }

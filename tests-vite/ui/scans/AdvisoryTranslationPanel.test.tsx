@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   AdvisoryTranslationPanel,
   AdvisoryTranslationScope,
-} from '@/features/advisory-translation';
+} from '@/features/advisory-translation/ui/AdvisoryTranslationPanel';
 import { ReportPreferencesPanel } from '@/features/auth/ReportPreferencesPanel';
 import { VulnAdvisoryCard } from '@/pages/scans/VulnAdvisoryCard';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -398,10 +398,24 @@ it('automatic translation keeps exact per-POST consent, provenance and original 
   expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
   expect(screen.getByText(/Язык источника: en/)).toBeVisible();
   expect(screen.getByText(/Severity источника: HIGH/)).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Оригинал' }));
+  const requestCount = api.requests.length;
+  const display = screen.getByRole('group', { name: 'Отображение перевода' });
+  const originalButton = within(display).getByRole('button', { name: 'Оригинал', pressed: false });
+  const translationButton = within(display).getByRole('button', { name: 'Перевод', pressed: true });
+  originalButton.focus();
+  fireEvent.click(originalButton);
+  expect(originalButton).toHaveFocus();
+  expect(originalButton).toHaveAttribute('aria-pressed', 'true');
+  expect(translationButton).toHaveAttribute('aria-pressed', 'false');
   expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Перевод' }));
+  expect(screen.getByText('Показан оригинальный текст источника выше.')).toBeVisible();
+  translationButton.focus();
+  fireEvent.click(translationButton);
+  expect(translationButton).toHaveFocus();
+  expect(translationButton).toHaveAttribute('aria-pressed', 'true');
+  expect(originalButton).toHaveAttribute('aria-pressed', 'false');
   expect(screen.getByText('Пакет содержит уязвимость.')).toBeVisible();
+  expect(api.requests).toHaveLength(requestCount);
   expect(JSON.stringify(finding)).toBe(original);
   expect(posts(api)).toHaveLength(1);
 });
