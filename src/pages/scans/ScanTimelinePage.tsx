@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { pairSearch } from '@/features/scans/comparison/navigation';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
+import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
@@ -87,8 +88,7 @@ function TimelineSession({
     : (platforms?.keys().next().value ?? '');
   const checks = platforms?.get(platform);
   const { entries, builds } = useMemo(() => timelineEntries(checks ?? [], demo), [checks, demo]);
-  const timelinePath = demo ? '/demo/scans/timeline' : '/scans/timeline';
-  const comparePath = demo ? '/demo/scans/compare' : '/scans/compare';
+  const { timeline: timelinePath, compare: comparePath } = scanWorkspacePaths(demo);
 
   return (
     <section className="workbench-v2 scan-timeline" aria-labelledby="scan-timeline-title">
@@ -103,7 +103,7 @@ function TimelineSession({
       {!transport.capabilities.list ? (
         <Alert role="status" tone="neutral">
           История доступна только в подтверждённой сессии.{' '}
-          <Link className="workbench-v2__text-link" to="/demo/scans/timeline">
+          <Link className="workbench-v2__text-link" to={scanWorkspacePaths(true).timeline}>
             Посмотреть демо
           </Link>
         </Alert>

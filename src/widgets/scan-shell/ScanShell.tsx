@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { FlaskConical, ScanLine } from 'lucide-react';
 import '@/features/scans/scan-a1.css';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { logoutDemoUser } from '@/shared/api/auth/demoAuth';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 import { Alert } from '@/shared/ui/scan-primitives';
@@ -35,8 +36,7 @@ export function ScanShell({ demo, children, compact = false }: { demo: boolean; 
       if (mounted.current) setLoggingOut(false);
     }
   }
-  const newScanPath = demo ? '/demo/scans/new' : '/scans/new';
-  const listPath = demo ? '/demo/scans' : '/scans';
+  const { create: newScanPath, list: listPath } = scanWorkspacePaths(demo);
   const creating = pathname === newScanPath;
   return (
     <main className={`scan-shell scan-a1 min-w-0${compact ? ' scan-shell--compact' : ''}`}>
@@ -57,7 +57,7 @@ export function ScanShell({ demo, children, compact = false }: { demo: boolean; 
             </Link>
           </nav>
           <div className="scan-shell__account-links">
-            {!demo ? <Link to="/demo/scans">Демо</Link> : null}
+            {!demo ? <Link to={scanWorkspacePaths(true).list}>Демо</Link> : null}
             <Link to="/account">Аккаунт</Link>
             {!demo ? <button className="scan-shell__logout" type="button" disabled={loggingOut} onClick={() => { void logout(); }}>
               {loggingOut ? 'Выходим…' : 'Выйти'}

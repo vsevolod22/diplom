@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { ScanShell } from '@/widgets/scan-shell';
 import { pairSearch } from '@/features/scans/comparison/navigation';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
+import { scanWorkspacePaths } from '@/features/scans/navigation';
 
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
@@ -109,7 +110,7 @@ function CompareSession({
   const aControlId = `${formId}-a`;
   const bControlId = `${formId}-b`;
 
-  const listPath = demo ? '/demo/scans' : '/scans';
+  const { list: listPath } = scanWorkspacePaths(demo);
   const list = useScanListPages(transport, scope, demo, false);
   const [pagedHistory, setPagedHistory] = useState(false);
   const hasNext = Boolean(list.snapshot?.nextCursor);

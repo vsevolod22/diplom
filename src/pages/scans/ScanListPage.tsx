@@ -13,6 +13,7 @@ import { ScanShell } from '@/widgets/scan-shell';
 import { HistoryAction, useScanListPages } from '@/features/scan-history';
 import { isActiveScanState } from '@/features/scan-status/state';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
+import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { scanExecutionLabel } from '@/features/scans/scanProgressPresentation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
@@ -71,6 +72,7 @@ function ScanListSession({
   demo: boolean;
   owner: string;
 }) {
+  const paths = scanWorkspacePaths(demo);
   const stateId = useId();
   const list = useScanListPages(transport, scope, demo);
   const canCreate = transport.capabilities.create || demo;
@@ -134,16 +136,16 @@ function ScanListSession({
           <div className="workbench-v2__list-actions">
             {snapshot && snapshot.scans.length > 0 ? (
               <>
-                <Link className="workbench-v2__text-link" to={demo ? '/demo/scans/compare' : '/scans/compare'}>
+                <Link className="workbench-v2__text-link" to={paths.compare}>
                   Сравнить проверки
                 </Link>
-                <Link className="workbench-v2__text-link" to={demo ? '/demo/scans/timeline' : '/scans/timeline'}>
+                <Link className="workbench-v2__text-link" to={paths.timeline}>
                   Хронология проверок
                 </Link>
               </>
             ) : null}
             {canCreate ? (
-              <Link className="workbench-v2__primary" to={demo ? '/demo/scans/new' : '/scans/new'}>
+              <Link className="workbench-v2__primary" to={paths.create}>
                 Новая проверка <ArrowRight size={18} aria-hidden="true" />
               </Link>
             ) : null}

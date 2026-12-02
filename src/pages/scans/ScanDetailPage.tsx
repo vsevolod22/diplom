@@ -27,6 +27,7 @@ import { scanSession } from '@/shared/api/auth/scanSession';
 import { AdvisoryTranslationScope } from '@/features/advisory-translation';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
+import { scanWorkspacePaths } from '@/features/scans/navigation';
 
 import { ScanStatusAnnouncement } from '@/features/scans/ScanStatusAnnouncement';
 import { ScanProgressPanel } from '@/features/scans/ScanProgressPanel';
@@ -411,18 +412,19 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     </a>
   ) : null;
 
+  const paths = scanWorkspacePaths(demo);
   return (
     <ScanShell demo={demo} compact>
       <section className="scan-a1-detail report-v2" aria-labelledby="scan-detail">
         <div className="report-v2__topbar scan-journey-enter">
           <nav className="report-v2__breadcrumb" aria-label="Путь к отчёту">
-            <Link to={demo ? '/demo/scans' : '/scans'}>
+            <Link to={paths.list}>
               <ArrowLeft size={17} aria-hidden="true" /> Мои проверки
             </Link>
             <span aria-hidden="true">/</span>
             <span aria-current="page">Отчёт</span>
           </nav>
-          <Link className="report-v2__new-scan" to={demo ? '/demo/scans/new' : '/scans/new'}>
+          <Link className="report-v2__new-scan" to={paths.create}>
             Новая проверка
           </Link>
         </div>
