@@ -958,6 +958,40 @@ test('/account: private draft and keyboard focus survive a same-owner check, but
   expect(api.writes()).toEqual([]);
 });
 
+test('/scans: ScanShell logout returns to login and blocks private history on Back', async ({ page, api }) => {
+  api.signedIn = true;
+  api.replies.set(scans, (route) => json(route, 200, { scans: [privateScan], nextCursor: null }));
+  const logout = holdReply((route) => {
+    api.signedIn = false;
+    return route.fulfill({ status: 204 });
+  });
+  api.replies.set(post('logout'), logout.reply);
+
+  await page.goto('/scans');
+  const reports = page.getByRole('link', { name: /^Открыть отчёт:/ });
+  await expect(reports.filter({ hasText: privateScan.targetLabel })).toBeVisible();
+  const scansBeforeLogout = api.requests.filter(({ key }) => key === scans);
+  expect(scansBeforeLogout).toHaveLength(1);
+
+  try {
+    await button(main(page), 'Выйти').click();
+    await expect(button(main(page), 'Выходим…')).toBeDisabled();
+    await expect(page).toHaveURL('/scans');
+  } finally {
+    logout.release();
+  }
+  await expect(page).toHaveURL('/login');
+  await expect(heading(page, 'Вход')).toBeVisible();
+  await expect(reports).toHaveCount(0);
+
+  await page.goBack();
+  await expect(page).toHaveURL('/scans');
+  await expect(main(page).getByRole('status')).toHaveText('Вход не выполнен или сессия истекла.');
+  await expect(reports).toHaveCount(0);
+  expect(api.requests.filter(({ key }) => key === scans)).toEqual(scansBeforeLogout);
+  expect(api.writes()).toEqual([submitted('logout', {})]);
+});
+
 test('/scans: confirmed history is removed after session expiry', async ({ page, api }) => {
   api.signedIn = true;
   api.replies.set(scans, (route) => json(route, 200, { scans: [privateScan], nextCursor: null }));
