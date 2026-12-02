@@ -1,3 +1,5 @@
+import type { Client, RequestConfig, ResponseConfig } from '../browser/request-client';
+import { listBrowserScans } from '../generated/browser/client/listBrowserScans';
 import { ReportCursorResetError, ReportQueryError, ReportViewContractError, reportViewSearch } from './reportView';
 import { parseImageFailureDetail, type ImageFailureDetail } from './imageFailure';
 import { parseScanDependencies } from './scanDependencies';
@@ -46,7 +48,9 @@ export async function scanResponseError(response: Response): Promise<Error> {
 /** Session-bound, same-origin cookie transport. The server enforces authorization for every request. */
 export function createAuthorizedScanTransport(session: { subject: string; currentSubject: () => string | null }): ScanTransport {
   if (!session.subject) throw new Error('Неизвестный субъект');
-  async function request(path: string, signal?: AbortSignal, body?: object): Promise<unknown> {
+  function request(path: string, signal?: AbortSignal, body?: object): Promise<unknown>;
+  function request(path: string, signal: AbortSignal | undefined, body: undefined, result: 'envelope'): Promise<ResponseConfig>;
+  async function request(path: string, signal?: AbortSignal, body?: object, result?: 'envelope'): Promise<unknown> {
     if (session.currentSubject() !== session.subject) throw new Error('Сессия изменилась: кэш и потоки должны быть очищены');
 
     const response = await fetch(path, {
@@ -72,8 +76,27 @@ export function createAuthorizedScanTransport(session: { subject: string; curren
     }
     const value: unknown = await response.json();
     if (session.currentSubject() !== session.subject) throw new Error('Сессия изменилась: ответ отклонён');
+    if (result === 'envelope') {
+      return { data: value, status: response.status, statusText: response.statusText, headers: response.headers } satisfies ResponseConfig;
+    }
     return value;
   }
+  const sessionBoundClient: Client = async <TData>(
+    { method, url, params, data, headers, signal }: RequestConfig,
+  ): Promise<ResponseConfig<TData>> => {
+    if (method !== 'GET' || url !== BROWSER_SCANS_PATH || data !== undefined || headers !== undefined) {
+      throw new Error('Недопустимый адрес скана');
+    }
+    if (!params || typeof params !== 'object' || !('limit' in params) || params.limit !== 50) {
+      throw new ScanListIdentityError();
+    }
+    const cursor = 'cursor' in params ? params.cursor : undefined;
+    if (cursor !== undefined && typeof cursor !== 'string') throw new ScanListIdentityError();
+    const path = `${url}?limit=${params.limit}${cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
+    const response = await request(path, signal, undefined, 'envelope');
+    // Kubb types the raw JSON; listPage still validates and projects it before returning it to callers.
+    return { ...response, data: response.data as TData };
+  };
   async function reportRequest<T>(path: string, signal: AbortSignal | undefined, decode: (value: unknown) => T): Promise<T> {
     try { return decode(await request(path, signal)); }
     catch (error) {
@@ -109,8 +132,12 @@ export function createAuthorizedScanTransport(session: { subject: string; curren
     },
     async listPage(cursor, signal) {
       const previous = cursor === undefined ? undefined : parseScanListCursor(cursor);
-      const path = `${BROWSER_SCANS_PATH}?limit=50${cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
-      const page = parseCurrentList(await request(path, signal));
+      const response = await listBrowserScans(
+        { params: { limit: 50, ...(cursor === undefined ? {} : { cursor }) } },
+        { client: sessionBoundClient, signal },
+      );
+      if (session.currentSubject() !== session.subject) throw new Error('Сессия изменилась: ответ отклонён');
+      const page = parseCurrentList(response.data);
       if (page.scans.length > 50) throw new ScanListIdentityError();
       if (page.nextCursor !== null) {
         const next = parseScanListCursor(page.nextCursor);
