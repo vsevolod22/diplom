@@ -14,7 +14,13 @@ import { SafeMarkdown } from '@/shared/ui/safe-markdown';
 import { ChatBubble, ChatThinking } from './ChatConversation';
 import { clarifyCitedPackageNames } from '@/features/report-sources';
 import { SCAN_CHAT_INPUT_BYTE_LIMIT } from '../model/scanChatInputFeedback';
-import { coverageLabel, coverageReason, readinessMessages } from '../model/chatPresentation';
+import {
+  coverageLabel,
+  coverageReason,
+  formatChatProviderCost,
+  formatChatProviderRetention,
+  readinessMessages,
+} from '../model/chatPresentation';
 import { ChatConsentDetails, ChatConsentPrompt } from './ChatConsentPrompt';
 import { ChatSourceList } from './ChatSourceList';
 import type { useScanChat } from '../model/useScanChat';
@@ -197,17 +203,9 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
             {disclosure.data === REMEDIATION_SCANNER_DISCLOSURE ? ', имена пакетов, установленные и сообщённые исправленные версии' : ''}.
             Без исходных свидетельств и ключей.{' '}
             <strong className="scan-chat-paid-notice__cost">
-              {disclosure.provider === 'OpenRouter'
-                ? 'Тариф провайдера — $0.'
-                : disclosure.provider === 'ModuleAPI'
-                  ? 'Запрос платный; тариф провайдера не подтверждён.'
-                  : 'Запрос платный; расчёт расходов — оценка, не счёт.'}
+              {formatChatProviderCost(disclosure.provider)}
             </strong>{' '}
-            {disclosure.retention === 'unknown'
-              ? 'Условия хранения и обучения неизвестны.'
-              : disclosure.retention === 'no-storage'
-                ? 'Отсутствие хранения и обучения заявлено, но не подтверждено.'
-                : 'Запрет обучения заявлен, но хранение возможно.'}{' '}
+            {formatChatProviderRetention(disclosure.retention)}{' '}
             <span>Не вводите секреты</span>.
           </p>
         ) : (

@@ -106,6 +106,20 @@ export function sourceLabel(label: string) {
     .join(' · ');
 }
 
+type ChatDisclosure = NonNullable<ChatContext['disclosure']>;
+
+export function formatChatProviderCost(provider: ChatDisclosure['provider']) {
+  if (provider === 'OpenRouter') return 'Тариф провайдера — $0.';
+  if (provider === 'ModuleAPI') return 'Запрос платный; тариф провайдера не подтверждён.';
+  return 'Запрос платный; расчёт расходов — оценка, не счёт.';
+}
+
+export function formatChatProviderRetention(retention: ChatDisclosure['retention']) {
+  if (retention === 'unknown') return 'Условия хранения и обучения неизвестны.';
+  if (retention === 'no-storage') return 'Отсутствие хранения и обучения заявлено, но не подтверждено.';
+  return 'Запрет обучения заявлен, но хранение возможно.';
+}
+
 // Display projections only. Live authority and mutation guards stay in the controller.
 export function chatPresentation({ snapshot, question, decision, pending, operation, publicReport, readiness, message }: {
   snapshot: ChatSnapshot | null;
