@@ -515,6 +515,43 @@ it('characterizes stale discovery and owner-key remount with abort-ignoring resp
   `);
 });
 
+it('keeps the active repository tags and picker focus when the previous repository responds late', async () => {
+  const server = api();
+  const pending = deferred<Response>();
+  const repositories = page('repository');
+  const tags = page('tag');
+  const discover = vi.fn((url: URL) => {
+    const repository = url.searchParams.get('repository');
+    if (repository === 'acme/widget') return pending.promise;
+    if (repository === 'acme/other') return response({
+      ...tags, items: [{ ...tags.items[0], label: 'CurrentTag', reference: 'registry-1.docker.io/acme/other:CurrentTag' }],
+    });
+    return response({ ...repositories, loaded: 2, items: [...repositories.items, ...page('repository', 'acme/other').items] });
+  });
+  server.discover(discover);
+  mount(); await tick();
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Репозиторий Docker Hub' }), { target: { value: 'acme' } });
+  await tick(350);
+  fireEvent.click(screen.getByRole('option', { name: /^acme\/widget/ }));
+  await tick(350);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Назад к репозиториям' }));
+  await tick(350);
+  fireEvent.click(screen.getByRole('option', { name: /^acme\/other/ }));
+  const picker = screen.getByRole('combobox', { name: 'Версия образа (тег)' });
+  fireEvent.click(picker);
+  await tick(350);
+  expect(screen.getByRole('option', { name: /^CurrentTag/ })).toBeVisible();
+  expect(picker).toHaveFocus();
+  expect(discover.mock.calls.map(([url]) => url.searchParams.get('repository'))).toEqual([null, 'acme/widget', null, 'acme/other']);
+
+  await act(async () => pending.resolve(response(tags))); await tick();
+  expect(screen.queryByRole('option', { name: /^ReleaseCandidate/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('option', { name: /^CurrentTag/ })).toBeVisible();
+  expect(picker).toHaveFocus();
+});
+
 it('characterizes demo DOM and manual validation without any request', async () => {
   const server = api(); const client = new QueryClient(); clients.push(client);
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/demo/scans/new']}><ScanCreatePage demo /></MemoryRouter></QueryClientProvider>);

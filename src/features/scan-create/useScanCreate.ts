@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ScanCreateViewProps } from './model/viewTypes';
-import { focusScanCreateStep } from './focusScanCreateStep';
-import { discoveryRepositories, deriveScanCreateSelection, eligibilitySchema, searchPageSchema, formSchema, failureDetailMessage, pinnedExample, type FormValues, type ImageSuggestion } from './scanCreateSchema';
+import { useImageDiscovery } from './model/useImageDiscovery';
+import { deriveScanCreateSelection, eligibilitySchema, formSchema, failureDetailMessage, pinnedExample, type FormValues, type ImageSuggestion } from './scanCreateSchema';
 import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
 import { scanChecks } from '@/shared/api/scans/scanTransport';
 import { scanSession } from '@/shared/api/auth/scanSession';
@@ -14,7 +14,7 @@ import { acknowledgePendingCreateIntent, readPendingCreateIntent, rememberPendin
 import { EligibilityClient, type ScanWait } from '@/shared/api/scans/eligibilityClient';
 import { publicImageReference } from '@/shared/api/scans/publicImageProfile';
 import { parseImageFailureDetail } from '@/shared/api/scans/imageFailure';
-import { lookupExampleDigest, normalizeDockerHubReference, OLDER_IMAGE_PRESETS, repositoryFromReference, tagFromReference, validDiscoveryQuery } from './model/imageSelection';
+import { lookupExampleDigest, normalizeDockerHubReference, OLDER_IMAGE_PRESETS } from './model/imageSelection';
 
 const manualExamples = [...OLDER_IMAGE_PRESETS, pinnedExample];
 
@@ -39,7 +39,7 @@ function imageFailureMessage(error: unknown): string | null {
   }
 }
 
-type FocusActivation = { element: HTMLButtonElement; keyboard: boolean; moved: boolean; stop: () => void };
+
 // Called by the existing page inside LiveScanSession’s keyed provider; no new reset boundary.
 export function useScanCreate(demo: boolean): ScanCreateViewProps {
   const live = useLiveScanSession();
@@ -65,25 +65,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
   });
   const imageReference = useWatch({ control, name: 'imageReference' });
   const checks = useWatch({ control, name: 'checks' }) ?? [];
-  const [search, setSearch] = useState('');
-  const [repository, setRepository] = useState<string | null>(null);
-  const [tagFilter, setTagFilter] = useState('');
-  const pickerInput = useRef<HTMLInputElement>(null);
-  const focusPicker = useRef(false);
-  const [suggestions, setSuggestions] = useState<ImageSuggestion[]>([]);
-  const [searchState, setSearchState] = useState<'idle' | 'loading' | 'ready' | 'error' | 'expired'>('idle');
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [pageState, setPageState] = useState<'more-available' | 'terminal' | 'quota-exhausted' | null>(null);
-  const [pageRequest, setPageRequest] = useState(0);
-  const searchGeneration = useRef(0);
-  const loadedSuggestions = useRef<ImageSuggestion[]>([]);
-  const restarting = useRef(false);
-  const [retainedResults, setRetainedResults] = useState(false);
-  const discoveryStatus = useRef<HTMLParagraphElement>(null);
-  const restartButton = useRef<HTMLButtonElement>(null);
-  const activatedControl = useRef<FocusActivation | null>(null);
-  const focusHandoff = useRef<{ activation: FocusActivation; generation: number; subject: string; epoch: number } | null>(null);
-  const discovery = useRef<{ generation: string; cursor: string | null; identity: string; query: string; repository: string | null; pages: number }>({ generation: '', cursor: null, identity: '', query: '', repository: null, pages: 0 });
+
   const [confirmed, setConfirmed] = useState(false);
   const [submissionPhase, setSubmissionPhase] = useState<ScanCreateViewProps['submissionPhase']>(null);
   const busy = submissionPhase !== null;
@@ -212,178 +194,31 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [eligibilityClient, restoredAttempt]);
-  useEffect(() => {
-    const query = repository === null ? search.trim().replace(/ +/g, ' ') : tagFilter;
-    const generation = ++searchGeneration.current;
-    const activation = activatedControl.current;
-    activatedControl.current = null;
-    const identity = sessionIdentity;
-    if (discovery.current.identity !== identity) {
-      ++submissionVersion.current;
-      setRepository(null); setTagFilter(''); setSearch('');
-      setConfirmed(false); attempt.current = null; selectedTarget.current = null;
-      const pending = !demo ? readPendingCreateIntent({ subject, generation: epoch }) : null;
-      setRestoredAttempt(!!pending);
-      setLocalEligibility(null);
-      // Restore only the same revalidated owner's intent, never consent or eligibility.
-      const saved = subject ? readSavedTarget(`scan-target-v1:${subject}`) : null;
-      if (pending) {
-        setEligibilityBusy(false);
-        attempt.current = pending;
-        setValue('imageReference', pending.target);
-        setValue('checks', scanChecks.filter(check => pending.checks.split(',').includes(check)));
-      } else if (saved && /^registry-1\.docker\.io\/library\/nginx@sha256:[a-f0-9]{64}$/.test(saved)) {
-        selectedTarget.current = { label: 'Сохранённая закреплённая цель', reference: saved, scannable: false };
-        setValue('imageReference', saved);
-      } else setValue('imageReference', '');
-    }
-    const sameSearch = discovery.current.identity === identity && discovery.current.query === query && discovery.current.repository === repository;
-    const append = pageRequest > 0 && discovery.current.cursor !== null && sameSearch;
-    const restart = restarting.current && sameSearch;
-    restarting.current = false;
-    if (!append) {
-      discovery.current = { generation: restart ? discovery.current.generation : crypto.randomUUID(), cursor: null, identity, query, repository, pages: 0 };
-      loadedSuggestions.current = [];
-      if (!restart) { setSuggestions([]); setRetainedResults(false); }
-      setNextCursor(null); setPageState(null);
-    }
-    if (demo || !subject || !validDiscoveryQuery(query, repository)) {
-      setSuggestions([]);
-      setSearchState('idle');
-      activation?.stop();
-      return;
-    }
-    setSearchState('loading');
-    const controller = new AbortController();
-    const current = () => {
-      const session = scanSession();
-      return searchGeneration.current === generation && !controller.signal.aborted && session.generation === epoch && session.subject === subject;
-    };
-    const cursor = append ? discovery.current.cursor : null;
-    const serverGeneration = discovery.current.generation;
-    const handoff = () => {
-      if (current() && activation) focusHandoff.current = { activation, generation, subject, epoch };
-    };
-    if (restart) handoff();
-    let deadline: number | undefined;
-    const timer = window.setTimeout(async () => {
-      if (!current()) return;
-      try {
-        const response = await Promise.race([
-          fetch(`/api/v1/browser/scans/images?q=${encodeURIComponent(query)}${repository ? `&repository=${encodeURIComponent(repository)}` : ''}&generation=${encodeURIComponent(serverGeneration)}${cursor ? `&cursor=${cursor}` : ''}`, {
-            credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal, headers: { accept: 'application/json' },
-          }).then(async response => ({ ok: response.ok, status: response.status, data: await response.json() as unknown })),
-          new Promise<never>((_, reject) => {
-            deadline = window.setTimeout(() => reject(new Error('Image catalog read timed out')), 15_000);
-          }),
-        ]);
-        if (!response.ok) {
-          let code: unknown;
-          try { code = z.object({ errorCode: z.string().max(64) }).parse(response.data).errorCode; } catch { /* Never display upstream error details. */ }
-          if (!current()) return;
-          discovery.current.cursor = null;
-          setNextCursor(null); setPageState(null); setRetainedResults(true);
-          setSearchState(response.status === 410 && code === 'IMAGE_SEARCH_EXPIRED' ? 'expired' : 'error');
-          handoff();
-          return;
-        }
-        const page = searchPageSchema.parse(response.data);
-        if (page.items.some(item => !repositoryFromReference(item.reference) || repository !== null &&
-          (item.kind !== 'tag' || !item.tagConfirmed || tagFromReference(item.reference) === null || repositoryFromReference(item.reference) !== repository)))
-          throw new Error('Discovery repository mismatch');
-        if (!current()) return;
-        const merged = [...new Map([...(append ? loadedSuggestions.current : []), ...page.items].map(item => [item.reference, item])).values()];
-        if (page.pages !== (append ? discovery.current.pages + 1 : 1) || page.loaded !== merged.length || (page.state === 'more-available' && page.pages >= 5)) throw new Error('Invalid page sequence');
-        setSuggestions(merged);
-        loadedSuggestions.current = merged;
-        discovery.current.pages = page.pages;
-        setNextCursor(page.nextCursor); setPageState(page.state);
-        discovery.current.cursor = page.nextCursor;
-        setRetainedResults(false);
-        setSearchState('ready');
-        handoff();
-      } catch {
-        if (current()) {
-          discovery.current.cursor = null;
-          setNextCursor(null); setPageState(null); setRetainedResults(true); setSearchState('error');
-          handoff();
-        }
-      } finally {
-        window.clearTimeout(deadline);
-        controller.abort();
-      }
-    }, append ? 0 : 350);
-    return () => { controller.abort(); window.clearTimeout(timer); window.clearTimeout(deadline); activation?.stop(); };
-  }, [search, repository, tagFilter, demo, subject, epoch, sessionIdentity, pageRequest, setValue]);
-  useLayoutEffect(() => {
-    if (!focusPicker.current) return;
-    focusPicker.current = false;
-    focusScanCreateStep(pickerInput.current);
-  }, [repository]);
-  useLayoutEffect(() => {
-    const pending = focusHandoff.current;
-    if (!pending) return;
-    focusHandoff.current = null;
-    const { activation } = pending;
-    // A surviving control is still disabled during the loading commit.
-    if (activation.element.isConnected && activation.element.disabled && searchState === 'loading') {
-      focusHandoff.current = pending;
-      return;
-    }
-    activation.stop();
-    const session = scanSession();
-    if (pending.generation !== searchGeneration.current || session.subject !== pending.subject || session.generation !== pending.epoch || activation.moved) return;
-    const active = document.activeElement;
-    if (active !== activation.element && active !== document.body) return;
-    if (!activation.element.isConnected) {
-      (restartButton.current ?? discoveryStatus.current)?.focus({ preventScroll: true });
-    } else if (activation.keyboard && !activation.element.disabled && active === document.body) {
-      activation.element.focus({ preventScroll: true });
-    }
-  }, [searchState, nextCursor]);
-  function captureActivation(element: HTMLButtonElement, keyboard: boolean) {
-    activatedControl.current?.stop();
-    activatedControl.current = null;
-    if (document.activeElement !== element) return;
-    const activation: FocusActivation = { element, keyboard, moved: false, stop: () => {
-      document.removeEventListener('focusin', onFocus);
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onPointer);
-    } };
-    const onFocus = (event: FocusEvent) => {
-      if (event.target !== element && event.target !== document.body) activation.moved = true;
-    };
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Tab') activation.moved = true; };
-    const onPointer = () => { activation.moved = true; };
-    document.addEventListener('focusin', onFocus);
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onPointer);
-    activatedControl.current = activation;
-  }
-  function restartSearch(element: HTMLButtonElement) {
-    ++searchGeneration.current;
-    captureActivation(element, false);
-    discovery.current = { ...discovery.current, generation: crypto.randomUUID(), cursor: null, pages: 0 };
-    loadedSuggestions.current = [];
-    restarting.current = true;
-    setRetainedResults(true); setNextCursor(null); setPageState(null);
-    setPageRequest(value => value + 1);
-  }
-  function changeDiscovery(nextRepository: string | null, nextQuery: string, navigateStep = false) {
-    if (busy || submitting.current) return;
-    if (!navigateStep && nextRepository === repository && nextQuery === (repository ? tagFilter : search)) return;
-    ++searchGeneration.current;
-    discovery.current.cursor = null;
-    restarting.current = false;
-    setSuggestions([]); setNextCursor(null); setPageState(null); setPageRequest(0); setSearchState('idle'); setRetainedResults(false);
-    setRepository(nextRepository);
-    if (nextRepository === null) setSearch(nextQuery); else setTagFilter(nextQuery);
-    if (navigateStep) {
-      ++submissionVersion.current;
-      setConfirmed(false);
-      focusPicker.current = true;
-    }
-  }
+  const onOwnerChange = useCallback((resetDiscoveryInputs: () => void) => {
+    ++submissionVersion.current;
+    // Reset the picker after invalidating the old submit and before restoring the form.
+    resetDiscoveryInputs();
+    setConfirmed(false); attempt.current = null; selectedTarget.current = null;
+    const pending = !demo ? readPendingCreateIntent({ subject, generation: epoch }) : null;
+    setRestoredAttempt(!!pending);
+    setLocalEligibility(null);
+    // Restore only the same revalidated owner's intent, never consent or eligibility.
+    const saved = subject ? readSavedTarget(`scan-target-v1:${subject}`) : null;
+    if (pending) {
+      setEligibilityBusy(false);
+      attempt.current = pending;
+      setValue('imageReference', pending.target);
+      setValue('checks', scanChecks.filter(check => pending.checks.split(',').includes(check)));
+    } else if (saved && /^registry-1\.docker\.io\/library\/nginx@sha256:[a-f0-9]{64}$/.test(saved)) {
+      selectedTarget.current = { label: 'Сохранённая закреплённая цель', reference: saved, scannable: false };
+      setValue('imageReference', saved);
+    } else setValue('imageReference', '');
+  }, [demo, subject, epoch, setValue]);
+  const discovery = useImageDiscovery({
+    demo, subject, epoch, sessionIdentity, busy, onOwnerChange,
+    isSubmitting: () => submitting.current,
+    onNavigateStep: () => { ++submissionVersion.current; setConfirmed(false); },
+  });
   function selectTarget(target: ImageSuggestion) {
     if (busy || submitting.current || !publicImageReference.safeParse(target.reference).success) return;
     ++submissionVersion.current;
@@ -414,7 +249,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     }
     if (normalized !== raw) selectTarget({ label: 'Введённый адрес', reference: normalized, scannable: false });
   }
-  const repositories = discoveryRepositories(suggestions);
+
   const { localSelected, localCheckSets, selectionEligible, recoveryEligible } = deriveScanCreateSelection({
     localEligibility, imageReference, eligibilityBusy, checkIdentity, restoredAttempt, recoveryApproval, epoch,
   });
@@ -504,19 +339,8 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     busy,
     submissionPhase,
     restoredAttempt,
-    repository,
-    search,
-    tagFilter,
-    pickerInput,
-    suggestions,
-    repositories,
+    ...discovery,
     imageReference,
-    discoveryStatus,
-    restartButton,
-    searchState,
-    pageState,
-    nextCursor,
-    retainedResults,
     errors,
     manualReference: register('imageReference', {
       onChange: () => {
@@ -554,14 +378,8 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
       if (submitting.current) { event.preventDefault(); return; }
       void handleSubmit(create)(event);
     },
-    changeDiscovery,
     selectTarget,
     normalizeManualReference,
-    onMore: event => {
-      captureActivation(event.currentTarget, event.detail === 0);
-      setPageRequest(value => value + 1);
-    },
-    onRestart: event => restartSearch(event.currentTarget),
     onManualKeyDown: event => {
       if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
       event.preventDefault();
