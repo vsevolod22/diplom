@@ -110,6 +110,26 @@ it('Escape returns focus to the launcher, and keyboard reopening focuses the com
   await waitFor(() => expect(screen.getByLabelText('Вопрос чату')).toHaveFocus());
 });
 
+it.each(['none', 'focusin', 'pointerdown'])('hands focus to a late-ready editor only without intervening interaction (%s)', async interaction => {
+  const { api } = mount();
+  await waitFor(() => expect(document.getElementById('scan-report-chat')).toHaveAttribute('aria-busy', 'false'));
+  const editor = await screen.findByLabelText('Вопрос чату');
+  editor.setAttribute('aria-disabled', 'true');
+  const reads = api.requests.length;
+
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть чат по отчёту' }));
+  const dialog = screen.getByRole('dialog', { name: 'Ассистент отчёта' });
+  const minimize = within(dialog).getByRole('button', { name: 'Свернуть чат' });
+  expect(dialog).toHaveFocus();
+  if (interaction === 'focusin') minimize.focus();
+  if (interaction === 'pointerdown') fireEvent.pointerDown(minimize);
+
+  await act(async () => { editor.removeAttribute('aria-disabled'); });
+  const expectedFocus = interaction === 'none' ? editor : interaction === 'focusin' ? minimize : dialog;
+  expect(expectedFocus).toHaveFocus();
+  expect(api.requests).toHaveLength(reads);
+});
+
 it('does not intercept Escape on the report while the retained window is minimized', async () => {
   mount(); await open();
   fireEvent.click(screen.getByRole('button', { name: 'Свернуть чат' }));
