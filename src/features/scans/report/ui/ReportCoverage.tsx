@@ -7,6 +7,7 @@ import {
 } from '@/features/scans/scanProgressPresentation';
 import { identifierCountLabel } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { ScanCheck, ScanCoverage, ScanStatus } from '@/shared/api/scans/scanTransport';
+import { reportCoverageIds } from '../navigation';
 import { coverageLabels } from './coverageLabels';
 
 const coverageIcons = {
@@ -40,9 +41,9 @@ export function ReportCoverage({
   return (
     <aside
       className="report-v2__coverage scan-journey-enter"
-      aria-labelledby="report-coverage-heading"
+      aria-labelledby={reportCoverageIds.heading}
     >
-      <h2 id="report-coverage-heading" tabIndex={-1}>
+      <h2 id={reportCoverageIds.heading} tabIndex={-1}>
         Границы отчёта
       </h2>
       <p className="report-v2__coverage-intro">
@@ -53,7 +54,7 @@ export function ReportCoverage({
         open={open}
         onToggle={(event) => onOpenChange(event.currentTarget.open)}
       >
-        <summary id="scan-a1-coverage">Исходы и ограничения проверок</summary>
+        <summary id={reportCoverageIds.disclosure}>Исходы и ограничения проверок</summary>
         <div className="scan-journey-disclosure__body">
           <p className="scan-a1__coverage-note">
             «Выполнено» означает завершение проверки, а не гарантию безопасности.

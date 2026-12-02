@@ -1,4 +1,8 @@
-import { reportSourceTargets, type ReportSourceCategory } from '@/features/report-sources/navigation';
+import {
+  reportSourceFocusId,
+  reportSourceTargets,
+  type ReportSourceCategory,
+} from '@/features/report-sources/navigation';
 import { summaryFragmentId } from '@/features/report-summary/navigation';
 
 export const reportTabs = [
@@ -7,6 +11,11 @@ export const reportTabs = [
   { id: 'ai', label: 'Объяснение ИИ' },
 ] as const;
 export type ReportTab = (typeof reportTabs)[number]['id'];
+
+export const reportCoverageIds = {
+  disclosure: 'scan-a1-coverage',
+  heading: 'report-coverage-heading',
+} as const;
 
 export function reportAnchor(
   hash: string,
@@ -17,10 +26,12 @@ export function reportAnchor(
   if (id === 'scan-a1-ai') return { tab: 'ai', focusId: id };
   // The summary owns its async targets so report-level navigation never moves focus to them.
   if (summaryFragmentId(hash)) return { tab: 'ai' };
-  if (id === 'scan-a1-coverage' || id === 'report-coverage-heading') return { tab: 'coverage', focusId: id };
+  if (id === reportCoverageIds.disclosure || id === reportCoverageIds.heading) {
+    return { tab: 'coverage', focusId: id };
+  }
   for (const category of ['all', 'vuln', 'secret', 'config'] as const) {
     const target = reportSourceTargets[category];
-    const focusId = category === 'all' ? target : `${target}-heading`;
+    const focusId = reportSourceFocusId(category);
     if (id === target || id === focusId) return { tab: 'findings', focusId, category };
   }
   return null;

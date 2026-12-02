@@ -24,8 +24,8 @@ import {
 } from '@/shared/api/preferences/reportPreferences';
 import { OpenAiDisclosure } from '@/features/scans/OpenAiDisclosure';
 import { isPaidDisclosure, REMEDIATION_SCANNER_DISCLOSURE } from '@/shared/api/scans/llmPublicContract';
-import { ReportRemediation, clarifyCitedPackageNames } from '@/features/report-sources';
-import { ReportSourceLink, type ReportSourceNavigate } from '@/features/report-sources/navigation';
+import { ReportRemediation, ReportSourceLink, clarifyCitedPackageNames } from '@/features/report-sources';
+import type { ReportSourceNavigate } from '@/features/report-sources/navigation';
 import {
   createUsageClient,
   UsageError,

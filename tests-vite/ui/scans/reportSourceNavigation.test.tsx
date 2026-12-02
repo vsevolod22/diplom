@@ -8,9 +8,10 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
+import { ReportSourceLink } from '@/features/report-sources';
 import {
-  ReportSourceLink,
   isReportSourceCategory,
+  reportSourceFocusId,
   reportSourceTargets,
 } from '@/features/report-sources/navigation';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -250,6 +251,13 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
+});
+
+it('uses the findings anchor or the canonical category heading for focus', () => {
+  expect(reportSourceFocusId('all')).toBe('scan-a1-findings');
+  expect(reportSourceFocusId('vuln')).toBe('scan-report-vulnerabilities-heading');
+  expect(reportSourceFocusId('secret')).toBe('scan-report-secrets-heading');
+  expect(reportSourceFocusId('config')).toBe('scan-report-config-heading');
 });
 
 it('category allowlist and links are fixed local sections, with no usable anchor without a reveal handler', () => {

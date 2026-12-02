@@ -1,3 +1,4 @@
+import { reportSourceFocusId, reportSourceTargets } from '@/features/report-sources/navigation';
 import { scanReasonLabel } from '@/features/scans/scanProgressPresentation';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 import { coverageLabels } from './coverageLabels';
@@ -5,12 +6,12 @@ import { coverageLabels } from './coverageLabels';
 export function ReportImageConfiguration({ config }: { config: NonNullable<ScanStatus['config']> }) {
   return (
     <section
-      id="scan-report-config"
+      id={reportSourceTargets.config}
       tabIndex={-1}
       aria-label="Настройки образа"
       className="scan-report-section"
     >
-      <h3 id="scan-report-config-heading" tabIndex={-1}>
+      <h3 id={reportSourceFocusId('config')} tabIndex={-1}>
         Пользователь запуска контейнера
       </h3>
       <p>

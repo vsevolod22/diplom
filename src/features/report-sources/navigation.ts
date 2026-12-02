@@ -1,6 +1,6 @@
-export { ReportSourceLink } from './ui/ReportSourceLink';
 export {
   isReportSourceCategory,
+  reportSourceFocusId,
   reportSourceTargets,
   type ReportSourceNavigate,
   type ReportSourceCategory,

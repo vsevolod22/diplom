@@ -2,6 +2,7 @@ import { useCallback, useContext, useId, useLayoutEffect, useMemo, useState, use
 import { hashKey, QueryClientContext } from '@tanstack/react-query';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import '@/features/scans/scan-journey-motion.css';
+import { reportSourceFocusId, reportSourceTargets } from '@/features/report-sources/navigation';
 import { scanReasonLabel } from '@/features/scans/scanProgressPresentation';
 import { ScanCheckFailure } from '@/features/scans/ScanCheckFailure';
 import {
@@ -415,12 +416,12 @@ function VulnReport({ status, transport, reportKey, demo, scope, filter, depende
   );
   return (
     <section
-      id="scan-report-vulnerabilities"
+      id={reportSourceTargets.vuln}
       tabIndex={-1}
       aria-label={`Результаты ${label}`}
       className="scan-report-section"
     >
-      <h3 id="scan-report-vulnerabilities-heading" tabIndex={-1}>
+      <h3 id={reportSourceFocusId('vuln')} tabIndex={-1}>
         {label}
       </h3>
       <p className="scan-report-section__intro">Оценка опасности относится к находке, не ко всему образу.</p>
@@ -702,12 +703,12 @@ function SecretReport({ status, transport, reportKey, demo, scope, filter, onRes
   );
   return (
     <section
-      id="scan-report-secrets"
+      id={reportSourceTargets.secret}
       tabIndex={-1}
       aria-label="Возможные секреты"
       className="scan-report-section"
     >
-      <h3 id="scan-report-secrets-heading" tabIndex={-1}>
+      <h3 id={reportSourceFocusId('secret')} tabIndex={-1}>
         Возможные ключи и пароли
       </h3>
       <p className="scan-report-section__intro">Совпадение не доказывает утечку. Значения не отображаются.</p>

@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
+import { reportCoverageIds } from '@/features/scans/report/navigation';
 import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
 import { isComparisonFindingId } from '@/shared/api/scans/scanTransport';
 import type { compareInventories, ScanSnapshot, SbomRow } from './scanComparison';
@@ -19,7 +20,7 @@ type Props = {
 };
 
 const linkClass = 'workbench-v2__text-link';
-const coverage = '#report-coverage-heading';
+const coverage = `#${reportCoverageIds.heading}`;
 const cveSection = `#${reportSourceTargets.vuln}`;
 
 function Outcome({ value }: { value: ReleaseOutcome }) {

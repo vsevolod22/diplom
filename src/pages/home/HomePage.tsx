@@ -14,6 +14,8 @@ import * as Accordion from '@radix-ui/react-accordion';
 import { motion, useScroll, useTransform } from 'motion/react';
 import { useRef, useSyncExternalStore, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
+import { reportSourceTargets } from '@/features/report-sources/navigation';
+import { reportCoverageIds } from '@/features/scans/report/navigation';
 import { HomeOutroLens, HomeReportTrace } from './HomeFinalMotion';
 import { HeroVisual, ScrollBeam } from './HomeHeroVisual';
 import { HomeMagicCard } from './HomeHoverEffects';
@@ -58,7 +60,7 @@ const reportGuide = [
     title: 'Что нашли',
     result: '1 возможный секрет',
     description: 'Поиск отметил одно совпадение. Значение скрыто: по отчёту нельзя сказать, работает ли этот ключ или пароль.',
-    anchor: '#scan-report-secrets',
+    anchor: `#${reportSourceTargets.secret}`,
     link: 'К находке',
   },
   {
@@ -66,7 +68,7 @@ const reportGuide = [
     title: 'Что не удалось проверить',
     result: '2 проверки без результата',
     description: 'Сканер уязвимостей недоступен, а список пакетов не удалось собрать. «Не проверено» не означает «находок нет».',
-    anchor: '#report-coverage-heading',
+    anchor: `#${reportCoverageIds.heading}`,
     link: 'К покрытию проверки',
   },
   {

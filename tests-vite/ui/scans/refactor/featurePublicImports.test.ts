@@ -145,37 +145,59 @@ it('keeps scan feature imports on their public entries', () => {
   expect(violations, violations.join('\n')).toEqual([]);
 });
 
+function findStaticRuntimePaths(
+  entries: string[],
+  blocksFile: (path: string) => boolean,
+  blocksRequest: (request: string, isLocalSource: boolean) => boolean,
+) {
+  const options = compilerOptions();
+  const productionPaths = new Set(productionFileNames().map(projectPath));
+
+  function findBlockedPath(fileName: string, visited: Set<string>): string[] | undefined {
+    const importer = projectPath(fileName);
+    if (visited.has(importer)) return;
+    visited.add(importer);
+    if (blocksFile(importer)) return [importer];
+
+    for (const statement of readSource(fileName).statements) {
+      const specifier = staticRuntimeSpecifier(statement);
+      if (!specifier) continue;
+      const request = moduleRequest(specifier);
+      const resolved = resolveLocalModule(request, fileName, options);
+      const isLocalSource = resolved !== undefined && productionPaths.has(projectPath(resolved));
+      if (blocksRequest(request, isLocalSource)) return [importer, request];
+      if (!isLocalSource) continue;
+      const path = findBlockedPath(resolved, visited);
+      if (path) return [importer, ...path];
+    }
+  }
+
+  return entries.flatMap((entry) => {
+    const path = findBlockedPath(resolve(PROJECT_ROOT, entry), new Set());
+    return path ? [path.join(' → ')] : [];
+  });
+}
+
 it('keeps the heavy Markdown renderer off static paths from detail, chat and shared Markdown', () => {
   const entries = [
     'src/pages/scans/ScanDetailPage.tsx',
     'src/features/report-chat/index.ts',
     'src/shared/ui/safe-markdown/index.ts',
   ];
-  const options = compilerOptions();
-  const productionPaths = new Set(productionFileNames().map(projectPath));
+  const eagerPaths = findStaticRuntimePaths(
+    entries,
+    (path) => /\/SafeMarkdownRenderer\.[cm]?tsx?$/.test(path),
+    (request) => /^(?:streamdown|remark-gfm)(?:\/|$)/.test(request),
+  );
+  expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
+});
 
-  function findEagerMarkdown(fileName: string, visited: Set<string>): string[] | undefined {
-    const importer = projectPath(fileName);
-    if (visited.has(importer)) return;
-    visited.add(importer);
-    if (/\/SafeMarkdownRenderer\.[cm]?tsx?$/.test(importer)) return [importer];
-
-    for (const statement of readSource(fileName).statements) {
-      const specifier = staticRuntimeSpecifier(statement);
-      if (!specifier) continue;
-      const request = moduleRequest(specifier);
-      if (/^(?:streamdown|remark-gfm)(?:\/|$)/.test(request)) return [importer, request];
-
-      const resolved = resolveLocalModule(request, fileName, options);
-      if (!resolved || !productionPaths.has(projectPath(resolved))) continue;
-      const path = findEagerMarkdown(resolved, visited);
-      if (path) return [importer, ...path];
-    }
-  }
-
-  const eagerPaths = entries.flatMap((entry) => {
-    const path = findEagerMarkdown(resolve(PROJECT_ROOT, entry), new Set());
-    return path ? [path.join(' → ')] : [];
-  });
+it('keeps report navigation static dependencies in local non-TSX source', () => {
+  const entries = ['src/features/scans/report/navigation.ts', 'src/features/report-sources/navigation.ts'];
+  const eagerPaths = findStaticRuntimePaths(
+    entries,
+    (path) => path.endsWith('.tsx'),
+    (_request, isLocalSource) => !isLocalSource,
+  );
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
 });

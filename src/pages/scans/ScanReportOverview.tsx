@@ -1,3 +1,5 @@
+import { reportSourceTargets } from '@/features/report-sources/navigation';
+import { reportCoverageIds } from '@/features/scans/report/navigation';
 import { ReportCount, type ReportCountUnit } from '@/features/scans/report/ui/ReportCount';
 import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 import type { ScanCheck, ScanStatus } from '@/shared/api/scans/scanTransport';
@@ -122,7 +124,7 @@ export function ScanReportOverview({
           </p>
         ) : null}
         {!active && incomplete ? (
-          <a href="#scan-a1-coverage" onClick={onShowCoverage}>
+          <a href={`#${reportCoverageIds.disclosure}`} onClick={onShowCoverage}>
             Что осталось непроверенным
           </a>
         ) : null}
@@ -133,7 +135,7 @@ export function ScanReportOverview({
           <ul className="scan-report-actions">
             {secretCount !== null && secretCount > 0 ? (
               <li>
-                <a href="#scan-report-secrets" onClick={() => onShowFindings('secret')}>
+                <a href={`#${reportSourceTargets.secret}`} onClick={() => onShowFindings('secret')}>
                   Посмотреть возможные секреты
                 </a>
                 <p>Действующий ключ может дать посторонним доступ.</p>
@@ -141,7 +143,7 @@ export function ScanReportOverview({
             ) : null}
             {vulnCount !== null && vulnCount > 0 ? (
               <li>
-                <a href="#scan-report-vulnerabilities" onClick={() => onShowFindings('vuln')}>
+                <a href={`#${reportSourceTargets.vuln}`} onClick={() => onShowFindings('vuln')}>
                   Открыть пакеты и исправления
                 </a>
                 <p>Начните с высоких и критических оценок. Перед обновлением уточните применимость.</p>
@@ -150,7 +152,7 @@ export function ScanReportOverview({
             {configCount !== null && configCount > 0 ? (
               <li>
                 <a
-                  href={status.config ? '#scan-report-config' : '#scan-a1-coverage'}
+                  href={status.config ? `#${reportSourceTargets.config}` : `#${reportCoverageIds.disclosure}`}
                   onClick={status.config ? undefined : onShowCoverage}
                 >
                   Открыть замечание к настройкам

@@ -16,9 +16,10 @@ import {
   terminalStates,
 } from '@/features/scan-status';
 import { ReportCoverage, ReportImageConfiguration } from '@/features/scans/report';
-import { filterForReportSource, reportAnchor, reportTabs } from '@/features/scans/report/navigation';
+import { filterForReportSource, reportAnchor, reportCoverageIds, reportTabs } from '@/features/scans/report/navigation';
 import {
   isReportSourceCategory,
+  reportSourceFocusId,
   reportSourceTargets,
   type ReportSourceCategory,
 } from '@/features/report-sources/navigation';
@@ -420,7 +421,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
       scan.data === sourceNavigation.snapshot &&
       sourceNavigation.session === JSON.stringify(scanSession())
     ) {
-      focusReportAnchor(sourceNavigation.category === 'all' ? target : `${target}-heading`);
+      focusReportAnchor(reportSourceFocusId(sourceNavigation.category));
     }
     setSourceNavigation(null);
   }, [sourceNavigation, location.key, location.hash, location.state, scan.data, sourceNavigationCurrent]);
@@ -709,10 +710,10 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
               </div>
             ) : (
               <nav className="scan-a1__report-nav" aria-label="Разделы отчёта">
-                <a href="#scan-a1-findings" onClick={() => changeFilter('all')}>
+                <a href={`#${reportSourceTargets.all}`} onClick={() => changeFilter('all')}>
                   Находки и исправления
                 </a>
-                <a href="#scan-a1-coverage" onClick={() => setCoverageOpen(true)}>
+                <a href={`#${reportCoverageIds.disclosure}`} onClick={() => setCoverageOpen(true)}>
                   Что проверено
                 </a>
                 {chatLink}
@@ -725,9 +726,9 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
               <ReportPanel value="findings" tabbed={tabbedReport} selected={activeTab === 'findings'}>
                 <section
                   className="scan-a1__panel scan-a1__findings-panel scan-journey-findings"
-                  aria-labelledby="scan-a1-findings"
+                  aria-labelledby={reportSourceTargets.all}
                 >
-                  <h2 id="scan-a1-findings" tabIndex={-1}>
+                  <h2 id={reportSourceTargets.all} tabIndex={-1}>
                     Находки и исправления
                   </h2>
                   <fieldset disabled={staleSnapshot} className="scan-report-interactions">
