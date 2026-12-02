@@ -6,12 +6,11 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import type { ScanCreateViewProps } from './model/viewTypes';
 import { useCreateEligibility, useCreateEligibilityPreview } from './model/useCreateEligibility';
 import { useImageDiscovery } from './model/useImageDiscovery';
-import { imageFailureMessage } from './model/imageFailureMessage';
-import { deriveScanCreateSelection, eligibilitySchema, formSchema, failureDetailMessage, pinnedExample, type FormValues, type ImageSuggestion } from './scanCreateSchema';
-import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
+import { submitScanCreate } from './model/submitScanCreate';
+import { deriveScanCreateSelection, formSchema, pinnedExample, type FormValues, type ImageSuggestion } from './scanCreateSchema';
 import { scanChecks } from '@/shared/api/scans/scanTransport';
 import { scanSession } from '@/shared/api/auth/scanSession';
-import { acknowledgePendingCreateIntent, readPendingCreateIntent, rememberPendingCreateIntent, type PendingCreateIntent } from '@/shared/api/scans/pendingCreateIntent';
+import { readPendingCreateIntent, type PendingCreateIntent } from '@/shared/api/scans/pendingCreateIntent';
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
 import { publicImageReference } from '@/shared/api/scans/publicImageProfile';
 import { lookupExampleDigest, normalizeDockerHubReference, OLDER_IMAGE_PRESETS } from './model/imageSelection';
@@ -56,6 +55,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
   const imageReference = useWatch({ control, name: 'imageReference' });
   const checks = useWatch({ control, name: 'checks' }) ?? [];
 
+  // The coordinator owns consent and the submission state shared by form edits, owner resets and submit.
   const [confirmed, setConfirmed] = useState(false);
   const [submissionPhase, setSubmissionPhase] = useState<ScanCreateViewProps['submissionPhase']>(null);
   const busy = submissionPhase !== null;
@@ -173,82 +173,20 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
   });
   const samePendingAttempt = attempt.current?.target === imageReference && attempt.current?.checks === checkIdentity;
 
-  async function create(values: FormValues) {
-    if (demo || !live || !confirmed || busy || submitting.current || eligibilityAccessError !== null || !recoveryEligible) return;
-    const retained = readPendingCreateIntent({ subject, generation: epoch }, {
-      target: values.imageReference, checks: scanChecks.filter(check => values.checks.includes(check)).join(','),
+  function create(values: FormValues) {
+    return submitScanCreate(values, {
+      demo, live, navigate,
+      form: { confirmed, getValues, clearConfirmation: () => setConfirmed(false) },
+      eligibility: {
+        requestFresh, localEligibility, eligibilityAccessError, clearPreview, recordAccessDenial,
+        selectionEligible, recoveryEligible, eligibilityWaiting,
+      },
+      submission: {
+        busy, restoredAttempt, admissionWaiting,
+        refs: { submitting, attempt, submissionVersion },
+        setRestoredAttempt, setSubmissionPhase, setAdmissionWait, setError,
+      },
     });
-    if (retained && retained.key !== attempt.current?.key) {
-      attempt.current = retained;
-      setRestoredAttempt(true); setConfirmed(false); clearPreview();
-      setError('Для этой цели сохранён неподтверждённый запуск. Проверьте допуск вручную и подтвердите повтор с прежним ключом.');
-      return;
-    }
-    const eligible = selectionEligible && localEligibility?.imageReference === values.imageReference;
-    const sameAttempt = attempt.current?.target === values.imageReference && attempt.current?.checks === scanChecks.filter(check => values.checks.includes(check)).join(',');
-    if (admissionWaiting || eligibilityWaiting && !sameAttempt) return;
-    if (!eligible && !sameAttempt) { setConfirmed(false); setError('Выберите цель с подтверждённым серверным допуском.'); return; }
-    const selected = scanChecks.filter(check => values.checks.includes(check));
-    const version = submissionVersion.current;
-    const current = () => {
-      const session = scanSession();
-      return submissionVersion.current === version && session.subject === live.scope[2] && session.generation === live.scope[1] &&
-        getValues('imageReference') === values.imageReference && scanChecks.filter(check => getValues('checks').includes(check)).join(',') === selected.join(',');
-    };
-    if (!current()) return;
-    submitting.current = true;
-    setError('');
-    try {
-      if (!sameAttempt || restoredAttempt) {
-        if (requestFresh) setSubmissionPhase('rechecking');
-        const result = requestFresh ? eligibilitySchema.parse(await requestFresh(values.imageReference, selected, current)) : null;
-        if (!current()) return;
-        if (!result?.eligible || result.imageReference !== values.imageReference ||
-          !result.allowedCheckSets.some(set => set.join(',') === selected.join(','))) {
-          setConfirmed(false);
-          setError(result?.failureDetail ? `${failureDetailMessage(result.failureDetail)} Новый запрос запуска не отправлен.` : 'Сервер пока не разрешает запуск. Новый запрос запуска не отправлен.');
-          return;
-        }
-        if (!sameAttempt) attempt.current = { target: values.imageReference, checks: selected.join(','), key: crypto.randomUUID() };
-      }
-      if (!current() || !attempt.current) return;
-      const sentIntent = attempt.current;
-      const sentSession = { subject, generation: epoch };
-      if (!rememberPendingCreateIntent(sentSession, sentIntent)) {
-        setError('Не удалось сохранить безопасный повтор: слишком много неподтверждённых запусков или сессия изменилась. Проверьте список сканов; новый запрос не отправлен.');
-        return;
-      }
-      setSubmissionPhase('launching');
-      const receipt = await live.transport.create({ imageReference: values.imageReference, scope: 'image', checks: selected, idempotencyKey: sentIntent.key });
-      if (current()) {
-        acknowledgePendingCreateIntent(sentSession, sentIntent.key);
-        navigate(`/scans/${encodeURIComponent(receipt.scanId)}`);
-      }
-    } catch (reason) {
-      if (!current()) return;
-      if (reason instanceof ScanAccessError) {
-        recordAccessDenial(reason.status);
-        setError(reason.status === 403 ? 'Аккаунту не выдан доступ к сканированию. Проверьте разрешение на странице аккаунта.' : 'Сессия недействительна. Войдите заново.');
-      } else if (reason instanceof ScanHttpError && reason.status === 400) {
-        setError('Сервер отклонил цель или параметры сканирования. Скан не создан.');
-      } else if (reason instanceof ScanHttpError && reason.status === 429) {
-        if (reason.code === 'SCAN_CAPACITY') {
-          setAdmissionWait({ until: Date.now() + (reason.retryAfterSeconds ?? 60) * 1000, reason: 'admission' });
-          setError('Сервер пока не принимает новый запуск. Скан не создан; повтор возможен вручную после ожидания.');
-        } else setError('Сервер ограничил проверку допуска. Цель и проверки сохранены; повтор возможен вручную после ожидания.');
-      } else if (reason instanceof ScanHttpError && reason.status === 503) {
-        setError('Сервис проверки или хранилище образов сейчас недоступны. Запуск не подтверждён; проверьте список перед повтором.');
-      } else if (reason instanceof ScanHttpError && reason.code === 'IDEMPOTENCY_CONFLICT') {
-        setError('Параметры повторного запуска изменились. Обновите страницу перед новой попыткой.');
-      } else {
-        setError('Не удалось подтвердить запуск. Проверьте список перед повтором: результат запроса неизвестен.');
-      }
-      const failureMessage = imageFailureMessage(reason);
-      if (failureMessage) setError(`${failureMessage} Запуск не подтверждён: перед повтором проверьте список проверок.`);
-    } finally {
-      submitting.current = false;
-      if (scanSession().subject === subject && scanSession().generation === epoch) setSubmissionPhase(null);
-    }
   }
   return {
     demo,

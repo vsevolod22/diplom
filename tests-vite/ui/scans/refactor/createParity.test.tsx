@@ -4,7 +4,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
@@ -59,13 +59,17 @@ function api() {
   }));
   return { trace, posts, eligibility, discover: (next: typeof discover) => { discover = next; }, create: (next: typeof create) => { create = next; } };
 }
-function mount(strict = false) {
+function createLiveFixture() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
   transitionScanSession('refactor-create-owner', client, true);
   const session = scanSession();
   const live: LiveContext = { scope: ['live-scans', session.generation, session.subject!],
     transport: createAuthorizedScanTransport({ subject: session.subject!, currentSubject: () => scanSession().generation === session.generation ? scanSession().subject : null }) };
+  return { client, live };
+}
+function mount(strict = false) {
+  const { client, live } = createLiveFixture();
   const tree = (visible: boolean, context = live) => {
     const content = <QueryClientProvider client={client}><MemoryRouter initialEntries={['/scans/new']}>
       <LiveScanContext.Provider key={context.scope.join(':')} value={context}>
@@ -456,6 +460,46 @@ it('characterizes StrictMode remount recovery: no automatic preflight/replay, ma
       },
     ]
   `);
+});
+
+it('ignores a valid late create receipt after leaving the form without changing session', async () => {
+  const server = api();
+  const pending = deferred<Response>();
+  server.create(() => pending.promise);
+  const { client, live } = createLiveFixture();
+  const create = vi.spyOn(live.transport, 'create');
+  const router = createMemoryRouter([
+    { path: '/scans/new', element: <ScanCreatePage /> },
+    { path: '/scans', element: <p>Scan history</p> },
+    { path: '/scans/:scanId', element: <p>Scan report</p> },
+  ], { initialEntries: ['/scans/new'] });
+  render(<QueryClientProvider client={client}>
+    <LiveScanContext.Provider value={live}><RouterProvider router={router} /></LiveScanContext.Provider>
+  </QueryClientProvider>);
+
+  fireEvent.change(manual(), { target: { value: target } });
+  await tick(150);
+  fireEvent.click(consent());
+  fireEvent.click(screen.getByRole('button', { name: 'Запустить проверку' }));
+  await tick();
+  expect(server.posts).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole('link', { name: 'Мои проверки' }));
+  await tick();
+  expect(screen.queryByRole('form', { name: 'Параметры скана' })).not.toBeInTheDocument();
+
+  const scanId = '00000000-0000-4000-8000-000000000063';
+  await act(async () => pending.resolve(response({ scanId }, 202)));
+  // The transport still accepts this receipt; it is stale only to the unmounted form.
+  await expect(create.mock.results[0].value).resolves.toEqual({ scanId });
+  expect(router.state.location.pathname).toBe('/scans');
+
+  await act(async () => { await router.navigate(-1); });
+  await tick(500);
+  expect(router.state.location.pathname).toBe('/scans/new');
+  expect(consent()).not.toBeChecked();
+  expect(readPendingCreateIntent(scanSession())?.key).toBe(server.posts[0].idempotencyKey);
+  expect(server.posts).toHaveLength(1);
 });
 
 it('characterizes stale discovery and owner-key remount with abort-ignoring responses', async () => {
