@@ -284,6 +284,27 @@ test('initial deep links, overview links, and Back/Forward reveal and focus the 
   await page.goBack();
   await expect(page.getByRole('listbox')).toHaveCount(0);
   await expect(coverage).toBeFocused();
+
+  const details = coverage.locator('..');
+  await coverage.click();
+  await expect(details).toHaveJSProperty('open', false);
+  const closedDetails = await details.elementHandle();
+
+  const findings = findingsTab(page);
+  await findings.press('Enter');
+  await expect(findings).toHaveAttribute('aria-selected', 'true');
+  await expect(findings).toBeFocused();
+  await expect(coverage).toBeHidden();
+
+  const coverageTrigger = coverageTab(page);
+  await coverageTrigger.press('Enter');
+  await expect(page).toHaveURL(`${reportPath}?fixture=1#scan-tab-coverage`);
+  await expect(coverageTrigger).toHaveAttribute('aria-selected', 'true');
+  await expect(coverage).toBeVisible();
+  await expect(details).toHaveJSProperty('open', false);
+  expect(await details.evaluate((element, previous) => element === previous, closedDetails)).toBe(true);
+  await expect(coverageTrigger).toBeFocused();
+
   await page.goto(`${reportPath}#scan-a1-ai`);
   await expect(summaryTab(page)).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#scan-a1-ai')).toBeFocused();

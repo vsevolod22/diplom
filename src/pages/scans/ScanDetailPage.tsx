@@ -3,7 +3,7 @@ import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import * as Tabs from '@radix-ui/react-tabs';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, CircleDashed, CircleOff, LockKeyhole, XCircle } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 
 import { ScanChatWidget, type ScanChatWidgetControl } from '@/features/report-chat';
@@ -15,11 +15,8 @@ import {
   statusQueryOptions,
   terminalStates,
 } from '@/features/scan-status';
-import {
-  filterForReportSource,
-  reportAnchor,
-  reportTabs,
-} from './detail/reportAnchors';
+import { ReportCoverage, ReportImageConfiguration } from '@/features/scans/report';
+import { filterForReportSource, reportAnchor, reportTabs } from '@/features/scans/report/navigation';
 import {
   isReportSourceCategory,
   reportSourceTargets,
@@ -32,11 +29,7 @@ import { useLiveScanSession } from '@/features/scans/liveScanContext';
 
 import { ScanStatusAnnouncement } from '@/features/scans/ScanStatusAnnouncement';
 import { ScanProgressPanel } from '@/features/scans/ScanProgressPanel';
-import {
-  scanCheckLabels,
-  scanCheckSnapshot,
-  scanReasonLabel,
-} from '@/features/scans/scanProgressPresentation';
+import { scanCheckLabels, scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
@@ -53,8 +46,6 @@ import { parseScanReportEvidence } from './scanReportEvidence';
 import './scan-detail-a1.css';
 import '@/features/scans/scan-journey-motion.css';
 
-import { identifierCountLabel } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
-
 const unavailableScope = ['live-scans', 'unavailable'] as const;
 
 function focusReportAnchor(id: string) {
@@ -64,20 +55,6 @@ function focusReportAnchor(id: string) {
   target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
 }
 
-const coverageLabels: Record<ScanCoverage['status'], string> = {
-  checked: 'Выполнено',
-  failed: 'Сбой · не проверено',
-  unsupported: 'Не поддерживается',
-  not_authorized: 'Нет разрешения',
-  skipped: 'Пропущено',
-};
-const coverageIcons = {
-  checked: CheckCircle2,
-  failed: XCircle,
-  unsupported: CircleOff,
-  not_authorized: LockKeyhole,
-  skipped: CircleDashed,
-} satisfies Record<ScanCoverage['status'], typeof CheckCircle2>;
 const stateTone: Record<ScanStatus['state'], 'neutral' | 'info' | 'warning' | 'danger'> = {
   queued: 'neutral',
   running: 'info',
@@ -203,7 +180,6 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     (scan.isSuccess || staleSnapshot);
   const checkSnapshot = showSnapshot && scan.data ? scanCheckSnapshot(scan.data) : undefined;
   const vulnEntry = checkSnapshot?.entries.find((entry) => entry.check === 'vuln');
-  const vulnSubcoverage = vulnEntry?.result;
   const report = useQuery({
     queryKey: ['scan-results', 'fixture', scanId],
     queryFn: ({ signal }) => fixtureScanTransport.results(scanId, undefined, signal),
@@ -782,215 +758,21 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                       />
                     </AdvisoryTranslationScope>
                   </fieldset>
-                  {!demo ? (
-                    scan.data.config ? (
-                      <section
-                        id="scan-report-config"
-                        tabIndex={-1}
-                        aria-label="Настройки образа"
-                        className="scan-report-section"
-                      >
-                        <h3 id="scan-report-config-heading" tabIndex={-1}>
-                          Пользователь запуска контейнера
-                        </h3>
-                        <p>
-                          {coverageLabels[scan.data.config.config.outcome]}
-                          {scan.data.config.config.outcome !== 'checked'
-                            ? ` · ${scanReasonLabel(scan.data.config.config.reason)}`
-                            : ''}
-                        </p>
-                        <details className="scan-a1__coverage-technical">
-                          <summary>Подробности проверки настроек</summary>
-                          <p>
-                            checks {scan.data.config.checksVersion} · policy{' '}
-                            {scan.data.config.resourcePolicyVersion}
-                          </p>
-                          <p>
-                            Правила: выполнено {scan.data.config.completedRuleIds.length} / поддерживается{' '}
-                            {scan.data.config.supportedRuleIds.length}
-                          </p>
-                          <p>Поддерживаемые правила: {scan.data.config.supportedRuleIds.join(', ')}</p>
-                          <p>
-                            History: {scan.data.config.history.reason}. Dockerfile:{' '}
-                            {scan.data.config.dockerfile.reason}. IaC: {scan.data.config.iac.reason}.
-                          </p>
-                        </details>
-                        <p>
-                          Проверены только настройки пользователя в образе, не права запущенного контейнера.
-                          История сборки не анализируется. Dockerfile и файлы инфраструктуры не предоставлены.
-                        </p>
-                        {scan.data.config.findings.length ? (
-                          <ul className="report-v2__config-findings">
-                            {scan.data.config.findings.map((finding) => (
-                              <li key={finding.findingId}>
-                                <strong>
-                                  {finding.classification === 'DEFAULT_ROOT'
-                                    ? 'Не задан пользователь без прав администратора'
-                                    : 'В образе явно указан пользователь root'}
-                                </strong>
-                                <p>
-                                  Запуск с правами администратора усиливает последствия ошибок. Задайте
-                                  ненулевой числовой ID пользователя и проверьте права при запуске.
-                                </p>
-                                <details>
-                                  <summary>Подробности · данные сканера</summary>
-                                  <p>
-                                    {finding.ruleId} · {finding.classification} · {finding.severity}
-                                  </p>
-                                  <p>{finding.message}</p>
-                                  <p>{finding.recommendation}</p>
-                                  <p>
-                                    Место: {finding.location} · ID: {finding.findingId}
-                                  </p>
-                                </details>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : scan.data.config.config.outcome === 'checked' ? (
-                          <p>
-                            В метаданных не найдено указания на запуск от root. Это не гарантия безопасного
-                            запуска.
-                          </p>
-                        ) : (
-                          <p>Число замечаний неизвестно.</p>
-                        )}
-                      </section>
-                    ) : null
+                  {!demo && scan.data.config ? (
+                    <ReportImageConfiguration config={scan.data.config} />
                   ) : null}
                 </section>
               </ReportPanel>
               <ReportPanel value="coverage" tabbed={tabbedReport} selected={activeTab === 'coverage'}>
-                <aside
-                  className="report-v2__coverage scan-journey-enter"
-                  aria-labelledby="report-coverage-heading"
-                >
-                  <h2 id="report-coverage-heading" tabIndex={-1}>
-                    Границы отчёта
-                  </h2>
-                  <p className="report-v2__coverage-intro">
-                    Результаты только по запрошенным и выполненным проверкам этого образа.
-                  </p>
-                  <details
-                    className="scan-a1__panel scan-a1__coverage-panel scan-journey-disclosure"
-                    open={coverageOpen}
-                    onToggle={(event) => setCoverageOpen(event.currentTarget.open)}
-                  >
-                    <summary id="scan-a1-coverage">Исходы и ограничения проверок</summary>
-                    <div className="scan-journey-disclosure__body">
-                      <p className="scan-a1__coverage-note">
-                        «Выполнено» означает завершение проверки, а не гарантию безопасности.
-                      </p>
-                      {scan.data.identifierCounts ? (
-                        <p>
-                          Уязвимости · весь сохранённый отчёт:{' '}
-                          {identifierCountLabel(scan.data.identifierCounts)}.
-                        </p>
-                      ) : null}
-                      {pendingChecks.length ? (
-                        <ul aria-label="Проверки без подтверждённого результата">
-                          {pendingChecks.map((check) => (
-                            <li key={check}>
-                              {scanCheckLabels[check]}:{' '}
-                              {active
-                                ? 'ожидаем подтверждённый результат'
-                                : scan.data.state === 'cancelled'
-                                  ? 'завершение не подтверждено; сохранённого результата нет'
-                                  : 'результат не предоставлен сервером'}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
-                      {vulnEntry ? (
-                        <section aria-label="Покрытие системных пакетов и пакетов приложения">
-                          <h3>Покрытие проверки уязвимостей</h3>
-                          <ul>
-                            {(
-                              [
-                                ['Системные пакеты', vulnSubcoverage?.os],
-                                ['Пакеты приложения (Node/npm)', vulnSubcoverage?.node],
-                              ] as const
-                            ).map(([label, result]) => (
-                              <li key={label}>
-                                <strong>{label}: </strong>
-                                {!result
-                                  ? 'Покрытие неизвестно.'
-                                  : result.outcome === 'checked'
-                                    ? 'Выполнено.'
-                                    : `Не поддерживается — ${scanReasonLabel(result.reason)}.`}
-                                {result?.outcome === 'unsupported' &&
-                                result.reason === 'NODE_INVENTORY_UNKNOWN'
-                                  ? ' Отсутствие пакетов Node.js не доказано.'
-                                  : null}
-                              </li>
-                            ))}
-                          </ul>
-                        </section>
-                      ) : null}
-                      {coverage.length > 0 ? (
-                        <ul className="scan-a1__coverage" aria-label="Исходы проверок">
-                          {coverage.map((item) => {
-                            const StatusIcon = coverageIcons[item.status];
-                            return (
-                              <li key={item.check} data-outcome={item.status}>
-                                <div className="scan-a1__coverage-heading">
-                                  <strong>
-                                    {Object.hasOwn(scanCheckLabels, item.check)
-                                      ? scanCheckLabels[item.check as keyof typeof scanCheckLabels]
-                                      : item.check}
-                                  </strong>
-                                  <span className="scan-a1__coverage-status">
-                                    <StatusIcon size={16} aria-hidden="true" />
-                                    {coverageLabels[item.status]}
-                                  </span>
-                                </div>
-                                {item.pendingPublication ? (
-                                  <p>Исход проверки подтверждён; отчёт ещё не опубликован.</p>
-                                ) : null}
-                                {item.reason ? (
-                                  <p className="scan-a1__coverage-reason">
-                                    {scanReasonLabel(item.reason) === item.reason
-                                      ? 'Причина не описана сервером; код доступен в подробностях.'
-                                      : scanReasonLabel(item.reason)}
-                                  </p>
-                                ) : null}
-                                {item.reason ||
-                                item.checksVersion ||
-                                item.resourcePolicyVersion ||
-                                item.scannerVersion ||
-                                item.dbVersion ? (
-                                  <details className="scan-a1__coverage-technical">
-                                    <summary>
-                                      Технические данные ·{' '}
-                                      {Object.hasOwn(scanCheckLabels, item.check)
-                                        ? scanCheckLabels[item.check as keyof typeof scanCheckLabels]
-                                        : item.check}
-                                    </summary>
-                                    {item.reason ? <p>Причина: {item.reason}</p> : null}
-                                    {item.checksVersion || item.resourcePolicyVersion ? (
-                                      <p>
-                                        checks {item.checksVersion ?? 'не предоставлена'} · policy{' '}
-                                        {item.resourcePolicyVersion ?? 'не предоставлена'}
-                                      </p>
-                                    ) : null}
-                                    {item.scannerVersion || item.dbVersion ? (
-                                      <p>
-                                        {item.scannerVersion ? `scanner ${item.scannerVersion}` : ''}
-                                        {item.scannerVersion && item.dbVersion ? ' · ' : ''}
-                                        {item.dbVersion ? `DB ${item.dbVersion}` : ''}
-                                      </p>
-                                    ) : null}
-                                  </details>
-                                ) : null}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      ) : (
-                        <p>Итоги проверок ещё не подтверждены.</p>
-                      )}
-                    </div>
-                  </details>
-                </aside>
+                <ReportCoverage
+                  status={scan.data}
+                  coverage={coverage}
+                  pendingChecks={pendingChecks}
+                  vulnEntry={vulnEntry}
+                  active={active}
+                  open={coverageOpen}
+                  onOpenChange={setCoverageOpen}
+                />
               </ReportPanel>
               {showSummary ? (
                 <ReportPanel value="ai" tabbed={tabbedReport} selected={activeTab === 'ai'}>

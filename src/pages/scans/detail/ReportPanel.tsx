@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 
-import type { ReportTab } from './reportAnchors';
+import type { ReportTab } from '@/features/scans/report/navigation';
 import { ScanSelectVisibility } from '@/shared/ui/ScanSelect';
 
 export function ReportPanel({
