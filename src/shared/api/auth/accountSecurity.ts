@@ -1,5 +1,9 @@
 import { z } from 'zod';
+import type { Client, RequestConfig } from '@/shared/api/browser/request-client';
+import { getPasswordResetStatus as getGeneratedPasswordResetStatus } from '@/shared/api/generated/browser/client/getPasswordResetStatus';
+import type { GetPasswordResetStatusQueryResponse } from '@/shared/api/generated/browser/types/GetPasswordResetStatus';
 
+const AUTH_PATH = '/api/v1/auth';
 const utf8 = new TextEncoder();
 export const PASSWORD_HINT = 'От 12 до 128 байт UTF-8: латинская буква обычно занимает 1 байт, кириллица — 2. Пробелы учитываются.';
 
@@ -59,9 +63,9 @@ function uncertainResponse(): AuthSecurityError {
   return new AuthSecurityError('Не удалось подтвердить результат запроса. Он мог выполниться; автоматического повтора не будет.');
 }
 
-async function request(path: string, options: RequestInit = {}): Promise<Response> {
+async function requestAuthUrl(url: string, options: RequestInit = {}): Promise<Response> {
   try {
-    return await fetch(`/api/v1/auth/${path}`, {
+    return await fetch(url, {
       ...options,
       credentials: 'same-origin',
       cache: 'no-store',
@@ -72,6 +76,10 @@ async function request(path: string, options: RequestInit = {}): Promise<Respons
     // Never surface fetch/JSON errors that may contain request details.
     throw uncertainResponse();
   }
+}
+
+function request(path: string, options: RequestInit): Promise<Response> {
+  return requestAuthUrl(`${AUTH_PATH}/${path}`, options);
 }
 
 async function rejectResponse(response: Response): Promise<never> {
@@ -86,12 +94,33 @@ async function rejectResponse(response: Response): Promise<never> {
   throw uncertainResponse();
 }
 
-export async function getPasswordResetStatus(signal?: AbortSignal): Promise<PasswordResetStatus> {
-  const response = await request('password-reset/status', { signal });
+function invalidResetReadiness() {
+  return new AuthSecurityError('Не удалось проверить доступность восстановления.', 'UNKNOWN', false);
+}
+
+const resetReadinessClient: Client = async <TData>(config: RequestConfig) => {
+  const { method, url, params, data, headers, signal } = config;
+  if (
+    method !== 'GET' ||
+    url !== `${AUTH_PATH}/password-reset/status` ||
+    params !== undefined ||
+    data !== undefined ||
+    headers !== undefined
+  ) {
+    throw invalidResetReadiness();
+  }
+  const response = await requestAuthUrl(url, { method, signal });
   if (response.status !== 200) return rejectResponse(response);
   const parsed = passwordResetStatusSchema.safeParse(await response.json().catch(() => null));
-  if (!parsed.success) throw new AuthSecurityError('Не удалось проверить доступность восстановления.', 'UNKNOWN', false);
-  return parsed.data;
+  if (!parsed.success) throw invalidResetReadiness();
+  const payload: GetPasswordResetStatusQueryResponse = parsed.data;
+  // The generic port serves only the guarded operation above.
+  return { data: payload as TData, status: response.status, statusText: response.statusText, headers: response.headers };
+};
+
+export async function getPasswordResetStatus(signal?: AbortSignal): Promise<PasswordResetStatus> {
+  const { data } = await getGeneratedPasswordResetStatus({ client: resetReadinessClient, signal });
+  return data;
 }
 
 async function postEmpty(path: 'change-password' | 'revoke-all' | 'password-reset/confirm', body: object): Promise<void> {
