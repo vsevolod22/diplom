@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
-import { relative, resolve, sep } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
@@ -18,6 +18,9 @@ const FEATURES = new Set([
 ]);
 const SUMMARY_DISCLOSURE_ENTRY = 'src/features/report-summary/disclosure.ts';
 const ACCOUNT_ROUTE = 'src/pages/auth/DemoAuthPage.tsx';
+const MAIN_ENTRY = 'src/main.tsx';
+const ADMIN_ENTRY = 'src/admin-app/main.tsx';
+const HOME_DIRECTORY = 'src/pages/home/';
 const PUBLIC_ENTRIES = new Set([
   ...Array.from(FEATURES, (feature) => `src/features/${feature}/index.ts`),
   SUMMARY_DISCLOSURE_ENTRY,
@@ -149,6 +152,18 @@ it('keeps scan feature imports on their public entries', () => {
   expect(violations, violations.join('\n')).toEqual([]);
 });
 
+function localStylesheetPath(specifier: string, fileName: string) {
+  const [request, query] = specifier.split('#', 1)[0].split('?', 2);
+  if (!/\.css$/i.test(request)) return;
+  const modes = new URLSearchParams(query);
+  if (modes.has('url') || modes.has('raw') || modes.has('inline')) return;
+  if (request.startsWith('@/pages/')) {
+    return projectPath(resolve(PROJECT_ROOT, 'src/pages', request.slice('@/pages/'.length)));
+  }
+  if (request.startsWith('/src/')) return projectPath(resolve(PROJECT_ROOT, request.slice(1)));
+  if (/^\.{1,2}\//.test(request)) return projectPath(resolve(dirname(fileName), request));
+}
+
 function findStaticRuntimePaths(
   entries: string[],
   blocksFile: (path: string) => boolean,
@@ -170,6 +185,8 @@ function findStaticRuntimePaths(
       const resolved = resolveLocalModule(request, fileName, options);
       const isLocalSource = resolved !== undefined && productionPaths.has(projectPath(resolved));
       if (blocksRequest(request, isLocalSource)) return [importer, request];
+      const stylesheet = localStylesheetPath(specifier.text, fileName);
+      if (stylesheet && blocksFile(stylesheet)) return [importer, stylesheet];
       if (!isLocalSource) continue;
       const path = findBlockedPath(resolved, visited);
       if (path) return [importer, ...path];
@@ -193,9 +210,20 @@ it('keeps the summary panel and its CSS off static paths from disclosure and acc
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
 });
 
-it('keeps the Markdown renderer and chat editor off static paths from report, account and public entries', () => {
+it('keeps home modules and styles imported from TS off static paths from both browser entries', () => {
+  const eagerPaths = findStaticRuntimePaths(
+    [MAIN_ENTRY, ADMIN_ENTRY],
+    (path) => path.startsWith(HOME_DIRECTORY),
+    () => false,
+  );
+  expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
+});
+
+it('keeps the Markdown renderer and chat editor off static paths from home, admin and scan entry points', () => {
   const entries = [
-    'src/main.tsx',
+    MAIN_ENTRY,
+    ADMIN_ENTRY,
+    `${HOME_DIRECTORY}HomePage.tsx`,
     ACCOUNT_ROUTE,
     'src/pages/scans/ScanDetailPage.tsx',
     'src/features/report-chat/index.ts',
