@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
+
 import { ArrowRightLeft } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ScanShell } from '@/features/scans/ScanShell';
@@ -17,7 +17,8 @@ import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTranspor
 import { Alert, Button, Skeleton } from '@/shared/ui/scan-primitives';
 import { ScanSelect } from '@/shared/ui/ScanSelect';
 import { useComparePair } from './compare/useComparePair';
-import { loadScanComparison, ScanPairUnavailable } from './loadScanComparison';
+import { useCompareReports } from './compare/useCompareReports';
+import { ScanPairUnavailable } from './loadScanComparison';
 import { isSavedScan } from './scanComparison';
 import { ScanComparisonResults } from './ScanComparisonResults';
 import { ScanConfigComparison } from './ScanConfigComparison';
@@ -165,19 +166,13 @@ function CompareSession({
   const denied = list.error instanceof ScanAccessError;
   const scans = denied ? [] : (list.snapshot?.scans.filter(isSavedScan) ?? []);
   const options = scanChoices(scans, committed, selection);
-  const result = useQuery({
-    queryKey: [...scope, 'compare', committed.a, committed.b],
-    queryFn: ({ signal }) => loadScanComparison(transport, committed.a, committed.b, signal),
-    enabled: valid && transport.capabilities.list && !denied,
-    gcTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    networkMode: 'always',
+  const { pending, snapshots, isError, error, refetch } = useCompareReports({
+    scope,
+    transport,
+    committed,
+    valid,
+    denied,
   });
-  const pending = valid && result.isFetching && !denied;
-
-  const snapshots = !denied && result.isSuccess && !pending ? result.data : null;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -188,7 +183,7 @@ function CompareSession({
       if (firstEmpty instanceof HTMLElement) firstEmpty.focus();
       return;
     }
-    if (outcome === 'repeat' && !pending) void result.refetch();
+    if (outcome === 'repeat' && !pending) void refetch();
   }
 
   return (
@@ -337,10 +332,10 @@ function CompareSession({
             <Skeleton className="scan-compare__skeleton" />
           </div>
         ) : null}
-        {!denied && !pending && result.isError ? (
+        {!denied && !pending && isError ? (
           <Alert role="alert" tone="neutral">
-            {result.error instanceof ScanPairUnavailable
-              ? result.error.message
+            {error instanceof ScanPairUnavailable
+              ? error.message
               : 'Не удалось загрузить пару. Повторите сравнение.'}
           </Alert>
         ) : null}
