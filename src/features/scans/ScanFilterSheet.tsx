@@ -1,9 +1,12 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useRef } from 'react';
 import { Button } from '@/shared/ui/scan-primitives';
-import { controlClass } from './ScanShell';
+
 
 type Props = { cveValue?: 'cve' | 'vulnerability'; filter: string; onFilterChange: (filter: string) => void };
+
+const filterSelectClass =
+  'min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-700 w-full min-w-0';
 
 export function ScanFilterSheet({ filter, onFilterChange, cveValue = 'cve' }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -40,7 +43,7 @@ export function ScanFilterSheet({ filter, onFilterChange, cveValue = 'cve' }: Pr
             <select
               ref={select}
               id="mobile-finding-filter"
-              className={`${controlClass} w-full min-w-0`}
+              className={filterSelectClass}
               value={filter}
               onChange={(event) => onFilterChange(event.target.value)}
             >

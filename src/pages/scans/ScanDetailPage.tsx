@@ -25,7 +25,7 @@ import {
 } from '@/features/report-sources/navigation';
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { AdvisoryTranslationScope } from '@/features/advisory-translation';
-import { ScanShell } from '@/features/scans/ScanShell';
+import { ScanShell } from '@/widgets/scan-shell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 
 import { ScanStatusAnnouncement } from '@/features/scans/ScanStatusAnnouncement';

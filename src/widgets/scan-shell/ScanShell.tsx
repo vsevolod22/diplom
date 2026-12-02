@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FlaskConical, ScanLine } from 'lucide-react';
-import './scan-a1.css';
+import '@/features/scans/scan-a1.css';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { logoutDemoUser } from '@/shared/api/auth/demoAuth';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -80,6 +80,3 @@ export function ScanShell({ demo, children, compact = false }: { demo: boolean; 
     </main>
   );
 }
-
-export const controlClass =
-  'min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-700';

@@ -20,9 +20,8 @@ import {
 } from '@/shared/api/scans/scanTransport';
 
 // Isolate decoration and unrelated report/AI IO; page queries, scope gates and SSE effects stay real.
-vi.mock('@/features/scans/ScanShell', () => ({
+vi.mock('@/widgets/scan-shell', () => ({
   ScanShell: ({ children }: { children: ReactNode }) => <main>{children}</main>,
-  controlClass: '',
 }));
 vi.mock('@/features/scans/MagicCard', () => ({
   MagicCard: ({ children }: { children: ReactNode }) => <div>{children}</div>,

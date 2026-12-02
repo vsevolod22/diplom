@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import { Link } from 'react-router-dom';
-import { ScanShell } from '@/features/scans/ScanShell';
+import { ScanShell } from '@/widgets/scan-shell';
 import { HistoryAction, useScanListPages } from '@/features/scan-history';
 import { isActiveScanState } from '@/features/scan-status/state';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';

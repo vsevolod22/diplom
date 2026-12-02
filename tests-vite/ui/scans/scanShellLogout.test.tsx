@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ScanShell } from '@/features/scans/ScanShell';
+import { ScanShell } from '@/widgets/scan-shell';
 import { logoutDemoUser } from '@/shared/api/auth/demoAuth';
 import * as session from '@/shared/api/auth/scanSession';
 

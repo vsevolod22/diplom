@@ -22,9 +22,8 @@ import { demoScans, fixtureScanTransport } from '@/shared/api/scans/fixtureScanT
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 
-vi.mock('@/features/scans/ScanShell', () => ({
+vi.mock('@/widgets/scan-shell', () => ({
   ScanShell: ({ children }: { children: ReactNode }) => <main>{children}</main>,
-  controlClass: '',
 }));
 
 const clients: QueryClient[] = [];

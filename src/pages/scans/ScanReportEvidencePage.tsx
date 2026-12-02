@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ScanShell } from '@/features/scans/ScanShell';
+import { ScanShell } from '@/widgets/scan-shell';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/scan-primitives';
 import { loadScanReportEvidence } from './loadScanComparison';

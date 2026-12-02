@@ -2,7 +2,7 @@ import { useId, useState, type FormEvent } from 'react';
 
 
 import { Link } from 'react-router-dom';
-import { ScanShell } from '@/features/scans/ScanShell';
+import { ScanShell } from '@/widgets/scan-shell';
 import { pairSearch } from '@/features/scans/comparison/navigation';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 
