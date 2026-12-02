@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 
-import { SafeMarkdown } from '../src/features/scans/safeMarkdown';
+import { SafeMarkdown } from '../src/shared/ui/safe-markdown';
 
 // Test-only adversarial input: the actual chat schema rejects HTML/unsafe URLs before rendering.
 const samples = [

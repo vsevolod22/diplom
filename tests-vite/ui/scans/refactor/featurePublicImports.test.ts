@@ -1,0 +1,181 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { expect, it } from 'vitest';
+
+const PROJECT_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+const FEATURES = new Set([
+  'report-chat',
+  'report-summary',
+  'advisory-translation',
+  'scan-create',
+  'saved-report',
+  'scan-history',
+  'scan-status',
+  'report-sources',
+]);
+const PUBLIC_ENTRIES = new Set([
+  ...Array.from(FEATURES, (feature) => `src/features/${feature}/index.ts`),
+  'src/features/report-summary/navigation.ts',
+  'src/features/report-sources/navigation.ts',
+]);
+const TEST_PATHS = [
+  '**/test/**',
+  '**/tests/**',
+  '**/__tests__/**',
+  '**/tests-vite/**',
+  '**/tests-e2e/**',
+  '**/*.test.*',
+  '**/*.spec.*',
+];
+
+function projectPath(fileName: string) {
+  return relative(PROJECT_ROOT, fileName).split(sep).join('/');
+}
+
+function compilerOptions() {
+  const configPath = resolve(PROJECT_ROOT, 'tsconfig.json');
+  const { config, error } = ts.readConfigFile(configPath, ts.sys.readFile);
+  expect(error).toBeUndefined();
+  const { options, errors } = ts.parseJsonConfigFileContent(config, ts.sys, PROJECT_ROOT);
+  expect(errors).toEqual([]);
+  return options;
+}
+
+function productionFileNames() {
+  return ts.sys
+    .readDirectory(resolve(PROJECT_ROOT, 'src'), ['.ts', '.tsx', '.mts', '.cts'], TEST_PATHS)
+    .sort();
+}
+
+function readSource(fileName: string) {
+  return ts.createSourceFile(fileName, readFileSync(fileName, 'utf8'), ts.ScriptTarget.Latest);
+}
+
+function moduleRequest(specifier: ts.StringLiteralLike) {
+  return specifier.text.split(/[?#]/, 1)[0];
+}
+
+function resolveLocalModule(request: string, fileName: string, options: ts.CompilerOptions) {
+  if (!/^(?:\.{1,2}(?:\/|$)|@\/)/.test(request) || /\.css$/i.test(request)) return;
+  return ts.resolveModuleName(request, fileName, options, ts.sys).resolvedModule?.resolvedFileName;
+}
+
+function moduleSpecifier(node: ts.Node) {
+  let value: ts.Node | undefined;
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+    value = node.moduleSpecifier;
+  } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+    value = node.argument.literal;
+  } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+    value = node.arguments[0];
+  } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+    value = node.moduleReference.expression;
+  }
+  return value && ts.isStringLiteralLike(value) ? value : undefined;
+}
+
+function staticRuntimeSpecifier(statement: ts.Statement) {
+  if (
+    (ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly) ||
+    (ts.isExportDeclaration(statement) && !statement.isTypeOnly) ||
+    (ts.isImportEqualsDeclaration(statement) && !statement.isTypeOnly)
+  ) {
+    return moduleSpecifier(statement);
+  }
+}
+
+function importViolation(importer: string, target: string) {
+  const [src, layer, feature] = target.split('/');
+  if (src !== 'src' || layer !== 'features' || !FEATURES.has(feature)) return;
+
+  const featureDir = `src/features/${feature}`;
+  if (importer.startsWith(`${featureDir}/`)) {
+    if (target === `${featureDir}/index.ts` && !PUBLIC_ENTRIES.has(importer)) {
+      return 'Internal modules should import the implementation directly, not their own index.ts';
+    }
+  } else if (!PUBLIC_ENTRIES.has(target)) {
+    return 'Use the feature root or its agreed navigation entry instead of a private module';
+  }
+}
+
+it('keeps scan feature imports on their public entries', () => {
+  const options = compilerOptions();
+  const unseenEntries = new Set(PUBLIC_ENTRIES);
+  const violations: string[] = [];
+
+  for (const fileName of productionFileNames()) {
+    const importer = projectPath(fileName);
+    unseenEntries.delete(importer);
+    const source = readSource(fileName);
+
+    function report(node: ts.Node, message: string) {
+      const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+      violations.push(`${importer}:${line + 1}: ${message}`);
+    }
+
+    function visit(node: ts.Node) {
+      if (
+        PUBLIC_ENTRIES.has(importer) &&
+        ts.isExportDeclaration(node) &&
+        (!node.exportClause || ts.isNamespaceExport(node.exportClause))
+      ) {
+        report(node, 'Use named exports instead of export * in a public entry');
+      }
+
+      const specifier = moduleSpecifier(node);
+      if (specifier) {
+        const resolved = resolveLocalModule(moduleRequest(specifier), fileName, options);
+        if (resolved) {
+          const target = projectPath(resolved);
+          const violation = importViolation(importer, target);
+          if (violation) report(specifier, `${violation}: ${specifier.text} → ${target}`);
+        }
+      }
+
+      ts.forEachChild(node, visit);
+    }
+
+    visit(source);
+  }
+
+  expect([...unseenEntries], 'Missing scan feature public entries').toEqual([]);
+  expect(violations, violations.join('\n')).toEqual([]);
+});
+
+it('keeps the heavy Markdown renderer off static paths from detail, chat and shared Markdown', () => {
+  const entries = [
+    'src/pages/scans/ScanDetailPage.tsx',
+    'src/features/report-chat/index.ts',
+    'src/shared/ui/safe-markdown/index.ts',
+  ];
+  const options = compilerOptions();
+  const productionPaths = new Set(productionFileNames().map(projectPath));
+
+  function findEagerMarkdown(fileName: string, visited: Set<string>): string[] | undefined {
+    const importer = projectPath(fileName);
+    if (visited.has(importer)) return;
+    visited.add(importer);
+    if (/\/SafeMarkdownRenderer\.[cm]?tsx?$/.test(importer)) return [importer];
+
+    for (const statement of readSource(fileName).statements) {
+      const specifier = staticRuntimeSpecifier(statement);
+      if (!specifier) continue;
+      const request = moduleRequest(specifier);
+      if (/^(?:streamdown|remark-gfm)(?:\/|$)/.test(request)) return [importer, request];
+
+      const resolved = resolveLocalModule(request, fileName, options);
+      if (!resolved || !productionPaths.has(projectPath(resolved))) continue;
+      const path = findEagerMarkdown(resolved, visited);
+      if (path) return [importer, ...path];
+    }
+  }
+
+  const eagerPaths = entries.flatMap((entry) => {
+    const path = findEagerMarkdown(resolve(PROJECT_ROOT, entry), new Set());
+    return path ? [path.join(' → ')] : [];
+  });
+  expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
+});

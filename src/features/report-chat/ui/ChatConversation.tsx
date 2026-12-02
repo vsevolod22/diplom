@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Message, TypingIndicator } from '@chatscope/chat-ui-kit-react';
 import '@chatscope/chat-ui-kit-styles/dist/default/styles.min.css';
 import type { ChatRequestPhase } from '../model/chatPresentation';
-import '@/features/scans/chat-conversation.css';
+import '@/shared/ui/safe-markdown/chat-conversation.css';
 
 export function ChatBubble({
   direction,

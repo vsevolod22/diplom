@@ -10,7 +10,7 @@ import { Alert, Button } from '@/shared/ui/scan-primitives';
 import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
 
 import type { ReportSourceNavigate } from '@/features/report-sources/navigation';
-import { SafeMarkdown } from '@/features/scans/safeMarkdown';
+import { SafeMarkdown } from '@/shared/ui/safe-markdown';
 import { ChatBubble, ChatThinking } from './ChatConversation';
 import { clarifyCitedPackageNames } from '@/features/report-sources';
 import { SCAN_CHAT_INPUT_BYTE_LIMIT } from '../model/scanChatInputFeedback';

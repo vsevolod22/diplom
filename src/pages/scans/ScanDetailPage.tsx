@@ -9,6 +9,13 @@ import { Link, useLocation, useNavigate, useNavigationType, useParams } from 're
 import { ScanChatWidget, type ScanChatWidgetControl } from '@/features/report-chat';
 import { ScanSummaryPanel } from '@/features/report-summary';
 import {
+  getStatusSnapshotGuard,
+  recoverableStatusError,
+  scanStatusQueryKey,
+  statusQueryOptions,
+  terminalStates,
+} from '@/features/scan-status';
+import {
   filterForReportSource,
   reportAnchor,
   reportTabs,
@@ -49,51 +56,12 @@ import '@/features/scans/scan-journey-motion.css';
 import { identifierCountLabel } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 
 const unavailableScope = ['live-scans', 'unavailable'] as const;
-const terminalStates = new Set<ScanStatus['state']>(['completed', 'partial', 'failed', 'cancelled']);
-
 
 function focusReportAnchor(id: string) {
   const target = document.getElementById(id);
   if (!target || target.closest('[hidden]')) return;
   target.focus({ preventScroll: true });
   target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
-}
-
-
-class StatusSnapshotGuard {
-  accessFailure: ScanAccessError | null = null;
-  constructor(public retainable: boolean) {}
-}
-
-function recoverableStatusError(error: unknown): boolean {
-  if (error instanceof ScanAccessError) return false;
-  if (error instanceof ScanHttpError) {
-    // An auth-store outage does not confirm access, even when it uses HTTP 503.
-    if (
-      error.code &&
-      (/(?:^|_)(?:AUTH|AUTHENTICATION|AUTHORIZATION|SESSION|ACCESS|UNAUTHORIZED|FORBIDDEN|CREDENTIALS)(?:_|$)/i.test(
-        error.code,
-      ) ||
-        error.code === 'INVALID_ORIGIN')
-    )
-      return false;
-    // GET status reports scanner availability as 503; unknown application codes stay fail-closed.
-    if (error.code !== null) return error.status === 503 && error.code === 'SCANNER_UNAVAILABLE';
-    // A proxy may return no application code; retain only for these transient server statuses.
-    return [500, 502, 503, 504].includes(error.status);
-  }
-  // The existing transport does not type every HTTP failure. Unknown errors stay fail-closed;
-  // only known browser fetch failures may preserve a previously validated snapshot.
-  return (
-    error instanceof TypeError &&
-    [
-      'Failed to fetch',
-      'Load failed',
-      'NetworkError when attempting to fetch resource.',
-      'Network request failed',
-      'fetch failed',
-    ].includes(error.message)
-  );
 }
 
 const coverageLabels: Record<ScanCoverage['status'], string> = {
@@ -169,16 +137,8 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   const [realtime, setRealtime] = useState<'connecting' | 'connected' | 'reconnecting' | 'polling'>(
     'polling',
   );
-  const scanQueryKey = demo ? ['scan', 'fixture', scanId] : [...scope, 'scan', scanId];
-  const [snapshotGuard] = useState(() => {
-    const cached = queryClient.getQueryCache().find({ queryKey: scanQueryKey, exact: true });
-    const guard = cached?.meta?.statusSnapshotGuard;
-    if (guard instanceof StatusSnapshotGuard) return guard;
-    const state = queryClient.getQueryState<ScanStatus>(scanQueryKey);
-    return new StatusSnapshotGuard(
-      state?.status === 'success' && state.data?.scanId === scanId && state.dataUpdatedAt > 0,
-    );
-  });
+  const scanQueryKey = scanStatusQueryKey(demo, scope, scanId);
+  const [snapshotGuard] = useState(() => getStatusSnapshotGuard(queryClient, scanQueryKey, scanId));
   const cancellation = useMutation({
     mutationFn: (id: string) => {
       const current = queryClient.getQueryState<ScanStatus>(scanQueryKey);
@@ -202,56 +162,9 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
       ]);
     },
   });
-  const scan = useQuery({
-    queryKey: scanQueryKey,
-    // The guard shares this exact session/owner/scan query's lifetime, including remounts and eviction.
-    meta: { statusSnapshotGuard: snapshotGuard },
-    queryFn: async ({ signal }) => {
-      try {
-        if (snapshotGuard.accessFailure) throw snapshotGuard.accessFailure;
-        const next = await transport.get(scanId, signal);
-        if (signal.aborted || next.scanId !== scanId) throw new Error('Снимок скана устарел');
-        const current = queryClient.getQueryState<ScanStatus>(scanQueryKey);
-        if (snapshotGuard.accessFailure) throw snapshotGuard.accessFailure;
-        if (current?.error instanceof ScanAccessError) throw current.error;
-        const previous = current?.data;
-        if (
-          previous &&
-          (previous.scanId !== next.scanId ||
-            (previous.digest && previous.digest !== next.digest) ||
-            (previous.platform && previous.platform !== next.platform) ||
-            (previous.imageReference && previous.imageReference !== next.imageReference))
-        ) {
-          throw new Error('Снимок скана устарел');
-        }
-        snapshotGuard.retainable = true;
-        // An older in-flight poll must not reopen a scan after another GET confirmed its terminal state.
-        if (previous && terminalStates.has(previous.state) && next.state !== previous.state) return previous;
-        return next;
-      } catch (error) {
-        if (!signal.aborted) {
-          if (error instanceof ScanAccessError) snapshotGuard.accessFailure = error;
-          if (!recoverableStatusError(error)) snapshotGuard.retainable = false;
-        }
-        throw error;
-      }
-    },
-    enabled,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchInterval: demo
-      ? false
-      : (query) => {
-          if (
-            snapshotGuard.accessFailure ||
-            (query.state.error && !recoverableStatusError(query.state.error))
-          )
-            return false;
-          const snapshot = query.state.data as ScanStatus | undefined;
-          // Durable checkpoints do not emit SSE events; poll while active even when the stream is connected.
-          return snapshot && ['queued', 'running', 'cancelling'].includes(snapshot.state) ? 2000 : false;
-        },
-  });
+  const scan = useQuery(
+    statusQueryOptions({ queryClient, scanQueryKey, scanId, transport, snapshotGuard, demo, enabled }),
+  );
   const statusRequestPending = scan.fetchStatus !== 'idle';
   const loadingReport = scan.isPending && enabled;
   // With no data, a retry clears isError until it settles, but the query remembers the last failure.

@@ -1,6 +1,6 @@
+import type { SbomRow } from '@/features/saved-report';
 import { reportEcosystem } from '@/shared/api/scans/publicImageProfile';
 import { isComparisonFindingId } from '@/shared/api/scans/scanTransport';
-import type { SbomRow } from './scanComparison';
 
 const prefix = '#scan-evidence?';
 

@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { CopyText, SafeMarkdown } from '@/features/scans/safeMarkdown';
-import SafeMarkdownRenderer from '@/features/scans/SafeMarkdownRenderer';
-import { safeMarkdownUrl, unfinishedFence } from '@/features/scans/safeMarkdownPolicy';
+import { CopyText, SafeMarkdown } from '@/shared/ui/safe-markdown';
+import SafeMarkdownRenderer from '@/shared/ui/safe-markdown/SafeMarkdownRenderer';
+import { safeMarkdownUrl, unfinishedFence } from '@/shared/ui/safe-markdown/safeMarkdownPolicy';
 
 function expectOnlyCopyIcons(container: HTMLElement) {
   const buttons = Array.from(container.querySelectorAll('button.scan-markdown__copy'));
