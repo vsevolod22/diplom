@@ -21,9 +21,12 @@ const ACCOUNT_ROUTE = 'src/pages/auth/DemoAuthPage.tsx';
 const MAIN_ENTRY = 'src/main.tsx';
 const ADMIN_ENTRY = 'src/admin-app/main.tsx';
 const HOME_DIRECTORY = 'src/pages/home/';
+const SCAN_SHELL_DIRECTORY = 'src/widgets/scan-shell/';
+const SCAN_SHELL_ENTRY = `${SCAN_SHELL_DIRECTORY}index.ts`;
 const PUBLIC_ENTRIES = new Set([
   ...Array.from(FEATURES, (feature) => `src/features/${feature}/index.ts`),
   SUMMARY_DISCLOSURE_ENTRY,
+  SCAN_SHELL_ENTRY,
   'src/features/report-summary/navigation.ts',
   'src/features/report-sources/navigation.ts',
   'src/features/scan-status/state.ts',
@@ -98,8 +101,14 @@ function importViolation(importer: string, target: string) {
   if (importer.startsWith('src/features/') && target.startsWith('src/pages/')) {
     return 'Features must not import pages';
   }
-  if (importer.startsWith('src/shared/') && target.startsWith('src/features/')) {
-    return 'Shared modules must not import features';
+  if (importer.startsWith('src/features/') && target.startsWith('src/widgets/')) {
+    return 'Features must not import widgets';
+  }
+  if (importer.startsWith('src/shared/') && (target.startsWith('src/features/') || target.startsWith('src/widgets/'))) {
+    return 'Shared modules must not import features or widgets';
+  }
+  if (target.startsWith(SCAN_SHELL_DIRECTORY) && !importer.startsWith(SCAN_SHELL_DIRECTORY) && target !== SCAN_SHELL_ENTRY) {
+    return 'Use the public scan-shell entry instead of a private module';
   }
 
   const [src, layer, feature] = target.split('/');
@@ -115,7 +124,7 @@ function importViolation(importer: string, target: string) {
   }
 }
 
-it('keeps production imports within layer boundaries and on scan feature public entries', () => {
+it('keeps production imports within layer boundaries and on public entries', () => {
   const options = compilerOptions();
   const unseenEntries = new Set(PUBLIC_ENTRIES);
   const violations: string[] = [];
@@ -248,6 +257,7 @@ it('keeps navigation and pure scan contracts in local non-TSX source', () => {
   const entries = [
     'src/features/scans/report/navigation.ts',
     'src/features/scans/comparison/navigation.ts',
+    'src/features/scans/navigation.ts',
     'src/features/scans/report/paginationContract.ts',
     'src/features/report-sources/navigation.ts',
     'src/features/scan-status/state.ts',
