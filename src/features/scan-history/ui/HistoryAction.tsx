@@ -1,29 +1,37 @@
 import type { ReactNode, Ref } from 'react';
+import { Button } from '@/shared/ui/scan-primitives';
 
 export function HistoryAction({
   children,
   pending,
+  unavailable = false,
   onActivate,
   variant = 'secondary',
+  className,
   ref,
 }: {
   children: ReactNode;
   pending: boolean;
+  unavailable?: boolean;
   onActivate: () => void;
   variant?: 'secondary' | 'ghost';
+  className?: string;
   ref?: Ref<HTMLButtonElement>;
 }) {
+  const blocked = pending || unavailable;
+
   return (
-    <button
+    <Button
       ref={ref}
       type="button"
-      className={`scan-button scan-button--${variant} aria-disabled:cursor-wait aria-disabled:opacity-75`}
-      aria-disabled={pending || undefined}
+      variant={variant}
+      className={className}
+      aria-disabled={blocked || undefined}
       onClick={() => {
-        if (!pending) onActivate();
+        if (!blocked) onActivate();
       }}
     >
       {children}
-    </button>
+    </Button>
   );
 }

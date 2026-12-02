@@ -38,6 +38,8 @@ const stateTone: Record<ScanStatus['state'], 'neutral' | 'info' | 'warning' | 'd
   cancelled: 'neutral',
 };
 
+const historyActionClassName = 'aria-disabled:cursor-wait aria-disabled:opacity-75';
+
 const demoPackageScans = compareDemoScans().flatMap((scan) =>
   scan.imageReference ? [{ ...scan, targetLabel: scan.imageReference }] : [],
 );
@@ -220,6 +222,7 @@ function ScanListSession({
             {showInitialRetry ? (
               <HistoryAction
                 ref={initialRetryRef}
+                className={historyActionClassName}
                 pending={list.pending}
                 onActivate={() => {
                   // The request clears the error, but its retry button can stay mounted.
@@ -357,6 +360,7 @@ function ScanListSession({
                 приостановлено.
                 <HistoryAction
                   ref={paginationActionRef}
+                  className={historyActionClassName}
                   pending={list.pending}
                   onActivate={list.retryRefresh}
                 >
@@ -368,12 +372,18 @@ function ScanListSession({
               {snapshot.nextCursor !== null &&
               !list.firstPageFailed &&
               !(list.error instanceof ScanListIdentityError) ? (
-                <HistoryAction ref={paginationActionRef} pending={list.pending} onActivate={list.next}>
+                <HistoryAction
+                  ref={paginationActionRef}
+                  className={historyActionClassName}
+                  pending={list.pending}
+                  onActivate={list.next}
+                >
                   {list.error ? 'Повторить загрузку страницы' : 'Показать ещё'}
                 </HistoryAction>
               ) : null}
               <HistoryAction
                 ref={reload}
+                className={historyActionClassName}
                 pending={list.pending}
                 variant={list.firstPageFailed ? 'secondary' : 'ghost'}
                 onActivate={list.reload}

@@ -7,11 +7,11 @@ import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/sca
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
 import { ScanListIdentityError, type ScanTransport } from '@/shared/api/scans/scanTransport';
-import { Alert, Button } from '@/shared/ui/scan-primitives';
+import { Alert } from '@/shared/ui/scan-primitives';
 import { ScanSelect } from '@/shared/ui/ScanSelect';
 import { ScanPackageHistory } from './ScanPackageHistory';
 import { groupTimeline, timelineEntries } from './scanTimeline';
-import { useScanListPages } from '@/features/scan-history';
+import { HistoryAction, useScanListPages } from '@/features/scan-history';
 import './scan-workbench-v2.css';
 import './scan-timeline.css';
 
@@ -257,12 +257,11 @@ function TimelineSession({
       {canRead && (!demo || list.error || hasOlder) ? (
         <div className="scan-timeline__actions">
           {hasOlder || requestedOlder ? (
-            <Button
-              type="button"
+            <HistoryAction
               variant="secondary"
-              aria-disabled={loading || !canPage || undefined}
-              onClick={() => {
-                if (loading || !canPage) return;
+              pending={loading}
+              unavailable={!canPage}
+              onActivate={() => {
                 setRequestedOlder(true);
                 list.next();
               }}
@@ -276,18 +275,11 @@ function TimelineSession({
                     : list.error
                       ? 'Повторить загрузку страницы'
                       : 'Загрузить более ранние записи'}
-            </Button>
+            </HistoryAction>
           ) : null}
-          <Button
-            type="button"
-            variant="secondary"
-            aria-disabled={loading || undefined}
-            onClick={() => {
-              if (!loading) list.reload();
-            }}
-          >
+          <HistoryAction variant="secondary" pending={loading} onActivate={list.reload}>
             {list.firstPageFailed ? 'Повторить загрузку истории' : 'Обновить историю'}
-          </Button>
+          </HistoryAction>
         </div>
       ) : null}
     </section>

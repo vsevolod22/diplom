@@ -23,7 +23,7 @@ import { ScanComparisonResults } from './ScanComparisonResults';
 import { ScanConfigComparison } from './ScanConfigComparison';
 import { ScanFindingFollowup } from './ScanFindingFollowup';
 import { ScanPairNote } from './ScanPairNote';
-import { useScanListPages } from '@/features/scan-history';
+import { HistoryAction, useScanListPages } from '@/features/scan-history';
 import './scan-workbench-v2.css';
 import './scan-comparison.css';
 
@@ -291,12 +291,11 @@ function CompareSession({
                 <ArrowRightLeft size={16} aria-hidden="true" /> Поменять A и B
               </button>
               {(hasNext || pagedHistory) && !list.firstPageFailed ? (
-                <Button
-                  type="button"
+                <HistoryAction
+                  pending={list.pending}
+                  unavailable={!hasNext}
                   variant="ghost"
-                  aria-disabled={list.pending || !hasNext || undefined}
-                  onClick={() => {
-                    if (list.pending || !hasNext) return;
+                  onActivate={() => {
                     setPagedHistory(true);
                     list.next();
                   }}
@@ -308,7 +307,7 @@ function CompareSession({
                       : list.error
                         ? 'Повторить загрузку страницы'
                         : 'Загрузить ещё проверки'}
-                </Button>
+                </HistoryAction>
               ) : null}
             </div>
           </form>

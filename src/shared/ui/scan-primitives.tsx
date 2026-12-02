@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, HTMLAttributes } from 'react';
+import type { ComponentPropsWithRef, HTMLAttributes } from 'react';
 import { clsx } from 'clsx';
 
 export function Card({ className, ...props }: HTMLAttributes<HTMLElement>) {
@@ -17,7 +17,7 @@ export function Button({
   className,
   variant = 'primary',
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' }) {
+}: ComponentPropsWithRef<'button'> & { variant?: 'primary' | 'secondary' | 'ghost' }) {
   return <button className={clsx('scan-button', `scan-button--${variant}`, className)} {...props} />;
 }
 
