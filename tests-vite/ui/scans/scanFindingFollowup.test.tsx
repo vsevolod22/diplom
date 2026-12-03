@@ -3,8 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ScanFindingFollowup } from '@/features/scans/comparison/presentation';
-import { ScanReportSections } from '@/pages/scans/ScanReportSections';
-import { VulnAdvisoryCard } from '@/pages/scans/VulnAdvisoryCard';
+import { ScanReportSections } from '@/features/scans/report/sections';
+import { VulnAdvisoryCard } from '@/features/scans/report/advisory';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import {
   compareDemoIds as ids,

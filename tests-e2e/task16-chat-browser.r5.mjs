@@ -272,7 +272,7 @@ try {
   await writeFile(`${output}/results.json`, JSON.stringify(evidence, null, 2));
   await writeFile(`${output}/requests.json`, JSON.stringify(requests, null, 2));
   const localFiles = (await readdir(output)).filter(name => /\.(json|ndjson|yaml|png|txt)$/.test(name) && name !== 'manifest.json').map(name => `${output}/${name}`);
-  const files = await Promise.all([candidatePath, 'src/pages/scans/ScanDetailPage.tsx', 'src/pages/scans/ScanReportSections.tsx',
+  const files = await Promise.all([candidatePath, 'src/pages/scans/ScanDetailPage.tsx', 'src/features/scans/report/sections/ScanReportSections.tsx',
     'tests-e2e/task16-chat-browser.r5.mjs', 'tests-e2e/task16-chat-browser.r5-managed.mjs', 'tests-e2e/task16-chat-browser.independent.vite.mjs',
     'tests-e2e/task16-chat-browser.session.ts', ...localFiles].map(fileIdentity));
   await writeFile(`${output}/manifest.json`, JSON.stringify({ candidate: evidence.candidate, files, selfExcluded: true }, null, 2));

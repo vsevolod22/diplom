@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ScanCheckFailure } from '@/features/scans/ScanCheckFailure';
 import { ScanProgressPanel } from '@/features/scans/ScanProgressPanel';
-import { ScanReportSections } from '@/pages/scans/ScanReportSections';
+import { ScanReportSections } from '@/features/scans/report/sections';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { parseCurrentStatus, parseCurrentResults, parseCurrentSbom, parseCurrentVuln, type ScanTransport } from '@/shared/api/scans/scanTransport';
 const id='00000000-0000-4000-8000-000000000054',digest=`sha256:${'a'.repeat(64)}`,image=`registry-1.docker.io/library/alpine@${digest}`,checkedAt='2026-11-02T00:00:00.000Z';

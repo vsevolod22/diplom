@@ -100,7 +100,7 @@ def scenario(evidence_path):
     baseline = live_snapshot()
     evidence['liveBefore'] = baseline
     backend_paths = sorted(str(p.relative_to(ROOT)) for p in (ROOT / 'server/api/src').rglob('*.ts') if '.test.' not in p.name)
-    source_paths = backend_paths + ['src/shared/api/scans/scanTransport.ts', 'src/shared/api/scans/vulnAdvisory.ts', 'src/pages/scans/VulnAdvisoryCard.tsx', 'src/pages/scans/ScanDetailPage.tsx', 'src/pages/scans/ScanCreatePage.tsx', 'server/deploy/compose.stand.yaml', 'server/deploy/compose.stand.vuln.local.yaml', 'server/deploy/compose.stand.nginx.local.yaml', 'server/deploy/proof/test_cve_advisory_path.py', 'server/deploy/proof/cve-advisory-browser.mjs', 'server/deploy/proof/cve-scanner-baseline.mjs']
+    source_paths = backend_paths + ['src/shared/api/scans/scanTransport.ts', 'src/shared/api/scans/vulnAdvisory.ts', 'src/features/scans/report/ui/VulnAdvisoryCard.tsx', 'src/pages/scans/ScanDetailPage.tsx', 'src/pages/scans/ScanCreatePage.tsx', 'server/deploy/compose.stand.yaml', 'server/deploy/compose.stand.vuln.local.yaml', 'server/deploy/compose.stand.nginx.local.yaml', 'server/deploy/proof/test_cve_advisory_path.py', 'server/deploy/proof/cve-advisory-browser.mjs', 'server/deploy/proof/cve-scanner-baseline.mjs']
     def source_hashes():
         return {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in source_paths}
     evidence['sourceHashes'] = source_hashes()

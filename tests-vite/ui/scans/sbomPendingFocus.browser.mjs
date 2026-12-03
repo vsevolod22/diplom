@@ -27,7 +27,7 @@ const entry = `
 import React, {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
-import {ScanReportSections} from '@/pages/scans/ScanReportSections';
+import {ScanReportSections} from '@/features/scans/report/sections';
 import {SbomReportControls} from '@/features/scans/report/controls';
 import {ScanSelect} from '@/shared/ui/ScanSelect';
 const digest='sha256:'+'a'.repeat(64), image='registry-1.docker.io/library/alpine@'+digest, checkedAt='2026-11-02T00:00:00.000Z';

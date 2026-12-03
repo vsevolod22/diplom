@@ -1,6 +1,5 @@
 import { clsx } from 'clsx';
 import { useEffect, useRef, useState, type ComponentPropsWithoutRef } from 'react';
-import './HomeTextReveal.css';
 
 export type HomeTextRevealProps = ComponentPropsWithoutRef<'h2'> & {
   variant: 'shutter' | 'scan' | 'aperture';

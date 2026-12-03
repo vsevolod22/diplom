@@ -1,8 +1,8 @@
 import { useId, useState } from 'react';
 import type { VulnFinding } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/scan-primitives';
-import { formatVulnTaskText } from './formatVulnTaskText';
-import './vuln-task-copy.css';
+import { formatVulnTaskText } from '../model/formatVulnTaskText';
+import '../styles/vuln-task-copy.css';
 
 function TaskPreview({ text }: { text: string }) {
   const textId = useId();

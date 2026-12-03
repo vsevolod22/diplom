@@ -6,7 +6,7 @@ import {
   OS_NODE,
   prepareDependencyGraph,
   type AvailableGraph,
-} from '@/pages/scans/scanDependencyPathGraph';
+} from '@/features/scans/report/model/scanDependencyPathGraph';
 import { compareDemoIds, compareDemoStatus } from '@/shared/api/scans/scanComparisonFixture';
 
 const status = compareDemoStatus(compareDemoIds.a);

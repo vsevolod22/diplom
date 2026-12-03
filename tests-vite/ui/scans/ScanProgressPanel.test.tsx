@@ -28,7 +28,7 @@ vi.mock('@/features/scans/MagicCard', () => ({
 }));
 vi.mock('@/features/scans/ScanScene', () => ({ ScanScene: () => null }));
 vi.mock('@/features/report-summary', () => ({ ScanSummaryPanel: () => null }));
-vi.mock('@/pages/scans/ScanReportSections', () => ({
+vi.mock('@/features/scans/report/sections', () => ({
   ScanReportSections: () => <p>Отдельные сохранённые результаты</p>,
 }));
 

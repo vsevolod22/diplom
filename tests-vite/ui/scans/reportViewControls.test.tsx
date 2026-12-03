@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render as renderUi, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { ScanReportSections } from '@/pages/scans/ScanReportSections';
+import { ScanReportSections } from '@/features/scans/report/sections';
 import { createAuthorizedScanTransport } from '@/shared/api/scans/httpScanTransport';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { BROWSER_SCANS_PATH } from '@/shared/api/scans/scanTransport';

@@ -4,15 +4,14 @@ import { pairSearch } from '@/features/scans/comparison/navigation';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { scanWorkspacePaths } from '@/features/scans/navigation';
-import { stateLabels } from '@/features/scans/scanStateLabels';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
 import { ScanListIdentityError, type ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Alert } from '@/shared/ui/scan-primitives';
-import { ScanSelect } from '@/shared/ui/ScanSelect';
-import { ScanPackageHistory } from './ScanPackageHistory';
-import { groupTimeline, timelineEntries } from './scanTimeline';
+import { TimelineBuilds, TimelineFilters } from './ScanTimelineSections';
+import { ScanPackageHistory } from '@/features/scan-history/package-history';
+import { groupTimeline, timelineEntries } from '@/features/scan-history/timeline';
 import { HistoryAction, useHistoryContinuation, useScanListPages } from '@/features/scan-history';
 import './scan-workbench-v2.css';
 import './scan-timeline.css';
@@ -27,11 +26,6 @@ const demoTransport: ScanTransport = {
     return { scans: compareDemoScans(), nextCursor: null };
   },
 };
-const utcDate = new Intl.DateTimeFormat('ru-RU', {
-  dateStyle: 'medium',
-  timeStyle: 'medium',
-  timeZone: 'UTC',
-});
 
 export function ScanTimelinePage({ demo = false }: { demo?: boolean }) {
   const live = useLiveScanSession();
@@ -41,18 +35,6 @@ export function ScanTimelinePage({ demo = false }: { demo?: boolean }) {
     <ScanShell demo={demo} compact>
       <TimelineSession key={JSON.stringify(scope)} transport={transport} scope={scope} demo={demo} />
     </ScanShell>
-  );
-}
-
-function TimelineCompareLink({ path, a, b, label }: { path: string; a: string; b: string; label: string }) {
-  return (
-    <Link
-      className="workbench-v2__text-link"
-      to={`${path}?${pairSearch({ a, b })}`}
-      aria-label={`${label}: от ${a} к ${b}`}
-    >
-      {label}
-    </Link>
   );
 }
 
@@ -66,8 +48,6 @@ function TimelineSession({
   demo: boolean;
 }) {
   const filterId = useId();
-  const repositoryId = `${filterId}-repository`;
-  const platformId = `${filterId}-platform`;
   const list = useScanListPages(transport, scope, demo, false);
   const [selection, setSelection] = useState({ repository: '', platform: '' });
 
@@ -154,26 +134,14 @@ function TimelineSession({
       ) : null}
       {entries.length ? (
         <>
-          <div className="scan-timeline__filters">
-            <div>
-              <label htmlFor={repositoryId}>Репозиторий</label>
-              <ScanSelect
-                id={repositoryId}
-                value={repository}
-                options={Array.from(repositories.keys(), (name) => ({ value: name, label: name }))}
-                onValueChange={(repository) => setSelection({ repository, platform })}
-              />
-            </div>
-            <div>
-              <label htmlFor={platformId}>Платформа</label>
-              <ScanSelect
-                id={platformId}
-                value={platform}
-                options={Array.from(platforms?.keys() ?? [], (name) => ({ value: name, label: name }))}
-                onValueChange={(platform) => setSelection({ repository, platform })}
-              />
-            </div>
-          </div>
+          <TimelineFilters
+            filterId={filterId}
+            repository={repository}
+            platform={platform}
+            repositoryNames={Array.from(repositories.keys())}
+            platformNames={Array.from(platforms?.keys() ?? [])}
+            onSelect={setSelection}
+          />
           <ScanPackageHistory
             entries={entries}
             builds={builds}
@@ -185,67 +153,11 @@ function TimelineSession({
             scope={scope}
             demo={demo}
           />
-          <section className="scan-timeline__track" aria-labelledby="scan-timeline-builds">
-            <header>
-              <h2 id="scan-timeline-builds">Сохранённые проверки</h2>
-              <p className="scan-timeline__status" role="status" aria-atomic="true">
-                Для выбранного репозитория и платформы: {builds} сборок, {entries.length} проверок. Сначала
-                новые.
-              </p>
-            </header>
-            <ol className="scan-timeline__entries" role="list" aria-labelledby="scan-timeline-builds">
-              {entries.map(({ scanId, state, digest, date, olderBuild, olderRepeat }) => (
-                <li key={scanId}>
-                  <div className="scan-timeline__entry-heading">
-                    <h3>
-                      {olderBuild && olderRepeat
-                        ? 'Возврат к прежней сборке'
-                        : olderRepeat
-                          ? 'Повторная проверка сборки'
-                          : olderBuild
-                            ? 'Смена сборки'
-                            : 'Проверка сборки'}
-                    </h3>
-                    <p>{stateLabels[state]}</p>
-                  </div>
-                  <code className="scan-timeline__digest">{digest}</code>
-                  <p className="scan-timeline__meta">
-                    {date ? (
-                      <>
-                        {date.kind === 'created' ? 'Создана: ' : 'Время проверки: '}
-                        <time dateTime={date.iso}>{utcDate.format(new Date(date.iso))} UTC</time>
-                      </>
-                    ) : (
-                      'Дата недоступна'
-                    )}
-                  </p>
-                  <p className="scan-timeline__meta">
-                    ID <code>{scanId}</code>
-                  </p>
-                  {olderBuild || olderRepeat ? (
-                    <div className="scan-timeline__links">
-                      {olderBuild ? (
-                        <TimelineCompareLink
-                          path={comparePath}
-                          a={olderBuild.scanId}
-                          b={scanId}
-                          label="Сравнить с предыдущей сборкой"
-                        />
-                      ) : null}
-                      {olderRepeat ? (
-                        <TimelineCompareLink
-                          path={comparePath}
-                          a={olderRepeat.scanId}
-                          b={scanId}
-                          label="Сравнить проверки этой сборки"
-                        />
-                      ) : null}
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ol>
-          </section>
+          <TimelineBuilds
+            entries={entries}
+            builds={builds}
+            compareHref={(a, b) => `${comparePath}?${pairSearch({ a, b })}`}
+          />
         </>
       ) : snapshot && !loading && (hasOlder || !list.error) ? (
         <p>

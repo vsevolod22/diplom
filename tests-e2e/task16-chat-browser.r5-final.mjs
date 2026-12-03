@@ -289,7 +289,7 @@ const fixturePreflight = preflight();
 await writeFile(`${output}/preflight.json`, JSON.stringify({ ...fixturePreflight, candidate: { bytes: candidateBytes.length, sha256: candidateHash, payloadsVerified: sampled.length } }, null, 2));
 console.log('STATIC PREFLIGHT PASS: exact current candidate26, context/history/reply/usage, actual codec→parser; no browser/backend');
 if (process.argv.includes('--preflight-only')) process.exit(0);
-const observedPaths = ['src/pages/scans/ScanDetailPage.tsx', 'src/pages/scans/ScanReportSections.tsx',
+const observedPaths = ['src/pages/scans/ScanDetailPage.tsx', 'src/features/scans/report/sections/ScanReportSections.tsx',
   'src/shared/api/scans/llmUsageClient.ts', 'src/shared/api/scans/scanTransport.ts', 'src/shared/api/auth/scanSession.ts',
   'tests-e2e/task16-chat-browser.r5-final.mjs', 'tests-e2e/task16-chat-browser.r5-final-managed.mjs',
   'tests-e2e/task16-chat-browser.independent.vite.mjs', 'tests-e2e/task16-chat-browser.session.ts'];
@@ -333,7 +333,7 @@ try {
   await writeFile(`${output}/results.json`, JSON.stringify(evidence, null, 2));
   await writeFile(`${output}/requests.json`, JSON.stringify(requests, null, 2));
   const localFiles = (await readdir(output)).filter(name => /\.(json|ndjson|yaml|png|txt)$/.test(name) && name !== 'manifest.json').map(name => `${output}/${name}`);
-  const files = await Promise.all([...new Set([candidatePath, ...sampled.map(file => file.path), ...observedPaths, 'src/pages/scans/ScanDetailPage.tsx', 'src/pages/scans/ScanReportSections.tsx',
+  const files = await Promise.all([...new Set([candidatePath, ...sampled.map(file => file.path), ...observedPaths, 'src/pages/scans/ScanDetailPage.tsx', 'src/features/scans/report/sections/ScanReportSections.tsx',
     'tests-e2e/task16-chat-browser.r5-final.mjs', 'tests-e2e/task16-chat-browser.r5-final-managed.mjs', 'tests-e2e/task16-chat-browser.independent.vite.mjs',
     'tests-e2e/task16-chat-browser.session.ts', ...localFiles])].map(fileIdentity));
   await writeFile(`${output}/manifest.json`, JSON.stringify({ candidate: evidence.candidate, files, selfExcluded: true }, null, 2));

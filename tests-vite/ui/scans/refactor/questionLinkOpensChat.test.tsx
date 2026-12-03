@@ -30,7 +30,7 @@ vi.mock('@/features/report-chat/ui/ChatMarkdownComposer', () => ({
 }));
 // Keep unrelated summary automation and result-category pagination out of this navigation regression.
 vi.mock('@/features/report-summary', () => ({ ScanSummaryPanel: () => null }));
-vi.mock('@/pages/scans/ScanReportSections', () => ({ ScanReportSections: () => null }));
+vi.mock('@/features/scans/report/sections', () => ({ ScanReportSections: () => null }));
 
 const owner = 'question-link-owner';
 const clients: QueryClient[] = [];

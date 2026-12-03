@@ -2,8 +2,8 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatVulnTaskText } from '@/pages/scans/formatVulnTaskText';
-import { VulnAdvisoryCard } from '@/pages/scans/VulnAdvisoryCard';
+import { formatVulnTaskText } from '@/features/scans/report/model/formatVulnTaskText';
+import { VulnAdvisoryCard } from '@/features/scans/report/advisory';
 import type { VulnFinding } from '@/shared/api/scans/scanTransport';
 import type { AdvisoryV1 } from '@/shared/api/scans/vulnAdvisory';
 

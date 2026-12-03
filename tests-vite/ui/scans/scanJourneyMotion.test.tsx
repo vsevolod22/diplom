@@ -17,7 +17,7 @@ import { ScanProgressPanel } from '@/features/scans/ScanProgressPanel';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
 import { ScanReportOverview } from '@/pages/scans/ScanReportOverview';
-import { ScanReportSections } from '@/pages/scans/ScanReportSections';
+import { ScanReportSections } from '@/features/scans/report/sections';
 import { demoScans, fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';

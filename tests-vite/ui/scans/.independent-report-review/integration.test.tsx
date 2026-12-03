@@ -5,7 +5,7 @@ import { pageSbom, pageSecrets, pageVuln } from '../../../../server/api/src/scan
 import { parseCurrentResults, parseCurrentSbom, parseCurrentVuln } from '@/shared/api/scans/scanTransport';
 import { reportViewSearch, reportViewIdentity, ReportViewContractError } from '@/shared/api/scans/reportView';
 import { CursorReportPager } from '@/features/scans/report/pagination';
-import { fingerprintReportRows } from '@/pages/scans/reportRowFingerprint';
+import { fingerprintReportRows } from '@/features/scans/report/model/reportRowFingerprint';
 
 // Independent regressions for the corrected R1–R5 defects, using actual pure backend pages.
 // Only pure query/page + local schema/UI leaves; no runtime/ledger/env/HTTP/test imports.

@@ -1,0 +1,119 @@
+import { ArrowDownRight, Box, Fingerprint, Layers3, ShieldAlert, Sparkles } from 'lucide-react';
+import { motion, useScroll, useTransform } from 'motion/react';
+import { useRef, type RefObject } from 'react';
+import { HomeActionLinks } from './HomeActionLinks';
+import { HeroVisual, ScrollBeam } from './HomeHeroVisual';
+import type { HomeMotionProps } from './homeMotion';
+
+function PreviewSweep({ target }: { target: RefObject<HTMLDivElement | null> }) {
+  const { scrollYProgress } = useScroll({ target, offset: ['start 0.86', 'end 0.58'] });
+  const transform = useTransform(scrollYProgress, [0, 1], ['translateY(0%)', 'translateY(75%)']);
+
+  return <motion.div className="home__stack-sweep" style={{ transform }} aria-hidden="true" />;
+}
+
+export function HomeHero({ reducedMotion }: HomeMotionProps) {
+  const previewStackRef = useRef<HTMLDivElement>(null);
+
+  return (
+    <section className="home__hero" aria-labelledby="home-title">
+      {reducedMotion ? null : (
+        <div className="home__hero-scan" aria-hidden="true"><ScrollBeam /></div>
+      )}
+      <div className="home__hero-copy">
+        <div className="home__eyebrow">
+          <span className="home__eyebrow-icon" aria-hidden="true">
+            <Sparkles size={15} />
+          </span>
+          Проверка контейнерных образов
+        </div>
+
+        <h1 id="home-title" className="home__title">
+          <span className="home__title-line">ОБРАЗ</span>
+          <span className="home__title-line home__title-second">
+            <span className="home__title-outline">НЕ</span>{' '}
+            <span className="home__title-acid">ЗНАЧИТ</span>
+          </span>
+          <span className="home__title-line">БЕЗОПАСНО.</span>
+        </h1>
+
+        <div className="home__hero-bottom">
+          <p className="home__lead">
+            Узнайте, что скрывает образ Docker Hub: уязвимости, возможные секреты и состав пакетов.
+            Находки и следующие шаги — в одном отчёте.
+          </p>
+          <HomeActionLinks placement="hero" />
+        </div>
+      </div>
+
+      <HeroVisual reducedMotion={reducedMotion}>
+        <div className="home__preview">
+          <div className="home__preview-top">
+            <div className="home__preview-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </div>
+            <span>IMAGE / EXPLORER</span>
+            <span className="home__preview-cross" aria-hidden="true">
+              ✳
+            </span>
+          </div>
+          <div className="home__preview-body">
+            <div className="home__preview-label">
+              <span className="home__label-spark" aria-hidden="true">
+                ✳
+              </span>{' '}
+              СХЕМА ИССЛЕДОВАНИЯ
+            </div>
+            <div className="home__preview-heading">
+              Что внутри
+              <br />
+              <em>образа?</em>
+            </div>
+            <p className="home__preview-note">Иллюстрация, не результат проверки</p>
+            <div className="home__stack-frame" ref={previewStackRef}>
+              <ol
+                className="home__preview-stack"
+                aria-label="Этапы исследования: образ, слои, пакеты, находки"
+              >
+                <li className="home__stack-row">
+                  <span className="home__stack-number">01</span>
+                  <Box size={19} aria-hidden="true" />
+                  <span>Образ</span>
+                  <span className="home__stack-end" aria-hidden="true">↗</span>
+                </li>
+                <li className="home__stack-row">
+                  <span className="home__stack-number">02</span>
+                  <Layers3 size={19} aria-hidden="true" />
+                  <span>Слои</span>
+                  <span className="home__stack-end" aria-hidden="true">↗</span>
+                </li>
+                <li className="home__stack-row">
+                  <span className="home__stack-number">03</span>
+                  <Fingerprint size={19} aria-hidden="true" />
+                  <span>Пакеты</span>
+                  <span className="home__stack-end" aria-hidden="true">↗</span>
+                </li>
+                <li className="home__stack-row home__stack-row--accent">
+                  <span className="home__stack-number">04</span>
+                  <ShieldAlert size={19} aria-hidden="true" />
+                  <span>Находки</span>
+                  <span className="home__stack-end" aria-hidden="true">↗</span>
+                </li>
+              </ol>
+              {!reducedMotion && <PreviewSweep target={previewStackRef} />}
+            </div>
+          </div>
+          <div className="home__preview-footer">
+            <span>DOCKER HUB</span>
+            <span>LINUX / AMD64</span>
+          </div>
+        </div>
+      </HeroVisual>
+      <a className="home__scroll" href="#approach">
+        Что проверяем <ArrowDownRight size={17} aria-hidden="true" />
+      </a>
+    </section>
+  );
+}

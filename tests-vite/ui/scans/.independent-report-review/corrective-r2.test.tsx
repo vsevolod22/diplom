@@ -6,8 +6,8 @@ import { parseCurrentResults, parseCurrentSbom, parseCurrentVuln, parseCurrentSt
 import { reportViewSearch, reportViewIdentity, ReportQueryError } from '@/shared/api/scans/reportView';
 import { createAuthorizedScanTransport } from '@/shared/api/scans/httpScanTransport';
 import { CursorReportPager } from '@/features/scans/report/pagination';
-import { ScanReportSections } from '@/pages/scans/ScanReportSections';
-import { fingerprintReportRows } from '@/pages/scans/reportRowFingerprint';
+import { ScanReportSections } from '@/features/scans/report/sections';
+import { fingerprintReportRows } from '@/features/scans/report/model/reportRowFingerprint';
 
 // R2 positive corrective assertions. No import/execution of R1 observed-defect tests.
 // Only pure backend query/page + local frontend schema/UI; never ledger/runtime/env/real HTTP.

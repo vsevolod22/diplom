@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
-import { ReportIdentityError } from '@/features/scans/report/paginationContract';
+import { ReportIdentityError } from '../paginationContract';
 import { ReportViewContractError } from '@/shared/api/scans/reportView';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
-import type { ScanDependencyPathSource } from '../ScanDependencyPath';
-import { fingerprintReportRows } from '../reportRowFingerprint';
+import type { ScanDependencyPathSource } from '../ui/ScanDependencyPath';
+import { fingerprintReportRows } from '../model/reportRowFingerprint';
 
 export type ReportSectionsProps = {
   status: ScanStatus;

@@ -9,7 +9,7 @@ import {
   AdvisoryTranslationScope,
 } from '@/features/advisory-translation/ui/AdvisoryTranslationPanel';
 import { ReportPreferencesPanel } from '@/features/auth/ReportPreferencesPanel';
-import { VulnAdvisoryCard } from '@/pages/scans/VulnAdvisoryCard';
+import { VulnAdvisoryCard } from '@/features/scans/report/advisory';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import {
   readReportPreferences,

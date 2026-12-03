@@ -2,9 +2,9 @@ import { useCallback, useState } from 'react';
 import { reportSourceFocusId, reportSourceTargets } from '@/features/report-sources/navigation';
 import { vulnerabilityReportAccessLost } from '@/features/saved-report';
 import { isTerminalScanState } from '@/features/scan-status/state';
-import { UnsupportedReportControls, VulnReportControls } from '@/features/scans/report/controls';
-import { coverageLabels } from '@/features/scans/report/coverageLabels';
-import { CursorReportPager, ReportIdentityError, type PageDescription } from '@/features/scans/report/pagination';
+import { UnsupportedReportControls, VulnReportControls } from '../controls';
+import { coverageLabels } from '../coverageLabels';
+import { CursorReportPager, ReportIdentityError, type PageDescription } from '../pagination';
 import { scanReasonLabel } from '@/features/scans/scanProgressPresentation';
 import { ScanCheckFailure } from '@/features/scans/ScanCheckFailure';
 import { cveMetadataIdentity, hasCveMetadata, savedDbAge } from '@/shared/api/scans/cveDbMetadata';
@@ -19,10 +19,10 @@ import {
   type VulnReportQuery,
 } from '@/shared/api/scans/reportView';
 import type { ScanVuln } from '@/shared/api/scans/scanTransport';
-import { fingerprintReportRows } from '../reportRowFingerprint';
+import { fingerprintReportRows } from '../model/reportRowFingerprint';
 
-import { VulnAdvisoryCard } from '../VulnAdvisoryCard';
-import { VulnerabilityReportModes } from '../VulnerabilityReportModes';
+import { VulnAdvisoryCard } from '../ui/VulnAdvisoryCard';
+import { VulnerabilityReportModes } from '../ui/VulnerabilityReportModes';
 import {
   checkVersion,
   matchesTarget,

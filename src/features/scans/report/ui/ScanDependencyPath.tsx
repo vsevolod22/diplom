@@ -12,8 +12,8 @@ import {
   type AvailableGraph,
   type ComponentIdentity,
   type PreparedGraph,
-} from './scanDependencyPathGraph';
-import './scan-dependency-path.css';
+} from '../model/scanDependencyPathGraph';
+import '../styles/scan-dependency-path.css';
 
 export type ScanDependencyPathSource = {
   queryKey: QueryKey;

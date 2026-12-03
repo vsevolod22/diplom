@@ -1,25 +1,15 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { useId, useMemo, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Alert, Button } from '@/shared/ui/scan-primitives';
-import type { SbomRow } from '@/features/saved-report';
-import { lookupSavedPackages, PACKAGE_LOOKUP_LIMIT, type PackageLookup, type PackageSource } from '@/features/saved-package-lookup';
-import { parsePackageQuery, type PackageQuery } from '@/features/saved-package-lookup/query';
+import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
-import type { timelineEntries } from './scanTimeline';
+import { selectPackageHistorySample, type PackageRecord } from '../model/packageHistorySample';
+import type { TimelineEntry } from '../model/scanTimeline';
+import { usePackageHistoryLookup, type PackageHistoryRun } from '../model/usePackageHistoryLookup';
 import './scan-package-history.css';
-
-type TimelineEntry = ReturnType<typeof timelineEntries>['entries'][number];
-type SampleEntry = { entry: TimelineEntry; source: PackageSource };
-type PackageRecord = SampleEntry & { lookup: PackageLookup; exact: SbomRow | undefined };
-type RunState = { sample: SampleEntry[]; transport: ScanTransport } & (
-  | { kind: 'pending' }
-  | { kind: 'failed'; error: unknown }
-  | { kind: 'done'; query: PackageQuery; rows: PackageRecord[] }
-);
 
 const utcDate = new Intl.DateTimeFormat('ru-RU', {
   dateStyle: 'medium',
@@ -31,22 +21,6 @@ const gapReason = {
   'not-found': 'Сохранённая проверка или её SBOM недоступны.',
   unconfirmed: 'Не удалось подтвердить сборку или загрузить полный SBOM.',
 } as const;
-
-function selectSample(entries: readonly TimelineEntry[], repository: string, platform: string) {
-  const seen = new Set<string>();
-  const sample: SampleEntry[] = [];
-  // Entries are newest first. Select the representative before inspecting any report.
-  for (const entry of entries) {
-    if (seen.has(entry.digest)) continue;
-    seen.add(entry.digest);
-    sample.push({
-      entry,
-      source: { scanId: entry.scanId, image: `${repository}@${entry.digest}`, platform },
-    });
-    if (sample.length === PACKAGE_LOOKUP_LIMIT) break;
-  }
-  return sample.reverse();
-}
 
 function UtcTime({ iso }: { iso: string }) {
   return <time dateTime={iso}>{utcDate.format(new Date(iso))} UTC</time>;
@@ -109,99 +83,59 @@ function HistoryRecord({ row, first, demo }: { row: PackageRecord; first: boolea
   );
 }
 
-export function ScanPackageHistory({
-  entries,
-  builds,
-  repository,
-  platform,
-  hasOlder,
-  unverified,
-  transport,
-  scope,
-  demo,
-}: {
-  entries: readonly TimelineEntry[];
+type PackageHistoryInfo = {
   builds: number;
-  repository: string;
-  platform: string;
   hasOlder: boolean;
   unverified: number;
+  demo: boolean;
+};
+
+export function ScanPackageHistory({
+  entries,
+  repository,
+  platform,
+  transport,
+  scope,
+  ...info
+}: PackageHistoryInfo & {
+  entries: readonly TimelineEntry[];
+  repository: string;
+  platform: string;
   transport: ScanTransport;
   scope: readonly unknown[];
-  demo: boolean;
 }) {
   const id = useId();
-  const client = useQueryClient();
-  const active = useRef<QueryKey | null>(null);
-  const [run, setRun] = useState<RunState | null>(null);
-  const [invalid, setInvalid] = useState(false);
-  const sample = useMemo(() => selectSample(entries, repository, platform), [entries, repository, platform]);
-  const current = run?.sample === sample && run.transport === transport ? run : null;
+  const sample = useMemo(
+    () => selectPackageHistorySample(entries, repository, platform),
+    [entries, repository, platform],
+  );
+  const lookup = usePackageHistoryLookup(sample, transport, scope, id);
+
+  return <ScanPackageHistoryView {...info} id={id} sampleSize={sample.length} {...lookup} />;
+}
+
+function ScanPackageHistoryView({
+  id,
+  sampleSize,
+  builds,
+  hasOlder,
+  unverified,
+  demo,
+  current,
+  stale,
+  invalid,
+  editQuery,
+  submit,
+}: PackageHistoryInfo & {
+  id: string;
+  sampleSize: number;
+  current: PackageHistoryRun | null;
+  stale: boolean;
+  invalid: boolean;
+  editQuery: () => void;
+  submit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+}) {
   const pending = current?.kind === 'pending';
-
-  const cancel = useCallback(() => {
-    const key = active.current;
-    active.current = null;
-    if (key) void client.cancelQueries({ queryKey: key, exact: true });
-  }, [client]);
-  useLayoutEffect(() => cancel, [cancel, sample, transport]);
-
-  function editQuery() {
-    cancel();
-    setInvalid(false);
-    setRun(null);
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (active.current || !sample.length) return;
-    const form = new FormData(event.currentTarget);
-    const query = parsePackageQuery(
-      String(form.get('ecosystem') ?? ''),
-      String(form.get('packageName') ?? ''),
-      String(form.get('version') ?? ''),
-    );
-    if (!query) {
-      setInvalid(true);
-      return;
-    }
-    const key = [...scope, 'package-history', id];
-    const context = { sample, transport };
-    active.current = key;
-    setInvalid(false);
-    setRun({ ...context, kind: 'pending' });
-    try {
-      const lookups = await client.fetchQuery({
-        queryKey: key,
-        staleTime: 0,
-        gcTime: 0,
-        retry: false,
-        networkMode: 'always',
-        queryFn: ({ signal }) =>
-          lookupSavedPackages(
-            transport,
-            sample.map(({ source }) => source),
-            query,
-            signal,
-          ),
-      });
-      if (active.current !== key) return;
-      const rows = sample.map((item, index) => {
-        const lookup = lookups[index];
-        const exact =
-          lookup.kind === 'verified'
-            ? lookup.versions.find(({ version }) => version === query.version)
-            : undefined;
-        return { ...item, lookup, exact };
-      });
-      setRun({ ...context, kind: 'done', query, rows });
-    } catch (error) {
-      if (active.current === key) setRun({ ...context, kind: 'failed', error });
-    } finally {
-      if (active.current === key) active.current = null;
-    }
-  }
-
   const first = current?.kind === 'done' ? current.rows.findIndex(({ exact }) => exact) : -1;
   const gaps =
     current?.kind === 'done' ? current.rows.filter(({ lookup }) => lookup.kind === 'unavailable').length : 0;
@@ -211,12 +145,12 @@ export function ScanPackageHistory({
       <header>
         <h2 id={`${id}-heading`}>История версии пакета</h2>
         <p className="scan-timeline__status">
-          Только загруженная история выбранного репозитория и платформы: {sample.length} из {builds} digest.
+          Только загруженная история выбранного репозитория и платформы: {sampleSize} из {builds} digest.
           Берём до {PACKAGE_LOOKUP_LIMIT} самых недавних уникальных digest: по одной последней записи с
           итоговым статусом на каждый digest.
         </p>
-        {builds > sample.length ? (
-          <p className="scan-timeline__status">За пределами лимита: {builds - sample.length} digest.</p>
+        {builds > sampleSize ? (
+          <p className="scan-timeline__status">За пределами лимита: {builds - sampleSize} digest.</p>
         ) : null}
         {hasOlder ? (
           <p className="scan-timeline__status">Незагруженные ранние страницы не входят в выборку.</p>
@@ -283,7 +217,7 @@ export function ScanPackageHistory({
             ? 'Проверяем сохранённые SBOM…'
             : current?.kind === 'done'
               ? `Достоверных SBOM: ${current.rows.length - gaps} из ${current.rows.length}. Пробелов: ${gaps}.`
-              : run && !current
+              : stale
                 ? 'Выбор или загруженная история изменились. Запустите поиск заново.'
                 : ''}
         </p>

@@ -8,7 +8,7 @@ type TimelineCheck = {
   digest: string;
   date: { iso: string; kind: 'created' | 'checked' } | null;
 };
-type TimelineEntry = TimelineCheck & {
+export type TimelineEntry = TimelineCheck & {
   olderBuild?: TimelineCheck;
   olderRepeat?: TimelineCheck;
 };

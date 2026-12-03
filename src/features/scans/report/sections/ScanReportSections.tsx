@@ -3,11 +3,11 @@ import { hashKey, QueryClientContext } from '@tanstack/react-query';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 import '@/features/scans/scan-journey-motion.css';
-import type { ScanDependencyPathSource } from './ScanDependencyPath';
-import type { ReportSectionsProps } from './report/reportSectionModel';
-import { SbomReport } from './report/SbomReport';
-import { SecretReport } from './report/SecretReport';
-import { VulnReport } from './report/VulnReport';
+import type { ScanDependencyPathSource } from '../ui/ScanDependencyPath';
+import type { ReportSectionsProps } from './reportSectionModel';
+import { SbomReport } from './SbomReport';
+import { SecretReport } from './SecretReport';
+import { VulnReport } from './VulnReport';
 
 function useDependencySource(
   { status, transport, demo, scope }: ReportSectionsProps,

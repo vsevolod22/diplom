@@ -33,8 +33,13 @@ const COMPARISON_NAVIGATION = `${COMPARISON_DIRECTORY}navigation.ts`;
 const COMPARISON_ANALYSIS = `${COMPARISON_DIRECTORY}analysis.ts`;
 const COMPARISON_REPORTS = `${COMPARISON_DIRECTORY}reports.ts`;
 const COMPARISON_PRESENTATION = `${COMPARISON_DIRECTORY}presentation.ts`;
-const REPORT_CONTROLS_ENTRY = 'src/features/scans/report/controls.ts';
-const REPORT_CONTROLS_DIRECTORY = 'src/features/scans/report/ui/controls/';
+const REPORT_DIRECTORY = 'src/features/scans/report/';
+const REPORT_CONTROLS_ENTRY = `${REPORT_DIRECTORY}controls.ts`;
+const REPORT_CONTROLS_DIRECTORY = `${REPORT_DIRECTORY}ui/controls/`;
+const REPORT_SECTIONS_ENTRY = `${REPORT_DIRECTORY}sections.ts`;
+const REPORT_SECTIONS_DIRECTORY = `${REPORT_DIRECTORY}sections/`;
+const REPORT_ADVISORY_ENTRY = `${REPORT_DIRECTORY}advisory.ts`;
+const REPORT_ADVISORY_COMPONENT = `${REPORT_DIRECTORY}ui/VulnAdvisoryCard.tsx`;
 const SAVED_TARGET = 'src/features/saved-report/target.ts';
 const SBOM_ROW = 'src/features/saved-report/sbom-row.ts';
 const COMPARISON_VALUE_MODULES = new Set([
@@ -52,11 +57,15 @@ const PUBLIC_ENTRIES = new Set([
   COMPARISON_REPORTS,
   COMPARISON_PRESENTATION,
   REPORT_CONTROLS_ENTRY,
+  REPORT_SECTIONS_ENTRY,
+  REPORT_ADVISORY_ENTRY,
   SAVED_TARGET,
   SBOM_ROW,
   'src/features/saved-report/evidence.ts',
   'src/features/saved-report/record.ts',
   'src/features/saved-package-lookup/query.ts',
+  'src/features/scan-history/timeline.ts',
+  'src/features/scan-history/package-history.ts',
   'src/features/release-verification/images.ts',
   'src/features/report-summary/navigation.ts',
   'src/features/report-sources/navigation.ts',
@@ -147,6 +156,12 @@ function importViolation(importer: string, target: string) {
   }
   if (target.startsWith(REPORT_CONTROLS_DIRECTORY) && importer !== REPORT_CONTROLS_ENTRY && !importer.startsWith(REPORT_CONTROLS_DIRECTORY)) {
     return 'Use the public report controls entry instead of importing a private control';
+  }
+  if (
+    !importer.startsWith(REPORT_DIRECTORY) &&
+    (target.startsWith(REPORT_SECTIONS_DIRECTORY) || target === REPORT_ADVISORY_COMPONENT)
+  ) {
+    return 'Use the public report sections or advisory entry instead of a private component';
   }
 
   const [src, layer, feature] = target.split('/');
@@ -302,10 +317,28 @@ it('keeps history and watch panels off both browser entries and the comparison r
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
 });
 
+it('keeps timeline and package history independent of page modules and styles', () => {
+  const pagePaths = findStaticRuntimePaths(
+    ['src/features/scan-history/timeline.ts', 'src/features/scan-history/package-history.ts'],
+    (path) => path.startsWith('src/pages/'),
+    () => false,
+  );
+  expect(pagePaths, pagePaths.join('\n')).toEqual([]);
+});
+
 it('keeps comparison presentation out of shared reads and non-comparison routes', () => {
   const eagerPaths = findStaticRuntimePaths(
     [MAIN_ENTRY, ADMIN_ENTRY, 'src/pages/scans/ScanDetailPage.tsx', COMPARISON_REPORTS],
     (path) => path === COMPARISON_PRESENTATION || path.startsWith(`${COMPARISON_DIRECTORY}ui/`),
+    () => false,
+  );
+  expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
+});
+
+it('keeps report sections out of browser entries and the exact advisory view', () => {
+  const eagerPaths = findStaticRuntimePaths(
+    [MAIN_ENTRY, ADMIN_ENTRY, REPORT_ADVISORY_ENTRY],
+    (path) => path === REPORT_SECTIONS_ENTRY || path.startsWith(REPORT_SECTIONS_DIRECTORY),
     () => false,
   );
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);

@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ScanReportSections } from '@/pages/scans/ScanReportSections';
+import { ScanReportSections } from '@/features/scans/report/sections';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { normalizeReportQuery } from '@/shared/api/scans/reportView';
 import type { ScanSbom, ScanTransport } from '@/shared/api/scans/scanTransport';

@@ -7,7 +7,7 @@ import {
 } from '@/features/saved-report';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/scan-primitives';
-import { collectSbomExport, downloadSbom } from './sbomExport';
+import { collectSbomExport, downloadSbom } from '../model/sbomExport';
 
 type Props = {
   status: ScanStatus;

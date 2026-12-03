@@ -2,7 +2,7 @@ import React from 'react';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
-import { ScanReportSections } from '../src/pages/scans/ScanReportSections';
+import { ScanReportSections } from '../src/features/scans/report/sections';
 import { createAuthorizedScanTransport } from '../src/shared/api/scans/httpScanTransport';
 import { parseCurrentStatus, parseCurrentResults } from '../src/shared/api/scans/scanTransport';
 import type { QualificationSnapshot } from './public-secrets-qualification-native';

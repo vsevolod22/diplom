@@ -6,7 +6,7 @@ import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/scan-primitives';
 import type { ScanReportEvidence } from '@/features/saved-report/evidence';
 import { loadScanReportEvidence } from '@/features/saved-report/record';
-import { VulnAdvisoryCard } from './VulnAdvisoryCard';
+import { VulnAdvisoryCard } from '@/features/scans/report/advisory';
 
 export function ScanReportEvidencePage({
   demo,

@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CursorReportPager } from '@/features/scans/report/pagination';
-import { ScanReportSections } from '@/pages/scans/ScanReportSections';
+import { ScanReportSections } from '@/features/scans/report/sections';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { parseCurrentStatus, parseCurrentVuln } from '@/shared/api/scans/scanTransport';
 import { createAuthorizedScanTransport, ScanAccessError } from '@/shared/api/scans/httpScanTransport';

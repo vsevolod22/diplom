@@ -1,9 +1,9 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
 import { sbomRowKey } from '@/features/saved-report/sbom-row';
 import { isTerminalScanState } from '@/features/scan-status/state';
-import { SbomReportControls, UnsupportedReportControls } from '@/features/scans/report/controls';
-import { CursorReportPager, ReportIdentityError, type PageDescription } from '@/features/scans/report/pagination';
-import { ReportCount } from '@/features/scans/report/ui/ReportCount';
+import { SbomReportControls, UnsupportedReportControls } from '../controls';
+import { CursorReportPager, ReportIdentityError, type PageDescription } from '../pagination';
+import { ReportCount } from '../ui/ReportCount';
 import { ScanCheckFailure } from '@/features/scans/ScanCheckFailure';
 import {
   normalizeReportQuery,
@@ -13,9 +13,9 @@ import {
 } from '@/shared/api/scans/reportView';
 import type { ScanSbom } from '@/shared/api/scans/scanTransport';
 
-import { SbomExportButton } from '../SbomExportButton';
-import { ScanDependencyPath } from '../ScanDependencyPath';
-import { fingerprintReportRows } from '../reportRowFingerprint';
+import { SbomExportButton } from '../ui/SbomExportButton';
+import { ScanDependencyPath } from '../ui/ScanDependencyPath';
+import { fingerprintReportRows } from '../model/reportRowFingerprint';
 import {
   checkVersion,
   matchesTarget,

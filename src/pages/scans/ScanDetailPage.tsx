@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
-import { ScanChatWidget, type ScanChatWidgetControl } from '@/features/report-chat';
+import { ScanChatWidget } from '@/features/report-chat';
 import { ScanSummaryPanel } from '@/features/report-summary';
 import {
   getStatusSnapshotGuard,
@@ -16,14 +16,8 @@ import {
 } from '@/features/scan-status';
 import { isActiveScanState } from '@/features/scan-status/state';
 import { ReportCoverage, ReportImageConfiguration } from '@/features/scans/report';
-import { filterForReportSource, reportAnchor, reportCoverageIds, reportTabs } from '@/features/scans/report/navigation';
-import {
-  isReportSourceCategory,
-  reportSourceFocusId,
-  reportSourceTargets,
-  type ReportSourceCategory,
-} from '@/features/report-sources/navigation';
-import { scanSession } from '@/shared/api/auth/scanSession';
+import { reportCoverageIds, reportTabs } from '@/features/scans/report/navigation';
+import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { AdvisoryTranslationScope } from '@/features/advisory-translation';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
@@ -35,9 +29,9 @@ import { scanCheckLabels, scanCheckSnapshot } from '@/features/scans/scanProgres
 
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
-import type { ScanCoverage, ScanStatus } from '@/shared/api/scans/scanTransport';
+import type { ScanCoverage } from '@/shared/api/scans/scanTransport';
 import { Alert, Skeleton } from '@/shared/ui/scan-primitives';
-import { ScanReportSections } from './ScanReportSections';
+import { ScanReportSections } from '@/features/scans/report/sections';
 import { ScanReportOverview } from './ScanReportOverview';
 import { ScanReportEvidencePage } from './ScanReportEvidencePage';
 import { ScanSbomWatchToggle } from '@/features/scan-sbom-watch';
@@ -46,19 +40,13 @@ import { ScanCancellationControls } from './detail/ScanCancellationControls';
 import { ScanDetailHeader, ScanDetailStatus } from './detail/ScanDetailHeader';
 import { ScanFindingsSection } from './detail/ScanFindingsSection';
 import { ScanCancelledNotice, ScanTechnicalDetails } from './detail/ScanTechnicalDetails';
+import { useReportNavigation } from './detail/useReportNavigation';
 import { canCancelScanState, useScanCancellation } from './detail/useScanCancellation';
 import { parseScanReportEvidence } from '@/features/saved-report/evidence';
 import './scan-detail-a1.css';
 import '@/features/scans/scan-journey-motion.css';
 
 const unavailableScope = ['live-scans', 'unavailable'] as const;
-
-function focusReportAnchor(id: string) {
-  const target = document.getElementById(id);
-  if (!target || target.closest('[hidden]')) return;
-  target.focus({ preventScroll: true });
-  target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
-}
 
 
 export function ScanDetailPage({ demo = false }: { demo?: boolean }) {
@@ -85,20 +73,8 @@ export function ScanDetailPage({ demo = false }: { demo?: boolean }) {
 
 function ScanDetailContent({ demo }: { demo: boolean }) {
   const { scanId = '' } = useParams();
-  const location = useLocation();
-  const navigationType = useNavigationType();
+  // Keep the router's layout effect ahead of the status retry focus effect.
   const navigate = useNavigate();
-  const [filter, setFilter] = useState('all');
-  const [coverageOpen, setCoverageOpen] = useState(true);
-  const handledAnchor = useRef(false);
-  const chatWidget = useRef<ScanChatWidgetControl>(null);
-  const chatOpener = useRef<HTMLAnchorElement>(null);
-  const [sourceNavigation, setSourceNavigation] = useState<{
-    category: ReportSourceCategory;
-    snapshot: ScanStatus;
-    session: string;
-    fromKey: string;
-  } | null>(null);
 
   const live = useLiveScanSession();
   const transport = demo ? fixtureScanTransport : (live?.transport ?? unavailableScanTransport);
@@ -159,13 +135,6 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   const tabbedReport = showSnapshot && !staleSnapshot && scan.data?.state === 'completed';
   const showSummary = tabbedReport && !demo && !!live;
   const showChat = !demo && !!live && showSnapshot && !staleSnapshot && !active;
-  const anchor = reportAnchor(location.hash);
-  const activeTab = anchor && (anchor.tab !== 'ai' || showSummary) ? anchor.tab : 'findings';
-  const anchorFocusId = anchor?.focusId;
-  const anchorCategory = anchor?.category;
-  const anchorTab = anchor?.tab;
-  const tabList = useRef<HTMLDivElement>(null);
-  const previousTab = useRef(activeTab);
 
   const realtime = useScanStatusHints({ demo, active, transport, queryClient, scanId, scope });
 
@@ -192,138 +161,37 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
       );
   const coverage: Array<ScanCoverage & { pendingPublication?: boolean }> =
     liveCoverage ?? reportData?.coverage ?? [];
-  const changeFilter = (value: string) => {
-    if (!staleSnapshot) setFilter(value);
-  };
-  const goToReportHash = (hash: string, intent?: 'source') => {
-    void navigate(
-      { pathname: location.pathname, search: location.search, hash },
-      { replace: location.hash === hash, state: intent },
-    );
-  };
-  const handleOverviewLink = (event: MouseEvent<HTMLDivElement>) => {
-    if (
-      !tabbedReport ||
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey ||
-      !(event.target instanceof Element)
-    )
-      return;
-    const hash = event.target.closest('a')?.getAttribute('href');
-    if (!hash || !reportAnchor(hash)) return;
-    event.preventDefault();
-    goToReportHash(hash);
-  };
-
-  const sourceNavigationCurrent = useCallback(() => {
-    if (
-      demo ||
-      !live ||
-      !showSnapshot ||
-      staleSnapshot ||
-      snapshotGuard.accessFailure ||
-      !snapshotGuard.retainable
-    )
-      return false;
-    const session = scanSession();
-    const current = queryClient.getQueryState<ScanStatus>([...live.scope, 'scan', scanId]);
-    return (
-      session.subject === live.scope[2] &&
-      session.generation === live.scope[1] &&
-      current?.status === 'success' &&
-      current.error === null &&
-      !current.isInvalidated &&
-      current.fetchStatus === 'idle' &&
-      current.dataUpdatedAt > 0 &&
-      current.data === scan.data
-    );
-  }, [demo, live, queryClient, scan.data, scanId, showSnapshot, snapshotGuard, staleSnapshot]);
-
-  // Back/Forward can revisit the very same history key. Reset on navigation, not on a re-render.
-  useEffect(() => {
-    handledAnchor.current = false;
-  }, [location.key, location.hash]);
-
-  useEffect(() => {
-    if (handledAnchor.current || !showSnapshot || staleSnapshot) return;
-    // New source clicks are fenced by the snapshot/session check below. A history visit is a deep link.
-    if (location.state === 'source' && navigationType !== 'POP') return;
-    if (location.hash === '#scan-report-chat' && showChat && sourceNavigationCurrent()) {
-      handledAnchor.current = true;
-      chatWidget.current?.open(chatOpener.current ?? undefined);
-      return;
-    }
-    if (!anchorFocusId || !document.getElementById(anchorFocusId)) return;
-    const targetFilter = anchorCategory ? filterForReportSource(anchorCategory, demo) : null;
-    if (targetFilter && filter !== targetFilter) {
-      setFilter(targetFilter);
-      return;
-    }
-    if (anchorTab === 'coverage' && !coverageOpen) {
-      setCoverageOpen(true);
-      return;
-    }
-    handledAnchor.current = true;
-    focusReportAnchor(anchorFocusId);
-  }, [
-    anchorCategory,
-    anchorFocusId,
-    anchorTab,
-    coverageOpen,
-    demo,
+  const {
+    location,
+    activeTab,
+    tabList,
+    chatWidget,
+    chatOpener,
     filter,
-    location.hash,
-    location.key,
-    location.state,
-    navigationType,
-    showChat,
+    coverageOpen,
+    changeFilter,
+    setCoverageOpen,
+    openCoverage,
+    activateTab,
+    handleOverviewLink,
+    handleOverviewFindings,
+    handleOverviewCoverage,
+    handleChatLink,
+    navigateSource,
+  } = useReportNavigation({
+    navigate,
+    demo,
+    live,
+    queryClient,
+    scanId,
+    snapshot: scan.data,
+    snapshotGuard,
     showSnapshot,
-    sourceNavigationCurrent,
     staleSnapshot,
-  ]);
-  const navigateSource = (category: ReportSourceCategory): boolean => {
-    if (!isReportSourceCategory(category) || !sourceNavigationCurrent() || !scan.data) return false;
-    const checks = scan.data.checks ?? (scan.data.check ? [scan.data.check] : []);
-    if (category === 'config' ? !scan.data.config : category !== 'all' && !checks.includes(category))
-      return false;
-    changeFilter(filterForReportSource(category, demo));
-    setSourceNavigation({
-      category,
-      snapshot: scan.data,
-      session: JSON.stringify(scanSession()),
-      fromKey: location.key,
-    });
-    goToReportHash(`#${reportSourceTargets[category]}`, 'source');
-    return true;
-  };
-  useEffect(() => {
-    if (!sourceNavigation || location.key === sourceNavigation.fromKey) return;
-    const target = reportSourceTargets[sourceNavigation.category];
-    if (
-      location.hash === `#${target}` &&
-      location.state === 'source' &&
-      sourceNavigationCurrent() &&
-      scan.data === sourceNavigation.snapshot &&
-      sourceNavigation.session === JSON.stringify(scanSession())
-    ) {
-      focusReportAnchor(reportSourceFocusId(sourceNavigation.category));
-    }
-    setSourceNavigation(null);
-  }, [sourceNavigation, location.key, location.hash, location.state, scan.data, sourceNavigationCurrent]);
-
-  useEffect(() => {
-    const changed = previousTab.current !== activeTab;
-    previousTab.current = activeTab;
-    // Back/Forward to a tab can remove the focused control (including a dropdown portal).
-    // Leave focus alone if the new section anchor or another visible control already owns it.
-    if (changed && tabbedReport && navigationType === 'POP' && document.activeElement === document.body) {
-      tabList.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
-    }
-  }, [activeTab, navigationType, tabbedReport]);
+    tabbedReport,
+    showSummary,
+    showChat,
+  });
 
   const statusDetails =
     showSnapshot && scan.data ? (
@@ -361,10 +229,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
       ref={chatOpener}
       className="scan-a1__chat-action"
       href="#scan-report-chat"
-      onClick={(event) => {
-        event.preventDefault();
-        if (sourceNavigationCurrent()) chatWidget.current?.open(event.currentTarget);
-      }}
+      onClick={handleChatLink}
     >
       Задать вопрос
     </a>
@@ -461,19 +326,13 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
           <Tabs.Root
             value={activeTab}
             activationMode="manual"
-            onValueChange={(value) => {
-              goToReportHash(`#scan-tab-${value}`);
-            }}
+            onValueChange={activateTab}
           >
             <div onClick={handleOverviewLink}>
               <ScanReportOverview
                 status={scan.data}
-                onShowFindings={(check) => {
-                  if (!tabbedReport) changeFilter(filterForReportSource(check, demo));
-                }}
-                onShowCoverage={() => {
-                  if (!tabbedReport) setCoverageOpen(true);
-                }}
+                onShowFindings={handleOverviewFindings}
+                onShowCoverage={handleOverviewCoverage}
               />
             </div>
             {tabbedReport ? (
@@ -494,7 +353,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                 <a href={`#${reportSourceTargets.all}`} onClick={() => changeFilter('all')}>
                   Находки и исправления
                 </a>
-                <a href={`#${reportCoverageIds.disclosure}`} onClick={() => setCoverageOpen(true)}>
+                <a href={`#${reportCoverageIds.disclosure}`} onClick={openCoverage}>
                   Что проверено
                 </a>
                 {chatLink}

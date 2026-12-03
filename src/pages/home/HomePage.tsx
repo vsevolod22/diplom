@@ -1,60 +1,22 @@
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  Box,
-  Fingerprint,
-  Layers3,
-  ScanLine,
-  ShieldAlert,
-  Sparkles,
-} from 'lucide-react';
-
-import { motion, useScroll, useTransform } from 'motion/react';
-import { useRef, useSyncExternalStore, type RefObject } from 'react';
+import { ArrowUpRight, ScanLine } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { HomeActionLinks } from './HomeActionLinks';
-import { HomeOutroLens } from './HomeFinalMotion';
-import { HeroVisual, ScrollBeam } from './HomeHeroVisual';
-import { HomeMagicCard } from './HomeHoverEffects';
-import { HomeExplorer } from './HomeExplorer';
-import { HomeNextSteps } from './HomeNextSteps';
+import { HomeHero } from './HomeHero';
+import { useHomeReducedMotion } from './homeMotion';
+
+// Keep the landing stylesheet order as sections acquire their own imports.
 import { HomeReportGuide } from './HomeReportGuide';
-import { HomeReveal } from './HomeReveal';
+import { HomePrimer } from './HomePrimer';
+import { HomeCases } from './HomeCases';
+import { HomeNextSteps } from './HomeNextSteps';
 import { HomeTagSwipe } from './HomeTagSwipe';
-import { HomeTextReveal } from './HomeTextReveal';
+import './HomeTextReveal.css';
 import { HomeTicker } from './HomeTicker';
+import { HomeOutro } from './HomeOutro';
 import './HomePage.css';
 import './HomeScanMotion.css';
 
-const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
-
-function subscribeReducedMotion(onChange: () => void) {
-  const query = window.matchMedia?.(reducedMotionQuery);
-  if (!query) return () => {};
-  if (query.addEventListener) {
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }
-  query.addListener(onChange);
-  return () => query.removeListener(onChange);
-}
-
-function readReducedMotion() {
-  return window.matchMedia?.(reducedMotionQuery).matches ?? true;
-}
-
-function PreviewSweep({ target }: { target: RefObject<HTMLDivElement | null> }) {
-  const { scrollYProgress } = useScroll({ target, offset: ['start 0.86', 'end 0.58'] });
-  const transform = useTransform(scrollYProgress, [0, 1], ['translateY(0%)', 'translateY(75%)']);
-
-  return <motion.div className="home__stack-sweep" style={{ transform }} aria-hidden="true" />;
-}
-
-
 export function HomePage() {
-  const reducedMotion = useSyncExternalStore(subscribeReducedMotion, readReducedMotion, () => true);
-  const previewStackRef = useRef<HTMLDivElement>(null);
-  const outroRef = useRef<HTMLElement>(null);
+  const reducedMotion = useHomeReducedMotion();
 
   return (
     <main className="home" id="home-top" tabIndex={-1}>
@@ -83,220 +45,22 @@ export function HomePage() {
           </nav>
         </header>
 
-        <section className="home__hero" aria-labelledby="home-title">
-          {reducedMotion ? null : (
-            <div className="home__hero-scan" aria-hidden="true"><ScrollBeam /></div>
-          )}
-          <div className="home__hero-copy">
-            <div className="home__eyebrow">
-              <span className="home__eyebrow-icon" aria-hidden="true">
-                <Sparkles size={15} />
-              </span>
-              Проверка контейнерных образов
-            </div>
-
-            <h1 id="home-title" className="home__title">
-              <span className="home__title-line">ОБРАЗ</span>
-              <span className="home__title-line home__title-second">
-                <span className="home__title-outline">НЕ</span>{' '}
-                <span className="home__title-acid">ЗНАЧИТ</span>
-              </span>
-              <span className="home__title-line">БЕЗОПАСНО.</span>
-            </h1>
-
-            <div className="home__hero-bottom">
-              <p className="home__lead">
-                Узнайте, что скрывает образ Docker Hub: уязвимости, возможные секреты и состав пакетов.
-                Находки и следующие шаги — в одном отчёте.
-              </p>
-              <HomeActionLinks placement="hero" />
-
-            </div>
-          </div>
-
-          <HeroVisual reducedMotion={reducedMotion}>
-            <div className="home__preview">
-              <div className="home__preview-top">
-                <div className="home__preview-dots" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
-                </div>
-                <span>IMAGE / EXPLORER</span>
-                <span className="home__preview-cross" aria-hidden="true">
-                  ✳
-                </span>
-              </div>
-              <div className="home__preview-body">
-                <div className="home__preview-label">
-                  <span className="home__label-spark" aria-hidden="true">
-                    ✳
-                  </span>{' '}
-                  СХЕМА ИССЛЕДОВАНИЯ
-                </div>
-                <div className="home__preview-heading">
-                  Что внутри
-                  <br />
-                  <em>образа?</em>
-                </div>
-                <p className="home__preview-note">Иллюстрация, не результат проверки</p>
-                <div className="home__stack-frame" ref={previewStackRef}>
-                  <ol
-                    className="home__preview-stack"
-                    aria-label="Этапы исследования: образ, слои, пакеты, находки"
-                  >
-                    <li className="home__stack-row">
-                      <span className="home__stack-number">01</span>
-                      <Box size={19} aria-hidden="true" />
-                      <span>Образ</span>
-                      <span className="home__stack-end" aria-hidden="true">↗</span>
-                    </li>
-                    <li className="home__stack-row">
-                      <span className="home__stack-number">02</span>
-                      <Layers3 size={19} aria-hidden="true" />
-                      <span>Слои</span>
-                      <span className="home__stack-end" aria-hidden="true">↗</span>
-                    </li>
-                    <li className="home__stack-row">
-                      <span className="home__stack-number">03</span>
-                      <Fingerprint size={19} aria-hidden="true" />
-                      <span>Пакеты</span>
-                      <span className="home__stack-end" aria-hidden="true">↗</span>
-                    </li>
-                    <li className="home__stack-row home__stack-row--accent">
-                      <span className="home__stack-number">04</span>
-                      <ShieldAlert size={19} aria-hidden="true" />
-                      <span>Находки</span>
-                      <span className="home__stack-end" aria-hidden="true">↗</span>
-                    </li>
-                  </ol>
-                  {!reducedMotion && <PreviewSweep target={previewStackRef} />}
-                </div>
-              </div>
-              <div className="home__preview-footer">
-                <span>DOCKER HUB</span>
-                <span>LINUX / AMD64</span>
-              </div>
-            </div>
-          </HeroVisual>
-          <a className="home__scroll" href="#approach">
-            Что проверяем <ArrowDownRight size={17} aria-hidden="true" />
-          </a>
-        </section>
+        <HomeHero reducedMotion={reducedMotion} />
       </div>
 
       <HomeTicker reducedMotion={reducedMotion} />
 
-      <section className="home__section home__container" id="approach" aria-labelledby="approach-title">
-        <div className="home__section-heading">
-          <div>
-            <p className="home__section-kicker">/ 01 — ПОДХОД</p>
-            <HomeTextReveal id="approach-title" variant="shutter" reducedMotion={reducedMotion}>
-              <span className="home__text-line">НЕ ДОВЕРЯЙ</span>
-              <br />
-              <span className="home__text-line">ОБЁРТКЕ.</span>
-            </HomeTextReveal>
-          </div>
-          <p>Важно не название образа, а то, что внутри.</p>
-        </div>
-        <div className="home__features">
-          <article className="home__feature home__feature--lime">
-            <div className="home__feature-top">
-              <span>01 / УЯЗВИМОСТИ</span>
-              <Layers3 size={25} aria-hidden="true" />
-            </div>
-            <HomeReveal className="home__feature-art home__feature-art--layers" reducedMotion={reducedMotion} inView>
-              <span />
-              <span />
-              <span />
-            </HomeReveal>
-            <div>
-              <h3>
-                Что требует
-                <br />
-                обновления.
-              </h3>
-              <p>Известные проблемы пакетов и версии исправлений — когда они есть в источнике.</p>
-            </div>
-          </article>
-          <article className="home__feature home__feature--violet">
-            <div className="home__feature-top">
-              <span>02 / СОСТАВ</span>
-              <Fingerprint size={25} aria-hidden="true" />
-            </div>
-            <HomeReveal className="home__feature-art home__feature-art--rings" reducedMotion={reducedMotion} inView>
-              <span />
-              <span />
-              <span />
-              <i>✳</i>
-              <b className="home__ring-sweep" />
-            </HomeReveal>
-            <div>
-              <h3>
-                Состав имеет
-                <br />
-                значение.
-              </h3>
-              <p>Пакеты и версии внутри сборки. Основа для осознанного обновления.</p>
-            </div>
-          </article>
-          <HomeMagicCard className="home__feature home__feature--dark" reducedMotion={reducedMotion}>
-            <div className="home__feature-top">
-              <span>03 / КОНТЕКСТ</span>
-              <ShieldAlert size={25} aria-hidden="true" />
-            </div>
-            <HomeReveal className="home__feature-art home__feature-art--signal" reducedMotion={reducedMotion} inView>
-              <span>!</span>
-              <i />
-              <i />
-              <i />
-            </HomeReveal>
-            <div>
-              <h3>
-                Риск, а не
-                <br />
-                догадка.
-              </h3>
-              <p>Возможный секрет нужно подтвердить. Пробелы проверки — не признак безопасности.</p>
-            </div>
-          </HomeMagicCard>
-        </div>
-      </section>
+      <HomePrimer reducedMotion={reducedMotion} />
 
       <HomeTagSwipe reducedMotion={reducedMotion} />
 
-      <section className="home__explore home__container" aria-labelledby="explore-title">
-        <div className="home__explore-intro">
-          <p className="home__section-kicker">/ 02 — ИССЛЕДУЙ ГЛУБЖЕ</p>
-          <HomeTextReveal id="explore-title" variant="scan" reducedMotion={reducedMotion}>
-            ПОД ПОВЕРХНОСТЬЮ.
-          </HomeTextReveal>
-        </div>
-        <HomeExplorer reducedMotion={reducedMotion} />
-      </section>
+      <HomeCases reducedMotion={reducedMotion} />
 
       <HomeReportGuide reducedMotion={reducedMotion} />
 
       <HomeNextSteps reducedMotion={reducedMotion} />
 
-      <section className="home__outro" aria-labelledby="outro-title" ref={outroRef}>
-        <div className="home__container home__outro-inner">
-          <HomeOutroLens target={outroRef} reducedMotion={reducedMotion} />
-          <p className="home__section-kicker">/ 04 — НАЧНИ ИССЛЕДОВАНИЕ</p>
-          <HomeTextReveal id="outro-title" variant="aperture" reducedMotion={reducedMotion}>
-            СМОТРИ
-            <br />
-            <em className="home__text-line">ГЛУБЖЕ.</em>
-          </HomeTextReveal>
-          <p className="home__outro-copy">
-            Начните с образа. Или посмотрите пример отчёта — без регистрации.
-          </p>
-          <HomeActionLinks placement="outro" />
-          <div className="home__back-top">
-            <a href="#home-top">Наверх ↑</a>
-          </div>
-        </div>
-      </section>
+      <HomeOutro reducedMotion={reducedMotion} />
     </main>
   );
 }
