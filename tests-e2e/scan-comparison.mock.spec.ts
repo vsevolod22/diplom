@@ -66,6 +66,13 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
 }) => {
   const rejected: string[] = [];
   const reads: URL[] = [];
+  const scanReadsSince = (start: number) => reads.slice(start)
+    .filter((url) => url.pathname.startsWith(`${list}/`))
+    .map((url) => {
+      const params = new URLSearchParams(url.search);
+      params.sort();
+      return params.size ? `${url.pathname}?${params}` : url.pathname;
+    });
   let missingCode = 404;
   await context.routeWebSocket('**/*', (socket) => socket.close());
   await context.route('**/*', async (route) => {
@@ -229,13 +236,52 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
   await expect(change.getByText('Сохранённые источники: nvd')).toBeVisible();
   await expect(change.getByText(/Сохранённые наборы источников различаются/)).toBeVisible();
   await expect(change.getByText(/нельзя установить, почему сканер/)).toBeVisible();
-  await page.getByRole('link', { name: 'Открыть CVE-2099-1001, example-web 1.0.0 в отчёте B' }).click();
+  const vulnEvidence = `/scans/${aId}#scan-evidence?kind=vuln&id=a-CVE-2099-1001`;
+  const vulnLink = page.getByRole('link', { name: 'Открыть CVE-2099-1001, example-web 1.0.0 в отчёте B' });
+  await expect(vulnLink).toHaveAttribute('href', vulnEvidence);
+  const expectedVulnReads = [
+    `${list}/${aId}`,
+    `${list}/${aId}/vuln?limit=50&sort=severity%3Adesc&view=report-v1`,
+    `${list}/${aId}/vuln?cursor=next%2Fopaque&limit=50&sort=severity%3Adesc&view=report-v1`,
+  ];
+  const vulnStart = reads.length;
+  await vulnLink.click();
+  await expect(page).toHaveURL(vulnEvidence);
   const evidenceHeading = page.getByRole('heading', { name: 'Находка из отчёта CVE' });
+  const selectedFinding = page.getByRole('list', { name: 'Выбранная находка' });
   await expect(evidenceHeading).toBeFocused();
-  await expect(page.getByRole('list', { name: 'Выбранная находка' })).toContainText('CVE-2099-1001');
-  await expect(page.getByRole('list', { name: 'Выбранная находка' })).not.toContainText('CVE-2099-1002');
+  await expect(selectedFinding).toContainText('CVE-2099-1001');
+  await expect(selectedFinding).not.toContainText('CVE-2099-1002');
+  expect(scanReadsSince(vulnStart)).toEqual(expectedVulnReads);
+
+  const reloadStart = reads.length;
   await page.reload();
-  await expect(page.getByRole('list', { name: 'Выбранная находка' })).toContainText('CVE-2099-1001');
+  await expect(selectedFinding).toContainText('CVE-2099-1001');
+  expect(scanReadsSince(reloadStart)).toEqual(expectedVulnReads);
+
+  const sbomEvidence = `/scans/${bId}#scan-evidence?kind=sbom&ecosystem=npm&name=example-web`;
+  const expectedSbomReads = [
+    `${list}/${bId}`,
+    `${list}/${bId}/sbom?limit=50&sort=name%3Aasc&view=report-v1`,
+  ];
+  const sbomRecord = page.getByRole('region', { name: 'Запись из SBOM' });
+  const sbomStart = reads.length;
+  await page.goto(`${sbomEvidence}&version=2.0.0`);
+  await expect(sbomRecord.locator('dd')).toHaveText(['example-web · npm', '2.0.0']);
+  expect(scanReadsSince(sbomStart)).toEqual(expectedSbomReads);
+
+  const mismatchedStart = reads.length;
+  await page.goto(`${sbomEvidence}&version=1.0.0`);
+  await expect(sbomRecord.getByText('Запись отчёта недоступна.', { exact: true })).toBeVisible();
+  await expect(sbomRecord.locator('dd')).toHaveCount(0);
+  expect(scanReadsSince(mismatchedStart)).toEqual(expectedSbomReads);
+
+  const malformedStart = reads.length;
+  await page.goto(`/scans/${aId}#scan-evidence?kind=vuln`);
+  await expect(page.getByRole('heading', { name: 'Запись из отчёта', exact: true })).toBeFocused();
+  await expect(page.getByText('Запись отчёта недоступна.', { exact: true })).toBeVisible();
+  await expect(selectedFinding).toHaveCount(0);
+  expect(scanReadsSince(malformedStart)).toEqual([]);
 
   for (const code of [404, 403]) {
     missingCode = code;
