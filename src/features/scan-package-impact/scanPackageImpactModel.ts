@@ -1,6 +1,6 @@
 import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { parseReleaseImages } from '@/features/release-verification/images';
-import { isSavedScan } from './scanComparison';
+import { isSavedScan } from '@/features/saved-report';
 import { lookupSavedPackages, type PackageLookup, type PackageSource } from '@/features/saved-package-lookup';
 import { type PackageQuery } from '@/features/saved-package-lookup/query';
 

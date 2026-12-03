@@ -22,7 +22,7 @@ import { ScanListIdentityError, type ScanStatus, type ScanTransport } from '@/sh
 import { Alert, Badge } from '@/shared/ui/scan-primitives';
 import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
 import { ScanBulletinChecklist } from './ScanBulletinChecklist';
-import { ScanPackageImpact } from './ScanPackageImpact';
+import { ScanPackageImpact } from '@/features/scan-package-impact';
 import { ScanReleaseVerification } from './ScanReleaseVerification';
 import { ScanFailureSummary } from './ScanFailureSummary';
 import { ScanSbomWatchPanel } from './ScanSbomWatchPanel';

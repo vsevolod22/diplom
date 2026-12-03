@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ScanPackageImpact } from '@/pages/scans/ScanPackageImpact';
+import { ScanPackageImpact } from '@/features/scan-package-impact';
 import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES } from '@/features/release-verification/images';
 import type { SbomRow } from '@/pages/scans/scanComparison';
 import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';

@@ -13,6 +13,7 @@ const FEATURES = new Set([
   'scan-create',
   'saved-report',
   'saved-package-lookup',
+  'scan-package-impact',
   'scan-history',
   'scan-status',
   'report-sources',
