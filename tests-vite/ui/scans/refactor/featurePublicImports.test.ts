@@ -14,6 +14,7 @@ const FEATURES = new Set([
   'saved-report',
   'saved-package-lookup',
   'scan-package-impact',
+  'scan-bulletin-checklist',
   'scan-history',
   'scan-status',
   'report-sources',

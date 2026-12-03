@@ -3,12 +3,12 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ScanBulletinChecklist } from '@/pages/scans/ScanBulletinChecklist';
+import { ScanBulletinChecklist } from '@/features/scan-bulletin-checklist';
 import {
   bulletinStorageKey,
   makeBulletinSheet,
   type BulletinDraft,
-} from '@/pages/scans/scanBulletinChecklistModel';
+} from '@/features/scan-bulletin-checklist/scanBulletinChecklistModel';
 import type { PackageQuery } from '@/features/saved-package-lookup/query';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { normalizeReportQuery } from '@/shared/api/scans/reportView';

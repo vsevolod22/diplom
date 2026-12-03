@@ -21,12 +21,11 @@ import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { ScanListIdentityError, type ScanStatus, type ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Alert, Badge } from '@/shared/ui/scan-primitives';
 import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
-import { ScanBulletinChecklist } from './ScanBulletinChecklist';
+import { ScanBulletinChecklist, type BulletinDraft } from '@/features/scan-bulletin-checklist';
 import { ScanPackageImpact } from '@/features/scan-package-impact';
 import { ScanReleaseVerification } from './ScanReleaseVerification';
 import { ScanFailureSummary } from './ScanFailureSummary';
 import { ScanSbomWatchPanel } from './ScanSbomWatchPanel';
-import type { BulletinDraft } from './scanBulletinChecklistModel';
 import './scan-workbench-v2.css';
 import '@/features/scans/scan-journey-motion.css';
 
