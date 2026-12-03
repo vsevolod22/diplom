@@ -81,7 +81,7 @@ test('browser GET fence rejects port 8080, credentials, other scans, arbitrary A
   assert.ok(runtimeSource.includes("this.request('/capabilities'"));
   assert.ok(runtimeSource.includes("'/targets'"));
   assert.ok(runtimeSource.includes("`/captures${cursor ? `?cursor=${cursor}` : ''}`"));
-  const runtimePanelSource = readFileSync(new URL('../src/features/scans/RuntimeScanPanel.tsx', import.meta.url), 'utf8');
+  const runtimePanelSource = readFileSync(new URL('../src/features/scans/ui/RuntimeScanPanel/RuntimeScanPanel.tsx', import.meta.url), 'utf8');
   assert.match(runtimePanelSource, /Promise\.all\(\[\s*transport\.capabilities\(abort\.signal\),\s*transport\.targets\(abort\.signal\),\s*transport\.history\(undefined, abort\.signal\),\s*\]\)/);
   for (const [suffix, category] of [['capabilities', 'runtime-capabilities'], ['targets', 'runtime-targets'], ['captures', 'runtime-captures']]) {
     const url = `${ORIGIN}/api/v1/browser/runtime/${suffix}`;
@@ -379,8 +379,8 @@ test('five new finish diagnostic reasons survive only finite response headers, n
 test('legacy manual selectors remain fail-closed on the new preference-authorized UI; chat still has one-click server envelopes', () => {
   const code = source();
   for (const old of ['Открыть чат и прочитать условия', 'Прочитать условия перевода', 'Разрешаю один запрос чата:', 'Разрешаю один запрос перевода:']) assert.equal(code.includes(old), false);
-  const chatUi = readFileSync(new URL('../src/features/report-chat/ui/ScanChatPanel.tsx', import.meta.url), 'utf8');
-  const translationUi = readFileSync(new URL('../src/features/advisory-translation/ui/AdvisoryTranslationPanel.tsx', import.meta.url), 'utf8');
+  const chatUi = readFileSync(new URL('../src/features/report-chat/ui/ScanChatPanel/ScanChatPanel.tsx', import.meta.url), 'utf8');
+  const translationUi = readFileSync(new URL('../src/features/advisory-translation/ui/AdvisoryTranslationPanel/AdvisoryTranslationPanel.tsx', import.meta.url), 'utf8');
   assert.equal(chatUi.includes("'Открыть чат'"), false);
   assert.ok(code.includes("name: 'Открыть чат', exact: true")); // Legacy live workflow is not qualification for the new UI.
   for (const text of ['scan-chat-send-help', 'Нажимая «Отправить вопрос», вы разрешаете один запрос:']) {
@@ -599,7 +599,7 @@ test('fresh owner login rejects reused/nonempty/wrong-owner contexts and changed
 test('actual completed-reply JSX heading matches all three exact native heading locators', () => {
   const require = createRequire(new URL('../server/api/package.json', import.meta.url));
   const ts = require('typescript');
-  const uiText = readFileSync(new URL('../src/features/report-chat/ui/ScanChatPanel.tsx', import.meta.url), 'utf8');
+  const uiText = readFileSync(new URL('../src/features/report-chat/ui/ScanChatPanel/ScanChatPanel.tsx', import.meta.url), 'utf8');
   const ui = ts.createSourceFile('ScanChatPanel.tsx', uiText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const headings = [];
   const findHeading = node => {

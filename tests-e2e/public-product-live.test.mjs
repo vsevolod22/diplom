@@ -523,7 +523,7 @@ test('progress acceptance requires all actual DOM facts; unknown or partial samp
 
 test('product chat composer is auto-open in current JSX while readiness metadata remains independently strict', () => {
   const source = readFileSync(new URL('./public-product-live.mjs', import.meta.url), 'utf8');
-  const ui = readFileSync(new URL('../src/features/report-chat/ui/ScanChatPanel.tsx', import.meta.url), 'utf8');
+  const ui = readFileSync(new URL('../src/features/report-chat/ui/ScanChatPanel/ScanChatPanel.tsx', import.meta.url), 'utf8');
   const openChat = source.slice(source.indexOf('      const openChat = async'), source.indexOf('      const readChat = async'));
   assert.equal(ui.includes("'Открыть чат'"), false); assert.ok(ui.includes('Генерация не проверена.'));
   assert.ok(openChat.includes("getByRole('textbox', { name: 'Вопрос чату', exact: true })"));
@@ -678,7 +678,7 @@ test('actual progress JSX uses durable outcomes plus a bounded local estimate, n
   };
   const labels = compile('../src/features/scans/scanStateLabels.ts');
   const estimate = compile('../src/features/scans/scanProgressEstimate.ts');
-  const { ScanProgressPanel } = compile('../src/features/scans/ScanProgressPanel.tsx', { './ScanProgressPanel.css': {}, './scanStateLabels': labels,
+  const { ScanProgressPanel } = compile('../src/features/scans/ui/ScanProgressPanel/ScanProgressPanel.tsx', { './ScanProgressPanel.css': {}, './scanStateLabels': labels,
     './scanProgressEstimate': estimate, './liveScanContext': { useLiveScanSession: () => null } });
   const { createElement } = require('react'); const { renderToStaticMarkup } = require('react-dom/server');
   const scan = { scanId: id, checks: [...CHECKS], state: 'running', percent: null,
@@ -711,7 +711,7 @@ test('progress native plan observes active, cancelled, reload and fresh-login UI
   assert.ok(source.includes('await observeProgress(own.page, id, true)'));
   assert.ok(source.includes('await observeProgress(own.page, after.scanId)'));
   assert.ok((source.match(/await observeProgress\(own.page, cancelled.after.scanId\)/g) ?? []).length >= 2);
-  const component = readFileSync(new URL('../src/features/scans/ScanProgressPanel.tsx', import.meta.url), 'utf8');
+  const component = readFileSync(new URL('../src/features/scans/ui/ScanProgressPanel/ScanProgressPanel.tsx', import.meta.url), 'utf8');
   for (const contract of ['Ход сканирования ${scan.scanId}', 'data-state={scan.state}', 'Оценка прогресса: ≈${percent}%', 'Получены итоги:', 'Счётчики проверок не предоставлены сервером.', 'Точное оставшееся время неизвестно.', 'Отсутствующие итоги не считаются успешными проверками.']) assert.ok(component.includes(contract), contract);
 });
 

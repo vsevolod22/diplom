@@ -4,7 +4,7 @@ import { webcrypto } from 'node:crypto';
 import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel';
+import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel/ScanChatPanel';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { createChatClient } from '@/shared/api/scans/llmChatClient';
 import type { ChatHistory } from '@/shared/api/scans/llmChatContract';

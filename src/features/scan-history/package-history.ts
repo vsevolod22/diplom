@@ -1,1 +1,1 @@
-export { ScanPackageHistory } from './ui/ScanPackageHistory';
+export { ScanPackageHistory } from './ui/ScanPackageHistory/ScanPackageHistory';

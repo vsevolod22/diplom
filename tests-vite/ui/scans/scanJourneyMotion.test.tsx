@@ -12,8 +12,8 @@ import {
   ReportAccordionContent,
   ReportAccordionItem,
   ReportAccordionTrigger,
-} from '@/features/scans/ReportAccordion';
-import { ScanProgressPanel } from '@/features/scans/ScanProgressPanel';
+} from '@/features/scans/ui/ReportAccordion/ReportAccordion';
+import { ScanProgressPanel } from '@/features/scans/ui/ScanProgressPanel/ScanProgressPanel';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
 import { ScanReportOverview } from '@/pages/scans/ScanReportOverview';

@@ -15,7 +15,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const folder = resolve(root, 'test-results/scan-select-sbom-focus');
 const variant = process.env.SBOM_FOCUS_VARIANT ?? 'production';
 assert(['baseline', 'production'].includes(variant));
-const sourcePath = resolve(root, 'src/features/scans/report/ui/controls/SbomReportControls.tsx');
+const sourcePath = resolve(root, 'src/features/scans/report/ui/controls/SbomReportControls/SbomReportControls.tsx');
 const focusSourcePath = resolve(root, 'src/features/scans/report/ui/controls/useReportControlFocus.ts');
 const require = createRequire(import.meta.url);
 const esbuild = createRequire(require.resolve('vite/package.json'))('esbuild');

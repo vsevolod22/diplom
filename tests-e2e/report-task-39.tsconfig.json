@@ -1,4 +1,4 @@
 {
   "extends": "../tsconfig.json",
-  "include": ["../src/pages/scans/ScanDetailPage.tsx", "../src/features/scans/report/sections.ts", "../src/features/scans/report/ui/CursorReportPager.tsx", "../src/shared/api/scans/scanTransport.ts", "../src/shared/api/scans/cveDbMetadata.ts", "../tests-vite/ui/scans/task39*.test.*", "../src/**/*.d.ts"]
+  "include": ["../src/pages/scans/ScanDetailPage.tsx", "../src/features/scans/report/sections.ts", "../src/features/scans/report/ui/CursorReportPager/CursorReportPager.tsx", "../src/shared/api/scans/scanTransport.ts", "../src/shared/api/scans/cveDbMetadata.ts", "../tests-vite/ui/scans/task39*.test.*", "../src/**/*.d.ts"]
 }

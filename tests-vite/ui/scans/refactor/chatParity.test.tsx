@@ -6,7 +6,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel';
+import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel/ScanChatPanel';
 import { ScanChatWidget } from '@/features/report-chat';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { saveReportPreferences } from '@/shared/api/preferences/reportPreferences';

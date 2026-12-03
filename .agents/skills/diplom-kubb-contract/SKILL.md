@@ -29,7 +29,7 @@ pnpm api:check
 node --test scripts/browser-api-codegen.test.mjs
 pnpm --filter @diplom/scan-api exec tsx --test src/scans/browser-scans.list.http.test.ts
 pnpm exec vitest run tests-vite/ui/scans/refactor/browserRequestClient.test.ts tests-vite/ui/scans/scanTransport.test.ts tests-vite/ui/scans/websiteBList.test.tsx tests-vite/ui/scans/scanListReloadRetry.test.tsx
-pnpm exec vitest run tests-vite/ui/scans/ScanTimelinePage.test.tsx tests-vite/ui/scans/scanComparisonScope.test.tsx src/features/scan-create/findActiveScan.test.ts src/features/scan-create/ActiveScanHint.test.tsx
+pnpm exec vitest run tests-vite/ui/scans/ScanTimelinePage.test.tsx tests-vite/ui/scans/scanComparisonScope.test.tsx src/features/scan-create/findActiveScan.test.ts src/features/scan-create/ui/ActiveScanHint/ActiveScanHint.test.tsx
 pnpm typecheck
 pnpm exec playwright test -c tests-e2e/playwright.config.ts auth.demo.spec.ts -g 'confirmed history'
 ```

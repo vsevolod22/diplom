@@ -6,11 +6,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanSummaryPanel } from '@/features/report-summary';
-import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel';
+import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel/ScanChatPanel';
 import { PaidProviderDisclosure } from '@/features/report-summary/disclosure';
-import { PaidProviderDisclosureContent } from '@/features/report-summary/ui/PaidProviderDisclosure';
-import { LlmUsagePanel } from '@/features/scans/LlmUsagePanel';
-import { ReportPreferencesPanel } from '@/features/auth/ReportPreferencesPanel';
+import { PaidProviderDisclosureContent } from '@/features/report-summary/ui/PaidProviderDisclosure/PaidProviderDisclosure';
+import { LlmUsagePanel } from '@/features/scans/ui/LlmUsagePanel/LlmUsagePanel';
+import { ReportPreferencesPanel } from '@/features/auth/ui/ReportPreferencesPanel/ReportPreferencesPanel';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { readReportPreferences, saveReportPreferences } from '@/shared/api/preferences/reportPreferences';
 import { createChatClient } from '@/shared/api/scans/llmChatClient';

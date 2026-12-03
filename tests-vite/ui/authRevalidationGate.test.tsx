@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
-import { LiveScanSession } from '@/features/scans/LiveScanSession';
+import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { revalidateBrowserSession } from '@/shared/api/auth/revalidateBrowserSession';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';

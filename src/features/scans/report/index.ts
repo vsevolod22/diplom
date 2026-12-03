@@ -1,2 +1,2 @@
-export { ReportCoverage } from './ui/ReportCoverage';
-export { ReportImageConfiguration } from './ui/ReportImageConfiguration';
+export { ReportCoverage } from './ui/ReportCoverage/ReportCoverage';
+export { ReportImageConfiguration } from './ui/ReportImageConfiguration/ReportImageConfiguration';

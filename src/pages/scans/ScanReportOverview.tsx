@@ -1,7 +1,7 @@
 import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { isActiveScanState } from '@/features/scan-status/state';
 import { reportCoverageIds } from '@/features/scans/report/navigation';
-import { ReportCount, type ReportCountUnit } from '@/features/scans/report/ui/ReportCount';
+import { ReportCount, type ReportCountUnit } from '@/features/scans/report/ui/ReportCount/ReportCount';
 import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 import type { ScanCheck, ScanStatus } from '@/shared/api/scans/scanTransport';
 import '@/features/scans/scan-journey-motion.css';

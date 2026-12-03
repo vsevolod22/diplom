@@ -1,1 +1,1 @@
-export { PaidProviderDisclosure } from './ui/PaidProviderDisclosure';
+export { PaidProviderDisclosure } from './ui/PaidProviderDisclosure/PaidProviderDisclosure';

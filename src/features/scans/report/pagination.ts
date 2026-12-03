@@ -1,2 +1,2 @@
-export { CursorReportPager } from './ui/CursorReportPager';
+export { CursorReportPager } from './ui/CursorReportPager/CursorReportPager';
 export { ReportIdentityError, type PageDescription } from './paginationContract';

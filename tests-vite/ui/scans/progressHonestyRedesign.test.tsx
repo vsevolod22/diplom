@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ScanProgressPanel } from '@/features/scans/ScanProgressPanel';
+import { ScanProgressPanel } from '@/features/scans/ui/ScanProgressPanel/ScanProgressPanel';
 import { parseCurrentStatus, scanChecks } from '@/shared/api/scans/scanTransport';
 
 const id = '00000000-0000-4000-8000-000000000044';

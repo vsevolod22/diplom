@@ -7,8 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   AdvisoryTranslationPanel,
   AdvisoryTranslationScope,
-} from '@/features/advisory-translation/ui/AdvisoryTranslationPanel';
-import { ReportPreferencesPanel } from '@/features/auth/ReportPreferencesPanel';
+} from '@/features/advisory-translation/ui/AdvisoryTranslationPanel/AdvisoryTranslationPanel';
+import { ReportPreferencesPanel } from '@/features/auth/ui/ReportPreferencesPanel/ReportPreferencesPanel';
 import { VulnAdvisoryCard } from '@/features/scans/report/advisory';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import {

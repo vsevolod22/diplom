@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { AccountBudgetPanel } from '@/features/auth/AccountBudgetPanel';
+import { AccountBudgetPanel } from '@/features/auth/ui/AccountBudgetPanel/AccountBudgetPanel';
 import {
   accountBudgetSchema,
   approximateBudgetRub,

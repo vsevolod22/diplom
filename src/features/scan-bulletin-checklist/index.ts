@@ -1,2 +1,2 @@
-export { ScanBulletinChecklist } from './ScanBulletinChecklist';
+export { ScanBulletinChecklist } from './ui/ScanBulletinChecklist/ScanBulletinChecklist';
 export type { BulletinDraft } from './scanBulletinChecklistModel';

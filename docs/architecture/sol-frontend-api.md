@@ -48,7 +48,7 @@
 
 **Единица миграции — один метод live-транспорта, не замена хука страницы.** История читает уже сохранённые сведения; ей не нужны ни команды, ни поток, ни обращения к внешнему сервису. У `listPage` есть и другие потребители: `ScanComparePage.tsx` и `ScanTimelinePage.tsx` используют `useScanListPages` без активного обновления, `src/features/scan-create/findActiveScan.ts` читает первую страницу. Это граница регрессии даже при неизменном JSX.
 
-**Вызов.** `src/features/scans/LiveScanSession.tsx` создаёт авторизованный транспорт с проверкой поколения. `src/pages/scans/ScanListPage.tsx` выбирает live/fixture/unavailable и привязывает дочернее чтение к scope. `src/features/scan-history/model/useScanListPages.ts` вызывает `transport.listPage(cursor, signal)`; только при отсутствии метода у реализации используется `list`. Это не fallback после ошибки `listPage`. В авторизованном транспорте `list()` — *другой сценарий*: полный обход страниц по 100 с пределом.
+**Вызов.** `src/features/scans/ui/LiveScanSession/LiveScanSession.tsx` создаёт авторизованный транспорт с проверкой поколения. `src/pages/scans/ScanListPage.tsx` выбирает live/fixture/unavailable и привязывает дочернее чтение к scope. `src/features/scan-history/model/useScanListPages.ts` вызывает `transport.listPage(cursor, signal)`; только при отсутствии метода у реализации используется `list`. Это не fallback после ошибки `listPage`. В авторизованном транспорте `list()` — *другой сценарий*: полный обход страниц по 100 с пределом.
 
 **На проводе и на сервере.** Для первой страницы запрос в точности `GET /api/v1/browser/scans?limit=50`; для следующей, например, `?limit=50&cursor=100%3A90`. Ни тела, ни `subject`, ни Bearer. Сессионную cookie `demo_session` с `HttpOnly` отправляет браузер. `BrowserScansController.list` (`scans/browser-scans.controller.ts:64–68`) ставит `Cache-Control: no-store`, получает `cursor`, `limit` как строки и делегирует `scans.list(this.identity(req), cursor, limit)`. `browserIdentity` проверяет допустимость браузерного запроса и пользователя; `ScansService.list` требует `scan:list`, принимает десятичный limit 1…100 без ведущего нуля (по умолчанию 50). Курсор — две положительные десятичные части до 15 цифр, `bound:last`; помимо формата проверяются безопасные целые и `last <= bound + 1`. Ошибка пагинации — 400 с `{ errorCode: 'INVALID_PAGINATION' }`; отсутствие ledger — 503 `SCANNER_UNAVAILABLE`. Владелец берётся из сессии, не из query.
 
@@ -129,7 +129,7 @@ pnpm api:check
 node --test scripts/browser-api-codegen.test.mjs
 pnpm --filter @diplom/scan-api exec tsx --test src/scans/browser-scans.list.http.test.ts
 pnpm exec vitest run tests-vite/ui/scans/refactor/browserRequestClient.test.ts tests-vite/ui/scans/scanTransport.test.ts tests-vite/ui/scans/websiteBList.test.tsx tests-vite/ui/scans/scanListReloadRetry.test.tsx
-pnpm exec vitest run tests-vite/ui/scans/ScanTimelinePage.test.tsx tests-vite/ui/scans/scanComparisonScope.test.tsx src/features/scan-create/findActiveScan.test.ts src/features/scan-create/ActiveScanHint.test.tsx
+pnpm exec vitest run tests-vite/ui/scans/ScanTimelinePage.test.tsx tests-vite/ui/scans/scanComparisonScope.test.tsx src/features/scan-create/findActiveScan.test.ts src/features/scan-create/ui/ActiveScanHint/ActiveScanHint.test.tsx
 pnpm typecheck
 pnpm exec playwright test -c tests-e2e/playwright.config.ts auth.demo.spec.ts -g 'confirmed history'
 ```

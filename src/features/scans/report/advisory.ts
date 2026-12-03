@@ -1,1 +1,1 @@
-export { VulnAdvisoryCard } from './ui/VulnAdvisoryCard';
+export { VulnAdvisoryCard } from './ui/VulnAdvisoryCard/VulnAdvisoryCard';

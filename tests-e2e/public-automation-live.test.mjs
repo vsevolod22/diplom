@@ -940,7 +940,7 @@ test('actual updated summary client existing() uses passive GET only, decodes sa
   result = { status: 404, value: { errorCode: 'SCAN_NOT_FOUND' } }; await assert.rejects(client.existing(context, new AbortController().signal));
   result = { status: 200, value: { ...reply, reportVersion: 'f'.repeat(64) } }; await assert.rejects(client.existing(context, new AbortController().signal));
   assert.deepEqual(calls, ['GET', 'GET', 'GET', 'GET']);
-  const ui = readFileSync(new URL('../src/features/report-summary/ui/ScanSummaryPanel.tsx', import.meta.url), 'utf8');
+  const ui = readFileSync(new URL('../src/features/report-summary/ui/ScanSummaryPanel/ScanSummaryPanel.tsx', import.meta.url), 'utf8');
   const require = createRequire(new URL('../server/api/package.json', import.meta.url)), ts = require('typescript');
   const file = ts.createSourceFile('ScanSummaryPanel.tsx', ui, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const find = (node, predicate) => {

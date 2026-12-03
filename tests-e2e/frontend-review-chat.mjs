@@ -303,7 +303,7 @@ const fixturePreflight = preflight();
 await writeFile(`${output}/preflight.json`, JSON.stringify(fixturePreflight, null, 2));
 console.log('STATIC PREFLIGHT PASS: current source context/history/reply/usage and actual codec→parser; synthetic only');
 if (process.argv.includes('--preflight-only')) process.exit(0);
-const observedPaths = ['src/pages/scans/ScanDetailPage.tsx', 'src/features/scans/report/sections/ScanReportSections.tsx',
+const observedPaths = ['src/pages/scans/ScanDetailPage.tsx', 'src/features/scans/report/sections/ScanReportSections/ScanReportSections.tsx',
   'src/shared/api/scans/llmUsageClient.ts', 'src/shared/api/scans/scanTransport.ts', 'src/shared/api/auth/scanSession.ts',
   'tests-e2e/task16-chat-browser.r5-final.mjs', 'tests-e2e/task16-chat-browser.r5-final-managed.mjs',
   'tests-e2e/task16-chat-browser.independent.vite.mjs', 'tests-e2e/task16-chat-browser.session.ts'];
@@ -344,7 +344,7 @@ try {
   await writeFile(`${output}/results.json`, JSON.stringify(evidence, null, 2));
   await writeFile(`${output}/requests.json`, JSON.stringify(requests, null, 2));
   const localFiles = (await readdir(output)).filter(name => /\.(json|ndjson|yaml|png|txt)$/.test(name) && name !== 'manifest.json').map(name => `${output}/${name}`);
-  const files = await Promise.all([...new Set([...observedPaths, 'src/pages/scans/ScanDetailPage.tsx', 'src/features/scans/report/sections/ScanReportSections.tsx',
+  const files = await Promise.all([...new Set([...observedPaths, 'src/pages/scans/ScanDetailPage.tsx', 'src/features/scans/report/sections/ScanReportSections/ScanReportSections.tsx',
     'tests-e2e/task16-chat-browser.r5-final.mjs', 'tests-e2e/task16-chat-browser.r5-final-managed.mjs', 'tests-e2e/task16-chat-browser.independent.vite.mjs',
     'tests-e2e/task16-chat-browser.session.ts', ...localFiles])].map(fileIdentity));
   await writeFile(`${output}/manifest.json`, JSON.stringify({ candidate: evidence.candidate, files, selfExcluded: true }, null, 2));

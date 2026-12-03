@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { LlmUsagePanel, LifetimeBudgetDetails } from '@/features/scans/LlmUsagePanel';
+import { LlmUsagePanel, LifetimeBudgetDetails } from '@/features/scans/ui/LlmUsagePanel/LlmUsagePanel';
 import { ScanSummaryPanel } from '@/features/report-summary';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { createUsageClient, usageSchema, type UsageBinding } from '@/shared/api/scans/llmUsageClient';

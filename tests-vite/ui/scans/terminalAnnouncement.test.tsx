@@ -5,7 +5,7 @@ import { StrictMode } from 'react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
-import { ScanStatusAnnouncement } from '@/features/scans/ScanStatusAnnouncement';
+import { ScanStatusAnnouncement } from '@/features/scans/ui/ScanStatusAnnouncement/ScanStatusAnnouncement';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';

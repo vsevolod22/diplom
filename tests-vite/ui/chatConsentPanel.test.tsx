@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
-import { ChatConsentPanel } from '@/features/auth/ChatConsentPanel';
+import { ChatConsentPanel } from '@/features/auth/ui/ChatConsentPanel/ChatConsentPanel';
 import { saveChatConsent } from '@/shared/api/auth/chatConsent';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 

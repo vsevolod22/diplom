@@ -8,10 +8,10 @@ import { ScanChatWidget, type ScanChatWidgetControl } from '@/features/report-ch
 
 import { sourceTransport, status } from './llmChatFixtures';
 
-const css = readFileSync(resolve('src/features/report-chat/ui/scan-chat-widget.css'), 'utf8');
+const css = readFileSync(resolve('src/features/report-chat/ui/ScanChatWidget/scan-chat-widget.css'), 'utf8');
 const lifecycle = vi.hoisted(() => ({ mounted: vi.fn(), unmounted: vi.fn() }));
 // Widget ownership/retention only; the composer and ChatView are not under test here.
-vi.mock('@/features/report-chat/ui/ScanChatPanel', () => ({
+vi.mock('@/features/report-chat/ui/ScanChatPanel/ScanChatPanel', () => ({
   ScanChatPanel: function RetainedPanel() {
     const [draft, setDraft] = useState('');
     useEffect(() => { lifecycle.mounted(); return () => { lifecycle.unmounted(); }; }, []);

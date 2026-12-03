@@ -1,1 +1,1 @@
-export { ScanReleaseVerification } from './ScanReleaseVerification';
+export { ScanReleaseVerification } from './ui/ScanReleaseVerification/ScanReleaseVerification';

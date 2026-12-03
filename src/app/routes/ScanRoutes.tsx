@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
-import { LiveScanSession } from '@/features/scans/LiveScanSession';
+import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { PasswordResetPage } from '@/pages/auth/PasswordResetPage';
 import { SiteLayout } from '../../widgets/layout/SiteLayout';
 import { RouteErrorBoundary } from './RouteErrorBoundary';

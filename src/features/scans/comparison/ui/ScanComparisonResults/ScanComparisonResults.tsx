@@ -1,0 +1,116 @@
+import { useId, useMemo, useState, type ReactNode } from 'react';
+import {
+  canReassessCve,
+  compareCveReassessment,
+  compareInventories,
+  compareVulnerabilities,
+  type ScanSnapshot,
+  evaluateReleaseDecision,
+} from '../../analysis';
+import { pinnedTarget } from '@/features/saved-report/target';
+import { CveDelta, type Reassessment } from '../CveDelta/CveDelta';
+import { SbomDelta } from '../SbomDelta/SbomDelta';
+import { ScanPackageComparison } from '../ScanPackageComparison/ScanPackageComparison';
+import { ScanPassport } from '../ScanPassport/ScanPassport';
+import { ScanReleaseSummary } from '../ScanReleaseSummary/ScanReleaseSummary';
+
+export function ScanComparisonResults({
+  snapshots: [a, b],
+  listPath,
+  selectors,
+  actions,
+  reassessment,
+  followup,
+  supplement,
+}: {
+  snapshots: readonly [ScanSnapshot, ScanSnapshot];
+  listPath: string;
+  selectors: readonly [string | undefined, string | undefined];
+  actions: ReactNode;
+  reassessment: Reassessment;
+  followup?: ReactNode;
+  supplement?: ReactNode;
+}) {
+  const [mode, setMode] = useState<'categories' | 'packages'>('categories');
+  const outputId = useId();
+  const reevaluating = reassessment.active;
+  const targetA = pinnedTarget(a.status);
+  const targetB = pinnedTarget(b.status);
+  const canSwitchMode = !reevaluating && targetA && targetB && targetA.digest !== targetB.digest;
+  const cve = useMemo(
+    () => (reevaluating ? compareCveReassessment(a, b) : compareVulnerabilities(a, b)),
+    [a, b, reevaluating],
+  );
+  const inventory = useMemo(() => compareInventories(a, b), [a, b]);
+  const releaseDecision = useMemo(
+    () => evaluateReleaseDecision([a, b], cve, reevaluating),
+    [a, b, cve, reevaluating],
+  );
+  const reports = {
+    A: `${listPath}/${encodeURIComponent(a.status.scanId)}`,
+    B: `${listPath}/${encodeURIComponent(b.status.scanId)}`,
+  };
+  const offerReassessment = !reevaluating && !cve.delta && canReassessCve(a, b);
+  const categories = (
+    <div className="scan-compare__columns">
+      <CveDelta result={cve} reassessment={reassessment} offerReassessment={offerReassessment} />
+      <SbomDelta result={inventory} />
+    </div>
+  );
+
+  return (
+    <>
+      {releaseDecision ? (
+        <ScanReleaseSummary
+          decision={releaseDecision}
+          snapshots={[a, b]}
+          inventory={inventory}
+          reports={reports}
+        />
+      ) : null}
+      <section className="scan-compare__builds" aria-labelledby="compare-builds">
+        <header className="scan-compare__builds-heading">
+          <h2 id="compare-builds">Сборки A → B</h2>
+          {actions}
+        </header>
+        <div className="scan-compare__columns">
+          <ScanPassport side="A" snapshot={a} listPath={listPath} selector={selectors[0]} />
+          <ScanPassport side="B" snapshot={b} listPath={listPath} selector={selectors[1]} />
+        </div>
+      </section>
+      {followup}
+      {canSwitchMode ? (
+        <div className="scan-compare-mode">
+          <div className="scan-compare-mode__controls" role="group" aria-label="Режим сравнения">
+            <button
+              type="button"
+              aria-controls={outputId}
+              aria-pressed={mode === 'categories'}
+              onClick={() => setMode('categories')}
+            >
+              По категориям
+            </button>
+            <button
+              type="button"
+              aria-controls={outputId}
+              aria-pressed={mode === 'packages'}
+              onClick={() => setMode('packages')}
+            >
+              По пакетам
+            </button>
+          </div>
+          <div id={outputId}>
+            {mode === 'packages' ? (
+              <ScanPackageComparison cve={cve} inventory={inventory} reports={reports} />
+            ) : (
+              categories
+            )}
+          </div>
+        </div>
+      ) : (
+        categories
+      )}
+      {supplement}
+    </>
+  );
+}

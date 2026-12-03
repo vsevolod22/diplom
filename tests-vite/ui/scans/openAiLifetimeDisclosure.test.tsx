@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { PaidProviderDisclosure } from '@/features/report-summary/disclosure';
-import { PaidProviderDisclosureContent } from '@/features/report-summary/ui/PaidProviderDisclosure';
+import { PaidProviderDisclosureContent } from '@/features/report-summary/ui/PaidProviderDisclosure/PaidProviderDisclosure';
 import {
   MODULEAPI_COST_BASIS,
   MODULEAPI_MODEL,

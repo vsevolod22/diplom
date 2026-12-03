@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
-import { ScanStatusAnnouncement } from '@/features/scans/ScanStatusAnnouncement';
+import { ScanStatusAnnouncement } from '@/features/scans/ui/ScanStatusAnnouncement/ScanStatusAnnouncement';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { createAuthorizedScanTransport, ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { LiveScanContext } from '@/features/scans/liveScanContext';

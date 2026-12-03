@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ScanReportSections } from '@/features/scans/report/sections';
-import { SbomExportButton } from '@/features/scans/report/ui/SbomExportButton';
+import { SbomExportButton } from '@/features/scans/report/ui/SbomExportButton/SbomExportButton';
 import type { CheckedSbom } from '@/features/saved-report';
 import * as exporter from '@/features/scans/report/model/sbomExport';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImageSearchSessions, type ImageSearchPage } from '../../../server/api/src/scans/image-search';
-import { LiveScanSession } from '@/features/scans/LiveScanSession';
+import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 import { publicImageReference, PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';

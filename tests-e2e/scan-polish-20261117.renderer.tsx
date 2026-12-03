@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { ScanProgressPanel } from '@/features/scans/ScanProgressPanel';
+import { ScanProgressPanel } from '@/features/scans/ui/ScanProgressPanel/ScanProgressPanel';
 import {
   ReportAccordion,
   ReportAccordionItem,
   ReportAccordionTrigger,
   ReportAccordionContent,
-} from '@/features/scans/ReportAccordion';
+} from '@/features/scans/ui/ReportAccordion/ReportAccordion';
 
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 import '@/app/styles/index.css';

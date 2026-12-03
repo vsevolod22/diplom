@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel';
+import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel/ScanChatPanel';
 import { createChatClient } from '@/shared/api/scans/llmChatClient';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { MODULEAPI_COST_BASIS, MODULEAPI_MODEL, moduleApiDisclosureSchema } from '@/shared/api/scans/llmPublicContract';
@@ -14,7 +14,7 @@ const adapter = vi.hoisted(() => ({ submits: [] as Array<(() => void) | undefine
 // Controller/view wiring only. Deliberately do not duplicate composer validation or
 // disabled/repeat guards: even a stale callback must meet the real mutate fences.
 // Actual rich-text keys are covered separately by composer unit/Chromium regressions.
-vi.mock('@/features/report-chat/ui/ChatMarkdownComposer', () => ({
+vi.mock('@/features/report-chat/ui/ChatMarkdownComposer/ChatMarkdownComposer', () => ({
   ChatMarkdownComposer: (props: { value: string; onChange(value: string): void; onSubmit?(): void;
     textareaRef: RefObject<HTMLElement | null>; disabled?: boolean; invalid?: boolean; describedBy?: string }) => {
     adapter.submits.push(props.onSubmit);

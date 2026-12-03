@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { QueryClient } from '@tanstack/react-query';
-import { ScanChatPanel } from '../src/features/report-chat/ui/ScanChatPanel';
+import { ScanChatPanel } from '../src/features/report-chat/ui/ScanChatPanel/ScanChatPanel';
 import { scanSession, transitionScanSession } from '../src/shared/api/auth/scanSession';
 import { ChatError, createChatClient } from '../src/shared/api/scans/llmChatClient';
 import type { ScanStatus, ScanTransport } from '../src/shared/api/scans/scanTransport';

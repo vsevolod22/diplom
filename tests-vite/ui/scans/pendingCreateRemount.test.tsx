@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LiveScanSession } from '@/features/scans/LiveScanSession';
+import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';

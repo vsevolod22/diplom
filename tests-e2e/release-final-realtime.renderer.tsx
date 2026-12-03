@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { LiveScanSession } from '../src/features/scans/LiveScanSession';
+import { LiveScanSession } from '../src/features/scans/ui/LiveScanSession/LiveScanSession';
 import { ScanCreatePage } from '../src/pages/scans/ScanCreatePage';
 import { ScanDetailPage } from '../src/pages/scans/ScanDetailPage';
 import { scanSession } from '../src/shared/api/auth/scanSession';

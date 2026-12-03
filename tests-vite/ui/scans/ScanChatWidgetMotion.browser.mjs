@@ -14,7 +14,7 @@ const folder = resolve(root, 'test-results/release-final-20261114/widget-motion'
 const require = createRequire(import.meta.url);
 const esbuild = createRequire(require.resolve('vite/package.json'))('esbuild');
 const expect = playwrightExpect.configure({ timeout: 1500 });
-const paths = ['src/features/report-chat/ui/ScanChatWidget.tsx', 'src/features/report-chat/ui/scan-chat-widget.css'];
+const paths = ['src/features/report-chat/ui/ScanChatWidget/ScanChatWidget.tsx', 'src/features/report-chat/ui/ScanChatWidget/scan-chat-widget.css'];
 const receipt = { startedAt: new Date().toISOString(), cases: [], errors: [], denied: [], scope: 'actual widget/CSS; mock retained panel; no real composer, API, env or live site' };
 let server, browser, context, watchdog;
 
@@ -52,7 +52,7 @@ before(async () => {
     loader: { '.css': 'css' }, logLevel: 'silent',
     plugins: [{ name: 'isolated-retained-panel', setup(build) {
       build.onLoad({ filter: /ScanChatPanel\.tsx$/ }, args => {
-        assert.equal(resolve(args.path), resolve(root, 'src/features/report-chat/ui/ScanChatPanel.tsx'));
+        assert.equal(resolve(args.path), resolve(root, 'src/features/report-chat/ui/ScanChatPanel/ScanChatPanel.tsx'));
         replacements++;
         return { contents: panel, loader: 'tsx', resolveDir: root };
       });

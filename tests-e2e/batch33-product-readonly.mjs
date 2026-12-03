@@ -32,12 +32,12 @@ const binding = (a, b) => ['scanId', 'digest', 'platform', 'reportVersion'].ever
 export const REVIEW_SOURCE = Object.freeze([...new Set([...SHARED_TOOL_SOURCE,
   'tests-e2e/batch33-product-readonly.mjs', 'tests-e2e/batch33-product-readonly.test.mjs',
   'src/pages/scans/ScanReportOverview.tsx', 'src/pages/scans/detail/useReportNavigation.ts',
-  'src/features/scans/report/sections/ScanReportSections.tsx',
-  'src/features/scans/report/sections/VulnReport.tsx', 'src/features/scans/report/sections/SbomReport.tsx',
-  'src/features/scans/report/sections/SecretReport.tsx', 'src/features/scans/report/sections/reportSectionModel.ts',
-  'src/features/scans/report/ui/VulnAdvisoryCard.tsx',
-  'src/features/report-sources/ui/ReportRemediation.tsx', 'src/features/report-sources/ui/LlmFindingDetails.tsx',
-  'src/features/report-sources/ui/ReportSourceLink.tsx',
+  'src/features/scans/report/sections/ScanReportSections/ScanReportSections.tsx',
+  'src/features/scans/report/sections/VulnReport/VulnReport.tsx', 'src/features/scans/report/sections/SbomReport/SbomReport.tsx',
+  'src/features/scans/report/sections/SecretReport/SecretReport.tsx', 'src/features/scans/report/model/reportSectionModel.ts',
+  'src/features/scans/report/ui/VulnAdvisoryCard/VulnAdvisoryCard.tsx',
+  'src/features/report-sources/ui/ReportRemediation/ReportRemediation.tsx', 'src/features/report-sources/ui/LlmFindingDetails/LlmFindingDetails.tsx',
+  'src/features/report-sources/ui/ReportSourceLink/ReportSourceLink.tsx',
   'src/features/report-sources/model/reportSourceNavigation.ts',
 ])].sort());
 export async function reviewFingerprint() {

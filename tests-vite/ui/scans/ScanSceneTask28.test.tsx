@@ -1,9 +1,9 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
-import { GlowEffect } from '@/features/scans/GlowEffect';
-import { MagicCard } from '@/features/scans/MagicCard';
-import { ScanScene } from '@/features/scans/ScanScene';
+import { GlowEffect } from '@/features/scans/ui/GlowEffect/GlowEffect';
+import { MagicCard } from '@/features/scans/ui/MagicCard/MagicCard';
+import { ScanScene } from '@/features/scans/ui/ScanScene/ScanScene';
 
 afterEach(cleanup);
 

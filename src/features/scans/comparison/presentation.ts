@@ -1,4 +1,4 @@
-export { ScanComparisonResults } from './ui/ScanComparisonResults';
-export { ScanConfigComparison } from './ui/ScanConfigComparison';
-export { ScanFindingFollowup } from './ui/ScanFindingFollowup';
-export { ScanPairNote } from './ui/ScanPairNote';
+export { ScanComparisonResults } from './ui/ScanComparisonResults/ScanComparisonResults';
+export { ScanConfigComparison } from './ui/ScanConfigComparison/ScanConfigComparison';
+export { ScanFindingFollowup } from './ui/ScanFindingFollowup/ScanFindingFollowup';
+export { ScanPairNote } from './ui/ScanPairNote/ScanPairNote';

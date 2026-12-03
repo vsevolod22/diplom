@@ -12,7 +12,7 @@ import { chatApi, sourceTransport, status } from './llmChatFixtures';
 // These are widget/transport lifecycle tests, NOT BlockNote rendering tests.
 // The explicit lightweight textarea adapter supplies controlled Markdown and focus
 // only; real contenteditable behavior is covered by BlockNoteChatComposer.test.tsx.
-vi.mock('@/features/report-chat/ui/ChatMarkdownComposer', () => ({
+vi.mock('@/features/report-chat/ui/ChatMarkdownComposer/ChatMarkdownComposer', () => ({
   ChatMarkdownComposer: (props: {
     value: string;
     onChange(value: string): void;

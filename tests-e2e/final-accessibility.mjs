@@ -95,7 +95,7 @@ try {
           return `import React from 'react';
           import { createRoot } from 'react-dom/client';
           import { flushSync } from 'react-dom';
-          import { ScanStatusAnnouncement } from '/src/features/scans/ScanStatusAnnouncement.tsx';
+          import { ScanStatusAnnouncement } from '/src/features/scans/ui/ScanStatusAnnouncement/ScanStatusAnnouncement.tsx';
           export async function probe() {
             const host = document.createElement('div');
             document.body.append(host);

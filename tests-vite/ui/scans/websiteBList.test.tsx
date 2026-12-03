@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useScanListPages } from '@/features/scan-history';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
-import { LiveScanSession } from '@/features/scans/LiveScanSession';
+import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { LiveScanContext } from '@/features/scans/liveScanContext';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { createAuthorizedScanTransport, ScanAccessError } from '@/shared/api/scans/httpScanTransport';

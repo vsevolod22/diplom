@@ -1,1 +1,1 @@
-export { ScanReportSections } from './sections/ScanReportSections';
+export { ScanReportSections } from './sections/ScanReportSections/ScanReportSections';

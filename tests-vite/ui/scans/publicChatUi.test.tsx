@@ -3,7 +3,7 @@ import './mockChatEditor';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel';
+import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel/ScanChatPanel';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { createAuthorizedScanTransport } from '@/shared/api/scans/httpScanTransport';
 import { ChatError, createChatClient } from '@/shared/api/scans/llmChatClient';

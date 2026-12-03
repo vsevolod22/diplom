@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider, focusManager, onlineManager } from '@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ScanDependencyPath, type ScanDependencyPathSource } from '@/features/scans/report/ui/ScanDependencyPath';
+import { ScanDependencyPath, type ScanDependencyPathSource } from '@/features/scans/report/ui/ScanDependencyPath/ScanDependencyPath';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';

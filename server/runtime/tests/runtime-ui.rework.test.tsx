@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { generateKeyPairSync } from 'node:crypto';
-import { RuntimeScanPanel } from '../../../src/features/scans/RuntimeScanPanel.js';
+import { RuntimeScanPanel } from '../../../src/features/scans/ui/RuntimeScanPanel/RuntimeScanPanel.js';
 import { scanSession, transitionScanSession } from '../../../src/shared/api/auth/scanSession.js';
 import { project } from '../../broker/src/projection.js';
 import { createHistoricalPackage } from '../src/operator-package.js';

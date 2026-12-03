@@ -1,7 +1,7 @@
 {
   "extends": "../../tsconfig.json",
   "include": [
-    "../../src/features/scans/RuntimeScanPanel.tsx",
+    "../../src/features/scans/ui/RuntimeScanPanel/RuntimeScanPanel.tsx",
     "../../src/shared/api/scans/runtimeTransport.ts",
     "../../src/pages/scans/ScanCreatePage.tsx"
   ]

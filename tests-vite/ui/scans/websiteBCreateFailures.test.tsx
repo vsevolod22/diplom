@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { LiveScanSession } from '@/features/scans/LiveScanSession';
+import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 const target = 'registry-1.docker.io/library/node:18-alpine';

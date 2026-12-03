@@ -39,7 +39,8 @@ const REPORT_CONTROLS_DIRECTORY = `${REPORT_DIRECTORY}ui/controls/`;
 const REPORT_SECTIONS_ENTRY = `${REPORT_DIRECTORY}sections.ts`;
 const REPORT_SECTIONS_DIRECTORY = `${REPORT_DIRECTORY}sections/`;
 const REPORT_ADVISORY_ENTRY = `${REPORT_DIRECTORY}advisory.ts`;
-const REPORT_ADVISORY_COMPONENT = `${REPORT_DIRECTORY}ui/VulnAdvisoryCard.tsx`;
+const REPORT_ADVISORY_COMPONENT = `${REPORT_DIRECTORY}ui/VulnAdvisoryCard/VulnAdvisoryCard.tsx`;
+const REPORT_SECTION_MODEL = `${REPORT_DIRECTORY}model/reportSectionModel.ts`;
 const SAVED_TARGET = 'src/features/saved-report/target.ts';
 const SBOM_ROW = 'src/features/saved-report/sbom-row.ts';
 const COMPARISON_VALUE_MODULES = new Set([
@@ -64,7 +65,7 @@ const PUBLIC_ENTRIES = new Set([
   'src/features/saved-report/evidence.ts',
   'src/features/saved-report/record.ts',
   'src/features/saved-package-lookup/query.ts',
-  'src/features/saved-package-lookup/ecosystem-select.tsx',
+  'src/features/saved-package-lookup/ecosystem-select.ts',
   'src/features/scan-history/timeline.ts',
   'src/features/scan-history/package-history.ts',
   'src/features/release-verification/images.ts',
@@ -163,7 +164,7 @@ function importViolation(importer: string, target: string) {
   }
   if (
     !importer.startsWith(REPORT_DIRECTORY) &&
-    (target.startsWith(REPORT_SECTIONS_DIRECTORY) || target === REPORT_ADVISORY_COMPONENT)
+    (target.startsWith(REPORT_SECTIONS_DIRECTORY) || target === REPORT_SECTION_MODEL || target === REPORT_ADVISORY_COMPONENT)
   ) {
     return 'Use the public report sections or advisory entry instead of a private component';
   }
@@ -272,6 +273,16 @@ function findStaticRuntimePaths(
   });
 }
 
+it('keeps feature JSX in named component folders', () => {
+  const outliers = productionFileNames().map(projectPath).filter((path) => {
+    if (!path.startsWith('src/features/') || !path.endsWith('.tsx')) return false;
+    const segments = path.split('/');
+    const fileName = segments.pop();
+    return fileName !== `${segments.pop()}.tsx`;
+  });
+  expect(outliers).toEqual([]);
+});
+
 it('keeps shared UI modules in component groups, without a flat root or a global barrel', () => {
   const flatModules = productionFileNames().map(projectPath).filter((path) => /^src\/shared\/ui\/[^/]+$/.test(path));
   expect(flatModules).toEqual([]);
@@ -282,7 +293,7 @@ it('keeps the summary panel and its CSS off static paths from disclosure and acc
     [SUMMARY_DISCLOSURE_ENTRY, ACCOUNT_ROUTE],
     (path) =>
       path === 'src/features/report-summary/index.ts' ||
-      path === 'src/features/report-summary/ui/ScanSummaryPanel.tsx',
+      path === 'src/features/report-summary/ui/ScanSummaryPanel/ScanSummaryPanel.tsx',
     (request) => /(?:^|\/)scan-summary-panel\.css$/i.test(request),
   );
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
@@ -347,7 +358,7 @@ it('keeps comparison presentation out of shared reads and non-comparison routes'
 it('keeps report sections out of browser entries and the exact advisory view', () => {
   const eagerPaths = findStaticRuntimePaths(
     [MAIN_ENTRY, ADMIN_ENTRY, REPORT_ADVISORY_ENTRY],
-    (path) => path === REPORT_SECTIONS_ENTRY || path.startsWith(REPORT_SECTIONS_DIRECTORY),
+    (path) => path === REPORT_SECTIONS_ENTRY || path === REPORT_SECTION_MODEL || path.startsWith(REPORT_SECTIONS_DIRECTORY),
     () => false,
   );
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);

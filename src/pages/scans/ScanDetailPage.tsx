@@ -23,8 +23,8 @@ import { ScanShell } from '@/widgets/scan-shell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 
 
-import { ScanStatusAnnouncement } from '@/features/scans/ScanStatusAnnouncement';
-import { ScanProgressPanel } from '@/features/scans/ScanProgressPanel';
+import { ScanStatusAnnouncement } from '@/features/scans/ui/ScanStatusAnnouncement/ScanStatusAnnouncement';
+import { ScanProgressPanel } from '@/features/scans/ui/ScanProgressPanel/ScanProgressPanel';
 import { scanCheckLabels, scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';

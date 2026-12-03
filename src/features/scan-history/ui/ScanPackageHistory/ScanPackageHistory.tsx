@@ -1,0 +1,248 @@
+import { useId, useMemo, type FormEvent } from 'react';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
+import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
+import type { ScanTransport } from '@/shared/api/scans/scanTransport';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { Alert } from '@/shared/ui/feedback/Alert';
+import { Button } from '@/shared/ui/actions/Button';
+import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
+import { EcosystemSelect } from '@/features/saved-package-lookup/ecosystem-select';
+import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
+import { selectPackageHistorySample, type PackageRecord } from '../../model/packageHistorySample';
+import type { TimelineEntry } from '../../model/scanTimeline';
+import { usePackageHistoryLookup, type PackageHistoryRun } from '../../model/usePackageHistoryLookup';
+import './scan-package-history.css';
+
+const utcDate = new Intl.DateTimeFormat('ru-RU', {
+  dateStyle: 'medium',
+  timeStyle: 'medium',
+  timeZone: 'UTC',
+});
+const gapReason = {
+  'not-checked': 'У последней записи нет подтверждённого результата SBOM.',
+  'not-found': 'Сохранённая проверка или её SBOM недоступны.',
+  unconfirmed: 'Не удалось подтвердить сборку или загрузить полный SBOM.',
+} as const;
+
+function UtcTime({ iso }: { iso: string }) {
+  return <time dateTime={iso}>{utcDate.format(new Date(iso))} UTC</time>;
+}
+
+function HistoryRecord({ row, first, demo }: { row: PackageRecord; first: boolean; demo: boolean }) {
+  const { entry, source, lookup, exact } = row;
+  const report = `${demo ? '/demo' : ''}/scans/${encodeURIComponent(source.scanId)}`;
+  const canLink = lookup.kind === 'verified' || lookup.reason === 'not-checked';
+  return (
+    <li data-result={lookup.kind === 'unavailable' ? 'gap' : exact ? 'found' : 'absent'}>
+      <h3>
+        {lookup.kind === 'unavailable'
+          ? 'Нет достоверного SBOM'
+          : exact
+            ? 'Точная версия найдена'
+            : 'Точная версия не обнаружена'}
+      </h3>
+      {first ? (
+        <p className="scan-package-history__first">
+          Версия впервые обнаружена среди проверенных в этой выборке.
+        </p>
+      ) : null}
+      {lookup.kind === 'unavailable' ? (
+        <p>{gapReason[lookup.reason]}</p>
+      ) : !exact && lookup.versions.length ? (
+        <p>
+          Обнаружены другие версии: <code>{lookup.versions.map(({ version }) => version).join(', ')}</code>
+        </p>
+      ) : null}
+      <p className="scan-timeline__meta scan-package-history__identity">
+        <span>
+          Digest: <code>{entry.digest}</code>
+        </span>
+        <span>
+          Платформа: <code>{source.platform}</code>
+        </span>
+      </p>
+      <p className="scan-timeline__meta">
+        {entry.date?.kind === 'checked' ? 'Время проверки (история): ' : 'Дата записи в истории: '}
+        {entry.date ? <UtcTime iso={entry.date.iso} /> : 'недоступна'}
+      </p>
+      <p className="scan-timeline__meta">
+        Дата SBOM: {lookup.kind === 'verified' ? <UtcTime iso={lookup.checkedAt} /> : 'недоступна'}
+      </p>
+      {canLink ? (
+        <WorkbenchLink
+          to={exact ? `${report}${scanReportEvidenceHash({ kind: 'sbom', row: exact })}` : report}
+          aria-label={
+            exact
+              ? `Открыть точную версию в SBOM: ${exact.name} ${exact.version}, проверка ${source.scanId}`
+              : `Открыть полный отчёт: ${source.scanId}`
+          }
+        >
+          {exact ? 'Открыть точную версию в SBOM' : 'Открыть полный отчёт'}
+        </WorkbenchLink>
+      ) : null}
+    </li>
+  );
+}
+
+type PackageHistoryInfo = {
+  builds: number;
+  hasOlder: boolean;
+  unverified: number;
+  demo: boolean;
+};
+
+export function ScanPackageHistory({
+  entries,
+  repository,
+  platform,
+  transport,
+  scope,
+  ...info
+}: PackageHistoryInfo & {
+  entries: readonly TimelineEntry[];
+  repository: string;
+  platform: string;
+  transport: ScanTransport;
+  scope: readonly unknown[];
+}) {
+  const id = useId();
+  const sample = useMemo(
+    () => selectPackageHistorySample(entries, repository, platform),
+    [entries, repository, platform],
+  );
+  const lookup = usePackageHistoryLookup(sample, transport, scope, id);
+
+  return <ScanPackageHistoryView {...info} id={id} sampleSize={sample.length} {...lookup} />;
+}
+
+function ScanPackageHistoryView({
+  id,
+  sampleSize,
+  builds,
+  hasOlder,
+  unverified,
+  demo,
+  current,
+  stale,
+  invalid,
+  editQuery,
+  submit,
+}: PackageHistoryInfo & {
+  id: string;
+  sampleSize: number;
+  current: PackageHistoryRun | null;
+  stale: boolean;
+  invalid: boolean;
+  editQuery: () => void;
+  submit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+}) {
+  const pending = current?.kind === 'pending';
+  const first = current?.kind === 'done' ? current.rows.findIndex(({ exact }) => exact) : -1;
+  const gaps =
+    current?.kind === 'done' ? current.rows.filter(({ lookup }) => lookup.kind === 'unavailable').length : 0;
+
+  return (
+    <section className="scan-timeline__track scan-package-history" aria-labelledby={`${id}-heading`}>
+      <header>
+        <h2 id={`${id}-heading`}>История версии пакета</h2>
+        <p className="scan-timeline__status">
+          Только загруженная история выбранного репозитория и платформы: {sampleSize} из {builds} digest.
+          Берём до {PACKAGE_LOOKUP_LIMIT} самых недавних уникальных digest: по одной последней записи с
+          итоговым статусом на каждый digest.
+        </p>
+        {builds > sampleSize ? (
+          <p className="scan-timeline__status">За пределами лимита: {builds - sampleSize} digest.</p>
+        ) : null}
+        {hasOlder ? (
+          <p className="scan-timeline__status">Незагруженные ранние страницы не входят в выборку.</p>
+        ) : null}
+        {unverified > 0 ? (
+          <p className="scan-timeline__status">
+            Во всей загруженной истории исключено записей без подтверждённой сборки: {unverified}.
+          </p>
+        ) : null}
+      </header>
+      <form
+        className="scan-package-history__form"
+        onChange={editQuery}
+        onSubmit={(event) => void submit(event)}
+      >
+        <p id={`${id}-hint`} className="scan-timeline__status">
+          Укажите имя и точную версию как в SBOM. Поиск читает только сохранённые отчёты.
+        </p>
+        <div className="scan-package-history__fields">
+          <label>
+            Экосистема
+            <EcosystemSelect placeholder="Выберите экосистему" />
+          </label>
+          <label>
+            Имя пакета
+            <input
+              name="packageName"
+              required
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby={invalid ? `${id}-error` : `${id}-hint`}
+            />
+          </label>
+          <label>
+            Точная версия
+            <input
+              name="version"
+              required
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby={invalid ? `${id}-error` : `${id}-hint`}
+            />
+          </label>
+        </div>
+        {invalid ? (
+          <Alert id={`${id}-error`} role="alert">
+            Укажите имя (до 128 символов) и версию (до 80 символов) без пробелов внутри.
+          </Alert>
+        ) : null}
+        <Button type="submit" variant="secondary" aria-disabled={pending || undefined}>
+          Найти версию
+        </Button>
+        <InlineStatus className="scan-timeline__status">
+          {pending
+            ? 'Проверяем сохранённые SBOM…'
+            : current?.kind === 'done'
+              ? `Достоверных SBOM: ${current.rows.length - gaps} из ${current.rows.length}. Пробелов: ${gaps}.`
+              : stale
+                ? 'Выбор или загруженная история изменились. Запустите поиск заново.'
+                : ''}
+        </InlineStatus>
+        {current?.kind === 'failed' ? (
+          <Alert role="alert" tone="warning">
+            {current.error instanceof ScanAccessError
+              ? current.error.status === 401
+                ? 'Сессия больше не действует. Войдите заново, чтобы проверить сохранённые SBOM.'
+                : 'Сохранённые отчёты недоступны этому аккаунту.'
+              : 'Не удалось проверить сохранённые SBOM. Запустите поиск ещё раз.'}
+          </Alert>
+        ) : null}
+      </form>
+      {current?.kind === 'done' ? (
+        <div className="scan-package-history__results">
+          <p>
+            Результаты для{' '}
+            <code>
+              {current.query.name} {current.query.version}
+            </code>{' '}
+            ({current.query.ecosystem})
+          </p>
+          <p className="scan-timeline__status">
+            От старых к новым по порядку записей в хронологии, а не по дате SBOM. По этой выборке нельзя
+            определить, когда версия появилась в образе.
+          </p>
+          <ol className="scan-timeline__entries" role="list" aria-label="Версия пакета по сборкам">
+            {current.rows.map((row, index) => (
+              <HistoryRecord key={row.entry.scanId} row={row} first={index === first} demo={demo} />
+            ))}
+          </ol>
+        </div>
+      ) : null}
+    </section>
+  );
+}

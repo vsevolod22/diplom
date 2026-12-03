@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { createRef } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ChatMarkdownComposer } from '@/features/report-chat/ui/ChatMarkdownComposer';
+import { ChatMarkdownComposer } from '@/features/report-chat/ui/ChatMarkdownComposer/ChatMarkdownComposer';
 import { scanChatInputFeedback } from '@/features/report-chat/model/scanChatInputFeedback';
 import { validChatText } from '@/shared/api/scans/llmChatContract';
 

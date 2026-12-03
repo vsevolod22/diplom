@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { LiveScanSession } from '@/features/scans/LiveScanSession';
+import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
 import { parseCurrentStatus, parseScanStatus } from '@/shared/api/scans/scanTransport';

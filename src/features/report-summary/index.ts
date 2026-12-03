@@ -1,1 +1,1 @@
-export { ScanSummaryPanel } from './ui/ScanSummaryPanel';
+export { ScanSummaryPanel } from './ui/ScanSummaryPanel/ScanSummaryPanel';

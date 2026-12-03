@@ -1,1 +1,1 @@
-export { ScanPackageImpact } from './ScanPackageImpact';
+export { ScanPackageImpact } from './ui/ScanPackageImpact/ScanPackageImpact';

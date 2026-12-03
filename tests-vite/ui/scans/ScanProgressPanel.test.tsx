@@ -6,8 +6,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ScanProgressPanel } from '@/features/scans/ScanProgressPanel';
-import { ScanStatusAnnouncement } from '@/features/scans/ScanStatusAnnouncement';
+import { ScanProgressPanel } from '@/features/scans/ui/ScanProgressPanel/ScanProgressPanel';
+import { ScanStatusAnnouncement } from '@/features/scans/ui/ScanStatusAnnouncement/ScanStatusAnnouncement';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
@@ -23,10 +23,10 @@ import {
 vi.mock('@/widgets/scan-shell', () => ({
   ScanShell: ({ children }: { children: ReactNode }) => <main>{children}</main>,
 }));
-vi.mock('@/features/scans/MagicCard', () => ({
+vi.mock('@/features/scans/ui/MagicCard/MagicCard', () => ({
   MagicCard: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
-vi.mock('@/features/scans/ScanScene', () => ({ ScanScene: () => null }));
+vi.mock('@/features/scans/ui/ScanScene/ScanScene', () => ({ ScanScene: () => null }));
 vi.mock('@/features/report-summary', () => ({ ScanSummaryPanel: () => null }));
 vi.mock('@/features/scans/report/sections', () => ({
   ScanReportSections: () => <p>Отдельные сохранённые результаты</p>,
@@ -382,7 +382,7 @@ it('keeps native parser percent null and refuses an unreviewed progress shape', 
 });
 
 it('isolates static indeterminate styles from scroll progress and preserves forced-color support without animation', () => {
-  const css = readFileSync('src/features/scans/ScanProgressPanel.css', 'utf8');
+  const css = readFileSync('src/features/scans/ui/ScanProgressPanel/ScanProgressPanel.css', 'utf8');
   expect(css).not.toContain('.scan-a1__progress');
   // The static unknown-work pattern needs no reduced-motion exception or local animation.
   expect(css).not.toMatch(/(?:animation|transition)\s*:/);

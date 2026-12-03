@@ -12,9 +12,9 @@ import {
   UserRound,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { AccountBudgetPanel } from '@/features/auth/AccountBudgetPanel';
-import { ChatConsentPanel } from '@/features/auth/ChatConsentPanel';
-import { ReportPreferencesPanel, type ReportPreferencesSuspension } from '@/features/auth/ReportPreferencesPanel';
+import { AccountBudgetPanel } from '@/features/auth/ui/AccountBudgetPanel/AccountBudgetPanel';
+import { ChatConsentPanel } from '@/features/auth/ui/ChatConsentPanel/ChatConsentPanel';
+import { ReportPreferencesPanel, type ReportPreferencesSuspension } from '@/features/auth/ui/ReportPreferencesPanel/ReportPreferencesPanel';
 import { logoutDemoUser, submitDemoCredentials } from '@/shared/api/auth/demoAuth';
 import { BROWSER_SESSION_QUERY_KEY, readBrowserSession } from '@/shared/api/auth/readBrowserSession';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
