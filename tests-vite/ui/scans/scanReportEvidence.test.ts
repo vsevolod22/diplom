@@ -54,6 +54,15 @@ describe('scan report evidence links', () => {
     });
   });
 
+  it.each([
+    { ecosystem: 'deb', name: 'example-web', version: '2.0.0' },
+    { ecosystem: 'npm', name: 'Example-web', version: '2.0.0' },
+  ] as const)('does not substitute an SBOM row for $ecosystem / $name / $version', async (row) => {
+    await expect(
+      loadScanReportEvidence(fixtureScanTransport, compareDemoIds.b, { kind: 'sbom', row }, signal()),
+    ).resolves.toBeNull();
+  });
+
   it.each([new ScanNotFoundError(), new ScanAccessError(403)])(
     'conceals unavailable reports (%s)',
     async (error) => {
