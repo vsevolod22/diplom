@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { reportSourceTargets } from '@/features/report-sources/navigation';
-import { ScanSelect } from '@/shared/ui/ScanSelect';
+import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 
 export function ScanFindingsSection({
   demo,

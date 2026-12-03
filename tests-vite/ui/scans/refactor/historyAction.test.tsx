@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, type FormEvent } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { GuardedButton } from '@/shared/ui/GuardedButton';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 
 afterEach(cleanup);
 

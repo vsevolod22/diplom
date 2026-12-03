@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { REPORT_LIMITS, type ReportLimit } from '@/shared/api/scans/reportView';
-import { ScanSelect } from '@/shared/ui/ScanSelect';
+import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 import { SORT_LABELS } from './reportControlLabels';
 import { useReportControlFocus } from './useReportControlFocus';
 

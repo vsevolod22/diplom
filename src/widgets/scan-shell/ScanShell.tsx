@@ -6,7 +6,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { logoutDemoUser } from '@/shared/api/auth/demoAuth';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
-import { Alert } from '@/shared/ui/scan-primitives';
+import { Alert } from '@/shared/ui/feedback/Alert';
 
 export function ScanShell({ demo, children, compact = false }: { demo: boolean; children: ReactNode; compact?: boolean }) {
   const { pathname } = useLocation();

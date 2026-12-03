@@ -1,6 +1,7 @@
 import { Box } from 'lucide-react';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
-import { Alert } from '@/shared/ui/scan-primitives';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
+import { Alert } from '@/shared/ui/feedback/Alert';
 
 export function ScanListAnnouncement({
   canAnnounce,
@@ -14,11 +15,9 @@ export function ScanListAnnouncement({
   showEmptyHistory: boolean;
 }) {
   return (
-    <p
+    <InlineStatus
       className="sr-only"
-      role="status"
       aria-live="polite"
-      aria-atomic="true"
       aria-label="Загрузка списка проверок"
     >
       {canAnnounce
@@ -30,7 +29,7 @@ export function ScanListAnnouncement({
             ? `Загружено проверок: ${scanCount}.`
             : ''
         : ''}
-    </p>
+    </InlineStatus>
   );
 }
 

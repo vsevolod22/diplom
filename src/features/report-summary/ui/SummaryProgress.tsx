@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Activity } from 'lucide-react';
-import { InlineStatus } from '@/shared/ui/InlineStatus';
-import { TextLoadingSkeleton } from '@/shared/ui/TextLoadingSkeleton';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { TextLoadingSkeleton } from '@/shared/ui/loading/TextLoadingSkeleton';
 
 const summaryPhases = {
   context: 'Проверяем доступность разбора',

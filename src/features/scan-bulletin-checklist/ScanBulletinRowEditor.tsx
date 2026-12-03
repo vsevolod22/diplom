@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from 'react';
 
-import { Button } from '@/shared/ui/scan-primitives';
-import { ScanSelect } from '@/shared/ui/ScanSelect';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { Button } from '@/shared/ui/actions/Button';
+import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import {
   manualBulletinTarget,
   type BulletinCandidate,

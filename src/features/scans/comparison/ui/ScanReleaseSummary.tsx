@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { reportCoverageIds } from '@/features/scans/report/navigation';
 import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
@@ -15,7 +15,7 @@ import {
 } from '../analysis';
 import { parsePackageQuery } from '@/features/saved-package-lookup/query';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
-import { Button } from '@/shared/ui/scan-primitives';
+import { Button } from '@/shared/ui/actions/Button';
 import '../styles/scan-release-summary.css';
 
 type Reports = Readonly<Record<'A' | 'B', string>>;

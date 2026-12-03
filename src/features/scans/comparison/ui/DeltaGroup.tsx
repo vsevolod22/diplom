@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { GuardedButton } from '@/shared/ui/GuardedButton';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 
 export function DeltaGroup<T extends { key: string }>({
   label,

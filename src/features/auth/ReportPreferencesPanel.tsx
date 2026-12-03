@@ -14,7 +14,7 @@ import {
   type ReportPreferencesInput,
 } from '@/shared/api/preferences/reportPreferences';
 import { PaidProviderDisclosure } from '@/features/report-summary/disclosure';
-import { Button } from '@/shared/ui/scan-primitives';
+import { Button } from '@/shared/ui/actions/Button';
 import './ReportPreferencesPanel.css';
 
 type Choice = Pick<ReportPreferencesInput, 'language' | 'autoSummary'>;

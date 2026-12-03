@@ -1,6 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { GuardedButton } from '@/shared/ui/GuardedButton';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { ChevronDown } from 'lucide-react';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';

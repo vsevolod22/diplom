@@ -1,8 +1,8 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
-import { InlineStatus } from '@/shared/ui/InlineStatus';
-import { Button } from '@/shared/ui/scan-primitives';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { Button } from '@/shared/ui/actions/Button';
 import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from './images';
 import { matchReleaseImages } from './releaseImageVerification';
 import { ScanReleaseCoverage } from './ScanReleaseCoverage';

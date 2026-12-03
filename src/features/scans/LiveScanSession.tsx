@@ -8,7 +8,7 @@ import { scanSession } from '@/shared/api/auth/scanSession';
 import { useScanSession } from '@/shared/api/auth/useScanSession';
 import { useSessionRecovery } from '@/shared/api/auth/useSessionRecovery';
 import { createAuthorizedScanTransport } from '@/shared/api/scans/httpScanTransport';
-import { RouteLoading } from '@/shared/ui/RouteLoading';
+import { RouteLoading } from '@/shared/ui/loading/RouteLoading';
 import { LiveScanContext } from './liveScanContext';
 import './scan-list-guest.css';
 

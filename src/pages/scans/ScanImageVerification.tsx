@@ -1,8 +1,8 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
-import { InlineStatus } from '@/shared/ui/InlineStatus';
-import { Button } from '@/shared/ui/scan-primitives';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { Button } from '@/shared/ui/actions/Button';
 import { pinnedTarget } from '@/features/saved-report/target';
 import './scan-image-verification.css';
 

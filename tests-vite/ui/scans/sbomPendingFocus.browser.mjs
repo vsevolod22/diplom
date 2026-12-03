@@ -29,7 +29,7 @@ import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {ScanReportSections} from '@/features/scans/report/sections';
 import {SbomReportControls} from '@/features/scans/report/controls';
-import {ScanSelect} from '@/shared/ui/ScanSelect';
+import {ScanSelect} from '@/shared/ui/fields/ScanSelect';
 const digest='sha256:'+'a'.repeat(64), image='registry-1.docker.io/library/alpine@'+digest, checkedAt='2026-11-02T00:00:00.000Z';
 const checked={check:'sbom',coverage:'image',outcome:'checked',scannerVersion:'synthetic',checkedAt,componentCount:1};
 const status={scanId:'synthetic-focus-only',state:'completed',digest,imageReference:image,platform:'linux/amd64',checks:['sbom'],perCheck:{sbom:checked}};

@@ -5,7 +5,8 @@ import type { ReactNode } from 'react';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { ReportCursorResetError, ReportQueryError, ReportViewContractError } from '@/shared/api/scans/reportView';
 import { CveReportContractError } from '@/shared/api/scans/cveDbMetadata';
-import { Alert, Button } from '@/shared/ui/scan-primitives';
+import { Alert } from '@/shared/ui/feedback/Alert';
+import { Button } from '@/shared/ui/actions/Button';
 import { ReportIdentityError, type PageDescription } from '../paginationContract';
 import { ReportPageNavigation } from './ReportPageNavigation';
 

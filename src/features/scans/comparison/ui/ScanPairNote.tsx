@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Button } from '@/shared/ui/scan-primitives';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import '../styles/scan-comparison.css';
 import '../styles/scan-pair-note.css';
 
@@ -71,7 +71,6 @@ function PairNoteEditor({ storageKey }: { storageKey?: string }) {
   const dirty = note.draft !== note.saved;
 
   function save() {
-    if (!canSave) return;
     try {
       if (storageKey !== undefined) {
         window.localStorage.setItem(storageKey, JSON.stringify({ version: NOTE_VERSION, text: note.draft }));
@@ -92,7 +91,6 @@ function PairNoteEditor({ storageKey }: { storageKey?: string }) {
   }
 
   function remove() {
-    if (!canDelete) return;
     try {
       if (storageKey !== undefined) window.localStorage.removeItem(storageKey);
       setNote({ ...emptyNote, message: 'Заметка удалена.' });
@@ -133,12 +131,12 @@ function PairNoteEditor({ storageKey }: { storageKey?: string }) {
         {note.draft.length} / {NOTE_LIMIT} знаков
       </p>
       <div className="scan-compare__actions">
-        <Button type="button" className="workbench-v2__primary" aria-disabled={!canSave} onClick={save}>
+        <GuardedButton variant="primary" className="workbench-v2__primary" aria-disabled={!canSave} onClick={save}>
           Сохранить заметку
-        </Button>
-        <Button type="button" variant="secondary" aria-disabled={!canDelete} onClick={remove}>
+        </GuardedButton>
+        <GuardedButton variant="secondary" aria-disabled={!canDelete} onClick={remove}>
           Удалить заметку
-        </Button>
+        </GuardedButton>
       </div>
       <p className="scan-pair-note__status" role="status">
         {note.message || (dirty ? 'Есть несохранённые правки.' : '')}

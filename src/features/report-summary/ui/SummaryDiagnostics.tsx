@@ -1,7 +1,7 @@
 import type { RefCallback } from 'react';
 import type { PaidDisclosure } from '@/shared/api/scans/llmPublicContract';
 import type { SummaryError, SummaryFailureDiagnostic } from '@/shared/api/scans/llmSummaryClient';
-import { Button } from '@/shared/ui/scan-primitives';
+import { Button } from '@/shared/ui/actions/Button';
 import { PaidProviderDisclosure } from './PaidProviderDisclosure';
 
 type Props = {

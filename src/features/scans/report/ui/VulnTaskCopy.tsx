@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { VulnFinding } from '@/shared/api/scans/scanTransport';
-import { Button } from '@/shared/ui/scan-primitives';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { formatVulnTaskText } from '../model/formatVulnTaskText';
 import '../styles/vuln-task-copy.css';
 
@@ -9,7 +9,6 @@ function TaskPreview({ text }: { text: string }) {
   const [status, setStatus] = useState<'idle' | 'pending' | 'copied' | 'failed'>('idle');
 
   async function copyText() {
-    if (status === 'pending') return;
     setStatus('pending');
     try {
       await navigator.clipboard.writeText(text);
@@ -23,9 +22,9 @@ function TaskPreview({ text }: { text: string }) {
     <div className="vuln-task-copy__preview">
       <label htmlFor={textId}>Текст для задачи</label>
       <textarea id={textId} rows={6} readOnly value={text} />
-      <Button type="button" variant="secondary" onClick={copyText} aria-disabled={status === 'pending'}>
+      <GuardedButton variant="secondary" onClick={copyText} aria-disabled={status === 'pending'}>
         Скопировать текст
-      </Button>
+      </GuardedButton>
       <span role="status">
         {status === 'pending'
           ? 'Копирование…'

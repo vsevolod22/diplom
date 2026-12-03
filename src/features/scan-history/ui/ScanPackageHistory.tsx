@@ -1,9 +1,10 @@
 import { useId, useMemo, type FormEvent } from 'react';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
-import { InlineStatus } from '@/shared/ui/InlineStatus';
-import { Alert, Button } from '@/shared/ui/scan-primitives';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { Alert } from '@/shared/ui/feedback/Alert';
+import { Button } from '@/shared/ui/actions/Button';
 import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
 import { EcosystemSelect } from '@/features/saved-package-lookup/ecosystem-select';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';

@@ -145,6 +145,9 @@ function importViolation(importer: string, target: string) {
   if (importer.startsWith('src/features/') && target.startsWith('src/widgets/')) {
     return 'Features must not import widgets';
   }
+  if (importer.startsWith('src/shared/ui/') && target.startsWith('src/pages/')) {
+    return 'Shared UI components must not import pages';
+  }
   if (importer.startsWith('src/shared/') && (target.startsWith('src/features/') || target.startsWith('src/widgets/'))) {
     return 'Shared modules must not import features or widgets';
   }
@@ -268,6 +271,11 @@ function findStaticRuntimePaths(
     return path ? [path.join(' → ')] : [];
   });
 }
+
+it('keeps shared UI modules in component groups, without a flat root or a global barrel', () => {
+  const flatModules = productionFileNames().map(projectPath).filter((path) => /^src\/shared\/ui\/[^/]+$/.test(path));
+  expect(flatModules).toEqual([]);
+});
 
 it('keeps the summary panel and its CSS off static paths from disclosure and account', () => {
   const eagerPaths = findStaticRuntimePaths(

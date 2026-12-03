@@ -1,4 +1,4 @@
-import { Button } from '@/shared/ui/scan-primitives';
+import { Button } from '@/shared/ui/actions/Button';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 type Props = {

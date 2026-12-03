@@ -1,4 +1,4 @@
-import { Skeleton } from './scan-primitives';
+import { Skeleton } from './Skeleton';
 
 export function TextLoadingSkeleton({ compact = false }: { compact?: boolean }) {
   return (

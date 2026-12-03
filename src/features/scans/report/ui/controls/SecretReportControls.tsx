@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { REPORT_RULE_ID_PATTERN, type SecretReportQuery } from '@/shared/api/scans/reportView';
-import { ScanSelect } from '@/shared/ui/ScanSelect';
+import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 import { Controls } from './Controls';
 
 export function SecretReportControls({

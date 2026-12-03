@@ -1,5 +1,5 @@
 import type { ComponentPropsWithRef } from 'react';
-import { Button } from './scan-primitives';
+import { Button } from './Button';
 
 type GuardedButtonProps = Omit<ComponentPropsWithRef<typeof Button>, 'type'>;
 

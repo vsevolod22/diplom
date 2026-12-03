@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
+import { ScanInfoDialog } from '@/shared/ui/dialogs/ScanInfoDialog';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';

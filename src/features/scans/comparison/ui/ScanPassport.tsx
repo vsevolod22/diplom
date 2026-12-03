@@ -4,7 +4,7 @@ import { coverageLabel } from '@/features/scans/report/outcomeLabel';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import type { Check } from '@/features/saved-report';
 import { pinnedTarget } from '@/features/saved-report/target';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import type { ScanSnapshot } from '../analysis';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {

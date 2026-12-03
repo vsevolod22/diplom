@@ -6,7 +6,7 @@ import {
   vulnerabilityReportAccessLost,
 } from '@/features/saved-report';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
-import { Button } from '@/shared/ui/scan-primitives';
+import { Button } from '@/shared/ui/actions/Button';
 import { collectSbomExport, downloadSbom } from '../model/sbomExport';
 
 type Props = {

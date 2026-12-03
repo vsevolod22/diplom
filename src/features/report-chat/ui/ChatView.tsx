@@ -6,9 +6,10 @@ import { utf8Bytes } from '@/shared/api/scans/vulnAdvisory';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
 import { identifierCountsTotal } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import { REMEDIATION_SCANNER_DISCLOSURE } from '@/shared/api/scans/llmPublicContract';
-import { InlineStatus } from '@/shared/ui/InlineStatus';
-import { Alert, Button } from '@/shared/ui/scan-primitives';
-import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { Alert } from '@/shared/ui/feedback/Alert';
+import { Button } from '@/shared/ui/actions/Button';
+import { ScanInfoDialog } from '@/shared/ui/dialogs/ScanInfoDialog';
 
 import type { ReportSourceNavigate } from '@/features/report-sources/navigation';
 import { SafeMarkdown } from '@/shared/ui/safe-markdown';

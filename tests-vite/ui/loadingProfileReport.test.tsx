@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { RouteLoading } from '@/shared/ui/RouteLoading';
+import { RouteLoading } from '@/shared/ui/loading/RouteLoading';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
 import { ScanReportOverview } from '@/pages/scans/ScanReportOverview';
 import { VulnAdvisoryCard } from '@/features/scans/report/advisory';

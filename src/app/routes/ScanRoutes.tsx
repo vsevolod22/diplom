@@ -5,7 +5,7 @@ import { PasswordResetPage } from '@/pages/auth/PasswordResetPage';
 import { SiteLayout } from '../../widgets/layout/SiteLayout';
 import { RouteErrorBoundary } from './RouteErrorBoundary';
 import { NotFoundPage } from './NotFoundPage';
-import { RouteLoading } from '../../shared/ui/RouteLoading';
+import { RouteLoading } from '../../shared/ui/loading/RouteLoading';
 const HomePage = lazy(() => import('@/pages/home/HomePage').then((module) => ({ default: module.HomePage })));
 const DemoAuthPage = lazy(() =>
   import('@/pages/auth/DemoAuthPage').then((module) => ({ default: module.DemoAuthPage })),

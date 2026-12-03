@@ -1,10 +1,10 @@
 import type { Ref } from 'react';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import type { useScanListPages } from '@/features/scan-history';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { ScanListIdentityError } from '@/shared/api/scans/scanTransport';
-import { GuardedButton } from '@/shared/ui/GuardedButton';
-import { Alert } from '@/shared/ui/scan-primitives';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
+import { Alert } from '@/shared/ui/feedback/Alert';
 
 const historyActionClassName = 'aria-disabled:cursor-wait aria-disabled:opacity-75';
 

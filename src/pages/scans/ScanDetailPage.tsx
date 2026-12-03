@@ -31,9 +31,9 @@ import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/sca
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanCoverage } from '@/shared/api/scans/scanTransport';
 import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
-import { GuardedButton } from '@/shared/ui/GuardedButton';
-import { Alert } from '@/shared/ui/scan-primitives';
-import { TextLoadingSkeleton } from '@/shared/ui/TextLoadingSkeleton';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
+import { Alert } from '@/shared/ui/feedback/Alert';
+import { TextLoadingSkeleton } from '@/shared/ui/loading/TextLoadingSkeleton';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { ScanReportOverview } from './ScanReportOverview';
 import { ScanReportEvidencePage } from './ScanReportEvidencePage';

@@ -4,7 +4,7 @@ import { isActiveScanState } from '@/features/scan-status/state';
 import { scanExecutionLabel } from '@/features/scans/scanProgressPresentation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
-import { Badge } from '@/shared/ui/scan-primitives';
+import { Badge } from '@/shared/ui/feedback/Badge';
 
 const stateTone: Record<ScanSummary['state'], 'neutral' | 'info' | 'warning' | 'danger'> = {
   queued: 'neutral',

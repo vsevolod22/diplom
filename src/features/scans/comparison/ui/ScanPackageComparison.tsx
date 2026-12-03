@@ -1,9 +1,9 @@
 import { useId, useMemo, useState, type ReactNode } from 'react';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { isComparisonFindingId } from '@/shared/api/scans/scanTransport';
-import { GuardedButton } from '@/shared/ui/GuardedButton';
-import { InlineStatus } from '@/shared/ui/InlineStatus';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import {
   groupComparedPackages,

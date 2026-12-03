@@ -1,7 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useScanListPages } from '@/features/scan-history';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';

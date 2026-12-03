@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 
 import { scanWorkspacePaths } from '@/features/scans/navigation';
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 
 import { focusScanCreateStep } from './focusScanCreateStep';
 import type { ScanCreateViewProps } from './model/viewTypes';

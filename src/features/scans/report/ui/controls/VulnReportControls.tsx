@@ -1,5 +1,5 @@
 import { REPORT_SEVERITIES, type VulnReportQuery } from '@/shared/api/scans/reportView';
-import { ScanSelect } from '@/shared/ui/ScanSelect';
+import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 import { Controls } from './Controls';
 import { SEVERITY_LABELS } from './reportControlLabels';
 import { useReportControlFocus } from './useReportControlFocus';

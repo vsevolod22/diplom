@@ -1,4 +1,4 @@
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import type { compareVulnerabilities, VulnRow } from '../analysis';
 import { DeltaGroup, version } from './DeltaGroup';
 

@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 
 
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { ScanShell } from '@/widgets/scan-shell';
 import { isSavedScan } from '@/features/saved-report/target';
 import { pairSearch } from '@/features/scans/comparison/navigation';
@@ -17,8 +17,10 @@ import {
   compareDemoScans,
 } from '@/shared/api/scans/scanComparisonFixture';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
-import { GuardedButton } from '@/shared/ui/GuardedButton';
-import { Alert, Button, Skeleton } from '@/shared/ui/scan-primitives';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
+import { Alert } from '@/shared/ui/feedback/Alert';
+import { Button } from '@/shared/ui/actions/Button';
+import { Skeleton } from '@/shared/ui/loading/Skeleton';
 import { ComparePairForm } from './compare/ComparePairForm';
 import { useComparePair } from './compare/useComparePair';
 import { useCompareReports } from './compare/useCompareReports';

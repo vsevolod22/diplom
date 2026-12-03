@@ -3,7 +3,7 @@ import { ArrowRightLeft } from 'lucide-react';
 import type { Pair } from '@/features/scans/comparison/navigation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
-import { ScanSelect } from '@/shared/ui/ScanSelect';
+import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 
 function scanChoices(scans: ScanSummary[], committed: Pair, selection: Pair) {
   const labels = new Map([['', 'Выберите проверку']]);

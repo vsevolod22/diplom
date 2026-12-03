@@ -5,7 +5,8 @@ import { Link } from 'react-router-dom';
 import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
-import { Badge, Skeleton } from '@/shared/ui/scan-primitives';
+import { Badge } from '@/shared/ui/feedback/Badge';
+import { Skeleton } from '@/shared/ui/loading/Skeleton';
 
 export function ScanDetailHeader({
   demo,

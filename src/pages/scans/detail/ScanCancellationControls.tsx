@@ -4,7 +4,8 @@ import { isTerminalScanState } from '@/features/scan-status/state';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
-import { Alert, Button } from '@/shared/ui/scan-primitives';
+import { Alert } from '@/shared/ui/feedback/Alert';
+import { Button } from '@/shared/ui/actions/Button';
 
 type ScanCancellationControlsProps = {
   canCancel: boolean;

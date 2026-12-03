@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ChatContext } from '@/shared/api/scans/llmChatContract';
 import { REMEDIATION_SCANNER_DISCLOSURE } from '@/shared/api/scans/llmPublicContract';
-import { Button } from '@/shared/ui/scan-primitives';
+import { Button } from '@/shared/ui/actions/Button';
 import { formatChatProviderCost, formatChatProviderRetention } from '../model/chatPresentation';
 
 type Disclosure = NonNullable<ChatContext['disclosure']>;

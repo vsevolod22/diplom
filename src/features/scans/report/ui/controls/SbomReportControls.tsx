@@ -3,7 +3,7 @@ import { sbomRowKey } from '@/features/saved-report/sbom-row';
 import { REPORT_ECOSYSTEMS, reportEcosystem } from '@/shared/api/scans/publicImageProfile';
 import type { SbomReportQuery } from '@/shared/api/scans/reportView';
 import type { ScanSbom } from '@/shared/api/scans/scanTransport';
-import { ScanSelect } from '@/shared/ui/ScanSelect';
+import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 import { Controls } from './Controls';
 
 const REPORT_NAME_PATTERN = /^[A-Za-z0-9@._+:/-]{1,128}$/;

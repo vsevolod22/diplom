@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 const evidence = `tests-e2e/test-results/loading-profile-report-final-${randomUUID()}`;
 await mkdir(evidence, { recursive: true });
 const server = await createServer({ configFile: 'tests-e2e/report-task-39.vite.config.ts', server: { host: '127.0.0.1', port: 0 } });
+const owner = { id: 'synthetic-final-owner', email: 'synthetic-final@example.invalid' };
 const results = []; let browser, stage = 'startup';
 try {
   await server.listen(); const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
@@ -29,7 +30,12 @@ try {
       }
       if (!url.pathname.startsWith('/api/')) return route.continue();
       const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-      if (url.pathname === '/api/v1/auth/me') { authGET++; return json({ id: 'synthetic-final-owner', email: 'synthetic-final@example.invalid' }); }
+      if (url.pathname === '/api/v1/auth/me') { authGET++; return json(owner); }
+      if (url.pathname === '/api/v1/auth/report-preferences')
+        return json({ subject: owner.id, language: 'original', autoSummary: false, revision: null });
+      if (url.pathname === '/api/v1/auth/chat-consent')
+        return json({ subject: owner.id, policyVersion: null, revision: null });
+      if (url.pathname === '/api/v1/auth/ai-usage') return route.fulfill({ status: 503 });
       if (url.pathname.includes('/llm/')) return json({ errorCode: 'LLM_UNAVAILABLE' }, 503);
       unexpected.push(url.pathname); return route.abort();
     });
@@ -60,8 +66,16 @@ try {
     const fold = await overview.locator('dl').evaluate(el => ({ top: Math.round(el.getBoundingClientRect().top), bottom: Math.round(el.getBoundingClientRect().bottom), height: innerHeight }));
     expect(fold.bottom).toBeLessThanOrEqual(fold.height); await overflow();
     await page.screenshot({ path: `${evidence}/synthetic-report-${width}.png` });
-    await overview.getByRole('link', { name: 'Посмотреть ограничения' }).click();
-    await expect(page.locator('details').filter({ has: page.locator('summary#scan-a1-coverage') })).toHaveAttribute('open');
+    const coverageSummary = page.locator('summary#scan-a1-coverage');
+    const coverage = page.locator('details').filter({ has: coverageSummary });
+    await expect(coverage).toHaveAttribute('open');
+    await coverageSummary.click();
+    await expect(coverage).not.toHaveAttribute('open');
+    const coverageLink = overview.getByRole('link', { name: 'Что осталось непроверенным' });
+    await expect(coverageLink).toHaveAttribute('href', '#scan-a1-coverage');
+    await coverageLink.click();
+    await expect(page).toHaveURL(`${origin}/demo/scans/partial-demo#scan-a1-coverage`);
+    await expect(coverage).toHaveAttribute('open');
     expect(post).toBe(0); expect(unexpected).toEqual([]); expect(errors).toEqual([]);
     results.push({ width, mode: 'current-worktree-mocked-auth-demo-report-not-native', result: 'PASS', fold, authGET, post, unexpected, errors, loader: 'actual-lazy-module-held-no-replacement-markup' });
     await context.close();

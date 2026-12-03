@@ -1,8 +1,8 @@
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
-import { Button } from '@/shared/ui/scan-primitives';
-import '@/shared/ui/scan-info-dialog.css';
+import { Button } from '@/shared/ui/actions/Button';
+import '@/shared/ui/dialogs/scan-info-dialog.css';
 import {
   bulletinCandidates,
   bulletinStorageKey,

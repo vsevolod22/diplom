@@ -34,9 +34,10 @@ import {
   securityErrorMessage,
   shouldRecheckSession,
 } from '@/shared/api/auth/accountSecurity';
-import { ButtonLink } from '@/shared/ui/ButtonLink';
-import { EmailField } from '@/shared/ui/EmailField';
-import { Button } from '@/shared/ui/scan-primitives';
+import { ButtonLink } from '@/shared/ui/actions/ButtonLink';
+import { EmailField } from '@/shared/ui/fields/EmailField';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { Button } from '@/shared/ui/actions/Button';
 import {
   AccountSecurityForm,
   type AccountSecurityAction,
@@ -59,10 +60,10 @@ function AccountSessionPending({ message }: { message: string }) {
       className="demo-auth__panel demo-auth__account-state demo-auth__pending"
       aria-label="Проверка входа"
     >
-      <p className="demo-auth__pending-status" role="status" aria-atomic="true">
+      <InlineStatus className="demo-auth__pending-status">
         <span className="demo-auth__pending-indicator" aria-hidden="true" />
         {message}
-      </p>
+      </InlineStatus>
       <p className="demo-auth__pending-description">Данные аккаунта скрыты до успешной проверки.</p>
     </section>
   );

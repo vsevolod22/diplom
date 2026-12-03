@@ -1,7 +1,8 @@
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import type { TimelineEntry } from '@/features/scan-history/timeline';
 import { stateLabels } from '@/features/scans/scanStateLabels';
-import { ScanSelect } from '@/shared/ui/ScanSelect';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 
 type CompareHref = (a: string, b: string) => string;
 type TimelineSelection = { repository: string; platform: string };
@@ -83,9 +84,9 @@ export function TimelineBuilds({
     <section className="scan-timeline__track" aria-labelledby="scan-timeline-builds">
       <header>
         <h2 id="scan-timeline-builds">Сохранённые проверки</h2>
-        <p className="scan-timeline__status" role="status" aria-atomic="true">
+        <InlineStatus className="scan-timeline__status">
           Для выбранного репозитория и платформы: {builds} сборок, {entries.length} проверок. Сначала новые.
-        </p>
+        </InlineStatus>
       </header>
       <ol className="scan-timeline__entries" role="list" aria-labelledby="scan-timeline-builds">
         {entries.map(({ scanId, state, digest, date, olderBuild, olderRepeat }) => (

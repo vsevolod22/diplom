@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
-import { Alert } from '@/shared/ui/scan-primitives';
-import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
+import { Alert } from '@/shared/ui/feedback/Alert';
+import { ScanInfoDialog } from '@/shared/ui/dialogs/ScanInfoDialog';
 
 export function ScanTechnicalDetails({
   status,

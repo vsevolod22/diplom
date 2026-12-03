@@ -1,10 +1,10 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanSummary } from '@/shared/api/scans/scanTransport';
-import { InlineStatus } from '@/shared/ui/InlineStatus';
-import { Button } from '@/shared/ui/scan-primitives';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { Button } from '@/shared/ui/actions/Button';
 import {
   coveragePlanKey,
   planReleaseCoverage,

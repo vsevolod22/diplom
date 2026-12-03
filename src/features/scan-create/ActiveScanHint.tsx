@@ -2,9 +2,9 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import type { ScanCheck, ScanTransport } from '@/shared/api/scans/scanTransport';
-import { InlineStatus } from '@/shared/ui/InlineStatus';
-import { Button } from '@/shared/ui/scan-primitives';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { Button } from '@/shared/ui/actions/Button';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { ACTIVE_SCAN_STATUS_LIMIT, activeScanTarget, findActiveScan } from './findActiveScan';
 import type { ImageEligibility } from './scanCreateSchema';
 

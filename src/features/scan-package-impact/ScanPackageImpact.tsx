@@ -2,8 +2,9 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } fro
 
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
-import { Button } from '@/shared/ui/scan-primitives';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { Button } from '@/shared/ui/actions/Button';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from '@/features/release-verification/images';
 import {
   checkImpactTargets,
@@ -307,14 +308,14 @@ function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin
             </Button>
           ) : null}
         </div>
-        <p role="status" aria-atomic="true" className="scan-package-impact__status">
+        <InlineStatus className="scan-package-impact__status">
           {loading ? 'Читаем сохранённые SBOM…' : null}
           {feedback?.kind === 'ready'
             ? feedback.request.targets.length
               ? `Версия найдена: ${feedback.groups.found.length}. Не найдена в проверенном SBOM: ${feedback.groups.absent.length}. Нет достоверного SBOM: ${feedback.groups.unavailable.length}.`
               : 'В загруженной истории нет закреплённых пар для проверки. Поиск по SBOM не выполнялся.'
             : null}
-        </p>
+        </InlineStatus>
         {feedback?.kind === 'failed' ? <p role="alert">{feedback.message}</p> : null}
       </form>
       {feedback?.kind === 'ready' && feedback.request.targets.length > 0 ? (

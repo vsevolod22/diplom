@@ -4,11 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { createRef, type FormEvent } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ButtonLink } from '@/shared/ui/ButtonLink';
-import { InlineStatus } from '@/shared/ui/InlineStatus';
-import { NewPasswordField } from '@/shared/ui/NewPasswordField';
-import { Button } from '@/shared/ui/scan-primitives';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { ButtonLink } from '@/shared/ui/actions/ButtonLink';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { NewPasswordField } from '@/shared/ui/fields/NewPasswordField';
+import { Button } from '@/shared/ui/actions/Button';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 
 afterEach(cleanup);
 

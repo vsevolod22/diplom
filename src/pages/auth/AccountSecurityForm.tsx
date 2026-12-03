@@ -2,8 +2,8 @@ import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, KeyRound, MonitorSmartphone } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PASSWORD_HINT } from '@/shared/api/auth/accountSecurity';
-import { NewPasswordField } from '@/shared/ui/NewPasswordField';
-import { Button } from '@/shared/ui/scan-primitives';
+import { NewPasswordField } from '@/shared/ui/fields/NewPasswordField';
+import { Button } from '@/shared/ui/actions/Button';
 
 export type AccountSecurityDraft = {
   currentPassword: string;

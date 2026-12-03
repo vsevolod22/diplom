@@ -3,10 +3,10 @@ import { LoaderCircle, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { scanCheckLabels } from '@/features/scans/scanProgressPresentation';
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
-import { InlineStatus } from '@/shared/ui/InlineStatus';
-import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
-import { Button } from '@/shared/ui/scan-primitives';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { ScanInfoDialog } from '@/shared/ui/dialogs/ScanInfoDialog';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 
 import { ActiveScanHint } from './ActiveScanHint';
 import type { ScanCreateViewProps } from './model/viewTypes';
@@ -111,8 +111,7 @@ export function ScanCreateConfirmationSection({
         <WorkbenchLink to="/scans">Проверить список перед повтором</WorkbenchLink>
       ) : null}
       {!demo && live ? (
-        <Button
-          type="button"
+        <GuardedButton
           variant="secondary"
           className="scan-create-page__refresh max-w-full justify-self-start text-sm"
           disabled={refreshBlocked && !refreshFocused}
@@ -124,7 +123,7 @@ export function ScanCreateConfirmationSection({
           }}
         >
           Проверить доступность снова
-        </Button>
+        </GuardedButton>
       ) : null}
       <button
         className="workbench-v2__primary"

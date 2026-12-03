@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
-import { Button, Card } from '@/shared/ui/scan-primitives';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { Button } from '@/shared/ui/actions/Button';
+import { Card } from '@/shared/ui/surfaces/Card';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { readSbomWatch, sbomWatchStatus, setSbomWatch, type SbomWatchStatus } from './scanSbomWatch';
 
 const statusLabels = {

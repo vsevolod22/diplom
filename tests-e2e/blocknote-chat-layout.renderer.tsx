@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowUp, Minus, RefreshCw, Sparkles } from 'lucide-react';
 import { ChatBubble } from '@/features/report-chat/ui/ChatConversation';
-import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
+import { ScanInfoDialog } from '@/shared/ui/dialogs/ScanInfoDialog';
 import { ChatMarkdownComposer } from '@/features/report-chat/ui/ChatMarkdownComposer';
 import { scanChatInputFeedback } from '@/features/report-chat/model/scanChatInputFeedback';
 import { validChatText } from '@/shared/api/scans/llmChatContract';

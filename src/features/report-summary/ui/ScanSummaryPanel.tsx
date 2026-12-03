@@ -57,7 +57,8 @@ import {
 } from '@/shared/api/scans/llmSummaryClient';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
-import { Alert, Button } from '@/shared/ui/scan-primitives';
+import { Alert } from '@/shared/ui/feedback/Alert';
+import { Button } from '@/shared/ui/actions/Button';
 
 import { summaryFragmentId } from '../model/summaryFragment';
 import { collectSavedSummarySources, type SavedSummaryEvidence } from '../model/summarySourceEvidence';

@@ -1,7 +1,7 @@
 import type { MouseEventHandler } from 'react';
 import { REMEDIATION_SCANNER_DISCLOSURE, type PaidDisclosure } from '@/shared/api/scans/llmPublicContract';
 import type { SummaryContext } from '@/shared/api/scans/llmSummaryClient';
-import { Button } from '@/shared/ui/scan-primitives';
+import { Button } from '@/shared/ui/actions/Button';
 
 type FreeDisclosure = Pick<
   Extract<SummaryContext['disclosure'], { provider: 'OpenRouter' }>,

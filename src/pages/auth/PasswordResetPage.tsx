@@ -16,9 +16,10 @@ import {
 import { invalidateConfirmedBrowserSession, revalidateBrowserSession } from '@/shared/api/auth/revalidateBrowserSession';
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { safeAuthReturnTo } from '@/shared/api/auth/authReturnTo';
-import { EmailField } from '@/shared/ui/EmailField';
-import { NewPasswordField } from '@/shared/ui/NewPasswordField';
-import { Button } from '@/shared/ui/scan-primitives';
+import { EmailField } from '@/shared/ui/fields/EmailField';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
+import { NewPasswordField } from '@/shared/ui/fields/NewPasswordField';
+import { Button } from '@/shared/ui/actions/Button';
 import './demo-auth.css';
 
 type Mode = 'request' | 'confirm';
@@ -250,9 +251,8 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
               : 'Оператору сайта нужно настроить и проверить доставку ссылок восстановления.'} Письмо не отправлено.</p>
           ) : null}
           {!ready ? (
-            <Button
+            <GuardedButton
               variant="account-primary"
-              type="button"
               aria-disabled={retryDisabled}
               onClick={(event) => void checkAvailability(event.currentTarget)}
               onBlur={(event) => {
@@ -260,7 +260,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
               }}
             >
               Повторить проверку доступности
-            </Button>
+            </GuardedButton>
           ) : null}
           {mode === 'confirm' && !hasToken ? (
             <>

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ScanShell } from '@/widgets/scan-shell';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
-import { Button } from '@/shared/ui/scan-primitives';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import type { ScanReportEvidence } from '@/features/saved-report/evidence';
 import { loadScanReportEvidence } from '@/features/saved-report/record';
 import { VulnAdvisoryCard } from '@/features/scans/report/advisory';
@@ -80,16 +80,13 @@ export function ScanReportEvidencePage({
             <p role="status">
               {result.isFetching ? 'Повторяем загрузку…' : 'Не удалось подтвердить запись в отчёте.'}
             </p>
-            <Button
-              type="button"
+            <GuardedButton
               variant="secondary"
               aria-disabled={result.isFetching}
-              onClick={() => {
-                if (!result.isFetching) void result.refetch({ cancelRefetch: false });
-              }}
+              onClick={() => void result.refetch({ cancelRefetch: false })}
             >
               Повторить загрузку
-            </Button>
+            </GuardedButton>
           </div>
         ) : enabled && result.isFetching ? (
           <p role="status">Ищем запись в сохранённом отчёте…</p>

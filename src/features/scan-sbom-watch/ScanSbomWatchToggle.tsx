@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
-import { Button } from '@/shared/ui/scan-primitives';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import {
   isWatchScanId,
   readSbomWatch,
@@ -20,14 +20,12 @@ export function ScanSbomWatchToggle({ owner, status }: { owner: string; status: 
   const unavailable = !marked && !canMark;
   return (
     <div className="grid justify-items-start gap-2">
-      <Button
-        type="button"
+      <GuardedButton
         variant="secondary"
         aria-pressed={marked}
         aria-disabled={unavailable || undefined}
         aria-describedby={id}
         onClick={() => {
-          if (unavailable) return;
           const result = setSbomWatch(owner, scanId, !marked);
           if (result === 'saved') {
             setMarked(!marked);
@@ -42,7 +40,7 @@ export function ScanSbomWatchToggle({ owner, status }: { owner: string; status: 
         }}
       >
         Жду SBOM
-      </Button>
+      </GuardedButton>
       <p id={id}>Отметка хранится в этом браузере. Статус проверяется при открытии истории.</p>
       <p role="status">{feedback}</p>
     </div>

@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { pairSearch } from '@/features/scans/comparison/navigation';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
@@ -8,8 +8,9 @@ import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/sca
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
 import { ScanListIdentityError, type ScanTransport } from '@/shared/api/scans/scanTransport';
-import { GuardedButton } from '@/shared/ui/GuardedButton';
-import { Alert } from '@/shared/ui/scan-primitives';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
+import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { Alert } from '@/shared/ui/feedback/Alert';
 import { TimelineBuilds, TimelineFilters } from './ScanTimelineSections';
 import { ScanPackageHistory } from '@/features/scan-history/package-history';
 import { groupTimeline, timelineEntries } from '@/features/scan-history/timeline';
@@ -117,7 +118,7 @@ function TimelineSession({
         </Alert>
       ) : null}
       {canRead ? (
-        <p className="scan-timeline__status" role="status" aria-atomic="true">
+        <InlineStatus className="scan-timeline__status">
           {snapshot ? `Загружено записей: ${snapshot.scans.length}. ` : ''}
           {loading
             ? 'Загружаем историю…'
@@ -126,7 +127,7 @@ function TimelineSession({
               : snapshot && !list.error
                 ? 'Все страницы истории загружены.'
                 : ''}
-        </p>
+        </InlineStatus>
       ) : null}
       {unverified > 0 ? (
         <p className="scan-timeline__status">

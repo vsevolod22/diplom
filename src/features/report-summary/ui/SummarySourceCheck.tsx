@@ -1,7 +1,7 @@
 import { useId, type RefCallback } from 'react';
 import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
 import type { VulnFinding } from '@/shared/api/scans/scanTransport';
-import { Button } from '@/shared/ui/scan-primitives';
+import { Button } from '@/shared/ui/actions/Button';
 import type { useSummarySourceCheck } from '../model/useSummarySourceCheck';
 
 const conflictLabels = {

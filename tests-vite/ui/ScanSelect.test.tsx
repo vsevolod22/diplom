@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ScanSelect } from '@/shared/ui/ScanSelect';
+import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 import { SbomReportControls } from '@/features/scans/report/controls';
 import { chooseScanSelect } from './scans/scanSelectTestUtils';
 

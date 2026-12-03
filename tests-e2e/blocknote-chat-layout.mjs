@@ -20,6 +20,7 @@ await new Promise((resolve, reject) => reservation.close((error) => (error ? rej
 const server = await createServer({
   mode: 'test',
   configFile: false,
+  envDir: false,
   root,
   plugins: [tailwindcss()],
   resolve: {
