@@ -179,6 +179,45 @@ it('preserves live order and changes builds by exact digest, including repeat an
   }
 });
 
+it('restores exhausted pagination without stealing focus until the timeline scope changes', async () => {
+  const newer = scan(2);
+  const older = scan(1);
+  const fullPage = page([newer, older]);
+  const listPage = vi
+    .fn()
+    .mockResolvedValueOnce(page([newer], '2:1'))
+    .mockResolvedValueOnce(page([older]))
+    .mockResolvedValue(fullPage);
+  const session = live(listPage);
+  const user = userEvent.setup();
+  const view = mount(session);
+  const exhaustedLabel = 'Более ранних страниц нет';
+
+  await user.click(await screen.findByRole('button', { name: 'Загрузить более ранние записи' }));
+  const exhausted = await screen.findByRole('button', { name: exhaustedLabel });
+
+  view.owner({
+    ...session,
+    transport: {
+      ...session.transport,
+      capabilities: { ...session.transport.capabilities, list: false },
+    },
+  });
+  expect(exhausted).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Обновить историю' })).not.toBeInTheDocument();
+  const historyLink = screen.getByRole('link', { name: 'Мои проверки' });
+  historyLink.focus();
+
+  view.owner(session);
+  expect(await screen.findByRole('button', { name: exhaustedLabel })).toHaveAttribute('aria-disabled', 'true');
+  expect(historyLink).toHaveFocus();
+
+  view.owner({ ...session, scope: ['live-scans', 2, 'alice'] });
+  await screen.findByText(/Загружено записей: 2\. Все страницы истории загружены\./);
+  expect(screen.queryByRole('button', { name: exhaustedLabel })).not.toBeInTheDocument();
+  expect(listPage.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, '2:1', undefined, undefined]);
+});
+
 it('distinguishes unconfirmed history from empty history and discards records across owner changes or denial', async () => {
   const firstPage = deferred();
   const continuation = deferred();

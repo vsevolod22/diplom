@@ -66,6 +66,10 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
 }) => {
   const rejected: string[] = [];
   const reads: URL[] = [];
+  const nextHistoryCursor = '2:2';
+  const historyCursorsSince = (start: number) => reads.slice(start)
+    .filter((url) => url.pathname === list)
+    .map((url) => url.searchParams.get('cursor'));
   const scanReadsSince = (start: number) => reads.slice(start)
     .filter((url) => url.pathname.startsWith(`${list}/`))
     .map((url) => {
@@ -73,6 +77,7 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
       params.sort();
       return params.size ? `${url.pathname}?${params}` : url.pathname;
     });
+  let failNextHistoryPage = true;
   let missingCode = 404;
   await context.routeWebSocket('**/*', (socket) => socket.close());
   await context.route('**/*', async (route) => {
@@ -96,7 +101,11 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
         },
       });
     if (path === list) {
-      const second = url.searchParams.get('cursor') === '2:2';
+      const second = url.searchParams.get('cursor') === nextHistoryCursor;
+      if (second && failNextHistoryPage) {
+        failNextHistoryPage = false;
+        return route.fulfill({ status: 503, json: { errorCode: 'SCANNER_UNAVAILABLE' } });
+      }
       const { status } = liveFixture(second ? bId : aId);
       return route.fulfill({
         json: {
@@ -109,7 +118,7 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
               targetLabel: status.imageReference,
             },
           ],
-          nextCursor: second ? null : '2:2',
+          nextCursor: second ? null : nextHistoryCursor,
         },
       });
     }
@@ -184,18 +193,40 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
   await expect(batch.getByRole('link', { name: 'Открыть отчёт — строка 1' })).toHaveAttribute('href', `/scans/${aId}`);
   await expect(batch.getByText('Найден отчёт для другой платформы:')).toBeVisible();
   await expect(batch.getByText(/Не найден в загруженном списке/)).toBeVisible();
-  expect(reads.some((url) => url.searchParams.get('cursor') === '2:2')).toBe(false);
+  expect(reads.some((url) => url.searchParams.get('cursor') === nextHistoryCursor)).toBe(false);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 760 });
   await page.getByRole('link', { name: 'Сравнить проверки' }).click();
   const more = page.getByRole('button', { name: 'Загрузить ещё проверки' });
   await more.focus();
+  const originalButton = await more.elementHandle();
+  const continuationStart = reads.length;
+  const expectUnappliedPair = async () => {
+    await expect(page).toHaveURL('/scans/compare');
+    expect(scanReadsSince(0)).toEqual([]);
+  };
+
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'Все проверки загружены' })).toBeFocused();
+  const failure = page.getByRole('alert').filter({ hasText: 'Не удалось загрузить историю.' });
+  await expect(failure).toBeVisible();
+  const retry = page.getByRole('button', { name: 'Повторить загрузку страницы' });
+  await expect(retry).toBeFocused();
+  expect(await retry.evaluate((button, original) => button === original, originalButton)).toBe(true);
+  expect(historyCursorsSince(continuationStart)).toEqual([nextHistoryCursor]);
+  await expectUnappliedPair();
+
+  await page.keyboard.press('Enter');
+  const complete = page.getByRole('button', { name: 'Все проверки загружены' });
+  await expect(complete).toBeFocused();
+  expect(await complete.evaluate((button, original) => button === original, originalButton)).toBe(true);
+  await expect(complete).toHaveAttribute('aria-disabled', 'true');
+  await expect(failure).toHaveCount(0);
+  expect(historyCursorsSince(continuationStart)).toEqual([nextHistoryCursor, nextHistoryCursor]);
+  await expectUnappliedPair();
+
   await chooseScan(page, 'A', aId);
   await chooseScan(page, 'B', bId);
-  await expect(page).toHaveURL('/scans/compare');
-  expect(reads.filter((url) => url.pathname.startsWith(`${list}/`))).toHaveLength(0);
+  await expectUnappliedPair();
   await page.getByRole('button', { name: 'Сравнить', exact: true }).click();
   await expect(page).toHaveURL(pair(aId, bId));
   await expect(page.getByRole('heading', { name: 'Сборки A → B' })).toBeVisible();
