@@ -33,6 +33,7 @@ const PUBLIC_ENTRIES = new Set([
   SUMMARY_DISCLOSURE_ENTRY,
   SCAN_SHELL_ENTRY,
   'src/features/saved-report/evidence.ts',
+  'src/features/saved-report/record.ts',
   'src/features/saved-package-lookup/query.ts',
   'src/features/release-verification/images.ts',
   'src/features/report-summary/navigation.ts',
@@ -281,7 +282,7 @@ it('keeps saved report link and input contracts independent of UI and report rea
     ],
     (path) =>
       path.startsWith('src/pages/') ||
-      /(?:\.tsx|\.css|\/(?:readSavedReport|scanPackageLookup|httpScanTransport)\.ts)$/.test(path),
+      /(?:\.tsx|\.css|\/(?:readSavedReport|readReportRecord|scanPackageLookup|httpScanTransport)\.ts)$/.test(path),
     (request, isLocalSource) => !isLocalSource && request !== 'zod',
   );
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
