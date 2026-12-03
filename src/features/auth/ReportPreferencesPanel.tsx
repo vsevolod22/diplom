@@ -14,6 +14,7 @@ import {
   type ReportPreferencesInput,
 } from '@/shared/api/preferences/reportPreferences';
 import { PaidProviderDisclosure } from '@/features/report-summary/disclosure';
+import { Button } from '@/shared/ui/scan-primitives';
 import './ReportPreferencesPanel.css';
 
 type Choice = Pick<ReportPreferencesInput, 'language' | 'autoSummary'>;
@@ -419,9 +420,9 @@ export function ReportPreferencesPanel({
         {status !== 'error' && currentFeedback?.failed ? (
           <p role="alert" className="demo-auth__error">Не удалось сохранить настройки.</p>
         ) : null}
-        <button id="report-preferences-save" ref={saveButton} className="demo-auth__submit" type="submit" disabled={locked}>
+        <Button id="report-preferences-save" ref={saveButton} variant="account-primary" type="submit" disabled={locked}>
           {status === 'saving' ? 'Сохраняем…' : 'Сохранить настройки отчётов'}
-        </button>
+        </Button>
       </form>
     </section>
   );

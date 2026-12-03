@@ -695,15 +695,15 @@ function SummaryScope({
         <div className="scan-summary-panel__empty">
           <p role="status">Сохранённого ИИ-разбора пока нет. Смотрите «Находки и исправления».</p>
           <div className="scan-summary-panel__actions">
-            <button
+            <Button
               ref={trackAction}
-              className="scan-button scan-button--secondary"
+              variant="secondary"
               type="button"
               disabled={!current()}
               onClick={() => void refresh()}
             >
               Проверить сохранённый разбор
-            </button>
+            </Button>
             {authorized ? (
               <Button
                 type="button"
@@ -729,9 +729,9 @@ function SummaryScope({
       {pending ? (
         <div className="scan-summary-panel__pending">
           <SummaryProgress phase={phase} lookup={operation === 'lookup'} />
-          <button
+          <Button
             ref={trackAction}
-            className="scan-button scan-button--secondary"
+            variant="secondary"
             type="button"
             onClick={() => {
               stop();
@@ -739,7 +739,7 @@ function SummaryScope({
             }}
           >
             Отменить разбор
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -760,9 +760,9 @@ function SummaryScope({
           {capacityFailure ? (
             client.existing ? (
               <div className="scan-summary-panel__actions">
-                <button ref={trackAction} className="scan-button scan-button--secondary" type="button" disabled={!current()} onClick={() => void refresh()}>
+                <Button ref={trackAction} variant="secondary" type="button" disabled={!current()} onClick={() => void refresh()}>
                   Проверить сохранённый разбор
-                </button>
+                </Button>
               </div>
             ) : null
           ) : quotaBlock && current() ? (
@@ -770,39 +770,37 @@ function SummaryScope({
               <p>
                 <a href="/account#account-ai-limits">Лимиты ИИ — в аккаунте</a>
               </p>
-              <button
+              <Button
                 ref={trackAction}
-                className="scan-button scan-button--primary"
                 type="button"
                 disabled={!current()}
                 onClick={() => void refresh()}
               >
                 Проверить доступность и сохранённый разбор
-              </button>
+              </Button>
             </>
           ) : !unsupportedReport ? (
             <div className="scan-summary-panel__actions">
               {showSavedCheck ? (
-                <button
+                <Button
                   ref={trackSavedCheck}
-                  className="scan-button scan-button--secondary"
+                  variant="secondary"
                   type="button"
                   disabled={!current()}
                   onClick={() => void refresh()}
                 >
                   Проверить сохранённый разбор
-                </button>
+                </Button>
               ) : null}
-              <button
+              <Button
                 ref={trackAction}
-                className="scan-button scan-button--primary"
                 type="button"
                 disabled={!current()}
                 aria-describedby={showSavedCheck || postFailure ? 'scan-summary-retry-help' : undefined}
                 onClick={() => void refresh('explicit')}
               >
                 Повторить разбор
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>

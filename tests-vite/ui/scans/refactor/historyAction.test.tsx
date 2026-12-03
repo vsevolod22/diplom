@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, type FormEvent } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { HistoryAction } from '@/features/scan-history';
+import { GuardedButton } from '@/shared/ui/GuardedButton';
 
 afterEach(cleanup);
 
@@ -12,18 +12,19 @@ it.each(['keyboard', 'pointer'] as const)(
   async (activation) => {
     const user = userEvent.setup();
     const ref = createRef<HTMLButtonElement>();
-    const onActivate = vi.fn();
+    const onClick = vi.fn();
     const onSubmit = vi.fn((event: FormEvent<HTMLFormElement>) => event.preventDefault());
     const view = (pending: boolean, unavailable = false) => (
       <form onSubmit={onSubmit}>
-        <HistoryAction ref={ref} pending={pending} unavailable={unavailable} onActivate={onActivate}>
+        <GuardedButton ref={ref} aria-disabled={pending || unavailable || undefined} onClick={onClick}>
           Показать ещё
-        </HistoryAction>
+        </GuardedButton>
       </form>
     );
     const getAction = () => screen.getByRole('button', { name: 'Показать ещё' });
     const { rerender } = render(view(false));
     const action = getAction();
+    expect(action).toHaveAttribute('type', 'button');
 
     await user.tab();
     expect(action).toHaveFocus();
@@ -43,9 +44,9 @@ it.each(['keyboard', 'pointer'] as const)(
       expect(action).not.toHaveAttribute('disabled');
 
       await user.keyboard('{Enter}');
-      expect(onActivate, `Enter: ${reason}`).not.toHaveBeenCalled();
+      expect(onClick, `Enter: ${reason}`).not.toHaveBeenCalled();
       fireEvent.click(action);
-      expect(onActivate, `Click: ${reason}`).not.toHaveBeenCalled();
+      expect(onClick, `Click: ${reason}`).not.toHaveBeenCalled();
       expect(onSubmit).not.toHaveBeenCalled();
     }
 
@@ -53,31 +54,60 @@ it.each(['keyboard', 'pointer'] as const)(
     expect(getAction()).toBe(action);
     expect(ref.current).toBe(action);
     expect(action).toHaveFocus();
-    expect(action).not.toHaveAttribute('aria-disabled', 'true');
+    expect(action).not.toHaveAttribute('aria-disabled');
 
     if (activation === 'keyboard') {
       await user.keyboard('{Enter}');
     } else {
       await user.click(action);
     }
-    expect(onActivate).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledTimes(1);
     expect(onSubmit).not.toHaveBeenCalled();
   },
 );
 
 it('keeps the default secondary variant and composes a custom class with the ghost variant', () => {
-  const onActivate = vi.fn();
-  const { rerender } = render(
-    <HistoryAction pending={false} onActivate={onActivate}>Обновить список</HistoryAction>,
-  );
+  const onClick = vi.fn();
+  const { rerender } = render(<GuardedButton onClick={onClick}>Обновить список</GuardedButton>);
   const getAction = () => screen.getByRole('button', { name: 'Обновить список' });
   expect(getAction()).toHaveClass('scan-button', 'scan-button--secondary');
 
   rerender(
-    <HistoryAction pending={false} onActivate={onActivate} variant="ghost" className="history-refresh">
+    <GuardedButton onClick={onClick} variant="ghost" className="history-refresh">
       Обновить список
-    </HistoryAction>,
+    </GuardedButton>,
   );
   expect(getAction()).toHaveClass('scan-button', 'scan-button--ghost', 'history-refresh');
   expect(getAction()).not.toHaveClass('scan-button--secondary');
+});
+
+it('stays in the tab order while blocked and preserves an explicit aria-disabled=false', async () => {
+  const user = userEvent.setup();
+  const onClick = vi.fn();
+  const view = (ariaDisabled: 'true' | false) => (
+    <>
+      <GuardedButton name="retry" aria-disabled={ariaDisabled} onClick={onClick}>
+        Повторить
+      </GuardedButton>
+      <button type="button">Дальше</button>
+    </>
+  );
+  const { rerender } = render(view('true'));
+  const action = screen.getByRole('button', { name: 'Повторить' });
+  expect(action).toHaveAttribute('name', 'retry');
+  expect(action).toHaveAttribute('aria-disabled', 'true');
+
+  await user.tab();
+  expect(action).toHaveFocus();
+  await user.keyboard(' ');
+  expect(onClick).not.toHaveBeenCalled();
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'Дальше' })).toHaveFocus();
+
+  rerender(view(false));
+  expect(action).toHaveAttribute('aria-disabled', 'false');
+  await user.tab({ shift: true });
+  expect(action).toHaveFocus();
+  await user.keyboard(' ');
+  expect(onClick).toHaveBeenCalledTimes(1);
 });

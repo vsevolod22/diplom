@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { Link } from 'react-router-dom';
+
 import { scanWorkspacePaths } from '@/features/scans/navigation';
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 
 import { focusScanCreateStep } from './focusScanCreateStep';
 import type { ScanCreateViewProps } from './model/viewTypes';
@@ -95,9 +96,9 @@ export function ScanCreateView({
         </form>
 
       </div>
-      <Link className="workbench-v2__text-link" to={scanWorkspacePaths(demo).list}>
+      <WorkbenchLink to={scanWorkspacePaths(demo).list}>
         <ArrowLeft size={16} aria-hidden="true" /> К списку
-      </Link>
+      </WorkbenchLink>
     </section>
   );
 }

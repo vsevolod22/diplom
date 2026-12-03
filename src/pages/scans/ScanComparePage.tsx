@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 
 
-import { Link } from 'react-router-dom';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { ScanShell } from '@/widgets/scan-shell';
 import { isSavedScan } from '@/features/saved-report/target';
 import { pairSearch } from '@/features/scans/comparison/navigation';
@@ -17,6 +17,7 @@ import {
   compareDemoScans,
 } from '@/shared/api/scans/scanComparisonFixture';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
+import { GuardedButton } from '@/shared/ui/GuardedButton';
 import { Alert, Button, Skeleton } from '@/shared/ui/scan-primitives';
 import { ComparePairForm } from './compare/ComparePairForm';
 import { useComparePair } from './compare/useComparePair';
@@ -27,7 +28,7 @@ import {
   ScanFindingFollowup,
   ScanPairNote,
 } from '@/features/scans/comparison/presentation';
-import { HistoryAction, useHistoryContinuation, useScanListPages } from '@/features/scan-history';
+import { useHistoryContinuation, useScanListPages } from '@/features/scan-history';
 import './scan-workbench-v2.css';
 import '@/features/scans/comparison/styles/scan-comparison.css';
 
@@ -150,24 +151,21 @@ function CompareSession({
         </header>
         {demo ? (
           <div className="scan-compare__demo">
-            <Link
-              className="workbench-v2__text-link"
+            <WorkbenchLink
               to={`?${pairSearch({ a: compareDemoIds.a, b: compareDemoIds.b })}`}
             >
               Демо: обновление пакета
-            </Link>
-            <Link
-              className="workbench-v2__text-link"
+            </WorkbenchLink>
+            <WorkbenchLink
               to={`?${pairSearch({ a: compareDemoIds.a, b: compareDemoIds.partial })}`}
             >
               Демо: неполная проверка
-            </Link>
-            <Link
-              className="workbench-v2__text-link"
+            </WorkbenchLink>
+            <WorkbenchLink
               to={`?${pairSearch({ a: compareDemoIds.b, b: compareDemoIds.reassessment }, undefined, true)}`}
             >
               Демо: переоценка сборки
-            </Link>
+            </WorkbenchLink>
             <small>
               Фикстура <code>{compareDemoRevision}</code>
             </small>
@@ -187,11 +185,10 @@ function CompareSession({
             onSelect={select}
             onSubmit={submit}
             historyAction={showContinuation && !list.firstPageFailed ? (
-              <HistoryAction
-                pending={list.pending}
-                unavailable={!hasNext}
+              <GuardedButton
+                aria-disabled={list.pending || !hasNext || undefined}
                 variant="ghost"
-                onActivate={requestNextPage}
+                onClick={requestNextPage}
               >
                 {list.pending
                   ? 'Загружаем…'
@@ -200,7 +197,7 @@ function CompareSession({
                     : list.error
                       ? 'Повторить загрузку страницы'
                       : 'Загрузить ещё проверки'}
-              </HistoryAction>
+              </GuardedButton>
             ) : null}
           />
         ) : null}

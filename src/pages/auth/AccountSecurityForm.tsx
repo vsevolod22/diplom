@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, KeyRound, MonitorSmartphone } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PASSWORD_HINT } from '@/shared/api/auth/accountSecurity';
+import { NewPasswordField } from '@/shared/ui/NewPasswordField';
+import { Button } from '@/shared/ui/scan-primitives';
 
 export type AccountSecurityDraft = {
   currentPassword: string;
@@ -98,14 +100,10 @@ export function AccountSecurityForm({
               value={draft.currentPassword}
               onChange={(event) => change({ currentPassword: event.target.value })}
             />
-            <label htmlFor="account-new-password">Новый пароль</label>
-            <input
+            <NewPasswordField
               id="account-new-password"
+              label="Новый пароль"
               name="newPassword"
-              type="password"
-              autoComplete="new-password"
-              required
-              maxLength={128}
               aria-describedby="account-password-hint"
               value={draft.newPassword}
               onChange={(event) => change({ newPassword: event.target.value })}
@@ -113,14 +111,10 @@ export function AccountSecurityForm({
             <p id="account-password-hint" className="demo-auth__hint">
               {PASSWORD_HINT}
             </p>
-            <label htmlFor="account-confirm-password">Повторите новый пароль</label>
-            <input
+            <NewPasswordField
               id="account-confirm-password"
+              label="Повторите новый пароль"
               name="confirmation"
-              type="password"
-              autoComplete="new-password"
-              required
-              maxLength={128}
               value={draft.confirmation}
               onChange={(event) => change({ confirmation: event.target.value })}
             />
@@ -139,13 +133,9 @@ export function AccountSecurityForm({
                 {error}
               </p>
             ) : null}
-            <button
-              id="account-change-submit"
-              className="demo-auth__submit demo-auth__submit--secondary"
-              type="submit"
-            >
+            <Button id="account-change-submit" variant="account-secondary" type="submit">
               {pendingAction === 'change-password' ? 'Меняем пароль…' : 'Сменить пароль и выйти везде'}
-            </button>
+            </Button>
           </fieldset>
         </form>
       </details>
@@ -201,13 +191,9 @@ export function AccountSecurityForm({
                 {error}
               </p>
             ) : null}
-            <button
-              id="account-revoke-submit"
-              className="demo-auth__submit demo-auth__submit--danger"
-              type="submit"
-            >
+            <Button id="account-revoke-submit" variant="account-danger" type="submit">
               {pendingAction === 'revoke-all' ? 'Завершаем сеансы…' : 'Выйти со всех устройств'}
-            </button>
+            </Button>
           </fieldset>
         </form>
       </details>

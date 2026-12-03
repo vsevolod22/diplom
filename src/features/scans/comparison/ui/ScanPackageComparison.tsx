@@ -1,7 +1,8 @@
 import { useId, useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { isComparisonFindingId } from '@/shared/api/scans/scanTransport';
+import { GuardedButton } from '@/shared/ui/GuardedButton';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import {
   groupComparedPackages,
@@ -51,13 +52,12 @@ function Versions({ rows, side, report }: { rows?: readonly SbomRow[]; side: Sid
     <ul role="list">
       {rows.map((row) => (
         <li key={row.version}>
-          <Link
-            className="workbench-v2__text-link"
+          <WorkbenchLink
             to={`${report}${scanReportEvidenceHash({ kind: 'sbom', row })}`}
             aria-label={`Открыть ${row.name} ${row.version} в SBOM ${side}`}
           >
             <code>{row.version}</code>
-          </Link>
+          </WorkbenchLink>
         </li>
       ))}
     </ul>
@@ -72,13 +72,12 @@ function FindingDetails({ row, side, report }: { row: VulnRow; side: Side; repor
   );
   if (!isComparisonFindingId(row.findingId)) return value;
   return (
-    <Link
-      className="workbench-v2__text-link"
+    <WorkbenchLink
       to={`${report}${scanReportEvidenceHash({ kind: 'vuln', findingId: row.findingId })}`}
       aria-label={`Открыть ${row.cveId}, ${row.packageName} ${row.installedVersion} в отчёте ${side}`}
     >
       {value}
-    </Link>
+    </WorkbenchLink>
   );
 }
 
@@ -149,12 +148,12 @@ function PackageFindings({ item, reports }: { item: ComparedPackage; reports: Re
         ))}
       </FindingGroup>
       {item.removed.length ? (
-        <Link
-          className="workbench-v2__text-link scan-compare-packages__report-link"
+        <WorkbenchLink
+          className="scan-compare-packages__report-link"
           to={`${reports.B}#${reportSourceTargets.vuln}`}
         >
           Открыть результаты CVE в отчёте B
-        </Link>
+        </WorkbenchLink>
       ) : null}
       {item.ambiguous.length ? (
         <div className="scan-compare-packages__unmatched">
@@ -297,16 +296,16 @@ export function ScanPackageComparison({
         </ul>
       ) : null}
       {displayed.length > PAGE_SIZE ? (
-        <button
-          type="button"
-          className="scan-button scan-button--ghost scan-compare-packages__more"
+        <GuardedButton
+          variant="ghost"
+          className="scan-compare-packages__more"
           aria-disabled={limit >= displayed.length || undefined}
           onClick={() => {
             if (limit < displayed.length) setLimit((value) => value + PAGE_SIZE);
           }}
         >
           {limit < displayed.length ? 'Показать ещё пакеты' : 'Все пакеты показаны'}
-        </button>
+        </GuardedButton>
       ) : null}
     </section>
   );

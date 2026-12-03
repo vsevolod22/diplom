@@ -1,8 +1,9 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanSummary } from '@/shared/api/scans/scanTransport';
+import { InlineStatus } from '@/shared/ui/InlineStatus';
 import { Button } from '@/shared/ui/scan-primitives';
 import {
   coveragePlanKey,
@@ -162,7 +163,7 @@ export function ScanReleaseCoverage({
         <Button type="submit" variant="secondary" aria-disabled={busy || denied || undefined}>
           Сверить покрытие
         </Button>
-        <p role="status" aria-atomic="true" id={`${id}-status`} className="scan-release-verification__status">
+        <InlineStatus id={`${id}-status`} className="scan-release-verification__status">
           {error ||
             notice ||
             (busy
@@ -170,7 +171,7 @@ export function ScanReleaseCoverage({
               : outcomes
                 ? `Подтверждено требований: ${outcomes.filter((r) => r.kind === 'covered').length} из ${outcomes.length}.`
                 : '')}
-        </p>
+        </InlineStatus>
       </form>
       {results ? (
         <section aria-label="Покрытие сервисов релиза" className="scan-release-coverage__results">
@@ -194,13 +195,12 @@ export function ScanReleaseCoverage({
                       <strong>{labels[kind]}</strong>
                       {note ? ` — ${note}` : null}
                       {source ? (
-                        <Link
-                          className="workbench-v2__text-link"
+                        <WorkbenchLink
                           to={`/scans/${encodeURIComponent(source.scanId)}`}
                           aria-label={`Отчёт ${source.scanId}: ${row.service}, ${coverageCheckLabels[check]}, ${source.platform}`}
                         >
                           Отчёт: {stateLabels[source.state]}
-                        </Link>
+                        </WorkbenchLink>
                       ) : null}
                     </dd>
                   </div>

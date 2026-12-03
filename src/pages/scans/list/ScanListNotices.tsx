@@ -1,5 +1,5 @@
 import { Box } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { Alert } from '@/shared/ui/scan-primitives';
 
 export function ScanListAnnouncement({
@@ -61,9 +61,9 @@ export function ScanListUnavailable() {
   return (
     <Alert role="status" tone="neutral">
       <strong className="block">Список недоступен без подтверждённой сессии.</strong>
-      <Link to="/demo/scans" className="workbench-v2__text-link">
+      <WorkbenchLink to="/demo/scans">
         Посмотреть вымышленные записи
-      </Link>
+      </WorkbenchLink>
     </Alert>
   );
 }

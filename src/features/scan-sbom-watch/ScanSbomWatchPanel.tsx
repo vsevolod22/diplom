@@ -1,9 +1,10 @@
 import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Button, Card } from '@/shared/ui/scan-primitives';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { readSbomWatch, sbomWatchStatus, setSbomWatch, type SbomWatchStatus } from './scanSbomWatch';
 
 const statusLabels = {
@@ -86,13 +87,12 @@ export function ScanSbomWatchPanel({
                     </p>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                       {result?.kind === 'ready' ? (
-                        <Link
-                          className="workbench-v2__text-link"
+                        <WorkbenchLink
                           to={`/scans/${scanId}`}
                           aria-describedby={`${id}-${scanId}`}
                         >
                           Открыть отчёт
-                        </Link>
+                        </WorkbenchLink>
                       ) : null}
                       <Button
                         variant="secondary"

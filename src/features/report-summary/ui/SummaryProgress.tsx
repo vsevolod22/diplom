@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Activity } from 'lucide-react';
+import { InlineStatus } from '@/shared/ui/InlineStatus';
 import { Skeleton } from '@/shared/ui/scan-primitives';
 
 const summaryPhases = {
@@ -30,7 +31,7 @@ export function SummaryProgress({ phase, lookup }: { phase: SummaryPhase; lookup
           <Skeleton className="h-3 w-3/4 max-w-sm" />
         </div>
       ) : null}
-      <p role="status" aria-atomic="true" className={lookup ? 'sr-only' : undefined}>
+      <InlineStatus className={lookup ? 'sr-only' : undefined}>
         {!lookup ? (
           <span className="scan-summary-progress__indicator" aria-hidden="true">
             <Activity size={18} />
@@ -40,7 +41,7 @@ export function SummaryProgress({ phase, lookup }: { phase: SummaryPhase; lookup
           <span className="sr-only">Готовим разбор… </span>
           {summaryPhases[phase]}
         </span>
-      </p>
+      </InlineStatus>
       <progress aria-label="Подготовка ИИ-отчёта" />
       {!lookup ? (
         <small>

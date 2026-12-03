@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+
 import { coverageLabel } from '@/features/scans/report/outcomeLabel';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import type { Check } from '@/features/saved-report';
 import { pinnedTarget } from '@/features/saved-report/target';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import type { ScanSnapshot } from '../analysis';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -101,9 +102,9 @@ export function ScanPassport({
           ) : null}
         </dl>
       </details>
-      <Link className="workbench-v2__text-link" to={`${listPath}/${encodeURIComponent(status.scanId)}`}>
+      <WorkbenchLink to={`${listPath}/${encodeURIComponent(status.scanId)}`}>
         Открыть отчёт {side}
-      </Link>
+      </WorkbenchLink>
     </section>
   );
 }

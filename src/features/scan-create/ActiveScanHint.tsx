@@ -1,8 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import type { ScanCheck, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/scan-primitives';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { ACTIVE_SCAN_STATUS_LIMIT, activeScanTarget, findActiveScan } from './findActiveScan';
 import type { ImageEligibility } from './scanCreateSchema';
 
@@ -80,8 +81,8 @@ function Lookup({ target, transport, busy }: {
           : result === 'unconfirmed' ? 'Среди проверенных запусков точное активное совпадение не подтверждено.'
           : `У вас уже есть такая проверка: ${result.state === 'queued' ? 'в очереди' : 'выполняется'}. Поиск не блокирует новый запуск.`}
       </p>
-      {typeof result === 'object' && <Link className="workbench-v2__text-link" to={`/scans/${encodeURIComponent(result.scanId)}`}>Открыть найденную проверку</Link>}
-      {showHistoryLink && <Link className="workbench-v2__text-link" to="/scans">Открыть список проверок</Link>}
+      {typeof result === 'object' && <WorkbenchLink to={`/scans/${encodeURIComponent(result.scanId)}`}>Открыть найденную проверку</WorkbenchLink>}
+      {showHistoryLink && <WorkbenchLink to="/scans">Открыть список проверок</WorkbenchLink>}
     </div>
   );
 }

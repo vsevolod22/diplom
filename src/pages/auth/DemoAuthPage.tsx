@@ -34,6 +34,8 @@ import {
   securityErrorMessage,
   shouldRecheckSession,
 } from '@/shared/api/auth/accountSecurity';
+import { ButtonLink } from '@/shared/ui/ButtonLink';
+import { Button } from '@/shared/ui/scan-primitives';
 import {
   AccountSecurityForm,
   type AccountSecurityAction,
@@ -446,14 +448,14 @@ function AuthPageScope({ mode }: { mode: Mode }) {
               >
                 <h2 id="account-session-title">Не удалось проверить вход</h2>
                 <p role="alert">Данные скрыты до успешной проверки. Выход из аккаунта не выполнялся.</p>
-                <button
-                  className="demo-auth__submit"
+                <Button
+                  variant="account-primary"
                   type="button"
                   disabled={busy || session.isFetching}
                   onClick={() => void session.refetch({ cancelRefetch: false })}
                 >
                   {session.isFetching ? 'Проверяем сессию…' : 'Повторить проверку сессии'}
-                </button>
+                </Button>
                 <Link className="demo-auth__text-link" to="/login" state={authState}>
                   Перейти ко входу
                 </Link>
@@ -479,10 +481,10 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                     </div>
                   </div>
                   <div className="demo-auth__scan-actions">
-                    <Link className="demo-auth__submit" to="/scans/new">
+                    <ButtonLink variant="account-primary" to="/scans/new">
                       <ScanLine size={19} aria-hidden="true" /> Проверить образ{' '}
                       <ArrowRight size={18} aria-hidden="true" />
-                    </Link>
+                    </ButtonLink>
                     <Link className="demo-auth__text-link" to="/scans">
                       Мои проверки <ArrowRight size={16} aria-hidden="true" />
                     </Link>
@@ -518,15 +520,10 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                     />
                     <div className="demo-auth__logout">
                       <p>Только на этом устройстве</p>
-                      <button
-                        className="demo-auth__submit demo-auth__submit--secondary"
-                        type="button"
-                        onClick={logout}
-                        disabled={busy}
-                      >
+                      <Button variant="account-secondary" type="button" onClick={logout} disabled={busy}>
                         <LogOut size={17} aria-hidden="true" />{' '}
                         {pendingAction === 'logout' ? 'Выходим…' : 'Выйти из аккаунта'}
-                      </button>
+                      </Button>
                     </div>
                   </section>
                   <section
@@ -590,9 +587,9 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                   Вход не выполнен или сессия истекла. Войдите, чтобы открыть свои проверки и настройки
                   безопасности.
                 </p>
-                <Link className="demo-auth__submit" to="/login" state={authState}>
+                <ButtonLink variant="account-primary" to="/login" state={authState}>
                   Войти <ArrowRight size={18} aria-hidden="true" />
-                </Link>
+                </ButtonLink>
                 <Link className="demo-auth__text-link" to="/register" state={authState}>
                   Создать аккаунт
                 </Link>
@@ -674,16 +671,16 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                     {error}
                   </p>
                 ) : null}
-                <button
+                <Button
                   ref={submitButton}
-                  className="demo-auth__submit"
+                  variant="account-primary"
                   type="submit"
                   disabled={busy && loginSubmitFocus !== 'submit'}
                   aria-disabled={busy && loginSubmitFocus === 'submit' ? true : undefined}
                 >
                   <LockKeyhole size={18} aria-hidden="true" />{' '}
                   {busy ? 'Подождите…' : mode === 'register' ? 'Создать аккаунт' : 'Войти'}
-                </button>
+                </Button>
               </form>
               {mode === 'login' ? (
                 <Link className="demo-auth__text-link demo-auth__reset-note" to="/forgot-password" state={authState}>

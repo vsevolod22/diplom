@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { GuardedButton } from '@/shared/ui/GuardedButton';
 
 export function DeltaGroup<T extends { key: string }>({
   label,
@@ -29,9 +30,8 @@ export function DeltaGroup<T extends { key: string }>({
         ))}
       </ul>
       {rows.length > 10 ? (
-        <button
-          type="button"
-          className="scan-button scan-button--ghost"
+        <GuardedButton
+          variant="ghost"
           aria-disabled={limit >= rows.length || undefined}
           onClick={() => {
             if (limit < rows.length) setLimit((value) => value + 10);
@@ -39,7 +39,7 @@ export function DeltaGroup<T extends { key: string }>({
         >
           {limit < rows.length ? 'Показать ещё' : 'Все записи показаны'}{' '}
           <span className="sr-only">({label})</span>
-        </button>
+        </GuardedButton>
       ) : null}
     </details>
   );

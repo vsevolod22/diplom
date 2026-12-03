@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import type { compareVulnerabilities, VulnRow } from '../analysis';
 import { DeltaGroup, version } from './DeltaGroup';
 
@@ -28,9 +28,9 @@ export function CveDelta({
     <section aria-labelledby="compare-cve" className="scan-compare__delta">
       <h2 id="compare-cve">{reevaluating ? 'Переоценка одной сборки (CVE)' : 'Уязвимости (CVE)'}</h2>
       {reevaluating ? (
-        <Link className="workbench-v2__text-link scan-compare__inline-link" to={reassessment.toggleTo}>
+        <WorkbenchLink className="scan-compare__inline-link" to={reassessment.toggleTo}>
           Обычное сравнение CVE
-        </Link>
+        </WorkbenchLink>
       ) : null}
       {result.delta ? (
         <>
@@ -103,9 +103,9 @@ export function CveDelta({
         </p>
       )}
       {offerReassessment ? (
-        <Link className="workbench-v2__text-link scan-compare__inline-link" to={reassessment.toggleTo}>
+        <WorkbenchLink className="scan-compare__inline-link" to={reassessment.toggleTo}>
           Посмотреть переоценку той же сборки
-        </Link>
+        </WorkbenchLink>
       ) : null}
     </section>
   );

@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
+import { InlineStatus } from '@/shared/ui/InlineStatus';
 import { Button } from '@/shared/ui/scan-primitives';
 import { pinnedTarget } from '@/features/saved-report/target';
 import './scan-image-verification.css';
@@ -126,7 +127,7 @@ function VerificationForm({ target }: { target: Identifiers }) {
       <Button type="submit" variant="secondary">
         Сверить
       </Button>
-      <p className="scan-image-verification__status" role="status" aria-atomic="true">
+      <InlineStatus className="scan-image-verification__status">
         {invalid ? (
           <strong>Недостаточно данных. Проверьте отмеченные поля.</strong>
         ) : comparison?.differences.length ? (
@@ -137,7 +138,7 @@ function VerificationForm({ target }: { target: Identifiers }) {
             платформа. Удалённый образ не проверялся.
           </>
         ) : null}
-      </p>
+      </InlineStatus>
       {comparison?.differences.length ? (
         <ul className="scan-image-verification__differences" aria-label="Отличия от отчёта">
           {comparison.differences.map((field) => (

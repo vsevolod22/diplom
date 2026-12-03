@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+
 import { Button } from '@/shared/ui/scan-primitives';
 import { ScanSelect } from '@/shared/ui/ScanSelect';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import {
   manualBulletinTarget,
   type BulletinCandidate,
@@ -69,13 +70,12 @@ function BulletinResult({
           SBOM проверен: <time dateTime={result.checkedAt}>{date}</time>
         </p>
       ) : null}
-      <Link
-        className="workbench-v2__text-link"
+      <WorkbenchLink
         to={`${demo ? '/demo/scans' : '/scans'}/${encodeURIComponent(source.scanId)}`}
         aria-label={`Открыть отчёт нового образа, строка ${index + 1}`}
       >
         Открыть отчёт нового образа
-      </Link>
+      </WorkbenchLink>
     </div>
   );
 }

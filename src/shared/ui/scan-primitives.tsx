@@ -1,5 +1,6 @@
 import type { ComponentPropsWithRef, HTMLAttributes } from 'react';
 import { clsx } from 'clsx';
+import { buttonVariants, type ButtonVariant } from './button-variants';
 
 export function Card({ className, ...props }: HTMLAttributes<HTMLElement>) {
   return <div className={clsx('scan-card', className)} {...props} />;
@@ -17,8 +18,8 @@ export function Button({
   className,
   variant = 'primary',
   ...props
-}: ComponentPropsWithRef<'button'> & { variant?: 'primary' | 'secondary' | 'ghost' }) {
-  return <button className={clsx('scan-button', `scan-button--${variant}`, className)} {...props} />;
+}: ComponentPropsWithRef<'button'> & { variant?: ButtonVariant }) {
+  return <button className={clsx(buttonVariants[variant], className)} {...props} />;
 }
 
 export function Skeleton({ className }: { className?: string }) {

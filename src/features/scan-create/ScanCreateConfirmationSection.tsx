@@ -5,6 +5,7 @@ import { scanCheckLabels } from '@/features/scans/scanProgressPresentation';
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
 import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
 import { Button } from '@/shared/ui/scan-primitives';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 
 import { ActiveScanHint } from './ActiveScanHint';
 import type { ScanCreateViewProps } from './model/viewTypes';
@@ -104,9 +105,9 @@ export function ScanCreateConfirmationSection({
         <p id="scan-launch-error">{launchIssue}</p>
         {error ? <Link to="/scans">Проверить список перед повтором</Link> : null}
       </div> : null}
-      {eligibilityAccessError === 401 ? <Link className="workbench-v2__text-link" to="/login" state={{ returnTo: '/scans/new' }}>Войдите заново</Link> : null}
+      {eligibilityAccessError === 401 ? <WorkbenchLink to="/login" state={{ returnTo: '/scans/new' }}>Войдите заново</WorkbenchLink> : null}
       {showRecoveryLink ? (
-        <Link className="workbench-v2__text-link" to="/scans">Проверить список перед повтором</Link>
+        <WorkbenchLink to="/scans">Проверить список перед повтором</WorkbenchLink>
       ) : null}
       {!demo && live ? (
         <Button
@@ -157,9 +158,9 @@ export function ScanCreateConfirmationSection({
           <p>Включается отдельно в отчёте. Перед передачей данных внешнему провайдеру запросим согласие.</p>
         </section>
       </ScanInfoDialog>
-      <Link className="workbench-v2__text-link" to="/demo/scans/partial-demo">
+      <WorkbenchLink to="/demo/scans/partial-demo">
         {demo ? 'Посмотреть пример отчёта' : 'Посмотреть пример отчёта без запуска'}
-      </Link>
+      </WorkbenchLink>
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { GuardedButton } from '@/shared/ui/GuardedButton';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { ChevronDown } from 'lucide-react';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
@@ -144,32 +145,25 @@ export function ScanFailureSummary({ scans, transport, demo }: Props) {
             <ul>
               {group.scans.map((scan) => (
                 <li key={scan.scanId}>
-                  <Link
-                    className="workbench-v2__text-link"
+                  <WorkbenchLink
                     to={`${demo ? '/demo' : ''}/scans/${encodeURIComponent(scan.scanId)}`}
                   >
                     {scan.targetLabel} · {scan.scanId}
-                  </Link>
+                  </WorkbenchLink>
                 </li>
               ))}
             </ul>
           </div>
         ))}
         {!denied && remaining.length > 0 && (statuses.size > 0 || !busy) && (
-          <button ref={trackAction} type="button" className="scan-button scan-button--secondary" aria-disabled={busy} onClick={() => void load(remaining)}>
+          <GuardedButton ref={trackAction} aria-disabled={busy} onClick={() => void load(remaining)}>
             Разобрать ещё: {Math.min(remaining.length, batchSize)}
-          </button>
+          </GuardedButton>
         )}
         {!denied && unreadable.length > 0 && (
-          <button
-            ref={trackAction}
-            type="button"
-            className="scan-button scan-button--secondary"
-            aria-disabled={busy}
-            onClick={() => void load(unreadable)}
-          >
+          <GuardedButton ref={trackAction} aria-disabled={busy} onClick={() => void load(unreadable)}>
             Повторить чтение статусов
-          </button>
+          </GuardedButton>
         )}
       </section>
     </div>

@@ -30,6 +30,7 @@ import { scanCheckLabels, scanCheckSnapshot } from '@/features/scans/scanProgres
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanCoverage } from '@/shared/api/scans/scanTransport';
+import { GuardedButton } from '@/shared/ui/GuardedButton';
 import { Alert, Skeleton } from '@/shared/ui/scan-primitives';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { ScanReportOverview } from './ScanReportOverview';
@@ -300,17 +301,15 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
               </p>
             ) : null}
             {showStatusRetry ? (
-              <button
+              <GuardedButton
                 ref={trackStatusRetry}
-                type="button"
-                className="scan-button scan-button--secondary aria-disabled:cursor-wait aria-disabled:opacity-75"
+                variant="secondary"
+                className="aria-disabled:cursor-wait aria-disabled:opacity-75"
                 aria-disabled={statusRequestPending || undefined}
-                onClick={() => {
-                  if (!statusRequestPending) void scan.refetch({ cancelRefetch: false });
-                }}
+                onClick={() => void scan.refetch({ cancelRefetch: false })}
               >
                 {statusRequestPending ? 'Получаем статус…' : 'Обновить статус'}
-              </button>
+              </GuardedButton>
             ) : null}
           </Alert>
         ) : null}

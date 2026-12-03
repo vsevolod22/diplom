@@ -1,9 +1,10 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
 import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/scan-primitives';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from '@/features/release-verification/images';
 import {
   checkImpactTargets,
@@ -417,14 +418,13 @@ function ImpactResultRow({
           <ul className="scan-package-impact__versions" aria-label="Найденные версии">
             {versions.map((entry) => (
               <li key={entry.version}>
-                <Link
-                  className="workbench-v2__text-link"
+                <WorkbenchLink
                   aria-describedby={id}
                   aria-label={`Открыть версию ${entry.version} в SBOM`}
                   to={`${report}${scanReportEvidenceHash({ kind: 'sbom', row: entry })}`}
                 >
                   {entry.version === version ? <strong>{entry.version}</strong> : entry.version}
-                </Link>
+                </WorkbenchLink>
               </li>
             ))}
           </ul>
@@ -433,9 +433,9 @@ function ImpactResultRow({
         <p>В этом SBOM нет версий указанного пакета.</p>
       ) : null}
       {report && group !== 'found' ? (
-        <Link className="workbench-v2__text-link" aria-describedby={id} to={report}>
+        <WorkbenchLink aria-describedby={id} to={report}>
           Открыть весь отчёт
-        </Link>
+        </WorkbenchLink>
       ) : null}
     </li>
   );

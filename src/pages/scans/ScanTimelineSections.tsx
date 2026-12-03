@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import type { TimelineEntry } from '@/features/scan-history/timeline';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { ScanSelect } from '@/shared/ui/ScanSelect';
@@ -24,9 +24,9 @@ function TimelineCompareLink({
   label: string;
 }) {
   return (
-    <Link className="workbench-v2__text-link" to={compareHref(a, b)} aria-label={`${label}: от ${a} к ${b}`}>
+    <WorkbenchLink to={compareHref(a, b)} aria-label={`${label}: от ${a} к ${b}`}>
       {label}
-    </Link>
+    </WorkbenchLink>
   );
 }
 

@@ -1,6 +1,7 @@
 import { useId, type RefCallback } from 'react';
 import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
 import type { VulnFinding } from '@/shared/api/scans/scanTransport';
+import { Button } from '@/shared/ui/scan-primitives';
 import type { useSummarySourceCheck } from '../model/useSummarySourceCheck';
 
 const conflictLabels = {
@@ -87,10 +88,10 @@ export function SummarySourceCheck({
   return (
     <div className="mt-2 grid min-w-0 justify-items-start gap-2 [overflow-wrap:anywhere]">
       {available ? (
-        <button
+        <Button
           ref={buttonRef}
           type="button"
-          className="scan-button scan-button--secondary"
+          variant="secondary"
           aria-expanded={result !== null}
           aria-controls={id}
           onClick={(event) => {
@@ -103,7 +104,7 @@ export function SummarySourceCheck({
           <span className="sr-only">
             : {source.label}, абзац {paragraph}
           </span>
-        </button>
+        </Button>
       ) : (
         <p>Сверка недоступна: нужен подтверждённый снимок отчёта этой проверки.</p>
       )}

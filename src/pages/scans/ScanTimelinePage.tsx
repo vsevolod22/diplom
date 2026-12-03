@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { pairSearch } from '@/features/scans/comparison/navigation';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
@@ -8,11 +8,12 @@ import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/sca
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
 import { ScanListIdentityError, type ScanTransport } from '@/shared/api/scans/scanTransport';
+import { GuardedButton } from '@/shared/ui/GuardedButton';
 import { Alert } from '@/shared/ui/scan-primitives';
 import { TimelineBuilds, TimelineFilters } from './ScanTimelineSections';
 import { ScanPackageHistory } from '@/features/scan-history/package-history';
 import { groupTimeline, timelineEntries } from '@/features/scan-history/timeline';
-import { HistoryAction, useHistoryContinuation, useScanListPages } from '@/features/scan-history';
+import { useHistoryContinuation, useScanListPages } from '@/features/scan-history';
 import './scan-workbench-v2.css';
 import './scan-timeline.css';
 
@@ -84,25 +85,25 @@ function TimelineSession({
       {!transport.capabilities.list ? (
         <Alert role="status" tone="neutral">
           История доступна только в подтверждённой сессии.{' '}
-          <Link className="workbench-v2__text-link" to={scanWorkspacePaths(true).timeline}>
+          <WorkbenchLink to={scanWorkspacePaths(true).timeline}>
             Посмотреть демо
-          </Link>
+          </WorkbenchLink>
         </Alert>
       ) : list.error instanceof ScanAccessError ? (
         <Alert role="alert" tone="danger">
           {list.error.status === 401 ? (
             <>
               Сессия больше не действует.{' '}
-              <Link className="workbench-v2__text-link" to="/login" state={{ returnTo: timelinePath }}>
+              <WorkbenchLink to="/login" state={{ returnTo: timelinePath }}>
                 Войдите заново
-              </Link>
+              </WorkbenchLink>
             </>
           ) : (
             <>
               История недоступна этому аккаунту.{' '}
-              <Link className="workbench-v2__text-link" to="/account">
+              <WorkbenchLink to="/account">
                 Открыть аккаунт
-              </Link>
+              </WorkbenchLink>
             </>
           )}
         </Alert>
@@ -171,11 +172,10 @@ function TimelineSession({
       {canRead && (!demo || list.error || hasOlder) ? (
         <div className="scan-timeline__actions">
           {showContinuation ? (
-            <HistoryAction
+            <GuardedButton
               variant="secondary"
-              pending={loading}
-              unavailable={!canPage}
-              onActivate={requestNextPage}
+              aria-disabled={loading || !canPage || undefined}
+              onClick={requestNextPage}
             >
               {loading
                 ? 'Загружаем…'
@@ -186,11 +186,11 @@ function TimelineSession({
                     : list.error
                       ? 'Повторить загрузку страницы'
                       : 'Загрузить более ранние записи'}
-            </HistoryAction>
+            </GuardedButton>
           ) : null}
-          <HistoryAction variant="secondary" pending={loading} onActivate={list.reload}>
+          <GuardedButton variant="secondary" aria-disabled={loading || undefined} onClick={list.reload}>
             {list.firstPageFailed ? 'Повторить загрузку истории' : 'Обновить историю'}
-          </HistoryAction>
+          </GuardedButton>
         </div>
       ) : null}
     </section>

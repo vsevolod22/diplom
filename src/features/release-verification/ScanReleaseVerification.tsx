@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
+import { InlineStatus } from '@/shared/ui/InlineStatus';
 import { Button } from '@/shared/ui/scan-primitives';
 import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from './images';
 import { matchReleaseImages } from './releaseImageVerification';
@@ -51,13 +52,13 @@ function CopyRecheckList({ text }: { text: string }) {
       <Button type="button" variant="secondary" onClick={copy} aria-disabled={status === 'pending'}>
         Скопировать список
       </Button>
-      <p role="status" aria-atomic="true" className="scan-release-verification__status">
+      <InlineStatus className="scan-release-verification__status">
         {status === 'pending' ? 'Копирование…' : null}
         {status === 'copied' ? 'Список скопирован.' : null}
         {status === 'failed'
           ? 'Не удалось скопировать. Выделите список в поле выше и скопируйте вручную.'
           : null}
-      </p>
+      </InlineStatus>
     </>
   );
 }
@@ -163,13 +164,12 @@ function ReleaseImageLookup({ scans, complete }: HistoryProps) {
                       <p>
                         <strong>Найден точный отчёт.</strong>
                       </p>
-                      <Link
-                        className="workbench-v2__text-link"
+                      <WorkbenchLink
                         to={`/scans/${encodeURIComponent(result.scanId)}`}
                         aria-label={`Открыть отчёт — строка ${result.line}`}
                       >
                         Открыть отчёт
-                      </Link>
+                      </WorkbenchLink>
                     </>
                   ) : result.kind === 'invalid' ? (
                     <p>

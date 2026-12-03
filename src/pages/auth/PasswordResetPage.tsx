@@ -16,6 +16,8 @@ import {
 import { invalidateConfirmedBrowserSession, revalidateBrowserSession } from '@/shared/api/auth/revalidateBrowserSession';
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { safeAuthReturnTo } from '@/shared/api/auth/authReturnTo';
+import { NewPasswordField } from '@/shared/ui/NewPasswordField';
+import { Button } from '@/shared/ui/scan-primitives';
 import './demo-auth.css';
 
 type Mode = 'request' | 'confirm';
@@ -247,8 +249,8 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
               : 'Оператору сайта нужно настроить и проверить доставку ссылок восстановления.'} Письмо не отправлено.</p>
           ) : null}
           {!ready ? (
-            <button
-              className="demo-auth__submit"
+            <Button
+              variant="account-primary"
               type="button"
               aria-disabled={retryDisabled}
               onClick={(event) => void checkAvailability(event.currentTarget)}
@@ -257,7 +259,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
               }}
             >
               Повторить проверку доступности
-            </button>
+            </Button>
           ) : null}
           {mode === 'confirm' && !hasToken ? (
             <>
@@ -321,28 +323,20 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
                   </>
                 ) : (
                   <>
-                    <label htmlFor="recovery-password">Новый пароль</label>
-                    <input
+                    <NewPasswordField
                       ref={firstField}
                       id="recovery-password"
-                      type="password"
-                      autoComplete="new-password"
-                      required
-                      maxLength={128}
+                      label="Новый пароль"
                       value={password}
                       onChange={(event) => {
                         setPassword(event.target.value);
                         if (invalidConfirmation) setFieldError(null);
                       }}
                     />
-                    <label htmlFor="recovery-confirmation">Повторите новый пароль</label>
-                    <input
+                    <NewPasswordField
                       ref={confirmationField}
                       id="recovery-confirmation"
-                      type="password"
-                      autoComplete="new-password"
-                      required
-                      maxLength={128}
+                      label="Повторите новый пароль"
                       aria-invalid={invalidConfirmation || undefined}
                       aria-describedby={invalidConfirmation ? 'recovery-confirmation-error' : undefined}
                       value={confirmation}
@@ -359,7 +353,9 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
                     <p id="recovery-help" className="demo-auth__hint">{PASSWORD_HINT} После смены нужно войти заново. Сессия в этом браузере тоже завершится, даже если здесь открыт другой аккаунт.</p>
                   </>
                 )}
-                <button className="demo-auth__submit" type="submit">{busy ? 'Подождите…' : mode === 'request' ? 'Запросить восстановление' : 'Сохранить новый пароль'}</button>
+                <Button variant="account-primary" type="submit">
+                  {busy ? 'Подождите…' : mode === 'request' ? 'Запросить восстановление' : 'Сохранить новый пароль'}
+                </Button>
               </fieldset>
             </form>
           )}

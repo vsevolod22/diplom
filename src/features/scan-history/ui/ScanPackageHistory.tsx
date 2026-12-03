@@ -1,8 +1,9 @@
 import { useId, useMemo, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
+import { InlineStatus } from '@/shared/ui/InlineStatus';
 import { Alert, Button } from '@/shared/ui/scan-primitives';
 import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
@@ -67,8 +68,7 @@ function HistoryRecord({ row, first, demo }: { row: PackageRecord; first: boolea
         Дата SBOM: {lookup.kind === 'verified' ? <UtcTime iso={lookup.checkedAt} /> : 'недоступна'}
       </p>
       {canLink ? (
-        <Link
-          className="workbench-v2__text-link"
+        <WorkbenchLink
           to={exact ? `${report}${scanReportEvidenceHash({ kind: 'sbom', row: exact })}` : report}
           aria-label={
             exact
@@ -77,7 +77,7 @@ function HistoryRecord({ row, first, demo }: { row: PackageRecord; first: boolea
           }
         >
           {exact ? 'Открыть точную версию в SBOM' : 'Открыть полный отчёт'}
-        </Link>
+        </WorkbenchLink>
       ) : null}
     </li>
   );
@@ -212,7 +212,7 @@ function ScanPackageHistoryView({
         <Button type="submit" variant="secondary" aria-disabled={pending || undefined}>
           Найти версию
         </Button>
-        <p className="scan-timeline__status" role="status" aria-atomic="true">
+        <InlineStatus className="scan-timeline__status">
           {pending
             ? 'Проверяем сохранённые SBOM…'
             : current?.kind === 'done'
@@ -220,7 +220,7 @@ function ScanPackageHistoryView({
               : stale
                 ? 'Выбор или загруженная история изменились. Запустите поиск заново.'
                 : ''}
-        </p>
+        </InlineStatus>
         {current?.kind === 'failed' ? (
           <Alert role="alert" tone="warning">
             {current.error instanceof ScanAccessError

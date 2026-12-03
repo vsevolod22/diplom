@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import { Link } from 'react-router-dom';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useScanListPages } from '@/features/scan-history';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
@@ -130,12 +131,12 @@ function ScanListSession({
           <div className="workbench-v2__list-actions">
             {snapshot && snapshot.scans.length > 0 ? (
               <>
-                <Link className="workbench-v2__text-link" to={paths.compare}>
+                <WorkbenchLink to={paths.compare}>
                   Сравнить проверки
-                </Link>
-                <Link className="workbench-v2__text-link" to={paths.timeline}>
+                </WorkbenchLink>
+                <WorkbenchLink to={paths.timeline}>
                   Хронология проверок
-                </Link>
+                </WorkbenchLink>
               </>
             ) : null}
             {canCreate ? (

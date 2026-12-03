@@ -1,8 +1,9 @@
 import type { Ref } from 'react';
-import { Link } from 'react-router-dom';
-import { HistoryAction, type useScanListPages } from '@/features/scan-history';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
+import type { useScanListPages } from '@/features/scan-history';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { ScanListIdentityError } from '@/shared/api/scans/scanTransport';
+import { GuardedButton } from '@/shared/ui/GuardedButton';
 import { Alert } from '@/shared/ui/scan-primitives';
 
 const historyActionClassName = 'aria-disabled:cursor-wait aria-disabled:opacity-75';
@@ -23,17 +24,17 @@ export function ScanListErrorNotice({
       {error instanceof ScanAccessError && error.status === 403 ? (
         <>
           Проверки пока недоступны этому аккаунту. Вход выполнен, но запуск и история закрыты.{' '}
-          <Link to="/account" className="workbench-v2__text-link">
+          <WorkbenchLink to="/account">
             Открыть аккаунт
-          </Link>
+          </WorkbenchLink>
           .
         </>
       ) : error instanceof ScanAccessError && error.status === 401 ? (
         <>
           Сессия больше не действует.{' '}
-          <Link to="/login" state={{ returnTo: '/scans' }} className="workbench-v2__text-link">
+          <WorkbenchLink to="/login" state={{ returnTo: '/scans' }}>
             Войдите заново
-          </Link>
+          </WorkbenchLink>
           .
         </>
       ) : error instanceof ScanListIdentityError ? (
@@ -46,14 +47,14 @@ export function ScanListErrorNotice({
         'Не удалось загрузить проверки. Список пока неизвестен.'
       ) : null}
       {retry ? (
-        <HistoryAction
+        <GuardedButton
           ref={retry.ref}
           className={historyActionClassName}
-          pending={pending}
-          onActivate={retry.onActivate}
+          aria-disabled={pending || undefined}
+          onClick={retry.onActivate}
         >
           {pending ? 'Загружаем список…' : 'Повторить загрузку'}
-        </HistoryAction>
+        </GuardedButton>
       ) : null}
     </Alert>
   );
@@ -79,36 +80,36 @@ export function ScanListPagination({
         <Alert role="alert" tone="warning">
           Не удалось обновить активные проверки. Показаны последние полученные данные; автообновление
           приостановлено.
-          <HistoryAction
+          <GuardedButton
             ref={actionRef}
             className={historyActionClassName}
-            pending={list.pending}
-            onActivate={list.retryRefresh}
+            aria-disabled={list.pending || undefined}
+            onClick={list.retryRefresh}
           >
             Повторить обновление активных проверок
-          </HistoryAction>
+          </GuardedButton>
         </Alert>
       ) : null}
       <div className="workbench-v2__pagination-actions">
         {hasNextPage && !list.firstPageFailed && !(list.error instanceof ScanListIdentityError) ? (
-          <HistoryAction
+          <GuardedButton
             ref={actionRef}
             className={historyActionClassName}
-            pending={list.pending}
-            onActivate={list.next}
+            aria-disabled={list.pending || undefined}
+            onClick={list.next}
           >
             {list.error ? 'Повторить загрузку страницы' : 'Показать ещё'}
-          </HistoryAction>
+          </GuardedButton>
         ) : null}
-        <HistoryAction
+        <GuardedButton
           ref={reloadRef}
           className={historyActionClassName}
-          pending={list.pending}
+          aria-disabled={list.pending || undefined}
           variant={list.firstPageFailed ? 'secondary' : 'ghost'}
-          onActivate={list.reload}
+          onClick={list.reload}
         >
           {list.firstPageFailed ? 'Повторить загрузку списка' : 'Обновить список'}
-        </HistoryAction>
+        </GuardedButton>
       </div>
     </div>
   );

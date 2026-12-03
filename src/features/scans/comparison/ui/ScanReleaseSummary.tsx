@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { reportCoverageIds } from '@/features/scans/report/navigation';
 import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
@@ -15,6 +15,7 @@ import {
 } from '../analysis';
 import { parsePackageQuery } from '@/features/saved-package-lookup/query';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
+import { Button } from '@/shared/ui/scan-primitives';
 import '../styles/scan-release-summary.css';
 
 type Reports = Readonly<Record<'A' | 'B', string>>;
@@ -66,30 +67,29 @@ function CveEvidenceLinks({ decision, reports }: Pick<Props, 'decision' | 'repor
     <>
       {decision.cveComparable ? (
         <>
-          <Link className={linkClass} to={`${reports.A}${cveSection}`}>
+          <WorkbenchLink to={`${reports.A}${cveSection}`}>
             CVE в A
-          </Link>
-          <Link className={linkClass} to={`${reports.B}${cveSection}`}>
+          </WorkbenchLink>
+          <WorkbenchLink to={`${reports.B}${cveSection}`}>
             CVE в B
-          </Link>
+          </WorkbenchLink>
           {example && isComparisonFindingId(example.findingId) ? (
-            <Link
-              className={linkClass}
+            <WorkbenchLink
               to={`${reports.B}${scanReportEvidenceHash({ kind: 'vuln', findingId: example.findingId })}`}
               aria-label={`Пример в B: ${example.cveId}, ${example.packageName}`}
             >
               <code>{example.cveId}</code> в B
-            </Link>
+            </WorkbenchLink>
           ) : null}
         </>
       ) : (
         <>
-          <Link className={linkClass} to={`${reports.A}${coverage}`}>
+          <WorkbenchLink to={`${reports.A}${coverage}`}>
             Охват CVE в A
-          </Link>
-          <Link className={linkClass} to={`${reports.B}${coverage}`}>
+          </WorkbenchLink>
+          <WorkbenchLink to={`${reports.B}${coverage}`}>
             Охват CVE в B
-          </Link>
+          </WorkbenchLink>
         </>
       )}
     </>
@@ -103,12 +103,12 @@ function UserEvidenceLinks({ decision, reports }: Pick<Props, 'decision' | 'repo
     </a>
   ) : (
     <>
-      <Link className={linkClass} to={`${reports.A}${coverage}`}>
+      <WorkbenchLink to={`${reports.A}${coverage}`}>
         Охват USER в A
-      </Link>
-      <Link className={linkClass} to={`${reports.B}${coverage}`}>
+      </WorkbenchLink>
+      <WorkbenchLink to={`${reports.B}${coverage}`}>
         Охват USER в B
-      </Link>
+      </WorkbenchLink>
     </>
   );
 }
@@ -139,12 +139,12 @@ function PackageEvidence({ query, snapshots, inventory, decision, reports }: Pro
           : null}
       </p>
       <div className="scan-release-summary__line">
-        <Link className={linkClass} to={`${reports.A}${before.exact ? exactMatch : coverage}`}>
+        <WorkbenchLink to={`${reports.A}${before.exact ? exactMatch : coverage}`}>
           {before.exact ? 'Точная запись SBOM A' : 'Охват SBOM в A'}
-        </Link>
-        <Link className={linkClass} to={`${reports.B}${after.exact ? exactMatch : coverage}`}>
+        </WorkbenchLink>
+        <WorkbenchLink to={`${reports.B}${after.exact ? exactMatch : coverage}`}>
           {after.exact ? 'Точная запись SBOM B' : 'Охват SBOM в B'}
-        </Link>
+        </WorkbenchLink>
       </div>
       {disappeared && decision.user.outcome === 'FAIL' ? (
         <p>
@@ -200,9 +200,9 @@ function BulletinPackage(props: Props) {
             Точная версия
             <input name="version" autoComplete="off" spellCheck={false} maxLength={80} />
           </label>
-          <button className="scan-button scan-button--secondary" type="submit">
+          <Button variant="secondary" type="submit">
             Сверить с SBOM
-          </button>
+          </Button>
         </fieldset>
         <div className="scan-release-summary__package-result" aria-live="polite">
           {query === 'invalid' ? (

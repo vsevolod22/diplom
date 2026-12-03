@@ -1,6 +1,7 @@
 import type { RefCallback } from 'react';
 import type { PaidDisclosure } from '@/shared/api/scans/llmPublicContract';
 import type { SummaryError, SummaryFailureDiagnostic } from '@/shared/api/scans/llmSummaryClient';
+import { Button } from '@/shared/ui/scan-primitives';
 import { PaidProviderDisclosure } from './PaidProviderDisclosure';
 
 type Props = {
@@ -47,15 +48,15 @@ export function SummaryDiagnostics({ postFailure, capacityError, capacityRetry }
           {capacityRetry.paidDisclosure ? (
             <div id="scan-summary-provider-terms"><PaidProviderDisclosure disclosure={capacityRetry.paidDisclosure} /></div>
           ) : null}
-          <button
+          <Button
             ref={capacityRetry.buttonRef}
-            className="scan-button scan-button--secondary"
+            variant="secondary"
             type="button"
             aria-describedby={capacityRetry.paidDisclosure ? 'scan-summary-capacity-retry-help scan-summary-provider-terms' : 'scan-summary-capacity-retry-help'}
             onClick={capacityRetry.onRetry}
           >
             Повторить разбор
-          </button>
+          </Button>
         </div>
       ) : null}
     </details>
