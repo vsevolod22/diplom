@@ -25,7 +25,7 @@ import { ScanComparisonResults } from './ScanComparisonResults';
 import { ScanConfigComparison } from './ScanConfigComparison';
 import { ScanFindingFollowup } from './ScanFindingFollowup';
 import { ScanPairNote } from './ScanPairNote';
-import { HistoryAction, useScanListPages } from '@/features/scan-history';
+import { HistoryAction, useHistoryContinuation, useScanListPages } from '@/features/scan-history';
 import './scan-workbench-v2.css';
 import './scan-comparison.css';
 
@@ -112,8 +112,8 @@ function CompareSession({
 
   const { list: listPath } = scanWorkspacePaths(demo);
   const list = useScanListPages(transport, scope, demo, false);
-  const [pagedHistory, setPagedHistory] = useState(false);
   const hasNext = Boolean(list.snapshot?.nextCursor);
+  const { showContinuation, requestNextPage } = useHistoryContinuation(hasNext, list.next);
   const denied = list.error instanceof ScanAccessError;
   const scans = denied ? [] : (list.snapshot?.scans.filter(isSavedScan) ?? []);
 
@@ -184,15 +184,12 @@ function CompareSession({
             valid={valid}
             onSelect={select}
             onSubmit={submit}
-            historyAction={(hasNext || pagedHistory) && !list.firstPageFailed ? (
+            historyAction={showContinuation && !list.firstPageFailed ? (
               <HistoryAction
                 pending={list.pending}
                 unavailable={!hasNext}
                 variant="ghost"
-                onActivate={() => {
-                  setPagedHistory(true);
-                  list.next();
-                }}
+                onActivate={requestNextPage}
               >
                 {list.pending
                   ? 'Загружаем…'

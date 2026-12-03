@@ -13,7 +13,7 @@ import { Alert } from '@/shared/ui/scan-primitives';
 import { ScanSelect } from '@/shared/ui/ScanSelect';
 import { ScanPackageHistory } from './ScanPackageHistory';
 import { groupTimeline, timelineEntries } from './scanTimeline';
-import { HistoryAction, useScanListPages } from '@/features/scan-history';
+import { HistoryAction, useHistoryContinuation, useScanListPages } from '@/features/scan-history';
 import './scan-workbench-v2.css';
 import './scan-timeline.css';
 
@@ -70,11 +70,12 @@ function TimelineSession({
   const platformId = `${filterId}-platform`;
   const list = useScanListPages(transport, scope, demo, false);
   const [selection, setSelection] = useState({ repository: '', platform: '' });
-  const [requestedOlder, setRequestedOlder] = useState(false);
+
   const denied = list.error instanceof ScanAccessError;
   const canRead = transport.capabilities.list && !denied;
   const snapshot = canRead ? list.snapshot : null;
   const hasOlder = Boolean(snapshot?.nextCursor);
+  const { showContinuation, requestNextPage } = useHistoryContinuation(hasOlder, list.next);
   const loading = canRead && (list.pending || (!snapshot && !list.error));
   const canPage = hasOlder && !list.firstPageFailed && !(list.error instanceof ScanListIdentityError);
   const scans = snapshot?.scans;
@@ -257,15 +258,12 @@ function TimelineSession({
       ) : null}
       {canRead && (!demo || list.error || hasOlder) ? (
         <div className="scan-timeline__actions">
-          {hasOlder || requestedOlder ? (
+          {showContinuation ? (
             <HistoryAction
               variant="secondary"
               pending={loading}
               unavailable={!canPage}
-              onActivate={() => {
-                setRequestedOlder(true);
-                list.next();
-              }}
+              onActivate={requestNextPage}
             >
               {loading
                 ? 'Загружаем…'
