@@ -1,7 +1,8 @@
 import { imageConfigReport, wireConfigCoverage } from '@/shared/api/scans/imageConfigReport';
 import { pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
-import { coverageLabel, isSavedScan, pinnedTarget } from './scanComparison';
+import { coverageLabel } from '@/features/scans/report/outcomeLabel';
+import { isSavedScan, pinnedTarget } from '@/features/saved-report';
 
 const RULE_ID = 'IMGCFG_USER_ROOT';
 export const userComparisonAnchor = 'compare-user';

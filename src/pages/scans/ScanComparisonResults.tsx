@@ -1,12 +1,12 @@
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { coverageLabel } from '@/features/scans/report/outcomeLabel';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import {
   canReassessCve,
   compareCveReassessment,
   compareInventories,
   compareVulnerabilities,
-  coverageLabel,
   pinnedTarget,
   type Check,
   type ScanSnapshot,
