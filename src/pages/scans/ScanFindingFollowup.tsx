@@ -4,9 +4,9 @@ import {
   compareInventories,
   compareVulnerabilities,
   type ScanSnapshot,
-  type SbomRow,
   type VulnRow,
-} from './scanComparison';
+} from '@/features/scans/comparison/analysis';
+import type { SbomRow } from '@/features/saved-report';
 import './scan-finding-followup.css';
 
 type EvidenceProps = { a: ScanSnapshot; b: ScanSnapshot; finding: VulnRow };

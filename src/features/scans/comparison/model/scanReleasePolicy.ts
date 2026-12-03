@@ -1,13 +1,7 @@
+import type { SbomRow } from '@/features/saved-report';
+import { isSavedScan, pinnedTarget } from '@/features/saved-report/target';
 import { pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
-import {
-  isSavedScan,
-  pinnedTarget,
-  type compareInventories,
-  type compareVulnerabilities,
-  type ScanSnapshot,
-  type SbomRow,
-  type VulnRow,
-} from './scanComparison';
+import type { compareInventories, compareVulnerabilities, ScanSnapshot, VulnRow } from './scanComparison';
 import { compareSavedUser, type UserComparison } from './scanConfigComparisonPolicy';
 
 type Snapshots = readonly [ScanSnapshot, ScanSnapshot];

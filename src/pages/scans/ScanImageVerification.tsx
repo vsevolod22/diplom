@@ -2,7 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/scan-primitives';
-import { pinnedTarget } from './scanComparison';
+import { pinnedTarget } from '@/features/saved-report/target';
 import './scan-image-verification.css';
 
 const platformPattern = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)?$/;

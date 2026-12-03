@@ -3,16 +3,17 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadScanComparison } from '@/pages/scans/loadScanComparison';
+import { loadScanComparison } from '@/features/scans/comparison/reports';
 import { ScanComparisonResults } from '@/pages/scans/ScanComparisonResults';
 import { ScanConfigComparison } from '@/pages/scans/ScanConfigComparison';
 import {
+  compareBulletinPackage,
   compareInventories,
   compareVulnerabilities,
+  evaluateReleaseDecision,
   type ScanSnapshot,
-  type SbomRow,
-} from '@/pages/scans/scanComparison';
-import { compareBulletinPackage, evaluateReleaseDecision } from '@/pages/scans/scanReleasePolicy';
+} from '@/features/scans/comparison/analysis';
+import type { SbomRow } from '@/features/saved-report';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { compareDemoIds as ids } from '@/shared/api/scans/scanComparisonFixture';
 import type { ImageConfigReport } from '@/shared/api/scans/imageConfigReport';

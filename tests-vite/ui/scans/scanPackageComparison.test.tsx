@@ -3,9 +3,9 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it } from 'vitest';
-import { loadScanComparison } from '@/pages/scans/loadScanComparison';
+import { loadScanComparison } from '@/features/scans/comparison/reports';
 import { ScanComparisonResults } from '@/pages/scans/ScanComparisonResults';
-import type { ScanSnapshot } from '@/pages/scans/scanComparison';
+import type { ScanSnapshot } from '@/features/scans/comparison/analysis';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { compareDemoIds as ids } from '@/shared/api/scans/scanComparisonFixture';
 

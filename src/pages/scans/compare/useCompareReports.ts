@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { Pair } from '@/features/scans/comparison/navigation';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
-import { loadScanComparison } from '../loadScanComparison';
+import { loadScanComparison } from '@/features/scans/comparison/reports';
 
 export function useCompareReports({
   scope,

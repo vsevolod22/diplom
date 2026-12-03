@@ -1,5 +1,5 @@
 import { coverageLabel } from '@/features/scans/report/outcomeLabel';
-import { isSavedScan, pinnedTarget } from '@/features/saved-report';
+import { isSavedScan, pinnedTarget } from '@/features/saved-report/target';
 import type {
   Check,
   Dataset,
@@ -10,9 +10,6 @@ import type {
 import { isCveId } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { ScanStatus, VulnFinding } from '@/shared/api/scans/scanTransport';
 import type { SavedSeverityEvidence } from './scanSeverityEvidence';
-
-export { isSavedScan, pinnedTarget } from '@/features/saved-report';
-export type { Check, CheckedSbom, SbomRow } from '@/features/saved-report';
 
 export type VulnRow = Pick<
   VulnFinding,

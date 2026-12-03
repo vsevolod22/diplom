@@ -1,10 +1,10 @@
+import type { SbomRow } from '@/features/saved-report';
 import type {
   AmbiguousRow,
   compareInventories,
   compareVulnerabilities,
   OneSidedRow,
   PairedRow,
-  SbomRow,
   VulnRow,
 } from './scanComparison';
 

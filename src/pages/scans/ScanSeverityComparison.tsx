@@ -1,6 +1,5 @@
 import { useId } from 'react';
-import type { VulnRow } from './scanComparison';
-import { compareSeverityEvidence } from './scanSeverityEvidence';
+import { compareSeverityEvidence, type VulnRow } from '@/features/scans/comparison/analysis';
 
 const sourceLabel = (source: string) => (source === 'unknown' ? 'неизвестный источник' : source);
 const sourceObservations = {

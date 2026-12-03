@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { ScanConfigComparison } from '@/pages/scans/ScanConfigComparison';
-import type { ScanSnapshot } from '@/pages/scans/scanComparison';
+import type { ScanSnapshot } from '@/features/scans/comparison/analysis';
 import type { ImageConfigReport } from '@/shared/api/scans/imageConfigReport';
 import { parseCurrentStatus } from '@/shared/api/scans/scanTransport';
 

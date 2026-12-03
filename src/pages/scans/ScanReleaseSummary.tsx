@@ -4,10 +4,16 @@ import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { reportCoverageIds } from '@/features/scans/report/navigation';
 import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
 import { isComparisonFindingId } from '@/shared/api/scans/scanTransport';
-import type { compareInventories, ScanSnapshot, SbomRow } from './scanComparison';
-import { userComparisonAnchor } from './scanConfigComparisonPolicy';
+import type { SbomRow } from '@/features/saved-report';
+import {
+  compareBulletinPackage,
+  userComparisonAnchor,
+  type compareInventories,
+  type ReleaseDecision,
+  type ReleaseOutcome,
+  type ScanSnapshot,
+} from '@/features/scans/comparison/analysis';
 import { parsePackageQuery } from '@/features/saved-package-lookup/query';
-import { compareBulletinPackage, type ReleaseDecision, type ReleaseOutcome } from './scanReleasePolicy';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import './scan-release-summary.css';
 

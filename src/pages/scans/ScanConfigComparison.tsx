@@ -1,11 +1,11 @@
 import { useId, type ReactNode } from 'react';
-import type { ScanSnapshot } from './scanComparison';
 import {
   compareSavedUser,
   userComparisonAnchor,
+  type ScanSnapshot,
   type UserClassification,
   type UserEvidence,
-} from './scanConfigComparisonPolicy';
+} from '@/features/scans/comparison/analysis';
 import './scan-comparison.css';
 
 const labels: Record<UserClassification, string> = {

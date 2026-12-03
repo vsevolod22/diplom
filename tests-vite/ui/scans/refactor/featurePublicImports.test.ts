@@ -28,10 +28,25 @@ const ADMIN_ENTRY = 'src/admin-app/main.tsx';
 const HOME_DIRECTORY = 'src/pages/home/';
 const SCAN_SHELL_DIRECTORY = 'src/widgets/scan-shell/';
 const SCAN_SHELL_ENTRY = `${SCAN_SHELL_DIRECTORY}index.ts`;
+const COMPARISON_DIRECTORY = 'src/features/scans/comparison/';
+const COMPARISON_NAVIGATION = `${COMPARISON_DIRECTORY}navigation.ts`;
+const COMPARISON_ANALYSIS = `${COMPARISON_DIRECTORY}analysis.ts`;
+const COMPARISON_REPORTS = `${COMPARISON_DIRECTORY}reports.ts`;
+const SAVED_TARGET = 'src/features/saved-report/target.ts';
+const COMPARISON_VALUE_MODULES = new Set([
+  'src/shared/api/scans/imageConfigReport.ts',
+  'src/shared/api/scans/publicImageProfile.ts',
+  'src/shared/api/scans/publicVulnerabilityIdentifiers.ts',
+  'src/shared/api/scans/vulnAdvisory.ts',
+]);
 const PUBLIC_ENTRIES = new Set([
   ...Array.from(FEATURES, (feature) => `src/features/${feature}/index.ts`),
   SUMMARY_DISCLOSURE_ENTRY,
   SCAN_SHELL_ENTRY,
+  COMPARISON_NAVIGATION,
+  COMPARISON_ANALYSIS,
+  COMPARISON_REPORTS,
+  SAVED_TARGET,
   'src/features/saved-report/evidence.ts',
   'src/features/saved-report/record.ts',
   'src/features/saved-package-lookup/query.ts',
@@ -118,6 +133,10 @@ function importViolation(importer: string, target: string) {
   }
   if (target.startsWith(SCAN_SHELL_DIRECTORY) && !importer.startsWith(SCAN_SHELL_DIRECTORY) && target !== SCAN_SHELL_ENTRY) {
     return 'Use the public scan-shell entry instead of a private module';
+  }
+
+  if (target.startsWith(COMPARISON_DIRECTORY) && !importer.startsWith(COMPARISON_DIRECTORY) && !PUBLIC_ENTRIES.has(target)) {
+    return 'Use a public comparison entry instead of importing a private model';
   }
 
   const [src, layer, feature] = target.split('/');
@@ -288,10 +307,34 @@ it('keeps saved report link and input contracts independent of UI and report rea
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
 });
 
+it('keeps the saved target and comparison analysis independent of UI and report reads', () => {
+  const eagerPaths = findStaticRuntimePaths(
+    [SAVED_TARGET, COMPARISON_ANALYSIS],
+    (path) =>
+      path.startsWith('src/pages/') ||
+      path === COMPARISON_REPORTS ||
+      (path.startsWith(COMPARISON_DIRECTORY) && path.endsWith('/loadScanComparison.ts')) ||
+      (path.startsWith('src/features/saved-report/') &&
+        path !== SAVED_TARGET && path !== 'src/features/saved-report/model/savedTarget.ts') ||
+      /\.(?:tsx|css)$/.test(path) ||
+      (path.startsWith('src/shared/api/') && !COMPARISON_VALUE_MODULES.has(path)),
+    (request, isLocalSource) => !isLocalSource && request !== 'zod',
+  );
+  expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
+});
+
+it('keeps comparison navigation independent of reports and analysis', () => {
+  const eagerPaths = findStaticRuntimePaths(
+    [COMPARISON_NAVIGATION],
+    (path) => path !== COMPARISON_NAVIGATION && path !== `${COMPARISON_DIRECTORY}model/pairSearch.ts`,
+    (_request, isLocalSource) => !isLocalSource,
+  );
+  expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
+});
+
 it('keeps navigation and pure scan contracts in local non-TSX source', () => {
   const entries = [
     'src/features/scans/report/navigation.ts',
-    'src/features/scans/comparison/navigation.ts',
     'src/features/scans/navigation.ts',
     'src/features/scans/report/paginationContract.ts',
     'src/features/scans/report/outcomeLabel.ts',

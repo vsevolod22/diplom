@@ -7,14 +7,13 @@ import {
   compareCveReassessment,
   compareInventories,
   compareVulnerabilities,
-  pinnedTarget,
-  type Check,
   type ScanSnapshot,
-  type SbomRow,
   type VulnRow,
-} from './scanComparison';
+  evaluateReleaseDecision,
+} from '@/features/scans/comparison/analysis';
+import type { Check, SbomRow } from '@/features/saved-report';
+import { pinnedTarget } from '@/features/saved-report/target';
 import { ScanPackageComparison } from './ScanPackageComparison';
-import { evaluateReleaseDecision } from './scanReleasePolicy';
 import { ScanReleaseSummary } from './ScanReleaseSummary';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {

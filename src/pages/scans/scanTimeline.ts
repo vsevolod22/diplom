@@ -1,6 +1,6 @@
 import { pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
-import { isSavedScan } from './scanComparison';
+import { isSavedScan } from '@/features/saved-report/target';
 
 type TimelineCheck = {
   scanId: string;

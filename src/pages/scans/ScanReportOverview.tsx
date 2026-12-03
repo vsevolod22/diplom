@@ -6,7 +6,7 @@ import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 import type { ScanCheck, ScanStatus } from '@/shared/api/scans/scanTransport';
 import '@/features/scans/scan-journey-motion.css';
 import { ScanImageVerification } from './ScanImageVerification';
-import { isSavedScan } from './scanComparison';
+import { isSavedScan } from '@/features/saved-report/target';
 
 const categories: ReadonlyArray<{ check: ScanCheck; label: string; unit: ReportCountUnit }> = [
   { check: 'vuln', label: 'Уязвимости пакетов', unit: 'finding' },

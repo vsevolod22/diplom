@@ -4,8 +4,8 @@ import {
   compareCveReassessment,
   compareInventories,
   compareVulnerabilities,
-} from '@/pages/scans/scanComparison';
-import { loadScanComparison, ScanPairUnavailable } from '@/pages/scans/loadScanComparison';
+} from '@/features/scans/comparison/analysis';
+import { loadScanComparison, ScanPairUnavailable } from '@/features/scans/comparison/reports';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoIds as ids } from '@/shared/api/scans/scanComparisonFixture';

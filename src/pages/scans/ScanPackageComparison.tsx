@@ -7,8 +7,9 @@ import {
   groupComparedPackages,
   type ComparedPackage,
   type PackageComparisonResults,
-} from './groupComparedPackages';
-import type { SbomRow, VulnRow } from './scanComparison';
+  type VulnRow,
+} from '@/features/scans/comparison/analysis';
+import type { SbomRow } from '@/features/saved-report';
 import { ScanSeverityComparison } from './ScanSeverityComparison';
 import './scan-package-comparison.css';
 

@@ -3,7 +3,9 @@ import { useId, useState, type FormEvent } from 'react';
 
 import { Link } from 'react-router-dom';
 import { ScanShell } from '@/widgets/scan-shell';
+import { isSavedScan } from '@/features/saved-report/target';
 import { pairSearch } from '@/features/scans/comparison/navigation';
+import { ScanPairUnavailable } from '@/features/scans/comparison/reports';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { scanWorkspacePaths } from '@/features/scans/navigation';
 
@@ -19,8 +21,6 @@ import { Alert, Button, Skeleton } from '@/shared/ui/scan-primitives';
 import { ComparePairForm } from './compare/ComparePairForm';
 import { useComparePair } from './compare/useComparePair';
 import { useCompareReports } from './compare/useCompareReports';
-import { ScanPairUnavailable } from './loadScanComparison';
-import { isSavedScan } from './scanComparison';
 import { ScanComparisonResults } from './ScanComparisonResults';
 import { ScanConfigComparison } from './ScanConfigComparison';
 import { ScanFindingFollowup } from './ScanFindingFollowup';

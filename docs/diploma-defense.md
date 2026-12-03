@@ -124,5 +124,5 @@
 ## Источники и границы
 
 - [Описание сценария A/B и его ограничения](diploma-scan-comparison.md), [чек-лист приёмки для защиты](finish-checklist.md#обязательное-для-защиты), [README: локальный интерфейс на фикстурах](../README.md#разработка-интерфейс-на-фикстурах).
-- [Данные `compare-fixture-v2`](../src/shared/api/scans/scanComparisonFixture.ts), [офлайн-транспорт](../src/shared/api/scans/fixtureScanTransport.ts), [страница сравнения](../src/pages/scans/ScanComparePage.tsx) и [проверки сопоставимости](../src/pages/scans/scanComparison.ts).
+- [Данные `compare-fixture-v2`](../src/shared/api/scans/scanComparisonFixture.ts), [офлайн-транспорт](../src/shared/api/scans/fixtureScanTransport.ts), [страница сравнения](../src/pages/scans/ScanComparePage.tsx) и [проверки сопоставимости](../src/features/scans/comparison/analysis.ts).
 - При подготовке сценария прошли два целевых [Playwright-сценария](../tests-e2e/scan-comparison.mock.spec.ts) на локальном Vite: сравнение/путь/частичный отчёт и выбранная находка/хронология/переоценка. Тесты блокируют запросы к API и наружу; это результат офлайн-проверки интерфейса, не приёмка нативного сканирования и не результат для ещё не зафиксированной сборки защиты.

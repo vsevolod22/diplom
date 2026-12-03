@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ScanReportSections } from '@/pages/scans/ScanReportSections';
 import { SbomExportButton } from '@/pages/scans/SbomExportButton';
-import type { CheckedSbom } from '@/pages/scans/scanComparison';
+import type { CheckedSbom } from '@/features/saved-report';
 import * as exporter from '@/pages/scans/sbomExport';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
