@@ -1,5 +1,5 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
-import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
+import { scanSessionKey, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import { useReportPreferences } from '@/shared/api/preferences/reportPreferences';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 import {
@@ -19,11 +19,10 @@ export function AdvisoryTranslationScope({
 }) {
   return <ReportScope.Provider value={status}>{children}</ReportScope.Provider>;
 }
-const sessionKey = () => JSON.stringify(scanSession());
 
 export function AdvisoryTranslationPanel(props: AdvisoryTranslationTarget) {
   const status = useContext(ReportScope);
-  const session = useSyncExternalStore(subscribeScanSession, sessionKey, sessionKey);
+  const session = useSyncExternalStore(subscribeScanSession, scanSessionKey, scanSessionKey);
   const preferences = useReportPreferences();
   // Reset before rendering another owner, preference, report, source slot or original text.
   const scope = JSON.stringify([

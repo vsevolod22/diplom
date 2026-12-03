@@ -12,7 +12,7 @@ import {
 import type { getStatusSnapshotGuard } from '@/features/scan-status';
 import type { LiveContext } from '@/features/scans/liveScanContext';
 import { filterForReportSource, reportAnchor } from '@/features/scans/report/navigation';
-import { scanSession } from '@/shared/api/auth/scanSession';
+import { scanSession, scanSessionKey } from '@/shared/api/auth/scanSession';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 
 function focusReportAnchor(id: string) {
@@ -187,7 +187,7 @@ export function useReportNavigation({
     setSourceNavigation({
       category,
       snapshot,
-      session: JSON.stringify(scanSession()),
+      session: scanSessionKey(),
       fromKey: location.key,
     });
     goToReportHash(`#${reportSourceTargets[category]}`, 'source');
@@ -201,7 +201,7 @@ export function useReportNavigation({
       location.state === 'source' &&
       sourceNavigationCurrent() &&
       snapshot === sourceNavigation.snapshot &&
-      sourceNavigation.session === JSON.stringify(scanSession())
+      sourceNavigation.session === scanSessionKey()
     ) {
       focusReportAnchor(reportSourceFocusId(sourceNavigation.category));
     }

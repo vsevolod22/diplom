@@ -16,6 +16,7 @@ import {
 import { invalidateConfirmedBrowserSession, revalidateBrowserSession } from '@/shared/api/auth/revalidateBrowserSession';
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { safeAuthReturnTo } from '@/shared/api/auth/authReturnTo';
+import { EmailField } from '@/shared/ui/EmailField';
 import { NewPasswordField } from '@/shared/ui/NewPasswordField';
 import { Button } from '@/shared/ui/scan-primitives';
 import './demo-auth.css';
@@ -292,14 +293,10 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
                 <legend className="sr-only">{mode === 'request' ? 'Email для восстановления' : 'Новый пароль'}</legend>
                 {mode === 'request' ? (
                   <>
-                    <label htmlFor="recovery-email">Email аккаунта</label>
-                    <input
+                    <EmailField
                       ref={firstField}
                       id="recovery-email"
-                      type="email"
-                      autoComplete="email"
-                      required
-                      maxLength={254}
+                      label="Email аккаунта"
                       aria-invalid={invalidEmail || undefined}
                       aria-describedby={invalidEmail ? 'recovery-email-error recovery-help' : 'recovery-help'}
                       value={email}

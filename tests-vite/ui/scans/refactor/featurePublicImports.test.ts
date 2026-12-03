@@ -64,6 +64,7 @@ const PUBLIC_ENTRIES = new Set([
   'src/features/saved-report/evidence.ts',
   'src/features/saved-report/record.ts',
   'src/features/saved-package-lookup/query.ts',
+  'src/features/saved-package-lookup/ecosystem-select.tsx',
   'src/features/scan-history/timeline.ts',
   'src/features/scan-history/package-history.ts',
   'src/features/release-verification/images.ts',

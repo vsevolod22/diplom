@@ -1,13 +1,5 @@
 import { ArrowRight } from 'lucide-react';
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { ScanShell } from '@/widgets/scan-shell';
@@ -18,6 +10,7 @@ import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/sca
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
+import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { ScanBulletinChecklist, type BulletinDraft } from '@/features/scan-bulletin-checklist';
 import { ScanPackageImpact } from '@/features/scan-package-impact';
 import { ScanReleaseVerification } from '@/features/release-verification';
@@ -82,38 +75,23 @@ function ScanListSession({
   const initialRetryPending = showInitialRetry && retryingInitial && list.pending;
   const heading = useRef<HTMLHeadingElement>(null);
   const reload = useRef<HTMLButtonElement>(null);
-  const handoff = useRef<{ button: HTMLButtonElement; target: RefObject<HTMLElement | null> } | null>(null);
+  const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
 
   useEffect(() => {
     if (retryingInitial && !initialRetryPending) setRetryingInitial(false);
   }, [initialRetryPending, retryingInitial]);
 
-  // Check ownership before the DOM removes the button, not just whether focus ends up on the body.
-  const trackRemoval = useCallback(
-    (button: HTMLButtonElement | null, target: RefObject<HTMLElement | null>) => {
-      if (!button) return;
-      return () => {
-        const doc = button.ownerDocument;
-        if (doc.activeElement === button && doc.hasFocus()) handoff.current = { button, target };
-      };
-    },
-    [],
-  );
   const initialRetryRef = useCallback(
-    (button: HTMLButtonElement | null) => trackRemoval(button, heading),
+    (button: HTMLButtonElement | null) => trackRemoval(button, () => heading.current),
     [trackRemoval],
   );
   const paginationActionRef = useCallback(
-    (button: HTMLButtonElement | null) => trackRemoval(button, reload),
+    (button: HTMLButtonElement | null) => trackRemoval(button, () => reload.current ?? heading.current),
     [trackRemoval],
   );
 
   useLayoutEffect(() => {
-    const lost = handoff.current;
-    handoff.current = null;
-    if (!lost || lost.button.isConnected || denied || !canList) return;
-    const doc = lost.button.ownerDocument;
-    if (doc.activeElement === doc.body) (lost.target.current ?? heading.current)?.focus();
+    restoreFocus(!denied && canList);
   });
 
   return (

@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import type { ScanCheck, ScanTransport } from '@/shared/api/scans/scanTransport';
+import { InlineStatus } from '@/shared/ui/InlineStatus';
 import { Button } from '@/shared/ui/scan-primitives';
 import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { ACTIVE_SCAN_STATUS_LIMIT, activeScanTarget, findActiveScan } from './findActiveScan';
@@ -72,7 +73,7 @@ function Lookup({ target, transport, busy }: {
         disabled={busy} aria-disabled={result === 'loading' || undefined} aria-describedby={statusId} onClick={check}>
         Найти такой же активный запуск
       </Button>
-      <p id={statusId} role="status" aria-atomic="true" className="workbench-v2__help">
+      <InlineStatus id={statusId} className="workbench-v2__help">
         {busy ? 'Поиск доступен после завершения запроса на запуск.'
           : result === 'idle' ? `На первой странице истории проверим до ${ACTIVE_SCAN_STATUS_LIMIT} подходящих запусков. Новый скан не создаётся.`
           : result === 'loading' ? 'Ищем совпадение среди ваших запусков…'
@@ -80,7 +81,7 @@ function Lookup({ target, transport, busy }: {
           : result === 'timeout' ? 'Не удалось проверить историю за отведённое время. Попробуйте ещё раз или откройте список проверок.'
           : result === 'unconfirmed' ? 'Среди проверенных запусков точное активное совпадение не подтверждено.'
           : `У вас уже есть такая проверка: ${result.state === 'queued' ? 'в очереди' : 'выполняется'}. Поиск не блокирует новый запуск.`}
-      </p>
+      </InlineStatus>
       {typeof result === 'object' && <WorkbenchLink to={`/scans/${encodeURIComponent(result.scanId)}`}>Открыть найденную проверку</WorkbenchLink>}
       {showHistoryLink && <WorkbenchLink to="/scans">Открыть список проверок</WorkbenchLink>}
     </div>

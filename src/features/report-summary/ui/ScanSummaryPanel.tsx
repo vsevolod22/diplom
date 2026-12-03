@@ -38,7 +38,7 @@ import {
   runReportMetadata,
 } from '@/shared/api/scans/reportAutomation';
 import { CheckCircle2, Sparkles } from 'lucide-react';
-import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
+import { scanSession, scanSessionKey, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import {
   collectSummarySources,
   contextFence,
@@ -77,7 +77,6 @@ type Props = {
   reportLocation?: { hash: string };
   onNavigateSource?: ReportSourceNavigate;
 };
-const sessionKey = () => JSON.stringify(scanSession());
 
 function summaryFailure(error: unknown): SummaryError | string {
   if (error instanceof SummaryError) return error;
@@ -85,7 +84,7 @@ function summaryFailure(error: unknown): SummaryError | string {
   return summaryErrorMessage(error);
 }
 export function ScanSummaryPanel(props: Props) {
-  const session = useSyncExternalStore(subscribeScanSession, sessionKey, sessionKey);
+  const session = useSyncExternalStore(subscribeScanSession, scanSessionKey, scanSessionKey);
   const preferences = useReportPreferences();
   const syncStatus = useReportPreferencesSyncStatus();
   const optInAvailable = syncStatus === 'ready' || syncStatus === 'standalone';
@@ -125,7 +124,7 @@ export function ScanSummaryPanel(props: Props) {
       syncStatus === 'standalone'
         ? saveReportPreferences(input, owner)
         : await persistReportPreferences(input, owner);
-    if (sessionKey() !== session) return;
+    if (scanSessionKey() !== session) return;
     const settled = readReportPreferences();
     optInFocus.current = saved && focused ? { scope, preferences: settled } : null;
     setSaveOutcome({ scope, preferences: settled, failed: !saved });

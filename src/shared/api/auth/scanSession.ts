@@ -15,6 +15,10 @@ export function scanSession() {
   return { subject, generation };
 }
 
+export function scanSessionKey() {
+  return JSON.stringify(scanSession());
+}
+
 export function transitionScanSession(next: string | null, client: QueryClient, force = false, verification: 'confirmed' | 'unverified' = 'confirmed') {
   const changed = force || subject !== next;
   if (changed) {

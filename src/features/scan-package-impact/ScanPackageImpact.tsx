@@ -1,7 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
-import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
 import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/scan-primitives';
 import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
@@ -17,6 +16,7 @@ import {
   type PackageImage,
 } from './scanPackageImpactModel';
 import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
+import { EcosystemSelect } from '@/features/saved-package-lookup/ecosystem-select';
 import { parsePackageQuery, type PackageQuery } from '@/features/saved-package-lookup/query';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import './scan-package-impact.css';
@@ -271,14 +271,7 @@ function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin
           <div className="scan-package-impact__fields">
             <label className="scan-package-impact__field">
               Экосистема
-              <select name="ecosystem" defaultValue="" required>
-                <option value="" disabled>
-                  Выберите
-                </option>
-                {REPORT_ECOSYSTEMS.map((ecosystem) => (
-                  <option key={ecosystem}>{ecosystem}</option>
-                ))}
-              </select>
+              <EcosystemSelect placeholder="Выберите" />
             </label>
             <label className="scan-package-impact__field">
               Имя пакета

@@ -1,11 +1,11 @@
 import { useId, useMemo, type FormEvent } from 'react';
 import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
-import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { InlineStatus } from '@/shared/ui/InlineStatus';
 import { Alert, Button } from '@/shared/ui/scan-primitives';
 import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
+import { EcosystemSelect } from '@/features/saved-package-lookup/ecosystem-select';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import { selectPackageHistorySample, type PackageRecord } from '../model/packageHistorySample';
 import type { TimelineEntry } from '../model/scanTimeline';
@@ -172,16 +172,7 @@ function ScanPackageHistoryView({
         <div className="scan-package-history__fields">
           <label>
             Экосистема
-            <select name="ecosystem" defaultValue="" required>
-              <option value="" disabled>
-                Выберите экосистему
-              </option>
-              {REPORT_ECOSYSTEMS.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
+            <EcosystemSelect placeholder="Выберите экосистему" />
           </label>
           <label>
             Имя пакета

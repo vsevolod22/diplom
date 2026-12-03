@@ -3,6 +3,7 @@ import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { isComparisonFindingId } from '@/shared/api/scans/scanTransport';
 import { GuardedButton } from '@/shared/ui/GuardedButton';
+import { InlineStatus } from '@/shared/ui/InlineStatus';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import {
   groupComparedPackages,
@@ -270,11 +271,11 @@ export function ScanPackageComparison({
             />
             Только изменения
           </label>
-          <p role="status" aria-atomic="true">
+          <InlineStatus>
             {changesOnly
               ? `Изменения и неоднозначные записи: ${displayed.length} из ${packages.length}.`
               : `Пакетов в списке: ${packages.length}.`}
-          </p>
+          </InlineStatus>
         </div>
       ) : null}
       {!packages.length && (inventoryCompared || cveCompared) ? (

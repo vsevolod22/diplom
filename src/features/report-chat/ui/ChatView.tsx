@@ -6,6 +6,7 @@ import { utf8Bytes } from '@/shared/api/scans/vulnAdvisory';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
 import { identifierCountsTotal } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import { REMEDIATION_SCANNER_DISCLOSURE } from '@/shared/api/scans/llmPublicContract';
+import { InlineStatus } from '@/shared/ui/InlineStatus';
 import { Alert, Button } from '@/shared/ui/scan-primitives';
 import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
 
@@ -229,9 +230,9 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
         <p id="scan-chat-input-count" hidden={utf8Bytes(question) < SCAN_CHAT_INPUT_BYTE_LIMIT * 0.9}>
           {utf8Bytes(question)} / {SCAN_CHAT_INPUT_BYTE_LIMIT} байт UTF-8
         </p>
-        <p id="scan-chat-input-error" role="status" aria-live="polite" aria-atomic="true">
+        <InlineStatus id="scan-chat-input-error" aria-live="polite">
           {questionInvalid ? questionFeedback : null}
-        </p>
+        </InlineStatus>
         <small id="scan-chat-input-help" className="scan-chat-sr-only">Shift+Enter — новая строка. Markdown без ссылок и HTML · до 2048 байт UTF-8.</small>
         <p id="scan-chat-connection" role="status" aria-label="Состояние подключения чата" aria-live="polite">{connectionText}</p>
       </form>

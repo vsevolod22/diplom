@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Activity } from 'lucide-react';
 import { InlineStatus } from '@/shared/ui/InlineStatus';
-import { Skeleton } from '@/shared/ui/scan-primitives';
+import { TextLoadingSkeleton } from '@/shared/ui/TextLoadingSkeleton';
 
 const summaryPhases = {
   context: 'Проверяем доступность разбора',
@@ -26,9 +26,7 @@ export function SummaryProgress({ phase, lookup }: { phase: SummaryPhase; lookup
     <div className="scan-summary-progress" data-phase={phase} data-lookup={lookup || undefined}>
       {lookup ? (
         <div className="grid gap-3" aria-hidden="true" data-summary-loading="">
-          <Skeleton className="h-4 w-40 max-w-full" />
-          <Skeleton className="h-3 w-full max-w-lg" />
-          <Skeleton className="h-3 w-3/4 max-w-sm" />
+          <TextLoadingSkeleton compact />
         </div>
       ) : null}
       <InlineStatus className={lookup ? 'sr-only' : undefined}>

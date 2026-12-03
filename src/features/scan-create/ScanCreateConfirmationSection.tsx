@@ -3,6 +3,7 @@ import { LoaderCircle, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { scanCheckLabels } from '@/features/scans/scanProgressPresentation';
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
+import { InlineStatus } from '@/shared/ui/InlineStatus';
 import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
 import { Button } from '@/shared/ui/scan-primitives';
 import { WorkbenchLink } from '@/shared/ui/WorkbenchLink';
@@ -88,15 +89,15 @@ export function ScanCreateConfirmationSection({
         />
         <span>Подтверждаю выбранную цель и область. Отметка не запускает проверку.</span>
       </label>
-      <p id="scan-launch-help" role="status" aria-atomic="true" data-pending={pendingMessage ? '' : undefined}>
+      <InlineStatus id="scan-launch-help" data-pending={pendingMessage ? '' : undefined}>
         {pendingMessage ? <>
           <span className="scan-create-page__spinner motion-safe:animate-spin" aria-hidden="true"><LoaderCircle size={16} /></span>
           <span>{pendingMessage}</span>
         </> : showWait || showIssue ? null : launchHelp}
-      </p>
-      <p id="scan-launch-wait" className="sr-only" role="status" aria-live="polite" aria-atomic="true" aria-label="Ожидание сервера">
+      </InlineStatus>
+      <InlineStatus id="scan-launch-wait" className="sr-only" aria-live="polite" aria-label="Ожидание сервера">
         {showWait ? `${waitLabel}: ${admissionResult ? 'скан не создан; ' : ''}${waitingToRetry ? 'повтор пока недоступен; дождитесь окончания ожидания.' : 'можно повторить вручную.'} Это не гарантия доступности; автоматического запуска нет.` : ''}
-      </p>
+      </InlineStatus>
       {showWait ? <p className="scan-create-page__wait">
         {waitPrefix}
         {waitingToRetry ? ` повтор не раньше чем через ${Math.max(1, waitSeconds)} с.` : ' можно повторить вручную.'} Это не гарантия доступности; автоматического запуска нет.

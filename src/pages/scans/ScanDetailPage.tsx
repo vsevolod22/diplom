@@ -30,8 +30,10 @@ import { scanCheckLabels, scanCheckSnapshot } from '@/features/scans/scanProgres
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanCoverage } from '@/shared/api/scans/scanTransport';
+import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { GuardedButton } from '@/shared/ui/GuardedButton';
-import { Alert, Skeleton } from '@/shared/ui/scan-primitives';
+import { Alert } from '@/shared/ui/scan-primitives';
+import { TextLoadingSkeleton } from '@/shared/ui/TextLoadingSkeleton';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { ScanReportOverview } from './ScanReportOverview';
 import { ScanReportEvidencePage } from './ScanReportEvidencePage';
@@ -97,22 +99,14 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     !(scan.error instanceof ScanAccessError) &&
     (scan.isError || (scan.isPending && statusRequestPending && scan.errorUpdateCount > 0));
   const statusHeading = useRef<HTMLHeadingElement>(null);
-  const removedRetry = useRef<HTMLButtonElement | null>(null);
-  const trackStatusRetry = useCallback((button: HTMLButtonElement | null) => {
-    if (!button) return;
-    return () => {
-      // The body may have focus after removal even if the user had already left the button.
-      const doc = button.ownerDocument;
-      if (doc.activeElement === button && doc.hasFocus()) removedRetry.current = button;
-    };
-  }, []);
+  const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
+  const trackStatusRetry = useCallback(
+    (button: HTMLButtonElement | null) => trackRemoval(button, () => statusHeading.current),
+    [trackRemoval],
+  );
   useLayoutEffect(() => {
-    const button = removedRetry.current;
-    removedRetry.current = null;
-    if (showStatusRetry || !enabled || !button || button.isConnected) return;
-    const doc = button.ownerDocument;
-    if (doc.activeElement === doc.body) statusHeading.current?.focus();
-  }, [enabled, showStatusRetry]);
+    restoreFocus(enabled && !showStatusRetry);
+  }, [enabled, showStatusRetry, restoreFocus]);
 
   const staleSnapshot =
     scan.isRefetchError &&
@@ -285,9 +279,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
           <>
             <p role="status" className="sr-only">Загружаем отчёт…</p>
             <div className="scan-a1__panel grid gap-4" data-report-loading="">
-              <Skeleton className="h-5 w-48 max-w-full" />
-              <Skeleton className="h-3 w-full max-w-lg" />
-              <Skeleton className="h-3 w-3/4 max-w-sm" />
+              <TextLoadingSkeleton />
             </div>
           </>
         ) : null}

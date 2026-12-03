@@ -35,6 +35,7 @@ import {
   shouldRecheckSession,
 } from '@/shared/api/auth/accountSecurity';
 import { ButtonLink } from '@/shared/ui/ButtonLink';
+import { EmailField } from '@/shared/ui/EmailField';
 import { Button } from '@/shared/ui/scan-primitives';
 import {
   AccountSecurityForm,
@@ -612,17 +613,13 @@ function AuthPageScope({ mode }: { mode: Mode }) {
               ) : null}
               <form onSubmit={submit} aria-busy={busy}>
                 <div className="demo-auth__field">
-                  <label htmlFor="demo-auth-email">Email</label>
-                  <input
+                  <EmailField
                     id="demo-auth-email"
+                    label="Email"
                     ref={emailInput}
                     name="email"
-                    type="email"
-                    autoComplete="email"
                     aria-invalid={invalidField === 'email' || undefined}
                     aria-describedby={invalidField === 'email' ? 'auth-email-error' : undefined}
-                    required
-                    maxLength={254}
                     value={email}
                     disabled={busy && loginSubmitFocus !== 'email'}
                     readOnly={busy && loginSubmitFocus === 'email'}
