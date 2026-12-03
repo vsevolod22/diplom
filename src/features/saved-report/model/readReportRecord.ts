@@ -1,6 +1,7 @@
 import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import type { ScanReportEvidence } from '../evidence';
+import { sameSbomRow } from '../sbom-row';
 import { loadSavedSbomReport, loadSavedVulnerabilityReport } from './readSavedReport';
 
 const isUnavailable = (error: unknown) =>
@@ -22,12 +23,7 @@ export async function loadScanReportEvidence(
       return row ? { kind: 'vuln' as const, row, status } : null;
     }
     const report = await loadSavedSbomReport(transport, status, signal);
-    const row = report?.rows.find(
-      (item) =>
-        item.ecosystem === target.row.ecosystem &&
-        item.name === target.row.name &&
-        item.version === target.row.version,
-    );
+    const row = report?.rows.find((item) => sameSbomRow(item, target.row));
     return row ? { kind: 'sbom' as const, row, status } : null;
   } catch (error) {
     signal.throwIfAborted();

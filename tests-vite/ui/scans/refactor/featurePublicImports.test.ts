@@ -33,6 +33,7 @@ const COMPARISON_NAVIGATION = `${COMPARISON_DIRECTORY}navigation.ts`;
 const COMPARISON_ANALYSIS = `${COMPARISON_DIRECTORY}analysis.ts`;
 const COMPARISON_REPORTS = `${COMPARISON_DIRECTORY}reports.ts`;
 const SAVED_TARGET = 'src/features/saved-report/target.ts';
+const SBOM_ROW = 'src/features/saved-report/sbom-row.ts';
 const COMPARISON_VALUE_MODULES = new Set([
   'src/shared/api/scans/imageConfigReport.ts',
   'src/shared/api/scans/publicImageProfile.ts',
@@ -47,6 +48,7 @@ const PUBLIC_ENTRIES = new Set([
   COMPARISON_ANALYSIS,
   COMPARISON_REPORTS,
   SAVED_TARGET,
+  SBOM_ROW,
   'src/features/saved-report/evidence.ts',
   'src/features/saved-report/record.ts',
   'src/features/saved-package-lookup/query.ts',
@@ -319,6 +321,15 @@ it('keeps the saved target and comparison analysis independent of UI and report 
       /\.(?:tsx|css)$/.test(path) ||
       (path.startsWith('src/shared/api/') && !COMPARISON_VALUE_MODULES.has(path)),
     (request, isLocalSource) => !isLocalSource && request !== 'zod',
+  );
+  expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
+});
+
+it('keeps SBOM row identities independent of the report readers and UI', () => {
+  const eagerPaths = findStaticRuntimePaths(
+    [SBOM_ROW],
+    (path) => path !== SBOM_ROW,
+    () => true,
   );
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
 });

@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
+import { sbomRowKey } from '@/features/saved-report/sbom-row';
 import { isTerminalScanState } from '@/features/scan-status/state';
 import { CursorReportPager, ReportIdentityError, type PageDescription } from '@/features/scans/report/pagination';
 import { ReportCount } from '@/features/scans/report/ui/ReportCount';
@@ -78,7 +79,7 @@ export function SbomReport({ status, transport, reportKey, demo, scope, dependen
           page.os,
           reportViewIdentity(page.page),
         ]),
-        rowIds: page.components.map((item) => JSON.stringify([item.ecosystem, item.name, item.version])),
+        rowIds: page.components.map(sbomRowKey),
         rowFingerprint: viewRowFingerprint(page.components, !!page.page),
         total: page.page?.matchedCount ?? page.componentCount,
         ...(page.page ? { wholeTotal: page.page.totalCount, offset: page.page.offset } : {}),

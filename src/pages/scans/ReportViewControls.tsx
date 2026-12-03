@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { sbomRowKey } from '@/features/saved-report/sbom-row';
 import { ScanSelect } from '@/shared/ui/ScanSelect';
 import { REPORT_ECOSYSTEMS, reportEcosystem } from '@/shared/api/scans/publicImageProfile';
 import type { KeyboardEvent, ReactNode } from 'react';
@@ -393,7 +394,7 @@ export function SbomReportControls({
             >
               {suggestions.map((item, index) => (
                 <li
-                  key={JSON.stringify([item.ecosystem, item.name, item.version])}
+                  key={sbomRowKey(item)}
                   id={`${listId}-${index}`}
                   role="option"
                   aria-selected={index === activeIndex}

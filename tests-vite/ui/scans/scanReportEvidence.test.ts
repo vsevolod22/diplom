@@ -1,12 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseScanReportEvidence, scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import { loadScanReportEvidence } from '@/features/saved-report/record';
+import { sbomRowKey } from '@/features/saved-report/sbom-row';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoIds } from '@/shared/api/scans/scanComparisonFixture';
 
 const target = { kind: 'vuln', findingId: 'a-CVE-2099-1001' } as const;
 const signal = () => new AbortController().signal;
+
+it('keeps ecosystem, exact name and version distinct in SBOM row keys', () => {
+  const row = { ecosystem: 'npm', name: '@team/a+b', version: '2.0+build' } as const;
+  const distinct = [
+    row,
+    { ...row, ecosystem: 'deb' as const },
+    { ...row, name: '@team/A+b' },
+    { ...row, version: '2.0.0' },
+  ];
+  expect(new Set(distinct.map(sbomRowKey)).size).toBe(distinct.length);
+  expect(sbomRowKey({ ...row })).toBe(sbomRowKey(row));
+});
 
 describe('scan report evidence links', () => {
   it('keeps the full SBOM tuple, including URL punctuation', () => {

@@ -2,6 +2,7 @@ import { cveMetadataIdentity } from '@/shared/api/scans/cveDbMetadata';
 import { countVulnerabilityIdentifiers } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import { normalizeReportQuery, type ReportPage } from '@/shared/api/scans/reportView';
 import type { ScanStatus, ScanTransport, VulnFinding } from '@/shared/api/scans/scanTransport';
+import { sbomRowKey } from '../sbom-row';
 import { isSavedScan, pinnedTarget } from './savedTarget';
 import type {
   Check,
@@ -133,7 +134,7 @@ export async function loadSavedSbomReport(transport: ScanTransport, status: Scan
     check: 'sbom',
     expected: coverage.componentCount ?? -1,
     signal,
-    identity: (row) => JSON.stringify([row.ecosystem, row.name, row.version]),
+    identity: sbomRowKey,
     async read(cursor) {
       const report = await transport.sbom(status.scanId, cursor, signal, QUERY);
       assertComplete(report.outcome === 'checked' && report.componentCount === coverage.componentCount);
