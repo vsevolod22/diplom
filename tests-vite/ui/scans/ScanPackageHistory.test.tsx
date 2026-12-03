@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanTimelinePage } from '@/pages/scans/ScanTimelinePage';
 import { PACKAGE_LOOKUP_LIMIT } from '@/pages/scans/scanPackageLookup';
-import { parseScanReportEvidence } from '@/pages/scans/scanReportEvidence';
+import { parseScanReportEvidence } from '@/features/saved-report/evidence';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { normalizeReportQuery } from '@/shared/api/scans/reportView';

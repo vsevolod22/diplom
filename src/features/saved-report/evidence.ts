@@ -1,4 +1,4 @@
-import type { SbomRow } from '@/features/saved-report';
+import type { SbomRow } from './model/types';
 import { reportEcosystem } from '@/shared/api/scans/publicImageProfile';
 import { isComparisonFindingId } from '@/shared/api/scans/scanTransport';
 

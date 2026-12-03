@@ -7,7 +7,7 @@ import { ScanPackageImpact } from '@/pages/scans/ScanPackageImpact';
 import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES } from '@/pages/scans/releaseImageVerification';
 import type { SbomRow } from '@/pages/scans/scanComparison';
 import { PACKAGE_LOOKUP_LIMIT } from '@/pages/scans/scanPackageLookup';
-import { parseScanReportEvidence } from '@/pages/scans/scanReportEvidence';
+import { parseScanReportEvidence } from '@/features/saved-report/evidence';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
 import { normalizeReportQuery } from '@/shared/api/scans/reportView';

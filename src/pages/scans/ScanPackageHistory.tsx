@@ -14,7 +14,7 @@ import {
   type PackageQuery,
   type PackageSource,
 } from './scanPackageLookup';
-import { scanReportEvidenceHash } from './scanReportEvidence';
+import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import type { timelineEntries } from './scanTimeline';
 import './scan-package-history.css';
 

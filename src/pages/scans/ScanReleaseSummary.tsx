@@ -8,7 +8,7 @@ import type { compareInventories, ScanSnapshot, SbomRow } from './scanComparison
 import { userComparisonAnchor } from './scanConfigComparisonPolicy';
 import { parsePackageQuery } from './scanPackageLookup';
 import { compareBulletinPackage, type ReleaseDecision, type ReleaseOutcome } from './scanReleasePolicy';
-import { scanReportEvidenceHash } from './scanReportEvidence';
+import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import './scan-release-summary.css';
 
 type Reports = Readonly<Record<'A' | 'B', string>>;

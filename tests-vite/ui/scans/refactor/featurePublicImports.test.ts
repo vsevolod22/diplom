@@ -27,6 +27,7 @@ const PUBLIC_ENTRIES = new Set([
   ...Array.from(FEATURES, (feature) => `src/features/${feature}/index.ts`),
   SUMMARY_DISCLOSURE_ENTRY,
   SCAN_SHELL_ENTRY,
+  'src/features/saved-report/evidence.ts',
   'src/features/report-summary/navigation.ts',
   'src/features/report-sources/navigation.ts',
   'src/features/scan-status/state.ts',

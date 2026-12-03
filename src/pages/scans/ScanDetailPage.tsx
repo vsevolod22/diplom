@@ -46,7 +46,7 @@ import { ScanSbomWatchToggle } from './ScanSbomWatchToggle';
 import { ReportPanel } from './detail/ReportPanel';
 import { ScanCancellationControls } from './detail/ScanCancellationControls';
 import { canCancelScanState, useScanCancellation } from './detail/useScanCancellation';
-import { parseScanReportEvidence } from './scanReportEvidence';
+import { parseScanReportEvidence } from '@/features/saved-report/evidence';
 import './scan-detail-a1.css';
 import '@/features/scans/scan-journey-motion.css';
 

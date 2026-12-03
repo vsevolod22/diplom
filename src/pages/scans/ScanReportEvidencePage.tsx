@@ -5,7 +5,7 @@ import { ScanShell } from '@/widgets/scan-shell';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/scan-primitives';
 import { loadScanReportEvidence } from './loadScanComparison';
-import type { ScanReportEvidence } from './scanReportEvidence';
+import type { ScanReportEvidence } from '@/features/saved-report/evidence';
 import { VulnAdvisoryCard } from './VulnAdvisoryCard';
 
 export function ScanReportEvidencePage({

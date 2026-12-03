@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { loadScanReportEvidence } from '@/pages/scans/loadScanComparison';
-import { parseScanReportEvidence, scanReportEvidenceHash } from '@/pages/scans/scanReportEvidence';
+import { parseScanReportEvidence, scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoIds } from '@/shared/api/scans/scanComparisonFixture';

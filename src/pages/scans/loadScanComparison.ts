@@ -7,7 +7,7 @@ import type { Check } from '@/features/saved-report';
 import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanTransport, VulnFinding } from '@/shared/api/scans/scanTransport';
 import type { ScanSnapshot, VulnRow } from './scanComparison';
-import type { ScanReportEvidence } from './scanReportEvidence';
+import type { ScanReportEvidence } from '@/features/saved-report/evidence';
 import { projectSeverityEvidence } from './scanSeverityEvidence';
 
 const isUnavailable = (error: unknown) =>
