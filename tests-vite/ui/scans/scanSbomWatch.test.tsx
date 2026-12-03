@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
-import { readSbomWatch, SBOM_WATCH_LIMIT, sbomWatchStatus, setSbomWatch } from '@/pages/scans/scanSbomWatch';
+import { readSbomWatch, SBOM_WATCH_LIMIT, sbomWatchStatus, setSbomWatch } from '@/features/scan-sbom-watch/scanSbomWatch';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import {
   createAuthorizedScanTransport,

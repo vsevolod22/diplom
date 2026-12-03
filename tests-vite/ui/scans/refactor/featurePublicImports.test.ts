@@ -19,6 +19,7 @@ const FEATURES_WITH_ROOT_ENTRIES = [
   'scan-status',
   'report-sources',
   'release-verification',
+  'scan-sbom-watch',
 ];
 const FEATURES = new Set(FEATURES_WITH_ROOT_ENTRIES);
 const SUMMARY_DISCLOSURE_ENTRY = 'src/features/report-summary/disclosure.ts';

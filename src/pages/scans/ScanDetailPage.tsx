@@ -42,7 +42,7 @@ import { ScanSelect } from '@/shared/ui/ScanSelect';
 import { ScanReportSections } from './ScanReportSections';
 import { ScanReportOverview } from './ScanReportOverview';
 import { ScanReportEvidencePage } from './ScanReportEvidencePage';
-import { ScanSbomWatchToggle } from './ScanSbomWatchToggle';
+import { ScanSbomWatchToggle } from '@/features/scan-sbom-watch';
 import { ReportPanel } from './detail/ReportPanel';
 import { ScanCancellationControls } from './detail/ScanCancellationControls';
 import { canCancelScanState, useScanCancellation } from './detail/useScanCancellation';

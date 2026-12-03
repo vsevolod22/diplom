@@ -25,7 +25,7 @@ import { ScanBulletinChecklist, type BulletinDraft } from '@/features/scan-bulle
 import { ScanPackageImpact } from '@/features/scan-package-impact';
 import { ScanReleaseVerification } from '@/features/release-verification';
 import { ScanFailureSummary } from './ScanFailureSummary';
-import { ScanSbomWatchPanel } from './ScanSbomWatchPanel';
+import { ScanSbomWatchPanel } from '@/features/scan-sbom-watch';
 import './scan-workbench-v2.css';
 import '@/features/scans/scan-journey-motion.css';
 
