@@ -88,3 +88,76 @@ test('loads unfinished scan reasons on activation and groups run links at 320px'
   expect([...reads].sort()).toEqual([failedId, partialId, noDetailId].sort());
   expect(unexpected).toEqual([]);
 });
+
+test('verifies release images and reads coverage only on submit without starting a scan', async ({ context, page, baseURL }) => {
+  expect(baseURL).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  const scanId = '00000000-0000-4000-8000-000000000006';
+  const digest = `sha256:${'a'.repeat(64)}`;
+  const targetLabel = `registry-1.docker.io/library/alpine@${digest}`;
+  const platform = 'linux/amd64';
+  const matched = `${targetLabel} ${platform}`;
+  const missing = `registry-1.docker.io/fixture/missing@${digest} ${platform}`;
+  const scan = { scanId, state: 'completed', targetLabel, platform, digest };
+  const reportPath = `${scansPath}/${scanId}`;
+  const reportReads: string[] = [];
+  const unexpected: string[] = [];
+
+  await context.routeWebSocket('**/*', socket => socket.close());
+  await context.route('**/*', route => {
+    const request = route.request();
+    const { origin, pathname } = new URL(request.url());
+    if (origin === baseURL && request.method() === 'GET') {
+      if (!pathname.startsWith('/api/')) return route.continue();
+      if (pathname === '/api/v1/auth/me')
+        return route.fulfill({ json: { id: 'release-owner', email: 'release@example.invalid' } });
+      if (pathname === '/api/v1/auth/report-preferences')
+        return route.fulfill({ json: { subject: 'release-owner', language: 'ru', autoSummary: false, revision: 'fixture' } });
+      if (pathname === scansPath) return route.fulfill({ json: { scans: [scan], nextCursor: null } });
+      if (pathname === reportPath) {
+        reportReads.push(pathname);
+        return route.fulfill({
+          json: { scanId, state: scan.state, imageReference: targetLabel, platform, digest, checks: ['sbom'], perCheck: { sbom }, result: sbom },
+        });
+      }
+    }
+    unexpected.push(`${request.method()} ${request.url()}`);
+    return route.abort();
+  });
+
+  await page.goto('/scans');
+  const lookup = page.getByRole('form', { name: 'Сверка образов релиза', exact: true });
+  await expect(page.getByRole('status', { name: 'Загрузка списка проверок' })).toHaveText('Загружено проверок: 1.');
+  await expect(lookup).toBeHidden();
+  await page.getByText('Сверить образы релиза', { exact: true }).click();
+  await lookup.getByRole('textbox', { name: 'Образы и платформы', exact: true }).fill(`${matched}\n${missing}`);
+  await lookup.getByRole('button', { name: 'Сверить', exact: true }).click();
+
+  const results = lookup.getByRole('list', { name: 'Результаты сверки образов', exact: true });
+  const rows = results.getByRole('listitem');
+  await expect(rows).toHaveCount(2);
+  const match = rows.filter({ hasText: matched });
+  await expect(match).toContainText('Найден точный отчёт.');
+  await expect(match.getByRole('link', { name: 'Открыть отчёт — строка 1', exact: true }))
+    .toHaveAttribute('href', `/scans/${scanId}`);
+  const miss = rows.filter({ hasText: missing });
+  await expect(miss).toContainText('Точного отчёта не найдено в полной истории.');
+  await expect(miss.getByRole('link')).toHaveCount(0);
+  await expect(lookup.getByText('Совпадение означает, что есть сохранённый отчёт, а не что анализ успешен.', { exact: false }))
+    .toBeVisible();
+
+  const coverage = page.getByRole('form', { name: 'Сверка покрытия релиза', exact: true });
+  await expect(coverage).toBeHidden();
+  await page.getByText('Что мы забыли проверить в этом релизе?', { exact: true }).click();
+  await coverage.getByRole('textbox', { name: 'Сервисы и требуемые проверки', exact: true }).fill(`api ${matched} sbom`);
+  const service = page.getByRole('region', { name: 'Сервис api, строка 1', exact: true });
+  await expect(service).toBeHidden();
+  expect(reportReads).toEqual([]);
+
+  await coverage.getByRole('button', { name: 'Сверить покрытие', exact: true }).click();
+  await expect(coverage.getByRole('status')).toHaveText('Подтверждено требований: 1 из 1.');
+  await expect(service.getByText('Точное покрытие', { exact: true })).toBeVisible();
+  await expect(service.getByRole('link')).toHaveAttribute('href', `/scans/${scanId}`);
+  await expect(page).toHaveURL(`${baseURL}/scans`);
+  expect(reportReads).toEqual([reportPath]);
+  expect(unexpected).toEqual([]);
+});

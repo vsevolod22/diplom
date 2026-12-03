@@ -1022,6 +1022,76 @@ test('/scans: confirmed login without scan permission is not presented as an emp
   expect(api.writes()).toEqual([]);
 });
 
+test('/scans SBOM watch: mark in detail, confirm in history, remove with keyboard', async ({ page, api }) => {
+  api.signedIn = true;
+  const { scanId } = privateScan;
+  const detail = `/scans/${scanId}`;
+  const read = `GET /api/v1/browser/scans/${scanId}`;
+  const statusReads = () => api.requests.filter(({ key }) => key === read);
+  const statusRead = { key: read, query: '', body: null };
+  const storageKey = `diplom:sbom-watch:v1:${owner.id}`;
+  const storedWatch = () => page.evaluate((key) => localStorage.getItem(key), storageKey);
+  const running = { scanId, state: 'running', checks: ['sbom'], result: null };
+  const published = holdReply((route) => json(route, 200, {
+    ...running,
+    state: 'completed',
+    result: {
+      check: 'sbom',
+      coverage: 'image',
+      outcome: 'checked',
+      componentCount: 1,
+      checkedAt: '2026-01-01T00:00:00Z',
+      scannerVersion: 'synthetic',
+    },
+  }));
+  api.replies.set(read, (route) => json(route, 200, running));
+  await page.addInitScript(() => {
+    // Keep detail SSE and its 2s polling out of the history GET count.
+    Object.defineProperty(window, 'EventSource', { value: undefined });
+    const setInterval = window.setInterval.bind(window);
+    window.setInterval = (handler, delay, ...args) =>
+      setInterval(handler, delay === 2_000 ? 60_000 : delay, ...args);
+  });
+
+  await page.goto(detail);
+  await expect(heading(page, 'Ход проверки')).toBeVisible();
+  const mark = button(main(page), 'Жду SBOM');
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  await mark.click();
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  await expect(main(page).getByText('Отметка сохранена.', { exact: true })).toBeVisible();
+  expect(await storedWatch()).toBe(JSON.stringify([scanId]));
+  expect(statusReads()).toEqual([statusRead]);
+
+  const breadcrumb = main(page).getByRole('navigation', { name: 'Путь к отчёту', exact: true });
+  const watch = main(page).getByRole('region', { name: 'Жду SBOM', exact: true });
+  const row = watch.getByRole('listitem');
+  const report = link(row, 'Открыть отчёт');
+  api.replies.set(read, published.reply);
+  try {
+    await link(breadcrumb, 'Мои проверки').click();
+    await expect(page).toHaveURL(/\/scans$/);
+    await expect(row.getByText(scanId, { exact: true })).toBeVisible();
+    await expect(row.getByRole('status')).toHaveText('Проверяем статус SBOM…');
+    await expect(report).toHaveCount(0);
+    await expect.poll(statusReads).toEqual([statusRead, statusRead]);
+  } finally {
+    published.release();
+  }
+  await expect(row.getByRole('status')).toHaveText('SBOM готов.');
+  await expect(report).toHaveAttribute('href', detail);
+
+  const remove = button(row, 'Снять отметку');
+  await tabTo(page, remove);
+  await page.keyboard.press('Enter');
+  await expect(watch.getByRole('heading', { name: 'Жду SBOM', level: 2, exact: true })).toBeFocused();
+  await expect(watch.getByRole('status')).toHaveText('Отметка снята.');
+  await expect(row).toHaveCount(0);
+  expect(await storedWatch()).toBeNull();
+  expect(statusReads()).toEqual([statusRead, statusRead]);
+  expect(api.writes()).toEqual([]);
+});
+
 test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET', async ({ page, api }) => {
   api.signedIn = true;
   const { scanId } = privateScan;
