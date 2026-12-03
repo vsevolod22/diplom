@@ -6,7 +6,7 @@ import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
 import { isComparisonFindingId } from '@/shared/api/scans/scanTransport';
 import type { compareInventories, ScanSnapshot, SbomRow } from './scanComparison';
 import { userComparisonAnchor } from './scanConfigComparisonPolicy';
-import { parsePackageQuery } from './scanPackageLookup';
+import { parsePackageQuery } from '@/features/saved-package-lookup/query';
 import { compareBulletinPackage, type ReleaseDecision, type ReleaseOutcome } from './scanReleasePolicy';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import './scan-release-summary.css';

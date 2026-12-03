@@ -9,7 +9,7 @@ import {
   makeBulletinSheet,
   type BulletinDraft,
 } from '@/pages/scans/scanBulletinChecklistModel';
-import type { PackageQuery } from '@/pages/scans/scanPackageLookup';
+import type { PackageQuery } from '@/features/saved-package-lookup/query';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { normalizeReportQuery } from '@/shared/api/scans/reportView';
 import type { ScanSbom, ScanStatus, ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';

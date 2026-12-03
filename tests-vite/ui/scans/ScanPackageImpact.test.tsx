@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ScanPackageImpact } from '@/pages/scans/ScanPackageImpact';
 import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES } from '@/pages/scans/releaseImageVerification';
 import type { SbomRow } from '@/pages/scans/scanComparison';
-import { PACKAGE_LOOKUP_LIMIT } from '@/pages/scans/scanPackageLookup';
+import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
 import { parseScanReportEvidence } from '@/features/saved-report/evidence';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';

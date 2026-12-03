@@ -14,7 +14,8 @@ import {
   type BulletinSheet,
   type BulletinTarget,
 } from './scanBulletinChecklistModel';
-import { lookupSavedPackages, type PackageQuery } from './scanPackageLookup';
+import { lookupSavedPackages } from '@/features/saved-package-lookup';
+import { type PackageQuery } from '@/features/saved-package-lookup/query';
 import { BulletinRowEditor, type CheckedRow } from './ScanBulletinRowEditor';
 import './scan-bulletin-checklist.css';
 

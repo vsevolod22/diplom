@@ -8,7 +8,8 @@ import {
   type BulletinRow,
   type BulletinTarget,
 } from './scanBulletinChecklistModel';
-import type { PackageLookup, PackageQuery, PackageSource } from './scanPackageLookup';
+import type { PackageLookup, PackageSource } from '@/features/saved-package-lookup';
+import type { PackageQuery } from '@/features/saved-package-lookup/query';
 
 export type CheckedRow = { source: PackageSource; result: PackageLookup };
 

@@ -6,14 +6,8 @@ import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Alert, Button } from '@/shared/ui/scan-primitives';
 import type { SbomRow } from './scanComparison';
-import {
-  lookupSavedPackages,
-  PACKAGE_LOOKUP_LIMIT,
-  parsePackageQuery,
-  type PackageLookup,
-  type PackageQuery,
-  type PackageSource,
-} from './scanPackageLookup';
+import { lookupSavedPackages, PACKAGE_LOOKUP_LIMIT, type PackageLookup, type PackageSource } from '@/features/saved-package-lookup';
+import { parsePackageQuery, type PackageQuery } from '@/features/saved-package-lookup/query';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import type { timelineEntries } from './scanTimeline';
 import './scan-package-history.css';

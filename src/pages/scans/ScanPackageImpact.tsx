@@ -15,7 +15,8 @@ import {
   type ImpactTarget,
   type PackageImage,
 } from './scanPackageImpactModel';
-import { PACKAGE_LOOKUP_LIMIT, parsePackageQuery, type PackageQuery } from './scanPackageLookup';
+import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
+import { parsePackageQuery, type PackageQuery } from '@/features/saved-package-lookup/query';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import './scan-package-impact.css';
 

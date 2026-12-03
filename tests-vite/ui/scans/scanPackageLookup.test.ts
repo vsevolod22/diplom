@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { lookupSavedPackage, lookupSavedPackages, parsePackageQuery } from '@/pages/scans/scanPackageLookup';
+import { lookupSavedPackage, lookupSavedPackages } from '@/features/saved-package-lookup';
+import { parsePackageQuery } from '@/features/saved-package-lookup/query';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoIds, comparisonFixture } from '@/shared/api/scans/scanComparisonFixture';

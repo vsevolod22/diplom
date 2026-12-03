@@ -1,12 +1,8 @@
 import { z } from 'zod';
 import { pinnedPublicImage, reportEcosystem } from '@/shared/api/scans/publicImageProfile';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
-import {
-  PACKAGE_LOOKUP_LIMIT,
-  parsePackageQuery,
-  type PackageQuery,
-  type PackageSource,
-} from './scanPackageLookup';
+import { PACKAGE_LOOKUP_LIMIT, type PackageSource } from '@/features/saved-package-lookup';
+import { parsePackageQuery, type PackageQuery } from '@/features/saved-package-lookup/query';
 
 export type BulletinDraft = { query: PackageQuery; images: { image: string; platform: string }[] };
 

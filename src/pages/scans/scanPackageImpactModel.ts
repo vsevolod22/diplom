@@ -1,12 +1,8 @@
 import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { parseReleaseImages } from './releaseImageVerification';
 import { isSavedScan } from './scanComparison';
-import {
-  lookupSavedPackages,
-  type PackageLookup,
-  type PackageQuery,
-  type PackageSource,
-} from './scanPackageLookup';
+import { lookupSavedPackages, type PackageLookup, type PackageSource } from '@/features/saved-package-lookup';
+import { type PackageQuery } from '@/features/saved-package-lookup/query';
 
 export type PackageImage = { image: string; platform: string };
 export type ImpactTarget = PackageImage & { line?: number; scanId?: string; hasHistory: boolean };

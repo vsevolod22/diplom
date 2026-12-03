@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanTimelinePage } from '@/pages/scans/ScanTimelinePage';
-import { PACKAGE_LOOKUP_LIMIT } from '@/pages/scans/scanPackageLookup';
+import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
 import { parseScanReportEvidence } from '@/features/saved-report/evidence';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
