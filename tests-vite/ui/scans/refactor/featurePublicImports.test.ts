@@ -6,7 +6,7 @@ import ts from 'typescript';
 import { expect, it } from 'vitest';
 
 const PROJECT_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
-const FEATURES_WITH_ROOT_ENTRIES = [
+const FEATURES = new Set([
   'report-chat',
   'report-summary',
   'advisory-translation',
@@ -20,8 +20,7 @@ const FEATURES_WITH_ROOT_ENTRIES = [
   'report-sources',
   'release-verification',
   'scan-sbom-watch',
-];
-const FEATURES = new Set(FEATURES_WITH_ROOT_ENTRIES);
+]);
 const SUMMARY_DISCLOSURE_ENTRY = 'src/features/report-summary/disclosure.ts';
 const ACCOUNT_ROUTE = 'src/pages/auth/DemoAuthPage.tsx';
 const MAIN_ENTRY = 'src/main.tsx';
@@ -30,7 +29,7 @@ const HOME_DIRECTORY = 'src/pages/home/';
 const SCAN_SHELL_DIRECTORY = 'src/widgets/scan-shell/';
 const SCAN_SHELL_ENTRY = `${SCAN_SHELL_DIRECTORY}index.ts`;
 const PUBLIC_ENTRIES = new Set([
-  ...FEATURES_WITH_ROOT_ENTRIES.map((feature) => `src/features/${feature}/index.ts`),
+  ...Array.from(FEATURES, (feature) => `src/features/${feature}/index.ts`),
   SUMMARY_DISCLOSURE_ENTRY,
   SCAN_SHELL_ENTRY,
   'src/features/saved-report/evidence.ts',
@@ -262,10 +261,12 @@ it('keeps the Markdown renderer and chat editor off static paths from home, admi
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
 });
 
-it('keeps package history panels off both browser entries and the comparison route', () => {
+it('keeps history and watch panels off both browser entries and the comparison route', () => {
   const eagerPaths = findStaticRuntimePaths(
     [MAIN_ENTRY, ADMIN_ENTRY, 'src/pages/scans/ScanComparePage.tsx'],
-    (path) => /^src\/features\/scan-(?:package-impact|bulletin-checklist)\//.test(path),
+    (path) =>
+      /^src\/features\/scan-(?:package-impact|bulletin-checklist|sbom-watch)\//.test(path) ||
+      (path.startsWith('src/features/release-verification/') && path !== 'src/features/release-verification/images.ts'),
     () => false,
   );
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
@@ -292,6 +293,7 @@ it('keeps navigation and pure scan contracts in local non-TSX source', () => {
     'src/features/scans/comparison/navigation.ts',
     'src/features/scans/navigation.ts',
     'src/features/scans/report/paginationContract.ts',
+    'src/features/scans/report/outcomeLabel.ts',
     'src/features/report-sources/navigation.ts',
     'src/features/scan-status/state.ts',
   ];

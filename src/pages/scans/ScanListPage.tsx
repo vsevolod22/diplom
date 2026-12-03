@@ -78,6 +78,7 @@ function ScanListSession({
   const canList = transport.capabilities.list;
   const denied = list.error instanceof ScanAccessError;
   const snapshot = denied || !canList ? null : list.snapshot;
+  const historyComplete = snapshot?.nextCursor === null && !list.pending && !list.error && !list.refreshError;
   const emptyHistory = snapshot?.scans.length === 0;
   const showEmptyHistory = emptyHistory && !list.pending && !list.error && !list.refreshError;
   const [retryingInitial, setRetryingInitial] = useState(false);
@@ -271,7 +272,7 @@ function ScanListSession({
         {!demo && snapshot ? (
           <ScanReleaseVerification
             scans={snapshot.scans}
-            complete={snapshot.nextCursor === null && !list.pending && !list.error && !list.refreshError}
+            complete={historyComplete}
             transport={transport}
           />
         ) : null}
@@ -280,7 +281,7 @@ function ScanListSession({
             {demo ? <p>Для поиска пакетов в демо используется отдельный набор сохранённых SBOM.</p> : null}
             <ScanPackageImpact
               scans={demo ? demoPackageScans : snapshot.scans}
-              complete={snapshot.nextCursor === null && !list.pending && !list.error && !list.refreshError}
+              complete={historyComplete}
               transport={transport}
               scope={scope}
               demo={demo}
