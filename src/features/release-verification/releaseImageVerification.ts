@@ -1,7 +1,7 @@
 import { pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
 import { isSavedScan } from '@/features/saved-report';
-import { validReleasePlatform, type ReleaseLine } from '@/features/release-verification/images';
+import { validReleasePlatform, type ReleaseLine } from './images';
 
 type ReleaseResult =
   | Extract<ReleaseLine, { kind: 'invalid' }>

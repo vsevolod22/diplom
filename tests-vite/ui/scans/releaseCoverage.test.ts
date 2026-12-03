@@ -3,8 +3,8 @@ import {
   planReleaseCoverage,
   readReleaseCoverage,
   releaseCoverageResults,
-} from '@/pages/scans/releaseCoverage';
-import { parseCoverageManifest } from '@/pages/scans/releaseCoverageManifest';
+} from '@/features/release-verification/releaseCoverage';
+import { parseCoverageManifest } from '@/features/release-verification/releaseCoverageManifest';
 import type { ScanStatus, ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
 
 const digest = `sha256:${'a'.repeat(64)}`;

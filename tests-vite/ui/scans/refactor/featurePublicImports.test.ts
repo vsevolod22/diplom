@@ -18,8 +18,9 @@ const FEATURES_WITH_ROOT_ENTRIES = [
   'scan-history',
   'scan-status',
   'report-sources',
+  'release-verification',
 ];
-const FEATURES = new Set([...FEATURES_WITH_ROOT_ENTRIES, 'release-verification']);
+const FEATURES = new Set(FEATURES_WITH_ROOT_ENTRIES);
 const SUMMARY_DISCLOSURE_ENTRY = 'src/features/report-summary/disclosure.ts';
 const ACCOUNT_ROUTE = 'src/pages/auth/DemoAuthPage.tsx';
 const MAIN_ENTRY = 'src/main.tsx';

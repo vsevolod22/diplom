@@ -18,7 +18,7 @@ import {
   parseCoverageManifest,
   type ReleaseService,
 } from './releaseCoverageManifest';
-import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES } from '@/features/release-verification/images';
+import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES } from './images';
 import './scan-release-coverage.css';
 
 type Run = { rows: ReleaseService[]; key: string; statuses: Map<string, ScanStatus> | null };

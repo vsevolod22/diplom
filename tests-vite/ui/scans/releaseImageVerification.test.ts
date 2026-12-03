@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from '@/features/release-verification/images';
-import { matchReleaseImages } from '@/pages/scans/releaseImageVerification';
+import { matchReleaseImages } from '@/features/release-verification/releaseImageVerification';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
 
 const repository = 'registry-1.docker.io/demo/worker';

@@ -23,7 +23,7 @@ import { Alert, Badge } from '@/shared/ui/scan-primitives';
 import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
 import { ScanBulletinChecklist, type BulletinDraft } from '@/features/scan-bulletin-checklist';
 import { ScanPackageImpact } from '@/features/scan-package-impact';
-import { ScanReleaseVerification } from './ScanReleaseVerification';
+import { ScanReleaseVerification } from '@/features/release-verification';
 import { ScanFailureSummary } from './ScanFailureSummary';
 import { ScanSbomWatchPanel } from './ScanSbomWatchPanel';
 import './scan-workbench-v2.css';

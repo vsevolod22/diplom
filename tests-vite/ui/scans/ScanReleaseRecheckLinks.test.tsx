@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ScanReleaseVerification } from '@/pages/scans/ScanReleaseVerification';
+import { ScanReleaseVerification } from '@/features/release-verification';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
 
