@@ -5,8 +5,8 @@ import {
   type ScanSnapshot,
   type UserClassification,
   type UserEvidence,
-} from '@/features/scans/comparison/analysis';
-import './scan-comparison.css';
+} from '../analysis';
+import '../styles/scan-comparison.css';
 
 const labels: Record<UserClassification, string> = {
   DEFAULT_ROOT: 'USER не задан или пуст: root по умолчанию',

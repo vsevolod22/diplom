@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { SecretReportControls, SbomReportControls, VulnReportControls } from '@/pages/scans/ReportViewControls';
+import { SecretReportControls, SbomReportControls, VulnReportControls } from '@/features/scans/report/controls';
 import { chooseScanSelect } from './scanSelectTestUtils';
 
 beforeEach(() => {

@@ -21,13 +21,15 @@ import { Alert, Button, Skeleton } from '@/shared/ui/scan-primitives';
 import { ComparePairForm } from './compare/ComparePairForm';
 import { useComparePair } from './compare/useComparePair';
 import { useCompareReports } from './compare/useCompareReports';
-import { ScanComparisonResults } from './ScanComparisonResults';
-import { ScanConfigComparison } from './ScanConfigComparison';
-import { ScanFindingFollowup } from './ScanFindingFollowup';
-import { ScanPairNote } from './ScanPairNote';
+import {
+  ScanComparisonResults,
+  ScanConfigComparison,
+  ScanFindingFollowup,
+  ScanPairNote,
+} from '@/features/scans/comparison/presentation';
 import { HistoryAction, useHistoryContinuation, useScanListPages } from '@/features/scan-history';
 import './scan-workbench-v2.css';
-import './scan-comparison.css';
+import '@/features/scans/comparison/styles/scan-comparison.css';
 
 const demoScope = ['scans', 'comparison-fixture'] as const;
 const demoTransport: ScanTransport = {

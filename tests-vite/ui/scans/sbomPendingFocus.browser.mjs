@@ -15,7 +15,8 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const folder = resolve(root, 'test-results/scan-select-sbom-focus');
 const variant = process.env.SBOM_FOCUS_VARIANT ?? 'production';
 assert(['baseline', 'production'].includes(variant));
-const sourcePath = resolve(root, 'src/pages/scans/ReportViewControls.tsx');
+const sourcePath = resolve(root, 'src/features/scans/report/ui/controls/SbomReportControls.tsx');
+const focusSourcePath = resolve(root, 'src/features/scans/report/ui/controls/useReportControlFocus.ts');
 const require = createRequire(import.meta.url);
 const esbuild = createRequire(require.resolve('vite/package.json'))('esbuild');
 const expect = playwrightExpect.configure({ timeout: 700 });
@@ -27,7 +28,7 @@ import React, {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {ScanReportSections} from '@/pages/scans/ScanReportSections';
-import {SbomReportControls} from '@/pages/scans/ReportViewControls';
+import {SbomReportControls} from '@/features/scans/report/controls';
 import {ScanSelect} from '@/shared/ui/ScanSelect';
 const digest='sha256:'+'a'.repeat(64), image='registry-1.docker.io/library/alpine@'+digest, checkedAt='2026-11-02T00:00:00.000Z';
 const checked={check:'sbom',coverage:'image',outcome:'checked',scannerVersion:'synthetic',checkedAt,componentCount:1};
@@ -67,6 +68,7 @@ createRoot(document.getElementById('root')).render(params.get('selector')==='1'?
 before(async () => {
   await mkdir(folder, { recursive: true });
   receipt.sourceSha256 = createHash('sha256').update(await readFile(sourcePath)).digest('hex');
+  receipt.focusSourceSha256 = createHash('sha256').update(await readFile(focusSourcePath)).digest('hex');
   const built = await esbuild.build({
     stdin: { contents: entry, resolveDir: root, sourcefile: 'sbom-focus-memory-entry.tsx', loader: 'tsx' },
     bundle: true, write: false, outdir: 'memory-build', platform: 'browser', format: 'esm', jsx: 'automatic',

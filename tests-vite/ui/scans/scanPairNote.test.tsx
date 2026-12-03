@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ScanPairNote } from '@/pages/scans/ScanPairNote';
+import { ScanPairNote } from '@/features/scans/comparison/presentation';
 
 const pair = { owner: 'alice', aId: 'scan-a', bId: 'scan-b' };
 const field = () => screen.getByRole('textbox', { name: 'Что поменяли' });

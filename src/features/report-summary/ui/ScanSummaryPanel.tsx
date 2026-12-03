@@ -20,8 +20,7 @@ import {
   useReportPreferences,
   useReportPreferencesSyncStatus,
 } from '@/shared/api/preferences/reportPreferences';
-import { isPaidDisclosure, REMEDIATION_SCANNER_DISCLOSURE } from '@/shared/api/scans/llmPublicContract';
-import { ReportRemediation, ReportSourceLink, clarifyCitedPackageNames } from '@/features/report-sources';
+import { isPaidDisclosure } from '@/shared/api/scans/llmPublicContract';
 import type { ReportSourceNavigate } from '@/features/report-sources/navigation';
 import {
   createUsageClient,
@@ -38,7 +37,7 @@ import {
   runReportAutomation,
   runReportMetadata,
 } from '@/shared/api/scans/reportAutomation';
-import { CheckCircle2, ChevronDown, FileText, Sparkles } from 'lucide-react';
+import { CheckCircle2, Sparkles } from 'lucide-react';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import {
   collectSummarySources,
@@ -60,12 +59,15 @@ import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
 import { Alert, Button } from '@/shared/ui/scan-primitives';
 
-import { PaidProviderDisclosure } from './PaidProviderDisclosure';
-import { SummarySourceCheck } from './SummarySourceCheck';
+import { summaryFragmentId } from '../model/summaryFragment';
 import { collectSavedSummarySources, type SavedSummaryEvidence } from '../model/summarySourceEvidence';
 import { useSummarySourceCheck } from '../model/useSummarySourceCheck';
-import { summaryContextId, summaryFragmentId, summaryParagraphId, summarySourcesId } from '../model/summaryFragment';
+import { PaidProviderDisclosure } from './PaidProviderDisclosure';
+import { SummaryConsent } from './SummaryConsent';
+import { SummaryDiagnostics } from './SummaryDiagnostics';
 import { SummaryProgress, type SummaryPhase } from './SummaryProgress';
+import { buildSummaryParagraphs, SummaryContents, SummaryExplanation, SummaryResultContext } from './SummaryResult';
+import { SummarySourceCheck } from './SummarySourceCheck';
 import './scan-summary-panel.css';
 
 type Props = {
@@ -76,7 +78,6 @@ type Props = {
   onNavigateSource?: ReportSourceNavigate;
 };
 const sessionKey = () => JSON.stringify(scanSession());
-const contextTitle = 'На каких данных построен разбор';
 
 function summaryFailure(error: unknown): SummaryError | string {
   if (error instanceof SummaryError) return error;
@@ -644,17 +645,10 @@ function SummaryScope({
           : context && !context.enabled
             ? 'ИИ-разбор сейчас недоступен. Отчёт сканеров доступен.'
             : '');
-  const paragraphs =
-    result?.reply.hypotheses.map((paragraph, index) => {
-      const sources = result.sources.filter((source) => paragraph.citations.includes(source.findingId));
-      return {
-        number: index + 1,
-        id: summaryParagraphId(index + 1),
-        text: clarifyCitedPackageNames(paragraph.text, sources.map((source) => source.finding)),
-        sources,
-      };
-    }) ?? [];
-  const sourcedParagraphs = paragraphs.filter((paragraph) => paragraph.sources.length > 0);
+  const paragraphs = result ? buildSummaryParagraphs(result.reply.hypotheses, result.sources) : [];
+  const navigateResultSource: ReportSourceNavigate | undefined = onNavigateSource
+    ? (category) => current() && !pending && onNavigateSource(category)
+    : undefined;
 
   return (
     <section
@@ -681,44 +675,11 @@ function SummaryScope({
         </p>
       </header>
       {result ? (
-        <nav className="scan-summary-panel__contents" aria-labelledby={contentsLabelId}>
-          <h4 id={contentsLabelId}>Содержание</h4>
-          <a href={`#${summaryContextId}`} onClick={jumpToSummarySection}>
-            {contextTitle}
-          </a>
-          {paragraphs.length > 0 ? (
-            <div className="scan-summary-panel__contents-row">
-              <span>Абзацы объяснения</span>
-              <ul role="list" aria-label="Абзацы объяснения">
-                {paragraphs.map(({ id, number }) => (
-                  <li key={id}>
-                    <a href={`#${id}`} aria-label={`К абзацу ${number}`} onClick={jumpToSummarySection}>
-                      {number}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {sourcedParagraphs.length > 0 ? (
-            <div className="scan-summary-panel__contents-row">
-              <span>Источники по абзацам</span>
-              <ul role="list" aria-label="Источники по абзацам">
-                {sourcedParagraphs.map(({ id, number }) => (
-                  <li key={id}>
-                    <a
-                      href={`#${summarySourcesId(number)}`}
-                      aria-label={`К источникам абзаца ${number}`}
-                      onClick={jumpToSummarySection}
-                    >
-                      {number}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </nav>
+        <SummaryContents
+          labelId={contentsLabelId}
+          entries={paragraphs.map(({ id, number, sources }) => ({ id, number, hasSources: sources.length > 0 }))}
+          onJump={jumpToSummarySection}
+        />
       ) : null}
       {paidDisclosure && operation !== 'lookup' && !capacityFailure ? (
         <div className="scan-summary-panel__terms" id="scan-summary-provider-terms">
@@ -757,40 +718,13 @@ function SummaryScope({
         </div>
       ) : null}
       {showConsent && !pending ? (
-        <div className="scan-summary-panel__consent">
-          {freeDisclosure ? (
-            <div className="scan-summary-panel__terms" id="scan-summary-provider-terms">
-              <h4>{freeDisclosure.provider} → {freeDisclosure.providers.join(', ')} · {freeDisclosure.model}</h4>
-              <p>
-                Провайдеру передаются очищенные находки и покрытие проверок
-                {freeDisclosure.data === REMEDIATION_SCANNER_DISCLOSURE
-                  ? ', имена пакетов, установленные и сообщённые исправленные версии'
-                  : ''}. Без исходных свидетельств и ключей.
-              </p>
-              <p>
-                Тариф запроса у провайдера — $0. Запрет обучения заявлен, но хранение возможно.
-                Согласие относится только к указанным провайдеру и условиям.
-              </p>
-            </div>
-          ) : null}
-          <p id="scan-summary-send-help">
-            Включение разрешает авторазбор только для показанных {paidDisclosure?.provider ?? 'OpenRouter'} и
-            условий, в том числе для следующих проверок. Его можно отключить в <a href="/account">настройках аккаунта</a>.
-          </p>
-          {!quotaBlock ? (
-            <p className="scan-summary-panel__limits">
-              <a href="/account#account-ai-limits">Лимиты ИИ — в аккаунте</a>
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            aria-describedby="scan-summary-provider-terms scan-summary-send-help"
-            disabled={!optInAvailable || pending || !current()}
-            onClick={enableAutomation}
-          >
-            {paidDisclosure ? `Включить авторазбор ${paidDisclosure.provider}` : 'Включить авторазбор'}
-          </Button>
-        </div>
+        <SummaryConsent
+          freeDisclosure={freeDisclosure}
+          paidProvider={paidDisclosure?.provider}
+          showLimits={!quotaBlock}
+          disabled={!optInAvailable || pending || !current()}
+          onEnableAutomation={enableAutomation}
+        />
       ) : null}
       {pending ? (
         <div className="scan-summary-panel__pending">
@@ -875,156 +809,47 @@ function SummaryScope({
       ) : null}
 
       {(postFailure || capacityFailure) && !pending && !result && current() ? (
-        <details className="scan-summary-panel__diagnostics">
-          <summary>Технические сведения запроса summary</summary>
-          {postFailure ? <p>Ответ на POST /llm/summary: HTTP {postFailure.httpStatus}</p> : null}
-          {postFailure?.errorCode || capacityFailure ? <p>Код сервера: {postFailure?.errorCode ?? capacityFailure?.code}</p> : null}
-          {capacityFailure ? <p>{summaryErrorMessage(capacityFailure)}</p> : null}
-          {postFailure?.providerStatus !== undefined ? (
-            <p>HTTP провайдера: {postFailure.providerStatus}</p>
-          ) : null}
-          {postFailure?.providerErrorCode ? <p>Код провайдера: {postFailure.providerErrorCode}</p> : null}
-          {postFailure?.providerErrorParam ? <p>Параметр запроса: {postFailure.providerErrorParam}</p> : null}
-          {postFailure?.phase && postFailure.reason ? (
-            <p>
-              Этап и причина: {postFailure.phase} / {postFailure.reason}
-            </p>
-          ) : null}
-          {postFailure ? <p>
-            Проверенный результат не получен. Запрос уже мог быть обработан. Браузер не повторяет POST
-            автоматически. Для ModuleAPI сервер может выполнить одну автоматическую попытку исправления
-            формата только при content / invalid_json, но не при HTTP-ошибках (включая 429), сетевых или
-            других сбоях. Эти сведения не подтверждают, была ли такая попытка. Проверка сохранённого разбора
-            через GET не восстанавливает причину этой ошибки.
-          </p> : null}
-          {capacityFailure && authorized && context?.enabled ? (
-            <div className="scan-summary-panel__capacity-retry">
-              <p id="scan-summary-capacity-retry-help">
-                Кнопка «Повторить разбор» может отправить новый запрос. Предыдущий запрос уже мог быть обработан.
-              </p>
-              {paidDisclosure ? (
-                <div id="scan-summary-provider-terms"><PaidProviderDisclosure disclosure={paidDisclosure} /></div>
-              ) : null}
-              <button
-                ref={trackSavedCheck}
-                className="scan-button scan-button--secondary"
-                type="button"
-                aria-describedby={paidDisclosure ? 'scan-summary-capacity-retry-help scan-summary-provider-terms' : 'scan-summary-capacity-retry-help'}
-                onClick={() => void refresh('explicit')}
-              >
-                Повторить разбор
-              </button>
-            </div>
-          ) : null}
-        </details>
+        <SummaryDiagnostics
+          postFailure={postFailure}
+          capacityError={
+            capacityFailure ? { code: capacityFailure.code, message: summaryErrorMessage(capacityFailure) } : null
+          }
+          capacityRetry={
+            capacityFailure && authorized && context?.enabled
+              ? { paidDisclosure, buttonRef: trackSavedCheck, onRetry: () => void refresh('explicit') }
+              : null
+          }
+        />
       ) : null}
 
       {result ? (
         <div className="scan-summary-panel__result" aria-label="ИИ-разбор отчёта">
-          <div className="scan-summary-panel__context" aria-label="Объём контекста модели">
-            <h4 id={summaryContextId} tabIndex={-1} className="scan-summary-panel__jump-target">
-              <FileText size={18} aria-hidden="true" /> {contextTitle}
-            </h4>
-            {result.reply.contextSelection ? (
-              <>
-                <p>
-                  Модель получила {result.reply.contextSelection.selectedFindings} из{' '}
-                  {result.reply.contextSelection.totalFindings} находок;{' '}
-                  {result.reply.contextSelection.omittedFindings} не включены в контекст.
-                </p>
-                <p>
-                  Включаются все критические находки (в том числе с критической оценкой отдельного источника)
-                  и находки с неизвестной опасностью; остальные отбираются по уровню опасности в пределах
-                  объёма контекста. Это отбор для объяснения, а не удаление находок из отчёта.
-                </p>
-                <p>
-                  {result.reply.contextSelection.omittedFindings > 0
-                    ? 'Не включённые находки тоже требуют проверки.'
-                    : 'Полный контекст не означает, что все проверки поддерживаются.'}
-                </p>
-              </>
-            ) : (
-              <p>
-                Объём контекста модели неизвестен: в этом сохранённом разборе нет данных об отборе находок.
-                Полнота охвата не подтверждена; число цитат не равно числу переданных модели находок.
-              </p>
-            )}
-            <p>
-              <ReportSourceLink
-                category="all"
-                onNavigate={
-                  onNavigateSource
-                    ? (category) => current() && !pending && onNavigateSource(category)
-                    : undefined
-                }
-                disabled={pending}
-              >
-                Полный отчёт сканеров · находки и исправления
-              </ReportSourceLink>{' '}
-              — проверьте все категории и страницы. Объём контекста не зависит от текущего фильтра или
-              страницы.
-            </p>
-          </div>
-          <details
-            className="scan-summary-explanation"
+          <SummaryResultContext
+            contextSelection={result.reply.contextSelection}
+            navigationDisabled={pending}
+            onNavigate={navigateResultSource}
+          />
+          <SummaryExplanation
+            paragraphs={paragraphs}
+            toggleRef={explanationToggle}
             onToggle={(event) => {
               if (event.currentTarget.open) return;
               delete event.currentTarget.dataset.contentsJump;
               if (verification.active) verification.close();
             }}
-          >
-            <summary ref={explanationToggle}>
-              Прочитать объяснение и проверить его источники
-              <ChevronDown size={20} aria-hidden="true" />
-            </summary>
-            {paragraphs.map(({ id, number, text, sources }) => (
-              <div className="scan-summary-panel__recommendation" key={id}>
-                <h4
-                  id={id}
-                  tabIndex={-1}
-                  className="scan-summary-panel__paragraph-heading scan-summary-panel__jump-target"
-                >
-                  <span>{String(number).padStart(2, '0')}</span> Абзац объяснения
-                </h4>
-                <p className="scan-summary-panel__prose">{text}</p>
-                {sources.length > 0 ? (
-                  <div className="scan-summary-panel__sources" aria-label={`Источники абзаца ${number}`}>
-                    <h5
-                      id={summarySourcesId(number)}
-                      tabIndex={-1}
-                      className="scan-summary-panel__sources-label scan-summary-panel__jump-target"
-                    >
-                      На чём основан абзац {number} · находок: {sources.length}
-                    </h5>
-                    <ul>
-                      {sources.map((source) => (
-                        <li key={source.findingId}>
-                          <ReportRemediation
-                            presentation="summary"
-                            source={source}
-                            onNavigate={
-                              onNavigateSource
-                                ? (category) => current() && !pending && onNavigateSource(category)
-                                : undefined
-                            }
-                            disabled={pending}
-                          />
-                          {savedResult?.citedCves.has(source.findingId) ? (
-                            <SummarySourceCheck
-                              source={source}
-                              paragraph={number}
-                              verification={verification}
-                              buttonRef={trackSavedCheck}
-                            />
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-              </div>
-            ))}
-          </details>
+            navigationDisabled={pending}
+            onNavigate={navigateResultSource}
+            renderSourceCheck={(number, source) =>
+              savedResult?.citedCves.has(source.findingId) ? (
+                <SummarySourceCheck
+                  source={source}
+                  paragraph={number}
+                  verification={verification}
+                  buttonRef={trackSavedCheck}
+                />
+              ) : null
+            }
+          />
         </div>
       ) : null}
     </section>

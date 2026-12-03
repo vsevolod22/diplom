@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SbomReportControls } from '@/pages/scans/ReportViewControls';
+import { SbomReportControls } from '@/features/scans/report/controls';
 import type { SbomReportQuery } from '@/shared/api/scans/reportView';
 
 function Controls({ onQuery }: { onQuery: (query: SbomReportQuery) => void }) {

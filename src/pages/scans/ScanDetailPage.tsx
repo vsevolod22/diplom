@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 import * as Tabs from '@radix-ui/react-tabs';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+
 import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 
 import { ScanChatWidget, type ScanChatWidgetControl } from '@/features/report-chat';
@@ -27,24 +27,25 @@ import { scanSession } from '@/shared/api/auth/scanSession';
 import { AdvisoryTranslationScope } from '@/features/advisory-translation';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
-import { scanWorkspacePaths } from '@/features/scans/navigation';
+
 
 import { ScanStatusAnnouncement } from '@/features/scans/ScanStatusAnnouncement';
 import { ScanProgressPanel } from '@/features/scans/ScanProgressPanel';
 import { scanCheckLabels, scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
-import { stateLabels } from '@/features/scans/scanStateLabels';
+
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanCoverage, ScanStatus } from '@/shared/api/scans/scanTransport';
-import { Alert, Badge, Skeleton } from '@/shared/ui/scan-primitives';
-import { ScanInfoDialog } from '@/shared/ui/ScanInfoDialog';
-import { ScanSelect } from '@/shared/ui/ScanSelect';
+import { Alert, Skeleton } from '@/shared/ui/scan-primitives';
 import { ScanReportSections } from './ScanReportSections';
 import { ScanReportOverview } from './ScanReportOverview';
 import { ScanReportEvidencePage } from './ScanReportEvidencePage';
 import { ScanSbomWatchToggle } from '@/features/scan-sbom-watch';
 import { ReportPanel } from './detail/ReportPanel';
 import { ScanCancellationControls } from './detail/ScanCancellationControls';
+import { ScanDetailHeader, ScanDetailStatus } from './detail/ScanDetailHeader';
+import { ScanFindingsSection } from './detail/ScanFindingsSection';
+import { ScanCancelledNotice, ScanTechnicalDetails } from './detail/ScanTechnicalDetails';
 import { canCancelScanState, useScanCancellation } from './detail/useScanCancellation';
 import { parseScanReportEvidence } from '@/features/saved-report/evidence';
 import './scan-detail-a1.css';
@@ -59,15 +60,6 @@ function focusReportAnchor(id: string) {
   target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
 }
 
-const stateTone: Record<ScanStatus['state'], 'neutral' | 'info' | 'warning' | 'danger'> = {
-  queued: 'neutral',
-  running: 'info',
-  cancelling: 'warning',
-  completed: 'neutral',
-  partial: 'warning',
-  failed: 'danger',
-  cancelled: 'neutral',
-};
 
 export function ScanDetailPage({ demo = false }: { demo?: boolean }) {
   const { scanId = '' } = useParams();
@@ -335,54 +327,16 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
 
   const statusDetails =
     showSnapshot && scan.data ? (
-      <div className="scan-a1__state">
-        <div className="scan-a1__state-main">
-          {!active ? (
-            <details className="scan-a1__technical scan-a1__terminal-progress">
-              <summary>Подробности · ход завершённой проверки</summary>
-              <ScanProgressPanel scan={scan.data} />
-            </details>
-          ) : null}
-          <ScanInfoDialog presentation="sheet" title="Данные проверки" description="Цель и статус проверки.">
-            <dl className="scan-a1__facts">
-              <div>
-                <dt>Указанная цель</dt>
-                <dd>{scan.data.imageReference || 'Ещё не подтверждено'}</dd>
-              </div>
-              <div>
-                <dt>Подтверждение цели</dt>
-                <dd>
-                  Закреплённая цель:{' '}
-                  {scan.data.digest && scan.data.platform
-                    ? `${scan.data.digest} · ${scan.data.platform}`
-                    : 'Ещё не подтверждено'}
-                </dd>
-              </div>
-              <div>
-                <dt>Статус</dt>
-                <dd>{stateLabels[scan.data.state]}</dd>
-              </div>
-              <div>
-                <dt>Этап</dt>
-                <dd>Этап: {scan.data.stage || 'не предоставлен'}</dd>
-              </div>
-              <div>
-                <dt>ID сканирования</dt>
-                <dd>{scanId}</dd>
-              </div>
-            </dl>
-          </ScanInfoDialog>
-
-          {!demo && scan.data.state === 'cancelled' ? (
-            <Alert tone="neutral">
-              {liveCoverage?.length
-                ? 'Сканирование отменено. Сохранены результаты завершённых проверок.'
-                : 'Сканирование отменено. Сохранённых результатов завершённых проверок нет.'}{' '}
-              Без сохранённого результата завершение и число находок неизвестны.
-            </Alert>
-          ) : null}
-        </div>
-        <div className="scan-a1__state-aside">
+      <ScanTechnicalDetails
+        status={scan.data}
+        scanId={scanId}
+        terminalProgress={!active ? (
+          <details className="scan-a1__technical scan-a1__terminal-progress">
+            <summary>Подробности · ход завершённой проверки</summary>
+            <ScanProgressPanel scan={scan.data} />
+          </details>
+        ) : null}
+        cancellation={
           <ScanCancellationControls
             canCancel={!demo && transport.capabilities.cancel && canCancelScanState(scan.data.state)}
             state={scan.data.state}
@@ -394,8 +348,12 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
             onCancel={() => cancellation.mutate(scanId)}
             onCheckStatus={() => void scan.refetch({ cancelRefetch: false })}
           />
-        </div>
-      </div>
+        }
+      >
+        {!demo && scan.data.state === 'cancelled' ? (
+          <ScanCancelledNotice hasSavedResults={!!liveCoverage?.length} />
+        ) : null}
+      </ScanTechnicalDetails>
     ) : null;
 
   const chatLink = showChat ? (
@@ -412,48 +370,23 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     </a>
   ) : null;
 
-  const paths = scanWorkspacePaths(demo);
   return (
     <ScanShell demo={demo} compact>
       <section className="scan-a1-detail report-v2" aria-labelledby="scan-detail">
-        <div className="report-v2__topbar scan-journey-enter">
-          <nav className="report-v2__breadcrumb" aria-label="Путь к отчёту">
-            <Link to={paths.list}>
-              <ArrowLeft size={17} aria-hidden="true" /> Мои проверки
-            </Link>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">Отчёт</span>
-          </nav>
-          <Link className="report-v2__new-scan" to={paths.create}>
-            Новая проверка
-          </Link>
-        </div>
-        <div className="scan-a1__lead scan-journey-enter">
-          <div className="scan-a1__lead-copy">
-            <h1
-              id="scan-detail"
-              ref={statusHeading}
-              tabIndex={-1}
-              className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--a1-accent)"
-            >
-              {!demo && active && !staleSnapshot ? 'Ход проверки' : 'Отчёт по образу'}
-            </h1>
-            <p className="scan-a1__reference">
-              {showSnapshot && scan.data
-                ? (scan.data.imageReference?.split('@')[0] ?? 'Образ не указан сервером')
-                : loadingReport
-                  ? <Skeleton className="h-4 w-40 max-w-full" />
-                  : 'Образ не подтверждён'}
-            </p>
-          </div>
-
+        <ScanDetailHeader
+          demo={demo}
+          title={!demo && active && !staleSnapshot ? 'Ход проверки' : 'Отчёт по образу'}
+          headingRef={statusHeading}
+          snapshot={showSnapshot ? scan.data : undefined}
+          loadingReport={loadingReport}
+        >
           {showSnapshot && scan.data ? (
-            <div className="scan-a1__summary" data-terminal={!active}>
-              <Badge tone={stateTone[scan.data.state]}>{stateLabels[scan.data.state]}</Badge>
-              {active ? <ScanProgressPanel scan={scan.data} /> : null}
-              {!demo ? (
-                <span className="sr-only" role="status" aria-label="Состояние realtime">
-                  {active
+            <ScanDetailStatus
+              state={scan.data.state}
+              active={active}
+              realtimeLabel={
+                !demo
+                  ? active
                     ? {
                         connecting: 'SSE: подключаемся; статус обновляется через GET',
                         connected: 'SSE: подключён; этап подтверждается GET',
@@ -462,12 +395,14 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                       }[realtime]
                     : scan.data.state === 'cancelled'
                       ? 'Скан отменён; realtime остановлен'
-                      : 'Скан завершён; realtime остановлен'}
-                </span>
-              ) : null}
-            </div>
+                      : 'Скан завершён; realtime остановлен'
+                  : undefined
+              }
+            >
+              {active ? <ScanProgressPanel scan={scan.data} /> : null}
+            </ScanDetailStatus>
           ) : null}
-        </div>
+        </ScanDetailHeader>
         {/* Keep transition history outside statusDetails, which moves after findings at completion. */}
         {showSnapshot && !staleSnapshot && scan.data ? (
           <ScanStatusAnnouncement key={JSON.stringify([demo, scope, scanId])} scan={scan.data} />
@@ -570,45 +505,28 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
 
             <div className={tabbedReport ? 'scan-a1__tab-panels' : 'scan-a1__grid'}>
               <ReportPanel value="findings" tabbed={tabbedReport} selected={activeTab === 'findings'}>
-                <section
-                  className="scan-a1__panel scan-a1__findings-panel scan-journey-findings"
-                  aria-labelledby={reportSourceTargets.all}
-                >
-                  <h2 id={reportSourceTargets.all} tabIndex={-1}>
-                    Находки и исправления
-                  </h2>
-                  <fieldset disabled={staleSnapshot} className="scan-report-interactions">
-                    <div className="scan-report-category">
-                      <label htmlFor="finding-filter">Показать находки</label>
-                      <ScanSelect
-                        id="finding-filter"
-                        value={filter}
-                        disabled={staleSnapshot}
-                        onValueChange={changeFilter}
-                        options={[
-                          { value: 'all', label: 'Все категории' },
-                          { value: demo ? 'vulnerability' : 'cve', label: 'Уязвимости пакетов' },
-                          { value: 'secret', label: 'Возможные секреты' },
-                        ]}
-                      />
-                    </div>
-                    <AdvisoryTranslationScope
-                      status={!demo && live && !staleSnapshot && !active ? scan.data : null}
-                    >
-                      <ScanReportSections
-                        status={scan.data}
-                        transport={transport}
-                        scope={scope}
-                        demo={demo}
-                        filter={filter}
-                        onResetFilter={() => changeFilter('all')}
-                      />
-                    </AdvisoryTranslationScope>
-                  </fieldset>
-                  {!demo && scan.data.config ? (
+                <ScanFindingsSection
+                  demo={demo}
+                  filter={filter}
+                  disabled={staleSnapshot}
+                  onFilterChange={changeFilter}
+                  configuration={!demo && scan.data.config ? (
                     <ReportImageConfiguration config={scan.data.config} />
                   ) : null}
-                </section>
+                >
+                  <AdvisoryTranslationScope
+                    status={!demo && live && !staleSnapshot && !active ? scan.data : null}
+                  >
+                    <ScanReportSections
+                      status={scan.data}
+                      transport={transport}
+                      scope={scope}
+                      demo={demo}
+                      filter={filter}
+                      onResetFilter={() => changeFilter('all')}
+                    />
+                  </AdvisoryTranslationScope>
+                </ScanFindingsSection>
               </ReportPanel>
               <ReportPanel value="coverage" tabbed={tabbedReport} selected={activeTab === 'coverage'}>
                 <ReportCoverage

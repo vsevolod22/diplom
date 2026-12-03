@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { Button } from '@/shared/ui/scan-primitives';
-import './scan-comparison.css';
-import './scan-pair-note.css';
+import '../styles/scan-comparison.css';
+import '../styles/scan-pair-note.css';
 
 const NOTE_VERSION = 1;
 const NOTE_LIMIT = 500;

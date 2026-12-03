@@ -32,6 +32,9 @@ const COMPARISON_DIRECTORY = 'src/features/scans/comparison/';
 const COMPARISON_NAVIGATION = `${COMPARISON_DIRECTORY}navigation.ts`;
 const COMPARISON_ANALYSIS = `${COMPARISON_DIRECTORY}analysis.ts`;
 const COMPARISON_REPORTS = `${COMPARISON_DIRECTORY}reports.ts`;
+const COMPARISON_PRESENTATION = `${COMPARISON_DIRECTORY}presentation.ts`;
+const REPORT_CONTROLS_ENTRY = 'src/features/scans/report/controls.ts';
+const REPORT_CONTROLS_DIRECTORY = 'src/features/scans/report/ui/controls/';
 const SAVED_TARGET = 'src/features/saved-report/target.ts';
 const SBOM_ROW = 'src/features/saved-report/sbom-row.ts';
 const COMPARISON_VALUE_MODULES = new Set([
@@ -47,6 +50,8 @@ const PUBLIC_ENTRIES = new Set([
   COMPARISON_NAVIGATION,
   COMPARISON_ANALYSIS,
   COMPARISON_REPORTS,
+  COMPARISON_PRESENTATION,
+  REPORT_CONTROLS_ENTRY,
   SAVED_TARGET,
   SBOM_ROW,
   'src/features/saved-report/evidence.ts',
@@ -138,7 +143,10 @@ function importViolation(importer: string, target: string) {
   }
 
   if (target.startsWith(COMPARISON_DIRECTORY) && !importer.startsWith(COMPARISON_DIRECTORY) && !PUBLIC_ENTRIES.has(target)) {
-    return 'Use a public comparison entry instead of importing a private model';
+    return 'Use a public comparison entry instead of importing a private module';
+  }
+  if (target.startsWith(REPORT_CONTROLS_DIRECTORY) && importer !== REPORT_CONTROLS_ENTRY && !importer.startsWith(REPORT_CONTROLS_DIRECTORY)) {
+    return 'Use the public report controls entry instead of importing a private control';
   }
 
   const [src, layer, feature] = target.split('/');
@@ -289,6 +297,15 @@ it('keeps history and watch panels off both browser entries and the comparison r
     (path) =>
       /^src\/features\/scan-(?:package-impact|bulletin-checklist|sbom-watch)\//.test(path) ||
       (path.startsWith('src/features/release-verification/') && path !== 'src/features/release-verification/images.ts'),
+    () => false,
+  );
+  expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
+});
+
+it('keeps comparison presentation out of shared reads and non-comparison routes', () => {
+  const eagerPaths = findStaticRuntimePaths(
+    [MAIN_ENTRY, ADMIN_ENTRY, 'src/pages/scans/ScanDetailPage.tsx', COMPARISON_REPORTS],
+    (path) => path === COMPARISON_PRESENTATION || path.startsWith(`${COMPARISON_DIRECTORY}ui/`),
     () => false,
   );
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);

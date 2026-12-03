@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { ScanReportSections } from '@/pages/scans/ScanReportSections';
 import { CursorReportPager } from '@/features/scans/report/pagination';
-import { SecretReportControls } from '@/pages/scans/ReportViewControls';
+import { SecretReportControls } from '@/features/scans/report/controls';
 import { fingerprintReportRows } from '@/pages/scans/reportRowFingerprint';
 import { createAuthorizedScanTransport, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
 import { BROWSER_SCANS_PATH, parseCurrentResults, parseCurrentSbom, parseCurrentVuln } from '@/shared/api/scans/scanTransport';

@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { reportSourceFocusId, reportSourceTargets } from '@/features/report-sources/navigation';
 import { vulnerabilityReportAccessLost } from '@/features/saved-report';
 import { isTerminalScanState } from '@/features/scan-status/state';
+import { UnsupportedReportControls, VulnReportControls } from '@/features/scans/report/controls';
 import { coverageLabels } from '@/features/scans/report/coverageLabels';
 import { CursorReportPager, ReportIdentityError, type PageDescription } from '@/features/scans/report/pagination';
 import { scanReasonLabel } from '@/features/scans/scanProgressPresentation';
@@ -19,7 +20,7 @@ import {
 } from '@/shared/api/scans/reportView';
 import type { ScanVuln } from '@/shared/api/scans/scanTransport';
 import { fingerprintReportRows } from '../reportRowFingerprint';
-import { UnsupportedReportControls, VulnReportControls } from '../ReportViewControls';
+
 import { VulnAdvisoryCard } from '../VulnAdvisoryCard';
 import { VulnerabilityReportModes } from '../VulnerabilityReportModes';
 import {

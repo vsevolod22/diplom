@@ -4,8 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadScanComparison } from '@/features/scans/comparison/reports';
-import { ScanComparisonResults } from '@/pages/scans/ScanComparisonResults';
-import { ScanConfigComparison } from '@/pages/scans/ScanConfigComparison';
+import { ScanComparisonResults, ScanConfigComparison } from '@/features/scans/comparison/presentation';
 import {
   compareBulletinPackage,
   compareInventories,

@@ -8,10 +8,10 @@ import {
   type ComparedPackage,
   type PackageComparisonResults,
   type VulnRow,
-} from '@/features/scans/comparison/analysis';
+} from '../analysis';
 import type { SbomRow } from '@/features/saved-report';
 import { ScanSeverityComparison } from './ScanSeverityComparison';
-import './scan-package-comparison.css';
+import '../styles/scan-package-comparison.css';
 
 const PAGE_SIZE = 20;
 type Side = 'A' | 'B';

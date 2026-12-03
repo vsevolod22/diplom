@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChatConsentError, readChatConsent, saveChatConsent, subscribeChatConsent, type ChatConsent } from '@/shared/api/auth/chatConsent';
+import { ChatConsentError, readChatConsent, saveChatConsent, subscribeChatConsent } from '@/shared/api/auth/chatConsent';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import { readReportPreferences, subscribeReportPreferences } from '@/shared/api/preferences/reportPreferences';
 import { reportPreferencesCurrent } from '@/shared/api/scans/reportAutomation';
 import { allowsLegacyChat, ChatError, createChatClient, type ChatClient } from '@/shared/api/scans/llmChatClient';
-import { chatContextFence, chatGrantRevisionSchema, chatReceiptMatchesProvider, sameChatBinding, validChatText, verifiedChatSources,
+import { chatContextFence, chatReceiptMatchesProvider, sameChatBinding, validChatText, verifiedChatSources,
   type ChatContext, type ChatReadiness, type ChatResult } from '@/shared/api/scans/llmChatContract';
 import { collectSummarySources, type SummarySource } from '@/shared/api/scans/llmSummaryClient';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
-import { isPaidDisclosure } from '@/shared/api/scans/llmPublicContract';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
+import { checkConsent, matchesConsentGrant, type ConsentResult } from './chatConsent';
+import { invalidatesChatSnapshot, needsContextReadiness, policyFence, readinessMatchesContext } from './chatContext';
+import { chatErrorMessage, chatPresentation, readinessMessages, type ChatOperation, type ChatRequestPhase } from './chatPresentation';
+import { chatSnapshotContentError, retainedDecisionSources, type ChatSnapshot } from './chatSnapshot';
 import { scanChatInputFeedback } from './scanChatInputFeedback';
-import { chatErrorMessage, chatPresentation, readinessMessages, type ChatOperation, type ChatRequestPhase, type ChatSnapshot as Snapshot } from './chatPresentation';
 
 type ScanChatOptions = {
   status: ScanStatus;
@@ -20,53 +22,7 @@ type ScanChatOptions = {
 };
 
 type Operation = ChatOperation | 'consent';
-type ConsentResult =
-  | { status: 'read-error' }
-  | { status: 'offered' | 'save-error'; grantRevision: string | null }
-  | { status: 'saved'; grantRevision: string };
 type ConsentCheck = ConsentResult & { key: string; checkRevision: number };
-
-function checkConsent(value: ChatConsent, subject: string, policyVersion: string): ConsentResult {
-  const revision = chatGrantRevisionSchema.nullable().safeParse(value.revision);
-  if (value.subject !== subject || !revision.success) return { status: 'read-error' };
-  if (value.policyVersion !== policyVersion) return { status: 'offered', grantRevision: revision.data };
-  return revision.data === null ? { status: 'read-error' } : { status: 'saved', grantRevision: revision.data };
-}
-
-function needsContextReadiness(publicReport: boolean, context: ChatContext) {
-  return publicReport || context.requiresSavedConsent === true || isPaidDisclosure(context.disclosure);
-}
-
-function readinessMatchesContext(ready: ChatReadiness, context: ChatContext) {
-  if (!sameChatBinding(ready, context)) return false;
-  if (ready.setupAction === 'operator-server-environment-configuration') {
-    if (!context.enabled) return true; // Disabled contexts deliberately disclose no provider policy.
-    return isPaidDisclosure(context.disclosure) &&
-      ready.provider.name === context.disclosure.provider && ready.provider.model === context.disclosure.model;
-  }
-  if (!context.enabled) return ready.provider.status === 'unverified-profile';
-  return (
-    context.disclosure?.provider === 'OpenRouter' &&
-    'model' in ready.provider &&
-    ready.provider.model === context.disclosure.model &&
-    ready.provider.endpoint === context.disclosure.providers[0]
-  );
-}
-const policyFence = (v: ChatContext) =>
-  JSON.stringify({
-    scanId: v.scanId,
-    digest: v.digest,
-    platform: v.platform,
-    reportVersion: v.reportVersion,
-    policyVersion: v.policyVersion,
-    requiresSavedConsent: v.requiresSavedConsent,
-    disclosure: v.disclosure,
-    enabled: v.enabled,
-    findingCount: v.findingCount,
-    findingCounts: v.findingCounts,
-    identifierCounts: v.identifierCounts,
-    coverage: v.coverage,
-  });
 
 // The caller must remain inside the session/report-keyed ChatScope.
 export function useScanChat({ status, transport, client: providedClient }: ScanChatOptions) {
@@ -74,7 +30,7 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
   const [preferences, setPreferences] = useState(readReportPreferences);
   const current = () => client.current() && reportPreferencesCurrent(preferences);
 
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<ChatSnapshot | null>(null);
   const [readiness, setReadiness] = useState<ChatReadiness | null>(null);
   const publicReport = status.profile === PUBLIC_IMAGE_PROFILE;
   const [question, setQuestion] = useState('');
@@ -179,7 +135,7 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
   async function readSnapshot(
     signal: AbortSignal,
     observeContext?: (context: ChatContext) => void,
-  ): Promise<Snapshot> {
+  ): Promise<ChatSnapshot> {
     const context = await client.context(status.scanId, signal);
     checkStatus(context);
     observeContext?.(context);
@@ -197,33 +153,8 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
         ? Promise.resolve(verifiedSources.current.sources)
         : collectSummarySources(transport, status, signal),
     ]);
-    if (publicReport && sources.length !== context.findingCount) throw new ChatError('STALE');
-    if (
-      history.epoch !== context.epoch ||
-      history.revision !== context.revision ||
-      !!history.pending !== context.pending
-    )
-      throw new ChatError('STALE');
-    for (const turn of history.turns) {
-      if (
-        turn.state === 'completed' &&
-        sameChatBinding(turn.report, context) &&
-        !verifiedChatSources(turn.reply, sources)
-      )
-        throw new ChatError('INVALID');
-    }
-    for (const entry of history.decisions) {
-      if (
-        sameChatBinding(entry.report, context) &&
-        entry.sources.some(
-          (source) =>
-            !sources.some(
-              (s) => s.findingId === source.finding.findingId && s.check === source.finding.check,
-            ),
-        )
-      )
-        throw new ChatError('INVALID');
-    }
+    const contentError = chatSnapshotContentError(context, history, sources, publicReport);
+    if (contentError) throw new ChatError(contentError);
     const after = await client.context(status.scanId, signal);
     observeContext?.(after);
     if (chatContextFence(after) !== chatContextFence(context)) throw new ChatError('STALE');
@@ -307,19 +238,6 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
     }
   }
 
-  function retainedDecisionSources(previous: Snapshot | null, next: Snapshot, ids: string[]) {
-    if (
-      !previous ||
-      policyFence(previous.context) !== policyFence(next.context) ||
-      previous.context.epoch !== next.context.epoch ||
-      next.context.revision < previous.context.revision
-    ) return [];
-    return ids.filter(id => {
-      const before = previous.sources.find(source => source.findingId === id);
-      const after = next.sources.find(source => source.findingId === id);
-      return before && after && JSON.stringify(before) === JSON.stringify(after);
-    });
-  }
 
   function refresh() {
     if (request.current || !current()) return;
@@ -337,13 +255,7 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
         setSelectedIds([]);
       });
       const observeContext = (value: ChatContext) => {
-        if (
-          previous &&
-          (policyFence(value) !== policyFence(previous.context) ||
-            value.epoch !== previous.context.epoch ||
-            value.revision < previous.context.revision)
-        )
-          discardPrevious();
+        if (previous && invalidatesChatSnapshot(previous.context, value)) discardPrevious();
       };
       // Keep setup diagnostics available even if the history-backed context cannot be read.
       let ready = publicReport ? await readReadiness(signal) : null;
@@ -478,7 +390,7 @@ export function useScanChat({ status, transport, client: providedClient }: ScanC
         } catch {
           result = { status: 'read-error' };
         }
-        if (result.status !== 'saved' || result.grantRevision !== grantRevision) {
+        if (!matchesConsentGrant(result, grantRevision)) {
           publish(() => {
             if (revision !== consentRevision.current) return;
             setConsent({ key: consentKey, checkRevision: revision, ...result });

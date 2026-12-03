@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadScanComparison } from '@/features/scans/comparison/reports';
-import { ScanComparisonResults } from '@/pages/scans/ScanComparisonResults';
+import { ScanComparisonResults } from '@/features/scans/comparison/presentation';
 import { compareSeverityEvidence, compareVulnerabilities, type ScanSnapshot } from '@/features/scans/comparison/analysis';
 import { projectSeverityEvidence } from '@/features/scans/comparison/model/scanSeverityEvidence';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';

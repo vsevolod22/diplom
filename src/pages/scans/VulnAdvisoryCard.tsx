@@ -10,7 +10,7 @@ import {
 import type { AdvisoryV1 } from '@/shared/api/scans/vulnAdvisory';
 import { ScanDependencyPath, type ScanDependencyPathSource } from './ScanDependencyPath';
 import { VulnTaskCopy } from './VulnTaskCopy';
-import './scan-finding-followup.css';
+import '@/features/scans/comparison/styles/scan-finding-followup.css';
 
 const severityLabels = {
   CRITICAL: 'Критическая оценка',

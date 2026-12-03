@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { reportSourceFocusId, reportSourceTargets } from '@/features/report-sources/navigation';
 import { isTerminalScanState } from '@/features/scan-status/state';
+import { SecretReportControls, UnsupportedReportControls } from '@/features/scans/report/controls';
 import { coverageLabels } from '@/features/scans/report/coverageLabels';
 import { ScanCheckFailure } from '@/features/scans/ScanCheckFailure';
 import { CursorReportPager, ReportIdentityError, type PageDescription } from '@/features/scans/report/pagination';
@@ -8,7 +9,7 @@ import { scanReasonLabel } from '@/features/scans/scanProgressPresentation';
 import { normalizeReportQuery, ReportViewContractError, reportViewIdentity } from '@/shared/api/scans/reportView';
 import type { SecretReportQuery } from '@/shared/api/scans/reportView';
 import type { ScanResults } from '@/shared/api/scans/scanTransport';
-import { SecretReportControls, UnsupportedReportControls } from '../ReportViewControls';
+
 import { usePendingReportLoad, useReportSelection, viewRowFingerprint, type SectionProps } from './reportSectionModel';
 
 export function SecretReport({ status, transport, reportKey, demo, scope, filter, onResetFilter }: SectionProps) {

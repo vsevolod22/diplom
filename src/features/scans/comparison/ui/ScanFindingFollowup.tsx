@@ -5,9 +5,9 @@ import {
   compareVulnerabilities,
   type ScanSnapshot,
   type VulnRow,
-} from '@/features/scans/comparison/analysis';
+} from '../analysis';
 import type { SbomRow } from '@/features/saved-report';
-import './scan-finding-followup.css';
+import '../styles/scan-finding-followup.css';
 
 type EvidenceProps = { a: ScanSnapshot; b: ScanSnapshot; finding: VulnRow };
 

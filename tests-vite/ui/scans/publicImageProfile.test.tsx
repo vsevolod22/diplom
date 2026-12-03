@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveScanSession } from '@/features/scans/LiveScanSession';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
-import { SbomReportControls } from '@/pages/scans/ReportViewControls';
+import { SbomReportControls } from '@/features/scans/report/controls';
 import { parseCurrentSbom, parseCurrentStatus, parseCurrentVuln } from '@/shared/api/scans/scanTransport';
 import { REPORT_ECOSYSTEMS, PUBLIC_IMAGE_PROFILE, publicImageReference } from '@/shared/api/scans/publicImageProfile';
 import { reportViewSearch } from '@/shared/api/scans/reportView';

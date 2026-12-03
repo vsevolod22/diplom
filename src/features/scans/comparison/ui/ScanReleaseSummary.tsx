@@ -12,10 +12,10 @@ import {
   type ReleaseDecision,
   type ReleaseOutcome,
   type ScanSnapshot,
-} from '@/features/scans/comparison/analysis';
+} from '../analysis';
 import { parsePackageQuery } from '@/features/saved-package-lookup/query';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
-import './scan-release-summary.css';
+import '../styles/scan-release-summary.css';
 
 type Reports = Readonly<Record<'A' | 'B', string>>;
 type Props = {

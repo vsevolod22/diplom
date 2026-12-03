@@ -1,18 +1,12 @@
 import { ChatError } from '@/shared/api/scans/llmChatClient';
-import { validChatText, type ChatContext, type ChatHistory, type ChatReadiness } from '@/shared/api/scans/llmChatContract';
-import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
-import type { LlmUsage } from '@/shared/api/scans/llmUsageClient';
+import { validChatText, type ChatContext, type ChatReadiness } from '@/shared/api/scans/llmChatContract';
 import { isPaidDisclosure } from '@/shared/api/scans/llmPublicContract';
+import type { ChatSnapshot } from './chatSnapshot';
 import { scanChatInputFeedback } from './scanChatInputFeedback';
 
+export type { ChatSnapshot } from './chatSnapshot';
 export type ChatOperation = 'read' | 'chat' | 'decision';
 export type ChatRequestPhase = 'checking' | 'answering' | 'verifying';
-export type ChatSnapshot = {
-  context: ChatContext;
-  history: ChatHistory;
-  usage: LlmUsage | null;
-  sources: SummarySource[];
-};
 export const readinessMessages = {
   'configuration-required': 'Чат не настроен. Обратитесь к оператору.',
   'environment-key-required': 'Требуется серверная настройка провайдера. Не вводите ключ в интерфейс.',

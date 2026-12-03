@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ScanSelect } from '@/shared/ui/ScanSelect';
-import { SbomReportControls } from '@/pages/scans/ReportViewControls';
+import { SbomReportControls } from '@/features/scans/report/controls';
 import { chooseScanSelect } from './scans/scanSelectTestUtils';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });

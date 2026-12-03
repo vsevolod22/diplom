@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SbomReportControls, SecretReportControls } from '@/pages/scans/ReportViewControls';
+import { SbomReportControls, SecretReportControls } from '@/features/scans/report/controls';
 
 const scenarios = [
   {
