@@ -1,6 +1,6 @@
 import { scanChecks, type ScanCheck } from '@/shared/api/scans/scanTransport';
 import { scanCheckLabels } from '@/features/scans/scanProgressPresentation';
-import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from './releaseImageVerification';
+import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from '@/features/release-verification/images';
 
 export const coverageChecks = [...scanChecks, 'vuln-os', 'vuln-node'] as const;
 export type CoverageCheck = ScanCheck | 'vuln-os' | 'vuln-node';

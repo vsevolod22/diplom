@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LiveScanContext } from '@/features/scans/liveScanContext';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
-import { MAX_RELEASE_INPUT_LENGTH } from '@/pages/scans/releaseImageVerification';
+import { MAX_RELEASE_INPUT_LENGTH } from '@/features/release-verification/images';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';

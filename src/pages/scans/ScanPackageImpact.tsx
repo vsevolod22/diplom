@@ -4,7 +4,7 @@ import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { REPORT_ECOSYSTEMS } from '@/shared/api/scans/publicImageProfile';
 import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/scan-primitives';
-import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from './releaseImageVerification';
+import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from '@/features/release-verification/images';
 import {
   checkImpactTargets,
   impactTargetKey,

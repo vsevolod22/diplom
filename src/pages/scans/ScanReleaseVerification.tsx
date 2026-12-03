@@ -2,12 +2,8 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link } from 'react-router-dom';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/scan-primitives';
-import {
-  MAX_RELEASE_INPUT_LENGTH,
-  MAX_RELEASE_LINES,
-  matchReleaseImages,
-  parseReleaseImages,
-} from './releaseImageVerification';
+import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from '@/features/release-verification/images';
+import { matchReleaseImages } from './releaseImageVerification';
 import { ScanReleaseCoverage } from './ScanReleaseCoverage';
 import type { CoverageTransport } from './releaseCoverage';
 import './scan-release-verification.css';

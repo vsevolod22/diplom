@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ScanPackageImpact } from '@/pages/scans/ScanPackageImpact';
-import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES } from '@/pages/scans/releaseImageVerification';
+import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES } from '@/features/release-verification/images';
 import type { SbomRow } from '@/pages/scans/scanComparison';
 import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
 import { parseScanReportEvidence } from '@/features/saved-report/evidence';

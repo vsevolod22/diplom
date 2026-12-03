@@ -1,20 +1,7 @@
 import { pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
-import { isSavedScan } from './scanComparison';
-
-export const MAX_RELEASE_LINES = 10;
-export const MAX_RELEASE_INPUT_LENGTH = 4096;
-
-const platformPattern = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)?$/;
-
-type ReleaseLine = { line: number; text: string } & (
-  | { kind: 'valid'; image: string; platform: string }
-  | { kind: 'invalid'; reason: 'format' | 'image' | 'platform' }
-);
-
-type ReleaseInput =
-  | { kind: 'empty' | 'too-long' | 'too-many-lines' }
-  | { kind: 'lines'; lines: ReleaseLine[] };
+import { isSavedScan } from '@/features/saved-report';
+import { validReleasePlatform, type ReleaseLine } from '@/features/release-verification/images';
 
 type ReleaseResult =
   | Extract<ReleaseLine, { kind: 'invalid' }>
@@ -26,38 +13,13 @@ type ReleaseResult =
 
 type HistoryRow = Pick<ScanSummary, 'state' | 'scanId' | 'targetLabel' | 'digest' | 'platform'>;
 
-function validPlatform(value: string) {
-  return value.length <= 80 && platformPattern.test(value);
-}
-
-export function parseReleaseImages(input: string): ReleaseInput {
-  if (input.length > MAX_RELEASE_INPUT_LENGTH) return { kind: 'too-long' };
-
-  const lines: ReleaseLine[] = [];
-  for (const [index, raw] of input.split(/\r\n|\n|\r/).entries()) {
-    const text = raw.trim();
-    if (!text) continue;
-    if (lines.length === MAX_RELEASE_LINES) return { kind: 'too-many-lines' };
-
-    const fields = text.split(/[ \t]+/);
-    const [image, platform] = fields;
-    const row = { line: index + 1, text };
-    if (fields.length !== 2) lines.push({ ...row, kind: 'invalid', reason: 'format' });
-    else if (!pinnedPublicImage.safeParse(image).success)
-      lines.push({ ...row, kind: 'invalid', reason: 'image' });
-    else if (!validPlatform(platform)) lines.push({ ...row, kind: 'invalid', reason: 'platform' });
-    else lines.push({ ...row, kind: 'valid', image, platform });
-  }
-  return lines.length ? { kind: 'lines', lines } : { kind: 'empty' };
-}
-
 export function matchReleaseImages(
   lines: readonly ReleaseLine[],
   scans: readonly HistoryRow[],
 ): ReleaseResult[] {
   const byImage = new Map<string, Map<string, string>>();
   for (const scan of scans) {
-    if (!isSavedScan(scan) || !scan.digest || !scan.platform || !validPlatform(scan.platform)) continue;
+    if (!isSavedScan(scan) || !scan.digest || !scan.platform || !validReleasePlatform(scan.platform)) continue;
     // The owner list has no repository field. Its pinned label is built from the stored target;
     // a tag label cannot establish that identity, even when the separate digest happens to match.
     const pinned = pinnedPublicImage.safeParse(scan.targetLabel);

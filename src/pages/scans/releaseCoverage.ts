@@ -1,7 +1,7 @@
 import { scanCheckSnapshot, scanReasonLabel } from '@/features/scans/scanProgressPresentation';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
-import { parseReleaseImages } from './releaseImageVerification';
+import { parseReleaseImages } from '@/features/release-verification/images';
 import { coverageLabel, isSavedScan, pinnedTarget } from './scanComparison';
 import type { CoverageCheck, ReleaseService } from './releaseCoverageManifest';
 
