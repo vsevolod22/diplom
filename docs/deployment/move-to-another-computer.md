@@ -1,12 +1,86 @@
 # Перенос OCI / VISION на другой компьютер
 
-Выберите сценарий **до** копирования файлов. Команды A — для новой чистой копии исходников; команды запуска B — для владельца нового изолированного Docker-окружения. В C готова только офлайн-проверка инструментов и подготовка решения: **межхостовый restore 8081 не реализован**. При подготовке плана не обращаемся к работающим стендам, Docker или приватному состоянию.
+Если старые аккаунты и отчёты не нужны, на новом Mac используйте **B0**: это настоящий Docker-стенд на `127.0.0.1:8081` со своим API, worker и хранилищем. Он не меняет исходный Mac. **Межхостовый restore с сохранением данных (C) не реализован.**
 
 | Сценарий | Что получится | Что не переносится |
 | --- | --- | --- |
 | **A. Чистое демо без Docker** | Vite на `127.0.0.1:5173`, `/demo/scans` и синтетические отчёты | Аккаунты, реальные сканы, CVE-база и провайдеры |
+| **B0. Новый Mac, чистый Docker-стенд 8081** | `dip-public-images` на `127.0.0.1:8081`, новая регистрация, сканирование публичных образов, отчёты | Старые данные, ключи, настройки ИИ; CVE подключается отдельно **до первого старта** |
 | **B. Новый изолированный LOCAL** | `dip-local-full` на `127.0.0.1:8080` **нового** компьютера, новые аккаунты и отчёты, API/worker/Trivy | Состояние `8081`, данные других стендов, чужое доверие CVE и ключи |
 | **C. Сохранение существующего 8081** | Цель — перенести тот же `dip-public-images` с реальными аккаунтами, отчётами, историей и квотами | Запуск из пустых томов или с новым JWT/провайдером не считается переносом |
+
+## B0. SSD → новый Mac → настоящий Docker-стенд на 8081
+
+1. На исходном Mac скопируйте на SSD **только** [`scripts/setup-diplom-mac.sh`](../../scripts/setup-diplom-mac.sh). Эту инструкцию можно добавить для чтения офлайн. Копировать всю папку `diplom`, `.git`, `.local-*`, Docker volumes, ключи, `node_modules` или браузерные сессии **не нужно**. SSD служит носителем: рабочая копия по умолчанию будет на внутреннем APFS в `~/Developer/diplom`. SSD может быть exFAT, если с него только читают скрипт; `--dest` требует новый каталог с существующим родителем на APFS.
+2. На целевом Mac с Apple Silicon запустите обычный Terminal без Rosetta. Нужны интернет, Git/Command Line Tools (`xcode-select --install`, если их ещё нет), [Homebrew](https://brew.sh/) и доступ к репозиторию `vsevolod22/diplom` в GitHub. Дождитесь окончания установки системных инструментов и выполните указания Homebrew для настройки `PATH`. Проверьте запас места на внутреннем диске и в Docker Desktop под сборку и тома. Intel Mac этой процедурой не проверен.
+3. Подключите SSD. В примере диск называется `Diplom SSD`; подставьте имя своего диска. Сначала выполните проверку, она не устанавливает пакеты и не обращается к Docker или GitHub:
+
+   ```sh
+   bash "/Volumes/Diplom SSD/setup-diplom-mac.sh" --check
+   ```
+
+4. **Выберите ровно один режим.** Для базового стенда без CVE и ИИ:
+
+   ```sh
+   bash "/Volumes/Diplom SSD/setup-diplom-mac.sh" --apply
+   ```
+
+   Если на новом `8081` нужен **CVE**, вместо обычного `--apply` выполните:
+
+   ```sh
+   bash "/Volumes/Diplom SSD/setup-diplom-mac.sh" --apply --prepare-only
+   ```
+
+   Этот вариант клонирует ветку и ставит зависимости с `--frozen-lockfile`, но **не стартует стенд**. Продолжите по шагам CVE ниже. Штатный `--apply` закрепляет `cve:null`: добавление базы после этого и повторный `up` не включат CVE.
+5. В обоих режимах скрипт поставит недостающие `gh`, `node@24` и Docker Desktop через Homebrew либо использует установленный Docker Desktop в `/Applications` или `~/Applications`. Подтвердите первые системные запросы Docker Desktop. Для нового доступа `gh` предложит войти в GitHub через браузер и добавить новый SSH-ключ; его создание/загрузку подтверждаете вы. Перед подтверждением первого SSH-подключения сверьте показанный отпечаток с [официальными отпечатками GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints). Старый ключ не переносите. Если `gh` уже авторизован, скрипт не сменит аккаунт; при отсутствии SSH-доступа настройте публичный ключ этого Mac в GitHub. HTTPS-fallback нет. Источник — `git@github.com:vsevolod22/diplom.git`, ветка `feat/dip-task-30-21st-components`; точный скачанный SHA смотрите через `git -C "$HOME/Developer/diplom" rev-parse HEAD`.
+6. Для базового `--apply` дождитесь Docker status, `200 /` и `401` для анонимного `/api/v1/auth/me`. Откройте [регистрацию](http://127.0.0.1:8081/register) и создайте **новый** аккаунт. На `/scans/new` выберите поддерживаемый публичный образ и доступные проверки, дождитесь результата и снова откройте отчёт после reload. Регистрация и успешный настоящий скан — отдельная ручная приёмка на новом Mac, не часть HTTP smoke. Демо доступно отдельно и не заменяет проверку настоящего скана.
+
+Скрипт не трогает существующую папку, запущенный сервис на порту 8081 или занятый Docker namespace. Если он оставил частичный checkout либо сообщил `HOLD`, не перезапускайте `--apply` вслепую, не удаляйте lock, профиль и тома. Сохраните краткий текст ошибки и шаг, на котором она возникла; не публикуйте raw Docker inspect или ключи. Реальный `--apply` на чистом Mac ещё не квалифицирован; проверки установщика выполняются на двойниках.
+
+### CVE для чистого 8081 — до первого up
+
+После `--apply --prepare-only` откройте checkout (`cd "$HOME/Developer/diplom"` для пути по умолчанию), используйте `export PATH="$(brew --prefix node@24)/bin:$PATH"` и доступный `python3`. Вот последовательность для свежего релиза; значения в верхнем регистре ниже — переменные с **вашими сверенными** pins, а не значения из исторического отчёта.
+
+1. Запросите актуальный digest в официальном GHCR и проверьте его для выпуска `trivy-db:2`. Затем скачайте **точно по manifest digest**, а не по изменяемому тегу. В одной оболочке выполните:
+
+   ```sh
+   node server/deploy/trust/fetch-db-layer.mjs discover
+   # MANIFEST — проверенный sha256:… из discovery.
+   umask 077
+   STAGING=$(mktemp -d "$HOME/.diplom-cve-stage.XXXXXXXX")
+   node server/deploy/trust/fetch-db-layer.mjs "$MANIFEST" "$STAGING/candidate"
+   ```
+
+2. Сверьте `LAYER` (`sha256:…`) с единственным layer в скачанном `manifest.json` и итоговой квитанцией скачивания. Используйте новый каталог выпуска `RELEASE=${MANIFEST#sha256:}`. Конвертер проверяет размеры и SHA-256 слоя и укажет отдельно `bundle` и `db` (без `sha256:`):
+
+   ```sh
+   RELEASE=${MANIFEST#sha256:}
+   mkdir -p .local-stand/db-releases
+   python3 server/deploy/trust/prepare-db-release.py "$STAGING/candidate" \
+     ".local-stand/db-releases/$RELEASE" "$MANIFEST" "$LAYER"
+   ```
+
+3. Сверьте `BUNDLE` и `DB` с выводом конвертера и `shasum -a 256` для `bundle.bin` и `db/trivy.db`. Подпишите выпуск на **новом** Mac через штатный скрипт. Он сам запускает `verify-local-cve.mjs` до публикации активации. Если шаг завершился ошибкой или файл `.local-stand/cve.json` не появился, **не запускайте** `up`.
+
+   ```sh
+   node scripts/setup-local-cve.mjs --release "$RELEASE" --manifest "$MANIFEST" \
+     --bundle "$BUNDLE" --db "$DB"
+   ```
+
+   Это подпись локального оператора, не издателя. Срок пригодности — до 14 суток от подписанного `UpdatedAt`; проверка файла не заменяет настоящий CVE-скан. Не копируйте приватный signing key. При наличии подходящего публичного выпуска на SSD его пять payload-файлов (`bundle.bin`, `descriptor.json`, `descriptor.sig`, `db/trivy.db`, `db/metadata.json`), публичный PEM и отдельно закреплённые pins переносимы как артефакты, **не** как готовая активация/restore. Для чистой установки используйте подготовку и подпись выше. Подробнее: [формат и доверие](../../server/deploy/trust/README.md), [PUBLIC-профиль](../public-image-isolated-stand-20261018.md).
+4. Первый запуск сделайте в терминале без сторонних `DOCKER_*`, `BUILDX_*` и `BUILDKIT_HOST`. Проверьте `docker context show` (`desktop-linux`), `docker context inspect desktop-linux --format '{{.Endpoints.docker.Host}}'` (строго `unix://$HOME/.docker/run/docker.sock` с раскрытым `$HOME`), `test -S "$HOME/.docker/run/docker.sock"` и отсутствие симлинков в `.docker/run/docker.sock` и его родителях. `docker --context desktop-linux compose version` должен работать, `docker --context desktop-linux version --format '{{.Server.Os}}/{{.Server.Arch}}'` — вернуть `linux/arm64`. `lsof -nP -iTCP:8081 -sTCP:LISTEN` не должен показать ни слушателя, ни ошибки. Не запускайте при наличии `.local-public-images`; launcher проверит отсутствие ресурсов своего namespace. После этих проверок:
+
+   ```sh
+   test -f .local-stand/cve.json && test ! -e .local-public-images && \
+     DOCKER_HOST="unix://$HOME/.docker/run/docker.sock" \
+     node scripts/public-image-stand.mjs up --build --isolated --desktop-builder
+   ```
+
+   `--desktop-builder` требует локальный контекстный builder `desktop-linux` с драйвером `docker` и передаёт его в Compose явно. После старта `DOCKER_HOST="unix://$HOME/.docker/run/docker.sock" node scripts/public-image-stand.mjs status` должен показать `CVE pinned` без `HOLD`. Далее — регистрация и один настоящий скан со включённым CVE: отчёт должен показывать, что проверка выполнена. Нулевое число находок само по себе этого не доказывает. Не подключайте к новому профилю расписание старого Mac и не заменяйте файлы или pins вручную.
+
+### ИИ на новом Mac
+
+Базовый сканер запускается без ИИ. Для текущего [ModuleAPI v7](../../server/deploy/moduleapi-deployment.md) чистый bootstrap не подтверждён: обычная активация ожидает уже опубликованный v6/v7, а исторический fresh launcher рассчитан на history schema 4, тогда как текущий `HistoryStore` создаёт schema 5. Подготовка нового ключа отдельно от Git сама по себе проблему не решает. Нужен отдельный проверенный bootstrap с пустых томов; не копируйте секретные файлы или старые тома и не используйте команды восстановления как установщик.
 
 ## Общая подготовка
 

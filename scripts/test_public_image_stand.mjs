@@ -91,6 +91,10 @@ function fixture(t, enabled = false, publicMeta = META) {
     assert.equal(options.root, root);
     assert(!args.some(a => /dip-local-full|dip-auth-stand|\.local-auth|scan-jwt/.test(a)), 'never address legacy resources or a JWT in argv');
     if (args[0] === 'context') { assert.equal(args[1], 'inspect'); return JSON.stringify(f.endpoint ?? 'unix:///fixture/docker.sock'); }
+    if (args[0] === 'buildx') {
+      assert.deepEqual(args, ['buildx', 'inspect', 'desktop-linux']);
+      return f.builderDescription ?? 'Name: desktop-linux\nDriver: docker\n\nNodes:\nName: desktop-linux\nEndpoint: desktop-linux\nDevices:\n Name: gpu=webgpu';
+    }
     if (args[0] === 'compose') {
       assert.equal(args[args.indexOf('-p') + 1], PROJECT);
       assert.equal(args[args.indexOf('--env-file') + 1], '/dev/null');
@@ -283,6 +287,25 @@ test('remote TCP/SSH endpoints refuse before credentials or lifecycle commands',
   const f = fixture(t);
   await assert.rejects(f.launch(undefined, { ambient: { DOCKER_HOST: 'tcp://remote:2375' } }), /local unix:\/\/ Docker endpoint/);
   assert.equal(f.calls.length, 0);
+});
+
+test('first Desktop build binds Compose to the verified builder without forwarding ambient Buildx settings', async t => {
+  const args = ['up', '--build', '--isolated', '--desktop-builder'];
+  const local = { HOME: '/fixture/home', DOCKER_HOST: 'unix:///fixture/home/.docker/run/docker.sock', BUILDX_BUILDER: 'foreign' };
+  const f = fixture(t);
+  await assert.rejects(f.launch(['up', '--build', '--desktop-builder'], { ambient: local }), /Usage:/);
+  await assert.rejects(f.launch(args, { ambient: { ...local, DOCKER_HOST: 'ssh://other.invalid' } }), /standard local Docker Desktop socket/);
+  assert.equal(f.calls.length, 0);
+  f.builderDescription = 'Name: desktop-linux\nDriver: docker\nNodes:\nName: desktop-linux\nEndpoint: ssh://other.invalid';
+  await assert.rejects(f.launch(args, { ambient: local }), /single context-backed Docker Desktop builder/);
+  assert.equal(fs.existsSync(f.state), false);
+  assert.equal(f.calls.some(({ args }) => args[0] === 'compose'), false);
+  f.builderDescription = undefined;
+  await f.launch(args, { ambient: local });
+  const build = f.calls.find(({ args }) => args[0] === 'compose' && args.includes('build'));
+  assert.deepEqual(build.args.slice(-3), ['build', '--builder', 'desktop-linux']);
+  assert.equal(build.options.env.BUILDX_BUILDER, undefined);
+  await assert.rejects(f.launch(args, { ambient: local }), /fresh checkout only/);
 });
 
 test('absent status and stop observe only namespace; no state, JWT, public activation or lock is provisioned', async t => {

@@ -26,7 +26,7 @@ const COMMANDS = { ...PUBLIC_IMAGE_COMMANDS, 'auth-volume-init': ['chown', '6553
   'scan-volume-init': ['chown', '65532:65532', '/data'], egress: ['python', '-I', 'proxy.py'], web: ['nginx', '-g', 'daemon off;'] };
 const ENTRYPOINTS = { api: ['docker-entrypoint.sh'], worker: ['docker-entrypoint.sh'], web: ['/docker-entrypoint.sh'] };
 const CVE_KEYS = ['version', 'release', 'manifestDigest', 'artifactSha256', 'publicKeySha256'];
-const USAGE = 'Usage: node scripts/public-image-stand.mjs up [--build] [--isolated] [--ack-history-summary-v3-to-v4 (existing LLM + --build only)] | status | stop | reconcile-build-only --ack-no-services | reconcile-network-only --ack-no-services | reconcile-running-build-only --ack-build-failed-before-start | recover-build-and-redeploy --ack-unavailable-prior-images | resume-recover-build-and-redeploy --ack-pre-lifecycle-only --audit redeploy-<32hex> | check-recover-created-drain --audit redeploy-<32hex> --helper-id <64hex> | continue-recover-created-drain --ack-created-drain-only --audit redeploy-<32hex> --helper-id <64hex> | check-recover-started-drain --audit redeploy-<32hex> --helper-id <64hex> | continue-recover-started-drain --ack-started-drain-only --audit redeploy-<32hex> --helper-id <64hex> | check-recover-backup-copy --audit redeploy-<32hex> --helper-id <64hex> | continue-recover-backup-copy --ack-quiescent-backup-transfer --audit redeploy-<32hex> --helper-id <64hex>';
+const USAGE = 'Usage: node scripts/public-image-stand.mjs up [--build] [--isolated] [--desktop-builder (first isolated build only)] [--ack-history-summary-v3-to-v4 (existing LLM + --build only)] | status | stop | reconcile-build-only --ack-no-services | reconcile-network-only --ack-no-services | reconcile-running-build-only --ack-build-failed-before-start | recover-build-and-redeploy --ack-unavailable-prior-images | resume-recover-build-and-redeploy --ack-pre-lifecycle-only --audit redeploy-<32hex> | check-recover-created-drain --audit redeploy-<32hex> --helper-id <64hex> | continue-recover-created-drain --ack-created-drain-only --audit redeploy-<32hex> --helper-id <64hex> | check-recover-started-drain --audit redeploy-<32hex> --helper-id <64hex> | continue-recover-started-drain --ack-started-drain-only --audit redeploy-<32hex> --helper-id <64hex> | check-recover-backup-copy --audit redeploy-<32hex> --helper-id <64hex> | continue-recover-backup-copy --ack-quiescent-backup-transfer --audit redeploy-<32hex> --helper-id <64hex>';
 const RECONCILE_GUARD = '.reconcile-build-only.lock';
 const NETWORK_GUARD = '.reconcile-network-only.lock';
 const NETWORK_PAIR = ['auth_internal', 'registry_uplink'];
@@ -1934,7 +1934,8 @@ export async function publicImageStand(argv, { root = ROOT, run = runIsolatedDoc
   const continuation=createdCommand&&(checkOnly||flags[0]===ack)&&createdFlags.length===4&&createdFlags[0]==='--audit'&&/^redeploy-[a-f0-9]{32}(?![\s\S])/.test(createdFlags[1])&&createdFlags[2]==='--helper-id'&&HEX_SHA.test(createdFlags[3])?{checkOnly,helperId:createdFlags[3],started:startedCommand,backup:backupCommand}:null;
   const resumeName=continuation?createdFlags[1]:command==='resume-recover-build-and-redeploy'&&flags.length===3&&flags[0]==='--ack-pre-lifecycle-only'&&flags[1]==='--audit'&&/^redeploy-[a-f0-9]{32}(?![\s\S])/.test(flags[2])?flags[2]:null;
   safe(['up', 'status', 'stop', 'reconcile-build-only', 'reconcile-network-only', 'reconcile-running-build-only', 'recover-build-and-redeploy', 'resume-recover-build-and-redeploy','check-recover-created-drain','continue-recover-created-drain','check-recover-started-drain','continue-recover-started-drain','check-recover-backup-copy','continue-recover-backup-copy'].includes(command) && (command === 'up' ?
-    flags.every(f => ['--build', '--isolated', '--ack-history-summary-v3-to-v4'].includes(f)) && new Set(flags).size === flags.length &&
+    flags.every(f => ['--build', '--isolated', '--desktop-builder', '--ack-history-summary-v3-to-v4'].includes(f)) && new Set(flags).size === flags.length &&
+              (!flags.includes('--desktop-builder') || flags.includes('--build') && flags.includes('--isolated')) &&
           (!flags.includes('--ack-history-summary-v3-to-v4') || flags.includes('--build') && !flags.includes('--isolated')) :
     createdCommand ? continuation!==null : command === 'resume-recover-build-and-redeploy' ? resumeName!==null : command === 'recover-build-and-redeploy' ? equal(flags,[REDEPLOY_ACK]) : command.startsWith('reconcile-') ? equal(flags, [command === 'reconcile-running-build-only' ? RUNNING_ACK : '--ack-no-services']) : flags.length === 0), USAGE);
   safe(resolve(root) === root && fs.realpathSync(root) === root, 'Use the canonical absolute repository root.');
@@ -1942,6 +1943,8 @@ export async function publicImageStand(argv, { root = ROOT, run = runIsolatedDoc
     if (command === 'recover-build-and-redeploy' || resumeName) return recoverBuildAndRedeploy(root,run,ambient,verifyRelease,log,platform,sleep,request,onReconcileCheckpoint,resumeName,continuation);
   if (command.startsWith('reconcile-')) return reconcileHeldOperation(command.slice('reconcile-'.length), root, run, ambient, verifyRelease, log, onReconcileCheckpoint, platform);
   let profile = readProfile(root);
+  const desktopBuild = flags.includes('--desktop-builder');
+  if (desktopBuild) safe(!profile && !exists(join(root, STATE)), '--desktop-builder is for a fresh checkout only. Preserve existing state for inspection.');
   if (profile && ['up','status','stop'].includes(command)) {
     const module = await import('./public-llm-stand.mjs');
     if (module.readPublicLlmBinding(root)) {
@@ -1973,7 +1976,18 @@ export async function publicImageStand(argv, { root = ROOT, run = runIsolatedDoc
     for (const c of inventory.containers) log(`${serviceOf(c)}: ${c.State.Status}`);
     return inventory;
   }
-  if (!exists(dir)) { fs.mkdirSync(dir, { mode: 0o700 }); syncDirectory(root); }
+  if (desktopBuild) {
+    const env = options.env;
+    safe(env.HOME && !env.DOCKER_CONTEXT && !env.DOCKER_CONFIG && env.DOCKER_HOST === `unix://${join(env.HOME, '.docker/run/docker.sock')}`,
+      '--desktop-builder requires the standard local Docker Desktop socket.');
+    const description = await run(['buildx', 'inspect', 'desktop-linux'], options);
+    const [header, nodes, ...extra] = description.split(/^Nodes:\s*$/m);
+    const fields = (text, name, indented = false) => [...(text ?? '').matchAll(new RegExp(`^${indented ? '[ \\t]*' : ''}${name}:[ \\t]*(.*)$`, 'gm'))].map(match => match[1].trim());
+    safe(extra.length === 0 && equal(fields(header, 'Name'), ['desktop-linux']) && equal(fields(header, 'Driver'), ['docker']) &&
+      equal(fields(nodes, 'Name'), ['desktop-linux']) && equal(fields(nodes, 'Endpoint', true), ['desktop-linux']),
+      'Buildx did not report the single context-backed Docker Desktop builder.');
+    fs.mkdirSync(dir, { mode: 0o700 }); syncDirectory(root);
+  } else if (!exists(dir)) { fs.mkdirSync(dir, { mode: 0o700 }); syncDirectory(root); }
   const lock = acquireLock(root); let uncertain = false, stage = 'preflight';
   const intent = phase => {
     lock.verify();
@@ -1985,6 +1999,7 @@ export async function publicImageStand(argv, { root = ROOT, run = runIsolatedDoc
   try {
     // Re-read under our own lock; never acquire or alter the LOCAL operation lock.
     profile = readProfile(root);
+    if (desktopBuild) safe(!profile, 'Isolated profile changed; refusing the first desktop build.');
     if (!profile) safe(command === 'up' && flags.includes('--isolated'), 'Isolated profile changed; refusing operation.');
     const cve = profile?.cve ?? (profile ? null : loadActivation(root));
     options = await requireLocalEngine(run, options);
@@ -2019,7 +2034,8 @@ export async function publicImageStand(argv, { root = ROOT, run = runIsolatedDoc
           writeExclusive(join(lock.path,'build-evidence.json'),JSON.stringify({version:1,project:PROJECT,endpoint:options.env.DOCKER_HOST,
             baseline,baselineSha256:controlHash(baseline)}),0o600);syncDirectory(lock.path);
         }
-        await run(composeArguments(root, ['build'], cve), { ...options, env: composeEnv(options.env), timeout: 600_000 });
+        const buildArgs = desktopBuild ? ['build', '--builder', 'desktop-linux'] : ['build'];
+        await run(composeArguments(root, buildArgs, cve), { ...options, env: composeEnv(options.env), timeout: 600_000 });
         stage = 'initializer-pull';
         await run(['image', 'pull', 'busybox:1.37.0'], { ...options, timeout: 120_000 });
       }
