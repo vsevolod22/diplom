@@ -46,6 +46,7 @@ import { ScanCancelledNotice, ScanTechnicalDetails } from './detail/ScanTechnica
 import { useReportNavigation } from './detail/useReportNavigation';
 import { canCancelScanState, useScanCancellation } from './detail/useScanCancellation';
 import { parseScanReportEvidence } from '@/features/saved-report/evidence';
+import { pinnedTarget } from '@/features/saved-report/target';
 import './scan-detail-a1.css';
 import '@/features/scans/scan-journey-motion.css';
 
@@ -137,25 +138,25 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   const pendingChecks = demo
     ? []
     : (checkSnapshot?.entries.filter((item) => item.outcome === null).map((item) => item.check) ?? []);
-  const liveCoverage: Array<ScanCoverage & { pendingPublication?: boolean }> | undefined = demo
-    ? undefined
-    : checkSnapshot?.entries.flatMap(({ check, outcome, result }) =>
-        outcome === null
-          ? []
-          : [
-              {
-                check: scanCheckLabels[check],
-                status: outcome,
-                reason: result?.reason ?? result?.errorCode ?? undefined,
-                scannerVersion: result?.scannerVersion ?? undefined,
-                checksVersion: result?.checksVersion,
-                resourcePolicyVersion: result?.resourcePolicyVersion,
-                pendingPublication: active && !!scan.data?.progress,
-              },
-            ],
-      );
-  const coverage: Array<ScanCoverage & { pendingPublication?: boolean }> =
-    liveCoverage ?? reportData?.coverage ?? [];
+  const statusCoverage: Array<ScanCoverage & { pendingPublication?: boolean }> | undefined =
+    checkSnapshot?.entries.flatMap(({ check, outcome, result }) =>
+      outcome === null
+        ? []
+        : [
+            {
+              check: scanCheckLabels[check],
+              status: outcome,
+              reason: result?.reason ?? result?.errorCode ?? undefined,
+              scannerVersion: result?.scannerVersion ?? undefined,
+              checksVersion: result?.checksVersion,
+              resourcePolicyVersion: result?.resourcePolicyVersion,
+              pendingPublication: active && !!scan.data?.progress,
+            },
+          ],
+    );
+  // Pinned comparison demos store coverage on the status; legacy demo fixtures use the results page.
+  const useStatusCoverage = !demo || (scan.data && pinnedTarget(scan.data) !== null);
+  const coverage = (useStatusCoverage ? statusCoverage : reportData?.coverage) ?? [];
   const {
     location,
     activeTab,
@@ -214,7 +215,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
         }
       >
         {!demo && scan.data.state === 'cancelled' ? (
-          <ScanCancelledNotice hasSavedResults={!!liveCoverage?.length} />
+          <ScanCancelledNotice hasSavedResults={!!statusCoverage?.length} />
         ) : null}
       </ScanTechnicalDetails>
     ) : null;
@@ -387,6 +388,10 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                   vulnEntry={vulnEntry}
                   active={active}
                   open={coverageOpen}
+                  visible={!tabbedReport || activeTab === 'coverage'}
+                  scope={scope}
+                  demo={demo}
+                  isSnapshotVerified={() => snapshotGuard.retainable && !snapshotGuard.accessFailure}
                   onOpenChange={setCoverageOpen}
                 />
               </ReportPanel>

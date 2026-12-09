@@ -7,3 +7,8 @@ export const coverageLabels: Record<ScanCoverage['status'], string> = {
   not_authorized: 'Нет разрешения',
   skipped: 'Пропущено',
 };
+
+export const vulnerabilityCoverageLabels = {
+  os: 'Системные пакеты',
+  node: 'Пакеты приложения (Node/npm)',
+} as const;

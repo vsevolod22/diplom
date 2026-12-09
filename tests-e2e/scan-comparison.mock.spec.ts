@@ -476,6 +476,51 @@ test('demo is offline, has keyboard-operable detail and keeps independent SBOM a
   expect(rejected).toEqual([]);
 });
 
+test('copies saved report coverage, hides it on another tab, and stays offline', async ({ context, page, baseURL }) => {
+  const rejected: string[] = [];
+  await context.routeWebSocket('**/*', (socket) => socket.close());
+  await context.route('**/*', (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin === baseURL && !url.pathname.startsWith('/api/') && request.method() === 'GET') {
+      return route.continue();
+    }
+    rejected.push(`${request.method()} ${url.pathname}`);
+    return route.abort();
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); } },
+    });
+  });
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto(`/demo/scans/${compareDemoIds.a}`);
+  const openCoverage = page.getByRole('tab', { name: 'Что проверено' });
+  const copy = page.getByRole('button', { name: 'Скопировать охват проверки' });
+  await expect(openCoverage).toBeVisible();
+  await expect(copy).toHaveCount(0);
+  await openCoverage.press('Enter');
+  await expect(copy).toBeVisible();
+  await copy.press('Enter');
+  const preview = page.getByRole('textbox', { name: 'Текст для ручного копирования' });
+  await expect(preview).toHaveAttribute('readonly');
+  await expect(preview).toHaveValue(/^\[ДЕМО\] Охват проверки · сохранённый отчёт\n/);
+  const text = await preview.inputValue();
+  expect(text).toContain(`Digest: ${a.status.digest}`);
+  expect(text).toContain('Платформа: linux/amd64');
+  expect(text).toContain('не гарантия безопасности');
+  expect(text).not.toContain('CVE-2099-1001');
+  await expect(copy).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole('tab', { name: 'Находки и исправления' }).click();
+  await expect(copy).toHaveCount(0);
+  await expect(preview).toHaveCount(0);
+  await openCoverage.click();
+  await expect(copy).toBeVisible();
+  await expect(preview).toHaveCount(0);
+  expect(rejected).toEqual([]);
+});
+
 test('follows a selected CVE and navigates from the timeline to same-digest reassessment, offline', async ({
   page,
   context,

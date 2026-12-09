@@ -1,5 +1,7 @@
 import { CheckCircle2, CircleDashed, CircleOff, LockKeyhole, XCircle } from 'lucide-react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 
+import { useVulnerabilityReportConfirmation } from '@/features/saved-report';
 import {
   scanCheckLabels,
   scanReasonLabel,
@@ -7,8 +9,11 @@ import {
 } from '@/features/scans/scanProgressPresentation';
 import { identifierCountLabel } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { ScanCheck, ScanCoverage, ScanStatus } from '@/shared/api/scans/scanTransport';
+import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
+import { CopyReportText } from '@/shared/ui/actions/CopyReportText';
+import { coverageLabels, vulnerabilityCoverageLabels } from '../../coverageLabels';
+import { formatReportCoverageText } from '../../model/formatReportCoverageText';
 import { reportCoverageIds } from '../../navigation';
-import { coverageLabels } from '../../coverageLabels';
 
 const coverageIcons = {
   checked: CheckCircle2,
@@ -19,12 +24,16 @@ const coverageIcons = {
 } satisfies Record<ScanCoverage['status'], typeof CheckCircle2>;
 
 type ReportCoverageProps = {
-  status: Pick<ScanStatus, 'identifierCounts' | 'state'>;
+  status: ScanStatus;
   coverage: Array<ScanCoverage & { pendingPublication?: boolean }>;
   pendingChecks: ScanCheck[];
   vulnEntry: ReturnType<typeof scanCheckSnapshot>['entries'][number] | undefined;
   active: boolean;
   open: boolean;
+  visible: boolean;
+  scope: readonly (string | number)[];
+  demo: boolean;
+  isSnapshotVerified: () => boolean;
   onOpenChange: (open: boolean) => void;
 };
 
@@ -35,9 +44,50 @@ export function ReportCoverage({
   vulnEntry,
   active,
   open,
+  visible,
+  scope,
+  demo,
+  isSnapshotVerified,
   onOpenChange,
 }: ReportCoverageProps) {
   const vulnSubcoverage = vulnEntry?.result;
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const summary = useRef<HTMLElement>(null);
+  const { confirmation, read } = useVulnerabilityReportConfirmation({ status, scope, demo });
+  const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
+  const trackCopyRemoval = useCallback(
+    (element: HTMLDivElement | null) => trackRemoval(element, () => summary.current),
+    [trackRemoval],
+  );
+  const copyProof =
+    visible && open && confirmation && confirmation !== 'denied' && isSnapshotVerified()
+      ? confirmation
+      : null;
+  const copyText = copyProof ? formatReportCoverageText(status, demo) : null;
+  // A fresh cache revision must not inherit feedback or manual text from an earlier copy.
+  const copyKey =
+    copyProof && copyText !== null
+      ? `${copyProof.dataUpdateCount}:${copyProof.dataUpdatedAt}`
+      : null;
+
+  useLayoutEffect(() => {
+    restoreFocus(visible && open && disclosure.current?.open === true);
+  }, [copyKey, open, restoreFocus, visible]);
+
+  function getCopyText() {
+    const panel = disclosure.current;
+    if (
+      !panel?.isConnected ||
+      !panel.open ||
+      panel.closest('[hidden], [inert]') ||
+      !isSnapshotVerified() ||
+      !copyProof ||
+      read() !== copyProof
+    ) {
+      return null;
+    }
+    return copyText;
+  }
   return (
     <aside
       className="report-v2__coverage scan-journey-enter"
@@ -50,11 +100,14 @@ export function ReportCoverage({
         Результаты только по запрошенным и выполненным проверкам этого образа.
       </p>
       <details
+        ref={disclosure}
         className="scan-a1__panel scan-a1__coverage-panel scan-journey-disclosure"
         open={open}
         onToggle={(event) => onOpenChange(event.currentTarget.open)}
       >
-        <summary id={reportCoverageIds.disclosure}>Исходы и ограничения проверок</summary>
+        <summary ref={summary} id={reportCoverageIds.disclosure}>
+          Исходы и ограничения проверок
+        </summary>
         <div className="scan-journey-disclosure__body">
           <p className="scan-a1__coverage-note">
             «Выполнено» означает завершение проверки, а не гарантию безопасности.
@@ -85,8 +138,8 @@ export function ReportCoverage({
               <ul>
                 {(
                   [
-                    ['Системные пакеты', vulnSubcoverage?.os],
-                    ['Пакеты приложения (Node/npm)', vulnSubcoverage?.node],
+                    [vulnerabilityCoverageLabels.os, vulnSubcoverage?.os],
+                    [vulnerabilityCoverageLabels.node, vulnSubcoverage?.node],
                   ] as const
                 ).map(([label, result]) => (
                   <li key={label}>
@@ -167,6 +220,11 @@ export function ReportCoverage({
           ) : (
             <p>Итоги проверок ещё не подтверждены.</p>
           )}
+          {copyKey !== null ? (
+            <div key={copyKey} ref={trackCopyRemoval} data-report-coverage-copy="">
+              <CopyReportText label="Скопировать охват проверки" getText={getCopyText} />
+            </div>
+          ) : null}
         </div>
       </details>
     </aside>
