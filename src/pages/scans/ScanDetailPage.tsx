@@ -373,6 +373,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                       scope={scope}
                       demo={demo}
                       filter={filter}
+                      findingsVisible={!tabbedReport || activeTab === 'findings'}
                       onResetFilter={() => changeFilter('all')}
                     />
                   </AdvisoryTranslationScope>

@@ -22,6 +22,7 @@ export function ScanComparisonResults({
   reassessment,
   followup,
   supplement,
+  canCopyReleaseSummary,
 }: {
   snapshots: readonly [ScanSnapshot, ScanSnapshot];
   listPath: string;
@@ -30,6 +31,7 @@ export function ScanComparisonResults({
   reassessment: Reassessment;
   followup?: ReactNode;
   supplement?: ReactNode;
+  canCopyReleaseSummary?: () => boolean;
 }) {
   const [mode, setMode] = useState<'categories' | 'packages'>('categories');
   const outputId = useId();
@@ -66,6 +68,7 @@ export function ScanComparisonResults({
           snapshots={[a, b]}
           inventory={inventory}
           reports={reports}
+          canCopy={canCopyReleaseSummary}
         />
       ) : null}
       <section className="scan-compare__builds" aria-labelledby="compare-builds">

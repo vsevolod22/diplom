@@ -10,6 +10,7 @@ import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { scanWorkspacePaths } from '@/features/scans/navigation';
 
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
+import { scanSession } from '@/shared/api/auth/scanSession';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import {
   compareDemoIds,
@@ -122,13 +123,20 @@ function CompareSession({
   const denied = list.error instanceof ScanAccessError;
   const scans = denied ? [] : (list.snapshot?.scans.filter(isSavedScan) ?? []);
 
-  const { pending, snapshots, isError, error, refetch } = useCompareReports({
+  const { pending, snapshots, copyReady, isSnapshotCurrent, isError, error, refetch } = useCompareReports({
     scope,
     transport,
     committed,
     valid,
     denied,
   });
+
+  function canCopyReleaseSummary() {
+    if (!isSnapshotCurrent()) return false;
+    if (demo) return true;
+    const { subject, generation } = scanSession();
+    return !!subject && generation === scope[1] && subject === scope[2];
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -254,6 +262,7 @@ function CompareSession({
             key={committedSearch}
             snapshots={snapshots}
             listPath={listPath}
+            canCopyReleaseSummary={sameSelection && copyReady ? canCopyReleaseSummary : undefined}
             actions={<CopyPair key={shareSearch} search={shareSearch} />}
             reassessment={{
               active: reassessment,

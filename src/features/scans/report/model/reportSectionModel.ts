@@ -11,6 +11,7 @@ export type ReportSectionsProps = {
   scope: readonly (string | number)[];
   demo: boolean;
   filter: string;
+  findingsVisible?: boolean;
   onResetFilter: () => void;
 };
 export function matchesTarget(status: ScanStatus, page: { image: string; platform: string }) {

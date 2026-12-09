@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
+import { CopyReportText } from '@/shared/ui/actions/CopyReportText';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { reportCoverageIds } from '@/features/scans/report/navigation';
@@ -13,6 +14,7 @@ import {
   type ReleaseOutcome,
   type ScanSnapshot,
 } from '../../analysis';
+import { formatReleaseReviewText, releaseReviewRuleTitles } from '../../model/formatReleaseReviewText';
 import { parsePackageQuery } from '@/features/saved-package-lookup/query';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import { Button } from '@/shared/ui/actions/Button';
@@ -216,9 +218,10 @@ function BulletinPackage(props: Props) {
   );
 }
 
-export function ScanReleaseSummary(props: Props) {
-  const { decision, reports } = props;
+export function ScanReleaseSummary(props: Props & { canCopy?: () => boolean }) {
+  const { decision, reports, canCopy } = props;
   const headingId = useId();
+  const reviewText = canCopy ? formatReleaseReviewText(props, window.location.origin) : null;
   return (
     <section className="scan-compare__delta scan-release-summary" aria-labelledby={headingId}>
       <header className="scan-release-summary__line">
@@ -227,10 +230,10 @@ export function ScanReleaseSummary(props: Props) {
       </header>
       <p>Предпросмотр по двум правилам для A → B. Не блокирует CI и не оценивает запуск контейнера.</p>
       <ul className="scan-release-summary__rules" role="list">
-        <Rule title="Новые CVE HIGH/CRITICAL" {...decision.cve}>
+        <Rule title={releaseReviewRuleTitles.cve} {...decision.cve}>
           <CveEvidenceLinks decision={decision} reports={reports} />
         </Rule>
-        <Rule title="Переход USER на root" {...decision.user}>
+        <Rule title={releaseReviewRuleTitles.user} {...decision.user}>
           <UserEvidenceLinks decision={decision} reports={reports} />
         </Rule>
       </ul>
@@ -246,6 +249,13 @@ export function ScanReleaseSummary(props: Props) {
             . Отсутствие этих записей не доказывает исправление CVE.
           </p>
         </div>
+      ) : null}
+      {reviewText !== null ? (
+        <CopyReportText
+          key={reviewText}
+          label="Скопировать сводку проверки релиза"
+          getText={() => (canCopy?.() ? reviewText : null)}
+        />
       ) : null}
       <BulletinPackage {...props} />
     </section>

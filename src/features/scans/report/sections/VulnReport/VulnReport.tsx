@@ -32,7 +32,7 @@ import {
   type SectionProps,
 } from '../../model/reportSectionModel';
 
-export function VulnReport({ status, transport, reportKey, demo, scope, filter, dependencySource }: SectionProps) {
+export function VulnReport({ status, transport, reportKey, demo, scope, filter, findingsVisible = true, dependencySource }: SectionProps) {
   const label = 'Уязвимости';
   const [query, setQuery, revision] = useReportSelection<VulnReportQuery>({
     view: 'report-v1',
@@ -241,6 +241,7 @@ export function VulnReport({ status, transport, reportKey, demo, scope, filter, 
         scope={scope}
         demo={demo}
         visible={filter !== 'secret'}
+        findingsVisible={findingsVisible}
         flatDenied={flatDenied}
         flatPending={pending}
       >

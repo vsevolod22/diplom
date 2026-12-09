@@ -10,7 +10,7 @@ export function useFocusAfterRemoval() {
     return () => {
       // Check focus before React detaches the node; body focus alone cannot prove ownership.
       const doc = element.ownerDocument;
-      if (doc.activeElement === element && doc.hasFocus()) {
+      if (element.contains(doc.activeElement) && doc.hasFocus()) {
         pending.current = { element, resolveTarget };
       }
     };

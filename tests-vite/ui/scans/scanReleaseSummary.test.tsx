@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadScanComparison } from '@/features/scans/comparison/reports';
 import { ScanComparisonResults, ScanConfigComparison } from '@/features/scans/comparison/presentation';
 import {
@@ -187,23 +187,95 @@ describe('read-only release policy', () => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 const title = 'Решение по релизу';
+const copyName = 'Скопировать сводку проверки релиза';
+const copyButton = () =>
+  within(screen.getByRole('region', { name: title })).getByRole('button', { name: copyName });
 
-function renderResults(a: ScanSnapshot, b: ScanSnapshot, active = false) {
-  return render(
+function comparisonResults(a: ScanSnapshot, b: ScanSnapshot, active = false) {
+  return (
     <MemoryRouter>
       <ScanComparisonResults
         snapshots={[a, b]}
         listPath="/demo/scans"
+        canCopyReleaseSummary={() => true}
         selectors={[undefined, undefined]}
         actions={null}
         reassessment={{ active, toggleTo: '?' }}
         supplement={<ScanConfigComparison a={a} b={b} />}
       />
-    </MemoryRouter>,
+    </MemoryRouter>
   );
 }
+
+function renderResults(a: ScanSnapshot, b: ScanSnapshot, active = false) {
+  return render(comparisonResults(a, b, active));
+}
+
+it('copies both rule outcomes and reasons in A → B order only on explicit action', async () => {
+  const [a, b] = await loadPair(ids.a, ids.partial);
+  const before = withUser(a);
+  const after = withUser(b, 'DEFAULT_ROOT');
+  const decision = policy(before, after);
+  if (!decision) throw new Error('Expected a release decision');
+  const user = userEvent.setup();
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+  renderResults(before, after);
+
+  await user.click(screen.getByRole('button', { name: 'По пакетам' }));
+  expect(writeText).not.toHaveBeenCalled();
+  await user.click(copyButton());
+
+  const origin = window.location.origin;
+  expect(writeText).toHaveBeenCalledTimes(1);
+  expect(writeText).toHaveBeenCalledWith(
+    [
+      '[ДЕМО] Сводка проверки релиза: FAIL',
+      `A: ${a.status.digest} (${a.status.platform})`,
+      `Отчёт A: ${origin}/demo/scans/${ids.a}`,
+      `B: ${b.status.digest} (${b.status.platform})`,
+      `Отчёт B: ${origin}/demo/scans/${ids.partial}`,
+      '',
+      `Новые CVE HIGH/CRITICAL: INDETERMINATE — ${decision.cve.reason}`,
+      `Переход USER на root: FAIL — ${decision.user.reason}`,
+      '',
+      'Это сводка двух проверок, а не допуск релиза.',
+    ].join('\n'),
+  );
+});
+
+it('resets the failed copy action when the displayed pair changes', async () => {
+  const [a, b] = await loadPair();
+  const user = userEvent.setup();
+  const writeText = vi
+    .spyOn(navigator.clipboard, 'writeText')
+    .mockRejectedValueOnce(new Error('Clipboard unavailable'))
+    .mockResolvedValue(undefined);
+  const view = renderResults(a, b);
+  const previous = copyButton();
+  await user.click(previous);
+  expect(writeText).toHaveBeenCalledTimes(1);
+
+  view.rerender(comparisonResults(b, a));
+  expect(previous).not.toBeInTheDocument();
+  expect(writeText).toHaveBeenCalledTimes(1);
+  await user.click(copyButton());
+  expect(writeText).toHaveBeenCalledTimes(2);
+  expect(writeText).toHaveBeenLastCalledWith(
+    expect.stringContaining(
+      [
+        `A: ${b.status.digest} (${b.status.platform})`,
+        `Отчёт A: ${window.location.origin}/demo/scans/${ids.b}`,
+        `B: ${a.status.digest} (${a.status.platform})`,
+        `Отчёт B: ${window.location.origin}/demo/scans/${ids.a}`,
+      ].join('\n'),
+    ),
+  );
+});
 
 it('renders the preview first, reports opposite CVE/USER changes without input, and keeps evidence available in package mode', async () => {
   const [a, b] = await loadPair();
@@ -290,10 +362,12 @@ it('links a confirmed new CVE in B even when both USER checks were not requested
   expect(screen.queryByRole('region', { name: 'Настройки образа: USER' })).not.toBeInTheDocument();
 });
 
-it.each([false, true])(
-  'omits the preview for two reports on the same digest (reevaluation=%s)',
-  async (active) => {
-    renderResults(...(await loadPair(ids.b, ids.reassessment)), active);
-    expect(screen.queryByRole('region', { name: title })).not.toBeInTheDocument();
-  },
-);
+it.each([
+  [ids.b, ids.reassessment, false],
+  [ids.b, ids.reassessment, true],
+  [ids.a, ids.b, true],
+] as const)('omits the preview and copy for %s → %s (reevaluation=%s)', async (a, b, active) => {
+  renderResults(...(await loadPair(a, b)), active);
+  expect(screen.queryByRole('region', { name: title })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: copyName })).not.toBeInTheDocument();
+});

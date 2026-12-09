@@ -353,6 +353,11 @@ test('demo is offline, has keyboard-operable detail and keeps independent SBOM a
     }
     return route.continue();
   });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new Error('Clipboard unavailable')) },
+    });
+  });
   await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/demo/scans/compare');
   await expect(choice(page, 'A')).toBeEnabled();
@@ -395,17 +400,40 @@ test('demo is offline, has keyboard-operable detail and keeps independent SBOM a
   await expect(cve).toBeVisible();
 
   await page.getByRole('link', { name: 'Открыть отчёт A' }).click();
+  await expect(page).toHaveURL(`/demo/scans/${compareDemoIds.a}`);
   await expect(page.getByText('CVE-2099-1001', { exact: false }).first()).toBeVisible();
   const reportModes = page.getByRole('group', { name: 'Представление уязвимостей' });
   const groupPackages = reportModes.getByRole('button', { name: 'По пакетам' });
   await groupPackages.focus();
   await page.keyboard.press('Enter');
   const grouped = page.getByRole('list', { name: 'Пакеты с находками' });
-  await grouped.locator('summary').filter({ hasText: 'example-web' }).click();
+  const packageSummary = grouped.locator('summary').filter({ hasText: 'example-web' });
+  await packageSummary.click();
   await expect(grouped.getByText(/Исправление указано: 1 · Исправление не указано: 1/)).toBeVisible();
   await expect(grouped.getByRole('link', { name: /Открыть находку CVE-2099-1001/ })).toBeVisible();
+  const packageCopy = packageSummary.locator('..').getByRole('button', {
+    name: 'Скопировать черновик задачи по пакету',
+  });
+  const manualCopy = page.getByRole('textbox', { name: 'Текст для ручного копирования' });
+  await expect(manualCopy).toHaveCount(0);
+  await packageCopy.focus();
+  await page.keyboard.press('Enter');
+  await expect(manualCopy).toBeVisible();
+  await expect(manualCopy).toHaveAttribute('readonly');
+  await expect(manualCopy).toHaveValue(/^\[ДЕМО\] Черновик задачи по пакету\n/);
+  const draftLines = (await manualCopy.inputValue()).split('\n');
+  expect(draftLines).toContain('Пакет: example-web');
+  expect(draftLines.filter((line) => line.startsWith('Установленная версия:'))).toEqual([
+    'Установленная версия: 1.0.0',
+    'Установленная версия: 1.0.0',
+  ]);
+  for (const id of ['a-CVE-2099-1001', 'a-CVE-2099-1002']) {
+    expect(draftLines).toContain(`Открыть находку: /demo/scans/${compareDemoIds.a}#scan-evidence?kind=vuln&id=${id}`);
+  }
+  await expect(packageCopy).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await reportModes.getByRole('button', { name: 'Список' }).click();
+  await expect(manualCopy).toHaveCount(0);
   const layer = page.getByText('Слой пакета', { exact: true }).first();
   await layer.focus();
   await page.keyboard.press('Enter');
@@ -677,6 +705,20 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
     rejected.push(`${route.request().method()} ${url.pathname}`);
     return route.abort();
   });
+  await page.addInitScript(() => {
+    const writes: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writes,
+        writeText: (text: string) => {
+          writes.push(text);
+          return Promise.resolve();
+        },
+      },
+    });
+  });
+  const readClipboardWrites = () =>
+    page.evaluate(() => (navigator.clipboard as Clipboard & { writes: string[] }).writes);
   await page.setViewportSize({ width: 320, height: 760 });
   const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   const fillPackage = async (panel: Locator, version: string) => {
@@ -719,7 +761,8 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   expect(await noOverflow()).toBe(true);
 
   // This direction changes the synthetic USER from nonzero to default root.
-  await page.goto(pair(compareDemoIds.b, compareDemoIds.a, true));
+  const appliedPair = pair(compareDemoIds.b, compareDemoIds.a, true);
+  await page.goto(appliedPair);
   const decision = page.getByRole('region', { name: 'Решение по релизу' });
   await expect(decision.getByText('FAIL', { exact: true }).first()).toBeVisible();
   await decision.getByText('Проверить версию пакета из бюллетеня', { exact: true }).click();
@@ -727,6 +770,34 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   await decision.getByRole('button', { name: 'Сверить с SBOM' }).press('Enter');
   await expect(decision.getByText('Точная версия есть в SBOM A и не найдена в SBOM B.')).toBeVisible();
   await expect(decision.getByText('При этом USER ухудшился.')).toBeVisible();
+  const copySummary = decision.getByRole('button', { name: 'Скопировать сводку проверки релиза' });
+  await expect(copySummary).toBeVisible();
+  expect(await readClipboardWrites()).toEqual([]);
+  await copySummary.press('Enter');
+  await expect(decision.getByText('Текст скопирован.', { exact: true })).toBeVisible();
+  const writes = await readClipboardWrites();
+  expect(writes).toHaveLength(1);
+  const origin = new URL(page.url()).origin;
+  expect(writes[0]?.split('\n')).toEqual([
+    '[ДЕМО] Сводка проверки релиза: FAIL',
+    `A: ${b.status.digest} (${b.status.platform})`,
+    `Отчёт A: ${origin}/demo/scans/${compareDemoIds.b}`,
+    `B: ${a.status.digest} (${a.status.platform})`,
+    `Отчёт B: ${origin}/demo/scans/${compareDemoIds.a}`,
+    '',
+    expect.stringMatching(/^Новые CVE HIGH\/CRITICAL: (?:PASS|FAIL|INDETERMINATE) — .+$/),
+    expect.stringMatching(/^Переход USER на root: FAIL — .+$/),
+    '',
+    'Это сводка двух проверок, а не допуск релиза.',
+  ]);
+  expect(await noOverflow()).toBe(true);
+
+  await chooseScan(page, 'B', compareDemoIds.reassessment);
+  await expect(page).toHaveURL(appliedPair);
+  await expect(copySummary).toHaveCount(0);
+  await expect(decision.getByText('FAIL', { exact: true }).first()).toBeVisible();
+  await expect(decision.getByText('При этом USER ухудшился.')).toBeVisible();
+  expect(await readClipboardWrites()).toEqual(writes);
   expect(await noOverflow()).toBe(true);
   expect(rejected).toEqual([]);
 });

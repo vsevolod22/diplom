@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanComparePage } from '@/pages/scans/ScanComparePage';
+import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoIds, compareDemoStatus } from '@/shared/api/scans/scanComparisonFixture';
@@ -43,10 +45,41 @@ it('hides prior passports immediately on owner switch and reads the pair with th
       </MemoryRouter>
     </QueryClientProvider>
   );
-  const result = render(tree({ scope: ['live-scans', 1, 'owner-a'], transport }));
-  await screen.findByRole('heading', { name: 'Сборки A → B' });
-  result.rerender(tree({ scope: ['live-scans', 2, 'owner-b'], transport: { ...transport, get: foreign } }));
-  expect(screen.queryByRole('region', { name: 'Паспорт A' })).toBeNull();
-  await screen.findByText('Пара недоступна. Выберите две проверки из своей истории.');
-  expect(foreign).toHaveBeenCalledTimes(2);
+  userEvent.setup();
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('Clipboard unavailable'));
+  try {
+    transitionScanSession('owner-a', client, true);
+    const { generation } = scanSession();
+    const result = render(tree({ scope: ['live-scans', generation, 'owner-a'], transport }));
+    const copy = await screen.findByRole('button', { name: 'Скопировать сводку проверки релиза' });
+    const key = ['live-scans', generation, 'owner-a', 'compare', a, b];
+    const confirmedPair = client.getQueryData(key);
+    expect(confirmedPair).toBeDefined();
+    fireEvent.click(copy);
+    const preview = await screen.findByRole('textbox', { name: 'Текст для ручного копирования' });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    writeText.mockClear();
+    act(() => {
+      void client.invalidateQueries({ queryKey: key, refetchType: 'none' });
+      fireEvent.click(copy);
+    });
+    expect(writeText).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.body.contains(preview)).toBe(false));
+    act(() => { client.setQueryData(key, confirmedPair); });
+    const restoredCopy = await screen.findByRole('button', { name: 'Скопировать сводку проверки релиза' });
+    act(() => {
+      transitionScanSession('owner-b', client);
+      expect(document.body.contains(restoredCopy)).toBe(true);
+      fireEvent.click(restoredCopy);
+    });
+    expect(writeText).not.toHaveBeenCalled();
+    result.rerender(tree({ scope: ['live-scans', scanSession().generation, 'owner-b'], transport: { ...transport, get: foreign } }));
+    expect(screen.queryByRole('region', { name: 'Паспорт A' })).toBeNull();
+    await screen.findByText('Пара недоступна. Выберите две проверки из своей истории.');
+    expect(foreign).toHaveBeenCalledTimes(2);
+  } finally {
+    writeText.mockRestore();
+    cleanup();
+    transitionScanSession(null, client);
+  }
 });
