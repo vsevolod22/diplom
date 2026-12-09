@@ -888,7 +888,7 @@ for (const width of [320, 1280]) {
       await expectNoOverflow(page, width);
     });
 
-    test('landing: vertical scroll advances both chapter scenes without displacing their controls', async ({ page }) => {
+    test('landing: vertical scroll advances each chapter scene only once and keeps manual controls', async ({ page }) => {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.goto('/');
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -917,29 +917,41 @@ for (const width of [320, 1280]) {
       await expect(panel).toContainText(/поэтому отчёт частичный/);
       expect(await stageTop(explorer)).toBeCloseTo(pinnedTop, 0);
       await to(explorer, 0.48);
-      await expect(selected).toHaveText(/Секреты/);
-      await expect(explorer.locator('.home__explore-tabs')).toHaveAttribute('data-chapter-direction', 'backward');
+      await expect(selected).toHaveText(/Покрытие/);
+      await expect(explorer.locator('.home__explore-tabs')).toHaveAttribute('data-chapter-direction', 'forward');
 
-      await page.keyboard.press('Tab');
-      await selected.focus();
-      await expect(selected).toBeFocused();
-      await expect(selected.and(explorer.locator(':focus-visible'))).toBeFocused();
-      await to(explorer, 0.82);
-      await expect(selected).toHaveText(/Секреты/);
-      await expect(selected).toBeFocused();
-      await selected.blur();
-
-      for (const [ratio, step] of [[0.10, 1], [0.47, 2], [0.82, 3], [0.47, 2], [0.10, 1]]) {
+      for (const [ratio, step] of [[0.10, 1], [0.47, 2], [0.82, 3], [0.47, 3], [0.10, 3]]) {
         await to(runbook, ratio);
         await expect(status).toContainText(`Шаг ${step} из 3`);
       }
+
+      // Leave both tracks, return from above and choose different chapters manually.
+      await scrollLanding(page, 0);
+      await to(explorer, 0.11);
+      await expect(selected).toHaveText(/Покрытие/);
+      await explorer.getByRole('tab', { name: 'Образ' }).click();
+      await expect(selected).toHaveText(/Образ/);
+      await page.keyboard.press('ArrowRight');
+      await expect(selected).toHaveText(/Секреты/);
+      await expect(selected).toBeFocused();
+      await selected.blur();
+      await to(explorer, 0.82);
+      await expect(selected).toHaveText(/Секреты/);
+
+      await to(runbook, 0.10);
+      await expect(status).toContainText('Шаг 3 из 3');
+      const previous = runbook.getByRole('button', { name: 'Предыдущий шаг' });
+      await previous.click();
+      await expect(status).toContainText('Шаг 2 из 3');
+      await previous.blur();
+      await to(runbook, 0.82);
+      await expect(status).toContainText('Шаг 2 из 3');
+
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await expect(explorer).not.toHaveAttribute('data-chapters-pinned');
       await expect(runbook).not.toHaveAttribute('data-chapters-pinned');
-      await to(runbook, 0.82);
-      await expect(status).toContainText('Шаг 1 из 3');
       await runbook.getByRole('button', { name: 'Следующий шаг' }).click();
-      await expect(status).toContainText('Шаг 2 из 3');
+      await expect(status).toContainText('Шаг 3 из 3');
       await expectNoOverflow(page, width);
     });
 

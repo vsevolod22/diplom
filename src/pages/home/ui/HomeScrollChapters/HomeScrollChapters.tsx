@@ -18,6 +18,7 @@ export function HomeScrollChapters({
   const stageRef = useRef<HTMLDivElement>(null);
   const manualScrollY = useRef<number | null>(null);
   const meterRef = useRef<HTMLSpanElement>(null);
+  const furthest = useRef({ chapter: 0, progress: 0 });
 
   useEffect(() => {
     const track = trackRef.current;
@@ -25,39 +26,46 @@ export function HomeScrollChapters({
     if (reducedMotion || !track || !stage) return;
 
     let frame = 0;
-    let lastChapter: number | null = null;
+    let previousScrollY = window.scrollY;
     let pinned = false;
     let inset = 0;
     let travel = 0;
 
     function update() {
       frame = 0;
-      if (!track || !stage) return;
+      const scrollY = window.scrollY;
+      const scrollingDown = scrollY > previousScrollY;
+      previousScrollY = scrollY;
+      if (!scrollingDown || !track || !stage) return;
+
+      const seen = furthest.current;
+      if (seen.progress === 1 && seen.chapter === chapters - 1) return;
       const { top, bottom, height } = track.getBoundingClientRect();
       const view = window.innerHeight;
-      if (bottom <= 0 || top >= view) {
-        lastChapter = null;
-        return;
-      }
+      if (top >= view) return;
 
       // A short viewport cannot hold a sticky stage. In that case it still advances in normal flow.
       const range = pinned && travel > 0 ? travel : height + view * 0.32;
       const distance = (pinned ? inset : view * 0.86) - top;
-      const progress = Math.max(0, Math.min(1, distance / range));
-      if (meterRef.current) meterRef.current.style.transform = `scaleX(${progress})`;
-      const index = Math.min(chapters - 1, Math.floor(progress * chapters));
-      if (lastChapter === index) return;
-
-      // Keep a few pixels of overlap both ways so touchpad settling cannot flip a chapter twice.
-      if (lastChapter !== null) {
-        const boundary = (range / chapters) * Math.max(index, lastChapter);
-        if (index > lastChapter ? distance < boundary + 12 : distance > boundary - 12) return;
+      const progress = bottom <= 0 ? 1 : Math.max(0, Math.min(1, distance / range));
+      if (progress > seen.progress) {
+        seen.progress = progress;
+        if (meterRef.current) meterRef.current.style.transform = `scaleX(${progress})`;
       }
-      lastChapter = index;
+
+      // A fast scroll past the scene consumes the pass without switching an offscreen panel.
+      if (bottom <= 0) {
+        seen.chapter = chapters - 1;
+        return;
+      }
+
+      const index = Math.min(chapters - 1, Math.floor((distance - 12) / range * chapters));
+      if (index <= seen.chapter) return;
+      seen.chapter = index;
 
       // A scroll callback queued before a manual selection must not undo it.
       if (manualScrollY.current !== null) {
-        if (Math.abs(window.scrollY - manualScrollY.current) < 24) return;
+        if (Math.abs(scrollY - manualScrollY.current) < 24) return;
         manualScrollY.current = null;
       }
 
