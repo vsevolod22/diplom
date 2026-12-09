@@ -1,1 +1,1 @@
-export { ScanShell } from './ScanShell';
+export { ScanShell } from './ui/ScanShell/ScanShell';

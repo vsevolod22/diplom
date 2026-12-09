@@ -1,17 +1,17 @@
 import { ArrowUpRight, ScanLine } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { HomeHero } from './HomeHero';
+import { HomeHero } from './ui/HomeHero/HomeHero';
 import { useHomeReducedMotion } from './homeMotion';
 
 // Keep the landing stylesheet order as sections acquire their own imports.
-import { HomeReportGuide } from './HomeReportGuide';
-import { HomePrimer } from './HomePrimer';
-import { HomeCases } from './HomeCases';
-import { HomeNextSteps } from './HomeNextSteps';
-import { HomeTagSwipe } from './HomeTagSwipe';
-import './HomeTextReveal.css';
-import { HomeTicker } from './HomeTicker';
-import { HomeOutro } from './HomeOutro';
+import { HomeReportGuide } from './ui/HomeReportGuide/HomeReportGuide';
+import { HomePrimer } from './ui/HomePrimer/HomePrimer';
+import { HomeCases } from './ui/HomeCases/HomeCases';
+import { HomeNextSteps } from './ui/HomeNextSteps/HomeNextSteps';
+import { HomeTagSwipe } from './ui/HomeTagSwipe/HomeTagSwipe';
+import './ui/HomeTextReveal/HomeTextReveal.css';
+import { HomeTicker } from './ui/HomeTicker/HomeTicker';
+import { HomeOutro } from './ui/HomeOutro/HomeOutro';
 import './HomePage.css';
 import './HomeScanMotion.css';
 

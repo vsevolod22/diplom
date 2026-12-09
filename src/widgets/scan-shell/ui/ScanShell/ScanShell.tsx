@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { FlaskConical, ScanLine } from 'lucide-react';
+import { FlaskConical } from 'lucide-react';
 import '@/features/scans/scan-a1.css';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { scanWorkspacePaths } from '@/features/scans/navigation';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { logoutDemoUser } from '@/shared/api/auth/demoAuth';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 import { Alert } from '@/shared/ui/feedback/Alert';
+import { ScanShellHeader } from '../ScanShellHeader/ScanShellHeader';
 
 export function ScanShell({ demo, children, compact = false }: { demo: boolean; children: ReactNode; compact?: boolean }) {
   const { pathname } = useLocation();
@@ -36,35 +36,9 @@ export function ScanShell({ demo, children, compact = false }: { demo: boolean; 
       if (mounted.current) setLoggingOut(false);
     }
   }
-  const { create: newScanPath, list: listPath } = scanWorkspacePaths(demo);
-  const creating = pathname === newScanPath;
   return (
     <main className={`scan-shell scan-a1 min-w-0${compact ? ' scan-shell--compact' : ''}`}>
-      <header className="scan-shell__header">
-        <div className="scan-shell__inner scan-shell__top">
-          <Link to="/" className="scan-shell__brand" aria-label="OCI / VISION — на главную">
-            <span className="scan-shell__mark" aria-hidden="true">
-              <ScanLine size={19} />
-            </span>
-            OCI <span aria-hidden="true">/</span> VISION
-          </Link>
-          <nav className="scan-shell__navigation" aria-label="Разделы сканирования">
-            <Link to={listPath} aria-current={creating ? undefined : pathname === listPath ? 'page' : 'location'}>
-              Мои проверки
-            </Link>
-            <Link to={newScanPath} aria-current={creating ? 'page' : undefined}>
-              Новая проверка
-            </Link>
-          </nav>
-          <div className="scan-shell__account-links">
-            {!demo ? <Link to={scanWorkspacePaths(true).list}>Демо</Link> : null}
-            <Link to="/account">Аккаунт</Link>
-            {!demo ? <button className="scan-shell__logout" type="button" disabled={loggingOut} onClick={() => { void logout(); }}>
-              {loggingOut ? 'Выходим…' : 'Выйти'}
-            </button> : null}
-          </div>
-        </div>
-      </header>
+      <ScanShellHeader demo={demo} pathname={pathname} loggingOut={loggingOut} onLogout={() => { void logout(); }} />
       <div className="scan-shell__stage">
         <div className="scan-shell__content">
           {demo ? (

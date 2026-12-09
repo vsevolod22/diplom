@@ -1,6 +1,6 @@
-import { HomeExplorer } from './HomeExplorer';
-import { HomeTextReveal } from './HomeTextReveal';
-import type { HomeMotionProps } from './homeMotion';
+import { HomeExplorer } from '../HomeExplorer/HomeExplorer';
+import { HomeTextReveal } from '../HomeTextReveal/HomeTextReveal';
+import type { HomeMotionProps } from '../../homeMotion';
 
 export function HomeCases({ reducedMotion }: HomeMotionProps) {
   return (

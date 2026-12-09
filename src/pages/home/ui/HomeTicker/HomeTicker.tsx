@@ -1,6 +1,6 @@
 import { motion, useScroll, useTransform } from 'motion/react';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
-import { Marquee } from './Marquee';
+import { Marquee } from '../Marquee/Marquee';
 import './HomeTicker.css';
 
 const entryThreshold = 0.5;

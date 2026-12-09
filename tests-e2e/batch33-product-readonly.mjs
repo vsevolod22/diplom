@@ -31,7 +31,7 @@ const binding = (a, b) => ['scanId', 'digest', 'platform', 'reportVersion'].ever
 // This is a CURRENT tool/validator review, never an original deployment hash.
 export const REVIEW_SOURCE = Object.freeze([...new Set([...SHARED_TOOL_SOURCE,
   'tests-e2e/batch33-product-readonly.mjs', 'tests-e2e/batch33-product-readonly.test.mjs',
-  'src/pages/scans/ScanReportOverview.tsx', 'src/pages/scans/detail/useReportNavigation.ts',
+  'src/pages/scans/detail/ScanReportOverview/ScanReportOverview.tsx', 'src/pages/scans/detail/useReportNavigation.ts',
   'src/features/scans/report/sections/ScanReportSections/ScanReportSections.tsx',
   'src/features/scans/report/sections/VulnReport/VulnReport.tsx', 'src/features/scans/report/sections/SbomReport/SbomReport.tsx',
   'src/features/scans/report/sections/SecretReport/SecretReport.tsx', 'src/features/scans/report/model/reportSectionModel.ts',

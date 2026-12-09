@@ -36,13 +36,14 @@ import {
 } from '@/shared/api/auth/accountSecurity';
 import { ButtonLink } from '@/shared/ui/actions/ButtonLink';
 import { EmailField } from '@/shared/ui/fields/EmailField';
-import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+
 import { Button } from '@/shared/ui/actions/Button';
 import {
   AccountSecurityForm,
   type AccountSecurityAction,
   type AccountSecurityDraft,
-} from './AccountSecurityForm';
+} from './ui/AccountSecurityForm/AccountSecurityForm';
+import { AccountSessionPending } from './ui/AccountSessionPending/AccountSessionPending';
 import './demo-auth.css';
 
 type Mode = 'register' | 'login' | 'account';
@@ -54,20 +55,6 @@ export function DemoAuthPage({ mode }: { mode: Mode }) {
   return <AuthPageScope key={JSON.stringify([mode, location.key])} mode={mode} />;
 }
 
-function AccountSessionPending({ message }: { message: string }) {
-  return (
-    <section
-      className="demo-auth__panel demo-auth__account-state demo-auth__pending"
-      aria-label="Проверка входа"
-    >
-      <InlineStatus className="demo-auth__pending-status">
-        <span className="demo-auth__pending-indicator" aria-hidden="true" />
-        {message}
-      </InlineStatus>
-      <p className="demo-auth__pending-description">Данные аккаунта скрыты до успешной проверки.</p>
-    </section>
-  );
-}
 
 function AuthPageScope({ mode }: { mode: Mode }) {
   const mounted = useRef(false);

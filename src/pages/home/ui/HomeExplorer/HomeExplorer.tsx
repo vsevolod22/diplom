@@ -1,7 +1,7 @@
 import * as Tabs from '@radix-ui/react-tabs';
 import { useCallback, useState } from 'react';
-import { HomeLayerModel } from './HomeLayerModel';
-import { HomeScrollChapters } from './HomeScrollChapters';
+import { HomeLayerModel } from '../HomeLayerModel/HomeLayerModel';
+import { HomeScrollChapters } from '../HomeScrollChapters/HomeScrollChapters';
 
 const exploreTabs = [
   {

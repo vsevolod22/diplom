@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ScanReportOverview } from '@/pages/scans/ScanReportOverview';
+import { ScanReportOverview } from '@/pages/scans/detail/ScanReportOverview/ScanReportOverview';
 import { VulnAdvisoryCard } from '@/features/scans/report/advisory';
 import type { ScanStatus, VulnFinding } from '@/shared/api/scans/scanTransport';
 

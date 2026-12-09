@@ -1,6 +1,6 @@
 import { motion, useScroll, useTransform } from 'motion/react';
 import type { RefObject } from 'react';
-import { HomeLensBeam } from './HomeHoverEffects';
+import { HomeLensBeam } from '../HomeHoverEffects/HomeHoverEffects';
 import './HomeFinalMotion.css';
 
 type SceneProps<T extends HTMLElement> = {

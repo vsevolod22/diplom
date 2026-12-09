@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { RouteLoading } from '@/shared/ui/loading/RouteLoading';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
-import { ScanReportOverview } from '@/pages/scans/ScanReportOverview';
+import { ScanReportOverview } from '@/pages/scans/detail/ScanReportOverview/ScanReportOverview';
 import { VulnAdvisoryCard } from '@/features/scans/report/advisory';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import type { ScanStatus, VulnFinding } from '@/shared/api/scans/scanTransport';

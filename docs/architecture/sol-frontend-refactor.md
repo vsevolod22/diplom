@@ -164,7 +164,7 @@ const initialIntent = useRef<SummaryIntent | undefined>(
 
 ### 4.4. Главная и CSS: оставить рабочее поведение, уменьшить область изменения
 
-[HomePage.tsx](../../src/pages/home/HomePage.tsx) компонует уже выделенные [HomeExplorer](../../src/pages/home/HomeExplorer.tsx) и [HomeHeroVisual](../../src/pages/home/HomeHeroVisual.tsx) (`HeroVisual`, `ScrollBeam`). У страницы остаётся одна подписка `useSyncExternalStore(subscribeReducedMotion, readReducedMotion, () => true)`. При следующем изменении не заводить media-query listener для каждой кнопки или универсальный `shared/animation` без второго потребителя.
+[HomePage.tsx](../../src/pages/home/HomePage.tsx) компонует уже выделенные [HomeExplorer](../../src/pages/home/ui/HomeExplorer/HomeExplorer.tsx) и [HomeHeroVisual](../../src/pages/home/ui/HomeHeroVisual/HomeHeroVisual.tsx) (`HeroVisual`, `ScrollBeam`). У страницы остаётся одна подписка `useSyncExternalStore(subscribeReducedMotion, readReducedMotion, () => true)`. При следующем изменении не заводить media-query listener для каждой кнопки или универсальный `shared/animation` без второго потребителя.
 
 В шаге 11 `HomeActionLinks` используется и в hero, и в outro; те же ссылки `/scans/new` и `/demo/scans/partial-demo`, обёртки и порядок фокуса. `HomeReportGuide` перенесён с текстами, Radix Accordion и `ref` на том же `<ol>`; секция делит адрес демо-отчёта с CTA и использует существующие якоря. `HomeExplorer`, `HomeScrollChapters`, CSS и порядок стилевых импортов не менялись. Проверки: `HomePage.test.tsx` и сценарии `landing:` в `scans.accessibility.spec.ts`, включая тот же DOM-узел иллюстрации, ширину 320 px, клавиатуру, Back и переключение reduced motion.
 

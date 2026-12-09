@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupScanFailures } from '@/pages/scans/scanFailureGroups';
+import { groupScanFailures } from '@/pages/scans/list/ScanFailureSummary/scanFailureGroups';
 import type { ScanStatus, ScanSummary } from '@/shared/api/scans/scanTransport';
 
 function summary(scanId: string): ScanSummary {

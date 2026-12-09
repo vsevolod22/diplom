@@ -4,8 +4,8 @@ import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { reportCoverageIds } from '@/features/scans/report/navigation';
-import { HomeReportTrace } from './HomeFinalMotion';
-import { DEMO_REPORT_PATH } from './homePaths';
+import { HomeReportTrace } from '../HomeFinalMotion/HomeFinalMotion';
+import { DEMO_REPORT_PATH } from '../../homePaths';
 
 const reportGuide = [
   {

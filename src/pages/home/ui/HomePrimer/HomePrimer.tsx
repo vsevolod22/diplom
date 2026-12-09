@@ -1,8 +1,8 @@
 import { Fingerprint, Layers3, ShieldAlert } from 'lucide-react';
-import { HomeMagicCard } from './HomeHoverEffects';
-import { HomeReveal } from './HomeReveal';
-import { HomeTextReveal } from './HomeTextReveal';
-import type { HomeMotionProps } from './homeMotion';
+import { HomeMagicCard } from '../HomeHoverEffects/HomeHoverEffects';
+import { HomeReveal } from '../HomeReveal/HomeReveal';
+import { HomeTextReveal } from '../HomeTextReveal/HomeTextReveal';
+import type { HomeMotionProps } from '../../homeMotion';
 
 export function HomePrimer({ reducedMotion }: HomeMotionProps) {
   return (

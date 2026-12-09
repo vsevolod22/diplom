@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { HomeImageWorkspace } from '@/pages/home/HomeImageWorkspace';
+import { HomeImageWorkspace } from '@/pages/home/ui/HomeImageWorkspace/HomeImageWorkspace';
 
 afterEach(cleanup);
 

@@ -1,9 +1,9 @@
 import { ArrowDownRight, Box, Fingerprint, Layers3, ShieldAlert, Sparkles } from 'lucide-react';
 import { motion, useScroll, useTransform } from 'motion/react';
 import { useRef, type RefObject } from 'react';
-import { HomeActionLinks } from './HomeActionLinks';
-import { HeroVisual, ScrollBeam } from './HomeHeroVisual';
-import type { HomeMotionProps } from './homeMotion';
+import { HomeActionLinks } from '../HomeActionLinks/HomeActionLinks';
+import { HeroVisual, ScrollBeam } from '../HomeHeroVisual/HomeHeroVisual';
+import type { HomeMotionProps } from '../../homeMotion';
 
 function PreviewSweep({ target }: { target: RefObject<HTMLDivElement | null> }) {
   const { scrollYProgress } = useScroll({ target, offset: ['start 0.86', 'end 0.58'] });

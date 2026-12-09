@@ -273,9 +273,23 @@ function findStaticRuntimePaths(
   });
 }
 
-it('keeps feature JSX in named component folders', () => {
-  const outliers = productionFileNames().map(projectPath).filter((path) => {
-    if (!path.startsWith('src/features/') || !path.endsWith('.tsx')) return false;
+it('keeps feature, page and widget JSX in named component folders except route and layout entries', () => {
+  const entries = new Set([
+    ACCOUNT_ROUTE,
+    `${HOME_DIRECTORY}HomePage.tsx`,
+    'src/pages/auth/PasswordResetPage.tsx',
+    'src/pages/scans/ScanComparePage.tsx',
+    'src/pages/scans/ScanCreatePage.tsx',
+    'src/pages/scans/ScanDetailPage.tsx',
+    'src/pages/scans/ScanListPage.tsx',
+    'src/pages/scans/ScanTimelinePage.tsx',
+    'src/widgets/layout/SiteLayout.tsx',
+  ]);
+  const paths = productionFileNames().map(projectPath);
+  expect([...entries].filter((entry) => !paths.includes(entry))).toEqual([]);
+
+  const outliers = paths.filter((path) => {
+    if (!/^src\/(?:features|pages|widgets)\/.+\.tsx$/.test(path) || entries.has(path)) return false;
     const segments = path.split('/');
     const fileName = segments.pop();
     return fileName !== `${segments.pop()}.tsx`;

@@ -14,17 +14,17 @@ import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { ScanBulletinChecklist, type BulletinDraft } from '@/features/scan-bulletin-checklist';
 import { ScanPackageImpact } from '@/features/scan-package-impact';
 import { ScanReleaseVerification } from '@/features/release-verification';
-import { ScanFailureSummary } from './ScanFailureSummary';
+import { ScanFailureSummary } from './list/ScanFailureSummary/ScanFailureSummary';
 import { ScanSbomWatchPanel } from '@/features/scan-sbom-watch';
-import { ScanListErrorNotice, ScanListPagination } from './list/ScanListActions';
+import { ScanListErrorNotice, ScanListPagination } from './list/ScanListActions/ScanListActions';
 import {
   ScanListAnnouncement,
   ScanListEmpty,
   ScanListLoading,
   ScanListSnapshot,
   ScanListUnavailable,
-} from './list/ScanListNotices';
-import { ScanListRows } from './list/ScanListRows';
+} from './list/ScanListNotices/ScanListNotices';
+import { ScanListRows } from './list/ScanListRows/ScanListRows';
 import './scan-workbench-v2.css';
 import '@/features/scans/scan-journey-motion.css';
 

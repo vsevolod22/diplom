@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
+import { SiteFooter } from './ui/SiteFooter/SiteFooter';
 import './site-layout.css';
 
 function pageTitle(path: string): string {
@@ -31,7 +32,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const content = useRef<HTMLDivElement>(null);
   const previousPath = useRef(pathname);
   const title = pageTitle(pathname);
-  const trimmed = pathname.replace(/\/+$/, '') || '/';
+  const normalizedPathname = pathname.replace(/\/+$/, '') || '/';
 
   useEffect(() => {
     document.title = `${title} — OCI / VISION`;
@@ -75,22 +76,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       >
         {children}
       </div>
-      <footer className="site-footer">
-        <div>
-          <strong>OCI / VISION</strong>
-          <p>
-            Проверка публичных образов Docker Hub. Отчёт помогает разобраться в находках, но не гарантирует
-            безопасность.
-          </p>
-        </div>
-        <nav aria-label="Навигация внизу страницы">
-          <Link to="/" aria-current={trimmed === '/' ? 'page' : undefined}>Главная</Link>
-          <Link to="/scans" aria-current={trimmed === '/scans' || trimmed.startsWith('/scans/') ? 'page' : undefined}>Мои проверки</Link>
-          <Link to="/demo/scans" aria-current={trimmed === '/demo/scans' || trimmed.startsWith('/demo/scans/') ? 'page' : undefined}>Демо без входа</Link>
-          <Link to="/account" aria-current={trimmed === '/account' ? 'page' : undefined}>Аккаунт</Link>
-        </nav>
-        <p>Демо содержит вымышленные данные. Реальные проверки требуют входа и разрешения сервера.</p>
-      </footer>
+      <SiteFooter normalizedPathname={normalizedPathname} />
     </>
   );
 }

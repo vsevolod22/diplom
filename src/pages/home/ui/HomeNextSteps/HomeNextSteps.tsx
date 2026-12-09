@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { animate } from 'motion/react';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { HomeScrollChapters } from './HomeScrollChapters';
+import { HomeScrollChapters } from '../HomeScrollChapters/HomeScrollChapters';
 
 import './HomeNextSteps.css';
 

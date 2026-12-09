@@ -5,7 +5,7 @@ import { ReportCount, type ReportCountUnit } from '@/features/scans/report/ui/Re
 import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 import type { ScanCheck, ScanStatus } from '@/shared/api/scans/scanTransport';
 import '@/features/scans/scan-journey-motion.css';
-import { ScanImageVerification } from './ScanImageVerification';
+import { ScanImageVerification } from '../ScanImageVerification/ScanImageVerification';
 import { isSavedScan } from '@/features/saved-report/target';
 
 const categories: ReadonlyArray<{ check: ScanCheck; label: string; unit: ReportCountUnit }> = [

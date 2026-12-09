@@ -1,8 +1,8 @@
 import { useRef } from 'react';
-import { HomeActionLinks } from './HomeActionLinks';
-import { HomeOutroLens } from './HomeFinalMotion';
-import { HomeTextReveal } from './HomeTextReveal';
-import type { HomeMotionProps } from './homeMotion';
+import { HomeActionLinks } from '../HomeActionLinks/HomeActionLinks';
+import { HomeOutroLens } from '../HomeFinalMotion/HomeFinalMotion';
+import { HomeTextReveal } from '../HomeTextReveal/HomeTextReveal';
+import type { HomeMotionProps } from '../../homeMotion';
 
 export function HomeOutro({ reducedMotion }: HomeMotionProps) {
   const outroRef = useRef<HTMLElement>(null);

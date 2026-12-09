@@ -1,6 +1,6 @@
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { DEMO_REPORT_PATH } from './homePaths';
+import { DEMO_REPORT_PATH } from '../../homePaths';
 
 export function HomeActionLinks({ placement }: { placement: 'hero' | 'outro' }) {
   return (

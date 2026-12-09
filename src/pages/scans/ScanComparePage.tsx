@@ -21,7 +21,7 @@ import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { Alert } from '@/shared/ui/feedback/Alert';
 import { Button } from '@/shared/ui/actions/Button';
 import { Skeleton } from '@/shared/ui/loading/Skeleton';
-import { ComparePairForm } from './compare/ComparePairForm';
+import { ComparePairForm } from './compare/ComparePairForm/ComparePairForm';
 import { useComparePair } from './compare/useComparePair';
 import { useCompareReports } from './compare/useCompareReports';
 import {

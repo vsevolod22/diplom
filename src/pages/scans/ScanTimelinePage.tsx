@@ -11,7 +11,7 @@ import { ScanListIdentityError, type ScanTransport } from '@/shared/api/scans/sc
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { Alert } from '@/shared/ui/feedback/Alert';
-import { TimelineBuilds, TimelineFilters } from './ScanTimelineSections';
+import { TimelineBuilds, TimelineFilters } from './timeline/ScanTimelineSections/ScanTimelineSections';
 import { ScanPackageHistory } from '@/features/scan-history/package-history';
 import { groupTimeline, timelineEntries } from '@/features/scan-history/timeline';
 import { useHistoryContinuation, useScanListPages } from '@/features/scan-history';
