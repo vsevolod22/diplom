@@ -11,9 +11,13 @@ import type { ArchiveScanReport } from './archive-scan-worker.js';
 import { isSbomDependencyGraph } from './sbom-dependency-graph.js';
 import { isImageFailureDetail } from '../oci/image-failure.js';
 const object = (value: unknown): value is Record<string, unknown> => plainObject(value);
-const exact = (value: unknown, keys: string[]): value is Record<string, unknown> => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+// Validate the same fields that the ledger will serialize, with no hidden extras.
+const exact = (value: unknown, keys: string[]): value is Record<string, unknown> =>
+  object(value) && Reflect.ownKeys(value).length === keys.length &&
+  keys.every(key => Object.prototype.propertyIsEnumerable.call(value, key));
 const invalid = (): never => { throw new TypeError('Invalid archive result'); };
 const sbomKeys = ['image', 'platform', 'os', 'components'];
+const secretFindingKeys = ['findingId', 'ruleId', 'line', 'evidenceRef'];
 function boundedArray(value: unknown, maximum = 1000): value is unknown[] {
   return Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype && value.length <= maximum &&
       Reflect.ownKeys(value).length === value.length + 1 && Object.keys(value).length === value.length &&
@@ -41,7 +45,7 @@ function validatePublicPayload(check: string, item: Record<string, unknown>, rep
   const seen = new Set<string>();
   for (const finding of item.findings as unknown[]) {
     if (check === 'secret') {
-      if (!exact(finding, ['findingId', 'ruleId', 'line', 'evidenceRef']) ||
+      if (!exact(finding, secretFindingKeys) ||
           typeof finding.findingId !== 'string' || !/^secret-[0-9]{1,4}-[0-9]{1,4}$/.test(finding.findingId) ||
           typeof finding.ruleId !== 'string' || !/^rule-[a-f0-9]{16}$/.test(finding.ruleId) ||
           typeof finding.evidenceRef !== 'string' || !/^result-[0-9]{1,4}-secret-[0-9]{1,4}$/.test(finding.evidenceRef) ||
@@ -108,7 +112,9 @@ export function validateArchiveReport(report: ArchiveScanReport, requested: stri
     // Never let a derived object's overwritten fields hide data that gets stored.
     if (item.outcome === 'checked') {
       if (publicImage) validatePublicPayload(check, item, report);
-      if (check === 'secret' && !exact(item, ['outcome', 'findings'])) invalid();
+      if (check === 'secret' && (!exact(item, ['outcome', 'findings']) ||
+          !publicImage && (!boundedArray(item.findings) ||
+            !item.findings.every(finding => exact(finding, secretFindingKeys))))) invalid();
       if (check === 'sbom' && (!exact(item, ['outcome', 'sbom']) || Reflect.ownKeys(item).length !== 2 ||
           !publicImage && (!exact(item.sbom, sbomKeys) || Reflect.ownKeys(item.sbom).length !== sbomKeys.length))) invalid();
       if (check === 'vuln' && (!exact(item.os, ['outcome']) || item.os.outcome !== 'checked' ||

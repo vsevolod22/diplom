@@ -1,10 +1,8 @@
 import { scanWorkspacePaths } from '@/features/scans/navigation';
-import { isSavedScan, pinnedTarget } from '@/features/saved-report/target';
-import { pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
 import { isCompareDemoId } from '@/shared/api/scans/scanComparisonFixture';
 import { serializeReleaseEvidence } from './releaseEvidenceFormat';
-import type { ScanSnapshot } from './scanComparison';
-import type { ReleaseDecision } from './scanReleasePolicy';
+import { compareInventories, compareVulnerabilities, type ScanSnapshot } from './scanComparison';
+import { evaluateReleaseDecision, type ReleaseDecision } from './scanReleasePolicy';
 
 // Keep in sync with the saved ID format in readCompareLocation.
 const SAVED_SCAN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -33,32 +31,48 @@ function dbManifestDigest(snapshot: ScanSnapshot): string | null {
   return snapshot.vuln?.metadata.db?.manifestDigest ?? null;
 }
 
+function projectDecision({ policyVersion, outcome, cve, user, coverage }: ReleaseDecision) {
+  return {
+    policyVersion,
+    outcome,
+    rules: {
+      cve: {
+        ruleId: cve.ruleId,
+        outcome: cve.outcome,
+        facts: cve.facts ? { addedHighCritical: cve.facts.addedHighCritical } : null,
+      },
+      user: {
+        ruleId: user.ruleId,
+        outcome: user.outcome,
+        facts: user.facts ? { before: user.facts.before, after: user.facts.after } : null,
+      },
+      coverage: {
+        ruleId: coverage.ruleId,
+        outcome: coverage.outcome,
+        facts: {
+          cveComparable: coverage.facts.cveComparable,
+          sbomComparable: coverage.facts.sbomComparable,
+          userComparable: coverage.facts.userComparable,
+        },
+      },
+    },
+  };
+}
+
 export function createReleaseEvidence({
   decision,
-  snapshots: [a, b],
+  snapshots,
   reports,
 }: {
   decision: ReleaseDecision | null;
   snapshots: readonly [ScanSnapshot, ScanSnapshot];
   reports: Readonly<Record<'A' | 'B', string>>;
 }): string | null {
-  if (!decision || a.status.scanId === b.status.scanId || !isSavedScan(a.status) || !isSavedScan(b.status)) {
-    return null;
-  }
+  const [a, b] = snapshots;
   if (
+    !decision ||
     !matchesDecisionTarget(decision.targets?.A, a.status) ||
     !matchesDecisionTarget(decision.targets?.B, b.status)
-  ) {
-    return null;
-  }
-  const left = pinnedTarget(a.status);
-  const right = pinnedTarget(b.status);
-  if (
-    !left ||
-    !right ||
-    left.repository !== right.repository ||
-    !pinnedPublicImage.safeParse(left.image).success ||
-    !pinnedPublicImage.safeParse(right.image).success
   ) {
     return null;
   }
@@ -69,39 +83,27 @@ export function createReleaseEvidence({
   const demo = matchesPair(true);
   if (!demo && !matchesPair(false)) return null;
 
-  const { cve, user, coverage } = decision;
   try {
-    return serializeReleaseEvidence({
+    // Target IDs can still match after the loaded evidence changes. Verify the decision, do not replace it.
+    const current = evaluateReleaseDecision(
+      snapshots,
+      compareVulnerabilities(a, b),
+      compareInventories(a, b),
+      false,
+    );
+    if (!current) return null;
+
+    const { A, B } = current.targets;
+    const envelope = {
       schemaVersion: 1,
       scope: demo ? 'demo' : 'saved',
-      policyVersion: decision.policyVersion,
-      outcome: decision.outcome,
       snapshots: {
-        A: { digest: left.digest, platform: left.platform, dbManifestDigest: dbManifestDigest(a) },
-        B: { digest: right.digest, platform: right.platform, dbManifestDigest: dbManifestDigest(b) },
+        A: { digest: A.digest, platform: A.platform, dbManifestDigest: dbManifestDigest(a) },
+        B: { digest: B.digest, platform: B.platform, dbManifestDigest: dbManifestDigest(b) },
       },
-      rules: {
-        cve: {
-          ruleId: cve.ruleId,
-          outcome: cve.outcome,
-          facts: cve.facts ? { addedHighCritical: cve.facts.addedHighCritical } : null,
-        },
-        user: {
-          ruleId: user.ruleId,
-          outcome: user.outcome,
-          facts: user.facts ? { before: user.facts.before, after: user.facts.after } : null,
-        },
-        coverage: {
-          ruleId: coverage.ruleId,
-          outcome: coverage.outcome,
-          facts: {
-            cveComparable: coverage.facts.cveComparable,
-            sbomComparable: coverage.facts.sbomComparable,
-            userComparable: coverage.facts.userComparable,
-          },
-        },
-      },
-    });
+    };
+    const bytes = serializeReleaseEvidence({ ...envelope, ...projectDecision(decision) });
+    return bytes === serializeReleaseEvidence({ ...envelope, ...projectDecision(current) }) ? bytes : null;
   } catch {
     return null;
   }

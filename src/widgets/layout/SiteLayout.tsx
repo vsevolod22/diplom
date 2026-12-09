@@ -3,8 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { SiteFooter } from './ui/SiteFooter/SiteFooter';
 import './site-layout.css';
 
-function pageTitle(path: string): string {
-  const pathname = path.replace(/\/+$/, '') || '/';
+function pageTitle(pathname: string): string | undefined {
   const titles: Record<string, string> = {
     '/': 'Проверка контейнерных образов',
     '/login': 'Вход',
@@ -24,15 +23,16 @@ function pageTitle(path: string): string {
   if (titles[pathname]) return titles[pathname];
   if (/^\/demo\/scans\/[^/]+$/.test(pathname)) return 'Демонстрационный отчёт';
   if (/^\/scans\/[^/]+$/.test(pathname)) return 'Отчёт по образу';
-  return 'Страница не найдена';
+  return undefined;
 }
 
 export function SiteLayout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const content = useRef<HTMLDivElement>(null);
   const previousPath = useRef(pathname);
-  const title = pageTitle(pathname);
   const normalizedPathname = pathname.replace(/\/+$/, '') || '/';
+  const matchedTitle = pageTitle(normalizedPathname);
+  const title = matchedTitle ?? 'Страница не найдена';
 
   useEffect(() => {
     document.title = `${title} — OCI / VISION`;
@@ -76,7 +76,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       >
         {children}
       </div>
-      <SiteFooter normalizedPathname={normalizedPathname} />
+      <SiteFooter currentPath={matchedTitle === undefined ? undefined : normalizedPathname} />
     </>
   );
 }

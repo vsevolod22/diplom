@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -77,12 +77,27 @@ test('canonical evidence reports its exact digest and distinguishes an absent fr
   expectCli([path, '--sha256', hash], 0, { status: 'canonical', sha256: hash, reference: 'matched' });
 });
 
-test('a single byte change can preserve the format but must fail against the original reference', (t) => {
+test('rejects a changed copy against the original reference without rewriting either file', (t) => {
+  const original = fixture(t).write(canonical);
   const bytes = Buffer.from(canonical);
   bytes[bytes.indexOf('sha256:') + 'sha256:'.length] = 0x63;
-  const path = fixture(t).write(bytes);
-  expectError([path, '--sha256', sha256(canonical)], 1, 'sha256-mismatch');
-  expectCli([path], 0, { status: 'canonical', sha256: sha256(bytes), reference: 'reference not supplied' });
+  const copy = fixture(t).write(bytes);
+  const reference = sha256(canonical);
+  expectCli([original, '--sha256', reference], 0, {
+    status: 'canonical',
+    sha256: reference,
+    reference: 'matched',
+  });
+  expectError([copy, '--sha256', reference], 1, 'sha256-mismatch');
+  expectCli([copy], 0, { status: 'canonical', sha256: sha256(bytes), reference: 'reference not supplied' });
+  assert.equal(readFileSync(original, 'utf8'), canonical);
+  assert.deepEqual(readFileSync(copy), bytes);
+});
+
+test('a matching hash does not validate a PASS contradicted by required coverage', (t) => {
+  const bytes = canonical.replace('"sbomComparable":true', '"sbomComparable":false');
+  assert.notEqual(bytes, canonical);
+  expectError([fixture(t).write(bytes), '--sha256', sha256(bytes)], 1, 'invalid-evidence');
 });
 
 test('a matching hash cannot rescue duplicate keys, reordered keys, or noncanonical whitespace', (t) => {

@@ -1,6 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Check, ChevronDown, Search } from 'lucide-react';
+import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { tagFromReference, validDiscoveryQuery } from '../../model/imageSelection';
 import type { ScanImageDiscoveryProps } from '../../model/viewTypes';
 import type { ImageSuggestion } from '../../scanCreateSchema';
@@ -12,15 +14,39 @@ const optionId = (index: number) => `${listId}-${index}`;
 
 export function ScanImageDiscovery({
   demo, busy, repository, search, tagFilter, pickerInput, suggestions, repositories, imageReference,
-  discoveryStatus, restartButton, searchState, pageState, nextCursor, retainedResults,
+  searchState, pageState, nextCursor, retainedResults,
   changeDiscovery, selectTarget, onMore, onRestart,
 }: ScanImageDiscoveryProps) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Option | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const restart = useRef<HTMLButtonElement>(null);
+  const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
+  const moreRef = useCallback((button: HTMLButtonElement | null) => {
+    more.current = button;
+    if (!button) return;
+    const onRemoval = trackRemoval(button, () => restart.current ?? status.current);
+    return () => {
+      more.current = null;
+      onRemoval?.();
+    };
+  }, [trackRemoval]);
+  const restartRef = useCallback((button: HTMLButtonElement | null) => {
+    restart.current = button;
+    if (!button) return;
+    const onRemoval = trackRemoval(button, () => more.current ?? status.current);
+    return () => {
+      restart.current = null;
+      onRemoval?.();
+    };
+  }, [trackRemoval]);
 
   const disabled = busy || demo;
+  const loading = searchState === 'loading';
+  const showRestart = searchState === 'error' || searchState === 'expired' || (loading && retainedResults);
   const query = repository ? tagFilter : search;
   const label = repository ? 'Версия образа (тег)' : 'Репозиторий Docker Hub';
   const invalid = repository !== null && !validDiscoveryQuery(query, repository);
@@ -34,6 +60,11 @@ export function ScanImageDiscovery({
   const expanded = open && !disabled && options.length > 0;
   const activeIndex = expanded ? options.findIndex(option => option.id === highlight) : -1;
   const displayedValue = chosen?.id === imageReference ? chosen.label : query;
+  const hasRetainedOptions = retainedResults && options.length > 0;
+
+  useLayoutEffect(() => {
+    restoreFocus(!disabled);
+  });
 
   useLayoutEffect(() => {
     const box = list.current;
@@ -153,21 +184,25 @@ export function ScanImageDiscovery({
         : !repository ? 'Введите минимум два символа. Каталог содержит только публичные репозитории.'
           : invalid ? 'В фильтре допустимы латинские буквы, цифры, точка, дефис и подчёркивание, без пробелов; до 64 символов.'
             : 'Введите тег для поиска; регистр важен. Наличие тега не подтверждает возможность сканирования.'}</p>
-      <p ref={discoveryStatus} role="status" tabIndex={-1} aria-label="Состояние поиска Docker Hub">
+      <p ref={status} role="status" tabIndex={-1} aria-label="Состояние поиска Docker Hub">
         {searchState === 'expired' ? 'Поиск истёк. Повторите вручную; выбранная версия сохранена.' :
-          searchState === 'error' ? 'Каталог недоступен. Загруженные результаты могут быть неполными; повторите вручную.' :
-          searchState === 'loading' ? `Загружаем ${repository ? 'теги' : 'репозитории'}…${retainedResults ? ' Предыдущие результаты неполные.' : ''}` :
+          searchState === 'error' ? hasRetainedOptions
+            ? 'Каталог недоступен. Загруженные результаты могут быть неполными; повторите вручную.'
+            : 'Каталог недоступен. Повторите поиск вручную.' :
+          loading ? `Загружаем ${repository ? 'теги' : 'репозитории'}…${hasRetainedOptions ? ' Предыдущие результаты неполные.' : ''}` :
           pageState === 'quota-exhausted' ? 'Достигнут предел поиска: до 5 страниц / 60 записей. Уточните запрос; список неполный.' :
           searchState === 'ready' && pageState === 'terminal' ? suggestions.length ? 'Список загружен.' : repository ? 'Тегов по этому фильтру нет. Измените фильтр или вернитесь к репозиториям.' : 'Репозитории не найдены. Попробуйте другое название.' : ''}
       </p>
-      {nextCursor ? <button type="button" disabled={busy || searchState === 'loading'} onClick={event => {
-        setOpen(true);
-        onMore(event);
-      }}>Показать ещё</button> : null}
-      {searchState === 'error' || searchState === 'expired' ? <button ref={restartButton} type="button" disabled={busy} onClick={event => {
-        setOpen(true);
-        onRestart(event);
-      }}>Начать новый поиск</button> : null}
+      {nextCursor ? <GuardedButton ref={moreRef} disabled={disabled} aria-disabled={loading || undefined}
+        className="aria-disabled:opacity-75" onClick={() => {
+          setOpen(true);
+          onMore();
+        }}>Показать ещё</GuardedButton> : null}
+      {showRestart ? <GuardedButton ref={restartRef} disabled={disabled} aria-disabled={loading || undefined}
+        className="aria-disabled:opacity-75" onClick={() => {
+          setOpen(true);
+          onRestart();
+        }}>Начать новый поиск</GuardedButton> : null}
     </div>
   );
 }

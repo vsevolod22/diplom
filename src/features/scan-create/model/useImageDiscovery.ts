@@ -6,8 +6,6 @@ import { validDiscoveryQuery } from './imageSelection';
 import { imageDiscoveryErrorCode, parseImageDiscoveryPage } from './parseImageDiscoveryPage';
 import type { ScanImageDiscoveryProps } from './viewTypes';
 
-type FocusActivation = { element: HTMLButtonElement; keyboard: boolean; moved: boolean; stop: () => void };
-
 type ImageDiscoveryOptions = {
   demo: boolean;
   subject: string | null;
@@ -21,7 +19,7 @@ type ImageDiscoveryOptions = {
 
 type ImageDiscoveryView = Pick<ScanImageDiscoveryProps,
   'repository' | 'search' | 'tagFilter' | 'pickerInput' | 'suggestions' | 'repositories' |
-  'discoveryStatus' | 'restartButton' | 'searchState' | 'pageState' | 'nextCursor' | 'retainedResults' |
+  'searchState' | 'pageState' | 'nextCursor' | 'retainedResults' |
   'changeDiscovery' | 'onMore' | 'onRestart'
 >;
 
@@ -42,17 +40,12 @@ export function useImageDiscovery({
   const loadedSuggestions = useRef<ImageSuggestion[]>([]);
   const restarting = useRef(false);
   const [retainedResults, setRetainedResults] = useState(false);
-  const discoveryStatus = useRef<HTMLParagraphElement>(null);
-  const restartButton = useRef<HTMLButtonElement>(null);
-  const activatedControl = useRef<FocusActivation | null>(null);
-  const focusHandoff = useRef<{ activation: FocusActivation; generation: number; subject: string; epoch: number } | null>(null);
+
   const discovery = useRef<{ generation: string; cursor: string | null; identity: string; query: string; repository: string | null; pages: number }>({ generation: '', cursor: null, identity: '', query: '', repository: null, pages: 0 });
 
   useEffect(() => {
     const query = repository === null ? search.trim().replace(/ +/g, ' ') : tagFilter;
     const generation = ++searchGeneration.current;
-    const activation = activatedControl.current;
-    activatedControl.current = null;
     const identity = sessionIdentity;
     if (discovery.current.identity !== identity) {
       onOwnerChange(() => {
@@ -72,7 +65,6 @@ export function useImageDiscovery({
     if (demo || !subject || !validDiscoveryQuery(query, repository)) {
       setSuggestions([]);
       setSearchState('idle');
-      activation?.stop();
       return;
     }
     setSearchState('loading');
@@ -83,10 +75,7 @@ export function useImageDiscovery({
     };
     const cursor = append ? discovery.current.cursor : null;
     const serverGeneration = discovery.current.generation;
-    const handoff = () => {
-      if (current() && activation) focusHandoff.current = { activation, generation, subject, epoch };
-    };
-    if (restart) handoff();
+
     let deadline: number | undefined;
     const timer = window.setTimeout(async () => {
       if (!current()) return;
@@ -105,7 +94,6 @@ export function useImageDiscovery({
           discovery.current.cursor = null;
           setNextCursor(null); setPageState(null); setRetainedResults(true);
           setSearchState(response.status === 410 && code === 'IMAGE_SEARCH_EXPIRED' ? 'expired' : 'error');
-          handoff();
           return;
         }
         const page = parseImageDiscoveryPage(response.data, repository);
@@ -119,68 +107,25 @@ export function useImageDiscovery({
         discovery.current.cursor = page.nextCursor;
         setRetainedResults(false);
         setSearchState('ready');
-        handoff();
       } catch {
         if (current()) {
           discovery.current.cursor = null;
           setNextCursor(null); setPageState(null); setRetainedResults(true); setSearchState('error');
-          handoff();
         }
       } finally {
         window.clearTimeout(deadline);
         controller.abort();
       }
     }, append ? 0 : 350);
-    return () => { controller.abort(); window.clearTimeout(timer); window.clearTimeout(deadline); activation?.stop(); };
+    return () => { controller.abort(); window.clearTimeout(timer); window.clearTimeout(deadline); };
   }, [search, repository, tagFilter, demo, subject, epoch, sessionIdentity, pageRequest, onOwnerChange]);
   useLayoutEffect(() => {
     if (!focusPicker.current) return;
     focusPicker.current = false;
     focusScanCreateStep(pickerInput.current);
   }, [repository]);
-  useLayoutEffect(() => {
-    const pending = focusHandoff.current;
-    if (!pending) return;
-    focusHandoff.current = null;
-    const { activation } = pending;
-    // A surviving control is still disabled during the loading commit.
-    if (activation.element.isConnected && activation.element.disabled && searchState === 'loading') {
-      focusHandoff.current = pending;
-      return;
-    }
-    activation.stop();
-    const session = scanSession();
-    if (pending.generation !== searchGeneration.current || session.subject !== pending.subject || session.generation !== pending.epoch || activation.moved) return;
-    const active = document.activeElement;
-    if (active !== activation.element && active !== document.body) return;
-    if (!activation.element.isConnected) {
-      (restartButton.current ?? discoveryStatus.current)?.focus({ preventScroll: true });
-    } else if (activation.keyboard && !activation.element.disabled && active === document.body) {
-      activation.element.focus({ preventScroll: true });
-    }
-  }, [searchState, nextCursor]);
-  function captureActivation(element: HTMLButtonElement, keyboard: boolean) {
-    activatedControl.current?.stop();
-    activatedControl.current = null;
-    if (document.activeElement !== element) return;
-    const activation: FocusActivation = { element, keyboard, moved: false, stop: () => {
-      document.removeEventListener('focusin', onFocus);
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onPointer);
-    } };
-    const onFocus = (event: FocusEvent) => {
-      if (event.target !== element && event.target !== document.body) activation.moved = true;
-    };
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Tab') activation.moved = true; };
-    const onPointer = () => { activation.moved = true; };
-    document.addEventListener('focusin', onFocus);
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onPointer);
-    activatedControl.current = activation;
-  }
-  function restartSearch(element: HTMLButtonElement) {
+  function restartSearch() {
     ++searchGeneration.current;
-    captureActivation(element, false);
     discovery.current = { ...discovery.current, generation: crypto.randomUUID(), cursor: null, pages: 0 };
     loadedSuggestions.current = [];
     restarting.current = true;
@@ -209,17 +154,12 @@ export function useImageDiscovery({
     pickerInput,
     suggestions,
     repositories: discoveryRepositories(suggestions),
-    discoveryStatus,
-    restartButton,
     searchState,
     pageState,
     nextCursor,
     retainedResults,
     changeDiscovery,
-    onMore: event => {
-      captureActivation(event.currentTarget, event.detail === 0);
-      setPageRequest(value => value + 1);
-    },
-    onRestart: event => restartSearch(event.currentTarget),
+    onMore: () => setPageRequest(value => value + 1),
+    onRestart: restartSearch,
   };
 }

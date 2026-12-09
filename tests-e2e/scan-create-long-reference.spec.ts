@@ -651,6 +651,12 @@ for (const { motion, width, zoom } of [
     await activeOption(tags, list.getByRole('option', { name: /^1\.24/ }));
     await tags.press('ArrowDown');
     await activeOption(tags, list.getByRole('option', { name: /^ReleaseCandidate/ }));
+    const imeEnterAllowed = await tags.evaluate((element) => element.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }),
+    ));
+    expect(imeEnterAllowed).toBe(true);
+    await expect(list.getByRole('option', { selected: true })).toHaveCount(0);
+    expect(preflights).toEqual([]);
     await tags.press('Enter');
     await expect(tags).toBeFocused();
     await expect(tags).toHaveValue('ReleaseCandidate');

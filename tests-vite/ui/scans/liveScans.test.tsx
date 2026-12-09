@@ -155,13 +155,6 @@ function retainPrivateCache(client: QueryClient) {
   expect(client.getQueryData(key)).toEqual({ scans: [row] });
   return key;
 }
-function emulateDisabledBlur(element: HTMLElement) {
-  // jsdom also ignores blur() on disabled controls; temporarily enable only to emulate native blur.
-  const disabled = element.hasAttribute('disabled');
-  element.removeAttribute('disabled');
-  element.blur();
-  if (disabled) element.setAttribute('disabled', '');
-}
 
 function LoginReturnDestination() {
   const location = useLocation();
@@ -566,7 +559,7 @@ describe('LOCAL server-authoritative saved target', () => {
 });
 
 describe('cookie-session live scans', () => {
-  for (const action of ['restore', 'search', 'manual', 'checks', 'moved-then-body', 'tab', 'unowned', 'pointer'] as const) it(`surviving pagination after native disabled blur: ${action}`, async () => {
+  for (const action of ['keep', 'search', 'manual', 'checks', 'moved-then-body', 'tab', 'unowned', 'pointer'] as const) it(`surviving pagination keeps focus unless the user moves: ${action}`, async () => {
     const user = userEvent.setup();
     const item = { label: 'Alpine · focused', reference: 'registry-1.docker.io/library/alpine:focused', scannable: true };
     let finish!: (value: ReturnType<typeof json>) => void;
@@ -585,19 +578,19 @@ describe('cookie-session live scans', () => {
     if (action === 'unowned') { search.focus(); fireEvent.click(more); }
     else if (action === 'pointer') await user.click(more);
     else { more.focus(); await user.keyboard('{Enter}'); }
-    await waitFor(() => expect(more.hasAttribute('disabled')).toBe(true));
+    await waitFor(() => expect(more).toHaveAttribute('aria-disabled', 'true'));
     await waitFor(() => expect(requests).toBe(2));
-    // jsdom does not reproduce Chromium's native disabled-button blur.
-    act(() => emulateDisabledBlur(document.activeElement as HTMLElement));
-    expect(document.activeElement).toBe(document.body);
+    expect(document.activeElement).toBe(action === 'unowned' ? search : more);
+    fireEvent.click(more);
+    expect(requests).toBe(2);
     if (action === 'search') search.focus();
     if (action === 'manual') screen.getByText('Указать адрес вручную', { selector: 'summary' }).focus();
     if (action === 'checks') confirmation.focus();
     if (action === 'moved-then-body') { search.focus(); search.blur(); }
     if (action === 'tab') { await user.keyboard('{Tab}'); (document.activeElement as HTMLElement).blur(); }
-    const expected = action === 'restore' ? more : document.activeElement;
+    const expected = document.activeElement;
     await act(async () => finish(json({ ...imagePage([], 'b'.repeat(48), 2), loaded: 1 })));
-    expect(more.hasAttribute('disabled')).toBe(false);
+    expect(more).not.toHaveAttribute('aria-disabled');
     expect(document.activeElement).toBe(expected);
     expect(search).toHaveValue('focused');
     expect((confirmation as HTMLInputElement).checked).toBe(true);
@@ -614,9 +607,8 @@ describe('cookie-session live scans', () => {
     const client = mount('/scans/new'); const search = await tagSearch();
     fireEvent.change(search, { target: { value: 'old' } });
     const more = await screen.findByRole('button', { name: 'Показать ещё' }); more.focus(); await user.keyboard('{Enter}');
-    await waitFor(() => expect(more.hasAttribute('disabled')).toBe(true));
+    await waitFor(() => expect(more).toHaveAttribute('aria-disabled', 'true'));
     await waitFor(() => expect(finish).toBeTypeOf('function'));
-    act(() => emulateDisabledBlur(more));
     const focus = vi.spyOn(more, 'focus');
     if (change === 'query') { search.focus(); fireEvent.change(search, { target: { value: '' } }); }
     else if (change === 'unmount') cleanup();
@@ -651,7 +643,8 @@ describe('cookie-session live scans', () => {
     expect((screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }) as HTMLInputElement).checked).toBe(true);
     await user.keyboard('{Enter}');
     await waitFor(() => expect(requests).toHaveLength(3));
-    expect(document.activeElement).toBe(screen.getByRole('status', { name: 'Состояние поиска Docker Hub' }));
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    expect(retry).toHaveFocus();
     const firstUrl = new URL(requests[0], 'http://localhost'); const restartUrl = new URL(requests[2], 'http://localhost');
     expect(restartUrl.searchParams.has('cursor')).toBe(false);
     expect(restartUrl.searchParams.get('generation')).not.toBe(firstUrl.searchParams.get('generation'));
@@ -682,7 +675,7 @@ describe('cookie-session live scans', () => {
     if (quota) for (let page = 2; page <= 4; page++) {
       const more = screen.getByRole('button', { name: 'Показать ещё' }); more.focus(); await user.keyboard('{Enter}');
       await waitFor(() => expect(pageCalls).toBe(page));
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Показать ещё' }).hasAttribute('disabled')).toBe(false));
+      await waitFor(() => expect(more).not.toHaveAttribute('aria-disabled'));
       expect(document.activeElement).toBe(more);
     }
     const more = screen.getByRole('button', { name: 'Показать ещё' }); more.focus();

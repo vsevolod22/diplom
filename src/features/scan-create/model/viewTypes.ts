@@ -1,4 +1,4 @@
-import type { ChangeEventHandler, FormEventHandler, KeyboardEventHandler, MouseEventHandler, Ref, RefObject } from 'react';
+import type { ChangeEventHandler, FormEventHandler, KeyboardEventHandler, RefObject } from 'react';
 import type { FieldErrors, UseFormRegisterReturn } from 'react-hook-form';
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
 import type { FormValues, ImageEligibility, ImageSuggestion } from '../scanCreateSchema';
@@ -13,16 +13,15 @@ export type ScanImageDiscoveryProps = {
   suggestions: ImageSuggestion[];
   repositories: string[];
   imageReference: string;
-  discoveryStatus: Ref<HTMLParagraphElement>;
-  restartButton: Ref<HTMLButtonElement>;
+
   searchState: 'idle' | 'loading' | 'ready' | 'error' | 'expired';
   pageState: 'more-available' | 'terminal' | 'quota-exhausted' | null;
   nextCursor: string | null;
   retainedResults: boolean;
   changeDiscovery: (repository: string | null, query: string, navigateStep?: boolean) => void;
   selectTarget: (target: ImageSuggestion) => void;
-  onMore: MouseEventHandler<HTMLButtonElement>;
-  onRestart: MouseEventHandler<HTMLButtonElement>;
+  onMore: () => void;
+  onRestart: () => void;
 };
 
 export type ScanCreateViewProps = ScanImageDiscoveryProps & {

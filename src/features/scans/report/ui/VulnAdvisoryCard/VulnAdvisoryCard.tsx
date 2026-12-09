@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AdvisoryTranslationPanel } from '@/features/advisory-translation';
 import { hasTranslationText } from '@/shared/api/scans/advisoryTranslationContract';
 import { isComparisonFindingId, type VulnFinding } from '@/shared/api/scans/scanTransport';
@@ -8,6 +8,7 @@ import {
   vulnerabilityIdentifierKind,
 } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { AdvisoryV1 } from '@/shared/api/scans/vulnAdvisory';
+import { vulnerabilityQueues, vulnerabilityTriage } from '../../model/vulnerabilityTriage';
 import { ScanDependencyPath, type ScanDependencyPathSource } from '../ScanDependencyPath/ScanDependencyPath';
 import { VulnTaskCopy } from '../VulnTaskCopy/VulnTaskCopy';
 import '@/features/scans/comparison/styles/scan-finding-followup.css';
@@ -61,10 +62,11 @@ function CopyVector({ vector }: { vector: string }) {
     </>
   );
 }
-function nextStep({ fixedVersion, advisory }: VulnFinding) {
-  if (!fixedVersion) return 'Уточните версию исправления у поставщика.';
+function nextStep(finding: VulnFinding, fixedVersion: string | null) {
+  const { advisory } = finding;
+  if (advisory?.conflicts.includes('fixedVersion')) return 'Сравните версии в бюллетенях источников.';
+  if (fixedVersion === null) return 'Уточните версию исправления у поставщика.';
   if (!advisory) return 'Сверьте исправление с поставщиком: данные источников неполны или расходятся.';
-  if (advisory.conflicts.includes('fixedVersion')) return 'Сравните версии в бюллетенях источников.';
   if (advisory.conflictState === 'unknown') return 'Проверьте указанную версию по бюллетеню поставщика.';
   return 'Проверьте совместимость обновления пакета и повторно просканируйте пересобранный образ.';
 }
@@ -73,10 +75,12 @@ export function VulnAdvisoryCard({
   finding,
   comparisonOrigin,
   dependencySource,
+  analystReview,
 }: {
   finding: VulnFinding;
   comparisonOrigin?: { scanId: string; demo: boolean };
   dependencySource?: ScanDependencyPathSource | null;
+  analystReview?: ReactNode;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const advisory = finding.advisory;
@@ -99,8 +103,7 @@ export function VulnAdvisoryCard({
           finding: finding.findingId,
         })}`
       : null;
-  const incompleteAssessments =
-    !advisory || advisory.state === 'omitted' || advisory.conflictState === 'unknown';
+  const triage = vulnerabilityTriage(finding);
   const severityConflict = advisory?.conflicts.includes('severity');
   const fixConflict = advisory?.conflicts.includes('fixedVersion');
   const criticalSource =
@@ -132,7 +135,7 @@ export function VulnAdvisoryCard({
           <dt>
             {fixConflict ? 'Версия исправления · источники расходятся' : 'Версия исправления по отчёту'}
           </dt>
-          <dd>{finding.fixedVersion ?? 'источник не указал'}</dd>
+          <dd>{triage.fixedVersion ?? 'источник не указал'}</dd>
         </div>
       </dl>
       {criticalSource || severityConflict ? (
@@ -145,7 +148,36 @@ export function VulnAdvisoryCard({
 
       <div className="scan-vuln-row__action">
         <p>
-          <strong>Следующий шаг.</strong> {nextStep(finding)}
+          <strong>Приоритет разбора: {vulnerabilityQueues[triage.queue]}.</strong>{' '}
+          {triage.queue === 'conflict' ? (
+            <>
+              Расхождения: {triage.conflicts.join(', ')}. Источники по этим полям в сохранённых оценках:{' '}
+              {triage.conflictSources.join(', ') || 'не указаны'}.
+            </>
+          ) : (
+            <>
+              {finding.severity === 'UNKNOWN' ? 'Оценка сканера неизвестна' : `Оценка сканера: ${finding.severity}`}.
+              Источники сохранённых оценок опасности:{' '}
+              {triage.severityAssessmentSources.join(', ') || 'не указаны'}.
+            </>
+          )}{' '}
+          {finding.severity !== 'UNKNOWN' ? 'Источник основной оценки не указан отдельно. ' : null}
+          {triage.fixedVersion === null ? (
+            'В сохранённой строке версия исправления не указана.'
+          ) : triage.hasMatchingFixAssessment ? (
+            <>
+              Эту версию сообщают сохранённые оценки. Известные источники этих оценок:{' '}
+              {triage.fixSources.join(', ') || 'не указаны'}.
+            </>
+          ) : (
+            'Версия указана в строке отчёта, но не найдена в сохранённых оценках источников.'
+          )}{' '}
+          {triage.agreementUnknown
+            ? `Данных недостаточно, чтобы исключить ${triage.queue === 'conflict' ? 'другие ' : ''}расхождения.`
+            : null}
+        </p>
+        <p>
+          <strong>Следующий шаг.</strong> {nextStep(finding, triage.fixedVersion)}
         </p>
         {comparisonHref ? (
           <a
@@ -158,6 +190,8 @@ export function VulnAdvisoryCard({
         ) : null}
         <VulnTaskCopy finding={finding} />
       </div>
+
+      {analystReview}
 
       {identifierKind === 'cve' && dependencySource ? (
         <ScanDependencyPath
@@ -180,13 +214,16 @@ export function VulnAdvisoryCard({
         <p>
           {identifierName}: {finding.cveId}
         </p>
+        <p>Оценка сканера: {finding.severity}.</p>
         <p>
-          Оценка сканера: {finding.severity}. Источники: {finding.severitySources?.join(', ') || 'неизвестны'}
-          .
+          Сводный список источников оценок:{' '}
+          {finding.severitySources
+            ?.map((source) => (source === 'unknown' ? 'неустановленный источник' : source))
+            .join(', ') || 'не предоставлен'}.
         </p>
-        {incompleteAssessments ? <p>По отчёту нельзя установить согласованность всех источников.</p> : null}
+        {triage.agreementUnknown ? <p>По отчёту нельзя установить согласованность всех источников.</p> : null}
         <p>
-          {finding.fixedVersion
+          {triage.fixedVersion !== null
             ? 'Версия исправления относится к пакету и не определяет Docker-тег. Результат обновления проверяют повторным сканированием образа.'
             : 'Если версия не указана в отчёте, это не означает, что исправления нет.'}
         </p>

@@ -168,7 +168,7 @@ it('characterizes wrapperless DOM, disclosures/dialog, pagination, consent and f
       ],
       [
         "repositories",
-        "bf51748d3ed6fdad17bd006a8c5b5501d267c90852c1cb579b3c0f5148d0655c",
+        "b00b292f44dc499a89064777849d39ec0da87583cad7e8a05f758d40042318d0",
       ],
       [
         "second-page",
@@ -318,6 +318,34 @@ it('characterizes wrapperless DOM, disclosures/dialog, pagination, consent and f
       },
     ]
   `);
+});
+
+it.each(['manual', 'catalog'] as const)('leaves IME Enter native in the %s input but blocks its implicit submit', async (field) => {
+  const server = api();
+  mount();
+  const address = manual();
+  fireEvent.change(address, { target: { value: target } });
+  await tick(150);
+  fireEvent.click(consent());
+  const form = screen.getByRole('form', { name: 'Параметры скана' });
+  const launch = screen.getByRole('button', { name: 'Запустить проверку' });
+  expect(launch).toBeEnabled();
+  const input = field === 'manual' ? address : screen.getByRole('combobox');
+  input.focus();
+  const before = server.trace.length;
+  for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+    expect(fireEvent.keyDown(input, { key: 'Enter', ...composition })).toBe(true);
+    // Synthetic keydown does not run the browser's implicit submission algorithm.
+    expect(fireEvent(form, new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: launch }))).toBe(false);
+    await tick(150);
+    expect(server.trace).toHaveLength(before);
+    expect(server.posts).toHaveLength(0);
+    expect(consent()).toBeChecked();
+  }
+  launch.focus();
+  fireEvent.click(launch);
+  await tick();
+  expect(server.posts).toHaveLength(1);
 });
 
 it('remounts the picker for repository tags without replacing the open manual disclosure or its input', async () => {

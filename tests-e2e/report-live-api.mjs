@@ -195,7 +195,8 @@ async function managed() {
       api = spawn(process.execPath, ['--import', apiRequire.resolve('tsx/esm'), file, '--api-child'], {
         cwd: join(root, 'server/api'), env: { ...safeEnv, NODE_ENV: 'test',
           AUTH_DB_PATH: join(directory, 'auth.sqlite'), SCAN_LEDGER_PATH: join(directory, 'ledger.sqlite'),
-          AUTH_ORIGIN: origin, AUTH_ALLOW_INSECURE_LOCAL_HTTP: 'true' }, stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+          AUTH_ORIGIN: origin, AUTH_ALLOW_INSECURE_LOCAL_HTTP: 'true',
+          SCAN_ANALYST_REVIEWS_ENABLED: 'true' }, stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
       });
       childClosed = once(api, 'close');
       const ready = await Promise.race([once(api, 'message').then(([value]) => value),
@@ -329,15 +330,77 @@ async function managed() {
       const severity = label => select(cveSection, 'Уровень опасности · Уязвимости', label);
       let value = await change(cve, () => severity('Высокий'), { severity: 'HIGH' });
       assert.equal(value.page.matchedCount, 30); assert.ok(value.findings.every(row => row.severity === 'HIGH'));
+      assert.equal(value.findings.length, cve.limit);
+      await expect(cveSection.getByRole('region', { name: 'Приоритет разбора · текущая страница' })).toContainText(
+        `Уточнить версию или оценку: ${cve.limit}`,
+      );
+      checks.push('CVE triage counts the visible page, not all HTTP matches, and does not infer a fix where none is reported');
+      const reviewedFinding = value.findings[0];
+      const reviewPath = `${scanPath}/vuln/${reviewedFinding.findingId}/review`;
+      const reviewedRow = targetPage => targetPage.locator('#scan-report-vulnerabilities li.scan-vuln-row').filter({
+        has: targetPage.getByText(reviewedFinding.cveId, { exact: true }),
+      });
+      const openReview = async targetPage => {
+        const panel = reviewedRow(targetPage).locator('.finding-analyst-review');
+        await panel.getByText('Решение аналитика', { exact: true }).click();
+        return panel;
+      };
+      const reviewReply = (targetPage, method) => targetPage.waitForResponse(response =>
+        new URL(response.url()).pathname === reviewPath && response.request().method() === method);
+      const reviewPanel = await openReview(page);
+      await expect(reviewPanel.getByRole('status')).toContainText('Решение ещё не принято');
+      const reviewReason = 'Учебное решение: проверить пакет при пересборке образа';
+      await reviewPanel.getByRole('combobox', { name: 'Решение' }).click();
+      await page.getByRole('option', { name: 'Временное исключение', exact: true }).click();
+      await reviewPanel.getByLabel('Причина', { exact: true }).fill(reviewReason);
+      const reviewDate = reviewPanel.getByLabel('Дата пересмотра (UTC)', { exact: true });
+      const tomorrow = await reviewDate.getAttribute('min');
+      assert.match(tomorrow ?? '', /^\d{4}-\d{2}-\d{2}$/);
+      await reviewDate.fill(tomorrow);
+      const [savedDecision] = await Promise.all([
+        reviewReply(page, 'POST'),
+        reviewPanel.getByRole('button', { name: 'Сохранить решение' }).click(),
+      ]);
+      assert.equal(savedDecision.status(), 200);
+      assert.equal(savedDecision.headers()['cache-control'], 'no-store');
+      await expect(reviewPanel.getByRole('status')).toContainText('Действует временное исключение');
+      await expect(reviewPanel.getByText(reviewReason, { exact: true })).toBeVisible();
+      await expect(reviewedRow(page).getByText(reviewedFinding.cveId, { exact: true }).first()).toBeVisible();
+      await expect(cveSection.locator('li.scan-vuln-row')).toHaveCount(cve.limit);
+      const persistedReview = await context.request.get(`${origin}${reviewPath}`);
+      assert.equal(persistedReview.status(), 200);
+      const storedReview = await persistedReview.json();
+      assert.equal(storedReview.history[0].reason, reviewReason);
+      checks.push('Analyst review: verified report row, explicit expiring decision persisted with history; original CVE row and page count unchanged');
+
+      const deadlinePage = await context.newPage();
+      try {
+        await deadlinePage.clock.install();
+        await deadlinePage.goto(`${origin}/scans/${ready.scanId}`);
+        const [deadlineReply, clockPanel] = await Promise.all([reviewReply(deadlinePage, 'GET'), openReview(deadlinePage)]);
+        const { evaluatedAt } = await deadlineReply.json();
+        await expect(clockPanel.getByRole('status')).toContainText('Действует временное исключение');
+        const untilMidnight = Date.parse(`${tomorrow}T00:00:00.000Z`) - evaluatedAt;
+        assert.ok(untilMidnight > 0);
+        await deadlinePage.clock.fastForward(untilMidnight + 1000);
+        await expect(clockPanel.getByRole('status')).toContainText('Срок пересмотра наступил');
+        await expect(clockPanel.getByText(reviewReason, { exact: true })).toBeVisible();
+        await expect(reviewedRow(deadlinePage).getByText(reviewedFinding.cveId, { exact: true }).first()).toBeVisible();
+        checks.push('Analyst review: browser clock crossing UTC midnight marks the exception due, without removing its history or CVE');
+      } finally { await deadlinePage.close(); }
+
       value = await change(cve, () => select(cveSection, 'Сортировка · Уязвимости', 'Сначала низкие'), { sort: 'severity:asc', severity: 'HIGH' });
       assert.equal(value.page.offset, 0);
       value = await change(cve, () => severity('Все уровни опасности'), { sort: 'severity:asc' });
       assert.equal(value.findings[0].severity, 'LOW');
       assert.ok(value.findings[0].advisory); assert.ok(!JSON.stringify(value).includes('CANARY'));
       const advisoryCard = cveSection.locator('li.scan-vuln-row').first();
-      await advisoryCard.locator('summary').click();
-      await expect(advisoryCard.locator('details')).toHaveAttribute('open', '');
-      await expect(advisoryCard.getByText(/Safe synthetic advisory/)).toBeVisible();
+      const advisoryDetails = advisoryCard.locator('details').filter({
+        has: page.getByText('Подробности · описание уязвимости и источники', { exact: true }),
+      });
+      await advisoryDetails.locator(':scope > summary').click();
+      await expect(advisoryDetails).toHaveAttribute('open', '');
+      await expect(advisoryDetails.getByText(/Safe synthetic advisory/)).toBeVisible();
       assert.ok(!(await cveSection.innerText()).includes('CANARY'));
       const sbomSection = sectionOf(sbom);
       value = await change(sbom, () => select(sbomSection, 'Тип пакетов', 'npm'), { ecosystem: 'npm' });
@@ -406,6 +469,44 @@ async function managed() {
         await verifyFirstPage(spec, reloadReplies[index]);
       }
       checks.push('Reload: real owner cookie retained; fresh report-v1 first pages, default filters/limits, no persisted opaque cursor');
+      const restoredReview = await openReview(page);
+      await expect(restoredReview.getByText(reviewReason, { exact: true })).toBeVisible();
+      const staleTab = await context.newPage();
+      try {
+        await staleTab.goto(`${origin}/scans/${ready.scanId}`);
+        const staleReview = await openReview(staleTab);
+        await expect(staleReview.getByRole('status')).toContainText('Действует временное исключение');
+        const followUpReason = 'Учебное решение: вернуть находку в отслеживание';
+        const staleReason = 'Учебный черновик из вкладки со старой версией';
+        const fillTrack = async (panel, reason) => {
+          await panel.getByLabel('Причина', { exact: true }).fill(reason);
+          const date = panel.getByLabel('Дата пересмотра (UTC)', { exact: true });
+          const minimum = await date.getAttribute('min');
+          assert.match(minimum ?? '', /^\d{4}-\d{2}-\d{2}$/);
+          await date.fill(minimum);
+        };
+        await fillTrack(restoredReview, followUpReason);
+        const [savedTrack] = await Promise.all([
+          reviewReply(page, 'POST'), restoredReview.getByRole('button', { name: 'Сохранить решение' }).click(),
+        ]);
+        assert.equal(savedTrack.status(), 200);
+        assert.deepEqual((await savedTrack.json()).history.map(entry => entry.decision), ['exception', 'track']);
+        await expect(restoredReview.getByRole('status')).toContainText('Находка отслеживается');
+        await fillTrack(staleReview, staleReason);
+        const [staleWrite] = await Promise.all([
+          reviewReply(staleTab, 'POST'), staleReview.getByRole('button', { name: 'Сохранить решение' }).click(),
+        ]);
+        assert.equal(staleWrite.status(), 409);
+        await expect(staleReview.getByRole('status')).toContainText('Конфликт версий');
+        await expect(staleReview.getByLabel('Причина', { exact: true })).toHaveValue(staleReason);
+        await expect(staleReview.getByRole('button', { name: 'Сохранить решение' })).toHaveAttribute('aria-disabled', 'true');
+        await staleReview.getByRole('button', { name: 'Обновить историю' }).click();
+        const history = staleReview.getByRole('list', { name: 'История решений' });
+        await expect(history.getByRole('listitem')).toHaveCount(2);
+        await expect(history).toContainText(followUpReason);
+        await expect(history).not.toContainText(staleReason);
+        checks.push('Analyst review: reload retains history; second tab cannot overwrite a newer decision; refresh keeps both committed revisions');
+      } finally { await staleTab.close(); }
       const anonymous = await newContext(), anonymousPage = await anonymous.newPage();
       await anonymousPage.goto(`${origin}/login`);
       for (const suffix of ['', '/vuln?view=report-v1', '/sbom?view=report-v1', '/results?view=report-v1']) {
@@ -417,6 +518,11 @@ async function managed() {
       checks.push('Anonymous: status + three real report endpoints 401; UI login-required guard, no report rows');
       const foreign = await newContext(), foreignPage = await foreign.newPage();
       await login(foreignPage, otherEmail);
+      const foreignReview = await foreign.request.get(`${origin}${reviewPath}`);
+      assert.equal(foreignReview.status(), 404);
+      assert.ok(!(await foreignReview.text()).includes(reviewReason));
+      assert.equal((await anonymous.request.get(`${origin}${reviewPath}`)).status(), 401);
+      checks.push('Analyst review: foreign account and guest receive no history from the real API');
       for (const suffix of ['', '/vuln?view=report-v1&cursor=malformed', '/sbom?view=report-v1', '/results?view=report-v1']) {
         const response = await foreign.request.get(`${origin}${scanPath}${suffix}`); assert.equal(response.status(), 404);
         assert.ok(!(await response.text()).includes('CVE-2026'));

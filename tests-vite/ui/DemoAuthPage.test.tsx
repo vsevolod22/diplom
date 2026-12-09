@@ -456,7 +456,7 @@ describe('optional demo account', () => {
   it.each([
     ['/login', 'Войти'],
     ['/register', 'Создать аккаунт'],
-  ])('clears local validation on either field edit at %s without hiding the password hint', async (path, buttonName) => {
+  ])('clears local validation at %s only when the invalid field is fixed', async (path, buttonName) => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(response(401));
     setup(path);
@@ -470,11 +470,12 @@ describe('optional demo account', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/От 12 до 128 байт UTF-8/);
 
     await user.type(email, 'x');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    await user.click(submit);
-    expect(screen.getByRole('alert')).toHaveTextContent(/От 12 до 128 байт UTF-8/);
-
+    expect(password).toHaveAttribute('aria-invalid', 'true');
     await user.type(password, 'x');
+    expect(password).toHaveAttribute('aria-invalid', 'true');
+
+    await user.type(password, '-now-valid');
+    expect(password).not.toHaveAttribute('aria-invalid');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(password).toHaveAccessibleDescription(/От 12 до 128 байт UTF-8/);
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);

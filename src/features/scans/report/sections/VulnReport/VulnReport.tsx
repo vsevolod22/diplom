@@ -19,9 +19,12 @@ import {
   type VulnReportQuery,
 } from '@/shared/api/scans/reportView';
 import type { ScanVuln } from '@/shared/api/scans/scanTransport';
+import { canonicalAnalystReviewTime } from '@/shared/api/scans/analystReview';
+import { FindingAnalystReview } from '../../ui/FindingAnalystReview/FindingAnalystReview';
 import { fingerprintReportRows } from '../../model/reportRowFingerprint';
 
 import { VulnAdvisoryCard } from '../../ui/VulnAdvisoryCard/VulnAdvisoryCard';
+import { VulnPageTriage } from '../../ui/VulnPageTriage/VulnPageTriage';
 import { VulnerabilityReportModes } from '../../ui/VulnerabilityReportModes/VulnerabilityReportModes';
 import {
   checkVersion,
@@ -41,6 +44,9 @@ export function VulnReport({ status, transport, reportKey, demo, scope, filter, 
     severity: null,
   });
   const supported = !demo && transport.kind === 'live';
+  const reviewTransport = supported && status.state === 'completed' && status.analystReviewAvailable
+    ? transport.analystReview
+    : undefined;
   const enabled = isTerminalScanState(status.state) && !!status.perCheck?.vuln;
   const canFilter = enabled && status.perCheck?.vuln?.outcome === 'checked';
   const [flatDenied, setFlatDenied] = useState(false);
@@ -208,15 +214,34 @@ export function VulnReport({ status, transport, reportKey, demo, scope, filter, 
               {page.page?.matchedCount === 0 && page.findingCount > 0 ? (
                 <p>По выбранному фильтру находок нет. Измените фильтр, чтобы увидеть остальные.</p>
               ) : null}
+              <VulnPageTriage findings={page.findings} />
               <ul className="scan-vuln-list" aria-label={`Находки ${label}`}>
-                {page.findings.map((finding) => (
-                  <VulnAdvisoryCard
-                    key={finding.findingId}
-                    finding={finding}
-                    comparisonOrigin={{ scanId: status.scanId, demo }}
-                    dependencySource={dependencySource}
-                  />
-                ))}
+                {page.findings.map((finding) => {
+                  const snapshotKey = page.analystReviewKeys?.[finding.findingId];
+                  const checkedAt = snapshotKey ? canonicalAnalystReviewTime(page.checkedAt) : undefined;
+                  return (
+                    <VulnAdvisoryCard
+                      key={finding.findingId}
+                      finding={finding}
+                      comparisonOrigin={{ scanId: status.scanId, demo }}
+                      dependencySource={dependencySource}
+                      analystReview={
+                        reviewTransport && status.digest && snapshotKey && checkedAt ? (
+                          <FindingAnalystReview
+                            key={JSON.stringify([scope, reportKey])}
+                            scanId={status.scanId}
+                            findingId={finding.findingId}
+                            digest={status.digest}
+                            platform={page.platform}
+                            checkedAt={checkedAt}
+                            snapshotKey={snapshotKey}
+                            transport={reviewTransport}
+                          />
+                        ) : null
+                      }
+                    />
+                  );
+                })}
               </ul>
             </>
           )

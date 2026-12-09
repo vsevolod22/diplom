@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createReleaseEvidence } from '@/features/scans/comparison/model/createReleaseEvidence';
 import {
@@ -188,7 +189,7 @@ function withScanId(snapshot: ScanSnapshot, scanId: string): ScanSnapshot {
 }
 
 describe('createReleaseEvidence', () => {
-  it('projects only allowed fields from validated snapshots and decisions, without recomputing the outcome', async () => {
+  it('exports only allowlisted facts and omits display reasons, finding rows and decision targets', async () => {
     const input = await loadPair();
     const {
       decision,
@@ -209,6 +210,29 @@ describe('createReleaseEvidence', () => {
       },
     };
     expect(createReleaseEvidence(input)).toBe(serializeReleaseEvidence(expected));
+  });
+
+  it('keeps canonical bytes and their SHA-256 stable without rewriting an earlier export', async () => {
+    const input = await loadPair();
+    const bytes = createReleaseEvidence(input);
+    if (bytes === null) throw new Error('Expected evidence for a complete pair');
+    const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+    const expectedHash = '4c8e5d30ae35de8c6a5c18a8bdbf37300254205c6db0219a22a19e061016f29f';
+    expect(sha256(bytes)).toBe(expectedHash);
+    expect(createReleaseEvidence(await loadPair())).toBe(bytes);
+
+    const added = input.snapshots[1].vuln?.rows.find((row) => row.cveId === 'CVE-2099-1003');
+    if (!added) throw new Error('Expected an added CVE fixture');
+    added.severity = 'HIGH';
+    expect(createReleaseEvidence(input)).toBeNull();
+    const revised = createReleaseEvidence({ ...input, decision: decisionFor(input.snapshots) });
+    if (revised === null) throw new Error('Expected evidence with the current CVE decision');
+    expect(parseReleaseEvidence(JSON.parse(revised))).toMatchObject({
+      outcome: 'FAIL',
+      rules: { cve: { outcome: 'FAIL', facts: { addedHighCritical: 1 } } },
+    });
+    expect(sha256(revised)).not.toBe(expectedHash);
+    expect(sha256(bytes)).toBe(expectedHash);
   });
 
   it('exports saved evidence for two UUID snapshots and a decision calculated for those IDs', async () => {
@@ -263,6 +287,32 @@ describe('createReleaseEvidence', () => {
       rules: { cve: { outcome: 'INDETERMINATE', facts: null } },
     });
   });
+
+  it.each(['sbom', 'vuln', 'config', 'partial CVE rows', 'partial SBOM rows'] as const)(
+    'rejects a stale PASS after losing %s evidence, even when the targets have not changed',
+    async (lost) => {
+      const input = await loadPair();
+      const [, b] = input.snapshots;
+      expect(input.decision.outcome).toBe('PASS');
+      expect(createReleaseEvidence(input)).not.toBeNull();
+
+      if (lost === 'config') b.status.config = undefined;
+      else if (lost === 'sbom') b.sbom = undefined;
+      else if (lost === 'partial CVE rows') b.vuln?.rows.pop();
+      else if (lost === 'partial SBOM rows') b.sbom?.rows.pop();
+      else {
+        if (!b.vuln) throw new Error('Expected CVE evidence');
+        b.vuln.metadata.node = { outcome: 'unsupported', reason: 'NODE_INVENTORY_UNKNOWN' };
+      }
+
+      const decision = decisionFor(input.snapshots);
+      expect(decision.targets).toEqual(input.decision.targets);
+      expect(createReleaseEvidence(input)).toBeNull();
+      const current = createReleaseEvidence({ ...input, decision });
+      if (current === null) throw new Error('Expected current evidence with a coverage gap');
+      expect(parseReleaseEvidence(JSON.parse(current)).outcome).toBe('INDETERMINATE');
+    },
+  );
 
   it('rejects unbound, mixed-scope, or non-relative report paths', async () => {
     const input = await loadPair();

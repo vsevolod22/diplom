@@ -6,7 +6,9 @@ import { afterEach, expect, it } from 'vitest';
 import { loadScanComparison } from '@/features/scans/comparison/reports';
 import { ScanComparisonResults } from '@/features/scans/comparison/presentation';
 import type { ScanSnapshot } from '@/features/scans/comparison/analysis';
+import type { SbomRow } from '@/features/saved-report';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
+import { countVulnerabilityIdentifiers } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import { compareDemoIds as ids } from '@/shared/api/scans/scanComparisonFixture';
 
 afterEach(cleanup);
@@ -18,6 +20,20 @@ function checkedReports(snapshot: ScanSnapshot) {
   const { sbom, vuln } = snapshot;
   if (!sbom || !vuln) throw new Error('Expected checked synthetic reports');
   return { sbom, vuln };
+}
+
+function syncCveCounts({ status, vuln }: ScanSnapshot) {
+  const coverage = status.perCheck?.vuln;
+  if (!coverage || !vuln) throw new Error('Expected a checked CVE fixture');
+  coverage.findingCount = vuln.metadata.findingCount = vuln.rows.length;
+  status.identifierCounts = vuln.metadata.identifierCounts = countVulnerabilityIdentifiers(vuln.rows);
+}
+
+function addSbomRows({ status, sbom }: ScanSnapshot, ...rows: SbomRow[]) {
+  const coverage = status.perCheck?.sbom;
+  if (!coverage || !sbom) throw new Error('Expected a checked SBOM fixture');
+  sbom.rows.push(...rows);
+  coverage.componentCount = sbom.metadata.componentCount = sbom.rows.length;
 }
 
 function renderPair(a: ScanSnapshot, b: ScanSnapshot, reassessment = false) {
@@ -72,6 +88,8 @@ it('defaults to categories and compares CVE sets per package even when the count
   const unchanged = { ...left.vuln.rows[0], cveId: 'CVE-2099-2001', installedVersion: '2.0.0' };
   left.vuln.rows.push({ ...unchanged, findingId: 'a-unchanged' });
   right.vuln.rows.push({ ...unchanged, findingId: 'b-unchanged' });
+  syncCveCounts(a);
+  syncCveCounts(b);
   expect(left.vuln.rows).toHaveLength(right.vuln.rows.length);
 
   const user = renderPair(a, b);
@@ -106,8 +124,8 @@ it('defaults to categories and compares CVE sets per package even when the count
 it('filters unchanged packages and keeps ambiguous ones explicitly marked', async () => {
   const [a, b] = await loadPair();
   const stable = { ecosystem: 'npm' as const, name: 'stable', version: '1.0.0' };
-  checkedReports(a).sbom.rows.push(stable);
-  checkedReports(b).sbom.rows.push(stable, { ecosystem: 'deb', name: 'base-files', version: '13.0' });
+  addSbomRows(a, stable);
+  addSbomRows(b, stable, { ecosystem: 'deb', name: 'base-files', version: '13.0.0' });
   const user = renderPair(a, b);
   const packages = within(await showPackages(user));
   const changes = packages.getByRole('checkbox', { name: 'Только изменения' });
@@ -151,14 +169,15 @@ it('keeps identical names and CVE IDs in different ecosystems separate', async (
   const [a, b] = await loadPair();
   const left = checkedReports(a);
   const right = checkedReports(b);
-  left.sbom.rows.push({ name: 'example-web', ecosystem: 'deb', version: '11.1' });
-  right.sbom.rows.push({ name: 'example-web', ecosystem: 'deb', version: '11.2' });
+  addSbomRows(a, { name: 'example-web', ecosystem: 'deb', version: '11.1' });
+  addSbomRows(b, { name: 'example-web', ecosystem: 'deb', version: '11.2' });
   right.vuln.rows.push({
     ...left.vuln.rows[0],
     findingId: 'b-deb-example',
     ecosystem: 'deb',
     installedVersion: '11.2',
   });
+  syncCveCounts(b);
 
   const user = renderPair(a, b);
   await showPackages(user);
@@ -174,9 +193,11 @@ it('shows each ambiguous version and CVE record by side without assigning a CVE 
   const [a, b] = await loadPair();
   const left = checkedReports(a);
   const right = checkedReports(b);
-  left.sbom.rows.push({ name: 'example-web', ecosystem: 'npm', version: '1.1.0' });
+  addSbomRows(a, { name: 'example-web', ecosystem: 'npm', version: '1.1.0' });
   left.vuln.rows.push({ ...left.vuln.rows[1], findingId: 'a-second-install', installedVersion: '1.1.0' });
   right.vuln.rows.push({ ...right.vuln.rows[0], findingId: 'b-second-install', installedVersion: '2.1.0' });
+  syncCveCounts(a);
+  syncCveCounts(b);
 
   const user = renderPair(a, b);
   await showPackages(user);
@@ -241,30 +262,34 @@ it('does not derive SBOM versions from CVE when the inventory report is incomple
   expect(within(region).queryByText('deb / base-files')).not.toBeInTheDocument();
 });
 
-it('distinguishes a confirmed empty comparison from two unavailable categories', async () => {
+it('distinguishes confirmed empty CVE results from two unavailable categories', async () => {
   const [a, b] = await loadPair();
   for (const snapshot of [a, b]) {
-    const { sbom, vuln } = checkedReports(snapshot);
-    sbom.rows = [];
+    const { vuln } = checkedReports(snapshot);
     vuln.rows = [];
+    syncCveCounts(snapshot);
   }
-  let user = renderPair(a, b);
-  let region = await showPackages(user);
+  const noSbom: ScanSnapshot = { ...b, sbom: undefined, invalidReports: ['sbom'] };
   const empty = 'В сопоставимых отчётах нет записей о пакетах.';
-  expect(within(region).getByText(empty)).toBeVisible();
+  const checked = within(await showPackages(renderPair(a, noSbom)));
+  expect(checked.getByText('SBOM не сопоставим.')).toBeVisible();
+  expect(checked.queryByText('CVE не сопоставимы.')).not.toBeInTheDocument();
+  expect(checked.getByText(empty)).toBeVisible();
 
   cleanup();
-  user = renderPair(a, { ...b, invalidReports: ['sbom', 'vuln'] });
-  region = await showPackages(user);
-  expect(within(region).getByText('SBOM не сопоставим.')).toBeVisible();
-  expect(within(region).getByText('CVE не сопоставимы.')).toBeVisible();
-  expect(within(region).queryByText(empty)).not.toBeInTheDocument();
+  const missing = within(
+    await showPackages(renderPair(a, { ...noSbom, vuln: undefined, invalidReports: ['sbom', 'vuln'] })),
+  );
+  expect(missing.getByText('SBOM не сопоставим.')).toBeVisible();
+  expect(missing.getByText('CVE не сопоставимы.')).toBeVisible();
+  expect(missing.queryByText(empty)).not.toBeInTheDocument();
 });
 
 it('shows SBOM absence only from comparable inventories, and keeps CVE-only packages', async () => {
   const [a, b] = await loadPair();
   const { vuln } = checkedReports(b);
   vuln.rows.push({ ...vuln.rows[1], findingId: 'b-cve-only', packageName: 'cve-only' });
+  syncCveCounts(b);
   const user = renderPair(a, b);
   await showPackages(user);
 
@@ -279,8 +304,8 @@ it('shows SBOM absence only from comparable inventories, and keeps CVE-only pack
 
 it('keeps focus on the show-more control when all package rows have been shown', async () => {
   const [a, b] = await loadPair();
-  const { sbom } = checkedReports(b);
-  sbom.rows.push(
+  addSbomRows(
+    b,
     ...Array.from({ length: 20 }, (_, i) => ({
       ecosystem: 'npm' as const,
       name: `pkg-${String(i).padStart(2, '0')}`,

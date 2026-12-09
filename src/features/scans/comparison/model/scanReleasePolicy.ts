@@ -1,7 +1,13 @@
 import type { SbomRow } from '@/features/saved-report';
 import { isSavedScan, pinnedTarget } from '@/features/saved-report/target';
 import { pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
-import type { compareInventories, compareVulnerabilities, ScanSnapshot, VulnRow } from './scanComparison';
+import {
+  comparisonReportGap,
+  type compareInventories,
+  type compareVulnerabilities,
+  type ScanSnapshot,
+  type VulnRow,
+} from './scanComparison';
 import { compareSavedUser, type UserClassification, type UserComparison } from './scanConfigComparisonPolicy';
 
 type Snapshots = readonly [ScanSnapshot, ScanSnapshot];
@@ -158,12 +164,15 @@ export function evaluateReleaseDecision(
     return null;
   }
 
+  // If a caller supplies a cached delta, do not use it after its report becomes incomplete.
+  const cveGap = cve.delta ? comparisonReportGap(a, b, 'vuln') : null;
+  const sbomGap = inventory.delta ? comparisonReportGap(a, b, 'sbom') : null;
   const userComparison = compareSavedUser(a.status, b.status);
-  const cveRule = evaluateNewCve(cve);
+  const cveRule = evaluateNewCve(cveGap ? { reason: cveGap } : cve);
   const userRule = evaluateUser(userComparison);
   const coverage = evaluateCoverage({
-    cveComparable: Boolean(cve.delta),
-    sbomComparable: Boolean(inventory.delta),
+    cveComparable: Boolean(cve.delta) && !cveGap,
+    sbomComparable: Boolean(inventory.delta) && !sbomGap,
     userComparable: userComparison.comparable,
   });
   const outcomes = [cveRule.outcome, userRule.outcome, coverage.outcome];
@@ -175,8 +184,18 @@ export function evaluateReleaseDecision(
   return {
     policyVersion: 'oci-release-v1',
     targets: {
-      A: { scanId: a.status.scanId, digest: left.digest, platform: left.platform, updatedAt: a.status.updatedAt },
-      B: { scanId: b.status.scanId, digest: right.digest, platform: right.platform, updatedAt: b.status.updatedAt },
+      A: {
+        scanId: a.status.scanId,
+        digest: left.digest,
+        platform: left.platform,
+        updatedAt: a.status.updatedAt,
+      },
+      B: {
+        scanId: b.status.scanId,
+        digest: right.digest,
+        platform: right.platform,
+        updatedAt: b.status.updatedAt,
+      },
     },
     outcome,
     cve: cveRule,
@@ -184,21 +203,21 @@ export function evaluateReleaseDecision(
     coverage,
     userDetailsVisible: userComparison.visible,
     cveComparable: coverage.facts.cveComparable,
-    noLongerDetected: cve.delta?.removed.length ?? 0,
+    noLongerDetected: cveGap ? 0 : (cve.delta?.removed.length ?? 0),
   };
 }
 
 type VersionPresence = { exact: boolean; otherVersions: boolean };
 
 export function compareBulletinPackage([a, b]: Snapshots, inventory: InventoryComparison, query: SbomRow) {
-  // The inventory delta certifies that both loaded SBOMs are complete and comparable.
-  // A multi-version group prevents pairing versions, not checking exact presence by side.
-  if (!inventory.delta || !a.sbom || !b.sbom) {
+  const gap = inventory.delta ? comparisonReportGap(a, b, 'sbom') : null;
+  if (gap || !inventory.delta || !a.sbom || !b.sbom) {
     return {
       kind: 'unavailable' as const,
-      reason: inventory.reason ?? 'Не подтверждены полные отчёты SBOM.',
+      reason: gap ?? inventory.reason ?? 'Не подтверждены полные отчёты SBOM.',
     };
   }
+  // A multi-version group prevents pairing versions, not checking exact presence by side.
   const presence = (rows: readonly SbomRow[]): VersionPresence => {
     const versions = rows.filter((row) => row.ecosystem === query.ecosystem && row.name === query.name);
     return {

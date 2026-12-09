@@ -74,21 +74,25 @@ it('B2 distinguishes temporary Debian advisory identity visibly without claiming
   expect(screen.getByText('TEMP-1234567-ABCDEF · Уведомление Debian (не CVE)')).toBeVisible();
 });
 
-it('labels the source union as contributors, not origins of LOW, and preserves separate source assessments', () => {
-  const page = normalized();
+it.each(['alpine', undefined])('labels the source union separately from the scanner verdict (primary source: %s)', (SeveritySource) => {
+  const page = normalized([raw({ SeveritySource })]);
   expect(page.findings).toHaveLength(1);
   const finding = page.findings[0];
   expect(finding.severity).toBe('LOW');
-  expect(finding.severitySources).toEqual(['alpine', 'nvd']);
+  expect(finding.severitySources).toEqual(SeveritySource ? ['alpine', 'nvd'] : ['alpine', 'nvd', 'unknown']);
   render(<VulnAdvisoryCard finding={finding} />);
   expect(screen.getByText(/Один из источников считает уязвимость критической/)).toBeVisible();
   openSourceDetails();
-  expect(screen.getByText(/Оценка сканера: LOW\. Источники: alpine, nvd/)).toBeVisible();
+  expect(screen.getByText('Оценка сканера: LOW.', { exact: true })).toBeVisible();
+  expect(screen.getByText(
+    `Сводный список источников оценок: alpine, nvd${SeveritySource ? '' : ', неустановленный источник'}.`,
+  )).toBeVisible();
+  expect(screen.getByText(/Источник основной оценки не указан отдельно/)).toBeVisible();
   expect(screen.queryByText(/Источник severity: alpine, nvd/)).toBeNull();
   const nvd = screen.getAllByLabelText('Источник nvd');
   expect(nvd.some(row => within(row).queryByText(/Severity источника: CRITICAL/))).toBe(true);
   expect(nvd.some(row => within(row).queryByText(/Severity источника: LOW/))).toBe(false);
-  expect(finding.findingId).toBe(normalized([raw({ VendorSeverity: undefined })]).findings[0].findingId);
+  expect(finding.findingId).toBe(normalized([raw({ SeveritySource, VendorSeverity: undefined })]).findings[0].findingId);
 });
 
 it('marks merged conflicting severity and fix as non-authoritative compatibility representatives without changing IDs', () => {

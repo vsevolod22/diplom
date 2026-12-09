@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
+  compareBulletinPackage,
   compareCveReassessment,
   compareInventories,
   compareVulnerabilities,
@@ -9,13 +10,23 @@ import {
 } from '@/features/scans/comparison/analysis';
 import { loadScanComparison } from '@/features/scans/comparison/reports';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
-import { compareDemoIds as ids } from '@/shared/api/scans/scanComparisonFixture';
+import { countVulnerabilityIdentifiers } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
+import { compareDemoIds as ids, comparisonFixture } from '@/shared/api/scans/scanComparisonFixture';
+import { parseCurrentStatus } from '@/shared/api/scans/scanTransport';
 
 const loadPair = (a: string = ids.a, b: string = ids.b) =>
   loadScanComparison(fixtureScanTransport, a, b, new AbortController().signal);
 
 const evaluate = (a: ScanSnapshot, b: ScanSnapshot, reevaluating = false) =>
   evaluateReleaseDecision([a, b], compareVulnerabilities(a, b), compareInventories(a, b), reevaluating);
+
+function addCveRows({ status, vuln }: ScanSnapshot, ...rows: NonNullable<ScanSnapshot['vuln']>['rows']) {
+  const coverage = status.perCheck?.vuln;
+  if (!coverage || !vuln) throw new Error('Expected a checked CVE report');
+  vuln.rows.push(...rows);
+  coverage.findingCount = vuln.metadata.findingCount = vuln.rows.length;
+  status.identifierCounts = vuln.metadata.identifierCounts = countVulnerabilityIdentifiers(vuln.rows);
+}
 
 describe('oci-release-v1', () => {
   it('passes when all three rules pass, without requiring Secrets', async () => {
@@ -127,6 +138,63 @@ describe('oci-release-v1', () => {
     });
   });
 
+  it.each([{ reason: 'SCAN_TIMEOUT' }, { errorCode: 'SCAN_FAILED' }])(
+    'does not count a checked SBOM status carrying failure evidence (%o)',
+    async (failure) => {
+      const { status } = comparisonFixture(ids.b);
+      const transport = {
+        ...fixtureScanTransport,
+        get: async (id: string, signal?: AbortSignal) =>
+          id === ids.b
+            ? parseCurrentStatus({
+                ...status,
+                perCheck: { ...status.perCheck, sbom: { ...status.perCheck.sbom, ...failure } },
+              })
+            : fixtureScanTransport.get(id, signal),
+      };
+      const [a, b] = await loadScanComparison(transport, ids.a, ids.b, new AbortController().signal);
+      expect(b.sbom?.rows.length).toBeGreaterThan(0);
+      expect(b.status.perCheck?.sbom).toMatchObject({ outcome: 'checked', ...failure });
+      const inventory = compareInventories(a, b);
+      expect(inventory).toEqual({ reason: expect.stringContaining('статус «проверено» противоречит') });
+
+      expect(evaluate(a, b)).toMatchObject({
+        outcome: 'INDETERMINATE',
+        cve: { outcome: 'PASS' },
+        user: { outcome: 'PASS' },
+        coverage: {
+          outcome: 'INDETERMINATE',
+          reason: 'Не подтверждены обязательные данные для сравнения: SBOM.',
+          facts: { cveComparable: true, sbomComparable: false, userComparable: true },
+        },
+      });
+      const query = { ecosystem: 'npm', name: 'example-parser', version: '1.0.0' } as const;
+      expect(compareBulletinPackage([a, b], inventory, query)).toMatchObject({
+        kind: 'unavailable',
+        reason: expect.stringContaining('противоречит'),
+      });
+    },
+  );
+
+  it('discards a previously computed CVE delta when one report can no longer be confirmed', async () => {
+    const [a, b] = await loadPair();
+    const cve = compareVulnerabilities(a, b);
+    expect(cve.delta?.removed).toHaveLength(1);
+    b.invalidReports.push('vuln');
+
+    const decision = evaluateReleaseDecision([a, b], cve, compareInventories(a, b), false);
+    expect(decision).toMatchObject({
+      outcome: 'INDETERMINATE',
+      cve: {
+        outcome: 'INDETERMINATE',
+        reason: expect.stringContaining('B: не удалось подтвердить полный отчёт.'),
+      },
+      coverage: { outcome: 'INDETERMINATE', facts: { cveComparable: false } },
+      noLongerDetected: 0,
+    });
+    expect(decision?.cve).not.toHaveProperty('facts');
+  });
+
   it('counts high and critical rows in a repeated B-only CVE key and keeps the example stable', async () => {
     const [a, b] = await loadPair();
     const added = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1003');
@@ -144,7 +212,7 @@ describe('oci-release-v1', () => {
       installedVersion: '3.0.0',
       severity: 'UNKNOWN' as const,
     };
-    b.vuln.rows.push(repeated, unknown);
+    addCveRows(b, repeated, unknown);
 
     expect(compareVulnerabilities(a, b).delta?.ambiguous).toMatchObject([
       { before: [], after: [added, repeated, unknown] },
@@ -157,7 +225,7 @@ describe('oci-release-v1', () => {
     expect(evaluate(a, b)?.cve).toMatchObject({ example: added, facts: { addedHighCritical: 2 } });
 
     const single = { ...added, findingId: 'single-install', cveId: 'CVE-2099-4567' };
-    b.vuln.rows.push(single);
+    addCveRows(b, single);
     expect(evaluate(a, b)?.cve).toMatchObject({ example: single, facts: { addedHighCritical: 3 } });
   });
 
@@ -167,7 +235,7 @@ describe('oci-release-v1', () => {
       const [a, b] = await loadPair();
       const retained = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1002');
       if (!retained || !b.vuln) throw new Error('Expected a retained CVE fixture');
-      b.vuln.rows.push({ ...retained, findingId: 'second-install', installedVersion: '3.0.0', severity });
+      addCveRows(b, { ...retained, findingId: 'second-install', installedVersion: '3.0.0', severity });
 
       const decision = evaluate(a, b);
       expect(decision).toMatchObject({
@@ -189,7 +257,7 @@ describe('oci-release-v1', () => {
       const added = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1003');
       if (!added || !b.vuln) throw new Error('Expected an added CVE fixture');
       if (kind === 'repeated') {
-        b.vuln.rows.push({ ...added, findingId: 'second-install', installedVersion: '2.0.0' });
+        addCveRows(b, { ...added, findingId: 'second-install', installedVersion: '2.0.0' });
       }
       added.severity = 'UNKNOWN';
 

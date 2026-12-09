@@ -1,7 +1,13 @@
-import { expect, test as base, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import type { AnalystReview, AnalystReviewCommand } from '../src/shared/api/scans/analystReview';
 import { REPORT_AUTOMATION_REVISION } from '../src/shared/api/preferences/reportPreferences';
+import { REPORT_SEVERITIES } from '../src/shared/api/scans/reportView';
 import {
+  checkedAt,
   meta,
+  sbomRows,
+  sbomWire,
   scanId,
   secretWire,
   status,
@@ -55,15 +61,85 @@ const translationFinding: (typeof vulnRows)[number] = {
   },
 };
 
-const test = base.extend<{ failedCheck: boolean; translationDenied: boolean; reportReads: URL[] }>({
+const longPackage = `fixture-${'p'.repeat(120)}`;
+const longInstalled = `1.${'a'.repeat(78)}`;
+const longFixed = `2.${'b'.repeat(78)}`;
+const longAdvisory = `Исходное описание. ${'s'.repeat(440)} Без изменений.`;
+const longReason = `Пересмотреть после проверки зависимости.\n${'r'.repeat(420)}`;
+const reviewClock = Date.parse('2026-03-01T23:59:30Z');
+const reviewDate = '2026-03-02';
+const reviewedFinding = {
+  ...translationFinding,
+  packageName: longPackage,
+  installedVersion: longInstalled,
+  fixedVersion: longFixed,
+  advisory: {
+    ...translationFinding.advisory!,
+    assessments: translationFinding.advisory!.assessments.map((assessment) => ({
+      ...assessment,
+      language: 'ru',
+      description: { ...assessment.description, value: longAdvisory },
+    })),
+  },
+};
+const otherFinding = { ...vulnRows[7], cveId: reviewedFinding.cveId, findingId: `vuln-${'e'.repeat(64)}` };
+const reviewTarget = {
+  scanId, findingId: reviewedFinding.findingId, snapshotKey: '1'.repeat(64),
+  digest: status.digest!, platform: status.platform!, checkedAt,
+};
+const otherTarget = { ...reviewTarget, findingId: otherFinding.findingId, snapshotKey: '2'.repeat(64) };
+const reviewPath = (findingId: string) => `${apiPath}/vuln/${findingId}/review`;
+const inventory = [{ ...sbomRows[0], name: longPackage, version: longInstalled }, ...sbomRows.slice(1)];
+const mockCursor = (offset: number) => Buffer.from(
+  JSON.stringify({ v: 1, q: 'b'.repeat(64), r: 'c'.repeat(64), o: offset }),
+).toString('base64url');
+
+function responseGate() {
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => { release = resolve; });
+  return { release, ready };
+}
+
+type AuditState = {
+  enabled: boolean;
+  commands: AnalystReviewCommand[];
+  reviewWrite: ReturnType<typeof responseGate>;
+  sbomPaging: ReturnType<typeof responseGate>;
+};
+
+const test = base.extend<{
+  failedCheck: boolean;
+  translationDenied: boolean;
+  auditReport: boolean;
+  audit: AuditState;
+  reportReads: URL[];
+}>({
+  auditReport: [false, { option: true }],
+  audit: async ({ auditReport }, run) => {
+    const reviewWrite = responseGate();
+    const sbomPaging = responseGate();
+    try {
+      await run({ enabled: auditReport, commands: [], reviewWrite, sbomPaging });
+    } finally {
+      reviewWrite.release();
+      sbomPaging.release();
+    }
+  },
   failedCheck: [false, { option: true }],
   translationDenied: [false, { option: true }],
-  reportReads: async ({ context, baseURL, failedCheck, translationDenied }, run) => {
+  reportReads: async ({ context, baseURL, failedCheck, translationDenied, audit }, run) => {
+    const auditReport = audit.enabled;
     expect(baseURL).toMatch(/^http:\/\/127\.0\.0\.1:(?:4178|4189)$/);
     const origin = new URL(baseURL ?? '').origin;
     const reads: URL[] = [];
     const blocked: string[] = [];
-    const visibleFindings = translationDenied ? [translationFinding, ...vulnRows.slice(1)] : vulnRows;
+    let history: AnalystReview['history'] = [];
+    const visibleFindings = vulnRows.map((row, index) => {
+      if (auditReport && index === 0) return reviewedFinding;
+      if (auditReport && index === 7) return otherFinding;
+      if (translationDenied && index === 0) return translationFinding;
+      return index === 7 ? { ...row, fixedVersion: null } : row;
+    });
     await context.routeWebSocket('**/*', (socket) => socket.close());
     await context.route('**/*', async (route) => {
       const request = route.request();
@@ -74,9 +150,25 @@ const test = base.extend<{ failedCheck: boolean; translationDenied: boolean; rep
         blocked.push(`${request.method()} ${url.origin === origin ? pathname : 'off-origin'}`);
         return route.abort();
       };
-      if (url.origin !== origin || request.method() !== 'GET') return deny();
+      if (url.origin !== origin) return deny();
+      if (auditReport && !url.search && pathname === reviewPath(reviewTarget.findingId) && request.method() === 'POST') {
+        const command = request.postDataJSON() as AnalystReviewCommand;
+        audit.commands.push(command);
+        await audit.reviewWrite.ready;
+        const { decision, reason, reviewOn } = command;
+        history = [{ decision, reason, reviewOn, revision: 1, recordedAt: reviewClock }];
+        return get({ target: reviewTarget, evaluatedAt: reviewClock, state: 'current', revision: 1, history });
+      }
+      if (request.method() !== 'GET') return deny();
       if (!pathname.startsWith('/api/')) return route.continue();
       reads.push(url);
+      if (auditReport && pathname === reviewPath(reviewTarget.findingId)) {
+        const evaluatedAt = history.length ? Date.parse(`${reviewDate}T00:00:00Z`) : reviewClock;
+        return get({ target: reviewTarget, evaluatedAt, state: history.length ? 'due' : 'unreviewed', revision: history.length, history });
+      }
+      if (auditReport && pathname === reviewPath(otherTarget.findingId)) {
+        return get({ target: otherTarget, evaluatedAt: reviewClock, state: 'unreviewed', revision: 0, history: [] });
+      }
       if (pathname === '/api/v1/auth/me') return get(owner);
       if (pathname === '/api/v1/auth/report-preferences') {
         return get({
@@ -91,8 +183,10 @@ const test = base.extend<{ failedCheck: boolean; translationDenied: boolean; rep
           ...status,
           result: null,
           state: failedCheck ? 'partial' : 'completed',
-          checks: ['secret', 'vuln'],
+          checks: auditReport ? ['secret', 'sbom', 'vuln'] : ['secret', 'vuln'],
+          ...(auditReport ? { analystReviewAvailable: true } : {}),
           perCheck: {
+            ...(auditReport ? { sbom: status.perCheck!.sbom } : {}),
             secret: secretCoverage,
             vuln: failedCheck
               ? { check: 'vuln', coverage: 'image', outcome: 'failed', errorCode: 'SCAN_FAILED' }
@@ -127,23 +221,49 @@ const test = base.extend<{ failedCheck: boolean; translationDenied: boolean; rep
             page: meta({ limit, returnedCount: 0, totalCount: null, matchedCount: null }),
           });
         }
-        const findings = visibleFindings.slice(offset, offset + limit);
-        const nextCursor =
-          offset + limit < visibleFindings.length
-            ? Buffer.from(
-                JSON.stringify({ v: 1, q: 'b'.repeat(64), r: 'c'.repeat(64), o: offset + limit }),
-              ).toString('base64url')
-            : null;
+        const selected = params.get('severity')?.split(',');
+        const severity = selected ? REPORT_SEVERITIES.filter((level) => selected.includes(level)) : null;
+        const matched = severity
+          ? visibleFindings.filter((row) => severity.includes(row.severity))
+          : visibleFindings;
+        const findings = matched.slice(offset, offset + limit);
+        const nextCursor = offset + limit < matched.length ? mockCursor(offset + limit) : null;
+        const keys = [reviewTarget, otherTarget].filter((target) => findings.some((row) => row.findingId === target.findingId));
         return get(
           vulnWire({
             os,
             node,
             scannerVersion,
             findings,
+            ...(auditReport ? { analystReviewKeys: Object.fromEntries(keys.map(({ findingId, snapshotKey }) => [findingId, snapshotKey])) } : {}),
             nextCursor,
-            page: meta({ limit, offset, returnedCount: findings.length }),
+            page: meta({
+              limit,
+              offset,
+              returnedCount: findings.length,
+              matchedCount: matched.length,
+              filters: { severity },
+            }),
           }),
         );
+      }
+      if (auditReport && pathname === `${apiPath}/sbom`) {
+        const name = params.get('name');
+        const matched = name ? inventory.filter((item) => item.name.includes(name)) : inventory;
+        if (params.get('view') !== 'report-v1') return get(sbomWire({ components: inventory, nextCursor: null, page: undefined }));
+        const cursor = params.get('cursor');
+        const offset = cursor ? (JSON.parse(Buffer.from(cursor, 'base64url').toString()).o as number) : 0;
+        const components = matched.slice(offset, offset + limit);
+        if (offset > 0) await audit.sbomPaging.ready;
+        return get(sbomWire({
+          components,
+          nextCursor: offset + limit < matched.length ? mockCursor(offset + limit) : null,
+          page: {
+            ...meta({ limit, offset, returnedCount: components.length, matchedCount: matched.length }),
+            sort: 'name:asc',
+            filters: { ecosystem: null, name },
+          },
+        }));
       }
       if (pathname === `${apiPath}/results`) {
         return get(
@@ -219,7 +339,7 @@ const test = base.extend<{ failedCheck: boolean; translationDenied: boolean; rep
       return deny();
     });
     await run(reads);
-    expect(blocked, 'no mutations, provider requests, or unstubbed API calls').toEqual([]);
+    expect(blocked, 'no unstubbed API calls, off-origin requests, or unexpected mutations').toEqual([]);
   },
 });
 
@@ -292,6 +412,231 @@ for (const width of [320, 1280]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
+
+async function expectNoOverflow(container: Locator) {
+  await expect(container).toBeVisible();
+  const { clientWidth, scrollWidth } = await container.evaluate((element) => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+  }));
+  expect.soft(scrollWidth, await container.evaluate((element) => element.className || element.tagName)).toBeLessThanOrEqual(clientWidth);
+}
+
+test.describe('CVE, SBOM, and analyst review on a synthetic report', () => {
+  test.use({ auditReport: true });
+
+  test('keyboard focus survives SBOM loading and CVE/SBOM page boundaries', async ({ page, reportReads, audit }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto(reportPath);
+    const sbom = page.getByLabel('Пакеты SBOM');
+    await sbom.getByText(/Состав образа · найти пакет и его версию/).click();
+    const sbomPager = sbom.getByRole('navigation', { name: 'Пагинация Пакеты · сверху' });
+    const sbomNext = sbomPager.getByRole('button', { name: 'Далее · Пакеты · сверху' });
+    await expect(sbomNext).toBeEnabled();
+    await sbomNext.press('Enter');
+    await expect(sbom.getByText(/Загружаем Пакеты/)).toBeVisible();
+    await expect(sbom.getByText(longPackage, { exact: true })).toBeVisible();
+    await expect(sbomNext).toBeDisabled();
+    await expect(sbomNext, 'pending SBOM').toBeFocused();
+    await page.keyboard.press('Space');
+    audit.sbomPaging.release();
+    await expect(sbom.getByText('Строки 26–30')).toBeVisible();
+    await expect(sbomNext).toBeDisabled();
+    await expect(sbomNext, 'last SBOM page').toBeFocused();
+    await page.keyboard.press('Enter');
+    expect(reportReads.filter((url) => url.pathname === `${apiPath}/sbom` && url.searchParams.has('cursor'))).toHaveLength(1);
+
+    const vuln = page.getByRole('region', { name: 'Результаты Уязвимости' });
+    const cvePager = vuln.getByRole('navigation', { name: 'Пагинация Уязвимости · сверху' });
+    await cvePager.getByRole('button', { name: 'Страница 5' }).press('Enter');
+    await expect(vuln.getByText('Строки 29–30')).toBeVisible();
+    const cvePrevious = cvePager.getByRole('button', { name: 'Предыдущая страница' });
+    await cvePrevious.press('Enter');
+    await expect(vuln.getByText('Строки 22–28')).toBeVisible();
+    const cveNext = cvePager.getByRole('button', { name: 'Следующая страница' });
+    await cveNext.press('Enter');
+    await expect(vuln.getByText('Строки 29–30')).toBeVisible();
+    await expect(cveNext).toBeDisabled();
+    await expect(cveNext, 'last CVE page').toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(cvePager.getByRole('button', { name: 'Страница 5' })).toBeFocused();
+    await expect(cveNext).toHaveAttribute('disabled', '');
+  });
+
+  for (const width of [320, 1280]) {
+    test(`keeps original package and advisory text readable at ${width}px`, async ({ page, reportReads }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(reportPath);
+      const vuln = page.getByRole('region', { name: 'Результаты Уязвимости' });
+      const row = vuln.getByRole('listitem').filter({ hasText: longPackage });
+      const advisorySummary = row.getByText('Подробности · описание уязвимости и источники', { exact: true });
+      await expect(advisorySummary).toBeVisible();
+      await advisorySummary.click();
+      const advisory = row.getByLabel('Источник nvd');
+      await expect(advisory).toContainText(longAdvisory);
+      await expect(row.getByText(longInstalled, { exact: true })).toBeVisible();
+      await expect(row.getByText(longFixed, { exact: true })).toBeVisible();
+      await expectNoOverflow(row);
+      for (const version of [longInstalled, longFixed]) {
+        await expectNoOverflow(row.getByText(version, { exact: true }));
+      }
+      await expectNoOverflow(advisory);
+
+      const sbom = page.getByLabel('Пакеты SBOM');
+      await sbom.getByText(/Состав образа · найти пакет и его версию/).click();
+      await expect(sbom.getByRole('listitem').filter({ hasText: longPackage })).toContainText(longInstalled);
+      await sbom.getByText('Сведения о составе пакетов').click();
+      await sbom.getByText('Фильтры и сортировка · Пакеты', { exact: true }).click();
+      const search = sbom.getByRole('combobox', { name: 'Название пакета' });
+      const option = sbom.getByRole('option', { name: new RegExp(longPackage) });
+      await search.fill('fixture-');
+      await search.press('ArrowDown');
+      await expect(option).toHaveAttribute('aria-selected', 'true');
+      await expectNoOverflow(sbom.getByRole('listbox', { name: 'Пакеты на текущей странице' }));
+      await search.press('Enter');
+      await expect(search).toHaveValue(longPackage);
+      expect(reportReads.some((url) => url.pathname === `${apiPath}/sbom` && url.searchParams.has('name'))).toBe(false);
+      await sbom.getByRole('button', { name: 'Найти пакет' }).click();
+      const appliedName = sbom.getByText(`Применённое название пакета: ${longPackage}`, { exact: true });
+      await expect(appliedName).toBeVisible();
+      await expect(sbom.getByRole('listitem').filter({ hasText: longPackage })).toContainText(longInstalled);
+      expect(reportReads.filter((url) => url.pathname === `${apiPath}/sbom` && url.searchParams.has('name')).map((url) => url.searchParams.get('name'))).toEqual([longPackage]);
+      await expectNoOverflow(sbom);
+      await expectNoOverflow(appliedName);
+      await expectNoOverflow(page.locator('html'));
+
+      const download = page.waitForEvent('download');
+      await sbom.getByRole('button', { name: 'Скачать полный SBOM (JSON)' }).click();
+      const saved = await download;
+      expect(saved.suggestedFilename()).toBe(`sbom-${scanId}.json`);
+      expect(JSON.parse(await readFile(await saved.path(), 'utf8'))).toMatchObject({
+        componentCount: inventory.length,
+        components: inventory,
+      });
+    });
+
+    test(`review stays bound to its finding across pending, expiry and pagination at ${width}px`, async ({ page, reportReads, audit }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.clock.install({ time: new Date(reviewClock) });
+      await page.goto(reportPath);
+      const vuln = page.getByRole('region', { name: 'Результаты Уязвимости' });
+      const review = vuln.getByRole('listitem').filter({ hasText: longPackage }).locator('.finding-analyst-review');
+      const originalFacts = vuln.getByRole('listitem').filter({ hasText: longPackage }).locator('.scan-vuln-row__facts');
+      const triage = vuln.getByRole('region', { name: 'Приоритет разбора · текущая страница' });
+      await expect(originalFacts).toContainText(longInstalled);
+      const facts = await originalFacts.innerText();
+      const counts = await triage.innerText();
+      expect(reportReads.some((url) => url.pathname.endsWith('/review'))).toBe(false);
+      await review.locator('summary').press('Enter');
+      await expect(review.getByRole('status')).toHaveText('Решение ещё не принято.');
+      const decision = review.getByRole('combobox', { name: 'Решение', exact: true });
+      await decision.press('Enter');
+      await page.getByRole('option', { name: 'Временное исключение' }).click();
+      await expect(decision).toContainText('Временное исключение');
+      await expectNoOverflow(review);
+      await expectNoOverflow(decision.locator(':scope > span').first());
+      const reason = review.getByRole('textbox', { name: 'Причина' });
+      const date = review.getByLabel('Дата пересмотра (UTC)');
+      await reason.fill(longReason);
+      await date.fill(reviewDate);
+      const save = review.getByRole('button', { name: 'Сохранить решение' });
+      await save.press('Enter');
+      await expect(review.getByRole('status')).toHaveText('Сохраняем решение…');
+      await expect(save).toBeDisabled();
+      await expect(save).toBeFocused();
+      await expect(reason).toHaveValue(longReason);
+      await expect(reason).toHaveAttribute('readonly', '');
+      await expect(date).toHaveValue(reviewDate);
+      await save.press('Space');
+      const refresh = review.getByRole('button', { name: 'Обновить историю' });
+      await expect(refresh).toBeDisabled();
+      await page.keyboard.press('Tab');
+      await expect(refresh).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => audit.commands).toEqual([{
+        expectedRevision: 0, snapshotKey: reviewTarget.snapshotKey, decision: 'exception', reason: longReason, reviewOn: reviewDate,
+      }]);
+      expect(reportReads.filter((url) => url.pathname === reviewPath(reviewTarget.findingId))).toHaveLength(1);
+      audit.reviewWrite.release();
+      await expect(review.getByRole('status')).toContainText('Действует временное исключение.');
+      await expect(refresh).toBeFocused();
+      const history = review.getByRole('list', { name: 'История решений' });
+      await expect(history.getByText(longReason, { exact: true })).toBeVisible();
+      expect(await history.locator('.finding-analyst-review__reason').textContent()).toBe(longReason);
+      await expectNoOverflow(history);
+      await expectNoOverflow(review);
+      await expectNoOverflow(page.locator('html'));
+      await page.clock.fastForward(30_000);
+      await expect(review.getByRole('status')).toContainText('Срок пересмотра наступил.');
+      await expect(review.getByRole('status')).not.toContainText('Действует временное исключение.');
+      await expect(history.getByText(longReason, { exact: true })).toBeVisible();
+      expect(await originalFacts.innerText()).toBe(facts);
+      expect(await triage.innerText()).toBe(counts);
+
+      const pager = vuln.getByRole('navigation', { name: 'Пагинация Уязвимости · сверху' });
+      await pager.getByRole('button', { name: 'Следующая страница' }).click();
+      const other = vuln.getByRole('listitem').filter({ hasText: otherFinding.packageName });
+      await expect(other).toContainText(reviewedFinding.cveId);
+      const otherReview = other.locator('.finding-analyst-review');
+      await otherReview.locator('summary').click();
+      await expect(otherReview.getByRole('status')).toHaveText('Решение ещё не принято.');
+      await expect(otherReview.getByRole('textbox', { name: 'Причина' })).toHaveValue('');
+      await expect(otherReview.getByRole('list', { name: 'История решений' })).toHaveCount(0);
+      await pager.getByRole('button', { name: 'Предыдущая страница' }).click();
+      await review.locator('summary').click();
+      await expect(review.getByRole('status')).toHaveText('Срок пересмотра наступил.');
+      await expect(history.getByText(longReason, { exact: true })).toBeVisible();
+      await expect(originalFacts).toContainText(longFixed);
+      expect(reportReads.filter((url) => url.pathname.endsWith('/review')).map((url) => url.pathname)).toEqual([
+        reviewPath(reviewTarget.findingId), reviewPath(otherTarget.findingId), reviewPath(reviewTarget.findingId),
+      ]);
+      expect(audit.commands).toHaveLength(1);
+    });
+  }
+});
+
+test('CVE triage counts only the displayed page of the active filter', async ({ page, reportReads }) => {
+  await page.goto(reportPath);
+  const vuln = page.getByRole('region', { name: 'Результаты Уязвимости' });
+  const triage = vuln.getByRole('region', { name: 'Приоритет разбора · текущая страница' });
+  const pager = vuln.getByRole('navigation', { name: 'Пагинация Уязвимости · сверху' });
+  const rows = vuln.getByRole('list', { name: 'Находки Уязвимости' }).getByRole('listitem');
+
+  await expect(triage).toContainText('Высокая или критическая оценка, версия сообщена: 7');
+  await expect(triage).toContainText('Уточнить версию или оценку: 0');
+  await expect(triage).toContainText('Только показанные строки с учётом фильтров');
+  await expect(rows.first()).toContainText(vulnRows[0].cveId);
+  const vulnReads = () => reportReads.filter((url) => url.pathname === `${apiPath}/vuln`);
+  const otherReads = () => vulnReads().filter((url) => url.searchParams.get('view') !== 'report-v1').map(String);
+  const initialOtherReads = otherReads();
+  await pager.getByRole('button', { name: 'Следующая страница' }).click();
+  await expect(triage).toContainText('Высокая или критическая оценка, версия сообщена: 6');
+  await expect(triage).toContainText('Уточнить версию или оценку: 1');
+  await expect(rows.first()).toContainText(vulnRows[7].cveId);
+  await expect(rows.first()).toContainText('Приоритет разбора: Уточнить версию или оценку.');
+
+  await vuln.getByText('Фильтры и сортировка · Уязвимости').click();
+  await vuln.getByRole('combobox', { name: 'Уровень опасности · Уязвимости' }).click();
+  await page.getByRole('option', { name: 'Критический', exact: true }).click();
+  await expect(triage).toContainText('Высокая или критическая оценка, версия сообщена: 7');
+  await pager.getByRole('button', { name: 'Следующая страница' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(triage).toContainText('Высокая или критическая оценка, версия сообщена: 0');
+  await expect(triage).toContainText('Уточнить версию или оценку: 1');
+
+  await vuln.getByRole('button', { name: 'Опасность неизвестна', exact: true }).click();
+  await expect(vuln.getByText('По выбранному фильтру находок нет.', { exact: false })).toBeVisible();
+  await expect(triage).toHaveCount(0);
+  expect(otherReads()).toEqual(initialOtherReads);
+  const pageReads = vulnReads().filter((url) => url.searchParams.get('view') === 'report-v1');
+  expect(pageReads.map((url) => url.searchParams.get('severity'))).toEqual([
+    null,
+    null,
+    'CRITICAL',
+    'CRITICAL',
+    'UNKNOWN',
+  ]);
+});
 
 test('initial deep links, overview links, and Back/Forward reveal and focus the correct anchors', async ({
   page,
@@ -477,6 +822,7 @@ test.describe('partial report', () => {
     await expect(page.getByRole('tablist')).toHaveCount(0);
     await expect(page.getByRole('tabpanel')).toHaveCount(0);
     await expect(page.getByText('Не удалось проверить уязвимости', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Приоритет разбора · текущая страница' })).toHaveCount(0);
     await expect(page.getByRole('list', { name: 'Исходы проверок' })).toContainText('Сбой · не проверено');
     expect(reportReads.some((url) => url.pathname === `${apiPath}/llm/summary`)).toBe(false);
   });

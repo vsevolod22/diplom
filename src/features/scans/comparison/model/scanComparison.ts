@@ -1,12 +1,6 @@
 import { coverageLabel } from '@/features/scans/report/outcomeLabel';
 import { isSavedScan, pinnedTarget } from '@/features/saved-report/target';
-import type {
-  Check,
-  Dataset,
-  SbomMetadata,
-  SbomRow,
-  VulnMetadata,
-} from '@/features/saved-report';
+import type { Check, Dataset, SbomMetadata, SbomRow, VulnMetadata } from '@/features/saved-report';
 import { isCveId } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { ScanStatus, VulnFinding } from '@/shared/api/scans/scanTransport';
 import type { SavedSeverityEvidence } from './scanSeverityEvidence';
@@ -23,15 +17,7 @@ export type ScanSnapshot = {
   invalidReports: Check[];
 };
 
-// For archive reports the saved check-set version identifies the worker and its normalizers as a bundle.
-// The standalone projection has no such marker. Do not infer it from the scanner version or a target/tag.
-function commonReason(a: ScanSnapshot, b: ScanSnapshot, check: Check): string | null {
-  const targetA = pinnedTarget(a.status);
-  const targetB = pinnedTarget(b.status);
-  if (!targetA || !targetB) return 'Не подтверждена закреплённая цель одной из проверок.';
-  if (targetA.repository !== targetB.repository) return 'Проверки относятся к разным репозиториям.';
-  if (targetA.platform !== targetB.platform) return 'Платформы сборок различаются.';
-  if (!isSavedScan(a.status) || !isSavedScan(b.status)) return 'Одна из проверок ещё не завершена.';
+export function comparisonReportGap(a: ScanSnapshot, b: ScanSnapshot, check: Check): string | null {
   for (const [side, snapshot] of [
     ['A', a],
     ['B', b],
@@ -40,13 +26,45 @@ function commonReason(a: ScanSnapshot, b: ScanSnapshot, check: Check): string | 
     if (coverage?.outcome !== 'checked') {
       return `${side}: ${!coverage && snapshot.status.checks && !snapshot.status.checks.includes(check) ? 'Категория не запрашивалась' : coverageLabel(coverage)}.`;
     }
+    // Older coverage projections can carry a failure reason or error even with a checked outcome.
+    if (coverage.reason !== undefined || coverage.errorCode != null) {
+      return `${side}: статус «проверено» противоречит сохранённой причине или коду ошибки.`;
+    }
     if (!coverage.scannerVersion || !coverage.checksVersion) {
       return `${side}: не сохранена версия сканера или набора проверок и нормализации.`;
     }
-    if (snapshot.invalidReports.includes(check) || !snapshot[check]) {
+    const report = snapshot[check];
+    if (!report || snapshot.invalidReports.includes(check)) {
       return `${side}: не удалось подтвердить полный отчёт. Повторите загрузку.`;
     }
+    // The reader validates pagination; here verify that the projected rows still match both totals.
+    // CVE's total includes TEMP/DLA; SBOM's total counts component rows, not distinct package names.
+    const [statusCount, reportCount] =
+      check === 'vuln'
+        ? [coverage.findingCount, snapshot.vuln?.metadata.findingCount]
+        : [coverage.componentCount, snapshot.sbom?.metadata.componentCount];
+    if (
+      report.rows.length !== statusCount ||
+      report.rows.length !== reportCount ||
+      (check === 'sbom' && reportCount === 0)
+    ) {
+      return `${side}: число строк не соответствует полному отчёту. Повторите загрузку.`;
+    }
   }
+  return null;
+}
+
+// The saved check-set version identifies the worker and its normalizers as a bundle.
+function commonReason(a: ScanSnapshot, b: ScanSnapshot, check: Check): string | null {
+  const targetA = pinnedTarget(a.status);
+  const targetB = pinnedTarget(b.status);
+  if (!targetA || !targetB) return 'Не подтверждена закреплённая цель одной из проверок.';
+  if (targetA.repository !== targetB.repository) return 'Проверки относятся к разным репозиториям.';
+  if (targetA.platform !== targetB.platform) return 'Платформы сборок различаются.';
+  if (!isSavedScan(a.status) || !isSavedScan(b.status)) return 'Одна из проверок ещё не завершена.';
+  const gap = comparisonReportGap(a, b, check);
+  if (gap) return gap;
+
   const left = a.status.perCheck?.[check];
   const right = b.status.perCheck?.[check];
   if (

@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { ScanLedger } from '../ledger/ledger.js';
+import { findingReviewBasis, isReviewableFinding, reviewTarget, type ReviewPinned } from '../ledger/finding-review.js';
 import { persistedFailureDetail } from '../oci/image-failure.js';
 import type { Identity } from '../security/identity.js';
 import type { ArchiveScanReport } from '../worker/archive-scan-worker.js';
@@ -20,7 +21,7 @@ export function policyMetadata(evidence: CveDbEvidence) {
 type LegacyReportPage = ReturnType<ScanReportReader['results' | 'sbom' | 'vuln']>;
 
 export class ScanReportReader {
-  constructor(private readonly getLedger: () => ScanLedger) {}
+  constructor(private readonly getLedger: () => ScanLedger, private readonly findingReviewsEnabled: () => boolean = () => false) {}
 
   report(
     identity: Identity,
@@ -42,7 +43,9 @@ export class ScanReportReader {
       const source = ledger.readReportSnapshot(() => {
         const scan = ledger.snapshot(scanId, identity.subject);
         if (!scan) throw new NotFoundException();
-        const report = this.loadReportView(ledger, identity, scanId, kind);
+        const reviewPinned = kind === 'vuln' && scan.state === 'completed' && this.findingReviewsEnabled()
+          ? ledger.pinnedTarget(scanId, identity.subject) : undefined;
+        const report = this.loadReportView(ledger, identity, scanId, kind, reviewPinned);
         return { ...report, snapshot: { scan, report: report.snapshot } };
       });
       const context = { subject: identity.subject, scanId };
@@ -56,7 +59,12 @@ export class ScanReportReader {
           source.snapshot,
           source.report.outcome === 'checked',
         );
-        return { ...source.report, findings: items, ...paging };
+        const page = { ...source.report, findings: items, ...paging };
+        const basis = source.reviewBasis;
+        if (!basis) return page;
+        const analystReviewKeys = Object.fromEntries(items.filter(row => isReviewableFinding(scanId, row))
+          .map(row => [row.findingId, reviewTarget(basis, row).snapshotKey] as const));
+        return { ...page, analystReviewKeys };
       }
       if (source.kind === 'sbom') {
         const query = parseReportQuery('sbom', rawQuery);
@@ -88,7 +96,7 @@ export class ScanReportReader {
     }
   }
 
-  private loadReportView(ledger: ScanLedger, identity: Identity, scanId: string, kind: ReportKind) {
+  private loadReportView(ledger: ScanLedger, identity: Identity, scanId: string, kind: ReportKind, reviewPinned?: ReviewPinned) {
     const archive = ledger.archiveResult(scanId, identity.subject);
     const archiveSnapshot = archive && {
       receipt: archive.receipt,
@@ -138,7 +146,7 @@ export class ScanReportReader {
                     }
                   : {}),
               };
-        return { kind, report, snapshot: archiveSnapshot };
+        return { kind, report, snapshot: archiveSnapshot, reviewBasis: findingReviewBasis(scanId, reviewPinned, { archive })?.basis };
       }
       const dataset = ledger.vulnDataset(scanId, identity.subject);
       if (!dataset) throw new NotFoundException();
@@ -148,6 +156,7 @@ export class ScanReportReader {
         kind,
         report: { ...report, ...(dbEvidence ? policyMetadata(dbEvidence) : {}) },
         snapshot: dataset,
+        reviewBasis: findingReviewBasis(scanId, reviewPinned, { dataset })?.basis,
       };
     }
     if (kind === 'sbom') {

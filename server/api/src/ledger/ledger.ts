@@ -4,6 +4,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { scans } from './schema.js';
+import { appendFindingReview, FindingReviewError, findingReviewBasis, initFindingReviews, isReviewableFinding,
+  readFindingReview, reviewTarget, validReviewIds, type FindingReview, type ReviewPinned, type ReviewTarget } from './finding-review.js';
 import { MAX_FINDINGS, type SecretFinding } from '../worker/secret-findings.js';
 import type { ImageSbom, SbomComponent } from '../worker/cyclonedx-components.js';
 import { MAX_VULN_FINDINGS, PUBLIC_VULN_SOURCES, type VulnFinding } from '../worker/vuln-findings.js';
@@ -212,20 +214,26 @@ type ClaimRow = { scanId: string; registry: string; repository: string; digest: 
 export class ScanLedger {
   private readonly db: Database.Database;
   private readonly orm: ReturnType<typeof drizzle>;
+  readonly supportsFindingReviews: boolean;
 
-  constructor(filename: string, private readonly clock: () => number = () => Date.now()) {
+  constructor(filename: string, private readonly clock: () => number = () => Date.now(),
+    options: { initializeFindingReviews?: boolean } = {}) {
     this.db = new Database(filename, { timeout: 5000 });
     try {
       this.db.pragma('journal_mode = WAL');
       this.db.pragma('foreign_keys = ON');
       this.db.pragma('busy_timeout = 5000');
-      const version = Number(this.db.pragma('user_version', { simple: true }));
-      if (version > 15 || version < 0) throw new Error('Unsupported ledger version');
+      const readVersion = () => Number(this.db.pragma('user_version', { simple: true }));
       // FK enforcement must be toggled outside a transaction for SQLite's table rebuild.
       // Check the rebuilt references before commit, then restore enforcement afterward.
-      if (version < 9) this.db.pragma('foreign_keys = OFF');
+      if (readVersion() < 9) this.db.pragma('foreign_keys = OFF');
       // This is the sole migrator. v2 is an existing baseline; do not run drizzle-kit push.
-      this.immediate(() => {
+      this.supportsFindingReviews = this.immediate(() => {
+        // Another process may have initialized this file while this connection waited for the lock.
+        const version = readVersion();
+        if (version < 0 || version > 16 || version === 16 && !this.db.prepare(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scan_finding_review_events'").get())
+          throw new Error('Unsupported ledger version');
         if (version === 0) {
           const existing = this.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('scans','outbox')").all();
           if (existing.length) throw new Error('Unversioned ledger with existing tables');
@@ -426,8 +434,12 @@ export class ScanLedger {
             PRIMARY KEY(scan_id,attempt,lease_token,check_name)
           ); PRAGMA user_version = 15;
         `);
+        // Deploy/recovery is pinned to v15. Only a fresh, explicitly opted-in ledger starts at v16.
+        const createReviewSchema = version === 0 && options.initializeFindingReviews === true;
+        if (createReviewSchema) initFindingReviews(this.db);
         if ((this.db.pragma('foreign_key_check') as unknown[]).length)
           throw new Error('Ledger migration foreign key mismatch');
+        return createReviewSchema || version === 16;
       });
       this.db.pragma('foreign_keys = ON');
       this.orm = drizzle(this.db);
@@ -1222,6 +1234,39 @@ export class ScanLedger {
     const findings = dataset.findings.slice(cursor, cursor + limit);
     return { ...dataset, findings,
       nextCursor: cursor + findings.length < dataset.findingCount ? cursor + findings.length : null };
+  }
+
+  private findingReviewRow(scanId: string, findingId: string, subject: string) {
+    if (!this.supportsFindingReviews) throw new FindingReviewError('unavailable');
+    if (!validReviewIds(scanId, findingId)) throw new FindingReviewError('not_found');
+    const pinned = this.db.prepare(`SELECT registry, repository, digest, platform FROM scans
+      WHERE id = ? AND subject = ? AND state = 'completed'`).get(scanId, subject) as ReviewPinned | undefined;
+    if (!pinned) throw new FindingReviewError('not_found');
+
+    const archive = this.archiveResult(scanId, subject);
+    const source = findingReviewBasis(scanId, pinned, archive?.vuln ? { archive } : { dataset: this.loadVulnDataset(scanId, subject) });
+    const finding = source?.findings.find(row => row.findingId === findingId);
+    if (!source || !finding || !isReviewableFinding(scanId, finding)) throw new FindingReviewError('not_found');
+    return { basis: source.basis, finding };
+  }
+
+  private findingReviewTarget(scanId: string, findingId: string, subject: string): ReviewTarget {
+    const { basis, finding } = this.findingReviewRow(scanId, findingId, subject);
+    return reviewTarget(basis, finding);
+  }
+
+  checkFindingReviewAccess(scanId: string, findingId: string, subject: string): void {
+    this.readReportSnapshot(() => { this.findingReviewRow(scanId, findingId, subject); });
+  }
+
+  findingReview(scanId: string, findingId: string, subject: string): FindingReview {
+    return this.readReportSnapshot(() =>
+      readFindingReview(this.db, this.findingReviewTarget(scanId, findingId, subject), this.clock()));
+  }
+
+  appendFindingReview(scanId: string, findingId: string, subject: string, body: unknown): FindingReview {
+    return this.immediate(() =>
+      appendFindingReview(this.db, this.findingReviewTarget(scanId, findingId, subject), subject, body, this.clock()));
   }
 
   // DEFERRED read snapshots never acquire an IMMEDIATE writer transaction.

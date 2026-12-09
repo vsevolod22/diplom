@@ -6,6 +6,7 @@ import { ScanFindingFollowup } from '@/features/scans/comparison/presentation';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { VulnAdvisoryCard } from '@/features/scans/report/advisory';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
+import { countVulnerabilityIdentifiers } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import {
   compareDemoIds as ids,
   compareDemoSbom,
@@ -36,6 +37,19 @@ function checkedSnapshot(id: string) {
   const item = snapshot(id);
   if (!item.vuln) throw new Error('Expected a checked CVE fixture');
   return { ...item, vuln: item.vuln };
+}
+
+function syncCveCounts({ status, vuln }: ReturnType<typeof checkedSnapshot>) {
+  const coverage = status.perCheck?.vuln;
+  if (!coverage) throw new Error('Expected a checked CVE status');
+  coverage.findingCount = vuln.metadata.findingCount = vuln.rows.length;
+  status.identifierCounts = vuln.metadata.identifierCounts = countVulnerabilityIdentifiers(vuln.rows);
+}
+
+function syncSbomCounts({ status, sbom }: ReturnType<typeof snapshot>) {
+  const coverage = status.perCheck?.sbom;
+  if (!coverage) throw new Error('Expected a checked SBOM status');
+  coverage.componentCount = sbom.metadata.componentCount = sbom.rows.length;
 }
 
 function evidence(name: 'CVE' | 'SBOM') {
@@ -167,11 +181,12 @@ describe('focused finding comparison', () => {
       const a = checkedSnapshot(ids.a);
       const b = checkedSnapshot(ids.b);
       const finding = a.vuln.rows[1];
-      const dataset = side === 'A' ? a.vuln : b.vuln;
-      dataset.rows = [
-        ...dataset.rows,
+      const item = side === 'A' ? a : b;
+      item.vuln.rows = [
+        ...item.vuln.rows,
         { ...finding, findingId: 'other-instance', installedVersion: '9.9.9' },
       ];
+      syncCveCounts(item);
       render(<ScanFindingFollowup a={a} b={b} findingId={finding.findingId} />);
       expect(evidence('CVE').getByText(/Несколько записей этой CVE/)).toBeVisible();
       expect(evidence('CVE').queryByText(cveAfter)).not.toBeInTheDocument();
@@ -183,6 +198,7 @@ describe('focused finding comparison', () => {
     const a = checkedSnapshot(ids.a);
     const b = checkedSnapshot(ids.b);
     b.sbom.rows = [...b.sbom.rows, { ecosystem: 'npm', name: 'example-web', version: '3.0.0' }];
+    syncSbomCounts(b);
     render(<ScanFindingFollowup a={a} b={b} findingId={a.vuln.rows[0].findingId} />);
     expect(evidence('CVE').getByText(notDetected)).toBeVisible();
     expect(evidence('SBOM').getByText(/В SBOM есть несколько записей/)).toBeVisible();
@@ -207,6 +223,33 @@ describe('focused finding comparison', () => {
     expect(evidence('SBOM').queryByText(absentSbom)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['vuln', 'CVE', notDetected, cveAfter],
+    ['sbom', 'SBOM', absentSbom, sbomAfter],
+  ] as const)('does not infer absence after losing one %s row from B', (check, name, absent, after) => {
+    const a = checkedSnapshot(ids.a);
+    const b = checkedSnapshot(ids.b);
+    const finding = a.vuln.rows[1];
+    const originalCount = b[check].rows.length;
+    if (check === 'vuln') {
+      b.vuln.rows = b.vuln.rows.filter((row) => row.cveId !== finding.cveId);
+    } else {
+      b.sbom.rows = b.sbom.rows.filter(
+        (row) => row.ecosystem !== finding.ecosystem || row.name !== finding.packageName,
+      );
+    }
+    expect(b[check].rows).toHaveLength(originalCount - 1);
+    expect(b[check].rows.length).toBeGreaterThan(0);
+
+    render(<ScanFindingFollowup a={a} b={b} findingId={finding.findingId} />);
+    const partial = evidence(name);
+    expect(partial.getByText('Несопоставимо.')).toBeVisible();
+    expect(partial.getByText(/число строк не соответствует полному отчёту/)).toBeVisible();
+    expect(partial.queryByText(absent)).not.toBeInTheDocument();
+    expect(partial.queryByText(after)).not.toBeInTheDocument();
+    expect(evidence(name === 'CVE' ? 'SBOM' : 'CVE').getByText('2.0.0')).toBeVisible();
+  });
+
   it('matches package name case and ecosystem exactly and does not use A’s finding ID in B', () => {
     const a = checkedSnapshot(ids.a);
     const b = checkedSnapshot(ids.b);
@@ -219,6 +262,8 @@ describe('focused finding comparison', () => {
       { ecosystem: 'npm', name: 'Example-Web', version: '4.0.0' },
       { ecosystem: 'deb', name: finding.packageName, version: '5.0.0' },
     ];
+    syncCveCounts(b);
+    syncSbomCounts(b);
     render(<ScanFindingFollowup a={a} b={b} findingId={finding.findingId} />);
     expect(evidence('CVE').getByText(notDetected)).toBeVisible();
     expect(evidence('SBOM').getByText('1.0.0')).toBeVisible();

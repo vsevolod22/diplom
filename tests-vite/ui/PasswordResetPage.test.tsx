@@ -118,7 +118,7 @@ it('describes the mismatch on the confirmation field and focuses it without send
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${resetApi}/status`]);
 });
 
-it.each(['kept', 'blurred by disabling', 'moved', 'moved then blurred'] as const)(
+it.each(['kept', 'body fallback', 'moved', 'moved then blurred'] as const)(
   'handles an invalid reset token when submission focus was %s',
   async (focus) => {
     let resolveConfirmation!: (response: Response) => void;
@@ -135,9 +135,10 @@ it.each(['kept', 'blurred by disabling', 'moved', 'moved then blurred'] as const
     await user.type(screen.getByLabelText('Новый пароль', { exact: true }), newPassword);
     await user.type(screen.getByLabelText('Повторите новый пароль'), newPassword);
     await user.click(submit);
-    expect(submit).toBeDisabled();
-    if (focus === 'blurred by disabling') {
-      // Model the browser's body fallback; jsdom keeps focus on the disabled field.
+    expect(submit).toHaveAttribute('aria-disabled', 'true');
+    expect(submit).toHaveFocus();
+    if (focus === 'body fallback') {
+      // Model the browser's body fallback when the form becomes unavailable.
       const readActiveElement = Object.getOwnPropertyDescriptor(Document.prototype, 'activeElement')!.get!;
       vi.spyOn(document, 'activeElement', 'get').mockImplementation(() => {
         const active = readActiveElement.call(document) as Element | null;
@@ -158,7 +159,7 @@ it.each(['kept', 'blurred by disabling', 'moved', 'moved then blurred'] as const
     expect(requestNew).toHaveAttribute('href', '/forgot-password');
     expect(screen.getByText(mailboxHint)).toBeVisible();
     expect(submit).toBeDisabled();
-    if (focus === 'kept' || focus === 'blurred by disabling') expect(requestNew).toHaveFocus();
+    if (focus === 'kept' || focus === 'body fallback') expect(requestNew).toHaveFocus();
     else if (focus === 'moved') expect(signIn).toHaveFocus();
     else expect(document.body).toHaveFocus();
     expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method ?? 'GET'])).toEqual([

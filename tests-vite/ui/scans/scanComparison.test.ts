@@ -4,15 +4,25 @@ import {
   compareCveReassessment,
   compareInventories,
   compareVulnerabilities,
+  evaluateReleaseDecision,
+  type ScanSnapshot,
 } from '@/features/scans/comparison/analysis';
 import { loadScanComparison, ScanPairUnavailable } from '@/features/scans/comparison/reports';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
+import { countVulnerabilityIdentifiers } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import { compareDemoIds as ids } from '@/shared/api/scans/scanComparisonFixture';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 
 const signal = () => new AbortController().signal;
 const snapshots = () => loadScanComparison(fixtureScanTransport, ids.a, ids.b, signal());
+
+function attestCveRows({ status, vuln }: ScanSnapshot) {
+  const coverage = status.perCheck?.vuln;
+  if (!coverage || !vuln) throw new Error('Expected a checked CVE report');
+  coverage.findingCount = vuln.metadata.findingCount = vuln.rows.length;
+  status.identifierCounts = vuln.metadata.identifierCounts = countVulnerabilityIdentifiers(vuln.rows);
+}
 
 function pagedFixture(
   fault?: 'repeat' | 'offset' | 'total' | 'metadata' | 'wrong-image' | 'duplicate' | 'filter',
@@ -79,6 +89,65 @@ describe('saved Docker comparison', () => {
     expect(compareInventories(b, a).delta?.removed).toEqual(sbom.delta?.added);
   });
 
+  it.each(['vuln', 'sbom'] as const)('rejects a partial %s row set despite checked status', async (check) => {
+    const [a, b] = await snapshots();
+    const report = b[check];
+    if (!report) throw new Error('Expected a complete report');
+    const compare = check === 'vuln' ? compareVulnerabilities : compareInventories;
+    expect(compare(a, b).delta).toBeDefined();
+    report.rows.pop();
+    expect(report.rows.length).toBeGreaterThan(0);
+
+    const cve = compareVulnerabilities(a, b);
+    const sbom = compareInventories(a, b);
+    expect(check === 'vuln' ? cve : sbom).toEqual({ reason: expect.stringContaining('число строк') });
+    expect((check === 'vuln' ? sbom : cve).delta).toBeDefined();
+    expect(evaluateReleaseDecision([a, b], cve, sbom, false)?.outcome).toBe('INDETERMINATE');
+  });
+
+  it.each(['vuln', 'sbom'] as const)('requires the %s status and report counts to agree', async (check) => {
+    const [a, b] = await snapshots();
+    const status = b.status.perCheck?.[check];
+    const report = b[check];
+    if (!status || !report) throw new Error('Expected a complete report');
+    const countKey = check === 'vuln' ? 'findingCount' : 'componentCount';
+    const compare = check === 'vuln' ? compareVulnerabilities : compareInventories;
+
+    // Rows match the saved status, not the report, and then the converse.
+    Object.assign(report.metadata, { [countKey]: report.rows.length + 1 });
+    expect(compare(a, b).delta).toBeUndefined();
+    Object.assign(report.metadata, { [countKey]: report.rows.length });
+    Object.assign(status, { [countKey]: report.rows.length + 1 });
+    expect(compare(a, b).delta).toBeUndefined();
+  });
+
+  it('accepts a complete checked-zero CVE result in both reports', async () => {
+    const [a, b] = await snapshots();
+    for (const snapshot of [a, b]) {
+      const report = snapshot.vuln;
+      if (!report) throw new Error('Expected a complete CVE report');
+      report.rows = [];
+      attestCveRows(snapshot);
+    }
+    const cve = compareVulnerabilities(a, b);
+    expect(cve).toEqual({
+      delta: { added: [], removed: [], changed: [], unchanged: [], ambiguous: [] },
+      excluded: [0, 0],
+    });
+    expect(evaluateReleaseDecision([a, b], cve, compareInventories(a, b), false)?.outcome).toBe('PASS');
+  });
+
+  it('does not confirm an empty SBOM even when its counts agree', async () => {
+    const [a, b] = await snapshots();
+    const coverage = b.status.perCheck?.sbom;
+    if (!coverage || !b.sbom) throw new Error('Expected a complete SBOM');
+    b.sbom.rows = [];
+    coverage.componentCount = b.sbom.metadata.componentCount = 0;
+
+    expect(compareInventories(a, b).delta).toBeUndefined();
+    expect(compareVulnerabilities(a, b).delta).toBeDefined();
+  });
+
   it('loads a snapshot against itself exactly once and reports no changes', async () => {
     const transport = {
       ...fixtureScanTransport,
@@ -141,7 +210,12 @@ describe('saved Docker comparison', () => {
       differentMethod.status.perCheck.vuln.scannerVersion = 'another';
     const unknownCoverage = structuredClone(repeat);
     if (unknownCoverage.vuln) unknownCoverage.vuln.metadata.node = undefined;
-    for (const candidate of [noCve, differentMethod, unknownCoverage]) {
+    const lostRow = structuredClone(repeat);
+    lostRow.vuln?.rows.pop();
+    const contradictoryStatus = structuredClone(repeat);
+    if (!contradictoryStatus.status.perCheck?.vuln) throw new Error('Expected a checked CVE status');
+    contradictoryStatus.status.perCheck.vuln.errorCode = 'SCAN_FAILED';
+    for (const candidate of [noCve, differentMethod, unknownCoverage, lostRow, contradictoryStatus]) {
       expect(canReassessCve(original, candidate)).toBe(false);
       expect(compareCveReassessment(original, candidate).delta).toBeUndefined();
     }
@@ -171,17 +245,21 @@ describe('saved Docker comparison', () => {
 
   it('keeps matching exact and deterministic, excludes TEMP/DLA and separates duplicate instances', async () => {
     const [a, b] = await snapshots();
-    if (!a.vuln || !b.vuln || !b.sbom) throw new Error('Invalid fixture');
+    const sbomStatus = b.status.perCheck?.sbom;
+    if (!a.vuln || !b.vuln || !b.sbom || !sbomStatus) throw new Error('Invalid fixture');
     const sample = a.vuln.rows[0];
     a.vuln.rows.push(
-      { ...sample, installedVersion: '1.1.0' },
-      { ...sample, cveId: 'TEMP-1234567-ABCDEF', ecosystem: 'deb' },
+      { ...sample, findingId: 'a-second-install', installedVersion: '1.1.0' },
+      { ...sample, findingId: 'a-temp', cveId: 'TEMP-1234567-ABCDEF', ecosystem: 'deb' },
     );
     b.vuln.rows.push(
-      { ...sample, cveId: 'DLA-123-1', ecosystem: 'deb' },
-      { ...sample, packageName: 'EXAMPLE-WEB' },
+      { ...sample, findingId: 'b-dla', cveId: 'DLA-123-1', ecosystem: 'deb' },
+      { ...sample, findingId: 'b-uppercase', packageName: 'EXAMPLE-WEB' },
     );
+    attestCveRows(a);
+    attestCveRows(b);
     b.sbom.rows.push({ ecosystem: 'npm', name: 'example-web', version: '3.0.0' });
+    sbomStatus.componentCount = b.sbom.metadata.componentCount = b.sbom.rows.length;
     const cve = compareVulnerabilities(a, b);
     expect(cve.excluded).toEqual([1, 1]);
     expect(cve.delta?.removed).toEqual([]);

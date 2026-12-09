@@ -20,6 +20,7 @@ export function ScanCreateView({
   onRefreshEligibility, ...discovery
 }: ScanCreateViewProps) {
   const confirmationTitle = useRef<HTMLHeadingElement>(null);
+  const composingInput = useRef<HTMLInputElement | null>(null);
   // A new attempt replaces the outcome associated with an expired cooldown.
   const [waitAtSubmit, setWaitAtSubmit] = useState<ScanWait | null>(null);
   const launchWaiting = admissionWaiting || (eligibilityWaiting && !samePendingAttempt);
@@ -36,10 +37,24 @@ export function ScanCreateView({
       </header>
 
       <div className="workbench-v2__create-layout">
-        <form className="workbench-v2__form" aria-label="Параметры скана" onSubmit={event => {
-          if (!submitBlocked) setWaitAtSubmit(wait);
-          onSubmit(event);
-        }}>
+        <form
+          className="workbench-v2__form"
+          aria-label="Параметры скана"
+          onKeyDownCapture={({ key, keyCode, nativeEvent, target }) => {
+            composingInput.current = target instanceof HTMLInputElement && target.type === 'text' &&
+              (keyCode === 229 || (key === 'Enter' && nativeEvent.isComposing)) ? target : null;
+          }}
+          onPointerDownCapture={() => { composingInput.current = null; }}
+          onSubmit={event => {
+            // Cancel implicit submission, not the key event that commits the IME candidate.
+            if (composingInput.current && composingInput.current === event.currentTarget.ownerDocument.activeElement) {
+              event.preventDefault();
+              return;
+            }
+            if (!submitBlocked) setWaitAtSubmit(wait);
+            onSubmit(event);
+          }}
+        >
           <ScanCreateImageSection
             {...discovery}
             demo={demo}

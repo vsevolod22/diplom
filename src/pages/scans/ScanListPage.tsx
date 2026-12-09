@@ -85,6 +85,10 @@ function ScanListSession({
     (button: HTMLButtonElement | null) => trackRemoval(button, () => heading.current),
     [trackRemoval],
   );
+  const rowRef = useCallback(
+    (row: HTMLLIElement | null) => trackRemoval(row, () => heading.current),
+    [trackRemoval],
+  );
   const paginationActionRef = useCallback(
     (button: HTMLButtonElement | null) => trackRemoval(button, () => reload.current ?? heading.current),
     [trackRemoval],
@@ -194,7 +198,7 @@ function ScanListSession({
           </>
         ) : null}
         {snapshot && snapshot.scans.length > 0 ? (
-          <ScanListRows scans={snapshot.scans} pending={list.pending} demo={demo} stateId={stateId} />
+          <ScanListRows scans={snapshot.scans} pending={list.pending} demo={demo} stateId={stateId} rowRef={rowRef} />
         ) : null}
         {snapshot ? (
           <ScanListPagination

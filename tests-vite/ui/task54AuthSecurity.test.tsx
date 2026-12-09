@@ -222,8 +222,12 @@ it.each(['change-password', 'revoke-all'] as const)(
         ? { currentPassword: oldPassword, newPassword }
         : { currentPassword: oldPassword },
     );
-    expect(screen.getByLabelText('Текущий пароль')).toBeDisabled();
-    expect(screen.getByLabelText('Текущий пароль для выхода')).toBeDisabled();
+    const change = action === 'change-password';
+    const current = screen.getByLabelText(change ? 'Текущий пароль' : 'Текущий пароль для выхода');
+    const other = screen.getByLabelText(change ? 'Текущий пароль для выхода' : 'Текущий пароль');
+    expect(current).toHaveAttribute('readonly');
+    expect(other).toBeDisabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
     anonymous = true;
     await act(async () => pending.resolve(new Response(null, { status: 204 })));
     await waitFor(() => expect(screen.getByLabelText('location')).toHaveTextContent('/login'));

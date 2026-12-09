@@ -13,7 +13,10 @@ import {
   validAuthPassword,
   validResetToken,
 } from '@/shared/api/auth/accountSecurity';
-import { invalidateConfirmedBrowserSession, revalidateBrowserSession } from '@/shared/api/auth/revalidateBrowserSession';
+import {
+  invalidateConfirmedBrowserSession,
+  revalidateBrowserSession,
+} from '@/shared/api/auth/revalidateBrowserSession';
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { safeAuthReturnTo } from '@/shared/api/auth/authReturnTo';
 import { EmailField } from '@/shared/ui/fields/EmailField';
@@ -23,7 +26,7 @@ import { Button } from '@/shared/ui/actions/Button';
 import './demo-auth.css';
 
 type Mode = 'request' | 'confirm';
-type FieldError = { field: 'email' | 'confirmation'; message: string };
+type FieldError = { field: 'email' | 'password' | 'confirmation'; message: string };
 
 const INVALID_EMAIL = 'Введите корректный email длиной не более 254 байт UTF-8.';
 const EMAIL_ACCESS_HINT =
@@ -40,8 +43,8 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   const secret = useRef('');
   const scrubbing = useRef(false);
   const retryFocus = useRef<HTMLButtonElement | null>(null);
-  const requestFocus = useRef<HTMLElement | null>(null);
-  const confirmFocus = useRef<{ trigger: HTMLElement; requestNew: boolean } | null>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const submitFocus = useRef<HTMLElement | null>(null);
   const firstField = useRef<HTMLInputElement>(null);
   const confirmationField = useRef<HTMLInputElement>(null);
   const requestNewLink = useRef<HTMLAnchorElement>(null);
@@ -57,7 +60,10 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   const [unavailable, setUnavailable] = useState(false);
   useLayoutEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; operation.current = null; };
+    return () => {
+      mounted.current = false;
+      operation.current = null;
+    };
   }, []);
   useLayoutEffect(() => {
     if (!location.hash && !location.search && scrubbing.current) {
@@ -65,14 +71,15 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
       return;
     }
     // Neither query tokens nor extra fragment fields are accepted. Never echo the input.
-    const candidate = mode === 'confirm' && !location.search && /^#token=[A-Za-z0-9_-]{43}$/.test(location.hash)
-      ? location.hash.slice(7) : '';
+    const candidate =
+      mode === 'confirm' && !location.search && /^#token=[A-Za-z0-9_-]{43}$/.test(location.hash)
+        ? location.hash.slice(7)
+        : '';
     secret.current = validResetToken(candidate) ? candidate : '';
     setHasToken(Boolean(secret.current));
     operation.current = null;
     retryFocus.current = null;
-    requestFocus.current = null;
-    confirmFocus.current = null;
+    submitFocus.current = null;
     setBusy(false);
     setPassword('');
     setConfirmation('');
@@ -99,40 +106,31 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   }, [ready, accepted, mode, hasToken]);
 
   useLayoutEffect(() => {
-    if (!accepted || !requestFocus.current) return;
-    const trigger = requestFocus.current;
-    requestFocus.current = null;
-    // A submitted form is replaced by the receipt. Don't reclaim focus from another control.
-    if (document.activeElement === trigger || document.activeElement === document.body) {
-      receipt.current?.focus();
-    }
-  }, [accepted]);
-
-  useLayoutEffect(() => {
     if (!fieldError) return;
-    const field = fieldError.field === 'email' ? firstField : confirmationField;
+    const field = fieldError.field === 'confirmation' ? confirmationField : firstField;
     field.current?.focus();
   }, [fieldError]);
 
   useLayoutEffect(() => {
-    const focus = confirmFocus.current;
-    if (!focus) return;
-    const { trigger } = focus;
+    const trigger = submitFocus.current;
+    if (!trigger) return;
     if (!busy) {
-      confirmFocus.current = null;
-      // Disabling the form can blur the trigger to body without a user moving focus.
-      if (
-        !hasToken &&
-        focus.requestNew &&
-        (document.activeElement === trigger || document.activeElement === document.body)
-      ) {
-        requestNewLink.current?.focus();
-      }
+      submitFocus.current = null;
+      // Only hand off when the control has gone away or become unavailable, and focus has not moved.
+      if (document.activeElement !== trigger && document.activeElement !== document.body) return;
+      const target = accepted
+        ? receipt.current
+        : mode === 'confirm' && !hasToken
+          ? requestNewLink.current
+          : !ready
+            ? retryButton.current
+            : null;
+      target?.focus();
       return;
     }
 
     const release = () => {
-      confirmFocus.current = null;
+      submitFocus.current = null;
     };
     const onFocus = (event: FocusEvent) => {
       if (event.target !== trigger) release();
@@ -145,7 +143,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
       document.removeEventListener('pointerdown', release, true);
       window.removeEventListener('blur', release);
     };
-  }, [busy, hasToken]);
+  }, [accepted, busy, hasToken, mode, ready]);
 
   function showFieldError(field: FieldError['field'], message: string) {
     setError('');
@@ -155,14 +153,14 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ready || operation.current || !mounted.current || accepted) return;
-    if (mode === 'request' && !normalizeAuthEmail(email)) {
+    if (mode === 'request' && (firstField.current?.validity.typeMismatch || !normalizeAuthEmail(email))) {
       showFieldError('email', INVALID_EMAIL);
       return;
     }
     if (mode === 'confirm') {
-      if (!secret.current || !validAuthPassword(password)) {
-        setFieldError(null);
-        setError(!secret.current ? 'Откройте действительную ссылку из письма.' : PASSWORD_HINT);
+      if (!secret.current) return;
+      if (!validAuthPassword(password)) {
+        showFieldError('password', PASSWORD_HINT);
         return;
       }
       if (password !== confirmation) {
@@ -175,9 +173,8 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
     const current = () => mounted.current && operation.current === token;
     const initial = scanSession();
     const active = document.activeElement;
-    const trigger = active instanceof HTMLElement && event.currentTarget.contains(active) ? active : null;
-    requestFocus.current = mode === 'request' ? trigger : null;
-    confirmFocus.current = mode === 'confirm' && trigger ? { trigger, requestNew: false } : null;
+    submitFocus.current =
+      active instanceof HTMLElement && event.currentTarget.contains(active) ? active : null;
     setBusy(true);
     setError('');
     setFieldError(null);
@@ -196,31 +193,48 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
         setPassword('');
         setConfirmation('');
       }
-      const invalidated = current() && scanSession().generation === initial.generation
-        ? await invalidateConfirmedBrowserSession(client) : false;
+      const invalidated =
+        current() && scanSession().generation === initial.generation
+          ? await invalidateConfirmedBrowserSession(client)
+          : false;
       if (current() && invalidated) {
-        navigate('/login', { replace: true, state: { returnTo, sessionNotice: 'Пароль изменён, прежние сессии этого аккаунта завершены. Войдите с новым паролем.' } });
+        navigate('/login', {
+          replace: true,
+          state: {
+            returnTo,
+            sessionNotice:
+              'Пароль изменён, прежние сессии этого аккаунта завершены. Войдите с новым паролем.',
+          },
+        });
       } else {
         await revalidateBrowserSession(client);
         if (current()) setError('Пароль изменён. Сессия браузера изменилась; перейдите ко входу.');
       }
     } catch (reason) {
-      let message = completed ? 'Пароль изменён, но сессию проверить не удалось. Перейдите ко входу; запрос смены повторять не нужно.' : securityErrorMessage(reason);
+      let message = completed
+        ? 'Пароль изменён, но сессию проверить не удалось. Перейдите ко входу; запрос смены повторять не нужно.'
+        : securityErrorMessage(reason);
       if (!completed && mode === 'confirm' && shouldRecheckSession(reason)) {
-        try { await revalidateBrowserSession(client); }
-        catch { message += ' Сессию проверить не удалось; автоматического повтора не будет.'; }
+        try {
+          await revalidateBrowserSession(client);
+        } catch {
+          message += ' Сессию проверить не удалось; автоматического повтора не будет.';
+        }
       }
       if (current()) {
-        if (reason instanceof AuthSecurityError && reason.code === 'PASSWORD_RESET_UNAVAILABLE') setUnavailable(true);
+        if (reason instanceof AuthSecurityError && reason.code === 'PASSWORD_RESET_UNAVAILABLE')
+          setUnavailable(true);
         if (reason instanceof AuthSecurityError && reason.code === 'INVALID_RESET_TOKEN') {
-          if (!completed && confirmFocus.current) confirmFocus.current.requestNew = true;
           secret.current = '';
           setHasToken(false);
         }
         setError(message);
       }
     } finally {
-      if (current()) { operation.current = null; setBusy(false); }
+      if (current()) {
+        operation.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -232,26 +246,42 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   }
 
   const invalidEmail = fieldError?.field === 'email';
+  const invalidPassword = fieldError?.field === 'password';
   const invalidConfirmation = fieldError?.field === 'confirmation';
 
   return (
     <main className="demo-auth demo-auth--recovery">
       <div className="demo-auth__frame">
         <header className="demo-auth__header">
-          <Link className="demo-auth__brand" to="/">OCI / VISION</Link>
-          <Link to="/login" state={{ returnTo }}>Ко входу</Link>
+          <Link className="demo-auth__brand" to="/">
+            OCI / VISION
+          </Link>
+          <Link to="/login" state={{ returnTo }}>
+            Ко входу
+          </Link>
         </header>
         <section className="demo-auth__panel demo-auth__recovery" aria-labelledby="recovery-title">
           <h1 id="recovery-title">{mode === 'request' ? 'Восстановить доступ' : 'Задать новый пароль'}</h1>
-          {readiness.isPending || readiness.isFetching ? <p role="status">Проверяем доступность восстановления…</p> : null}
-          {readiness.isError ? <p role="alert">Не удалось проверить доступность восстановления. Запрос на смену пароля не отправлен.</p> : null}
+          {readiness.isPending || readiness.isFetching ? (
+            <p role="status">Проверяем доступность восстановления…</p>
+          ) : null}
+          {readiness.isError ? (
+            <p role="alert">
+              Не удалось проверить доступность восстановления. Запрос на смену пароля не отправлен.
+            </p>
+          ) : null}
           {!readiness.isFetching && (unavailable || (readiness.isSuccess && !readiness.data.available)) ? (
-            <p role="status">Восстановление сейчас недоступно. {readiness.data?.available === false && readiness.data.reason === 'AUTH_UNAVAILABLE'
-              ? 'Сервис аккаунтов недоступен; оператору сайта нужно проверить его работу.'
-              : 'Оператору сайта нужно настроить и проверить доставку ссылок восстановления.'} Письмо не отправлено.</p>
+            <p role="status">
+              Восстановление сейчас недоступно.{' '}
+              {readiness.data?.available === false && readiness.data.reason === 'AUTH_UNAVAILABLE'
+                ? 'Сервис аккаунтов недоступен; оператору сайта нужно проверить его работу.'
+                : 'Оператору сайта нужно настроить и проверить доставку ссылок восстановления.'}{' '}
+              Письмо не отправлено.
+            </p>
           ) : null}
           {!ready ? (
             <GuardedButton
+              ref={retryButton}
               variant="account-primary"
               aria-disabled={retryDisabled}
               onClick={(event) => void checkAvailability(event.currentTarget)}
@@ -274,39 +304,41 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
               <p className="demo-auth__hint">{EMAIL_ACCESS_HINT}</p>
             </>
           ) : null}
+          <p aria-live="polite" className={busy ? 'demo-auth__notice' : 'sr-only'}>
+            {busy ? (mode === 'request' ? 'Запрашиваем восстановление…' : 'Сохраняем новый пароль…') : ''}
+          </p>
           {accepted ? (
             <p ref={receipt} tabIndex={-1} role="status">
               Запрос принят. Проверьте почту. Это не подтверждение отправки или доставки письма.
             </p>
           ) : (
             <form
+              noValidate
               onSubmit={submit}
               aria-busy={busy}
               aria-describedby={mode === 'confirm' ? 'recovery-help' : undefined}
-              onBlur={(event) => {
-                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
-                  requestFocus.current = null;
-                }
-              }}
             >
-              <fieldset disabled={!ready || busy || (mode === 'confirm' && !hasToken)}>
-                <legend className="sr-only">{mode === 'request' ? 'Email для восстановления' : 'Новый пароль'}</legend>
+              <fieldset disabled={!ready || (mode === 'confirm' && !hasToken)}>
+                <legend className="sr-only">
+                  {mode === 'request' ? 'Email для восстановления' : 'Новый пароль'}
+                </legend>
                 {mode === 'request' ? (
                   <>
                     <EmailField
                       ref={firstField}
                       id="recovery-email"
                       label="Email аккаунта"
+                      name="email"
+                      spellCheck={false}
+                      readOnly={busy}
                       aria-invalid={invalidEmail || undefined}
                       aria-describedby={invalidEmail ? 'recovery-email-error recovery-help' : 'recovery-help'}
                       value={email}
-                      onInvalid={(event) => {
-                        event.preventDefault();
-                        showFieldError('email', INVALID_EMAIL);
-                      }}
                       onChange={(event) => {
-                        setEmail(event.target.value);
-                        if (invalidEmail) setFieldError(null);
+                        const { value, validity } = event.currentTarget;
+                        setEmail(value);
+                        if (invalidEmail && !validity.typeMismatch && normalizeAuthEmail(value))
+                          setFieldError(null);
                       }}
                     />
                     {invalidEmail ? (
@@ -324,22 +356,42 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
                       ref={firstField}
                       id="recovery-password"
                       label="Новый пароль"
+                      name="newPassword"
+                      readOnly={busy}
+                      aria-invalid={invalidPassword || undefined}
+                      aria-describedby={
+                        invalidPassword ? 'recovery-password-error' : 'recovery-password-hint'
+                      }
                       value={password}
                       onChange={(event) => {
-                        setPassword(event.target.value);
-                        if (invalidConfirmation) setFieldError(null);
+                        const { value } = event.currentTarget;
+                        setPassword(value);
+                        if (invalidPassword && validAuthPassword(value)) setFieldError(null);
+                        if (invalidConfirmation && value === confirmation) setFieldError(null);
                       }}
                     />
+                    {invalidPassword ? (
+                      <p id="recovery-password-error" role="alert" className="demo-auth__error">
+                        {fieldError.message}
+                      </p>
+                    ) : (
+                      <p id="recovery-password-hint" className="demo-auth__hint">
+                        {PASSWORD_HINT}
+                      </p>
+                    )}
                     <NewPasswordField
                       ref={confirmationField}
                       id="recovery-confirmation"
                       label="Повторите новый пароль"
+                      name="confirmation"
+                      readOnly={busy}
                       aria-invalid={invalidConfirmation || undefined}
                       aria-describedby={invalidConfirmation ? 'recovery-confirmation-error' : undefined}
                       value={confirmation}
                       onChange={(event) => {
-                        setConfirmation(event.target.value);
-                        if (invalidConfirmation) setFieldError(null);
+                        const { value } = event.currentTarget;
+                        setConfirmation(value);
+                        if (invalidConfirmation && value === password) setFieldError(null);
                       }}
                     />
                     {invalidConfirmation ? (
@@ -347,17 +399,32 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
                         {fieldError.message}
                       </p>
                     ) : null}
-                    <p id="recovery-help" className="demo-auth__hint">{PASSWORD_HINT} После смены нужно войти заново. Сессия в этом браузере тоже завершится, даже если здесь открыт другой аккаунт.</p>
+                    <p id="recovery-help" className="demo-auth__hint">
+                      После смены нужно войти заново. Сессия в этом браузере тоже завершится, даже если здесь
+                      открыт другой аккаунт.
+                    </p>
                   </>
                 )}
-                <Button variant="account-primary" type="submit">
-                  {busy ? 'Подождите…' : mode === 'request' ? 'Запросить восстановление' : 'Сохранить новый пароль'}
+                <Button variant="account-primary" type="submit" aria-disabled={busy || undefined}>
+                  {busy
+                    ? 'Подождите…'
+                    : mode === 'request'
+                      ? 'Запросить восстановление'
+                      : 'Сохранить новый пароль'}
                 </Button>
               </fieldset>
             </form>
           )}
-          {error ? <p role="alert" className="demo-auth__error">{error}</p> : null}
-          <p><Link to="/login" state={{ returnTo }}>Вернуться ко входу</Link></p>
+          {error ? (
+            <p role="alert" className="demo-auth__error">
+              {error}
+            </p>
+          ) : null}
+          <p>
+            <Link to="/login" state={{ returnTo }}>
+              Вернуться ко входу
+            </Link>
+          </p>
         </section>
       </div>
     </main>

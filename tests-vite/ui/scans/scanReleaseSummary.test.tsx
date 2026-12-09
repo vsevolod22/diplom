@@ -14,6 +14,7 @@ import {
 } from '@/features/scans/comparison/analysis';
 import type { SbomRow } from '@/features/saved-report';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
+import { countVulnerabilityIdentifiers } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import { compareDemoIds as ids } from '@/shared/api/scans/scanComparisonFixture';
 import type { ImageConfigReport } from '@/shared/api/scans/imageConfigReport';
 
@@ -58,11 +59,26 @@ function withUser(snapshot: ScanSnapshot, root?: Root): ScanSnapshot {
   };
 }
 
+function syncCveCounts({ status, vuln }: ScanSnapshot) {
+  const coverage = status.perCheck?.vuln;
+  if (!coverage || !vuln) throw new Error('Expected a checked CVE fixture');
+  coverage.findingCount = vuln.metadata.findingCount = vuln.rows.length;
+  status.identifierCounts = vuln.metadata.identifierCounts = countVulnerabilityIdentifiers(vuln.rows);
+}
+
+function addSbomRows({ status, sbom }: ScanSnapshot, ...rows: SbomRow[]) {
+  const coverage = status.perCheck?.sbom;
+  if (!coverage || !sbom) throw new Error('Expected a checked SBOM fixture');
+  sbom.rows.push(...rows);
+  coverage.componentCount = sbom.metadata.componentCount = sbom.rows.length;
+}
+
 const query: SbomRow = { ecosystem: 'npm', name: 'example-web', version: '1.0.0' };
 
 function useSeveralVersions(a: ScanSnapshot, b: ScanSnapshot) {
-  a.sbom?.rows.push({ ...query, version: '1.0.1' });
-  b.sbom?.rows.push(
+  addSbomRows(a, { ...query, version: '1.0.1' });
+  addSbomRows(
+    b,
     { ...query, version: '3.0.0' },
     { ...query, ecosystem: 'deb' },
     { ...query, name: 'Example-web' },
@@ -135,6 +151,7 @@ describe('read-only release policy', () => {
     if (!original || !b.vuln) throw new Error('Missing added CVE fixture');
     const second = { ...original, findingId: 'second-install', installedVersion: '2.0.0' };
     b.vuln.rows.push(second);
+    syncCveCounts(b);
     expect(policy(a, b)?.cve.outcome).toBe('PASS');
     second.severity = 'HIGH';
     expect(policy(a, b)).toMatchObject({
@@ -148,9 +165,15 @@ describe('read-only release policy', () => {
       severity: 'CRITICAL' as const,
     };
     b.vuln.rows.push(extra);
-    expect(policy(a, b)?.cve).toMatchObject({ outcome: 'FAIL', example: extra, facts: { addedHighCritical: 2 } });
+    syncCveCounts(b);
+    expect(policy(a, b)?.cve).toMatchObject({
+      outcome: 'FAIL',
+      example: extra,
+      facts: { addedHighCritical: 2 },
+    });
     b.vuln.rows.pop();
     b.vuln.rows.pop();
+    syncCveCounts(b);
     original.severity = 'UNKNOWN';
     expect(policy(a, b)?.cve).toMatchObject({
       outcome: 'INDETERMINATE',
@@ -210,7 +233,7 @@ describe('read-only release policy', () => {
       before: { exact: true, otherVersions: true },
       after: { exact: false, otherVersions: true },
     });
-    b.sbom?.rows.push(query);
+    addSbomRows(b, query);
     expect(comparePackage()).toMatchObject({ after: { exact: true, otherVersions: true } });
     b.invalidReports.push('sbom');
     expect(comparePackage()).toMatchObject({

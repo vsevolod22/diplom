@@ -14,7 +14,10 @@ import {
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AccountBudgetPanel } from '@/features/auth/ui/AccountBudgetPanel/AccountBudgetPanel';
 import { ChatConsentPanel } from '@/features/auth/ui/ChatConsentPanel/ChatConsentPanel';
-import { ReportPreferencesPanel, type ReportPreferencesSuspension } from '@/features/auth/ui/ReportPreferencesPanel/ReportPreferencesPanel';
+import {
+  ReportPreferencesPanel,
+  type ReportPreferencesSuspension,
+} from '@/features/auth/ui/ReportPreferencesPanel/ReportPreferencesPanel';
 import { logoutDemoUser, submitDemoCredentials } from '@/shared/api/auth/demoAuth';
 import { BROWSER_SESSION_QUERY_KEY, readBrowserSession } from '@/shared/api/auth/readBrowserSession';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
@@ -48,13 +51,13 @@ import './demo-auth.css';
 
 type Mode = 'register' | 'login' | 'account';
 const emptySecurityDraft: AccountSecurityDraft = { currentPassword: '', newPassword: '', confirmation: '' };
+const INVALID_EMAIL = 'Введите корректный email длиной не более 254 байт UTF-8.';
 
 export function DemoAuthPage({ mode }: { mode: Mode }) {
   const location = useLocation();
   // Route/mode changes retire the old form even when React would reuse its component.
   return <AuthPageScope key={JSON.stringify([mode, location.key])} mode={mode} />;
 }
-
 
 function AuthPageScope({ mode }: { mode: Mode }) {
   const mounted = useRef(false);
@@ -69,7 +72,9 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [loginSubmitFocus, setLoginSubmitFocus] = useState<'email' | 'password' | 'submit' | null>(null);
+  const [credentialSubmitFocus, setCredentialSubmitFocus] = useState<'email' | 'password' | 'submit' | null>(
+    null,
+  );
   const [pendingAction, setPendingAction] = useState<AccountSecurityAction | 'logout' | null>(null);
   const [error, setError] = useState('');
   const [invalidField, setInvalidField] = useState<'email' | 'password' | null>(null);
@@ -97,7 +102,9 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   const queryClient = useQueryClient();
   const canSuspendPreferences = useCallback(() => {
     const check = queryClient.getQueryState(['demo-auth', 'me']);
-    return mounted.current && !operation.current && check?.status === 'success' && check.fetchStatus !== 'idle';
+    return (
+      mounted.current && !operation.current && check?.status === 'success' && check.fetchStatus !== 'idle'
+    );
   }, [queryClient]);
   const discardPreferencesSuspension = useCallback(() => {
     const suspended = preferencesSuspension.current;
@@ -246,17 +253,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
       setError('Введите текущий пароль для подтверждённого аккаунта.');
       return;
     }
-    if (
-      !validAuthPassword(securityDraft.currentPassword) ||
-      (action === 'change-password' && !validAuthPassword(securityDraft.newPassword))
-    ) {
-      setError(PASSWORD_HINT);
-      return;
-    }
-    if (action === 'change-password' && securityDraft.newPassword !== securityDraft.confirmation) {
-      setError('Новый пароль и его повтор не совпадают.');
-      return;
-    }
+
     const token = Symbol();
     operation.current = token;
     const current = () => mounted.current && operation.current === token;
@@ -313,7 +310,12 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   async function authenticate(action: 'login' | 'register' | 'logout') {
     if (operation.current || !mounted.current) return;
     if (action !== 'logout') {
-      const field = !normalizeAuthEmail(email) ? 'email' : !validAuthPassword(password) ? 'password' : null;
+      const field =
+        emailInput.current?.validity.typeMismatch || !normalizeAuthEmail(email)
+          ? 'email'
+          : !validAuthPassword(password)
+            ? 'password'
+            : null;
       setInvalidField(field);
       if (field) {
         setError('');
@@ -324,10 +326,10 @@ function AuthPageScope({ mode }: { mode: Mode }) {
     const token = Symbol();
     operation.current = token;
     const current = () => mounted.current && operation.current === token;
-    if (action === 'login') {
+    if (action !== 'logout') {
       // Keep the active control focusable while the operation guard blocks repeat submissions.
       const focused = document.activeElement;
-      setLoginSubmitFocus(
+      setCredentialSubmitFocus(
         focused === emailInput.current
           ? 'email'
           : focused === passwordInput.current
@@ -504,6 +506,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                       }
                       onSectionChange={(section) => setSecuritySection({ owner: identity.subject, section })}
                       onSuspendFocus={suspendSecurityFocus}
+                      onClearError={() => setError('')}
                       onChange={(draft) => setSecurityDraft({ ...draft, owner: identity.subject })}
                       onSubmit={(action) => void secureAccount(action)}
                     />
@@ -583,14 +586,15 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                   Создать аккаунт
                 </Link>
                 <p className="demo-auth__hint">
-                  <Link to="/demo/scans">Демо доступно без входа</Link>
+                  <Link className="demo-auth__text-link" to="/demo/scans">
+                    Демо доступно без входа
+                  </Link>
                 </p>
               </section>
             )}
           </div>
         ) : (
           <div className="demo-auth__grid">
-
             <section className="demo-auth__panel demo-auth__credentials" aria-labelledby="auth-title">
               <h1 id="auth-title">{mode === 'register' ? 'Создать аккаунт' : 'Вход'}</h1>
 
@@ -599,26 +603,33 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                   <Check size={18} aria-hidden="true" /> {location.state.sessionNotice}
                 </p>
               ) : null}
-              <form onSubmit={submit} aria-busy={busy}>
+              <p aria-live="polite" className={busy ? 'demo-auth__notice' : 'sr-only'}>
+                {busy ? (mode === 'register' ? 'Создаём аккаунт…' : 'Входим в аккаунт…') : ''}
+              </p>
+              <form noValidate onSubmit={submit} aria-busy={busy}>
                 <div className="demo-auth__field">
                   <EmailField
                     id="demo-auth-email"
                     label="Email"
                     ref={emailInput}
                     name="email"
+                    spellCheck={false}
                     aria-invalid={invalidField === 'email' || undefined}
                     aria-describedby={invalidField === 'email' ? 'auth-email-error' : undefined}
                     value={email}
-                    disabled={busy && loginSubmitFocus !== 'email'}
-                    readOnly={busy && loginSubmitFocus === 'email'}
+                    disabled={busy && credentialSubmitFocus !== 'email'}
+                    readOnly={busy && credentialSubmitFocus === 'email'}
                     onChange={(event) => {
-                      setEmail(event.target.value);
-                      setInvalidField(null);
+                      const { value, validity } = event.currentTarget;
+                      setEmail(value);
+                      if (invalidField === 'email' && !validity.typeMismatch && normalizeAuthEmail(value)) {
+                        setInvalidField(null);
+                      }
                     }}
                   />
                   {invalidField === 'email' ? (
                     <p id="auth-email-error" role="alert" className="demo-auth__error">
-                      Введите корректный email длиной не более 254 байт UTF-8.
+                      {INVALID_EMAIL}
                     </p>
                   ) : null}
                 </div>
@@ -635,11 +646,12 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                     maxLength={128}
                     required
                     value={password}
-                    disabled={busy && loginSubmitFocus !== 'password'}
-                    readOnly={busy && loginSubmitFocus === 'password'}
+                    disabled={busy && credentialSubmitFocus !== 'password'}
+                    readOnly={busy && credentialSubmitFocus === 'password'}
                     onChange={(event) => {
-                      setPassword(event.target.value);
-                      setInvalidField(null);
+                      const { value } = event.currentTarget;
+                      setPassword(value);
+                      if (invalidField === 'password' && validAuthPassword(value)) setInvalidField(null);
                     }}
                   />
                   <p
@@ -660,15 +672,19 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                   ref={submitButton}
                   variant="account-primary"
                   type="submit"
-                  disabled={busy && loginSubmitFocus !== 'submit'}
-                  aria-disabled={busy && loginSubmitFocus === 'submit' ? true : undefined}
+                  disabled={busy && credentialSubmitFocus !== 'submit'}
+                  aria-disabled={busy && credentialSubmitFocus === 'submit' ? true : undefined}
                 >
                   <LockKeyhole size={18} aria-hidden="true" />{' '}
                   {busy ? 'Подождите…' : mode === 'register' ? 'Создать аккаунт' : 'Войти'}
                 </Button>
               </form>
               {mode === 'login' ? (
-                <Link className="demo-auth__text-link demo-auth__reset-note" to="/forgot-password" state={authState}>
+                <Link
+                  className="demo-auth__text-link demo-auth__reset-note"
+                  to="/forgot-password"
+                  state={authState}
+                >
                   Забыли пароль?
                 </Link>
               ) : null}

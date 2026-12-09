@@ -8,7 +8,7 @@ export default tseslint.config(
   {
     ignores: [
       'dist/**', 'dist-admin/**', 'coverage/**', '.local-auth/**', '**/test-results/**', 'playwright-report/**',
-      'src/shared/api/generated/browser/**',
+      'src/shared/api/generated/browser/**', 'пример хорошего проекта фронта/**',
     ],
   },
   {

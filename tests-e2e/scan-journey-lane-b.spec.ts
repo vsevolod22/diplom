@@ -2,9 +2,16 @@ import { expect, test as base, type Locator, type Page, type Route } from '@play
 
 const scansPath = '/api/v1/browser/scans';
 const eligibilityPath = `${scansPath}/images/eligibility`;
+const catalogPath = `${scansPath}/images`;
 const reference = 'registry-1.docker.io/library/nginx:1.24';
 
 type Reply = (route: Route) => Promise<void>;
+
+function responseGate() {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  return { pending, release };
+}
 
 const test = base.extend<{ replies: Map<string, Reply> }>({
   replies: async ({ context, page, baseURL }, run) => {
@@ -64,15 +71,25 @@ test('history distinguishes a failed read from confirmed empty and offers the cr
   replies,
 }) => {
   let reads = 0;
-  replies.set(`GET ${scansPath}`, (route) =>
-    ++reads === 1
-      ? route.fulfill({ status: 503, json: { errorCode: 'TEST_UNAVAILABLE' } })
-      : route.fulfill({ json: { scans: [], nextCursor: null } }),
-  );
-  await page.goto('/scans');
+  const initial = responseGate();
+  replies.set(`GET ${scansPath}`, async (route) => {
+    if (++reads === 1) {
+      await initial.pending;
+      return route.fulfill({ status: 503, json: { errorCode: 'TEST_UNAVAILABLE' } });
+    }
+    return route.fulfill({ json: { scans: [], nextCursor: null } });
+  });
   const history = page.getByRole('main').getByRole('region', { name: 'Мои проверки', exact: true });
   const empty = history.getByRole('heading', { name: 'Проверок пока нет' });
   const failure = history.getByRole('alert');
+  try {
+    await page.goto('/scans');
+    await expect(history.locator('[aria-busy="true"]')).toBeVisible();
+    await expect(empty).toHaveCount(0);
+    await expect(failure).toHaveCount(0);
+  } finally {
+    initial.release();
+  }
   await expect(failure).toContainText('Список пока неизвестен');
   await expect(empty).toHaveCount(0);
   const retry = failure.getByRole('button', { name: 'Повторить загрузку' });
@@ -134,15 +151,147 @@ test('history rows expose distinct outcomes at one tab stop and wrap long image 
   await expect(completedRow).toHaveAccessibleDescription('Завершён');
 });
 
+test('history moves focus to the heading only if a focused row disappears on reload', async ({ page, replies }) => {
+  const reload = responseGate();
+  let reads = 0;
+  const scanId = '33333333-4444-4555-8666-777777777777';
+  const targetLabel = 'registry-1.docker.io/acme/fixture:1.0';
+  replies.set(`GET ${scansPath}`, async (route) => {
+    if (++reads === 1) {
+      const scan = { scanId, targetLabel, state: 'completed', digest: `sha256:${'b'.repeat(64)}`, platform: 'linux/amd64' };
+      return route.fulfill({ json: { scans: [scan], nextCursor: null } });
+    }
+    await reload.pending;
+    return route.fulfill({ json: { scans: [], nextCursor: null } });
+  });
+  try {
+    await page.goto('/scans');
+    const row = page.getByRole('link', { name: `Открыть отчёт: ${targetLabel}, ID ${scanId}` });
+    const refresh = page.getByRole('button', { name: 'Обновить список' });
+    await tabTo(page, row);
+    await page.keyboard.press('Tab');
+    await expect(refresh).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(refresh).toBeDisabled();
+    await page.keyboard.press('Shift+Tab');
+    await expect(row).toBeFocused();
+    reload.release();
+    await expect(page.getByRole('heading', { name: 'Проверок пока нет' })).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Мои проверки' })).toBeFocused();
+    await expectNoOverflow(page);
+  } finally {
+    reload.release();
+  }
+});
+
+test('catalog keeps keyboard focus during pagination and retry, then confirms an empty result', async ({ page, replies }) => {
+  const moreResponse = responseGate();
+  const retryResponse = responseGate();
+  const query = 'fixture';
+  const cursor = 'a'.repeat(48);
+  const requests: URLSearchParams[] = [];
+  const policy = {
+    pageSize: 12, maxPages: 5, maxCandidates: 60, maxActivePerProcess: 8, maxActivePerSubject: 2,
+    maxRequestsPerSubject: 30, rateWindowMs: 60000, maxSessions: 1024, maxRateEntries: 1024, scope: 'process-local',
+  };
+  replies.set(`GET ${catalogPath}`, async (route) => {
+    requests.push(new URL(route.request().url()).searchParams);
+    if (requests.length === 1) {
+      return route.fulfill({ json: {
+        items: [{
+          label: 'Fixture', reference: 'registry-1.docker.io/acme/fixture:latest', kind: 'repository',
+          scannable: false, tagConfirmed: false, eligibility: 'unsupported', reason: 'Requires preflight',
+          checks: { secret: false, sbom: false, vuln: 'unsupported' },
+        }],
+        loaded: 1, pages: 1, nextCursor: cursor, state: 'more-available', policy,
+      } });
+    }
+    if (requests.length === 2) {
+      await moreResponse.pending;
+      return route.fulfill({ status: 503, json: { errorCode: 'IMAGE_SEARCH_UNAVAILABLE' } });
+    }
+    await retryResponse.pending;
+    return route.fulfill({ json: { items: [], loaded: 0, pages: 1, nextCursor: null, state: 'terminal', policy } });
+  });
+  try {
+    await page.goto('/scans/new');
+    const search = page.getByRole('combobox', { name: 'Репозиторий Docker Hub' });
+    const status = page.getByRole('status', { name: 'Состояние поиска Docker Hub' });
+    const more = page.getByRole('button', { name: 'Показать ещё' });
+    const retry = page.getByRole('button', { name: 'Начать новый поиск' });
+    await tabTo(page, search);
+    await page.keyboard.insertText(query);
+    await expect(status).toContainText('Загружаем репозитории');
+    await expect(more).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(more).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => requests.length).toBe(2);
+    await expect(more).toBeDisabled();
+    await expect(more).toBeFocused();
+    await page.keyboard.press('Enter');
+    moreResponse.release();
+    await expect(status).toContainText('Каталог недоступен');
+    await expect(retry).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => requests.length).toBe(3);
+    await expect(retry).toBeDisabled();
+    await expect(retry).toBeFocused();
+    await page.keyboard.press('Space');
+    retryResponse.release();
+    await expect(status).toContainText('Репозитории не найдены');
+    await expect(status).toBeFocused();
+    expect(requests.map((params) => [params.get('q'), params.get('cursor')])).toEqual([
+      [query, null], [query, cursor], [query, null],
+    ]);
+    expect(requests[2].get('generation')).not.toBe(requests[0].get('generation'));
+    await expectNoOverflow(page);
+  } finally {
+    moreResponse.release();
+    retryResponse.release();
+  }
+});
+
+test('fixture history opens demo create and keeps launch disabled after confirmation', async ({ page, replies }) => {
+  // No scan endpoints are registered: any request to them fails the isolation fixture.
+  expect(replies.size).toBe(0);
+  await page.goto('/demo/scans');
+  const history = page.getByRole('region', { name: 'Мои проверки', exact: true });
+  await expect(history.getByRole('link', { name: /ID partial-demo$/ })).toBeVisible();
+  const create = history.getByRole('link', { name: 'Новая проверка', exact: true });
+  await tabTo(page, create);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/demo/scans/new');
+  const form = page.getByRole('form', { name: 'Параметры скана' });
+  await expect(form.getByRole('combobox', { name: 'Репозиторий Docker Hub' })).toBeDisabled();
+  await tabTo(page, form.locator('summary').filter({ hasText: /^Указать адрес вручную$/ }));
+  await page.keyboard.press('Enter');
+  const input = form.getByRole('textbox', { name: 'Адрес образа в Docker Hub' });
+  await expect(input).toBeVisible();
+  await input.scrollIntoViewIfNeeded();
+  await page.keyboard.press('Tab');
+  await expect(input).toBeFocused();
+  await page.keyboard.insertText('acme/fixture:1.0');
+  await page.keyboard.press('Enter');
+  await expect(form.getByRole('definition').filter({ hasText: 'registry-1.docker.io/acme/fixture:1.0' })).toBeVisible();
+  const consent = form.getByRole('checkbox', { name: /^Подтверждаю выбранную цель/ });
+  await tabTo(page, consent);
+  await page.keyboard.press('Space');
+  await expect(consent).toBeChecked();
+  await expect(form.getByRole('button', { name: 'Запуск недоступен' })).toBeDisabled();
+  await expectNoOverflow(page);
+  await tabTo(page, page.getByRole('link', { name: 'К списку', exact: true }));
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/demo/scans');
+});
+
 test('eligibility retry stays focused while pending and never submits the create form', async ({
   page,
   replies,
 }) => {
   let reads = 0;
-  let release!: () => void;
-  const response = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { pending: response, release } = responseGate();
   replies.set(`POST ${eligibilityPath}`, async (route) => {
     expect(route.request().postDataJSON()).toEqual({ imageReference: reference, checks: ['secret'] });
     if (++reads === 1) return route.fulfill({ status: 503, json: { errorCode: 'TEST_UNAVAILABLE' } });

@@ -1,4 +1,5 @@
 import { Box, ChevronRight } from 'lucide-react';
+import type { RefCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { isActiveScanState } from '@/features/scan-status/state';
 import { scanExecutionLabel } from '@/features/scans/scanProgressPresentation';
@@ -21,11 +22,13 @@ export function ScanListRows({
   pending,
   demo,
   stateId,
+  rowRef,
 }: {
   scans: readonly ScanSummary[];
   pending: boolean;
   demo: boolean;
   stateId: string;
+  rowRef: RefCallback<HTMLLIElement>;
 }) {
   return (
     <div className="workbench-v2__history" aria-busy={pending}>
@@ -35,20 +38,25 @@ export function ScanListRows({
       </div>
       <ol className="workbench-v2__records">
         {scans.map((scan) => (
-          <ScanListRow key={scan.scanId} scan={scan} demo={demo} stateId={stateId} />
+          <ScanListRow key={scan.scanId} scan={scan} demo={demo} stateId={stateId} rowRef={rowRef} />
         ))}
       </ol>
     </div>
   );
 }
 
-function ScanListRow({ scan, demo, stateId }: { scan: ScanSummary; demo: boolean; stateId: string }) {
+function ScanListRow({ scan, demo, stateId, rowRef }: {
+  scan: ScanSummary;
+  demo: boolean;
+  stateId: string;
+  rowRef: RefCallback<HTMLLIElement>;
+}) {
   const active = isActiveScanState(scan.state);
   const action = active ? 'Ход проверки' : 'Открыть отчёт';
   const phaseInBadge = scan.state === 'queued' || scan.state === 'cancelling';
   const id = encodeURIComponent(scan.scanId);
   return (
-    <li>
+    <li ref={rowRef}>
       <Link
         className="workbench-v2__record"
         to={`${demo ? '/demo' : ''}/scans/${id}`}

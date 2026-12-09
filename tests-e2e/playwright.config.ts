@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
@@ -13,5 +14,11 @@ export default defineConfig({
     'report-tabs.mock.spec.ts',
   ],
   use: { baseURL: 'http://127.0.0.1:4178', browserName: 'chromium', reducedMotion: 'reduce', serviceWorkers: 'block' },
-  webServer: { command: 'pnpm exec vite --config tests-e2e/report-task-39.vite.config.ts --host 127.0.0.1 --port 4178 --strictPort', url: 'http://127.0.0.1:4178', reuseExistingServer: false, timeout: 30000 },
+  webServer: {
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    command: 'pnpm exec vite --config tests-e2e/report-task-39.vite.config.ts --host 127.0.0.1 --port 4178 --strictPort',
+    url: 'http://127.0.0.1:4178',
+    reuseExistingServer: false,
+    timeout: 30000,
+  },
 });

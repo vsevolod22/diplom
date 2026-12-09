@@ -134,6 +134,9 @@
 .demo-auth__panel input:disabled {
   opacity: 0.7;
 }
+.demo-auth__panel input[aria-invalid='true'] {
+  border-color: #bc777d;
+}
 .demo-auth__submit {
   display: inline-flex;
   align-items: center;
@@ -160,7 +163,7 @@
   background: #e5ff94;
 }
 .demo-auth__submit:disabled,
-.demo-auth__recovery .demo-auth__submit[aria-disabled='true'],
+.demo-auth__submit[aria-disabled='true'],
 .demo-auth__panel fieldset:disabled .demo-auth__submit {
   opacity: 0.65;
   cursor: wait;
@@ -517,6 +520,8 @@
   font-size: 11px;
 }
 .demo-auth__budget-details summary {
+  min-height: 44px;
+  padding-block: 12px;
   cursor: pointer;
   color: #d1c1ed;
 }
@@ -672,7 +677,7 @@
   background: transparent;
   color: #faf8ff;
 }
-.demo-auth__submit--secondary:hover:not(:disabled) {
+.demo-auth__submit--secondary:hover:not(:disabled, [aria-disabled='true']) {
   background: #332d43;
 }
 .demo-auth__submit--danger {
@@ -680,7 +685,7 @@
   background: #301e26;
   color: #ffd1d1;
 }
-.demo-auth__submit--danger:hover:not(:disabled) {
+.demo-auth__submit--danger:hover:not(:disabled, [aria-disabled='true']) {
   background: #452730;
 }
 .demo-auth__panel .demo-auth__recovery-note {

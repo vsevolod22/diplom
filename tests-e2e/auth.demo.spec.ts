@@ -92,9 +92,9 @@ const test = base.extend<{ api: SyntheticApi }>({
       origin.protocol !== 'http:' ||
       origin.hostname !== '127.0.0.1' ||
       !origin.port ||
-      origin.port === '8081'
+      ['8080', '8081'].includes(origin.port)
     ) {
-      throw new Error('Synthetic auth tests require an isolated loopback frontend, never live :8081');
+      throw new Error('Synthetic auth tests require an isolated loopback frontend, never live :8080/:8081');
     }
     const requests: Exchange[] = [];
     const unexpected: string[] = [];
@@ -307,6 +307,11 @@ for (const width of widths) {
         await expect(password(page)).toHaveAttribute('aria-invalid', 'true');
         await expect(password(page)).toHaveAccessibleDescription(/От 12 до 128 байт UTF-8/);
         await fits(page, [validation, submit]);
+        await email(page).fill('another@example.test');
+        await password(page).fill('still short');
+        await expect(password(page)).toHaveAttribute('aria-invalid', 'true');
+        await password(page).fill(credentials.password);
+        await expect(password(page)).not.toHaveAttribute('aria-invalid');
 
         await email(page).fill('local@intranet');
         await submit.press('Enter');
@@ -357,7 +362,9 @@ for (const width of widths) {
       await expect(heading(page, 'Войдите в свой аккаунт', 2)).toBeVisible();
       const signIn = link(main(page), 'Войти');
       await tabTo(page, signIn);
-      await fits(page, [heading(page, 'Аккаунт'), signIn, link(main(page), 'Создать аккаунт')]);
+      const demo = link(main(page), 'Демо доступно без входа');
+      await fits(page, [heading(page, 'Аккаунт'), signIn, link(main(page), 'Создать аккаунт'), demo]);
+      expect((await demo.boundingBox())?.height).toBeGreaterThanOrEqual(24);
       await expect(heading(page, 'Безопасность', 2)).toHaveCount(0);
       expect(api.writes()).toEqual([]);
     });
@@ -446,6 +453,7 @@ for (const entry of [
     await password(page).fill(credentials.password);
     await button(main(page), entry.name).click();
     await expect(email(page)).toBeFocused();
+    await expect(email(page)).toHaveAccessibleDescription(/Введите корректный email/);
     expect(await email(page).evaluate((el: HTMLInputElement) => el.validity.typeMismatch)).toBe(true);
     for (const invalid of ['я'.repeat(5), 'я'.repeat(65)]) {
       await fillCredentials(page, invalid);
@@ -474,6 +482,10 @@ for (const entry of [
     try {
       await expect(button(main(page), 'Подождите…')).toBeDisabled();
       await expect(email(page)).toBeDisabled();
+      await expect(password(page)).toBeFocused();
+      await expect(main(page).locator('[aria-live="polite"]')).toHaveText(
+        entry.action === 'register' ? 'Создаём аккаунт…' : 'Входим в аккаунт…',
+      );
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(entry.path);
     } finally {
@@ -586,7 +598,10 @@ test('/forgot-password: pending → unactionable status → manual retry → gen
   expect(api.writes()).toEqual([submitted('password-reset/request', { email: owner.email })]);
 });
 
-test('/forgot-password: recovery completion does not take focus from another control', async ({ page, api }) => {
+test('/forgot-password: recovery completion does not take focus from another control', async ({
+  page,
+  api,
+}) => {
   const pending = holdReply((route) => json(route, 202, { status: 'accepted' }));
   api.replies.set(post('password-reset/request'), pending.reply);
   await page.goto('/forgot-password');
@@ -595,7 +610,10 @@ test('/forgot-password: recovery completion does not take focus from another con
   await input.fill(owner.email);
   try {
     await input.press('Enter');
-    await expect(input).toBeDisabled();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAttribute('readonly');
+    await expect(main(page).locator('[aria-live="polite"]')).toHaveText('Запрашиваем восстановление…');
+    await page.keyboard.press('Enter');
     await tabTo(page, signIn);
   } finally {
     pending.release();
@@ -636,6 +654,8 @@ test('/forgot-password: probe failure, unavailable service, invalid email and su
   await expect(main(page).getByRole('alert')).toHaveText(
     'Введите корректный email длиной не более 254 байт UTF-8.',
   );
+  await input.fill('still-invalid');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
   expect(api.writes()).toEqual([]);
   api.replies.set(post('password-reset/request'), (route) =>
     json(route, 503, { errorCode: 'PASSWORD_RESET_UNAVAILABLE' }),
@@ -647,6 +667,7 @@ test('/forgot-password: probe failure, unavailable service, invalid email and su
   );
   await expect(recoverySubmit(page)).toBeDisabled();
   await expect(retry).toBeEnabled();
+  await expect(retry).toBeFocused();
   expect(api.writes()).toEqual([submitted('password-reset/request', { email: owner.email })]);
 });
 
@@ -667,6 +688,43 @@ for (const sample of [
     expect(api.writes()).toEqual([]);
   });
 }
+
+test('/reset-password: field errors persist until corrected, and a pending failure keeps focus', async ({
+  page,
+  api,
+}) => {
+  const pending = holdReply((route) => json(route, 429, { errorCode: 'RATE_LIMITED' }));
+  api.replies.set(post('password-reset/confirm'), pending.reply);
+  await page.goto(`/reset-password#token=${validToken}`);
+  const next = field(main(page), 'Новый пароль');
+  const confirmation = field(main(page), 'Повторите новый пароль');
+  await next.fill('short');
+  await resetSubmit(page).click();
+  await expect(next).toBeFocused();
+  await expect(next).toHaveAttribute('aria-invalid', 'true');
+  await expect(next).toHaveAccessibleDescription(/От 12 до 128 байт UTF-8/);
+  await next.fill(newPassword);
+  await expect(next).not.toHaveAttribute('aria-invalid');
+  await confirmation.fill('different passphrase');
+  await confirmation.press('Enter');
+  await expect(confirmation).toBeFocused();
+  await confirmation.fill('still different');
+  await expect(confirmation).toHaveAccessibleDescription('Пароль и его повтор не совпадают.');
+  expect(api.writes()).toEqual([]);
+  await confirmation.fill(newPassword);
+  try {
+    await confirmation.press('Enter');
+    await expect(confirmation).toBeFocused();
+    await expect(main(page).locator('[aria-live="polite"]')).toHaveText('Сохраняем новый пароль…');
+    await page.keyboard.press('Enter');
+  } finally {
+    pending.release();
+  }
+  await expect(main(page).getByRole('alert')).toHaveText('Слишком много попыток. Попробуйте позже.');
+  await expect(confirmation).toBeFocused();
+  await expect(confirmation).toHaveValue(newPassword);
+  expect(api.writes()).toEqual([submitted('password-reset/confirm', { token: validToken, newPassword })]);
+});
 
 test('/reset-password: expired response retires token; mismatch and reload cannot replay', async ({
   page,
@@ -1198,13 +1256,87 @@ test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET'
   expect(api.writes()).toEqual(expectedWrite);
 });
 
+test('/account: expanded report terms reflow within their panel at 320px', async ({ page, api }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  api.signedIn = true;
+  await page.goto('/account');
+  await reportDisclosure(page).press('Enter');
+  const terms = main(page).locator('summary').filter({ hasText: 'Условия ИИ-разбора и перевода' });
+  await terms.press('Enter');
+  const description = main(page).getByText(/Разбор по прежнему профилю/);
+  await fits(page, [terms, description]);
+  const overflow = await description.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const right = element.getBoundingClientRect().right;
+    return Math.max(...Array.from(range.getClientRects(), (rect) => rect.right - right));
+  });
+  expect(overflow).toBeLessThanOrEqual(0.5);
+  expect(api.writes()).toEqual([]);
+});
+
+test('/account: available budget details fit and can be opened at 320px', async ({ page, api }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  api.signedIn = true;
+  api.replies.set(`GET ${authPath}/ai-usage`, (route) =>
+    json(route, 200, {
+      subject: owner.id,
+      available: true,
+      lifetimeBudget: {
+        limitMicros: 10_000_000,
+        usedMicros: 2_500_000,
+        heldMicros: 1_000_000,
+        remainingMicros: 6_500_000,
+      },
+    }),
+  );
+  await page.goto('/account');
+  const budget = main(page).getByRole('region', { name: 'Лимиты ИИ' });
+  const details = budget.locator('summary').filter({ hasText: 'Подробности лимита' });
+  await tabTo(page, details);
+  await page.keyboard.press('Enter');
+  const exact = budget.getByText('$6.5', { exact: true });
+  await fits(page, [details, exact]);
+  expect((await details.boundingBox())?.height).toBeGreaterThanOrEqual(24);
+  expect(api.writes()).toEqual([]);
+});
+
+test('/account: password validation points to the specific field without writing', async ({ page, api }) => {
+  api.signedIn = true;
+  await page.goto('/account');
+  await changeDisclosure(page).press('Enter');
+  const form = main(page).getByRole('form', { name: 'Смена пароля' });
+  const current = field(form, 'Текущий пароль');
+  const next = field(form, 'Новый пароль');
+  const confirmation = field(form, 'Повторите новый пароль');
+  const submit = button(form, 'Сменить пароль и выйти везде');
+  await current.fill('short');
+  await next.fill(newPassword);
+  await confirmation.fill('different passphrase');
+  await form.getByRole('checkbox').check();
+  await submit.press('Enter');
+  await expect(current).toBeFocused();
+  await expect(current).toHaveAttribute('aria-invalid', 'true');
+  await expect(current).toHaveAccessibleDescription(/От 12 до 128 байт UTF-8/);
+  await current.fill(credentials.password);
+  await expect(current).not.toHaveAttribute('aria-invalid');
+  await form.getByRole('checkbox').check();
+  await submit.press('Enter');
+  await expect(confirmation).toBeFocused();
+  await expect(confirmation).toHaveAccessibleDescription('Новый пароль и его повтор не совпадают.');
+  await confirmation.fill(newPassword);
+  await expect(confirmation).not.toHaveAttribute('aria-invalid');
+  expect(api.writes()).toEqual([]);
+});
+
 test('/account: keyboard confirmation is required per password attempt; wrong password then success', async ({
   page,
   api,
 }) => {
   await page.setViewportSize({ width: 320, height: 900 });
   api.signedIn = true;
-  api.replies.set(post('change-password'), (route) => json(route, 401, { errorCode: 'INVALID_CREDENTIALS' }));
+  const rejected = holdReply((route) => json(route, 401, { errorCode: 'INVALID_CREDENTIALS' }));
+  api.replies.set(post('change-password'), rejected.reply);
   await page.goto('/account');
   await tabTo(page, changeDisclosure(page));
   await page.keyboard.press('Enter');
@@ -1221,10 +1353,19 @@ test('/account: keyboard confirmation is required per password attempt; wrong pa
   await expect(confirm).toBeChecked();
   await page.keyboard.press('Tab');
   await expect(submit).toBeFocused();
-  await page.keyboard.press('Enter');
+  try {
+    await page.keyboard.press('Enter');
+    const pending = button(form, 'Меняем пароль…');
+    await expect(pending).toBeFocused();
+    await expect(pending).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Enter');
+  } finally {
+    rejected.release();
+  }
   const alert = form.getByRole('alert');
   await expect(alert).toHaveText('Текущий пароль не подошёл. Проверьте его и попробуйте снова.');
   await expect(alert).toBeInViewport();
+  await expect(submit).toBeFocused();
   await expect(main(page).getByText(owner.email, { exact: true })).toBeVisible();
   await expect(confirm).not.toBeChecked();
   api.replies.set(post('change-password'), (route) => {

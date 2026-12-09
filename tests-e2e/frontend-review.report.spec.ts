@@ -568,8 +568,8 @@ for (const width of [320, 375, 1280]) {
   });
 }
 
-for (const action of ['restore', 'move', 'terminal'] as const) {
-  test(`current discovery Chromium native disabled blur: ${action}`, async ({ page, baseURL }) => {
+for (const action of ['keep', 'move', 'terminal'] as const) {
+  test(`current discovery Chromium guarded pagination focus: ${action}`, async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 375, height: 900 });
     const viteHost = new URL(baseURL!).host;
     let interacting = false;
@@ -581,7 +581,9 @@ for (const action of ['restore', 'move', 'terminal'] as const) {
         socket.send(message);
       });
     });
-    let release: (() => void) | undefined;
+    let release!: () => void;
+    const pendingPage = new Promise<void>(resolve => { release = resolve; });
+    const cursors: string[] = [];
     const policy = { pageSize: 12, maxPages: 5, maxCandidates: 60, maxActivePerProcess: 8, maxActivePerSubject: 2,
       maxRequestsPerSubject: 30, rateWindowMs: 60000, maxSessions: 1024, maxRateEntries: 1024, scope: 'process-local' };
     const repository = { label: 'Alpine', reference: 'registry-1.docker.io/library/alpine:latest',
@@ -614,7 +616,8 @@ for (const action of ['restore', 'move', 'terminal'] as const) {
       const second = cursor !== null;
       if (second) {
         expect(cursor).toBe('a'.repeat(48));
-        await new Promise<void>(resolve => { release = resolve; });
+        cursors.push(cursor);
+        await pendingPage;
       }
       const terminal = second && action === 'terminal';
       return json({ items: [candidate(second ? 2 : 1)], loaded: second ? 2 : 1, pages: second ? 2 : 1,
@@ -636,14 +639,22 @@ for (const action of ['restore', 'move', 'terminal'] as const) {
     await expect(search).toBeFocused();
     const more = page.getByRole('button', { name: 'Показать ещё' });
     await more.focus();
-    await page.keyboard.press('Enter');
-    await expect(more).toHaveJSProperty('disabled', true);
-    await expect.poll(() => typeof release).toBe('function');
-    if (action === 'move') await search.focus();
-    release!();
+    try {
+      await page.keyboard.press('Enter');
+      await expect(more).toHaveAttribute('aria-disabled', 'true');
+      await expect(more).toHaveJSProperty('disabled', false);
+      await expect(more).toBeFocused();
+      await expect.poll(() => cursors.length).toBe(1);
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
+      if (action === 'move') await search.focus();
+    } finally {
+      release();
+    }
     await expect(page.getByRole('option', { name: 'proof-2 Проверить доступность этой версии', exact: true })).toBeVisible();
     await expect(selected).toHaveAttribute('aria-selected', 'true');
-    if (action === 'restore') await expect(more).toBeFocused();
+    expect(cursors).toEqual(['a'.repeat(48)]);
+    if (action === 'keep') await expect(more).toBeFocused();
     else if (action === 'move') await expect(search).toBeFocused();
     else {
       await expect(more).toHaveCount(0);

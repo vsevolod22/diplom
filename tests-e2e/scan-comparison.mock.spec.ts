@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page, type Request } from '@playwright/test';
 import { parseReleaseEvidence, serializeReleaseEvidence } from '../src/features/scans/comparison/model/releaseEvidenceFormat';
 import {
   compareDemoIds,
@@ -338,6 +338,252 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
         [...url.searchParams.keys()].every((name) => ['view', 'sort', 'limit', 'cursor'].includes(name)),
       ),
   ).toBe(true);
+});
+
+const otherOwner = { id: 'comparison-other-owner', email: 'comparison-other-owner@example.invalid' };
+const e4Password = 'synthetic-e4-password';
+const authPath = '/api/v1/auth';
+const reportPath = (id: string) => `/scans/${id}`;
+const reportLink = (page: Page, id: string) =>
+  page.getByRole('link', { name: new RegExp(`^Открыть отчёт: .*${id}$`) });
+const sbomSection = (page: Page) => page.getByLabel('Пакеты SBOM', { exact: true });
+const sbomExport = (page: Page) =>
+  page.getByRole('button', { name: 'Скачать полный SBOM (JSON)', exact: true });
+const unavailableReport = 'Не удалось получить данные скана. Его существование и доступность не подтверждены.';
+
+async function mockPrivateReports(context: BrowserContext, baseURL: string | undefined) {
+  expect(baseURL).toBe('http://127.0.0.1:4179');
+  const accounts = {
+    first: { user: owner, id: aId, report: a },
+    second: { user: otherOwner, id: bId, report: b },
+  };
+  const session: { owner: keyof typeof accounts | null } = { owner: 'first' };
+  const rejected: string[] = [];
+  const requests: { method: string; path: string; owner: typeof session.owner }[] = [];
+  let held: { matches: (url: URL) => boolean; wait: Promise<void>; request?: Request; fulfilled?: boolean } | undefined;
+  await context.routeWebSocket('**/*', (socket) => socket.close());
+  await context.route('**/*', async (route) => {
+    const request = route.request();
+    const method = request.method();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const sessionOwner = session.owner;
+    const account = sessionOwner && accounts[sessionOwner];
+    const json = (body: object, status = 200) =>
+      route.fulfill({ json: body, status, headers: { 'cache-control': 'no-store' } });
+    const deny = () => {
+      rejected.push(`${method} ${url.origin === baseURL ? path : url.origin}`);
+      return route.abort();
+    };
+    if (url.origin !== baseURL) return deny();
+    if (!path.startsWith('/api/')) return method === 'GET' ? route.continue() : deny();
+    requests.push({ method, path, owner: sessionOwner });
+
+    if (method === 'POST' && path === `${authPath}/logout`) {
+      session.owner = null;
+      return route.fulfill({ status: 204 });
+    }
+    if (method === 'POST' && path === `${authPath}/login`) {
+      const credentials = request.postDataJSON();
+      if (account || credentials?.email !== otherOwner.email || credentials?.password !== e4Password) return deny();
+      session.owner = 'second';
+      return json(otherOwner);
+    }
+    if (method !== 'GET') return deny();
+    if (path === `${authPath}/me`) return account ? json(account.user) : json({}, 401);
+    if (path === `${authPath}/password-reset/status`)
+      return json({ available: false, reason: 'DELIVERY_NOT_CONFIGURED', action: 'CONTACT_OPERATOR' });
+    if (path === `${authPath}/report-preferences`)
+      return account
+        ? json({ subject: account.user.id, language: 'original', autoSummary: false, revision: null })
+        : json({}, 401);
+    if (path !== list && !path.startsWith(`${list}/`)) return deny();
+    if (!account) return json({}, 401);
+    const { id, report } = account;
+    if (path === list) {
+      const { state, platform, digest, imageReference } = report.status;
+      return json({ scans: [{ scanId: id, state, platform, digest, targetLabel: imageReference }], nextCursor: null });
+    }
+
+    const [scanId, ...suffix] = path.slice(list.length + 1).split('/');
+    if (scanId !== id) return json({}, 404);
+    const kind = suffix.join('/');
+    const params = url.searchParams;
+    const limit = Number(params.get('limit'));
+    const reply = (body: object) => {
+      const pending = held;
+      if (!pending || pending.request || !pending.matches(url)) return json(body);
+      // Capture the authorized response at request time, not under the session at release time.
+      pending.request = request;
+      return pending.wait.then(async () => {
+        await json(body);
+        pending.fulfilled = true;
+      });
+    };
+    if (!kind) return reply({ ...report.status, scanId });
+    if (kind === 'llm/context' || kind === 'llm/readiness' || kind === 'llm/chat/context') return json({}, 403);
+    if (params.get('view') !== 'report-v1' || params.has('cursor')) return deny();
+    if (kind === 'vuln' && limit === 7) {
+      const count = report.vuln.findingCount;
+      return reply({
+        ...report.vuln,
+        page: {
+          version: 1, limit, offset: 0, returnedCount: count, totalCount: count, matchedCount: count,
+          sort: 'severity:desc', filters: { severity: null },
+        },
+      });
+    }
+    if (kind === 'sbom' && (limit === 25 || limit === 50)) {
+      const count = report.sbom.componentCount;
+      return reply({
+        ...report.sbom,
+        page: {
+          version: 1, limit, offset: 0, returnedCount: count, totalCount: count, matchedCount: count,
+          sort: 'name:asc', filters: { ecosystem: null, name: null },
+        },
+      });
+    }
+    return deny();
+  });
+  return {
+    session, requests, rejected,
+    holdNext(matches: (url: URL) => boolean) {
+      let release!: () => void;
+      const wait = new Promise<void>((resolve) => { release = resolve; });
+      const pending: NonNullable<typeof held> = { matches, wait };
+      held = pending;
+      return { pending, release };
+    },
+  };
+}
+
+async function expectPrivateCardAbsent(page: Page) {
+  await expect(page.getByRole('tablist', { name: 'Разделы отчёта', includeHidden: true })).toHaveCount(0);
+  await expect(sbomSection(page)).toHaveCount(0);
+  await expect(page.getByText(a.status.digest, { exact: true })).toHaveCount(0);
+  await expect(page.getByText('CVE-2099-1001', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('example-compat', { exact: true })).toHaveCount(0);
+  await expect(sbomExport(page)).toHaveCount(0);
+}
+
+async function expectOwnReportAndDownload(page: Page, id: string, report: typeof a, cve: string, pkg: string) {
+  await expect(page).toHaveURL(reportPath(id));
+  await expect(page.getByRole('tab', { name: 'Находки и исправления' })).toBeVisible();
+  await expect(page.getByText(cve, { exact: true })).toBeVisible();
+  const inventory = sbomSection(page);
+  await inventory.getByText(/^Состав образа · найти пакет и его версию/).click();
+  await expect(inventory.getByText(pkg, { exact: true })).toBeVisible();
+  const button = sbomExport(page);
+  await expect(button).toBeEnabled();
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  expect(download.suggestedFilename()).toBe(`sbom-${id}.json`);
+  expect(JSON.parse(await readFile(await download.path(), 'utf8'))).toMatchObject({
+    scanId: id,
+    digest: report.status.digest,
+    componentCount: report.sbom.componentCount,
+    components: report.sbom.components,
+  });
+}
+
+test('TM-02/E4: logout and Back hide the owner report and cancel an in-flight SBOM download', async ({
+  page, context, baseURL,
+}) => {
+  const api = await mockPrivateReports(context, baseURL);
+  const downloads: string[] = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  await page.goto('/scans');
+  await expect(reportLink(page, aId)).toBeVisible();
+  await expect(reportLink(page, bId)).toHaveCount(0);
+  await reportLink(page, aId).click();
+  await expectOwnReportAndDownload(page, aId, a, 'CVE-2099-1001', 'example-compat');
+  await expect(page.getByText('Полный инвентарь передан браузеру для скачивания.')).toBeVisible();
+
+  const late = api.holdNext((url) => url.pathname === `${list}/${aId}/sbom` && url.searchParams.get('limit') === '50');
+  try {
+    await sbomExport(page).click();
+    await expect(page.getByText('Собираем все страницы инвентаря…')).toBeVisible();
+    await expect.poll(() => !!late.pending.request).toBe(true);
+    const beforeLogout = api.requests.length;
+    await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+    await expect(page).toHaveURL('/login');
+    await expect(page.getByRole('heading', { name: 'Вход', exact: true })).toBeVisible();
+    await expectPrivateCardAbsent(page);
+
+    await page.goBack();
+    await expect(page).toHaveURL(reportPath(aId));
+    await expect(page.getByRole('status')).toHaveText('Вход не выполнен или сессия истекла.');
+    await expectPrivateCardAbsent(page);
+    expect(api.requests.slice(beforeLogout).filter(({ path }) => path.startsWith(list))).toEqual([]);
+    await expect.poll(() => late.pending.request?.failure()?.errorText).toBe('net::ERR_ABORTED');
+
+    await page.getByRole('link', { name: 'войдите', exact: true }).click();
+    await page.getByLabel('Email', { exact: true }).fill(otherOwner.email);
+    await page.getByLabel('Пароль', { exact: true }).fill(e4Password);
+    const [foreignStatus] = await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === `${list}/${aId}`),
+      page.getByRole('button', { name: 'Войти', exact: true }).click(),
+    ]);
+    expect(foreignStatus.status()).toBe(404);
+    await expect(page).toHaveURL(reportPath(aId));
+    const denied = page.getByRole('alert').getByText(unavailableReport, { exact: true });
+    await expect(denied).toBeVisible();
+    await expectPrivateCardAbsent(page);
+    late.release();
+    await expect.poll(() => late.pending.fulfilled).toBe(true);
+    await expect(denied).toBeVisible();
+    await expectPrivateCardAbsent(page);
+    expect(api.requests.filter(({ owner, path }) => owner === 'second' && path.startsWith(`${list}/${aId}`)))
+      .toEqual([{ method: 'GET', owner: 'second', path: `${list}/${aId}` }]);
+    expect(downloads).toEqual([`sbom-${aId}.json`]);
+  } finally {
+    late.release();
+  }
+
+  await page.getByRole('navigation', { name: 'Разделы сканирования' }).getByRole('link', { name: 'Мои проверки' }).click();
+  await expect(reportLink(page, bId)).toBeVisible();
+  await expect(reportLink(page, aId)).toHaveCount(0);
+  await reportLink(page, bId).click();
+  await expectOwnReportAndDownload(page, bId, b, 'CVE-2099-1003', 'example-parser');
+  expect(downloads).toEqual([`sbom-${aId}.json`, `sbom-${bId}.json`]);
+  expect(api.rejected).toEqual([]);
+});
+
+test('TM-02/E4: an in-place owner change cancels the previous owner’s report request', async ({
+  page, context, baseURL,
+}) => {
+  const api = await mockPrivateReports(context, baseURL);
+  const downloads: string[] = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  await page.clock.install();
+  await page.goto('/scans');
+  const late = api.holdNext((url) => url.pathname === `${list}/${aId}`);
+  try {
+    await reportLink(page, aId).click();
+    await expect(page).toHaveURL(reportPath(aId));
+    await expect(page.getByText('Загружаем отчёт…', { exact: true })).toBeVisible();
+    await expect.poll(() => !!late.pending.request).toBe(true);
+
+    // Simulate the session changing elsewhere; the page learns it through its normal /me refresh.
+    api.session.owner = 'second';
+    await page.clock.fastForward(30_001);
+    await expect(page).toHaveURL(reportPath(aId));
+    const denied = page.getByRole('alert').getByText(unavailableReport, { exact: true });
+    await expect(denied).toBeVisible();
+    await expectPrivateCardAbsent(page);
+    await expect.poll(() => late.pending.request?.failure()?.errorText).toBe('net::ERR_ABORTED');
+    late.release();
+    await expect.poll(() => late.pending.fulfilled).toBe(true);
+    await expect(denied).toBeVisible();
+    await expectPrivateCardAbsent(page);
+  } finally {
+    late.release();
+  }
+  expect(api.requests.filter(({ path }) => path.startsWith(`${list}/${aId}`))).toEqual([
+    { method: 'GET', owner: 'first', path: `${list}/${aId}` },
+    { method: 'GET', owner: 'second', path: `${list}/${aId}` },
+  ]);
+  expect(downloads).toEqual([]);
+  expect(api.rejected).toEqual([]);
 });
 
 test('demo is offline, has keyboard-operable detail and keeps independent SBOM at 320 px', async ({

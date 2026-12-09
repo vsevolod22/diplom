@@ -138,9 +138,9 @@ test('browser scan history matches OpenAPI and paginates only the cookie ownerâ€
     SCAN_BROWSER_ALLOWED_USER_IDS: '',
   };
   const previous = Object.keys(env).map(key => [key, process.env[key]] as const);
-  let app: INestApplication | undefined;
+  const resources: { app?: INestApplication } = {};
   t.after(async () => {
-    try { await app?.close(); }
+    try { await resources.app?.close(); }
     finally {
       for (const [key, value] of previous) {
         if (value === undefined) delete process.env[key];
@@ -152,7 +152,8 @@ test('browser scan history matches OpenAPI and paginates only the cookie ownerâ€
   Object.assign(process.env, env);
   t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected outbound fetch in list fixture'));
 
-  app = await NestFactory.create(BrowserScanListTestModule, { logger: false, abortOnError: false });
+  const app = await NestFactory.create(BrowserScanListTestModule, { logger: false, abortOnError: false });
+  resources.app = app;
   const auth = app.get(AuthStore);
   const ledger = app.get(LedgerStore).ledger;
   assert.ok(ledger);

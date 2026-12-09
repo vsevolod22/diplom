@@ -5,6 +5,7 @@ import { isAbsolute } from 'node:path';
 
 import { LedgerStore } from '../ledger/ledger-store.js';
 import { AdmissionLimited, IdempotencyConflict, type ScanLedger } from '../ledger/ledger.js';
+import { FindingReviewError, validReviewIds } from '../ledger/finding-review.js';
 import { OciResolver } from '../oci/oci-resolver.js';
 import { parseScanRequest } from './scan-request.js';
 import { assertDbFreshness, preflightVulnDbBundle, type VerifiedDbIdentity } from '../worker/vuln-db-bundle.js';
@@ -243,6 +244,9 @@ export class ScansService {
     const snapshot = ledger.snapshot(scanId, identity.subject);
     if (!snapshot) throw new NotFoundException();
     const progress = ledger.progress(scanId, identity.subject);
+    const reviewAvailability = snapshot.state === 'completed' && this.ledgerStore.findingReviewLedger
+      ? { analystReviewAvailable: true as const }
+      : {};
     const config = ledger.configResult(scanId, identity.subject);
     const configCoverage = config ? { check: 'config', coverage: 'image', ...config.config,
       checksVersion: config.checksVersion, resourcePolicyVersion: config.resourcePolicyVersion,
@@ -266,7 +270,7 @@ export class ScansService {
       }));
       const executionProfile = ledger!.executionProfile(scanId);
       const qualified = !!executionProfile && localReceiptMatches(archive.receipt, archive.scannerVersion);
-      return { scanId, ...snapshot, ...(progress ? { progress } : {}), imageReference: `${archive.receipt.registry}/${archive.receipt.repository}@${archive.receipt.digest}`,
+      return { scanId, ...snapshot, ...reviewAvailability, ...(progress ? { progress } : {}), imageReference: `${archive.receipt.registry}/${archive.receipt.repository}@${archive.receipt.digest}`,
         checks, perCheck, ...(config ? { config } : {}), result: checks.length === 1 ? perCheck[checks[0]] : null,
         imageProfile: { version: archive.receipt.profileVersion, configDigest: archive.receipt.configDigest,
           resourcePolicyVersion: archive.receipt.resourcePolicyVersion, qualified },
@@ -293,7 +297,7 @@ export class ScansService {
     const perCheck = Object.fromEntries(checks.map(check => [check,
       check === 'secret' ? secret ?? null : check === 'sbom' ? sbomCoverage : check === 'vuln' ? vulnCoverage : configCoverage]));
     const check = checks.length === 1 ? checks[0] : undefined;
-    return { scanId, ...snapshot, ...(progress ? { progress } : {}), ...(config ? { config } : {}), ...(checks.length ? { checks, perCheck } : {}), ...(check ? { check } : {}),
+    return { scanId, ...snapshot, ...reviewAvailability, ...(progress ? { progress } : {}), ...(config ? { config } : {}), ...(checks.length ? { checks, perCheck } : {}), ...(check ? { check } : {}),
       result: checks.length === 1 ? perCheck[checks[0]] : null };
   }
 
@@ -303,7 +307,7 @@ export class ScansService {
       const ledger = this.ledgerStore.ledger;
       if (!ledger) throw unavailable();
       return ledger;
-    });
+    }, () => !!this.ledgerStore.findingReviewLedger);
   }
 
   report(identity: Identity, scanId: string, kind: ReportKind, rawQuery: unknown) {
@@ -327,6 +331,39 @@ export class ScansService {
 
   vuln(identity: Identity, scanId: string, cursor: string | undefined, limit: string | undefined) {
     return this.reportReader.vuln(identity, scanId, cursor, limit);
+  }
+
+  checkFindingReviewAccess(identity: Identity, scanId: string, findingId: string, guard: ScanSessionGuard): void {
+    this.withFindingReviewLedger(scanId, findingId, guard, ledger => ledger.checkFindingReviewAccess(scanId, findingId, identity.subject));
+  }
+
+  findingReview(identity: Identity, scanId: string, findingId: string, guard: ScanSessionGuard) {
+    return this.withFindingReviewLedger(scanId, findingId, guard, ledger => ledger.findingReview(scanId, findingId, identity.subject));
+  }
+
+  appendFindingReview(identity: Identity, scanId: string, findingId: string, body: unknown, guard: ScanSessionGuard) {
+    return this.withFindingReviewLedger(scanId, findingId, guard, ledger => ledger.appendFindingReview(scanId, findingId, identity.subject, body));
+  }
+
+  private withFindingReviewLedger<T>(scanId: string, findingId: string, guard: ScanSessionGuard, action: (ledger: ScanLedger) => T): T {
+    return guard(() => {
+      if (!validReviewIds(scanId, findingId)) throw new NotFoundException();
+      const ledger = this.ledgerStore.findingReviewLedger;
+      try {
+        if (!ledger) throw new FindingReviewError('unavailable');
+        return action(ledger);
+      } catch (error) {
+        if (error instanceof FindingReviewError) {
+          switch (error.kind) {
+            case 'not_found': throw new NotFoundException();
+            case 'invalid': throw new BadRequestException({ errorCode: 'INVALID_ANALYST_REVIEW' });
+            case 'stale': throw new ConflictException({ errorCode: 'ANALYST_REVIEW_STALE' });
+            case 'limit': throw new ConflictException({ errorCode: 'ANALYST_REVIEW_LIMIT' });
+          }
+        }
+        throw new ServiceUnavailableException({ errorCode: 'ANALYST_REVIEW_UNAVAILABLE' });
+      }
+    });
   }
 
   private activeStreams = 0;

@@ -1,5 +1,6 @@
 import type { Client, RequestConfig, ResponseConfig } from '../browser/request-client';
 import { listBrowserScans } from '../generated/browser/client/listBrowserScans';
+import { assertAnalystReviewRoute, parseAnalystReview, parseAnalystReviewCommand } from './analystReview';
 import { ReportCursorResetError, ReportQueryError, ReportViewContractError, reportViewSearch } from './reportView';
 import { parseImageFailureDetail, type ImageFailureDetail } from './imageFailure';
 import { parseScanDependencies } from './scanDependencies';
@@ -45,6 +46,11 @@ export async function scanResponseError(response: Response): Promise<Error> {
   return new ScanHttpError(429, code, valid && (code === 'SCAN_CAPACITY' || limitReason) ? seconds : 60, limitReason, failureDetail);
 }
 
+function analystReviewPath(scanId: string, findingId: string): string {
+  assertAnalystReviewRoute(scanId, findingId);
+  return `${BROWSER_SCANS_PATH}/${scanId}/vuln/${findingId}/review`;
+}
+
 /** Session-bound, same-origin cookie transport. The server enforces authorization for every request. */
 export function createAuthorizedScanTransport(session: { subject: string; currentSubject: () => string | null }): ScanTransport {
   if (!session.subject) throw new Error('Неизвестный субъект');
@@ -53,9 +59,10 @@ export function createAuthorizedScanTransport(session: { subject: string; curren
   async function request(path: string, signal?: AbortSignal, body?: object, result?: 'envelope'): Promise<unknown> {
     if (session.currentSubject() !== session.subject) throw new Error('Сессия изменилась: кэш и потоки должны быть очищены');
 
+    const requiresOrigin = path.endsWith('/cancel') || path.endsWith('/review');
     const response = await fetch(path, {
       method: body ? 'POST' : 'GET',
-      headers: body ? { 'Content-Type': 'application/json', ...(path.endsWith('/cancel') ? { Origin: window.location.origin } : {}) } : undefined,
+      headers: body ? { 'Content-Type': 'application/json', ...(requiresOrigin ? { Origin: window.location.origin } : {}) } : undefined,
       body: body ? JSON.stringify(body) : undefined,
       signal,
       cache: 'no-store',
@@ -167,6 +174,17 @@ export function createAuthorizedScanTransport(session: { subject: string; curren
       if (query) return reportRequest(`${path}?${reportViewSearch('vuln', query, cursor)}`, signal, value => parseCurrentVuln(value, query, cursor));
       if (cursor !== undefined && !/^(0|[1-9]\d{0,5})$/.test(cursor)) throw new Error('Недопустимая страница');
       return parseCurrentVuln(await request(`${path}?limit=50${cursor === undefined ? '' : `&cursor=${cursor}`}`, signal));
+    },
+    analystReview: {
+      async read(scanId, findingId, signal) {
+        const path = analystReviewPath(scanId, findingId);
+        return parseAnalystReview(await request(path, signal), scanId, findingId);
+      },
+      async save(scanId, findingId, body, signal) {
+        const path = analystReviewPath(scanId, findingId);
+        const command = parseAnalystReviewCommand(body);
+        return parseAnalystReview(await request(path, signal, command), scanId, findingId, command);
+      },
     },
     async create(intent) {
       if (!intent.checks.length || intent.checks.length > 4 || intent.checks.some((check, index) => !['secret', 'sbom', 'vuln', 'config'].includes(check) || index > 0 && ['secret', 'sbom', 'vuln', 'config'].indexOf(intent.checks[index - 1]) >= ['secret', 'sbom', 'vuln', 'config'].indexOf(check))) throw new Error('Недопустимый набор проверок');

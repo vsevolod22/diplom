@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 
 const baseURL = 'http://127.0.0.1:4189';
@@ -9,6 +10,7 @@ export default defineConfig({
   workers: 1,
   use: { baseURL, channel: 'chrome', serviceWorkers: 'block', reducedMotion: 'reduce' },
   webServer: {
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
     command:
       'pnpm exec vite --config tests-e2e/report-task-39.vite.config.ts --host 127.0.0.1 --port 4189 --strictPort',
     url: baseURL,

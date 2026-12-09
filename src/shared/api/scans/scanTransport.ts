@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { scanChecks, type ScanCheck, type ScanProgress } from './types';
+import { analystReviewKeysSchema, type AnalystReviewTransport } from './analystReview';
 import type { ScanDependencies } from './scanDependencies';
 export { scanChecks } from './types';
 export type { ScanCheck, ScanOutcome, ScanProgress } from './types';
@@ -59,7 +60,7 @@ const dbIdentity = z.strictObject({ envelopeVersion: z.literal(1), signer: z.lit
   updatedAt: dbTime, downloadedAt: dbTime, nextUpdate: dbTime }).refine(db => db.source === `ghcr.io/aquasecurity/trivy-db@${db.manifestDigest}`);
 const archiveEvidence = { os: subCoverage.optional(), node: subCoverage.optional(), db: dbIdentity.optional() };
 const reportImage = pinnedPublicImage;
-const status = z.object({ progress: progressSchema.optional(), identifierCounts: identifierCounts.optional(), profile: publicProfile.optional(), config: imageConfigReport.optional(), scanId: z.string(), state, stage: z.string().optional(), percent: z.number().min(0).max(100).nullable().optional(), imageReference: z.string().optional(), digest: z.string().optional(), platform: z.string().optional(), updatedAt: z.string().optional(), check: checkName.optional(), checks: z.array(checkName).optional(), perCheck: z.partialRecord(checkName, z.object({ check: checkName, coverage: z.literal('image'), outcome: z.enum(['checked', 'failed', 'unsupported', 'skipped', 'not_authorized']), ...failureDetailFields, errorCode: z.string().nullable().optional(), scannerVersion: z.string().nullable().optional(), findingCount: z.number().int().nonnegative().nullable().optional(), componentCount: z.number().int().nonnegative().optional(), reason: z.enum(['SCAN_FAILED', 'SCAN_TIMEOUT', 'DB_UNAVAILABLE', 'OS_EOL', 'OS_UNKNOWN', 'NODE_INVENTORY_ABSENT', 'NODE_INVENTORY_UNKNOWN', 'CHECK_DISABLED', 'USER_NOT_RESOLVABLE', 'OCI_IDENTITY_REJECTED', 'CONFIG_LIMIT_EXCEEDED', 'INVALID_CONFIG']).optional(), ...archiveEvidence, resultContractVersion: cveMetadataFields.resultContractVersion.optional(), dbPolicy: cveMetadataFields.dbPolicy.optional(), usableUntil: cveMetadataFields.usableUntil.optional(), workerCheckedAt: cveMetadataFields.workerCheckedAt.optional(), checksVersion: z.string().max(80).optional(), resourcePolicyVersion: z.string().max(80).optional(), supportedRuleIds: z.array(z.string()).optional(), completedRuleIds: z.array(z.string()).optional(), checkedAt: z.string().max(40).optional() }).refine(validFailureOutcome, 'Failure detail requires a failed outcome').nullable()).optional() });
+const status = z.object({ analystReviewAvailable: z.literal(true).optional(), progress: progressSchema.optional(), identifierCounts: identifierCounts.optional(), profile: publicProfile.optional(), config: imageConfigReport.optional(), scanId: z.string(), state, stage: z.string().optional(), percent: z.number().min(0).max(100).nullable().optional(), imageReference: z.string().optional(), digest: z.string().optional(), platform: z.string().optional(), updatedAt: z.string().optional(), check: checkName.optional(), checks: z.array(checkName).optional(), perCheck: z.partialRecord(checkName, z.object({ check: checkName, coverage: z.literal('image'), outcome: z.enum(['checked', 'failed', 'unsupported', 'skipped', 'not_authorized']), ...failureDetailFields, errorCode: z.string().nullable().optional(), scannerVersion: z.string().nullable().optional(), findingCount: z.number().int().nonnegative().nullable().optional(), componentCount: z.number().int().nonnegative().optional(), reason: z.enum(['SCAN_FAILED', 'SCAN_TIMEOUT', 'DB_UNAVAILABLE', 'OS_EOL', 'OS_UNKNOWN', 'NODE_INVENTORY_ABSENT', 'NODE_INVENTORY_UNKNOWN', 'CHECK_DISABLED', 'USER_NOT_RESOLVABLE', 'OCI_IDENTITY_REJECTED', 'CONFIG_LIMIT_EXCEEDED', 'INVALID_CONFIG']).optional(), ...archiveEvidence, resultContractVersion: cveMetadataFields.resultContractVersion.optional(), dbPolicy: cveMetadataFields.dbPolicy.optional(), usableUntil: cveMetadataFields.usableUntil.optional(), workerCheckedAt: cveMetadataFields.workerCheckedAt.optional(), checksVersion: z.string().max(80).optional(), resourcePolicyVersion: z.string().max(80).optional(), supportedRuleIds: z.array(z.string()).optional(), completedRuleIds: z.array(z.string()).optional(), checkedAt: z.string().max(40).optional() }).refine(validFailureOutcome, 'Failure detail requires a failed outcome').nullable()).optional() });
 const results = z.object({ findings: z.array(finding), nextCursor: z.string().nullable(), coverage: z.array(coverage) });
 // Receipt URLs may refer to the internal API. Only the ID crosses into browser navigation.
 const receipt = z.object({ scanId: z.string().uuid() });
@@ -98,6 +99,7 @@ export type ScanTransport = {
   sbom(scanId: string, cursor?: string, signal?: AbortSignal, query?: SbomReportQuery): Promise<ScanSbom>;
   dependencies?(scanId: string, signal?: AbortSignal): Promise<ScanDependencies>;
   vuln(scanId: string, cursor?: string, signal?: AbortSignal, query?: VulnReportQuery): Promise<ScanVuln>;
+  analystReview?: AnalystReviewTransport;
   create(intent: ScanIntent): Promise<ScanReceipt>;
   cancel(scanId: string): Promise<void>;
   subscribeEvents?(scanId: string, onHint: () => void, onError: () => void, onOpen: () => void): () => void;
@@ -156,7 +158,7 @@ const wirePerCheck = z.unknown().transform((value, context) => {
   if (!parsed.success) { context.addIssue({ code: 'custom', message: 'Invalid check coverage' }); return z.NEVER; }
   return parsed.data;
 });
-const wireStatus = z.object({ progress: progressSchema.optional(), identifierCounts: identifierCounts.optional(), profile: publicProfile.optional(), config: imageConfigReport.optional(), imageReference: reportImage.optional(), scanId: z.string(), state: z.enum(['queued', 'running', 'completed', 'partial', 'failed', 'cancelled']), digest: z.string().regex(/^sha256:[a-f0-9]{64}$/).optional(), platform: z.literal('linux/amd64').optional(), check: checkName.nullable().optional(), checks: wireChecks.optional(), perCheck: z.partialRecord(checkName, wirePerCheck.nullable()).optional(), result: wirePerCheck.nullable() });
+const wireStatus = z.object({ analystReviewAvailable: z.literal(true).optional(), progress: progressSchema.optional(), identifierCounts: identifierCounts.optional(), profile: publicProfile.optional(), config: imageConfigReport.optional(), imageReference: reportImage.optional(), scanId: z.string(), state: z.enum(['queued', 'running', 'completed', 'partial', 'failed', 'cancelled']), digest: z.string().regex(/^sha256:[a-f0-9]{64}$/).optional(), platform: z.literal('linux/amd64').optional(), check: checkName.nullable().optional(), checks: wireChecks.optional(), perCheck: z.partialRecord(checkName, wirePerCheck.nullable()).optional(), result: wirePerCheck.nullable() });
 const sbomComponent = z.strictObject({ ecosystem: reportEcosystem, name: z.string().min(1).max(128), version: z.string().min(1).max(80) });
 const wireSbom = z.discriminatedUnion('outcome', [
   z.strictObject({ profile: publicProfile.optional(), outcome: z.literal('checked'), coverage: z.literal('image'), image: reportImage, platform: z.literal('linux/amd64'), os: z.union([reportOs, z.strictObject({ name: z.literal('alpine'), version: z.string().min(1).max(80) })]), componentCount: z.number().int().positive(), scannerVersion: z.string().min(1), checkedAt: z.string().min(1), components: z.array(sbomComponent).max(100), nextCursor: z.number().int().nonnegative().nullable() }),
@@ -206,6 +208,7 @@ export function parseCurrentStatus(value: unknown): ScanStatus {
     }
   } else if (perCheck?.config != null) throw new Error('Нет config evidence');
   return { scanId: current.scanId, state: current.state, percent: null,
+    ...(current.state === 'completed' && current.analystReviewAvailable ? { analystReviewAvailable: true as const } : {}),
     ...(current.progress ? { progress: current.progress } : {}),
     ...(current.profile ? { profile: current.profile } : {}),
     ...(current.identifierCounts ? { identifierCounts: current.identifierCounts } : {}),
@@ -260,14 +263,14 @@ const wireVulnFinding = z.strictObject({ findingId: z.string().min(1).max(69), c
   severitySources: z.array(reportSeveritySource).min(1).max(32).refine(items => items.every((source, index) => index === 0 || items[index - 1] < source)).optional(), provenanceRef: provenanceRef.optional(), advisory: advisoryV1.nullable().optional(),
 }).refine(item => item.advisory == null || (serializedBytes(item) <= 16384 && vulnerabilityIdentifierKind(item.cveId) !== undefined && validAdvisoryReferences(item.advisory, item.cveId)));
 const wireLegacyVuln = z.discriminatedUnion('outcome', [
-  z.strictObject({ identifierCounts: identifierCounts.optional(), profile: publicProfile.optional(), outcome: z.literal('checked'), coverage: z.literal('image'), image: reportImage, ...archiveEvidence, platform: z.literal('linux/amd64'), findingCount: z.number().int().nonnegative(), scannerVersion: z.string().min(1), checkedAt: z.string().min(1), findings: z.array(wireVulnFinding).max(100), nextCursor: z.number().int().nonnegative().nullable() }),
+  z.strictObject({ analystReviewKeys: analystReviewKeysSchema.optional(), identifierCounts: identifierCounts.optional(), profile: publicProfile.optional(), outcome: z.literal('checked'), coverage: z.literal('image'), image: reportImage, ...archiveEvidence, platform: z.literal('linux/amd64'), findingCount: z.number().int().nonnegative(), scannerVersion: z.string().min(1), checkedAt: z.string().min(1), findings: z.array(wireVulnFinding).max(100), nextCursor: z.number().int().nonnegative().nullable() }),
   z.strictObject({ outcome: z.literal('failed'), coverage: z.literal('image'), ...failureDetailFields, errorCode: failureCode,
       reason: archiveFailureReason.optional(), findings: z.tuple([]), nextCursor: z.null() }).refine(validFailureOutcome)
       .refine(page => page.reason === undefined || page.errorCode === (page.reason === 'SCAN_TIMEOUT' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED'), 'Несогласованная причина отказа CVE'),
   z.strictObject({ profile: publicProfile.optional(), outcome: z.literal('unsupported'), coverage: z.literal('image'), reason: archiveReason, ...archiveEvidence, findings: z.tuple([]), nextCursor: z.null() }),
 ]);
 const wireV2Vuln = z.union([
-  z.strictObject({ identifierCounts: identifierCounts.optional(), profile: publicProfile.optional(), outcome: z.literal('checked'), coverage: z.literal('image'), image: reportImage, platform: z.literal('linux/amd64'), findingCount: z.number().int().nonnegative(), scannerVersion: z.string().min(1), checkedAt: z.string(), findings: z.array(wireVulnFinding).max(100), nextCursor: z.number().int().nonnegative().nullable(), db: dbIdentity, os: subCoverage.optional(), node: subCoverage.optional(), ...cveMetadataFields }),
+  z.strictObject({ analystReviewKeys: analystReviewKeysSchema.optional(), identifierCounts: identifierCounts.optional(), profile: publicProfile.optional(), outcome: z.literal('checked'), coverage: z.literal('image'), image: reportImage, platform: z.literal('linux/amd64'), findingCount: z.number().int().nonnegative(), scannerVersion: z.string().min(1), checkedAt: z.string(), findings: z.array(wireVulnFinding).max(100), nextCursor: z.number().int().nonnegative().nullable(), db: dbIdentity, os: subCoverage.optional(), node: subCoverage.optional(), ...cveMetadataFields }),
   z.strictObject({ profile: publicProfile.optional(), outcome: z.literal('unsupported'), coverage: z.literal('image'), reason: archiveReason, checkedAt: z.string(), findings: z.tuple([]), nextCursor: z.null(), db: dbIdentity, os: subCoverage.optional(), node: subCoverage.optional(), ...cveMetadataFields }),
 ]).refine(validateCveMetadata, 'Invalid saved CVE metadata');
 const wireVuln = z.unknown().transform<z.infer<typeof wireLegacyVuln> | z.infer<typeof wireV2Vuln>>((value, context) => {
@@ -282,6 +285,10 @@ export function parseCurrentVuln(value: unknown, query?: VulnReportQuery, cursor
     const page = wireVuln.parse(value);
     if (page.outcome !== 'checked') return page;
     validateIdentifierCounts(page.profile, page.identifierCounts, page.findingCount, true);
+    if (page.analystReviewKeys) {
+      const ids = new Set(page.findings.filter(row => vulnerabilityIdentifierKind(row.cveId) === 'cve').map(row => row.findingId));
+      if (Object.keys(page.analystReviewKeys).some(id => !ids.has(id))) throw new CveReportContractError();
+    }
     // Preserve historical unmarked rows; Debian advisory namespaces remain public-only.
     if (page.findings.some(row => page.profile ? !validVulnerabilityId(row.cveId, row.ecosystem, page.profile) : row.cveId.startsWith('TEMP-') || row.cveId.startsWith('DLA-'))) throw new CveReportContractError();
     if (page.identifierCounts) {

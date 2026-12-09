@@ -205,13 +205,18 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
     expect(urls[2].searchParams.get('cursor')).toBe('a'.repeat(48));
     expect(urls[2].searchParams.get('generation')).toBe(urls[1].searchParams.get('generation'));
     fail = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Начать новый поиск' }));
-    await screen.findByRole('button', { name: 'Показать ещё' });
+    const restart = screen.getByRole('button', { name: 'Начать новый поиск' });
+    restart.focus();
+    fireEvent.click(restart);
+    const restartedMore = await screen.findByRole('button', { name: 'Показать ещё' });
+    expect(document.activeElement).toBe(restartedMore);
+    expect(urls).toHaveLength(4);
     expect(urls[3].searchParams.has('cursor')).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
+    fireEvent.click(restartedMore);
     await screen.findByRole('option', { name: /^Second/ });
     expect(urls).toHaveLength(5);
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('status', { name: 'Состояние поиска Docker Hub' }));
   });
 
   it('rejects tags returned for another repository instead of granting selection authority', async () => {
