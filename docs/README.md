@@ -45,7 +45,7 @@ Incident32–44, failed attempts, original journals, recovery/baseline/ref artif
 
 ## Security, лицензии и дизайн
 
-- [Security audit и scope](completion-20261111/02-security.md), [release boundaries](dokploy-readiness.md).
+- [Модель угроз ИБАС и матрица проверок](diploma-threat-model.md), [исторический security-аудит](completion-20261111/02-security.md), [release boundaries](dokploy-readiness.md).
 - [Magic Card notice](notices/magic-card.md), [Motion Primitives](notices/motion-primitives.md), [shadcn/21st](notices/shadcn-21st.md), [Spectrum UI](notices/spectrum-ui.md).
 - [Изолированный прототип](ui-concepts/task-27-react/README.md), [его notices](ui-concepts/task-27-react/THIRD_PARTY_NOTICES.md), [pinned comparison и adaptation mapping](completion-20261111/24-provenance.md).
 - [Веттинг refactor skill](completion-20261111/13-refactoring-skill.md); vendored instructions и LICENSE сохранены.

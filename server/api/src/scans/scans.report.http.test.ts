@@ -48,6 +48,8 @@ test('report-v1 HTTP: both authenticated routes preserve global filters, cursor 
       digest: `sha256:${'a'.repeat(64)}` as `sha256:${string}`, platform: 'linux/amd64', checks: '["secret","sbom","vuln"]', scope: 'image' };
     const scanId = ledger.enqueue(target).scanId, job = ledger.claim()!;
     assert.equal(job.scanId, scanId);
+    const missingScanId = '00000000-0000-4000-8000-000000000001';
+    assert.notEqual(missingScanId, scanId);
     const provenanceRef = `target-${'b'.repeat(64)}`;
     const findings: VulnFinding[] = Array.from({ length: 12 }, (_, i) => {
       const cveId = `CVE-2026-${String(i).padStart(4, '0')}`;
@@ -76,14 +78,32 @@ test('report-v1 HTTP: both authenticated routes preserve global filters, cursor 
         if (ingress === 'browser/scans' && status === 200) assert.equal(response.headers.get('cache-control'), 'no-store');
         return await response.json() as Page;
       };
+      const assertForeignReportDenied = async (suffix: string) => {
+        const label = `${ingress}/${suffix}`;
+        const response = await fetch(`${path}/${suffix}`, { headers: foreign });
+        const missing = await fetch(`${base}/${ingress}/${missingScanId}/${suffix}`, { headers: foreign });
+        const body = Buffer.from(await response.arrayBuffer());
+        const notFound = Buffer.from('{"message":"Not Found","statusCode":404}');
+        assert.equal(response.status, 404, label);
+        assert.equal(response.headers.get('content-length'), String(notFound.length), label);
+        assert.deepEqual(body, notFound, label);
+        assert.equal(response.status, missing.status, `${label}: status differs for missing scan`);
+        assert.equal(response.headers.get('content-length'), missing.headers.get('content-length'),
+          `${label}: Content-Length differs for missing scan`);
+        assert.deepEqual(body, Buffer.from(await missing.arrayBuffer()), `${label}: body differs for missing scan`);
+      };
       for (const route of ['vuln', 'sbom', 'results']) {
         await get(`${route}?view=report-v1&cursor=malformed`, 404, foreign);
         await get(`${route}?view=report-v1`, 401, {});
-        const legacy = await get(`${route}?limit=1`);
+        const legacyQuery = `${route}?limit=1`;
+        const legacy = await get(legacyQuery);
         assert.equal(Object.hasOwn(legacy, 'page'), false);
         assert.equal(legacy.nextCursor, 1);
+        if (route !== 'results') await assertForeignReportDenied(legacyQuery);
       }
-      const first = await get('vuln?view=report-v1&limit=5&severity=HIGH');
+      const vulnQuery = 'vuln?view=report-v1&limit=5&severity=HIGH';
+      const first = await get(vulnQuery);
+      await assertForeignReportDenied(vulnQuery);
       assert.equal(first.page.totalCount, 12); assert.equal(first.page.matchedCount, 6);
       assert.equal(first.findings!.length, 5); assert.equal(first.findingCount, 12);
       assert.ok(first.findings!.every(row => row.severity === 'HIGH'));
@@ -99,8 +119,10 @@ test('report-v1 HTTP: both authenticated routes preserve global filters, cursor 
         'view=report-v1&view=report-v1', 'view=report-v1&unknown=x']) await get(`vuln?${invalid}`, 400);
       const none = await get('vuln?view=report-v1&severity=CRITICAL');
       assert.equal(none.page.matchedCount, 0); assert.equal(none.page.totalCount, 12);
-      const sbom = await get('sbom?view=report-v1&limit=5&ecosystem=npm&name=PKG-&sort=name:desc');
+      const sbomQuery = 'sbom?view=report-v1&limit=5&ecosystem=npm&name=PKG-&sort=name:desc';
+      const sbom = await get(sbomQuery);
       assert.equal(sbom.page.matchedCount, 6); assert.equal(sbom.components![0].name, 'pkg-11');
+      await assertForeignReportDenied(sbomQuery);
       const secrets = await get('results?view=report-v1&limit=5&ruleId=opaque-rule&linePresence=unknown');
       assert.equal(secrets.page.matchedCount, 6); assert.equal(secrets.page.totalCount, 12);
       for (const limit of [5, 10, 25, 50]) {

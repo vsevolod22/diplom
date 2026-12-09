@@ -12,6 +12,8 @@ import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { compareDemoIds } from '@/shared/api/scans/scanComparisonFixture';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 
+vi.mock('@/features/report-chat', () => ({ ScanChatWidget: () => null }));
+
 const scanId = compareDemoIds.a;
 const copyName = 'Скопировать охват проверки';
 const manualName = 'Текст для ручного копирования';
