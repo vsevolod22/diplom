@@ -125,6 +125,9 @@ pnpm build:admin
 
 Обычный механизм — `scripts/deploy.mjs`; [runbook](server/deploy/README.md)
 и [правила публикации](docs/deployment.md) читаются до любого operator действия.
+Для web-only используйте `pnpm deploy:web:checked`: без флагов команда проверяет готовность и показывает план, ничего не выкладывая.
+[План переноса на другой компьютер](docs/deployment/move-to-another-computer.md)
+разделяет запуск демо, новый стенд и перенос существующих данных `8081`.
 Публикацией backend/CVE и удалением CVE payloads управляет координатор.
 Не выполнять старые recovery tokens, снимать locks, сбрасывать quota/UNKNOWN,
 ослаблять freshness, откатывать DB или включать scheduler ради обхода HOLD.
