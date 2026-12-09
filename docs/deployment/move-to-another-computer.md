@@ -9,6 +9,14 @@
 | **B. Новый изолированный LOCAL** | `dip-local-full` на `127.0.0.1:8080` **нового** компьютера, новые аккаунты и отчёты, API/worker/Trivy | Состояние `8081`, данные других стендов, чужое доверие CVE и ключи |
 | **C. Сохранение существующего 8081** | Цель — перенести тот же `dip-public-images` с реальными аккаунтами, отчётами, историей и квотами | Запуск из пустых томов или с новым JWT/провайдером не считается переносом |
 
+## Если на новом Mac уже сделали `git clone` или `git pull`
+
+1. **Проверьте checkout.** Из корня `diplom` выполните `git status --short --branch` и `git rev-parse HEAD`: рабочее дерево должно быть чистым, а ветка и SHA — ожидаемыми (для B0 ветка `feat/dip-task-30-21st-components`). Используйте Node.js 24 и pnpm `10.10.0`, установите зависимости на этом Mac через `pnpm install --frozen-lockfile`.
+2. **На этом Mac уже работает здоровый 8081 с опубликованным v6/v7.** Обновляйте его **на месте**, из его checkout и в том же локальном Docker-контексте. Сначала `pnpm deploy:status`: нужны `ready=true`, `locked=false` и отсутствие `HOLD`. Затем прочитайте план, например `pnpm deploy:app --services web,api --plan` для обновления web и API. Сверьте обновляемые и временно останавливаемые сервисы, готовность worker, запас места и отсутствие неожиданных миграций или смены провайдера по [runbook обычного deploy](../deployment.md#app-и-явная-миграция). Только после успешных проверок и согласования окна обновления замените `--plan` на `--apply` в той же команде. После выкладки повторите `pnpm deploy:status`.
+3. **На этом Mac нужен новый полный Docker-стенд 8081 с CVE.** Не запускайте SSD-установщик на существующий checkout: даже `--prepare-only` требует нового каталога. Для своего checkout на внутреннем APFS нужны Apple Silicon без Rosetta, `python3`, запущенный Docker Desktop с Compose v2 (`desktop-linux`, `linux/arm64`) и запас места под сборку и тома. Если порт 8081 или namespace `dip-public-images` занят либо уже есть `.local-public-images`, остановитесь: это не чистый старт. Перейдите сразу к [шагам B0 для CVE](#cve-для-чистого-8081--до-первого-up): подготовьте и проверьте активацию **до первого `up`**, затем проверьте `CVE pinned` и результат CVE-проверки в новом отчёте. Старые данные не импортируются, [ИИ по умолчанию выключен](#ии-на-новом-mac), чистый bootstrap ModuleAPI v7 не подтверждён.
+
+**При `HOLD` или неподтверждённой готовности** не запускайте и не повторяйте `--apply` вслепую, не снимайте lock и не удаляйте тома. `git pull` обновляет исходники, но не снимает `HOLD`, не переносит аккаунты и отчёты и не настраивает ИИ. Для старых данных см. [сценарий C](#c-сохранение-1270018081-с-реальными-аккаунтами-и-отчётами): межхостовый restore пока не реализован.
+
 ## B0. SSD → новый Mac → настоящий Docker-стенд на 8081
 
 1. На исходном Mac скопируйте на SSD **только** [`scripts/setup-diplom-mac.sh`](../../scripts/setup-diplom-mac.sh). Эту инструкцию можно добавить для чтения офлайн. Копировать всю папку `diplom`, `.git`, `.local-*`, Docker volumes, ключи, `node_modules` или браузерные сессии **не нужно**. SSD служит носителем: рабочая копия по умолчанию будет на внутреннем APFS в `~/Developer/diplom`. SSD может быть exFAT, если с него только читают скрипт; `--dest` требует новый каталог с существующим родителем на APFS.
@@ -41,7 +49,7 @@
 
 ### CVE для чистого 8081 — до первого up
 
-После `--apply --prepare-only` откройте checkout (`cd "$HOME/Developer/diplom"` для пути по умолчанию), используйте `export PATH="$(brew --prefix node@24)/bin:$PATH"` и доступный `python3`. Вот последовательность для свежего релиза; значения в верхнем регистре ниже — переменные с **вашими сверенными** pins, а не значения из исторического отчёта.
+Выполняйте шаги из корня checkout: после `--apply --prepare-only` (`cd "$HOME/Developer/diplom"` для пути по умолчанию) или из уже подготовленной копии после `git clone` / `git pull`. Нужны Node.js 24 в `PATH` (для Homebrew: `export PATH="$(brew --prefix node@24)/bin:$PATH"`) и доступный `python3`. Значения в верхнем регистре ниже — переменные с **вашими сверенными** pins, а не значения из исторического отчёта.
 
 1. Запросите актуальный digest в официальном GHCR и проверьте его для выпуска `trivy-db:2`. Затем скачайте **точно по manifest digest**, а не по изменяемому тегу. В одной оболочке выполните:
 
@@ -57,9 +65,10 @@
 
    ```sh
    RELEASE=${MANIFEST#sha256:}
+   RELEASE_DIR="$(pwd -P)/.local-stand/db-releases/$RELEASE"
    mkdir -p .local-stand/db-releases
    python3 server/deploy/trust/prepare-db-release.py "$STAGING/candidate" \
-     ".local-stand/db-releases/$RELEASE" "$MANIFEST" "$LAYER"
+     "$RELEASE_DIR" "$MANIFEST" "$LAYER"
    ```
 
 3. Сверьте `BUNDLE` и `DB` с выводом конвертера и `shasum -a 256` для `bundle.bin` и `db/trivy.db`. Подпишите выпуск на **новом** Mac через штатный скрипт. Он сам запускает `verify-local-cve.mjs` до публикации активации. Если шаг завершился ошибкой или файл `.local-stand/cve.json` не появился, **не запускайте** `up`.
@@ -70,7 +79,7 @@
    ```
 
    Это подпись локального оператора, не издателя. Срок пригодности — до 14 суток от подписанного `UpdatedAt`; проверка файла не заменяет настоящий CVE-скан. Не копируйте приватный signing key. При наличии подходящего публичного выпуска на SSD его пять payload-файлов (`bundle.bin`, `descriptor.json`, `descriptor.sig`, `db/trivy.db`, `db/metadata.json`), публичный PEM и отдельно закреплённые pins переносимы как артефакты, **не** как готовая активация/restore. Для чистой установки используйте подготовку и подпись выше. Подробнее: [формат и доверие](../../server/deploy/trust/README.md), [PUBLIC-профиль](../public-image-isolated-stand-20261018.md).
-4. Первый запуск сделайте в терминале без сторонних `DOCKER_*`, `BUILDX_*` и `BUILDKIT_HOST`. Проверьте `docker context show` (`desktop-linux`), `docker context inspect desktop-linux --format '{{.Endpoints.docker.Host}}'` (строго `unix://$HOME/.docker/run/docker.sock` с раскрытым `$HOME`), `test -S "$HOME/.docker/run/docker.sock"` и отсутствие симлинков в `.docker/run/docker.sock` и его родителях. `docker --context desktop-linux compose version` должен работать, `docker --context desktop-linux version --format '{{.Server.Os}}/{{.Server.Arch}}'` — вернуть `linux/arm64`. `lsof -nP -iTCP:8081 -sTCP:LISTEN` не должен показать ни слушателя, ни ошибки. Не запускайте при наличии `.local-public-images`; launcher проверит отсутствие ресурсов своего namespace. После этих проверок:
+4. Первый запуск сделайте в терминале без сторонних `DOCKER_*`, `BUILDX_*` и `BUILDKIT_HOST`. Проверьте `docker context show` (`desktop-linux`), `docker context inspect desktop-linux --format '{{.Endpoints.docker.Host}}'` (строго `unix://$HOME/.docker/run/docker.sock` с раскрытым `$HOME`), `test -S "$HOME/.docker/run/docker.sock"` и отсутствие симлинков в `.docker/run/docker.sock` и его родителях. `docker --context desktop-linux compose version` должен работать, `docker --context desktop-linux version --format '{{.Server.Os}}/{{.Server.Arch}}'` — вернуть `linux/arm64`, а `docker --context desktop-linux buildx inspect desktop-linux` — показать драйвер `docker` и один узел с endpoint `desktop-linux`. `lsof -nP -iTCP:8081 -sTCP:LISTEN` не должен показать ни слушателя, ни ошибки. Не запускайте при наличии `.local-public-images`; launcher проверит отсутствие ресурсов своего namespace. После этих проверок:
 
    ```sh
    test -f .local-stand/cve.json && test ! -e .local-public-images && \

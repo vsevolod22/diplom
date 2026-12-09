@@ -14,7 +14,9 @@ import { spawnSync } from 'node:child_process';
 import { fixture } from './public-refresh-cve-fixtures.mjs';
 import { PUBLIC_READY_PROBE, publicCveConfig } from './refresh-public-cve.mjs';
 import { PROJECT, STATE, LABEL, backupExportOperation, CONFIG_SECRET, runIsolatedDocker } from './public-image-stand.mjs';
-import { expectedPublicLlmConfig, publicLlmEnvironmentOverlay, PUBLIC_LLM_ENV, PUBLIC_LLM_CURRENT_BACKUP_PROGRAM, capturePublicLlmSource, readPublicLlmBinding, loadPublicLlmSettings, PUBLIC_LLM_GATEWAY_PROBE } from './public-llm-stand.mjs';
+import { expectedPublicLlmConfig, publicLlmEnvironmentOverlay, PUBLIC_LLM_ENV, PUBLIC_LLM_CURRENT_BACKUP_PROGRAM, capturePublicLlmSource, readPublicLlmBinding, loadPublicLlmSettings, PUBLIC_LLM_GATEWAY_PROBE, PUBLIC_AUTH_CURRENT_SCHEMA_PROBE } from './public-llm-stand.mjs';
+import { runAuthSchemaProbe } from './deploy-auth-chat-consent.fixture.mjs';
+import { CURRENT_DB_POLICY, evaluateDbPolicy, operatorUsableUntil } from '../server/api/src/worker/cve-db-policy.mjs';
 import { createDeployAdapter, deployAdapterDiagnostic, WEB_BACKEND_SOURCE_PROBE, AUTH_SCHEMA_PROBE, ADAPTER_READY_PROBE } from './deploy-adapter.mjs';
 import * as v5 from './public-llm-stand.mjs';
 import { PUBLIC_LLM_EXECUTION_MODULES } from './public-llm-build-continuation.mjs';
@@ -61,9 +63,10 @@ function sources(root) {
 function child(root, code, input) {
   const result=spawnSync(process.execPath,['--import','tsx','--input-type=module','-e',code],{
     cwd:join(root,'server/api'),env:{PATH:'/usr/bin:/bin'},input:JSON.stringify(input),encoding:'utf8',timeout:10000,maxBuffer:65536});
-  assert.equal(result.error,undefined); assert.equal(result.status,0,'fixture constructor/helper failed: '+result.stderr); return result;
+  assert.equal(Boolean(result.error),false); assert.equal(result.status,0,'fixture constructor/helper failed'); return result;
 }
-export async function adapterFixture(t, { historyVersion = 4, migrationFault = null, tamper = null, helperTamper = null, failedStart = null, publishedOperations = false, stopStdout = 'id', stopFault = null, helperTransition = null, lifecycleStdout = 'id', helperLifecycleFault = null, persisted = null, pinnedCve = false } = {}) {
+export async function adapterFixture(t, { historyVersion = 4, migrationFault = null, tamper = null, helperTamper = null, failedStart = null, publishedOperations = false, stopStdout = 'id', stopFault = null, helperTransition = null, lifecycleStdout = 'id', helperLifecycleFault = null, persisted = null, pinnedCve = false,
+  availableBytes = () => 32 * 1024 ** 3 } = {}) {
   // Reuse metadata constructors only. Synthetic release files are not activated;
   // reset to the non-CVE profile before invoking any new adapter method.
   const f=fixture(t); let root=f.root, home=temporary(t); sources(root);
@@ -76,7 +79,7 @@ export async function adapterFixture(t, { historyVersion = 4, migrationFault = n
   const supervisorPath=join(f.stand,'.deploy-supervisor-v1.lock');
   const supervisorFd=fs.openSync(supervisorPath,fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_RDWR,0o600);
   const supervisorLock=spawnSync('/usr/bin/python3',['-I','-c','import fcntl; fcntl.flock(3, fcntl.LOCK_EX | fcntl.LOCK_NB)'],{
-    env:{PATH:'/usr/bin:/bin'},stdio:['ignore','pipe','pipe',supervisorFd],timeout:5000});
+    cwd:root,env:{PATH:'/usr/bin:/bin'},stdio:['ignore','pipe','pipe',supervisorFd],timeout:5000});
   assert.equal(supervisorLock.error,undefined);assert.equal(supervisorLock.status,0,'real synthetic OS lease acquisition failed');
   process.env.DIP_DEPLOY_SUPERVISOR_FD=String(supervisorFd);
   process.env.DIP_DEPLOY_SUPERVISOR_SESSION=crypto.randomBytes(32).toString('hex');
@@ -84,7 +87,7 @@ export async function adapterFixture(t, { historyVersion = 4, migrationFault = n
     }
     // Capacity is part of this fake environment, not the developer's free disk.
     const statfs = fsDefault.statfsSync;
-    const capacityMock = t.mock.method(fsDefault, 'statfsSync', (...args) => ({ ...statfs(...args), bavail: 8 * 1024 ** 2, bsize: 4096 }));
+    const capacityMock = t.mock.method(fsDefault, 'statfsSync', (...args) => ({ ...statfs(...args), bavail: Math.floor(availableBytes() / 4096), bsize: 4096 }));
     syncBuiltinESMExports();
     t.after(() => { capacityMock.mock.restore(); syncBuiltinESMExports(); });
   if (!pinnedCve) {
@@ -129,7 +132,8 @@ export async function adapterFixture(t, { historyVersion = 4, migrationFault = n
   let paths={auth:join(data,'auth/auth.sqlite'),ledger:join(data,'data/ledger.sqlite'),history:join(data,'auth/llm-history.sqlite'),quota:join(data,'auth/llm-usage.sqlite')};
   const authEnv=Object.fromEntries(['AUTH_ORIGIN','AUTH_ALLOW_INSECURE_LOCAL_HTTP','SCAN_BROWSER_ALLOWED_USER_IDS','SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS'].map(k=>[k,model.services.api.environment[k]]));
   child(root,`import fs from 'node:fs';import {ScanLedger} from './src/ledger/ledger.ts';import {HistoryStore} from './src/llm/history-store.ts';import {QuotaLedger} from './src/llm/quota-ledger.ts';import {quotaPolicyFromEnvironment} from './src/llm/quota-policy.ts';const {paths,authEnv,env}=JSON.parse(fs.readFileSync(0,'utf8'));Object.assign(process.env,authEnv,{AUTH_DB_PATH:paths.auth});const {AuthStore}=await import('./src/auth/auth.store.ts');const a=new AuthStore();a.assertAvailable();a.onModuleDestroy();const l=new ScanLedger(paths.ledger);l.close();const h=new HistoryStore(paths.history,true);h.close();const q=new QuotaLedger(paths.quota,quotaPolicyFromEnvironment(env),Date.now,true);q.close();`,{paths,authEnv,env:s.environment});
-  for(const [kind,path] of Object.entries(paths)) {fs.chmodSync(path,0o600);if(kind==='history')continue;const db=new DB(path);db.exec("CREATE TABLE deploy_test_evidence(value BLOB);INSERT INTO deploy_test_evidence VALUES(X'0001ff')");db.close();}
+  // The current auth probe checks the exact A5 catalog, including that no extra table exists.
+  for(const [kind,path] of Object.entries(paths)) {fs.chmodSync(path,0o600);if(kind==='history'||kind==='auth')continue;const db=new DB(path);db.exec("CREATE TABLE deploy_test_evidence(value BLOB);INSERT INTO deploy_test_evidence VALUES(X'0001ff')");db.close();}
   child(root, `import fs from 'node:fs';import Database from 'better-sqlite3';import {HistoryStore} from './src/llm/history-store.ts';import {hashValue,reportBinding} from './src/llm/history-contract.ts';import {randomUUID} from 'node:crypto';import {fixtureReport,fixtureEnv,reply} from './src/llm/tests/fixtures.ts';import {PUBLIC_IMAGE_PROFILE} from './src/oci/public-image-policy.ts';import {validateReply} from './src/llm/response.ts';import {SUMMARY_STORAGE,summaryRecordHash} from './src/llm/summary-record.ts';import {policyFromEnvironment} from './src/llm/policy.ts';const {path,version}=JSON.parse(fs.readFileSync(0,'utf8'));const h=new HistoryStore(path);const owner='a'.repeat(32),report={...fixtureReport,profile:PUBLIC_IMAGE_PROFILE,findingCounts:{byCheck:{vuln:1,secret:null,sbom:null,config:null},bySeverity:{LOW:1}}};const p=policyFromEnvironment({...fixtureEnv,LLM_FREE_ONLY:'true',LLM_MODEL:'dots-studio/dots-3-note-preview:free',LLM_PROVIDER_ALLOWLIST:'atlas-cloud/fp8',LLM_RETENTION:'no-training',LLM_REQUEST_BUDGET_USD:'0',LLM_INPUT_PRICE_PER_MILLION_USD:'0',LLM_OUTPUT_PRICE_PER_MILLION_USD:'0',LLM_REQUEST_PRICE_USD:'0'});const head=h.snapshot(owner,report.scanId);h.decision(owner,report.scanId,head.epoch,head.revision,{id:randomUUID(),mutationId:randomUUID(),kind:'user-decision',text:'Сохранить решение.',report:reportBinding(report),sources:[]});h.close();const db=new Database(path);const value={...validateReply(reply(report),report,true),findingCount:report.findingCount,coverage:report.coverage,findingCounts:report.findingCounts,contextSelection:{totalFindings:1,selectedFindings:1,omittedFindings:0,strategy:'all-critical-and-unknown-then-severity',selectedFindingIds:[report.findings[0].findingId]}};for(const [n,padding]of [[17,0],[91,4096]]){const scope=hashValue([owner,n===17?report.scanId:randomUUID()]),content=JSON.stringify({version:SUMMARY_STORAGE.version,policyVersion:p.version,value})+' '.repeat(padding);db.prepare('INSERT INTO llm_summary(rowid,scope,content,content_hash) VALUES(?,?,?,?)').run(n,scope,content,summaryRecordHash(scope,content));}db.pragma('user_version='+version);db.close();`, {path:paths.history,version:historyVersion});
   let original=Object.fromEntries(Object.entries(paths).map(([k,p])=>[k,fs.readFileSync(p)]));
   const helpers=new Map();const calls=[];
@@ -153,7 +157,11 @@ export async function adapterFixture(t, { historyVersion = 4, migrationFault = n
             return JSON.stringify(rows);
     }
     if(args[0]==='image'){
-      if(args[1]==='ls'){const reference=args.find(a=>a.startsWith('reference='))?.slice(10);return [...allImages.values()].flatMap(i=>i.RepoTags).filter(t=>!reference||t===reference).join('\n');}
+      if(args[1]==='ls'){
+        const reference=args.find(a=>a.startsWith('reference='))?.slice(10), withImage=args.at(-1)==='{{.Repository}}:{{.Tag}}\t{{.ID}}';
+        return [...allImages.values()].flatMap(i=>(i.RepoTags.length?i.RepoTags:['<none>:<none>'])
+          .filter(tag=>!reference||tag===reference).map(tag=>withImage?tag+'\t'+i.Id:tag)).join('\n');
+      }
       assert.equal(args[1],'tag');const image=lookup('image',args[2]);assert.ok(image);image.RepoTags.push(args[3]);return '';
     }
     if(args[0]==='build'){
@@ -262,6 +270,10 @@ export async function adapterFixture(t, { historyVersion = 4, migrationFault = n
       }
       if(args.at(-1)===WEB_BACKEND_SOURCE_PROBE)return JSON.stringify({version:1,source:sourceHash});
       if(args.at(-1)===AUTH_SCHEMA_PROBE)return '{"version":3}';
+      if(args.at(-2)===PUBLIC_AUTH_CURRENT_SCHEMA_PROBE){
+        const result=runAuthSchemaProbe({root,path:paths.auth,scratch:data,mode:args.at(-1)});
+        assert.equal(Boolean(result.error),false);assert.equal(result.status,0,'fixture auth probe failed');return result.stdout;
+      }
       if(args.at(-1)===v5.PUBLIC_LLM_RESERVATION_HEADER_PROGRAM){const db=new DB(paths.history,{readonly:true});try{return JSON.stringify({ready:true,historyVersion:db.pragma('user_version',{simple:true})});}finally{db.close();}}
       if(args.at(-1).includes('AS jobs'))return '{"jobs":0,"leases":0,"outbox":0}';
       const gateways = name === 'api' ? PUBLIC_LLM_GATEWAY_PROBE + PUBLIC_LLM_GATEWAY_PROBE.replaceAll('llmGateway','openAiGateway').replaceAll('connectLlmGateway','connectOpenAiGateway').replaceAll('llm-egress','openai-egress') : '';
@@ -269,7 +281,9 @@ export async function adapterFixture(t, { historyVersion = 4, migrationFault = n
             const condition="if(e.SCAN_VULN_ENABLED!=='true'||!await chainReady())throw Error('not ready');";
                         const cveProgram=PUBLIC_READY_PROBE.replace(condition,"if(e.SCAN_VULN_ENABLED!=='true')throw Error('CVE_CONFIG');if(!await chainReady()){console.log('{\"ready\":false,\"reason\":\"CHAIN_NOT_READY\"}');}else{")+'\n}';
                         assert.equal(args.at(-1),gateways+(pinnedCve?cveProgram:ADAPTER_READY_PROBE),'only exact reviewed readiness program is supported');
-                        return JSON.stringify(pinnedCve?{ready:true,manifest:f.current.manifestDigest,bundle:f.current.artifactSha256}:{ready:true});
+                        if(!pinnedCve)return '{"ready":true}';
+                        const {manifestDigest:manifest,artifactSha256:bundle,dbSha256:db}=pinnedDescriptor();
+                        return JSON.stringify({ready:true,manifest,bundle,db});
     }
     assert.fail('unsupported fake engine command '+args.slice(0,2).join(' '));
   };
@@ -301,8 +315,19 @@ export async function adapterFixture(t, { historyVersion = 4, migrationFault = n
           diagnostics.push({fakeEngineFailure:error.message}); callback(error, error.stdout ?? '', 'synthetic fake-engine failure');
         });
     });
-    const actual=createDeployAdapter({root,home,run:transport,Database:DB,checkSource:async()=>({typescript:true,bundle:true,openai:true}),
-    http:async url=>{assert.ok(url.startsWith('http://127.0.0.1:8081/'));return {status:new URL(url).pathname==='/'?200:401,body:{cancel:async()=>{}}};}});
+  function pinnedDescriptor() {
+    assert.ok(pinnedCve,'fixture has no CVE release');
+    return JSON.parse(fs.readFileSync(join(f.stand,f.current.release,'descriptor.json'),'utf8'));
+  }
+  const adapterOptions={root,home,run:transport,Database:DB,checkSource:async()=>({typescript:true,bundle:true,openai:true}),
+    // Synthetic verifier output only; the adapter still runs the real preflight validator.
+    runCveVerifier:async()=>{
+      const db=pinnedDescriptor();
+      return JSON.stringify({kind:'authenticated-release-usability-only',db,dbPolicy:evaluateDbPolicy(db,CURRENT_DB_POLICY,Date.now()),
+        usableUntil:operatorUsableUntil(db),scannerChecked:false,admissionChecked:false});
+    },
+    http:async url=>{assert.ok(url.startsWith('http://127.0.0.1:8081/'));return {status:new URL(url).pathname==='/'?200:401,body:{cancel:async()=>{}}};}};
+  const actual=createDeployAdapter(adapterOptions);
   // Keep the real implementation and its finite diagnostics, translating exactly
   // at the same boundary as createAdapter without hiding the diagnostic from tests.
   const codes={acquireLock:'LOCKED',releaseLock:'UNLOCK',preflight:'PREFLIGHT',build:'BUILD',validateCandidate:'CANDIDATE',verify:'VERIFY',waitForIdle:'DRAIN',prepareRecovery:'RECOVERY',fenceAdmissions:'FENCE',snapshot:'SNAPSHOT',qualifyState:'QUALIFY',switchServices:'SWITCH',health:'HEALTH',publishReceipt:'RECEIPT',restoreOld:'RESTORE'};
@@ -317,7 +342,7 @@ export async function adapterFixture(t, { historyVersion = 4, migrationFault = n
     const fd=fs.openSync(path,'r');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
     return state;
   };
-  return {adapter,rawAdapter:actual,root,home,persist,stand:f.stand,paths,publishedSelection:clone(s),configuredSelection:clone(configured),events,calls,diagnostics,helperTransitions,lifecycleReplies,role,containers:()=>f.containers,locked:()=>fs.existsSync(join(f.stand,'.operation.lock')),
+  return {adapter,rawAdapter:actual,adapterOptions,pinnedDescriptor,root,home,persist,stand:f.stand,paths,publishedSelection:clone(s),configuredSelection:clone(configured),events,calls,diagnostics,helperTransitions,lifecycleReplies,role,containers:()=>f.containers,locked:()=>fs.existsSync(join(f.stand,'.operation.lock')),
 
         pins:()=>JSON.parse(fs.readFileSync(join(f.stand,'compose.images.json'))),verifyStores(){for(const [kind,path]of Object.entries(paths))assert.deepEqual(fs.readFileSync(path),original[kind],kind+' live bytes changed');}};
 }

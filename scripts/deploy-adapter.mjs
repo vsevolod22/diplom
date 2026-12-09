@@ -20,6 +20,7 @@ import { captureDeploymentCatalog, DEPLOYMENT_RETAINED_REFERENCE_LIMIT } from '.
 import { assertNoOpenAiDockerSecret, checkPublicLlmSourceBuild, validateOpenAiVolume, selectOpenAiOperations,
   assertNoModuleApiDockerSecret, validateModuleApiVolume, selectModuleApiOperations } from './public-llm-source-build.mjs';
 import { writeExclusive, syncDirectory } from './setup-local-cve.mjs';
+import { capturePinnedCveInputs, verifyPinnedDeploymentCve } from './deploy-pinned-cve.mjs';
 import { runExactForward432 } from './deploy-forward-432.mjs';
 import { runExactForwardAf1327 } from './deploy-forward-af1327.mjs';
 import { evidenceIndex, captureBuildHistory, legacyReferenceOrigins, deploymentHistoryDiagnostic } from './deploy-history-leaf.mjs';
@@ -36,6 +37,13 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const ROLES = Object.freeze(['api','worker','web','egress','llm-egress','openai-egress']);
 const AUTH_SOURCE = Object.freeze(['src/auth/auth.store.ts','src/auth/auth.controller.ts']);
 const RECORDS = 'deploy-adapter-v1';
+const MIN_DISK_HEADROOM = 4 * 1024 ** 3;
+const PREFENCE_CVE_ERRORS = new Set(['PREFENCE_CVE_UNVERIFIED', 'PREFENCE_CVE_RECEIPT_INVALID', 'PREFENCE_CVE_BINDING_CHANGED']);
+const PRELOCK_WORKER_ERRORS = new Set(['PRELOCK_WORKER_EXEC_FAILED', 'PRELOCK_WORKER_NOT_READY', 'PRELOCK_WORKER_RECEIPT_INVALID', 'PRELOCK_WORKER_BINDING_CHANGED']);
+function cveGate(work) {
+  try { return work(); }
+  catch (error) { refuse(PREFENCE_CVE_ERRORS.has(error?.code)?error.code:'PREFENCE_CVE_UNVERIFIED'); }
+}
 const AUTH_PREFERENCES_MIGRATION = 'auth-a3-to-a4';
 const AUTH_CHAT_CONSENT_MIGRATION = 'auth-a4-to-a5';
 const AUTH_CHAT_CONSENT_INTENT = 'auth-chat-consent-migration-intent.json';
@@ -276,12 +284,17 @@ function cveReadyProbe() {
   return PUBLIC_READY_PROBE.replace(CVE_READY_CONDITION,"if(e.SCAN_VULN_ENABLED!=='true')throw Error('CVE_CONFIG');if(!await chainReady()){console.log('{\"ready\":false,\"reason\":\"CHAIN_NOT_READY\"}');}else{")+ '\n}';
 }
 export const ADAPTER_READY_PROBE = `import {chainReady} from './src/scans/scan-readiness.ts';try{if(!await chainReady()){console.log('{"ready":false,"reason":"CHAIN_NOT_READY"}');}else{console.log('{"ready":true}');}}catch{process.exitCode=70;}`;
+function readinessProgram(name, selection, cve) {
+  const gateway=name==='api'?adapterGatewayProbe(selection):'';
+  const worker=name==='worker'&&selection.operations?`import * as z from 'node:zlib';import {PUBLIC_IMAGE_RESOURCE_POLICY as policy,PUBLIC_IMAGE_CHECKS_VERSION as checks,PUBLIC_IMAGE_LIMITS as limits} from './src/oci/public-image-policy.ts';import {publicResourceEnvelope} from './src/worker/worker-runtime.ts';if(typeof z.createZstdDecompress!=='function'||policy!=='public-hub-resources-v2'||checks!=='trivy-0.69.3-public-archive-v2'||limits.compressedLayer!==256*1024**2||limits.compressedTotal!==768*1024**2||limits.wireBytes!==800*1024**2||limits.expandedLayer!==512*1024**2||limits.expandedTotal!==1024**3||limits.scratchBytes!==2*1024**3||limits.deadlineMs!==180000||!publicResourceEnvelope())throw Error('RESOURCE_CONTRACT');`:'';
+  return worker+gateway+(cve?cveReadyProbe():ADAPTER_READY_PROBE);
+}
 export const WEB_BACKEND_SOURCE_PROBE = `const fs=require('node:fs'),crypto=require('node:crypto');try{const h=crypto.createHash('sha256');for(const p of ${JSON.stringify(AUTH_SOURCE)}){const s=fs.lstatSync(p);if(!s.isFile()||s.isSymbolicLink()||s.size>1048576)throw Error();h.update(p).update('\\0').update(fs.readFileSync(p)).update('\\0');}process.stdout.write(JSON.stringify({version:1,source:h.digest('hex')}));}catch{process.exitCode=70;}`;
 
 export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIsolatedDocker,
   now = () => performance.now(), context = 'desktop-linux', Database,
   sleep = ms => new Promise(r=>setTimeout(r,ms)), http = fetch,
-  checkSource = checkPublicLlmSourceBuild } = {}) {
+  checkSource = checkPublicLlmSourceBuild, runCveVerifier } = {}) {
   const plans = new WeakMap(), leases = new WeakMap(); let activeDeadline = null, leaseDeadline = null, engineJournal = null;
   const database = () => Database ?? createRequire(join(root,'server/api/package.json'))('better-sqlite3');
   const bounded = (work, budget) => async (...args) => {
@@ -366,6 +379,27 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     await connection.verify(); config.verify(); return {containers,images,networks,volumes};
   }
   function noLock() { need(!exists(join(root,STATE,'.operation.lock')),'SHARED_OPERATION_HOLD'); }
+  function requireDiskHeadroom() {
+    const disk=fs.statfsSync(join(root,STATE));
+    need(disk.bavail*disk.bsize>=MIN_DISK_HEADROOM,'DISK_HEADROOM');
+  }
+  async function probeCurrentWorker(plan) {
+    // A failed Docker exec would leave a submitted-only engine record under a lease.
+    need(!plan.lock&&engineJournal===null&&leaseDeadline===null,'PRELOCK_WORKER_SCOPE');
+    noLock();plan.config.verify();
+    const worker=plan.peers.get('worker'),{cve}=plan.config.profile;
+    const program=readinessProgram('worker',plan.config.selection,cve);
+    const text=await request(['container','exec',worker.Id,'node','--import','tsx','--input-type=module','-e',program],plan.connection.options,'PRELOCK_WORKER_EXEC_FAILED',60000);
+    need(typeof text==='string'&&Buffer.byteLength(text,'utf8')<=512,'PRELOCK_WORKER_RECEIPT_INVALID');
+    let receipt;try{receipt=JSON.parse(text);}catch{refuse('PRELOCK_WORKER_RECEIPT_INVALID');}
+    need(!equal(receipt,{ready:false,reason:'CHAIN_NOT_READY'}),'PRELOCK_WORKER_NOT_READY');
+    need(plain(receipt)&&receipt.ready===true,'PRELOCK_WORKER_RECEIPT_INVALID');
+    if(cve){
+      need(equal(Object.keys(receipt).sort(),['bundle','db','manifest','ready'])&&
+        receipt.manifest===cve.manifestDigest&&receipt.bundle===cve.artifactSha256&&
+        id(receipt.db),'PRELOCK_WORKER_BINDING_CHANGED');
+    }else need(equal(receipt,{ready:true}),'PRELOCK_WORKER_RECEIPT_INVALID');
+  }
   async function stable(plan) {
     plan.config.verify(); plan.source.verify(); plan.self.verify(); plan.entryProofs.forEach(p=>p.verify()); plan.contract.verify(); plan.catalog.verify(); plan.retentions.verify(); plan.history.verify(); plan.lock?.verify();
     if(!plan.lock)noLock();
@@ -418,8 +452,17 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
               history=captureBuildHistory(root,owned?.nonce,legacyReferenceOrigins(catalog,retentions),checkHistoryDeadline);
       source.verify();
       assertAdapterHistoryCapacity(history.count,{reserve:1});
-      const disk=fs.statfsSync(join(root,STATE));need(disk.bavail*disk.bsize>=4*1024**3,'DISK_HEADROOM');
+      requireDiskHeadroom();
       const connection=await connect(),before=await namespace(config,connection);
+      if(mode==='app'&&owned){
+        const admission=owned.admission;
+        const worker=before.containers.find(c=>role(c)==='worker');
+        need(admission&&equal(connection.initial,admission.daemon)&&
+          connection.options.env.DOCKER_HOST===admission.endpoint&&equal(config.profile,admission.profile)&&
+          equal(config.selection,admission.selection)&&equal(processState(worker),processState(admission.worker))&&
+          equal(control(worker),control(admission.worker)),'PRELOCK_ADMISSION_CHANGED');
+        owned.verifyCveInputs?.();
+      }
             const requiredMemory=Object.values(next.services).filter(s=>s.restart!=='no').reduce((sum,s)=>sum+Number(s.mem_limit),0);
             need(Number.isSafeInteger(requiredMemory)&&requiredMemory<=connection.initial.memory,'DAEMON_MEMORY_BUDGET');
       for(const receipt of retentions.receipts) for(const [name,row] of Object.entries(receipt.images)) {
@@ -438,7 +481,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
         runtime:Object.fromEntries(targets.map(n=>[n,before.containers.find(c=>role(c)===n).Image])),references:history.references});
 
       const plan={mode,targets,config,next,source,self,entryProofs,contract,catalog,retentions,history,connection,before,referenceCustody,custodyNonce,phase:'prepared',apiReady:true,
-              ...(owned?{lease,lock:owned.lock,nonce:owned.nonce,audit:owned.audit,record:owned.record,proofs:owned.proofs,owner:owned.owner}:{}),
+              ...(owned?{lease,lock:owned.lock,nonce:owned.nonce,audit:owned.audit,record:owned.record,proofs:owned.proofs,owner:owned.owner,verifyCveInputs:owned.verifyCveInputs}:{}),
               peers:new Map(before.containers.map(c=>[role(c),c])),authorities:new Map(before.containers.map(c=>[role(c),{model:config.model,selection:config.selection}]))};
             if(owned)owned.plan=plan;
             const targetAuthVersion=contract.authVersion;
@@ -484,7 +527,10 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
             const inventory=parseImageInventory(await request(['image','ls','--no-trunc','--filter',`label=${IMAGE_LABEL}=${PROJECT}`,'--format','{{.Repository}}:{{.Tag}}\t{{.ID}}'],connection.options,'IMAGE_REFERENCES_FAILED'));
             assertImageCapacity(inventory,history.references,[...referenceCustody.candidates.filter(r=>r.ownership!=='borrowed'),...referenceCustody.old.filter(r=>r.ownership==='owned')].map(r=>r.tag));
             if(plan.historyMigration!=='none')plan.recoveryRecordCapacity=recoveryRecordPrecheck(plan);
-            await stable(plan);const token=Object.freeze({version:2,mode,services:targets,interruptedServices:Object.freeze(mode==='web'?['web']:[...new Set([...targets,'web','api','worker'])].sort()),
+            if(!owned&&mode==='app')await probeCurrentWorker(plan);
+            await stable(plan);
+            if(!owned)noLock();
+            const token=Object.freeze({version:2,mode,services:targets,interruptedServices:Object.freeze(mode==='web'?['web']:[...new Set([...targets,'web','api','worker'])].sort()),
               referenceCustody:structuredClone(referenceCustody),newReferenceCount:referenceCustody.candidates.filter(r=>r.ownership!=='borrowed').length+referenceCustody.old.filter(r=>r.ownership==='owned').length,
                             migration:plan.migration,...(plan.authMigration?{authMigration:plan.authMigration}:{}),historyMigration:plan.historyMigration,historyVersion:plan.historyVersion,...(config.next.operations?{operations:config.next.operations}:{}),upgradeOperations,rollbackSafe:mode==='web',old:Object.freeze({images:Object.fromEntries(targets.map(n=>[n,before.images[n].Id]))}),
               availableCapabilities:Object.freeze([contract.name]),backendContract:contract.name,lifecycleSupported:true});plans.set(token,plan);plan.token=token;return token;
@@ -598,12 +644,17 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     rootCheck();const supervisor=ctx?.mode==='app'?requireDeploySupervisor(root):null;
     // Read-only admission must also pass on APPLY before creating the shared
     // operation lock or an attempt directory. Repeat under that lock in preflight.
-    await prepare({mode:ctx.mode,services:ctx.services,upgradeOperations:ctx.options?.upgradeOperations,
-      migrateHistoryV4ToV5:ctx.options?.migrateHistoryV4ToV5,migrate:ctx.options?.migrate});
+    const admission=planFor(await prepare({mode:ctx.mode,services:ctx.services,upgradeOperations:ctx.options?.upgradeOperations,
+      migrateHistoryV4ToV5:ctx.options?.migrateHistoryV4ToV5,migrate:ctx.options?.migrate}));
+    const cve=admission.config.profile.cve;
+    const verifyCveInputs=ctx.mode==='app'&&cve
+      ? cveGate(()=>capturePinnedCveInputs(root,cve)) : undefined;
     noLock();const catalog=captureDeploymentCatalog(root),retentions=capturePublicLlmRetentions(root),
           history=captureBuildHistory(root,null,legacyReferenceOrigins(catalog,retentions),checkHistoryDeadline);
         history.verify();catalog.verify();retentions.verify();
-    assertAdapterHistoryCapacity(history.count,{reserve:1});checkHistoryDeadline();
+    assertAdapterHistoryCapacity(history.count,{reserve:1});
+    if(verifyCveInputs)cveGate(verifyCveInputs);
+    admission.config.verify();checkHistoryDeadline();
     const lock=acquireLock(root),nonce=randomBytes(16).toString('hex'),parent=join(root,STATE,RECORDS);leaseDeadline=now()+3600000;
     // An error after acquisition intentionally leaves an unowned HOLD, never guessed recovery.
     if(!exists(parent)){fs.mkdirSync(parent,{mode:0o700});syncDirectory(join(root,STATE));}
@@ -616,7 +667,10 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
       writeExclusive(join(audit,name),bytes,0o600);syncDirectory(audit);proofs.push(captureFile(join(audit,name),{limit:deploymentRecordLimit(name)}));};
     record('lease.json',{version:2,project:PROJECT,nonce});
     const token=Object.freeze({version:2,nonce});
-    const state={lock,nonce,audit,owner,proofs,record,released:false,supervisor};leases.set(token,state);
+    const state={lock,nonce,audit,owner,proofs,record,released:false,supervisor,
+      admission:ctx.mode==='app'?{daemon:admission.connection.initial,endpoint:admission.connection.options.env.DOCKER_HOST,
+        worker:admission.peers.get('worker'),profile:admission.config.profile,selection:admission.config.selection}:undefined,
+      verifyCveInputs:verifyCveInputs&&(()=>cveGate(verifyCveInputs))};leases.set(token,state);
     if(supervisor){
       record('supervisor.json',{version:1,session:supervisor.session,identity:supervisor.identity});
       engineJournal=createEngineJournal(join(audit,'engine.jsonl'),()=>{supervisor.verify();lock.verify();owner.verify();});
@@ -697,13 +751,29 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
       }while(true);
     }finally{activeDeadline=previousDeadline;}
   }
+  async function verifyCveBeforeFence(p) {
+    if(p.config.profile.cve===null)return;
+    need(p.verifyCveInputs,'PREFENCE_CVE_UNVERIFIED');p.verifyCveInputs();checkHistoryDeadline();
+    const time=now(),minimumUsableMs=Math.ceil(leaseDeadline-time);
+    const timeout=Math.floor(Math.min(leaseDeadline-time,activeDeadline-time));
+    need(timeout>0,'ADAPTER_DEADLINE');
+    // Use the host verifier so an ordinary refusal never leaves an unsettled Docker dispatch.
+    try{await verifyPinnedDeploymentCve(root,p.config.profile,{timeout,minimumUsableMs,run:runCveVerifier});}
+    catch(error){refuse(PREFENCE_CVE_ERRORS.has(error?.code)?error.code:'PREFENCE_CVE_UNVERIFIED');}
+    finally {p.verifyCveInputs();}
+    checkHistoryDeadline();
+  }
   async function prepareRecovery(ctx) {
-    const p=contextPlan(ctx);need(p.phase==='validated','CANDIDATE_NOT_VALIDATED');await stable(p);
-    if(p.mode==='web'&&p.targetAuthVersion===5)await proveWebBackend(p);
+    const p=contextPlan(ctx);need(p.phase==='validated','CANDIDATE_NOT_VALIDATED');
     if(p.mode==='app'){
+      requireDiskHeadroom();
       p.jwt=captureFile(join(root,STATE,'scan-jwt'),{limit:96});need(/^[a-f0-9]{96}$/.test(p.jwt.bytes.toString()),'JWT_FORMAT');
       need(p.peers.get('api').Config.Env.includes('SCAN_JWT_SECRET='+p.jwt.bytes.toString()),'JWT_BINDING_CHANGED');
+      await verifyCveBeforeFence(p);
     }
+    await stable(p);
+    if(p.mode==='web'&&p.targetAuthVersion===5)await proveWebBackend(p);
+    if(p.mode==='app'){guard(p);p.verifyCveInputs?.();requireDiskHeadroom();}
     save(p,'recovery.json',{version:2,nonce:p.nonce,project:PROJECT,daemon:p.connection.initial.id,services:p.targets,interruptedServices:p.token.interruptedServices,referenceCustody:p.referenceCustody,...(p.candidateReuse?{candidateReuse:p.candidateReuse.source,reuseOrigin:p.candidateReuse.origin}:{}),
       oldRecipe:'recipe-old.json',candidateRecipe:'recipe-candidate.json',old:p.before.containers.map(c=>({role:role(c),id:c.Id,image:c.Image,startedAt:c.State.StartedAt})),
       migration:p.migration,historyMigration:p.historyMigration,historyVersion:p.historyVersion,
@@ -738,7 +808,9 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     return c;
   }
   async function stop(p,name) {
-    await boundary(p);const before=p.peers.get(name);need(healthy(before),'STOP_REQUIRES_HEALTHY');
+    await boundary(p);
+    if(name==='web'&&p.phase==='fencing')p.verifyCveInputs?.();
+    const before=p.peers.get(name);need(healthy(before),'STOP_REQUIRES_HEALTHY');
     const gateway=['egress','llm-egress','openai-egress'].includes(name);
     let submitted;
     if(gateway){const text=await request(['info','--format','{{json .SystemTime}}'],p.connection.options,'DAEMON_CLOCK_FAILED');submitted=Date.parse(JSON.parse(text));need(Number.isSafeInteger(submitted),'DAEMON_CLOCK_INVALID');}
@@ -915,9 +987,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
       const rows=JSON.parse(await request(['container','inspect',c.Id],p.connection.options,'READINESS_INSPECT_FAILED'));need(rows.length===1,'READINESS_CARDINALITY');const current=rows[0];
       need(equal(control(current),control(c))&&equal(processState(current),processState(c)),'READINESS_EPOCH_CHANGED');
       if(name==='worker'||name==='api'&&current.State.Health?.Status==='healthy'){
-        const gateway=name==='api'?adapterGatewayProbe(p.authorities.get(name).selection):'';
-        const worker=name==='worker'&&p.authorities.get(name).selection.operations?`import * as z from 'node:zlib';import {PUBLIC_IMAGE_RESOURCE_POLICY as policy,PUBLIC_IMAGE_CHECKS_VERSION as checks,PUBLIC_IMAGE_LIMITS as limits} from './src/oci/public-image-policy.ts';import {publicResourceEnvelope} from './src/worker/worker-runtime.ts';if(typeof z.createZstdDecompress!=='function'||policy!=='public-hub-resources-v2'||checks!=='trivy-0.69.3-public-archive-v2'||limits.compressedLayer!==256*1024**2||limits.compressedTotal!==768*1024**2||limits.wireBytes!==800*1024**2||limits.expandedLayer!==512*1024**2||limits.expandedTotal!==1024**3||limits.scratchBytes!==2*1024**3||limits.deadlineMs!==180000||!publicResourceEnvelope())throw Error('RESOURCE_CONTRACT');`:'';
-                const program=worker+gateway+(p.config.profile.cve?cveReadyProbe():ADAPTER_READY_PROBE);
+        const program=readinessProgram(name,p.authorities.get(name).selection,p.config.profile.cve);
         const r=JSON.parse(await request(['container','exec',current.Id,'node','--import','tsx','--input-type=module','-e',program],p.connection.options,'READINESS_EXEC_FAILED',60000));
         if(r.ready===true){if(p.config.profile.cve)need(r.manifest===p.config.profile.cve.manifestDigest&&r.bundle===p.config.profile.cve.artifactSha256,'READINESS_CVE_BINDING');return;}
         need(equal(r,{ready:false,reason:'CHAIN_NOT_READY'}),'READINESS_FATAL');
@@ -1064,6 +1134,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     need(!ctx.fenceAttempted||p?.phase==='published','APP_FENCE_HOLD');
     need(!ctx.switchAttempted||['published','restored-healthy'].includes(p?.phase),'SWITCH_HOLD');
     if(p){if(p.mutated)await boundary(p);else await stable(p);}
+    state.verifyCveInputs?.();
     state.proofs.forEach(f=>f.verify());state.engineJournal?.checkpoint();
     // Partial/uncertain image builds cannot be represented as a completed deployment.
     need(!p||!['building','hold'].includes(p.phase),'BUILD_HOLD');
@@ -1316,6 +1387,10 @@ export async function createAdapter(options = {}) {
     try { return await work(); } catch (error) {
       const { code } = deployAdapterDiagnostic(error);
       const mapped = code === 'SHARED_OPERATION_HOLD' ? 'DEPLOY_LOCKED' :
+        code === 'DISK_HEADROOM' ? 'DEPLOY_DISK_HEADROOM' :
+        ['RUNTIME_CHANGED_DURING_BUILD','PRELOCK_ADMISSION_CHANGED'].includes(code) ? 'DEPLOY_IDENTITY' :
+        PRELOCK_WORKER_ERRORS.has(code) ? 'DEPLOY_WORKER_NOT_READY' :
+        PREFENCE_CVE_ERRORS.has(code) ? 'DEPLOY_CVE_PREFLIGHT' :
         ['WEB_BACKEND_A3_COMPATIBILITY_UNPROVEN','WEB_BACKEND_A5_COMPATIBILITY_UNPROVEN','WEB_BACKEND_AUTH_SCHEMA_UNSUPPORTED'].includes(code) ? 'DEPLOY_COMPATIBILITY' :
         code === 'AUTH_CHAT_CONSENT_MIGRATION_SCOPE' ? 'DEPLOY_AUTH_MIGRATION_SCOPE' :
         ['HISTORY_MIGRATION_SCOPE','HISTORY_AUTH_MIGRATION_CONFLICT'].includes(code) ? 'DEPLOY_HISTORY_MIGRATION_SCOPE' :
