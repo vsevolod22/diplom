@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { parseReleaseEvidence, serializeReleaseEvidence } from '../src/features/scans/comparison/model/releaseEvidenceFormat';
 import {
   compareDemoIds,
   compareDemoRevision,
@@ -840,11 +842,30 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
     '',
     'Это сводка трёх проверок, а не допуск релиза.',
   ]);
+  const exportEvidence = decision.getByRole('button', { name: 'Скачать JSON-паспорт' });
+  await expect(exportEvidence).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), exportEvidence.press('Enter')]);
+  expect(download.suggestedFilename()).toBe('evidence-v1.json');
+  const downloadPath = await download.path();
+  expect(downloadPath).not.toBeNull();
+  const bytes = await readFile(downloadPath!, 'utf8');
+  const exported = parseReleaseEvidence(JSON.parse(bytes));
+  expect(bytes).toBe(serializeReleaseEvidence(exported));
+  expect(exported).toMatchObject({
+    scope: 'demo',
+    policyVersion: 'oci-release-v1',
+    outcome: 'FAIL',
+    snapshots: { A: { digest: b.status.digest }, B: { digest: a.status.digest } },
+    rules: { user: { outcome: 'FAIL' }, coverage: { outcome: 'PASS' } },
+  });
+  expect(bytes).not.toContain(compareDemoIds.a);
+  expect(bytes).not.toContain('example-web');
   expect(await noOverflow()).toBe(true);
 
   await chooseScan(page, 'B', compareDemoIds.reassessment);
   await expect(page).toHaveURL(appliedPair);
   await expect(copySummary).toHaveCount(0);
+  await expect(exportEvidence).toHaveCount(0);
   await expect(decision.getByText('FAIL', { exact: true }).first()).toBeVisible();
   await expect(decision.getByText('При этом USER ухудшился.')).toBeVisible();
   expect(await readClipboardWrites()).toEqual(writes);

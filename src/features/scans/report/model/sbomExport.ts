@@ -1,6 +1,7 @@
 import { loadSavedSbomReport } from '@/features/saved-report';
 import type { CheckedSbom, SbomMetadata } from '@/features/saved-report';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
+import { downloadJsonFile } from '@/shared/utils/downloadJsonFile';
 
 // Paging and filters are view coordinates, not properties of the saved inventory.
 function metadataKey(report: SbomMetadata) {
@@ -44,18 +45,5 @@ export async function collectSbomExport(
 }
 
 export function downloadSbom(inventory: Awaited<ReturnType<typeof collectSbomExport>>) {
-  const link = document.createElement('a');
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify(inventory, null, 2)], { type: 'application/json' }),
-  );
-  try {
-    link.href = url;
-    link.download = `sbom-${inventory.scanId}.json`;
-    document.body.append(link);
-    link.click();
-  } finally {
-    link.remove();
-    // Let the browser consume the URL before releasing it.
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-  }
+  downloadJsonFile(`sbom-${inventory.scanId}.json`, JSON.stringify(inventory, null, 2));
 }

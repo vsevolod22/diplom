@@ -18,9 +18,12 @@ type UserRule = RuleResult<'user-root-regression'> & {
 };
 type CoverageFacts = { cveComparable: boolean; sbomComparable: boolean; userComparable: boolean };
 type CoverageRule = RuleResult<'required-coverage'> & { facts: CoverageFacts };
+type ReleaseTarget = { scanId: string; digest: string; platform: string; updatedAt?: string };
 
 export type ReleaseDecision = {
   policyVersion: 'oci-release-v1';
+  // In-memory binding for consumers; this is not part of the public evidence file.
+  targets: Readonly<Record<'A' | 'B', ReleaseTarget>>;
   outcome: ReleaseOutcome;
   cve: CveRule;
   user: UserRule;
@@ -171,6 +174,10 @@ export function evaluateReleaseDecision(
       : 'PASS';
   return {
     policyVersion: 'oci-release-v1',
+    targets: {
+      A: { scanId: a.status.scanId, digest: left.digest, platform: left.platform, updatedAt: a.status.updatedAt },
+      B: { scanId: b.status.scanId, digest: right.digest, platform: right.platform, updatedAt: b.status.updatedAt },
+    },
     outcome,
     cve: cveRule,
     user: userRule,

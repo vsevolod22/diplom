@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -223,19 +223,27 @@ describe('read-only release policy', () => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 const title = 'Решение по релизу';
 const copyName = 'Скопировать сводку проверки релиза';
+const downloadName = 'Скачать JSON-паспорт';
 const copyButton = () =>
   within(screen.getByRole('region', { name: title })).getByRole('button', { name: copyName });
 
-function comparisonResults(a: ScanSnapshot, b: ScanSnapshot, active = false, canCopy = () => true) {
+function comparisonResults(
+  a: ScanSnapshot,
+  b: ScanSnapshot,
+  active = false,
+  canCopy: (() => boolean) | null = () => true,
+  listPath = '/demo/scans',
+) {
   return (
     <MemoryRouter>
       <ScanComparisonResults
         snapshots={[a, b]}
-        listPath="/demo/scans"
-        canCopyReleaseSummary={canCopy}
+        listPath={listPath}
+        canCopyReleaseSummary={canCopy ?? undefined}
         selectors={[undefined, undefined]}
         actions={null}
         reassessment={{ active, toggleTo: '?' }}
@@ -296,6 +304,85 @@ it('checks the copy guard at activation without writing a stale summary', async 
   expect(canCopy).toHaveBeenCalledTimes(1);
   expect(writeText).not.toHaveBeenCalled();
   expect(screen.getByText('Данные изменились. Откройте актуальный результат.')).toBeVisible();
+});
+
+function stubDownload() {
+  const create = vi.fn<(blob: Blob) => string>().mockReturnValue('blob:release-evidence');
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = revoke;
+    },
+  );
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  return { create, revoke, click };
+}
+
+it('refuses a stale JSON download before making a Blob and hands off keyboard focus', async () => {
+  const [a, b] = await loadPair();
+  const user = userEvent.setup();
+  const { create, click } = stubDownload();
+  const canCopy = vi.fn(() => true);
+  render(comparisonResults(a, b, false, canCopy));
+  const button = screen.getByRole('button', { name: downloadName });
+  button.focus();
+  const blob = vi.fn();
+  vi.stubGlobal('Blob', blob);
+
+  canCopy.mockReturnValue(false);
+  await user.keyboard('{Enter}');
+
+  expect(canCopy).toHaveBeenCalledTimes(1);
+  expect(blob).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+  expect(click).not.toHaveBeenCalled();
+  expect(button).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: title })).toHaveFocus();
+});
+
+it.each([false, true])('cleans up the JSON download URL when browser click fails=%s', async (fails) => {
+  const [a, b] = await loadPair();
+  const { create, revoke, click } = stubDownload();
+  if (fails) {
+    click.mockImplementationOnce(() => {
+      throw new Error('Internal browser error');
+    });
+  }
+  renderResults(a, b);
+  const button = screen.getByRole('button', { name: downloadName });
+  button.focus();
+  expect(create).not.toHaveBeenCalled();
+
+  fireEvent.click(button);
+
+  expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'application/json' }));
+  const [link] = click.mock.contexts;
+  expect(link).toHaveProperty('download', 'evidence-v1.json');
+  expect(link).not.toBeInTheDocument();
+  expect(button).toHaveFocus();
+  if (fails) {
+    expect(screen.getByText('Не удалось скачать JSON-паспорт. Попробуйте ещё раз.')).toBeVisible();
+    expect(screen.queryByText('Internal browser error')).not.toBeInTheDocument();
+  }
+  await vi.waitFor(() => expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:release-evidence'));
+});
+
+it.each([
+  ['missing guard', null, '/demo/scans'],
+  ['invalid evidence', () => true, '/preview/scans'],
+] as const)('hides JSON download for %s and preserves report link focus', async (_, canCopy, path) => {
+  const [a, b] = await loadPair();
+  const view = renderResults(a, b);
+  const button = screen.getByRole('button', { name: downloadName });
+  const link = screen.getByRole('link', { name: 'Охват отчёта A' });
+  link.focus();
+
+  view.rerender(comparisonResults(a, b, false, canCopy, path));
+
+  expect(button).not.toBeInTheDocument();
+  expect(link).toHaveFocus();
 });
 
 it('resets the failed copy action when the displayed pair changes', async () => {
@@ -444,8 +531,9 @@ it.each([
   [ids.b, ids.reassessment, false],
   [ids.b, ids.reassessment, true],
   [ids.a, ids.b, true],
-] as const)('omits the preview and copy for %s → %s (reevaluation=%s)', async (a, b, active) => {
+] as const)('omits the release actions for %s → %s (reevaluation=%s)', async (a, b, active) => {
   renderResults(...(await loadPair(a, b)), active);
   expect(screen.queryByRole('region', { name: title })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: copyName })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: downloadName })).not.toBeInTheDocument();
 });

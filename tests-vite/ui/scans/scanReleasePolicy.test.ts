@@ -24,6 +24,20 @@ describe('oci-release-v1', () => {
     expect(b.status.checks).not.toContain('secret');
     expect(evaluate(a, b)).toStrictEqual({
       policyVersion: 'oci-release-v1',
+      targets: {
+        A: {
+          scanId: a.status.scanId,
+          digest: a.status.digest,
+          platform: a.status.platform,
+          updatedAt: a.status.updatedAt,
+        },
+        B: {
+          scanId: b.status.scanId,
+          digest: b.status.digest,
+          platform: b.status.platform,
+          updatedAt: b.status.updatedAt,
+        },
+      },
       outcome: 'PASS',
       cve: {
         ruleId: 'new-high-critical',

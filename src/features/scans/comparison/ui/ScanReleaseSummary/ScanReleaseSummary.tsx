@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { CopyReportText } from '@/shared/ui/actions/CopyReportText';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
@@ -18,6 +18,8 @@ import { formatReleaseReviewText, releaseReviewRuleTitles } from '../../model/fo
 import { parsePackageQuery } from '@/features/saved-package-lookup/query';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import { Button } from '@/shared/ui/actions/Button';
+import { createReleaseEvidence } from '../../model/createReleaseEvidence';
+import { DownloadReleaseEvidence } from './DownloadReleaseEvidence/DownloadReleaseEvidence';
 import './scan-release-summary.css';
 
 type Reports = Readonly<Record<'A' | 'B', string>>;
@@ -219,13 +221,17 @@ function BulletinPackage(props: Props) {
 }
 
 export function ScanReleaseSummary(props: Props & { canCopy?: () => boolean }) {
-  const { decision, reports, canCopy } = props;
+  const { decision, snapshots, reports, canCopy } = props;
   const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const reviewText = canCopy ? formatReleaseReviewText(props, window.location.origin) : null;
+  const evidence = canCopy ? createReleaseEvidence({ decision, snapshots, reports }) : null;
   return (
     <section className="scan-compare__delta scan-release-summary" aria-labelledby={headingId}>
       <header className="scan-release-summary__line">
-        <h2 id={headingId}>Решение по релизу</h2>
+        <h2 id={headingId} ref={headingRef} tabIndex={-1}>
+          Решение по релизу
+        </h2>
         <Outcome value={decision.outcome} />
       </header>
       <p>
@@ -267,6 +273,7 @@ export function ScanReleaseSummary(props: Props & { canCopy?: () => boolean }) {
           getText={() => (canCopy?.() ? reviewText : null)}
         />
       ) : null}
+      <DownloadReleaseEvidence evidence={evidence} canCopy={canCopy} headingRef={headingRef} />
       <BulletinPackage {...props} />
     </section>
   );
