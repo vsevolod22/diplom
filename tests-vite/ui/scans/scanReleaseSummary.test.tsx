@@ -21,7 +21,7 @@ type Root = ImageConfigReport['findings'][number]['classification'];
 const loadPair = (a: string = ids.a, b: string = ids.b) =>
   loadScanComparison(fixtureScanTransport, a, b, new AbortController().signal);
 const policy = (a: ScanSnapshot, b: ScanSnapshot, reevaluation = false) =>
-  evaluateReleaseDecision([a, b], compareVulnerabilities(a, b), reevaluation);
+  evaluateReleaseDecision([a, b], compareVulnerabilities(a, b), compareInventories(a, b), reevaluation);
 
 function withUser(snapshot: ScanSnapshot, root?: Root): ScanSnapshot {
   const { status } = snapshot;
@@ -76,19 +76,22 @@ describe('read-only release policy', () => {
       outcome: 'FAIL',
       cve: { outcome: 'INDETERMINATE', reason: expect.stringContaining('DB_UNAVAILABLE') },
       user: { outcome: 'FAIL', reason: expect.stringContaining('DEFAULT_ROOT') },
+      coverage: { outcome: 'INDETERMINATE' },
       noLongerDetected: 0,
     });
   });
 
-  it('passes both rules and does not treat changed severity as a new entry', async () => {
+  it('passes all three rules and does not treat changed severity as a new entry', async () => {
     const [a, b] = await loadPair();
     const retained = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1002');
     if (!retained) throw new Error('Missing retained CVE fixture');
     retained.severity = 'HIGH';
     expect(policy(withUser(a), withUser(b))).toMatchObject({
+      policyVersion: 'oci-release-v1',
       outcome: 'PASS',
-      cve: { outcome: 'PASS' },
-      user: { outcome: 'PASS' },
+      cve: { ruleId: 'new-high-critical', outcome: 'PASS' },
+      user: { ruleId: 'user-root-regression', outcome: 'PASS' },
+      coverage: { ruleId: 'required-coverage', outcome: 'PASS' },
     });
     expect(policy(withUser(a, 'DEFAULT_ROOT'), withUser(b, 'NUMERIC_ROOT'))?.user).toMatchObject({
       outcome: 'PASS',
@@ -96,7 +99,37 @@ describe('read-only release policy', () => {
     });
   });
 
-  it('distinguishes ambiguous HIGH, ambiguous LOW, a confirmed addition and an unknown new rating', async () => {
+  it('reports both confirmed failures even when required coverage is indeterminate', async () => {
+    const [a, b] = await loadPair();
+    const added = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1003');
+    if (!added) throw new Error('Missing added CVE fixture');
+    b.invalidReports.push('sbom');
+    expect(policy(withUser(a), withUser(b))).toMatchObject({
+      outcome: 'INDETERMINATE',
+      cve: { outcome: 'PASS' },
+      user: { outcome: 'PASS' },
+      coverage: { outcome: 'INDETERMINATE' },
+    });
+
+    added.severity = 'CRITICAL';
+    expect(policy(withUser(a), withUser(b, 'DEFAULT_ROOT'))).toMatchObject({
+      policyVersion: 'oci-release-v1',
+      outcome: 'FAIL',
+      cve: { ruleId: 'new-high-critical', outcome: 'FAIL', example: added },
+      user: {
+        ruleId: 'user-root-regression',
+        outcome: 'FAIL',
+        reason: expect.stringContaining('DEFAULT_ROOT'),
+      },
+      coverage: {
+        ruleId: 'required-coverage',
+        outcome: 'INDETERMINATE',
+        reason: 'Не подтверждены обязательные данные для сравнения: SBOM.',
+      },
+    });
+  });
+
+  it('distinguishes new repeated HIGH or LOW keys, singleton additions and an unknown new rating', async () => {
     const [a, b] = await loadPair();
     const original = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1003');
     if (!original || !b.vuln) throw new Error('Missing added CVE fixture');
@@ -105,8 +138,8 @@ describe('read-only release policy', () => {
     expect(policy(a, b)?.cve.outcome).toBe('PASS');
     second.severity = 'HIGH';
     expect(policy(a, b)).toMatchObject({
-      outcome: 'INDETERMINATE',
-      cve: { outcome: 'INDETERMINATE', reason: expect.stringContaining('неоднозначные') },
+      outcome: 'FAIL',
+      cve: { outcome: 'FAIL', example: second, facts: { addedHighCritical: 1 } },
     });
     const extra = {
       ...original,
@@ -115,7 +148,7 @@ describe('read-only release policy', () => {
       severity: 'CRITICAL' as const,
     };
     b.vuln.rows.push(extra);
-    expect(policy(a, b)?.cve).toMatchObject({ outcome: 'FAIL', example: extra });
+    expect(policy(a, b)?.cve).toMatchObject({ outcome: 'FAIL', example: extra, facts: { addedHighCritical: 2 } });
     b.vuln.rows.pop();
     b.vuln.rows.pop();
     original.severity = 'UNKNOWN';
@@ -196,13 +229,13 @@ const copyName = 'Скопировать сводку проверки рели�
 const copyButton = () =>
   within(screen.getByRole('region', { name: title })).getByRole('button', { name: copyName });
 
-function comparisonResults(a: ScanSnapshot, b: ScanSnapshot, active = false) {
+function comparisonResults(a: ScanSnapshot, b: ScanSnapshot, active = false, canCopy = () => true) {
   return (
     <MemoryRouter>
       <ScanComparisonResults
         snapshots={[a, b]}
         listPath="/demo/scans"
-        canCopyReleaseSummary={() => true}
+        canCopyReleaseSummary={canCopy}
         selectors={[undefined, undefined]}
         actions={null}
         reassessment={{ active, toggleTo: '?' }}
@@ -216,7 +249,7 @@ function renderResults(a: ScanSnapshot, b: ScanSnapshot, active = false) {
   return render(comparisonResults(a, b, active));
 }
 
-it('copies both rule outcomes and reasons in A → B order only on explicit action', async () => {
+it('copies the policy version and all three rules in A → B order only on explicit action', async () => {
   const [a, b] = await loadPair(ids.a, ids.partial);
   const before = withUser(a);
   const after = withUser(b, 'DEFAULT_ROOT');
@@ -235,6 +268,7 @@ it('copies both rule outcomes and reasons in A → B order only on explicit acti
   expect(writeText).toHaveBeenCalledWith(
     [
       '[ДЕМО] Сводка проверки релиза: FAIL',
+      'Политика: oci-release-v1',
       `A: ${a.status.digest} (${a.status.platform})`,
       `Отчёт A: ${origin}/demo/scans/${ids.a}`,
       `B: ${b.status.digest} (${b.status.platform})`,
@@ -242,10 +276,26 @@ it('copies both rule outcomes and reasons in A → B order only on explicit acti
       '',
       `Новые CVE HIGH/CRITICAL: INDETERMINATE — ${decision.cve.reason}`,
       `Переход USER на root: FAIL — ${decision.user.reason}`,
+      `Обязательный охват: INDETERMINATE — ${decision.coverage.reason}`,
       '',
-      'Это сводка двух проверок, а не допуск релиза.',
+      'Это сводка трёх проверок, а не допуск релиза.',
     ].join('\n'),
   );
+});
+
+it('checks the copy guard at activation without writing a stale summary', async () => {
+  const [a, b] = await loadPair();
+  const user = userEvent.setup();
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+  const canCopy = vi.fn(() => true);
+  render(comparisonResults(a, b, false, canCopy));
+  expect(canCopy).not.toHaveBeenCalled();
+
+  canCopy.mockReturnValue(false);
+  await user.click(copyButton());
+  expect(canCopy).toHaveBeenCalledTimes(1);
+  expect(writeText).not.toHaveBeenCalled();
+  expect(screen.getByText('Данные изменились. Откройте актуальный результат.')).toBeVisible();
 });
 
 it('resets the failed copy action when the displayed pair changes', async () => {
@@ -279,11 +329,35 @@ it('resets the failed copy action when the displayed pair changes', async () => 
 
 it('renders the preview first, reports opposite CVE/USER changes without input, and keeps evidence available in package mode', async () => {
   const [a, b] = await loadPair();
-  renderResults(withUser(a), withUser(b, 'DEFAULT_ROOT'));
-  const card = within(screen.getByRole('region', { name: title }));
+  const before = withUser(a);
+  const after = withUser(b, 'DEFAULT_ROOT');
+  const decision = policy(before, after);
+  if (!decision) throw new Error('Expected a release decision');
+  renderResults(before, after);
+  const summary = screen.getByRole('region', { name: title });
+  const card = within(summary);
   expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent(title);
+  expect(summary).toHaveTextContent('Политика: oci-release-v1');
+  expect(card.getByText(/не допуск релиза.*не оценивает поведение запущенного контейнера/)).toBeVisible();
+  const rules = card.getAllByRole('listitem');
+  expect(rules).toHaveLength(3);
+  expect(rules[0]).toHaveTextContent('Новые CVE HIGH/CRITICAL');
+  expect(within(rules[0]).getByText('PASS')).toBeVisible();
+  expect(rules[1]).toHaveTextContent('Переход USER на root');
+  expect(within(rules[1]).getByText('FAIL')).toBeVisible();
   expect(card.getAllByText('FAIL')).toHaveLength(2);
-  expect(card.getByText('PASS')).toBeVisible();
+  const coverage = within(rules[2]);
+  expect(coverage.getByText('Обязательный охват')).toBeVisible();
+  expect(coverage.getByText('PASS')).toBeVisible();
+  expect(coverage.getByText(decision.coverage.reason)).toBeVisible();
+  expect(coverage.getByRole('link', { name: 'Охват отчёта A' })).toHaveAttribute(
+    'href',
+    `/demo/scans/${ids.a}#report-coverage-heading`,
+  );
+  expect(coverage.getByRole('link', { name: 'Охват отчёта B' })).toHaveAttribute(
+    'href',
+    `/demo/scans/${ids.b}#report-coverage-heading`,
+  );
   expect(card.getByText(/Записи «CVE × пакет» из A больше не обнаружены в B: 1/)).toBeVisible();
   expect(card.getByText(/не доказывает исправление CVE/)).toBeVisible();
   expect(card.getByRole('link', { name: 'CVE в B' })).toHaveAttribute(
@@ -306,7 +380,9 @@ it.each(['DEFAULT_ROOT', 'NUMERIC_ROOT'] as const)(
     const user = userEvent.setup();
     renderResults(withUser(a), withUser(b, root));
     const card = within(screen.getByRole('region', { name: title }));
-    expect(card.getByText('INDETERMINATE')).toBeVisible();
+    const [cve, , coverage] = card.getAllByRole('listitem');
+    expect(within(cve).getByText('INDETERMINATE')).toBeVisible();
+    expect(within(coverage).getByText('INDETERMINATE')).toBeVisible();
     expect(card.queryByText(/больше не обнаружены в B/)).not.toBeInTheDocument();
     await user.click(card.getByText('Проверить версию пакета из бюллетеня'));
     await user.click(card.getByRole('button', { name: 'Сверить с SBOM' }));
@@ -350,7 +426,9 @@ it('links a confirmed new CVE in B even when both USER checks were not requested
 
   const card = within(screen.getByRole('region', { name: title }));
   expect(card.getAllByText('FAIL')).toHaveLength(2);
-  expect(card.getByText('INDETERMINATE')).toBeVisible();
+  const [, user, coverage] = card.getAllByRole('listitem');
+  expect(within(user).getByText('INDETERMINATE')).toBeVisible();
+  expect(within(coverage).getByText('INDETERMINATE')).toBeVisible();
   expect(card.getByRole('link', { name: 'Пример в B: CVE-2099-1003, example-parser' })).toHaveAttribute(
     'href',
     `/demo/scans/${ids.b}#scan-evidence?kind=vuln&id=b-CVE-2099-1003`,

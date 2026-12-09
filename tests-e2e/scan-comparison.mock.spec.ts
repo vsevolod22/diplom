@@ -810,6 +810,9 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   await page.goto(appliedPair);
   const decision = page.getByRole('region', { name: 'Решение по релизу' });
   await expect(decision.getByText('FAIL', { exact: true }).first()).toBeVisible();
+  await expect(decision.getByText('oci-release-v1', { exact: true })).toBeVisible();
+  const coverageRule = decision.getByRole('listitem').filter({ hasText: 'Обязательный охват' });
+  await expect(coverageRule.getByText('PASS', { exact: true })).toBeVisible();
   await decision.getByText('Проверить версию пакета из бюллетеня', { exact: true }).click();
   await fillPackage(decision, '2.0.0');
   await decision.getByRole('button', { name: 'Сверить с SBOM' }).press('Enter');
@@ -825,6 +828,7 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   const origin = new URL(page.url()).origin;
   expect(writes[0]?.split('\n')).toEqual([
     '[ДЕМО] Сводка проверки релиза: FAIL',
+    'Политика: oci-release-v1',
     `A: ${b.status.digest} (${b.status.platform})`,
     `Отчёт A: ${origin}/demo/scans/${compareDemoIds.b}`,
     `B: ${a.status.digest} (${a.status.platform})`,
@@ -832,8 +836,9 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
     '',
     expect.stringMatching(/^Новые CVE HIGH\/CRITICAL: (?:PASS|FAIL|INDETERMINATE) — .+$/),
     expect.stringMatching(/^Переход USER на root: FAIL — .+$/),
+    expect.stringMatching(/^Обязательный охват: PASS — .+$/),
     '',
-    'Это сводка двух проверок, а не допуск релиза.',
+    'Это сводка трёх проверок, а не допуск релиза.',
   ]);
   expect(await noOverflow()).toBe(true);
 
@@ -843,6 +848,12 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   await expect(decision.getByText('FAIL', { exact: true }).first()).toBeVisible();
   await expect(decision.getByText('При этом USER ухудшился.')).toBeVisible();
   expect(await readClipboardWrites()).toEqual(writes);
+  expect(await noOverflow()).toBe(true);
+
+  await page.goto(pair(compareDemoIds.a, compareDemoIds.partial, true));
+  await expect(coverageRule.getByText('INDETERMINATE', { exact: true })).toBeVisible();
+  await expect(coverageRule.getByText(/Не подтверждены обязательные данные для сравнения: CVE/)).toBeVisible();
+  await expect(decision.locator('header').getByText('PASS', { exact: true })).toHaveCount(0);
   expect(await noOverflow()).toBe(true);
   expect(rejected).toEqual([]);
 });

@@ -45,8 +45,8 @@ export function ScanComparisonResults({
   );
   const inventory = useMemo(() => compareInventories(a, b), [a, b]);
   const releaseDecision = useMemo(
-    () => evaluateReleaseDecision([a, b], cve, reevaluating),
-    [a, b, cve, reevaluating],
+    () => evaluateReleaseDecision([a, b], cve, inventory, reevaluating),
+    [a, b, cve, inventory, reevaluating],
   );
   const reports = {
     A: `${listPath}/${encodeURIComponent(a.status.scanId)}`,

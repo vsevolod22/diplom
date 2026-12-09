@@ -5,6 +5,7 @@ import type { ReleaseDecision } from './scanReleasePolicy';
 export const releaseReviewRuleTitles = {
   cve: 'Новые CVE HIGH/CRITICAL',
   user: 'Переход USER на root',
+  coverage: 'Обязательный охват',
 } as const;
 
 function matchesReportPath(path: string, scanId: string, demo: boolean) {
@@ -36,6 +37,7 @@ export function formatReleaseReviewText(
 
   return [
     `${demo ? '[ДЕМО] ' : ''}Сводка проверки релиза: ${decision.outcome}`,
+    `Политика: ${decision.policyVersion}`,
     `A: ${a.digest} (${a.platform})`,
     `Отчёт A: ${origin}${reports.A}`,
     `B: ${b.digest} (${b.platform})`,
@@ -43,7 +45,8 @@ export function formatReleaseReviewText(
     '',
     `${releaseReviewRuleTitles.cve}: ${decision.cve.outcome} — ${decision.cve.reason}`,
     `${releaseReviewRuleTitles.user}: ${decision.user.outcome} — ${decision.user.reason}`,
+    `${releaseReviewRuleTitles.coverage}: ${decision.coverage.outcome} — ${decision.coverage.reason}`,
     '',
-    'Это сводка двух проверок, а не допуск релиза.',
+    'Это сводка трёх проверок, а не допуск релиза.',
   ].join('\n');
 }

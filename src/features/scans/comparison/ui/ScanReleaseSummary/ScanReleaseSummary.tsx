@@ -228,13 +228,23 @@ export function ScanReleaseSummary(props: Props & { canCopy?: () => boolean }) {
         <h2 id={headingId}>Решение по релизу</h2>
         <Outcome value={decision.outcome} />
       </header>
-      <p>Предпросмотр по двум правилам для A → B. Не блокирует CI и не оценивает запуск контейнера.</p>
+      <p>
+        Политика: <code>{decision.policyVersion}</code>
+      </p>
+      <p>
+        Предпросмотр трёх проверок для A → B, а не допуск релиза. Не блокирует CI и не оценивает поведение
+        запущенного контейнера.
+      </p>
       <ul className="scan-release-summary__rules" role="list">
         <Rule title={releaseReviewRuleTitles.cve} {...decision.cve}>
           <CveEvidenceLinks decision={decision} reports={reports} />
         </Rule>
         <Rule title={releaseReviewRuleTitles.user} {...decision.user}>
           <UserEvidenceLinks decision={decision} reports={reports} />
+        </Rule>
+        <Rule title={releaseReviewRuleTitles.coverage} {...decision.coverage}>
+          <WorkbenchLink to={`${reports.A}${coverage}`}>Охват отчёта A</WorkbenchLink>
+          <WorkbenchLink to={`${reports.B}${coverage}`}>Охват отчёта B</WorkbenchLink>
         </Rule>
       </ul>
       {decision.noLongerDetected > 0 && decision.user.outcome === 'FAIL' ? (
