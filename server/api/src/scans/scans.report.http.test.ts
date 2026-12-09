@@ -74,8 +74,11 @@ test('report-v1 HTTP: both authenticated routes preserve global filters, cursor 
       const path = `${base}/${ingress}/${scanId}`;
       const get = async (suffix: string, status = 200, auth: Record<string, string> = headers): Promise<Page> => {
         const response = await fetch(`${path}/${suffix}`, { headers: auth });
-        assert.equal(response.status, status, suffix);
-        if (ingress === 'browser/scans' && status === 200) assert.equal(response.headers.get('cache-control'), 'no-store');
+        const label = `${ingress}/${suffix}`;
+        assert.equal(response.status, status, label);
+        if (ingress === 'browser/scans' && (status === 200 || status === 400)) {
+          assert.equal(response.headers.get('cache-control'), 'no-store', label);
+        }
         return await response.json() as Page;
       };
       const assertForeignReportDenied = async (suffix: string) => {
@@ -93,7 +96,11 @@ test('report-v1 HTTP: both authenticated routes preserve global filters, cursor 
         assert.deepEqual(body, Buffer.from(await missing.arrayBuffer()), `${label}: body differs for missing scan`);
       };
       for (const route of ['vuln', 'sbom', 'results']) {
-        await get(`${route}?view=report-v1&cursor=malformed`, 404, foreign);
+        const malformedQuery = `${route}?view=report-v1&cursor=malformed`;
+        await get(malformedQuery, 404, foreign);
+        if (route !== 'results') {
+          assert.deepEqual(await get(malformedQuery, 400), { errorCode: 'INVALID_PAGINATION' }, `${ingress}/${malformedQuery}`);
+        }
         await get(`${route}?view=report-v1`, 401, {});
         const legacyQuery = `${route}?limit=1`;
         const legacy = await get(legacyQuery);
