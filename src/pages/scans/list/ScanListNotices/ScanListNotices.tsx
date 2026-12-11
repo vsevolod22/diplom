@@ -2,6 +2,7 @@ import { Box } from 'lucide-react';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { Alert } from '@/shared/ui/feedback/Alert';
+import { Skeleton } from '@/shared/ui/loading/Skeleton';
 
 export function ScanListAnnouncement({
   canAnnounce,
@@ -15,11 +16,7 @@ export function ScanListAnnouncement({
   showEmptyHistory: boolean;
 }) {
   return (
-    <InlineStatus
-      className="sr-only"
-      aria-live="polite"
-      aria-label="Загрузка списка проверок"
-    >
+    <InlineStatus className="sr-only" aria-live="polite" aria-label="Загрузка списка проверок">
       {canAnnounce
         ? pending
           ? scanCount !== undefined
@@ -34,16 +31,19 @@ export function ScanListAnnouncement({
 }
 
 export function ScanListSnapshot({ scanCount }: { scanCount: number }) {
-  return <p className="workbench-v2__snapshot">Загружено: {scanCount}</p>;
+  return (
+    <p className="workbench-v2__snapshot">
+      Загружено: {scanCount}
+      <span className="sr-only"> на загруженных страницах</span>
+    </p>
+  );
 }
 
 export function ScanListUnavailable() {
   return (
     <Alert role="status" tone="neutral">
       <strong className="block">Проверки недоступны</strong>
-      <WorkbenchLink to="/demo/scans">
-        Демо
-      </WorkbenchLink>
+      <WorkbenchLink to="/demo/scans">Демо</WorkbenchLink>
     </Alert>
   );
 }
@@ -53,12 +53,12 @@ export function ScanListLoading() {
     <div className="workbench-v2__history" aria-busy="true" aria-label="Загрузка истории проверок">
       {[0, 1, 2].map((row) => (
         <div className="workbench-v2__skeleton" key={row} aria-hidden="true">
-          <span className="workbench-v2__skeleton-icon" />
+          <Skeleton className="workbench-v2__skeleton-icon" />
           <div>
-            <span />
-            <span />
+            <Skeleton />
+            <Skeleton />
           </div>
-          <span className="workbench-v2__skeleton-badge" />
+          <Skeleton className="workbench-v2__skeleton-badge" />
         </div>
       ))}
     </div>

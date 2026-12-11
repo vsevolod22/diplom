@@ -56,7 +56,7 @@ export function SiteLayout({ children, focusKey }: { children: ReactNode; focusK
   }, [pathname, hash, navigationType, title, route]);
 
   return (
-    <>
+    <div className="site-frame">
       <a
         className="site-skip-link"
         href="#site-content"
@@ -91,6 +91,6 @@ export function SiteLayout({ children, focusKey }: { children: ReactNode; focusK
         {children}
       </div>
       <SiteFooter currentPath={matchedTitle === undefined ? undefined : normalizedPathname} />
-    </>
+    </div>
   );
 }

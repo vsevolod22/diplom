@@ -1,12 +1,12 @@
 .workbench-v2 {
-  --wb-canvas: #141324;
-  --wb-surface: #211f34;
-  --wb-raised: #29263c;
-  --wb-line: #414054;
-  --wb-control: #625e74;
-  --wb-text: #faf8ff;
-  --wb-muted: #c2bfd1;
-  --wb-accent: #d1ff5e;
+  --wb-canvas: #0b0c11;
+  --wb-surface: #16171c;
+  --wb-raised: #1f2027;
+  --wb-line: #32333d;
+  --wb-control: #626470;
+  --wb-text: #f7f7f4;
+  --wb-muted: #b6b7c1;
+  --wb-accent: #d5fb57;
   display: grid;
   min-width: 0;
   gap: 24px;
@@ -15,6 +15,11 @@
   font-family: Inter, sans-serif;
   font-size: 16px;
   line-height: 1.55;
+}
+.scan-compare {
+  --a1-surface: var(--wb-canvas);
+  --a1-ink: var(--wb-text);
+  --report-control-line: var(--wb-control);
 }
 .workbench-v2 :is(h1, h2, p, dl, dd) {
   margin: 0;
@@ -79,7 +84,7 @@
   border-color: #e0ff97;
 }
 .workbench-v2 .workbench-v2__primary:disabled {
-  background: #39354a;
+  background: var(--wb-raised);
   color: var(--wb-muted);
   border-color: var(--wb-control);
   cursor: not-allowed;
@@ -340,6 +345,28 @@
   font-size: 13px;
   font-weight: 650;
 }
+.workbench-v2--create .workbench-v2__section > :is(h2, legend) {
+  gap: 12px;
+}
+.workbench-v2--create .workbench-v2__image > h2 {
+  margin-bottom: 16px;
+}
+.workbench-v2--create .workbench-v2__step {
+  border-color: var(--wb-line);
+  color: var(--wb-muted);
+  font-variant-numeric: tabular-nums;
+  transition:
+    color 150ms,
+    border-color 150ms,
+    background 150ms;
+}
+.workbench-v2--create .workbench-v2__image:focus-within .workbench-v2__step,
+.workbench-v2--create .workbench-v2__checks:has(input:checked) .workbench-v2__step,
+.workbench-v2--create .workbench-v2__confirmation:has(input:checked) .workbench-v2__step {
+  border-color: var(--wb-accent);
+  background: #d1ff5e14;
+  color: var(--wb-accent);
+}
 .workbench-v2 .workbench-v2__image {
   grid-area: image;
   border-top: 1px solid var(--wb-line);
@@ -388,10 +415,10 @@
 }
 .workbench-v2 .workbench-v2__checks label:has(input:checked) {
   border-color: var(--wb-accent);
-  background: #282d28;
+  background: #d1ff5e14;
 }
 .workbench-v2 .workbench-v2__checks label:hover {
-  border-color: var(--wb-muted);
+  border-color: var(--wb-control);
 }
 .workbench-v2 .workbench-v2__checks label:has(input:focus-visible) {
   outline: 2px solid var(--wb-accent);
@@ -465,8 +492,8 @@
   opacity: 0.7;
 }
 .workbench-v2 .workbench-v2__form button:not(.workbench-v2__primary):hover:not(:disabled) {
-  border-color: var(--wb-muted);
-  background: #332e47;
+  border-color: var(--wb-control);
+  background: #2a2b33;
 }
 .workbench-v2 .workbench-v2__help,
 .workbench-v2 #scan-launch-help,
@@ -719,6 +746,78 @@
 @media (prefers-reduced-motion: reduce) {
   .workbench-v2 .workbench-v2__primary,
   .workbench-v2 .workbench-v2__record {
+    transition: none;
+  }
+  .workbench-v2--create .workbench-v2__step {
+    transition: none;
+  }
+}
+
+/* Compare: presets are shortcuts, not navigation links. */
+.scan-compare .scan-compare__demo {
+  gap: 8px;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.scan-compare__demo .workbench-v2__text-link {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--wb-line);
+  border-radius: 10px;
+  background: var(--wb-surface);
+  color: var(--wb-text);
+  font-size: 13px;
+  line-height: 1.4;
+  text-decoration: none;
+  transition:
+    background 150ms,
+    border-color 150ms,
+    color 150ms;
+}
+.scan-compare__demo .workbench-v2__text-link:hover {
+  border-color: var(--wb-accent);
+  background: var(--wb-raised);
+  color: var(--wb-text);
+}
+.workbench-v2.scan-compare form {
+  gap: 16px;
+}
+.scan-compare__choice > label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.scan-compare form .scan-compare__actions {
+  gap: 8px 12px;
+  padding-top: 4px;
+}
+.scan-compare form .scan-compare__actions > .workbench-v2__primary {
+  min-width: 128px;
+}
+.scan-compare .scan-compare__help summary {
+  color: var(--wb-muted);
+  font-size: 14px;
+}
+@media (max-width: 699px) {
+  .scan-compare__demo .workbench-v2__text-link {
+    flex: 1 1 140px;
+    justify-content: center;
+    text-align: center;
+    padding-inline: 8px;
+  }
+  .scan-compare form .scan-compare__actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .scan-compare form .scan-compare__actions > * {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-compare__demo .workbench-v2__text-link {
     transition: none;
   }
 }

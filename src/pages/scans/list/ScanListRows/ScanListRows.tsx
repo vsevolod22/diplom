@@ -16,6 +16,7 @@ const stateTone: Record<ScanSummary['state'], 'neutral' | 'info' | 'warning' | '
   failed: 'danger',
   cancelled: 'neutral',
 };
+const dateFormat = new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' });
 
 export function ScanListRows({
   scans,
@@ -45,7 +46,12 @@ export function ScanListRows({
   );
 }
 
-function ScanListRow({ scan, demo, stateId, rowRef }: {
+function ScanListRow({
+  scan,
+  demo,
+  stateId,
+  rowRef,
+}: {
   scan: ScanSummary;
   demo: boolean;
   stateId: string;
@@ -88,6 +94,9 @@ function ScanListRow({ scan, demo, stateId, rowRef }: {
             {scan.scanId.length > 16 ? `${scan.scanId.slice(0, 8)}…${scan.scanId.slice(-4)}` : scan.scanId}
           </span>
           {scan.digest ? <span title={scan.digest}>{scan.digest.slice(0, 19)}…</span> : null}
+          {scan.createdAt ? (
+            <time dateTime={scan.createdAt}>{dateFormat.format(new Date(scan.createdAt))}</time>
+          ) : null}
         </p>
         <span className="workbench-v2__open" aria-hidden="true">
           <ChevronRight size={19} />

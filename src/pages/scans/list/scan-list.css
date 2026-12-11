@@ -1,0 +1,83 @@
+/* List-specific presentation: the history stays above the auxiliary tools. */
+.scan-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.scan-list__action-short {
+  display: none;
+}
+
+.scan-list .workbench-v2__snapshot {
+  justify-self: start;
+  margin-bottom: -10px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.scan-list .workbench-v2__target h2 {
+  font-size: 17px;
+  letter-spacing: -0.01em;
+}
+
+.scan-list .workbench-v2__metadata {
+  color: var(--wb-muted);
+  opacity: 0.85;
+}
+
+.scan-list__tools {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  margin-top: 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--wb-line);
+}
+
+@media (max-width: 639px) {
+  .scan-list .scan-list__actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .scan-list .scan-list__actions > .workbench-v2__text-link {
+    min-height: 44px;
+    font-size: 13px;
+    line-height: 1.4;
+    text-decoration-thickness: 1px;
+    white-space: nowrap;
+  }
+
+  .scan-list .scan-list__actions > .workbench-v2__primary {
+    width: auto;
+    min-height: 44px;
+    padding: 10px 14px;
+    gap: 8px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .scan-list__action-long {
+    display: none;
+  }
+
+  .scan-list__action-short {
+    display: inline;
+  }
+
+  .scan-list .workbench-v2__record {
+    min-height: 132px;
+    padding: 14px;
+  }
+
+  .scan-list .workbench-v2__skeleton {
+    min-height: 132px;
+    margin-top: 0;
+    padding: 14px;
+  }
+
+  .scan-list__tools {
+    margin-top: 4px;
+    padding-top: 16px;
+  }
+}

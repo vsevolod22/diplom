@@ -1,5 +1,5 @@
 .scan-a1 {
-  background: #141324;
+  background: #0b0c11;
   color: #faf8ff;
 }
 .scan-a1.scan-shell--live {
@@ -7,8 +7,8 @@
   min-block-size: 100svh;
 }
 .scan-a1 .scan-shell__header {
-  border-bottom: 1px solid #414054;
-  background: #141324;
+  border-bottom: 1px solid #ffffff21;
+  background: #0b0c11;
 }
 .scan-a1 .scan-shell__inner,
 .scan-a1 .scan-shell__content {
@@ -89,7 +89,7 @@
 }
 .scan-a1 .scan-shell__stage {
   padding: 24px 0 80px;
-  background: #141324;
+  background: #0b0c11;
 }
 .scan-a1 .scan-shell__content { gap: 24px; }
 @media (max-width: 1023px) {
@@ -98,19 +98,65 @@
   .scan-a1 .scan-shell__top { column-gap: 16px; }
 }
 @media (max-width: 767px) {
-  .scan-a1 .scan-shell__top { gap: 0 12px; padding-top: 8px; }
-  .scan-a1 .scan-shell__brand { min-height: 44px; }
-  .scan-a1 .scan-shell__account-links { flex: 1; }
+  .scan-a1 .scan-shell__top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'identity account'
+      'navigation navigation';
+    align-items: center;
+    gap: 4px 12px;
+    min-height: 0;
+    padding-block: 8px 0;
+  }
+  .scan-a1 .scan-shell__identity {
+    grid-area: identity;
+    min-width: 0;
+    gap: 6px;
+  }
+  .scan-a1 .scan-shell__brand { min-height: 44px; gap: 6px; font-size: 13px; }
+  .scan-a1 .scan-shell__mark { width: 30px; height: 30px; }
+  .scan-a1 .scan-shell__demo-badge { padding: 1px 6px; font-size: 11px; }
+  .scan-a1 .scan-shell__account-links {
+    grid-area: account;
+    flex-wrap: nowrap;
+    gap: 2px;
+    margin-left: 0;
+  }
   .scan-a1 .scan-shell__account-links a,
-  .scan-a1 .scan-shell__logout { padding-inline: 10px; }
-  .scan-a1 .scan-shell__navigation { order: 3; width: 100%; padding-top: 8px; }
-  .scan-a1 .scan-shell__navigation a { flex: 1; }
+  .scan-a1 .scan-shell__logout {
+    padding-inline: 6px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .scan-a1 .scan-shell__navigation {
+    grid-area: navigation;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    padding-top: 8px;
+  }
+  .scan-a1 .scan-shell__navigation a { width: 100%; }
   .scan-a1 .scan-shell__stage { padding-top: 20px; }
   .scan-a1 .scan-shell__content { gap: 20px; }
 }
 @media (max-width: 639px) {
   .scan-a1 .scan-shell__inner,
   .scan-a1 .scan-shell__content { width: calc(100% - 32px); }
+}
+@media (max-width: 369px) {
+  .scan-a1 .scan-shell__top { gap: 4px 8px; }
+  .scan-a1 .scan-shell__identity { gap: 5px; }
+  .scan-a1 .scan-shell__brand { gap: 5px; font-size: 12px; white-space: nowrap; }
+  .scan-a1 .scan-shell__mark { width: 26px; height: 26px; border-radius: 8px; }
+  .scan-a1 .scan-shell__demo-badge { padding-inline: 4px; font-size: 10px; }
+  .scan-a1 .scan-shell__account-links { gap: 0; }
+  .scan-a1 .scan-shell__account-links a,
+  .scan-a1 .scan-shell__logout {
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+  .scan-a1 .scan-shell__navigation a { padding-inline: 8px; }
 }
 .scan-a1 .scan-a1__chapter {
   display: flex;

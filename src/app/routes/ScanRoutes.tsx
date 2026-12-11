@@ -5,11 +5,11 @@ import { AgreementRoute } from '@/app/agreement/AgreementRoute';
 import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { PasswordResetPage } from '@/pages/auth/PasswordResetPage';
 import { Button } from '@/shared/ui/actions/Button';
-import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { SiteLayout } from '../../widgets/layout/SiteLayout';
 import { RouteErrorBoundary } from './RouteErrorBoundary';
 import { NotFoundPage } from './NotFoundPage';
 import { RouteLoading } from '../../shared/ui/loading/RouteLoading';
+import { WorkspacePanelLoading, WorkspaceShellLoading } from '../../shared/ui/loading/WorkspaceLoading';
 const HomePage = lazy(() => import('@/pages/home/HomePage').then((module) => ({ default: module.HomePage })));
 const DemoAuthPage = lazy(() =>
   import('@/pages/auth/DemoAuthPage').then((module) => ({ default: module.DemoAuthPage })),
@@ -41,6 +41,25 @@ const ScanDetailPage = lazy(() =>
   import('@/pages/scans/ScanDetailPage').then((module) => ({ default: module.ScanDetailPage })),
 );
 
+function isCabinetPath(pathname: string) {
+  const path = pathname.replace(/\/+$/, '').toLowerCase() || '/';
+  return (
+    path === '/scans' ||
+    path.startsWith('/scans/') ||
+    path === '/demo/scans' ||
+    path.startsWith('/demo/scans/')
+  );
+}
+
+function RouteFallback() {
+  const { pathname } = useLocation();
+  return isCabinetPath(pathname) ? (
+    <WorkspaceShellLoading demo={pathname.replace(/\/+$/, '').toLowerCase().startsWith('/demo')} />
+  ) : (
+    <RouteLoading />
+  );
+}
+
 function WorkspaceOutlet({ tab }: { tab: ScanHistoryTab }) {
   return (
     <ScanHistoryWorkspace activeTab={tab}>
@@ -55,7 +74,7 @@ function WorkspaceOutlet({ tab }: { tab: ScanHistoryTab }) {
           </div>
         }
       >
-        <Suspense fallback={<InlineStatus className="scan-history-workspace__placeholder">Загружаем раздел…</InlineStatus>}>
+        <Suspense fallback={<WorkspacePanelLoading />}>
           <Outlet />
         </Suspense>
       </RouteErrorBoundary>
@@ -71,7 +90,7 @@ export function ScanRoutes() {
   return (
     <SiteLayout focusKey={routeKey}>
       <RouteErrorBoundary key={routeKey}>
-        <Suspense fallback={<RouteLoading />}>
+        <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/agreement" element={<AgreementRoute />} />

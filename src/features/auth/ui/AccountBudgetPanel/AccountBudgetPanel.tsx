@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { RefreshCw, Sparkles } from 'lucide-react';
 import type { scanSession } from '@/shared/api/auth/scanSession';
 import { useScanSession } from '@/shared/api/auth/useScanSession';
+import { Skeleton } from '@/shared/ui/loading/Skeleton';
 import {
   approximateBudgetRub,
   budgetSegments,
@@ -78,7 +79,26 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
           Обновить лимиты
         </button>
       </div>
-      {budget && segments ? (
+      {pending ? (
+        <>
+          <div className="demo-auth__budget-skeleton" aria-hidden="true">
+            <div className="demo-auth__budget-skeleton-head">
+              <Skeleton className="demo-auth__budget-skeleton-value" />
+              <Skeleton className="demo-auth__budget-skeleton-label" />
+            </div>
+            <Skeleton className="demo-auth__budget-skeleton-bar" />
+            <div className="demo-auth__budget-skeleton-totals">
+              <Skeleton className="demo-auth__budget-skeleton-cell" />
+              <Skeleton className="demo-auth__budget-skeleton-cell" />
+              <Skeleton className="demo-auth__budget-skeleton-cell" />
+            </div>
+            <Skeleton className="demo-auth__budget-skeleton-footnote" />
+          </div>
+          <p className="sr-only" role="status">
+            Загружаем лимиты…
+          </p>
+        </>
+      ) : budget && segments ? (
         <>
           <div className="demo-auth__budget-overview">
             <p className="demo-auth__budget-amount">{approximateBudgetRub(budget.limitMicros)}</p>
@@ -136,20 +156,18 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
                   <dd>{formatBudgetUsd(budget.remainingMicros)}</dd>
                 </div>
               </dl>
-              <p>
-                Для оценки $1 = 150 ₽. Это условный курс, не счёт провайдера.
-              </p>
+              <p>Для оценки $1 = 150 ₽. Это условный курс, не счёт провайдера.</p>
               <p>
                 Резерв уже вычтен из остатка: это ожидающие запросы и неподтверждённый расход. Лимит не
-                сбрасывается с началом нового дня или при смене провайдера. Остаток не гарантирует доступ
-                к следующему запросу.
+                сбрасывается с началом нового дня или при смене провайдера. Остаток не гарантирует доступ к
+                следующему запросу.
               </p>
             </details>
           </div>
         </>
       ) : (
-        <p className={pending ? 'sr-only' : 'demo-auth__budget-unknown'} role="status">
-          {pending ? 'Загружаем лимиты…' : 'Лимиты временно недоступны.'}
+        <p className="demo-auth__budget-unknown" role="status">
+          Лимиты временно недоступны.
         </p>
       )}
     </section>

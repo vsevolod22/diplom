@@ -285,6 +285,7 @@
 
 .github-scan-status__facts {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 6px 28px;
   width: 100%;
@@ -309,6 +310,15 @@
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.github-scan-status__fact--state {
+  align-items: center;
+}
+
+.github-scan-status__fact--state dd {
+  display: flex;
+  min-width: 0;
 }
 
 .github-scan-status__progress {
@@ -573,12 +583,20 @@
     max-width: 100%;
   }
 
+  .github-scans--detail .report-v2__topbar {
+    margin-bottom: 8px;
+  }
+
+  .github-scans--detail .scan-a1__lead {
+    padding-bottom: 14px;
+  }
+
   .github-scan-status {
-    gap: 16px;
+    gap: 12px;
   }
 
   .github-scan-status__head {
-    align-items: flex-start;
+    align-items: center;
   }
 
   .github-scan-status__badge {
@@ -587,7 +605,7 @@
 
   .github-scan-status__facts {
     display: grid;
-    gap: 4px;
+    gap: 3px;
   }
 
   .github-scan-status__footer {
@@ -603,8 +621,35 @@
     width: 100%;
   }
 
-  .github-scan-status__actions a {
-    flex: 1 1 100%;
+  .github-scan-status__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .github-scans .github-scan-status__actions a {
+    padding-inline: 8px;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  .github-scan-status__actions a:first-child,
+  .github-scan-status__actions a:last-child:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Keep the chat entry in flow on a phone; the fixed launcher would cover
+   the coverage heading on a long report. */
+@media (max-width: 600px) {
+  .github-scans--detail .scan-chat-launcher {
+    position: static;
+    justify-content: center;
+    width: 100%;
+    min-height: 48px;
+    border-radius: 12px;
+    box-shadow: none;
   }
 }
 

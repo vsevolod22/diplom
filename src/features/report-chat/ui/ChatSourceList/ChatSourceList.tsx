@@ -55,7 +55,9 @@ export function ChatSourceList({
                   <p className="scan-chat-source__provenance">
                     {sameChatBinding(source, current)
                       ? 'Подтверждено текущим отчётом, не текстом ИИ.'
-                      : 'Исторический источник, не находка текущего отчёта. Переход к текущему отчёту недоступен.'}
+                      : sourceReport
+                        ? 'Исторический источник, не находка текущего отчёта. Переход к текущему отчёту недоступен.'
+                        : 'Исторический источник, не находка текущего отчёта. Переход к текущему образу недоступен.'}
                   </p>
                   {!sourceReport ? (
                     <ReportRemediation source={{ findingId: finding.findingId, check: finding.check,

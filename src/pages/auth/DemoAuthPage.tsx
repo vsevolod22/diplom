@@ -9,6 +9,7 @@ import {
   EyeOff,
   LockKeyhole,
   LogOut,
+  MonitorSmartphone,
   ScanLine,
   Settings2,
   UserRound,
@@ -292,7 +293,9 @@ function AuthPageScope({ mode }: { mode: Mode }) {
         if (current()) setError('Запрос выполнен. Проверьте вход.');
       }
     } catch (reason) {
-      const message = completed ? 'Запрос выполнен. Не удалось подтвердить вход.' : securityErrorMessage(reason);
+      const message = completed
+        ? 'Запрос выполнен. Не удалось подтвердить вход.'
+        : securityErrorMessage(reason);
       if (!completed && shouldRecheckSession(reason)) {
         try {
           await revalidateBrowserSession(queryClient);
@@ -409,7 +412,14 @@ function AuthPageScope({ mode }: { mode: Mode }) {
     void authenticate('logout');
   }
 
-  if (mode === 'account' && !checkingSession && session.isSuccess && session.data === null && !busy && !error) {
+  if (
+    mode === 'account' &&
+    !checkingSession &&
+    session.isSuccess &&
+    session.data === null &&
+    !busy &&
+    !error
+  ) {
     return <Navigate to="/login" replace state={authState} />;
   }
 
@@ -460,27 +470,29 @@ function AuthPageScope({ mode }: { mode: Mode }) {
               <AccountSessionPending paused={session.isPaused} />
             ) : session.data && confirmedOwner ? (
               <>
-                <section
-                  className="demo-auth__panel demo-auth__identity"
-                  aria-labelledby="account-identity-title"
-                >
-                  <div className="demo-auth__identity-copy">
-                    <span className="demo-auth__avatar" aria-hidden="true">
-                      <UserRound size={28} />
-                    </span>
-                    <div>
-                      <h2 id="account-identity-title">Email</h2>
-                      <p className="demo-auth__email">{session.data.email}</p>
+                <div className="demo-auth__overview">
+                  <section
+                    className="demo-auth__panel demo-auth__identity"
+                    aria-labelledby="account-identity-title"
+                  >
+                    <div className="demo-auth__identity-copy">
+                      <span className="demo-auth__avatar" aria-hidden="true">
+                        <UserRound size={28} />
+                      </span>
+                      <div>
+                        <h2 id="account-identity-title">Email</h2>
+                        <p className="demo-auth__email">{session.data.email}</p>
+                      </div>
                     </div>
-                  </div>
-                  <div className="demo-auth__scan-actions">
-                    <ButtonLink variant="account-primary" to="/scans/new">
-                      <ScanLine size={19} aria-hidden="true" /> Проверить образ{' '}
-                      <ArrowRight size={18} aria-hidden="true" />
-                    </ButtonLink>
-                  </div>
-                </section>
-                <AccountBudgetPanel key={JSON.stringify(identity)} subject={session.data.id} />
+                    <div className="demo-auth__scan-actions">
+                      <ButtonLink variant="account-primary" to="/scans/new">
+                        <ScanLine size={19} aria-hidden="true" /> Проверить образ{' '}
+                        <ArrowRight size={18} aria-hidden="true" />
+                      </ButtonLink>
+                    </div>
+                  </section>
+                  <AccountBudgetPanel key={JSON.stringify(identity)} subject={session.data.id} />
+                </div>
                 <div className="demo-auth__account-layout">
                   <section
                     className="demo-auth__panel demo-auth__account-settings"
@@ -507,22 +519,6 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                       onChange={(draft) => setSecurityDraft({ ...draft, owner: identity.subject })}
                       onSubmit={(action) => void secureAccount(action)}
                     />
-                    <div className="demo-auth__logout">
-                      <Button
-                        variant="account-secondary"
-                        type="button"
-                        aria-describedby="account-logout-effect"
-                        onClick={logout}
-                        disabled={busy}
-                      >
-                        <LogOut size={17} aria-hidden="true" />{' '}
-                        {pendingAction === 'logout' ? 'Выходим…' : 'Выйти из аккаунта'}
-                      </Button>
-                      <details className="demo-auth__action-help">
-                        <summary>Выход с этого устройства</summary>
-                        <p id="account-logout-effect">На других устройствах вход сохранится.</p>
-                      </details>
-                    </div>
                   </section>
                   <section
                     className="demo-auth__panel demo-auth__settings"
@@ -535,11 +531,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                       <h2 id="account-preferences-title">Отчёты</h2>
                     </div>
 
-                    <details
-                      className="demo-auth__preferences"
-                      key={session.data.id}
-                      open={preferencesOpen}
-                    >
+                    <details className="demo-auth__preferences" key={session.data.id} open={preferencesOpen}>
                       <summary
                         id="account-report-preferences"
                         className="demo-auth__disclosure"
@@ -570,6 +562,33 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                     {confirmedOwner ? <ChatConsentPanel subject={confirmedOwner} disabled={busy} /> : null}
                   </section>
                 </div>
+                <section
+                  className="demo-auth__panel demo-auth__session"
+                  aria-labelledby="account-session-title"
+                >
+                  <div className="demo-auth__section-heading">
+                    <span className="demo-auth__section-icon" aria-hidden="true">
+                      <MonitorSmartphone size={21} />
+                    </span>
+                    <h2 id="account-session-title">Сеанс</h2>
+                  </div>
+                  <div className="demo-auth__logout">
+                    <Button
+                      variant="account-secondary"
+                      type="button"
+                      aria-describedby="account-logout-effect"
+                      onClick={logout}
+                      disabled={busy}
+                    >
+                      <LogOut size={17} aria-hidden="true" />{' '}
+                      {pendingAction === 'logout' ? 'Выходим…' : 'Выйти из аккаунта'}
+                    </Button>
+                    <details className="demo-auth__action-help">
+                      <summary>Выход с этого устройства</summary>
+                      <p id="account-logout-effect">На других устройствах вход сохранится.</p>
+                    </details>
+                  </div>
+                </section>
                 <Link className="demo-auth__text-link demo-auth__account-demo" to="/demo/scans">
                   Открыть демо
                 </Link>
@@ -741,34 +760,36 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                   {mode === 'register' ? 'Создать аккаунт' : 'Войти'}
                 </Button>
               </form>
-              {mode === 'login' ? (
-                <Link
-                  className="demo-auth__text-link demo-auth__reset-note"
-                  to="/forgot-password"
-                  state={authState}
-                >
-                  Забыли пароль?
-                </Link>
-              ) : null}
-              {mode === 'login' ? (
-                <p className="demo-auth__agreement-link">
-                  <AgreementLink label="Пользовательское соглашение" />
+              <div className="demo-auth__entry-links">
+                {mode === 'login' ? (
+                  <div className="demo-auth__entry-secondary">
+                    <Link
+                      className="demo-auth__text-link demo-auth__reset-note"
+                      to="/forgot-password"
+                      state={authState}
+                    >
+                      Забыли пароль?
+                    </Link>
+                    <p className="demo-auth__agreement-link">
+                      <AgreementLink label="Пользовательское соглашение" />
+                    </p>
+                  </div>
+                ) : null}
+                <p className="demo-auth__switch">
+                  {mode === 'register' ? (
+                    <Link to="/login" state={authState}>
+                      Войти
+                    </Link>
+                  ) : (
+                    <Link to="/register" state={authState}>
+                      Зарегистрироваться
+                    </Link>
+                  )}
                 </p>
-              ) : null}
-              <p className="demo-auth__switch">
-                {mode === 'register' ? (
-                  <Link to="/login" state={authState}>
-                    Войти
-                  </Link>
-                ) : (
-                  <Link to="/register" state={authState}>
-                    Зарегистрироваться
-                  </Link>
-                )}
-              </p>
-              <Link className="demo-auth__demo-link" to="/demo/scans">
-                Посмотреть пример без входа <ArrowRight size={17} aria-hidden="true" />
-              </Link>
+                <Link className="demo-auth__demo-link" to="/demo/scans">
+                  Посмотреть пример без входа <ArrowRight size={17} aria-hidden="true" />
+                </Link>
+              </div>
             </section>
           </div>
         )}

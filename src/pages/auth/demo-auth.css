@@ -78,7 +78,7 @@
 }
 .demo-auth__panel {
   min-width: 0;
-  padding: 32px;
+  padding: 24px;
   border: 1px solid #474153;
   border-radius: 16px;
   background: #1a1723;
@@ -173,7 +173,7 @@
   overflow-wrap: anywhere;
 }
 .demo-auth__credentials form {
-  gap: 20px;
+  gap: 16px;
   margin-top: 24px;
 }
 .demo-auth__field {
@@ -223,10 +223,10 @@
   display: grid;
   place-content: center;
   flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   min-height: 0;
-  margin: 1px 0 0;
+  margin: 0;
   padding: 0;
   border: 1px solid #6d6080;
   border-radius: 6px;
@@ -442,7 +442,24 @@
   line-height: 1.6;
 }
 .demo-auth__reset-note {
-  margin-top: 4px;
+  margin-top: 0;
+}
+.demo-auth__entry-links {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.demo-auth__entry-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  min-width: 0;
+}
+.demo-auth__entry-secondary .demo-auth__reset-note,
+.demo-auth__entry-secondary .demo-auth__agreement-link {
+  margin: 0;
 }
 .demo-auth__text-link {
   display: inline-flex;
@@ -463,7 +480,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  margin: 8px 0 0;
+  margin: 0;
   padding-top: 8px;
   border-top: 1px solid #42394e;
   font-size: 13px;
@@ -483,7 +500,7 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 44px;
-  margin-top: 16px;
+  margin-top: 0;
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
@@ -520,7 +537,7 @@
 }
 /* Identity is a compact overview; the two settings columns are independent work areas. */
 .demo-auth--account {
-  background: #141324;
+  background: #0b0c11;
 }
 .demo-auth__account {
   max-width: 1120px;
@@ -528,18 +545,26 @@
   padding-block: 40px 48px;
 }
 .demo-auth__account-heading {
-  margin-bottom: 28px;
+  margin-bottom: 24px;
 }
 .demo-auth__account-heading h1 {
-  margin: 0 0 12px;
+  margin: 0;
   font-size: 36px;
   line-height: 1.15;
   letter-spacing: -0.045em;
   font-weight: 800;
 }
+.demo-auth__overview {
+  display: grid;
+  gap: 24px;
+  margin-bottom: 32px;
+}
+.demo-auth__account .demo-auth__overview > .demo-auth__panel {
+  margin-bottom: 0;
+}
 .demo-auth__account .demo-auth__panel {
-  background: #211f34;
-  border-color: #414054;
+  background: #16171d;
+  border-color: #32333d;
 }
 .demo-auth__account .demo-auth__identity {
   display: flex;
@@ -549,8 +574,7 @@
   gap: 24px;
   margin-bottom: 32px;
   padding: 24px;
-  border-color: #615574;
-  background: linear-gradient(115deg, #2c253c, #211f34 70%);
+  border-color: #383740;
 }
 .demo-auth__identity-copy {
   display: flex;
@@ -600,8 +624,8 @@
 .demo-auth__account .demo-auth__budget {
   margin-bottom: 24px;
   padding: 24px;
-  border-color: #665284;
-  background: linear-gradient(120deg, #30253f, #211f34 75%);
+  border-color: #49405e;
+  background: linear-gradient(120deg, #241f33, #16171d 75%);
   scroll-margin-top: 24px;
 }
 .demo-auth__budget-heading {
@@ -674,7 +698,7 @@
 }
 .demo-auth__budget-totals dt {
   color: #c2bfd1;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .demo-auth__budget-totals dt::before {
@@ -738,6 +762,71 @@
   color: #c2bfd1;
   font-size: 13px;
 }
+.demo-auth__budget-skeleton {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+}
+.demo-auth__budget-skeleton-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+}
+.demo-auth__budget-skeleton span {
+  background: #383442;
+}
+.demo-auth__budget-skeleton-value {
+  width: min(220px, 55%);
+  height: clamp(34px, 6vw, 43px);
+}
+.demo-auth__budget-skeleton-label {
+  width: 120px;
+  max-width: 40%;
+  height: 12px;
+}
+.demo-auth__budget-skeleton-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 8px;
+}
+.demo-auth__budget-skeleton-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.demo-auth__budget-skeleton-cell {
+  height: 52px;
+}
+.demo-auth__budget-skeleton-footnote {
+  width: min(180px, 45%);
+  height: 12px;
+  margin-block: 16px;
+}
+@media (max-width: 460px) {
+  .demo-auth__budget-totals,
+  .demo-auth__budget-skeleton-totals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .demo-auth__budget-totals > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .demo-auth__budget-totals dd {
+    margin: 0;
+    text-align: right;
+  }
+  .demo-auth__budget-skeleton-cell {
+    height: 21px;
+  }
+}
+@media (max-width: 360px) {
+  .demo-auth__budget-skeleton-footnote {
+    margin-block: 16px 40px;
+  }
+}
 .demo-auth__account-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
@@ -749,7 +838,7 @@
 }
 .demo-auth__section-heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
 }
 .demo-auth__section-icon {
@@ -787,8 +876,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 76px;
-  padding-block: 18px;
+  min-height: 64px;
+  padding-block: 16px;
   cursor: pointer;
   list-style: none;
 }
@@ -801,6 +890,15 @@
 .demo-auth__disclosure > svg {
   flex-shrink: 0;
   color: #cbb7f7;
+}
+.demo-auth__disclosure > svg:not(.demo-auth__chevron) {
+  width: 21px;
+  height: 21px;
+}
+.demo-auth__disclosure > svg.demo-auth__chevron {
+  flex-shrink: 0;
+  color: #a9a3b8;
+  transition: transform 160ms ease-out;
 }
 .demo-auth__disclosure > span {
   flex: 1;
@@ -850,21 +948,21 @@
   gap: 12px;
   min-height: 44px;
   margin-top: 16px;
-  padding: 14px;
+  padding: 12px 14px;
   border: 1px solid #716244;
   border-radius: 10px;
   background: #322d28;
   font-weight: 500;
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.5;
   cursor: pointer;
 }
 .demo-auth__panel .demo-auth__confirmation input {
   flex-shrink: 0;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   min-height: 0;
-  margin: 2px 0 0;
+  margin: 0;
   padding: 0;
   accent-color: #d5fb57;
 }
@@ -914,6 +1012,14 @@
   margin: 0;
   font-size: 12px;
 }
+.demo-auth__session {
+  margin-top: 24px;
+  padding: 24px;
+}
+.demo-auth__session .demo-auth__logout {
+  margin-top: 16px;
+  padding-top: 16px;
+}
 .demo-auth__panel .demo-auth__local-note {
   margin: 24px 0;
   padding-left: 14px;
@@ -952,7 +1058,7 @@
   cursor: wait;
 }
 .demo-auth__preferences > .demo-auth__disclosure {
-  min-height: 76px;
+  min-height: 64px;
 }
 .demo-auth__settings .report-preferences {
   margin-top: 0;

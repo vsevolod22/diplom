@@ -1,3 +1,11 @@
+.site-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100svh;
+  background: #0b0c11;
+  color: #f7f7f4;
+}
 .site-skip-link {
   position: fixed;
   top: 12px;
@@ -16,6 +24,7 @@
   outline-offset: 3px;
 }
 .site-content {
+  flex: 1 0 auto;
   min-width: 0;
 }
 .site-content:focus-visible {
@@ -34,7 +43,7 @@
   padding: 16px max(24px, calc((100vw - 1280px) / 2));
   background: #0b0c11;
   color: #f7f7f4;
-  border-top: 1px solid #50515e;
+  border-top: 1px solid #ffffff21;
   line-height: 1.6;
 }
 .site-footer nav {
@@ -62,8 +71,8 @@
 .route-message {
   min-height: 55vh;
   padding: clamp(24px, 6vw, 80px);
-  background: #faf9f6;
-  color: #17151d;
+  background: #0b0c11;
+  color: #f7f7f4;
 }
 .route-message h1 {
   max-width: 22ch;
@@ -86,12 +95,15 @@
   align-items: center;
   min-height: 44px;
   padding: 8px 12px;
-  border: 1px solid currentColor;
+  border: 1px solid #ffffff3d;
   color: inherit;
   background: transparent;
   text-underline-offset: 4px;
 }
+.route-message :is(a, button):hover {
+  background: #ffffff14;
+}
 .route-message :is(a, button):focus-visible {
-  outline: 3px solid #6441b9;
+  outline: 3px solid #d5fb57;
   outline-offset: 3px;
 }

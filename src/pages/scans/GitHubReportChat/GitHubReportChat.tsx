@@ -4,7 +4,7 @@ import { createChatClient } from '@/shared/api/scans/llmChatClient';
 import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
 import { GITHUB_SCANS_PATH, type GitHubScan, type GitHubSourceReport } from '@/shared/api/scans/githubScanTransport';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
-import { ScanChatWidget } from '@/features/report-chat/ui/ScanChatWidget/ScanChatWidget';
+import { ScanChatWidget } from '@/features/report-chat';
 
 type Props = { scan: GitHubScan; report: GitHubSourceReport; visible?: boolean };
 

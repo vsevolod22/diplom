@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import { Box, ChevronRight, GitCommitHorizontal } from 'lucide-react';
+import { Box, ChevronDown, ChevronRight, GitCommitHorizontal, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { LiveContext } from '@/features/scans/liveScanContext';
@@ -129,6 +129,11 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
   const scans = denied ? undefined : (history.data ?? previous)?.pages.flatMap((page) => page.scans);
   const showEmpty = scans?.length === 0 && !showingPrevious && !history.isFetching && !history.error;
   const filtered = filters.source !== 'all' || filters.state !== '' || filters.q !== '';
+  const activeFilterLabels = [
+    filters.source !== 'all' ? SOURCE_LABELS[filters.source] : null,
+    filters.state ? stateLabels[filters.state] : null,
+    filters.q ? `«${filters.q}»` : null,
+  ].filter((label): label is string => label !== null);
   const canLoadMore = !denied && history.hasNextPage && !(history.error instanceof ScanListIdentityError);
   const unauthorized = history.error instanceof ScanAccessError && history.error.status === 401;
   useEffect(() => {
@@ -157,7 +162,12 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
   return (
     <div className="workbench-v2 workbench-v2--list scan-journey-list scan-history">
       <ScanListErrorToast error={history.error} hasSnapshot={scans !== undefined} />
-      <HistoryFiltersForm filters={filters} locationKey={locationKey} onApply={applyFilters} />
+      <HistoryFiltersForm
+        filters={filters}
+        activeFilterLabels={activeFilterLabels}
+        locationKey={locationKey}
+        onApply={applyFilters}
+      />
 
       <ScanListAnnouncement
         canAnnounce={!denied}
@@ -166,7 +176,9 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
         showEmptyHistory={showEmpty}
       />
       {history.isPending && !showingPrevious ? <ScanListLoading /> : null}
-      {showingPrevious ? <p className="text-(--wb-muted)">Показаны данные последней успешной загрузки.</p> : null}
+      {showingPrevious ? (
+        <p className="text-(--wb-muted)">Показаны данные последней успешной загрузки.</p>
+      ) : null}
       {showEmpty ? (
         <div className="workbench-v2__empty">
           <h2>{filtered ? 'По фильтрам ничего не найдено' : 'Проверок пока нет'}</h2>
@@ -215,16 +227,27 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
 
 function HistoryFiltersForm({
   filters,
+  activeFilterLabels,
   locationKey,
   onApply,
 }: {
   filters: ScanHistoryFilters;
+  activeFilterLabels: readonly string[];
   locationKey: string;
   onApply: (filters: ScanHistoryFilters) => void;
 }) {
   const id = useId();
+  const formId = `${id}-filters`;
   const searchErrorId = `${id}-search-error`;
   const [draft, setDraft] = useState({ locationKey, values: filters, invalidSearch: false });
+  const [open, setOpen] = useState(false);
+  const filterToggle = useRef<HTMLButtonElement>(null);
+
+  function collapseFilters() {
+    if (!open) return;
+    filterToggle.current?.focus({ preventScroll: true });
+    setOpen(false);
+  }
   // Restore the applied values on Back/Forward while keeping the form controls mounted.
   if (draft.locationKey !== locationKey) setDraft({ locationKey, values: filters, invalidSearch: false });
 
@@ -241,69 +264,101 @@ function HistoryFiltersForm({
     }
 
     editFilters({ q });
+    collapseFilters();
     onApply({ ...draft.values, q });
   }
 
   function resetFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setDraft({ locationKey, values: DEFAULT_FILTERS, invalidSearch: false });
+    collapseFilters();
     onApply(DEFAULT_FILTERS);
   }
 
   return (
-    <form
-      className="scan-history__filters"
-      aria-label="Фильтры проверок"
-      onSubmit={submitFilters}
-      onReset={resetFilters}
-    >
-      <div className="scan-history__field">
-        <label htmlFor={`${id}-source`}>Тип проверки</label>
-        <ScanSelect
-          id={`${id}-source`}
-          value={draft.values.source}
-          options={SOURCE_OPTIONS}
-          onValueChange={(value) => editFilters({ source: filterSource(value) })}
-        />
+    <div className="scan-history__filters-shell">
+      <div className="scan-history__filters-bar">
+        <button
+          type="button"
+          className="scan-history__filters-toggle"
+          ref={filterToggle}
+          aria-expanded={open}
+          aria-controls={formId}
+          onClick={() => setOpen(!open)}
+        >
+          <SlidersHorizontal size={16} aria-hidden="true" />
+          <span>Фильтры</span>
+          {activeFilterLabels.length ? (
+            <span className="scan-history__filters-count" aria-hidden="true">
+              {activeFilterLabels.length}
+            </span>
+          ) : null}
+          <ChevronDown size={16} aria-hidden="true" className="scan-history__filters-chevron" />
+        </button>
+        {activeFilterLabels.length && !open ? (
+          <div className="scan-history__filters-active" role="group" aria-label="Активные фильтры">
+            {activeFilterLabels.map((label, index) => (
+              <span key={`${label}-${index}`}>{label}</span>
+            ))}
+          </div>
+        ) : null}
       </div>
-      <div className="scan-history__field">
-        <label htmlFor={`${id}-state`}>Статус</label>
-        <ScanSelect
-          id={`${id}-state`}
-          value={draft.values.state}
-          options={STATE_OPTIONS}
-          onValueChange={(value) => editFilters({ state: filterState(value) })}
-        />
-      </div>
-      <div className="scan-history__field">
-        <label htmlFor={`${id}-search`}>Поиск по цели</label>
-        <input
-          id={`${id}-search`}
-          name="q"
-          type="search"
-          value={draft.values.q}
-          autoComplete="off"
-          aria-invalid={draft.invalidSearch || undefined}
-          aria-describedby={draft.invalidSearch ? searchErrorId : undefined}
-          maxLength={MAX_SCAN_HISTORY_SEARCH_BYTES}
-          placeholder="Образ, репозиторий, SHA"
-          onChange={(event) => editFilters({ q: event.target.value })}
-        />
-      </div>
-      <div className="scan-history__filter-actions">
-        <Button type="submit" variant="secondary">
-          Применить
-        </Button>
-        <Button type="reset" variant="ghost">
-          Сбросить
-        </Button>
-      </div>
-      {draft.invalidSearch ? (
-        <Alert className="scan-history__search-error" id={searchErrorId} role="alert" tone="danger">
-          Введите более короткий поисковый запрос обычным текстом.
-        </Alert>
-      ) : null}
-    </form>
+      <form
+        id={formId}
+        className="scan-history__filters"
+        data-collapsed={open ? undefined : 'true'}
+        aria-label="Фильтры проверок"
+        onSubmit={submitFilters}
+        onReset={resetFilters}
+      >
+        <div className="scan-history__field">
+          <label htmlFor={`${id}-source`}>Тип проверки</label>
+          <ScanSelect
+            id={`${id}-source`}
+            value={draft.values.source}
+            options={SOURCE_OPTIONS}
+            onValueChange={(value) => editFilters({ source: filterSource(value) })}
+          />
+        </div>
+        <div className="scan-history__field">
+          <label htmlFor={`${id}-state`}>Статус</label>
+          <ScanSelect
+            id={`${id}-state`}
+            value={draft.values.state}
+            options={STATE_OPTIONS}
+            onValueChange={(value) => editFilters({ state: filterState(value) })}
+          />
+        </div>
+        <div className="scan-history__field">
+          <label htmlFor={`${id}-search`}>Поиск по цели</label>
+          <input
+            id={`${id}-search`}
+            name="q"
+            type="search"
+            value={draft.values.q}
+            autoComplete="off"
+            aria-invalid={draft.invalidSearch || undefined}
+            aria-describedby={draft.invalidSearch ? searchErrorId : undefined}
+            maxLength={MAX_SCAN_HISTORY_SEARCH_BYTES}
+            placeholder="Образ, репозиторий, SHA"
+            onChange={(event) => editFilters({ q: event.target.value })}
+          />
+        </div>
+        <div className="scan-history__filter-actions">
+          <Button type="submit" variant="secondary">
+            Применить
+          </Button>
+          <Button type="reset" variant="ghost">
+            Сбросить
+          </Button>
+        </div>
+        {draft.invalidSearch ? (
+          <Alert className="scan-history__search-error" id={searchErrorId} role="alert" tone="danger">
+            Введите более короткий поисковый запрос обычным текстом.
+          </Alert>
+        ) : null}
+      </form>
+    </div>
   );
 }
 

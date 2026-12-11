@@ -90,7 +90,7 @@
   color: var(--wb-accent);
 }
 .workbench-v2 .scan-image-discovery__options > li[aria-selected='true'] {
-  background: #282d28;
+  background: #d1ff5e14;
 }
 .workbench-v2 .scan-image-discovery__options > li:is(:hover, [data-highlighted]) {
   border-color: var(--wb-accent);
@@ -170,11 +170,15 @@
 }
 .workbench-v2 .scan-image-selection .scan-a1__target[aria-pressed='true'] {
   border-color: var(--wb-accent);
-  background: #282d28;
+  background: #d1ff5e14;
   box-shadow: none;
 }
 .workbench-v2 .scan-image-selection .scan-a1__target[aria-pressed='true'] > svg {
   color: var(--wb-accent);
+}
+.workbench-v2--create .scan-image-selection .scan-a1__target:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 2px;
 }
 .workbench-v2 .scan-image-selection [aria-label='Состояние поиска Docker Hub'] {
   color: var(--wb-muted);
@@ -195,9 +199,12 @@
   font-weight: 600;
   cursor: pointer;
 }
-.workbench-v2 .scan-image-selection__examples {
-  border-top: 1px solid var(--wb-line);
-  padding-top: 4px;
+.workbench-v2--create .scan-image-selection input:placeholder-shown {
+  text-overflow: ellipsis;
+}
+.workbench-v2--create.scan-create-page .scan-image-selection .scan-image-selection__examples {
+  border-top: 0;
+  padding-top: 0;
 }
 .workbench-v2 .scan-image-selection__presets {
   min-width: 0;
@@ -219,8 +226,7 @@
   color: var(--wb-muted);
 }
 .workbench-v2 .scan-image-selection__manual {
-  border-top: 1px solid var(--wb-line);
-  padding-top: 4px;
+  padding-top: 0;
 }
 .workbench-v2 .scan-image-selection__manual[open] > label {
   display: block;
@@ -230,8 +236,7 @@
   margin-top: 12px;
 }
 .workbench-v2 .scan-image-selection__manual > button + details {
-  margin-top: 16px;
-  border-top: 1px solid var(--wb-line);
+  margin-top: 12px;
 }
 .workbench-v2 .scan-image-selection__manual details p {
   font-size: 13px;
@@ -289,7 +294,7 @@
 }
 .workbench-v2--create .workbench-v2__consent:has(input:checked) {
   border-color: var(--wb-accent);
-  background: #282d28;
+  background: #d1ff5e14;
 }
 .workbench-v2--create .workbench-v2__consent:has(input:focus-visible) {
   outline: 2px solid var(--wb-accent);

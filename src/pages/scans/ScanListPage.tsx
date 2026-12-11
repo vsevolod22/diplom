@@ -27,6 +27,7 @@ import {
 import { ScanListRows } from './list/ScanListRows/ScanListRows';
 import { UnifiedScanHistory } from './UnifiedScanHistory/UnifiedScanHistory';
 import './scan-workbench-v2.css';
+import './list/scan-list.css';
 import '@/features/scans/scan-journey-motion.css';
 
 const demoPackageScans = compareDemoScans().flatMap((scan) =>
@@ -75,7 +76,8 @@ function ScanListSession({
   const canList = transport.capabilities.list;
   const denied = list.error instanceof ScanAccessError;
   const snapshot = denied || !canList ? null : list.snapshot;
-  const historyComplete = snapshot?.nextCursor === null && !list.pending && !list.error && !list.refreshFailed;
+  const historyComplete =
+    snapshot?.nextCursor === null && !list.pending && !list.error && !list.refreshFailed;
   const emptyHistory = snapshot?.scans.length === 0;
   const showEmptyHistory = emptyHistory && !list.pending && !list.error && !list.refreshFailed;
   const [bulletinDraft, setBulletinDraft] = useState<BulletinDraft | null>(null);
@@ -99,7 +101,10 @@ function ScanListSession({
 
   return (
     <ScanShell demo={demo} compact embedded={embedded}>
-      <section aria-labelledby="scan-list" className="workbench-v2 workbench-v2--list scan-journey-list">
+      <section
+        aria-labelledby="scan-list"
+        className="workbench-v2 workbench-v2--list scan-journey-list scan-list"
+      >
         <ScanListErrorToast error={list.error} hasSnapshot={snapshot !== null} />
         <header className="workbench-v2__heading">
           <Heading
@@ -110,71 +115,60 @@ function ScanListSession({
           >
             {embedded ? 'Инструменты образов' : listTitle}
           </Heading>
-          {!embedded ? <div className="workbench-v2__list-actions">
-            {snapshot && snapshot.scans.length > 0 ? (
-              <>
-                <WorkbenchLink to={paths.compare}>
-                  Сравнить проверки
-                </WorkbenchLink>
-                <WorkbenchLink to={paths.timeline}>
-                  Хронология проверок
-                </WorkbenchLink>
-              </>
-            ) : null}
-            {canCreate ? (
-              <Link className="workbench-v2__primary" to={paths.create}>
-                Новая проверка <ArrowRight size={18} aria-hidden="true" />
-              </Link>
-            ) : null}
-          </div> : null}
+          {!embedded ? (
+            <div className="workbench-v2__list-actions scan-list__actions">
+              {snapshot && snapshot.scans.length > 0 ? (
+                <>
+                  <WorkbenchLink to={paths.compare} aria-label="Сравнить проверки">
+                    <span className="scan-list__action-long" aria-hidden="true">
+                      Сравнить проверки
+                    </span>
+                    <span className="scan-list__action-short" aria-hidden="true">
+                      Сравнить
+                    </span>
+                  </WorkbenchLink>
+                  <WorkbenchLink to={paths.timeline} aria-label="Хронология проверок">
+                    <span className="scan-list__action-long" aria-hidden="true">
+                      Хронология проверок
+                    </span>
+                    <span className="scan-list__action-short" aria-hidden="true">
+                      Хронология
+                    </span>
+                  </WorkbenchLink>
+                </>
+              ) : null}
+              {canCreate ? (
+                <Link className="workbench-v2__primary" to={paths.create} aria-label="Новая проверка">
+                  <span className="scan-list__action-long" aria-hidden="true">
+                    Новая проверка
+                  </span>
+                  <span className="scan-list__action-short" aria-hidden="true">
+                    Новая
+                  </span>
+                  <ArrowRight size={18} aria-hidden="true" />
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
         </header>
-        {!demo && owner && canList && !denied ? (
-          <ScanSbomWatchPanel owner={owner} scope={scope} transport={transport} />
-        ) : null}
         <ScanListAnnouncement
           canAnnounce={canList && !denied}
           pending={list.pending}
           scanCount={snapshot?.scans.length}
           showEmptyHistory={showEmptyHistory}
         />
-        {snapshot && !emptyHistory ? (
-          <ScanListSnapshot scanCount={snapshot.scans.length} />
-        ) : null}
+        {snapshot && !emptyHistory ? <ScanListSnapshot scanCount={snapshot.scans.length} /> : null}
         {!canList ? <ScanListUnavailable /> : null}
         {canList && !denied && !snapshot && list.pending ? <ScanListLoading /> : null}
         {showEmptyHistory ? <ScanListEmpty /> : null}
-        {snapshot && owner && !list.error ? (
-          <ScanFailureSummary scans={snapshot.scans} transport={transport} demo={demo} />
-        ) : null}
-        {!demo && snapshot ? (
-          <ScanReleaseVerification
-            scans={snapshot.scans}
-            complete={historyComplete}
-            transport={transport}
-          />
-        ) : null}
-        {snapshot && owner ? (
-          <>
-            <ScanPackageImpact
-              scans={demo ? demoPackageScans : snapshot.scans}
-              complete={historyComplete}
-              transport={transport}
-              scope={scope}
-              demo={demo}
-              onSaveBulletin={setBulletinDraft}
-            />
-            <ScanBulletinChecklist
-              owner={owner}
-              demo={demo}
-              scans={demo ? demoPackageScans : snapshot.scans}
-              transport={transport}
-              scope={scope}
-              draft={bulletinDraft}
-            />
-          </>
-        ) : null}
         {snapshot && snapshot.scans.length > 0 ? (
-          <ScanListRows scans={snapshot.scans} pending={list.pending} demo={demo} stateId={stateId} rowRef={rowRef} />
+          <ScanListRows
+            scans={snapshot.scans}
+            pending={list.pending}
+            demo={demo}
+            stateId={stateId}
+            rowRef={rowRef}
+          />
         ) : null}
         {canList && !denied ? (
           <ScanListPagination
@@ -183,6 +177,47 @@ function ScanListSession({
             actionRef={paginationActionRef}
             reloadRef={reload}
           />
+        ) : null}
+        {(!demo && owner && canList && !denied) || snapshot ? (
+          <div className="scan-list__tools">
+            {!demo && owner && canList && !denied ? (
+              <ScanSbomWatchPanel owner={owner} scope={scope} transport={transport} />
+            ) : null}
+            {snapshot ? (
+              <>
+                {owner && !list.error ? (
+                  <ScanFailureSummary scans={snapshot.scans} transport={transport} demo={demo} />
+                ) : null}
+                {!demo ? (
+                  <ScanReleaseVerification
+                    scans={snapshot.scans}
+                    complete={historyComplete}
+                    transport={transport}
+                  />
+                ) : null}
+                {owner ? (
+                  <>
+                    <ScanPackageImpact
+                      scans={demo ? demoPackageScans : snapshot.scans}
+                      complete={historyComplete}
+                      transport={transport}
+                      scope={scope}
+                      demo={demo}
+                      onSaveBulletin={setBulletinDraft}
+                    />
+                    <ScanBulletinChecklist
+                      owner={owner}
+                      demo={demo}
+                      scans={demo ? demoPackageScans : snapshot.scans}
+                      transport={transport}
+                      scope={scope}
+                      draft={bulletinDraft}
+                    />
+                  </>
+                ) : null}
+              </>
+            ) : null}
+          </div>
         ) : null}
       </section>
     </ScanShell>

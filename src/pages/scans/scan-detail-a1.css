@@ -10,11 +10,11 @@
 }
 
 .scan-a1-detail {
-  --a1-bg: #141324;
-  --a1-surface: #211f34;
-  --a1-ink: #faf8ff;
-  --a1-muted: #c6c0d6;
-  --a1-accent: #d1ff5e;
+  --a1-bg: #0b0c11;
+  --a1-surface: #16171c;
+  --a1-ink: #f7f7f4;
+  --a1-muted: #b6b7c1;
+  --a1-accent: #d5fb57;
   --a1-line: #605b74;
   min-width: 0;
   padding: clamp(18px, 4vw, 52px);
@@ -975,6 +975,7 @@
 }
 .report-v2 .scan-a1__report-nav a:first-child { background: var(--a1-surface); color: var(--a1-ink); }
 .report-v2 .scan-a1__report-nav a:hover { background: #29263c; color: var(--a1-ink); }
+.report-v2 .scan-a1__report-nav .scan-a1__chat-action { color: var(--a1-accent); }
 
 .report-v2 .scan-a1__tab-bar,
 .report-v2 .scan-a1__tab-list {
@@ -1177,10 +1178,14 @@
 }
 @media (max-width: 639px) {
   .report-v2 { padding: 0; }
-  .report-v2 .report-v2__topbar { gap: 4px 8px; margin-bottom: 16px; }
+  .report-v2 .report-v2__topbar { gap: 4px 8px; margin-bottom: 10px; }
   .report-v2 .report-v2__breadcrumb { gap: 8px; }
   .report-v2 .report-v2__new-scan { padding: 8px 12px; }
-  .report-v2 .scan-a1__lead { flex-direction: column; padding: 0 0 20px; gap: 12px; }
+  .report-v2 .report-v2__header-actions > :is(button, a) {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .report-v2 .scan-a1__lead { flex-direction: column; padding: 0 0 16px; gap: 12px; }
   .report-v2 .scan-a1__lead h1 { font-size: 1.75rem; margin-bottom: 8px; }
   .report-v2 .scan-a1__reference { font-size: 1rem; }
   .report-v2 .scan-a1__summary { width: 100%; max-width: none; flex-basis: auto; }
@@ -1217,4 +1222,12 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .report-v2 .scan-a1__report-nav a { transition: none; }
+}
+
+/* The report already has an in-flow «Задать вопрос» action on phones.
+   Keeping the fixed launcher would cover report content on a long page. */
+@media (max-width: 600px) {
+  .scan-a1-detail .scan-chat-launcher {
+    display: none;
+  }
 }

@@ -683,13 +683,18 @@ function GitHubScanDetail({
           <h2 id="github-status" ref={statusHeading} tabIndex={-1}>
             Статус проверки
           </h2>
-          {scan ? <GitHubStateBadge scan={scan} stageLabel={stageLabel} /> : null}
         </div>
         {status.isPending ? <p role="status">Загружаем статус…</p> : null}
         {unavailable ? <p>Проверка недоступна.</p> : null}
-        {scan && commit ? (
+        {scan ? (
           <>
             <dl className="github-scan-status__facts">
+              <div className="github-scan-status__fact--state">
+                <dt className="sr-only">Статус</dt>
+                <dd>
+                  <GitHubStateBadge scan={scan} stageLabel={stageLabel} />
+                </dd>
+              </div>
               <div>
                 <dt>Создана</dt>
                 <dd>
@@ -779,6 +784,7 @@ function GitHubScanDetail({
       </section>
       {!pending && scan?.report ? (
         <>
+          <GitHubReportChat scan={scan} report={scan.report} />
           <GitHubSourceReportView
             report={scan.report}
             revealFinding={revealFinding}
@@ -813,7 +819,6 @@ function GitHubScanDetail({
               onShowFinding={(index) => setRevealFinding({ index })}
             />
           ) : null}
-          <GitHubReportChat scan={scan} report={scan.report} />
         </>
       ) : null}
     </>

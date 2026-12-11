@@ -119,7 +119,17 @@
   padding: 20px;
   scrollbar-color: #655f7d #171625;
 }
-.scan-chat-widget .scan-chat-conversation { margin: 0; gap: 28px; }
+.scan-chat-widget .scan-chat-conversation { margin: 0; gap: 20px; }
+.scan-chat-widget .scan-chat-conversation article { gap: 10px; }
+/* Keep the answer rhythm compact so a long response leaves room for the composer and sources. */
+.scan-chat-widget .scan-chat-bubble .cs-message__custom-content { white-space: normal; }
+.scan-chat-widget .scan-chat-bubble .scan-markdown :is(p, ul, ol, blockquote, pre, table) { margin-block: 0 0.55em; }
+.scan-chat-widget .scan-chat-bubble .scan-markdown li { margin-block: 0.15em; }
+.scan-chat-widget .scan-markdown > .scan-markdown__copy-action { margin-top: 4px; }
+.scan-chat-widget .scan-chat-sources { margin-top: 10px; }
+.scan-chat-widget .scan-chat-source > summary { padding-block: 8px; }
+.scan-chat-widget .scan-chat-source__body { padding-bottom: 10px; }
+.scan-chat-widget .scan-chat-content { scroll-padding-block: 8px; }
 .scan-chat-widget .scan-chat-report-note { margin: 0 0 16px; padding-left: 10px; border-left: 2px solid #b8a3e6; color: #c2bfd1; font-size: 13px; line-height: 1.5; }
 .scan-chat-widget .scan-a1__compose {
   display: grid;
