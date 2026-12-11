@@ -173,7 +173,16 @@
 .scan-chat-widget :is(.bn-suggestion-menu, .bn-grid-suggestion-menu, .bn-menu-dropdown, .bn-popover-content) { box-sizing: border-box; max-width: calc(100vw - 32px); max-height: min(300px, 40dvh); overflow: auto; overscroll-behavior: contain; }
 .scan-chat-widget .bn-formatting-toolbar { flex-wrap: wrap; max-width: calc(100vw - 32px); }
 .scan-a1__compose .scan-chat-paid-notice { color: #ded9e9; font-size: 12px; line-height: 1.4; }
-.scan-chat-paid-notice__cost { color: #f7f3ff; font-weight: 700; }
+.scan-chat-terms > summary {
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+}
+
+.scan-chat-terms > summary:focus-visible {
+  outline: 2px solid #a9d1ff;
+  outline-offset: 3px;
+}
 .scan-chat-widget :is(#scan-chat-input-count, #scan-chat-input-error, #scan-chat-connection, .scan-chat-quota-notice) { font-size: 12px; line-height: 1.45; }
 .scan-chat-widget :is(#scan-chat-input-count, #scan-chat-input-error, .scan-chat-quota-notice) { color: #efcfa2; }
 .scan-chat-widget #scan-chat-connection:not(:empty) { color: #ded3f5; padding-left: 8px; border-left: 2px solid #a58aff; }

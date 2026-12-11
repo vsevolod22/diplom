@@ -2,7 +2,7 @@ import { hashKey, notifyManager, useQuery, useQueryClient } from '@tanstack/reac
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { Pair } from '@/features/scans/comparison/navigation';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
-import { loadScanComparison } from '@/features/scans/comparison/reports';
+import { loadScanComparison, ScanPairUnavailable } from '@/features/scans/comparison/reports';
 
 export function useCompareReports({
   scope,
@@ -24,7 +24,7 @@ export function useCompareReports({
     queryFn: ({ signal }) => loadScanComparison(transport, committed.a, committed.b, signal),
     enabled: valid && transport.capabilities.list && !denied,
     gcTime: 0,
-    retry: false,
+    retry: (failureCount, error) => failureCount < 1 && !(error instanceof ScanPairUnavailable),
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     networkMode: 'always',
@@ -53,7 +53,6 @@ export function useCompareReports({
     snapshots,
     copyReady,
     isSnapshotCurrent: () => copyReady && readProof() === proof,
-    isError: result.isError,
     error: result.error,
     refetch: result.refetch,
   };

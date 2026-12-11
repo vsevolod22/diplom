@@ -237,6 +237,59 @@ test('A3 HTTP password byte boundaries and revoke-all expire every subject cooki
   } finally { await app.close(); f.close(); }
 });
 
+test('register and login accept maximum-size credential fields after JSON escaping and password change', async () => {
+  const f = fixture();
+  try {
+    const store = f.open(), controller = new AuthController(store, new PasswordResetService(store));
+    const domain = ['a'.repeat(63), 'b'.repeat(63), 'c'.repeat(53), 'invalid'].join('.');
+    const email = `${'a'.repeat(64)}@${domain}`;
+    const currentPassword = `old!${'"\\'.repeat(62)}`;
+    const newPassword = `new!${'"\\'.repeat(62)}`;
+    const bodyLimit = 3 * 1024;
+    assert.equal(Buffer.byteLength(email), 254);
+    assert.equal(Buffer.byteLength(currentPassword), 128);
+    assert.equal(Buffer.byteLength(newPassword), 128);
+
+    const request = (body: string, cookie = '', requestOrigin = origin) => ({ headers: {
+      origin: requestOrigin, cookie, 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)),
+    }, socket: {} });
+    let cookie = '';
+    const response = { setHeader(name: string, value: string) {
+      assert.equal(name, 'Set-Cookie');
+      cookie = value.split(';')[0];
+    } };
+    const registerBody = JSON.stringify({ email, password: currentPassword });
+    assert.ok(Buffer.byteLength(registerBody) > 512);
+    const registerAtLimit = registerBody.padEnd(bodyLimit);
+    const user = await controller.register(request(registerAtLimit), response, JSON.parse(registerAtLimit));
+    assert.equal(user.email, email);
+    const originalCookie = cookie;
+
+    const escapeAscii = (value: string) =>
+      `"${Array.from(value, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`).join('')}"`;
+    const changeBody = `{"currentPassword":${escapeAscii(currentPassword)},"newPassword":${escapeAscii(newPassword)}}`;
+    assert.ok(Buffer.byteLength(changeBody) > 1024);
+    await controller.changePassword(request(changeBody, originalCookie), response, JSON.parse(changeBody));
+    assert.throws(() => controller.me({ headers: { cookie: originalCookie }, socket: {} }), code('UNAUTHORIZED'));
+
+    const loginBody = `{"email":${escapeAscii(email)},"password":${escapeAscii(newPassword)}}`;
+    assert.equal(Buffer.byteLength(loginBody), 2318);
+    const loginAtLimit = loginBody.padEnd(bodyLimit);
+    assert.deepEqual(await controller.login(request(loginAtLimit), response, JSON.parse(loginAtLimit)), user);
+    assert.deepEqual(controller.me({ headers: { cookie }, socket: {} }), user);
+
+    for (const action of ['register', 'login'] as const) {
+      const overLimit = `${loginAtLimit} `;
+      await assert.rejects(controller[action](request(overLimit), response, JSON.parse(overLimit)), code('INVALID_CONTENT_TYPE'));
+      await assert.rejects(controller[action](request(loginBody, '', 'https://other.example.invalid'), response,
+        JSON.parse(loginBody)), code('INVALID_ORIGIN'));
+      for (const input of [{ email: `x${email}`, password: newPassword }, { email, password: `${newPassword}x` }]) {
+        await assert.rejects(controller[action](request(JSON.stringify(input)), response, input), code('INVALID_INPUT'));
+      }
+    }
+  } finally { f.close(); }
+});
+
 test('A3 HTTP GET /api/v1/auth/password-reset/status is anonymous and never sends', async t => {
   const f = fixture();
   const send = t.mock.fn(async () => { assert.fail('password reset status must not send'); });

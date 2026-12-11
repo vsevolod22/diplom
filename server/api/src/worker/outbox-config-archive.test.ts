@@ -33,7 +33,15 @@ for (const target of NGINX_ARCHIVE_CANDIDATES) for (const selected of [false, tr
       // Actual config module returns redacted loader failure; positive live nginx remains pending.
       await consumeOne(ledger, { timeoutMs: 1000, dbDir: '/unused', archivePolicy: 'proof', configLoader: async () => { loaded = true; throw Error('CANARY_OCI_ERROR'); } },
         async () => { throw Error('normal runner must not receive archive'); }, now, undefined, undefined,
-        async requested => { assert.deepEqual(requested, ['secret','sbom','vuln']); return report; });
+        async (requested, { onCheckpoint }) => {
+          assert.deepEqual(requested, ['secret', 'sbom', 'vuln']);
+          assert.ok(onCheckpoint);
+          const { secret, sbom, vuln, ...base } = report;
+          assert.equal(onCheckpoint('secret', { ...base, secret }), true);
+          assert.equal(onCheckpoint('sbom', { ...base, sbom }), true);
+          assert.equal(onCheckpoint('vuln', { ...base, vuln }), true);
+          return report;
+        });
       assert.equal(loaded, selected);
       assert.equal(ledger.configResult(id, 'alice')?.config.outcome, selected ? 'failed' : 'skipped');
       assert.equal(ledger.archiveResult(id, 'alice')?.secret?.outcome, 'checked');

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { LiveScanContext } from '@/features/scans/liveScanContext';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
 import { MAX_RELEASE_INPUT_LENGTH } from '@/features/release-verification/images';
@@ -73,7 +74,10 @@ async function openVerifier() {
   return textarea();
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 it('uses only visible pages and updates all outcomes after explicit pagination, with keyboard access', async () => {
   const user = userEvent.setup();
@@ -98,21 +102,22 @@ it('uses only visible pages and updates all outcomes after explicit pagination, 
   const [exact, other, missing, invalid] = results.getAllByRole('listitem').map((item) => within(item));
   const report = exact.getByRole('link', { name: 'Открыть отчёт — строка 1' });
   expect(report).toHaveAttribute('href', `/scans/${exactId}`);
+  expect(exact.getByText('Статус проверки: Ошибка.')).toBeVisible();
   await user.tab();
   expect(report).toHaveFocus();
-  expect(other.getByText('Найден отчёт для другой платформы:')).toBeVisible();
+  expect(other.getByText('Отчёт для другой платформы:')).toBeVisible();
   expect(other.getByText('linux/amd64', { exact: true })).toBeVisible();
-  expect(other.getByText('Точного не видно в загруженной истории.')).toBeVisible();
-  expect(missing.getByText(/^Не найден в загруженном списке/)).toBeVisible();
-  expect(invalid.getByText('Невалидный ввод.')).toBeVisible();
-  expect(screen.getByText(/а не что анализ успешен/)).toBeVisible();
+  expect(other.queryByText(/отчёта нет/)).not.toBeInTheDocument();
+  expect(missing.getByText('На загруженных страницах отчёта нет.')).toBeVisible();
+  expect(invalid.getByText(/Укажите каноническую ссылку Docker Hub/)).toBeVisible();
   expect(listPage.mock.calls.map(([cursor]) => cursor)).toEqual([undefined]);
   expect(calls.get).not.toHaveBeenCalled();
   expect(calls.create).not.toHaveBeenCalled();
   expect(calls.list).not.toHaveBeenCalled();
 
   await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
-  expect(await results.findAllByText('Точного отчёта не найдено в полной истории.')).toHaveLength(2);
+  expect(await missing.findByText('В полной истории отчёта нет.')).toBeVisible();
+  expect(other.queryByText(/отчёта нет/)).not.toBeInTheDocument();
   expect(report).toBeVisible();
   expect(listPage.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, '2:1']);
 });
@@ -137,7 +142,7 @@ it('replaces an incomplete miss with an exact report if the user loads its page'
   mountList(listPage);
   fireEvent.change(await openVerifier(), { target: { value: amd64 } });
   fireEvent.click(submit());
-  expect(screen.getByText(/^Не найден в загруженном списке/)).toBeVisible();
+  expect(screen.getByText('На загруженных страницах отчёта нет.')).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Открыть отчёт — строка 1' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
   expect(await screen.findByRole('link', { name: 'Открыть отчёт — строка 1' })).toHaveAttribute(
@@ -147,25 +152,27 @@ it('replaces an incomplete miss with an exact report if the user loads its page'
 });
 
 it('does not call an unconfirmed history empty, even when the retained page has no cursor', async () => {
+  const showError = vi.spyOn(toast, 'error');
   const listPage = vi
     .fn<NonNullable<ScanTransport['listPage']>>()
     .mockRejectedValueOnce(new Error('Initial load failed'))
     .mockResolvedValueOnce(emptyPage)
     .mockRejectedValueOnce(new Error('Reload failed'));
   mountList(listPage);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Список пока неизвестен');
+  await waitFor(() => expect(showError.mock.lastCall?.[0]).toBe('Не удалось загрузить проверки'));
   expect(screen.queryByText(listTrigger)).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Обновить список' }));
   fireEvent.change(await openVerifier(), { target: { value: amd64 } });
   fireEvent.click(submit());
-  expect(screen.getByText('Точного отчёта не найдено в полной истории.')).toBeVisible();
+  expect(screen.getByText('В полной истории отчёта нет.')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Обновить список' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Текущее состояние истории неизвестно');
-  expect(screen.getByText(/^Не найден в загруженном списке/)).toBeVisible();
-  expect(screen.queryByText('Точного отчёта не найдено в полной истории.')).not.toBeInTheDocument();
+  await waitFor(() => expect(showError.mock.lastCall?.[0]).toBe('Не удалось обновить список'));
+  expect(screen.getByText('На загруженных страницах отчёта нет.')).toBeVisible();
+  expect(screen.queryByText('В полной истории отчёта нет.')).not.toBeInTheDocument();
 });
 
 it('drops entered text and results on owner change, and hides the tool and rows on access denial', async () => {
+  const showError = vi.spyOn(toast, 'error');
   const listPage = vi
     .fn<NonNullable<ScanTransport['listPage']>>()
     .mockResolvedValueOnce(savedPage())
@@ -184,7 +191,7 @@ it('drops entered text and results on owner change, and hides the tool and rows 
   fireEvent.change(textarea(), { target: { value: arm64 } });
   fireEvent.click(submit());
   fireEvent.click(screen.getByRole('button', { name: 'Обновить список' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Проверки пока недоступны этому аккаунту');
+  await waitFor(() => expect(showError.mock.lastCall?.[0]).toBe('Нет доступа к проверкам'));
   expect(screen.queryByText(listTrigger)).not.toBeInTheDocument();
   expect(screen.queryByText(arm64)).not.toBeInTheDocument();
 });
@@ -213,10 +220,10 @@ it('keeps the release verifier out of the demo history', async () => {
   expect(listPage).not.toHaveBeenCalled();
 });
 
-const coverageTrigger = 'Что мы забыли проверить в этом релизе?';
+const coverageTrigger = 'Сверить охват релиза';
 const coverageInput = () => screen.getByRole('textbox', { name: 'Сервисы и требуемые проверки' });
-const coverageSubmit = () => screen.getByRole('button', { name: 'Сверить покрытие' });
-const coverageResults = 'Покрытие сервисов релиза';
+const coverageSubmit = () => screen.getByRole('button', { name: 'Сверить охват' });
+const coverageResults = 'Охват сервисов релиза';
 const laterId = '00000000-0000-4000-8000-000000000002';
 
 function coveragePage(scanId = exactId, nextCursor: string | null = null) {
@@ -282,14 +289,14 @@ it('reads only on explicit coverage submission, deduplicates targets, and links 
   await act(async () => finish(coverageStatus()));
 
   const api = within(await screen.findByRole('region', { name: 'Сервис api, строка 1' }));
-  expect(api.getByText('Точное покрытие')).toBeVisible();
+  expect(api.getByText('Выполнено')).toBeVisible();
   expect(api.getByText('Не запрашивалось')).toBeVisible();
   expect(api.getByText('Неизвестно')).toBeVisible();
   expect(api.getByText(/Превышено время выполнения проверки/)).toBeVisible();
   const sources = api.getAllByRole('link');
   expect(sources).toHaveLength(3);
   for (const link of sources) expect(link).toHaveAttribute('href', `/scans/${exactId}`);
-  expect(screen.getByText('Подтверждено требований: 2 из 4.')).toBeVisible();
+  expect(screen.getByText('Выполнено проверок: 2 из 4.')).toBeVisible();
   expect(coverageSubmit()).toHaveFocus();
   expect(listPage).toHaveBeenCalledTimes(1);
   expect(create).not.toHaveBeenCalled();
@@ -309,16 +316,17 @@ it('leaves an incomplete absence unknown and waits for explicit resubmission whe
   fireEvent.click(coverageSubmit());
   let results = within(await screen.findByRole('region', { name: coverageResults }));
   expect(results.getByText('Неизвестно')).toBeVisible();
-  expect(results.getByText(/история неполная/i, { selector: 'dd' })).toBeVisible();
+  expect(results.getByText('История неполная.')).toBeVisible();
+  expect(results.getByText(/В прочитанных отчётах проверка не запрашивалась/, { selector: 'dd' })).toBeVisible();
   expect(listPage.mock.calls.map(([cursor]) => cursor)).toEqual([undefined]);
 
   fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
-  expect(await screen.findByText(/Список подходящих отчётов изменился/)).toBeVisible();
+  expect(await screen.findByText(/Список отчётов изменился/)).toBeVisible();
   expect(screen.queryByRole('region', { name: coverageResults })).not.toBeInTheDocument();
   expect(get.mock.calls.map(([id]) => id)).toEqual([exactId]);
   fireEvent.click(coverageSubmit());
   results = within(await screen.findByRole('region', { name: coverageResults }));
-  expect(results.getByText('Точное покрытие')).toBeVisible();
+  expect(results.getByText('Выполнено')).toBeVisible();
   expect(results.getByRole('link')).toHaveAttribute('href', `/scans/${laterId}`);
   expect(get.mock.calls.map(([id]) => id)).toEqual([exactId, exactId, laterId]);
 });
@@ -369,6 +377,7 @@ it('cancels an in-flight coverage read on collapse and does not reread on reopen
 });
 
 it('cancels the peer read and clears the draft on denied coverage access', async () => {
+  const showError = vi.spyOn(toast, 'error');
   const listPage = vi.fn<NonNullable<ScanTransport['listPage']>>().mockResolvedValue({
     scans: [...coveragePage().scans, ...coveragePage(laterId).scans],
     nextCursor: null,
@@ -386,7 +395,8 @@ it('cancels the peer read and clears the draft on denied coverage access', async
   const field = await openCoverage();
   fireEvent.change(field, { target: { value: `api ${amd64} secret` } });
   fireEvent.click(coverageSubmit());
-  expect(await screen.findByText(/Нет доступа к отчётам/)).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Отчёты недоступны' })).toHaveAttribute('aria-disabled', 'true');
+  expect(showError).toHaveBeenCalledWith('Нет доступа к отчётам.', { id: 'scan-release-coverage' });
   expect(get.mock.calls[1][1]?.aborted).toBe(true);
   expect(field).toBeDisabled();
   expect(field).toHaveValue('');

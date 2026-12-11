@@ -2,12 +2,14 @@ import '@testing-library/jest-dom/vitest';
 import type { RefObject } from 'react';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel/ScanChatPanel';
 import { createChatClient } from '@/shared/api/scans/llmChatClient';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { MODULEAPI_COST_BASIS, MODULEAPI_MODEL, moduleApiDisclosureSchema } from '@/shared/api/scans/llmPublicContract';
 import { binding, chatApi, json, source, sourceTransport, status } from './llmChatFixtures';
+import { findErrorToast, mountAiToasts } from './aiToasts';
 import { lifetimeContext, lifetimeUsage } from './lifetimeBudgetFixtures';
 
 const adapter = vi.hoisted(() => ({ submits: [] as Array<(() => void) | undefined> }));
@@ -26,7 +28,12 @@ vi.mock('@/features/report-chat/ui/ChatMarkdownComposer/ChatMarkdownComposer', (
   },
 }));
 const billingCounters = /стоимост|бюджет|микро-USD|токен|Последний ответ|на аккаунт за всё время/i;
-beforeEach(() => { localStorage.clear(); adapter.submits.length = 0; transitionScanSession('message-owner', new QueryClient(), true); });
+beforeEach(() => {
+  mountAiToasts();
+  localStorage.clear();
+  adapter.submits.length = 0;
+  transitionScanSession('message-owner', new QueryClient(), true);
+});
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 async function ready() {
   await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
@@ -34,7 +41,11 @@ async function ready() {
 }
 function mount(api = chatApi(), fetcher: typeof fetch = api.fetcher) {
   const client = createChatClient(scanSession(), fetcher), transport = sourceTransport();
-  const view = render(<ScanChatPanel status={status} transport={transport} client={client} />);
+  const view = render(
+    <MemoryRouter>
+      <ScanChatPanel status={status} transport={transport} client={client} />
+    </MemoryRouter>,
+  );
   return { api, client, view };
 }
 function legacyDecision(api: ReturnType<typeof chatApi>) {
@@ -63,10 +74,21 @@ it.each([false, true])('keeps provider terms without decision editing or billing
   expect(document.body.textContent).not.toMatch(billingCounters);
   expect(document.getElementById('scan-chat-input-help')).toHaveTextContent('Shift+Enter — новая строка');
   const notice = document.getElementById('scan-chat-send-help');
-  expect(notice).toHaveTextContent('кнопкой или Enter');
-  expect(notice).toHaveTextContent(`провайдеру ${api.policy.disclosure!.provider}`);
-  expect(notice).toHaveTextContent(paid ? 'Запрос платный; тариф провайдера не подтверждён.' : 'Тариф провайдера — $0.');
-  expect(notice).toHaveTextContent('история сообщений пользователя и принятые решения');
+  if (paid) {
+    expect(notice).toHaveTextContent('Отправка кнопкой или Enter — согласие на платный запрос в ModuleAPI.');
+    fireEvent.click(screen.getByRole('button', { name: 'Условия запроса' }));
+    const terms = screen.getByRole('dialog', { name: 'Условия чата · ModuleAPI' });
+    expect(terms).toHaveTextContent('провайдеру ModuleAPI');
+    expect(terms).toHaveTextContent('история сообщений пользователя и принятые решения');
+    expect(terms).toHaveTextContent('Запрос платный; тариф провайдера не подтверждён.');
+    expect(terms).toHaveTextContent('Условия хранения и обучения неизвестны.');
+    fireEvent.click(within(terms).getByRole('button', { name: 'Закрыть' }));
+  } else {
+    expect(notice).toHaveTextContent('кнопкой или Enter');
+    expect(notice).toHaveTextContent('провайдеру OpenRouter');
+    expect(notice).toHaveTextContent('Тариф провайдера — $0.');
+    expect(notice).toHaveTextContent('история сообщений пользователя и принятые решения');
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
   const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
   expect(dialog).not.toHaveTextContent(billingCounters);
@@ -74,7 +96,6 @@ it.each([false, true])('keeps provider terms without decision editing or billing
   expect(dialog).toHaveTextContent(api.policy.policyVersion!);
   expect(dialog).toHaveTextContent(api.policy.disclosure!.provider);
   expect(dialog).toHaveTextContent('История хранится на сервере');
-  if (paid) expect(notice).toHaveTextContent('Условия хранения и обучения неизвестны.');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
   expect(api.head.decisions).toEqual(saved);
   expect(api.requests.every(request => request.init.method === 'GET')).toBe(true);
@@ -130,7 +151,7 @@ it('a changed policy between Enter and fresh preflight never borrows the old con
   fireEvent.change(input, { target: { value: 'Проверить исходную находку' } });
   api.policy = { ...api.policy, policyVersion: 'd'.repeat(64) };
   fireEvent.keyDown(input, { key: 'Enter' });
-  expect(await screen.findByRole('alert')).toHaveTextContent('условия чата изменились');
+  expect(await findErrorToast()).toHaveTextContent('условия чата изменились');
   expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(0);
 });
 

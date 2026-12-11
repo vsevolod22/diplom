@@ -4,6 +4,13 @@ import { transitionScanSession } from './scanSession';
 
 export const BROWSER_SESSION_QUERY_KEY = ['demo-auth', 'me'] as const;
 
+export function requestBrowserSessionCheck(client: QueryClient) {
+  return client.invalidateQueries(
+    { queryKey: BROWSER_SESSION_QUERY_KEY, exact: true },
+    { cancelRefetch: false },
+  );
+}
+
 export async function readBrowserSession(client: QueryClient, signal: AbortSignal) {
   try {
     const user = await currentDemoUser(signal);

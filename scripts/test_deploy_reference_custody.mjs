@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { completionReferences, retainedReferenceHistory, referenceUnion, createReferenceCustody,
   validateReferenceCustody, custodyCompletionReferences, parseImageInventory, assertImageCapacity,
-  IMAGE_REFERENCE_LIMIT, UNTAGGED_IMAGE_LIMIT, IMAGE_INVENTORY_ROW_LIMIT } from './deploy-reference-custody.mjs';
+  BOOTSTRAP_COMPLETION_VERSION, IMAGE_REFERENCE_LIMIT, UNTAGGED_IMAGE_LIMIT, IMAGE_INVENTORY_ROW_LIMIT } from './deploy-reference-custody.mjs';
 const sha = s=>createHash('sha256').update(s).digest('hex');
 const image = s=>'sha256:'+sha(s);
 const nonce = 'a'.repeat(32), next = 'b'.repeat(32), third = 'c'.repeat(32);
@@ -33,6 +33,24 @@ test('missing verified same-role custody falls back to a newly owned old alias',
 test('same image used under another role does not authorize borrowing',()=>{
   const refs=history().filter(r=>r.name==='web').map(r=>({...r,image:image('api')}));
   assert.equal(prospective(refs).old.find(r=>r.name==='api').ownership,'owned');
+});
+test('first publication records only candidate custody for the two new gateways', () => {
+  const existing = ['api', 'egress', 'web', 'worker'];
+  const added = ['llm-egress', 'openai-egress'];
+  const images = Object.fromEntries(existing.map(name => [name, image(name)]));
+  const input = { nonce: next, targets: [...existing, ...added], published: images, runtime: images, references: history(), bootstrap: true };
+  const custody = createReferenceCustody(input);
+  assert.deepEqual(custody.old.map(row => row.name), existing);
+  const candidates = build(custody);
+  for (const name of added) candidates[name] = {
+    image: image(name), tag: custody.candidates.find(row => row.name === name).tag, oldImage: null, oldTag: null,
+  };
+  const result = custodyCompletionReferences(custody, next, candidates);
+  const record = { version: BOOTSTRAP_COMPLETION_VERSION, nonce: next, referenceCustody: custody, ...result };
+  assert.deepEqual(completionReferences(record, next).owned.filter(row => added.includes(row.name)).map(row => row.name), added);
+  assert.throws(() => createReferenceCustody({ ...input, runtime: { ...images, 'llm-egress': image('fake-old') } }), /CUSTODY_BOOTSTRAP_SCOPE/);
+  candidates['llm-egress'].oldImage = image('fake-old');
+  assert.throws(() => custodyCompletionReferences(custody, next, candidates), /CUSTODY_BOOTSTRAP_BUILD_BINDING/);
 });
 for (const field of ['published','runtime']) test('old '+field+' image mismatch fails before custody selection',()=>{
   const args={nonce:next,targets:['api'],published:{api:image('api')},runtime:{api:image('api')},references:history()};args[field].api=image('wrong');

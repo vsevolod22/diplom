@@ -1,8 +1,9 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { RouteLoading } from '@/shared/ui/loading/RouteLoading';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
 import { ScanReportOverview } from '@/pages/scans/detail/ScanReportOverview/ScanReportOverview';
@@ -54,13 +55,23 @@ function mountAccount(mode: 'account' | 'login' = 'account') {
   vi.stubGlobal('fetch', fetchMock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   clients.push(client);
-  render(<QueryClientProvider client={client}><MemoryRouter><DemoAuthPage mode={mode} /></MemoryRouter></QueryClientProvider>);
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[`/${mode}`]}>
+        <Routes>
+          <Route path="/account" element={<DemoAuthPage mode="account" />} />
+          <Route path="/login" element={<DemoAuthPage mode="login" />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
   return client;
 }
 afterEach(() => {
   cleanup(); for (const client of clients.splice(0)) client.clear();
   transitionScanSession(null, new QueryClient(), true);
   fetchMock.mockReset(); vi.unstubAllGlobals(); localStorage.clear();
+  vi.restoreAllMocks();
 });
 
 it('route loading politely announces readiness without fictional percentage or estimate', () => {
@@ -71,20 +82,20 @@ it('route loading politely announces readiness without fictional percentage or e
   expect(screen.queryByRole('progressbar')).toBeNull();
   expect(document.body.textContent).not.toMatch(/\d+%|\d+ секунд/);
 });
-it('pending identity hides private controls, then confirmed anonymous gets login and register', async () => {
+it('pending identity hides private controls, then confirmed anonymous goes to login', async () => {
   let finish!: (value: Response) => void;
   mockAccountApi(() => new Promise(resolve => { finish = resolve; }));
   const client = mountAccount();
     client.setQueryDefaults(['unrelated-public'], { gcTime: Infinity });
     client.setQueryData(['unrelated-public'], 'preserved');
-  expect(await screen.findByRole('status')).toHaveTextContent('Проверяем сессию');
+  expect(await screen.findByRole('status')).toHaveTextContent('Проверяем вход');
   expect(screen.queryByLabelText('Текущий пароль')).toBeNull();
   expectNoAccountData();
   expect(callsTo('/api/v1/auth/me')).toHaveLength(1);
   expect(callsTo('/api/v1/auth/ai-usage')).toHaveLength(0);
   await act(async () => finish(response(401)));
-  expect(await screen.findByRole('link', { name: 'Войти' })).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Создать аккаунт' })).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Войти' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Зарегистрироваться' })).toBeVisible();
   expect(client.getQueryData(['unrelated-public'])).toBe('preserved');
   expect(callsTo('/api/v1/auth/me')).toHaveLength(1);
   expect(callsTo('/api/v1/auth/ai-usage')).toHaveLength(0);
@@ -101,7 +112,7 @@ it('verified account uses collapsed disclosures and one-attempt confirmation res
   expect(preferences.closest('details')).not.toHaveAttribute('open');
   fireEvent.click(summary);
   const form = screen.getByRole('form', { name: 'Смена пароля' });
-  expect(form).toHaveAccessibleDescription(/все сеансы завершатся/);
+  expect(form).toHaveAccessibleDescription(/все сеансы завершатся/i);
   fireEvent.change(within(form).getByLabelText('Текущий пароль'), { target: { value: 'synthetic-old-password' } });
   fireEvent.change(within(form).getByLabelText('Новый пароль'), { target: { value: 'synthetic-new-password' } });
   fireEvent.change(within(form).getByLabelText('Повторите новый пароль'), { target: { value: 'synthetic-new-password' } });
@@ -123,6 +134,7 @@ it('verified account uses collapsed disclosures and one-attempt confirmation res
   });
 });
 it('login pending locks duplicate submit; invalid credentials retain draft and never retry POST', async () => {
+  const showError = vi.spyOn(toast, 'error');
   let finish!: (value: Response) => void;
   mockAccountApi(async (_input, init) => init?.method === 'POST' ? new Promise(resolve => { finish = resolve; }) : response(401));
   mountAccount('login');
@@ -132,9 +144,11 @@ it('login pending locks duplicate submit; invalid credentials retain draft and n
   const form = email.closest('form')!; fireEvent.submit(form); fireEvent.submit(form);
   await waitFor(() => expect(finish).toBeTypeOf('function'));
   expect(email).toBeDisabled(); expect(password).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Подождите…' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Войти' })).toBeDisabled();
   await act(async () => finish(response(401, { errorCode: 'INVALID_CREDENTIALS' })));
-  expect(await screen.findByRole('alert')).toBeVisible();
+  await waitFor(() =>
+    expect(showError.mock.calls.map(([text]) => text)).toEqual(['Неверный email или пароль.']),
+  );
   expect(email).toHaveValue(identity.email); expect(password).toHaveValue('synthetic-login-password');
   expect(callsTo('/api/v1/auth/login', 'POST')).toHaveLength(1);
   expect(callsTo('/api/v1/auth/ai-usage')).toHaveLength(0);
@@ -155,8 +169,9 @@ it('partial overview preserves checked zero, unknown failures, visible next step
   expect(row('Настройки образа')).toHaveTextContent('0 замечаний');
   expect.soft(row('Возможные секреты')).toHaveTextContent('1 находка');
   expect.soft(document.body.textContent).not.toContain('1 находок');
-  expect(screen.getByText(/Результаты неполны/)).toBeVisible();
-  const findingsLink = screen.getByRole('link', { name: 'Посмотреть возможные секреты' });
+  expect(screen.getByRole('heading', { name: 'Итоги проверки' })).toBeVisible();
+  const actions = screen.getByRole('region', { name: 'Что требует внимания' });
+  const findingsLink = within(actions).getByRole('link', { name: 'Посмотреть возможные секреты' });
   expect(findingsLink).toHaveAttribute('href', '#scan-report-secrets');
   fireEvent.click(findingsLink);
   expect(findings).toHaveBeenCalledWith('secret');
@@ -235,6 +250,6 @@ it('legacy missing coverage is unknown rather than fabricated zero or a safety g
   render(<ScanReportOverview status={{ scanId: 'legacy', state: 'completed' }} onShowFindings={vi.fn()} onShowCoverage={vi.fn()} />);
   expect(document.querySelectorAll('[data-result="unknown"]')).toHaveLength(4);
   expect(document.querySelectorAll('[data-result="zero"]')).toHaveLength(0);
-  expect(screen.getByRole('heading', { name: 'Результаты неполны.' })).toBeVisible();
-  expect(screen.getByText(/Неизвестно — не значит ноль; отсутствие находок не гарантирует безопасность/)).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Итоги проверки' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Что осталось непроверенным' })).toHaveAttribute('href', '#scan-a1-coverage');
 });

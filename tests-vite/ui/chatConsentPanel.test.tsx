@@ -422,6 +422,26 @@ it('ignores a pending revoke response after the session changes', async () => {
   expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'PUT']);
 });
 
+it('keeps the consent row aligned with the report settings disclosure title', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async () => consent(version, revision)),
+  );
+  render(
+    <div className="demo-auth">
+      <style>{readFileSync('src/pages/auth/demo-auth.css', 'utf8')}</style>
+      <div className="demo-auth__panel demo-auth__settings">
+        <ChatConsentPanel subject={owner} />
+      </div>
+    </div>,
+  );
+  const section = await screen.findByRole('region', { name: 'Согласие на ИИ-чат' });
+  const style = getComputedStyle(section);
+  // The disclosure summary puts its title past a 21px icon and a 12px gap.
+  expect(style.paddingLeft).toBe('33px');
+  expect(style.paddingTop).toBe('18px');
+});
+
 it('re-reads on another same-tab writer and hides private state as soon as the session changes', async () => {
   const fetcher = vi
     .fn<typeof fetch>()

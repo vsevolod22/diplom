@@ -10,11 +10,11 @@ export function lookupExampleDigest<T extends { reference: string }>(input: stri
   const value = input.trim();
   if (!digestPrefix.test(value) && !fullHash.test(value)) return null;
   const hash = value.replace(digestPrefix, '');
-  if (!fullHash.test(hash)) return { message: 'После sha256: нужны 64 шестнадцатеричных символа. Вставьте digest целиком.' };
+  if (!fullHash.test(hash)) return { message: 'После sha256: нужны 64 шестнадцатеричных символа.' };
   const suffix = `@sha256:${hash.toLowerCase()}`;
   const matches = examples.filter(example => example.reference.endsWith(suffix));
   const first = matches[0];
-  if (!first) return { message: 'Digest не найден среди примеров на этой странице. Укажите полный адрес образа с @sha256:…' };
+  if (!first) return { message: 'Digest не найден среди примеров. Укажите полный адрес образа с @sha256:…' };
   if (matches.some(example => example.reference !== first.reference)) {
     return { message: 'Этот digest есть у нескольких образов. Укажите полный адрес нужного репозитория с @sha256:…' };
   }
@@ -57,7 +57,7 @@ export function validDiscoveryQuery(query: string, repository: string | null): b
 
 // Curated examples, not popularity rankings or assertions of availability/vulnerabilities.
 export const OLDER_IMAGE_PRESETS = [
-  { label: 'Node 18.17.1 · сборка 2023 · только для тестов', reference: 'registry-1.docker.io/library/node@sha256:abe13b25e07ccaedcc8797120c37781f0462a0f0682105cf2d8b8d6f99070d55' },
+  { label: 'Node 18.17.1 · сборка 2023 года', reference: 'registry-1.docker.io/library/node@sha256:abe13b25e07ccaedcc8797120c37781f0462a0f0682105cf2d8b8d6f99070d55' },
   { label: 'Alpine 3.16 · точная сборка', reference: 'registry-1.docker.io/library/alpine@sha256:0db9d004361b106932f8c7632ae54d56e92c18281e2dd203127d77405020abf6' },
   { label: 'nginx 1.24-alpine', reference: 'registry-1.docker.io/library/nginx:1.24-alpine' },
   { label: 'Node 18-alpine', reference: 'registry-1.docker.io/library/node:18-alpine' },

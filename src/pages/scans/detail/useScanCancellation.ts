@@ -1,6 +1,6 @@
 import { useMutation, type QueryClient, type QueryKey } from '@tanstack/react-query';
 
-import type { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
+import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 
 export function canCancelScanState(state: ScanStatus['state']): boolean {
@@ -35,6 +35,11 @@ export function useScanCancellation({
         throw new Error('Для отмены требуется свежий подтверждённый статус');
       }
       return transport.cancel(id);
+    },
+    onError: async (error) => {
+      if (!(error instanceof ScanAccessError)) {
+        await queryClient.invalidateQueries({ queryKey: scanQueryKey, exact: true });
+      }
     },
     onSuccess: async (_, id) => {
       await Promise.all([

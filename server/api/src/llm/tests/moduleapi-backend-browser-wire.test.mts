@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { ModuleApiRuntimeResolver } from '../provider-runtime.js';
 import { moduleApiReadiness } from '../public-readiness.js';
 import { moduleApiDisclosure, MODULEAPI_ESTIMATE_SOURCE, OPENAI_ESTIMATE_SOURCE, OPENROUTER_RECEIPT_SOURCE, CHAT_SENT_DATA, CHAT_LOCAL_RETENTION } from '../provider-browser-contract.js';
+import { MODULEAPI_LUNA_MODEL, MODULEAPI_MODEL } from '../moduleapi-policy.js';
 import { reportBinding, HISTORY } from '../history-contract.js';
 import { moduleApiBackendConfiguration, moduleApiBackendQuota, moduleApiBackendReport } from './moduleapi-backend.fixture.js';
 
@@ -14,8 +15,8 @@ import { moduleApiBackendConfiguration, moduleApiBackendQuota, moduleApiBackendR
 // TS projects; this explicit .mts cross-boundary test runs with tsx, no UI writes.
 const strictReadiness = z.strictObject(moduleApiReadinessShape).refine(validModuleApiReadiness);
 const bound = reportBinding(moduleApiBackendReport);
-function readiness(configuration: 'missing' | 'accounting-missing' | 'valid', keyReady = true, quotaAvailable = true, historyAvailable = true) {
-  const config = moduleApiBackendConfiguration();
+function readiness(configuration: 'missing' | 'accounting-missing' | 'valid', keyReady = true, quotaAvailable = true, historyAvailable = true,
+  config = moduleApiBackendConfiguration()) {
   const resolver = new ModuleApiRuntimeResolver({ environment: () => ({ LLM_PROVIDER: 'moduleapi' }),
     moduleApiConfiguration: () => configuration === 'missing' ? null : configuration === 'accounting-missing'
       ? { ...config, accountingRevision: '' } : config,
@@ -59,22 +60,29 @@ test('actual readiness truthful literals are required, exact and cannot become d
     assert.equal(chatReadinessSchema.safeParse({ ...bound, ...value, ...change }).success, false);
 });
 
-test('actual ModuleAPI disclosure and receipt parse unchanged in browser and retain separate provider binding', () => {
-  const config = moduleApiBackendConfiguration();
-  for (const publicReport of [false, true]) {
-    const value = moduleApiDisclosure(config.policy, moduleApiBackendQuota, publicReport);
-    assert.deepEqual(moduleApiDisclosureSchema.parse(value), value);
-    assert.equal(openAiDisclosureSchema.safeParse(value).success, false);
-    assert.equal(value.lifetimeUserCostMicros, 5000000);
-  }
-  const receipt = { input: 20, output: 10, costMicros: 40, source: MODULEAPI_ESTIMATE_SOURCE } as const;
-  assert.deepEqual(chatReceiptSchema.parse(receipt), receipt);
-  const context = chatContextSchema.parse({ ...bound, epoch: '00000000-0000-4000-8000-000000000001', revision: 0,
-    enabled: true, policyVersion: config.policy.version,
-    disclosure: { ...moduleApiDisclosure(config.policy, moduleApiBackendQuota, false),
-      sentData: CHAT_SENT_DATA, localRetention: CHAT_LOCAL_RETENTION },
-    limits: { questionBytes: HISTORY.questionBytes, bodyBytes: HISTORY.bodyBytes }, deliveryMode: 'completed-response', pending: false });
-  assert.equal(chatReceiptMatchesProvider(receipt, context), true);
-  assert.equal(chatReceiptMatchesProvider({ ...receipt, source: OPENAI_ESTIMATE_SOURCE }, context), false);
-  assert.equal(chatReceiptMatchesProvider({ ...receipt, costMicros: 0, source: OPENROUTER_RECEIPT_SOURCE }, context), false);
-});
+for (const model of [MODULEAPI_MODEL, MODULEAPI_LUNA_MODEL] as const) {
+  test(`actual ModuleAPI ${model} readiness, disclosure and receipt parse with separate provider binding`, () => {
+    const config = moduleApiBackendConfiguration(undefined, undefined, model);
+    const state = readiness('valid', true, true, true, config);
+    assert.equal(state.provider.model, model);
+    assert.deepEqual(strictReadiness.parse(state), state);
+    assert.deepEqual(chatReadinessSchema.parse({ ...bound, ...state }), { ...bound, ...state });
+    for (const publicReport of [false, true]) {
+      const value = moduleApiDisclosure(config.policy, moduleApiBackendQuota, publicReport);
+      assert.equal(value.model, model);
+      assert.deepEqual(moduleApiDisclosureSchema.parse(value), value);
+      assert.equal(openAiDisclosureSchema.safeParse(value).success, false);
+      assert.equal(value.lifetimeUserCostMicros, 5000000);
+    }
+    const receipt = { input: 20, output: 10, costMicros: 40, source: MODULEAPI_ESTIMATE_SOURCE } as const;
+    assert.deepEqual(chatReceiptSchema.parse(receipt), receipt);
+    const context = chatContextSchema.parse({ ...bound, epoch: '00000000-0000-4000-8000-000000000001', revision: 0,
+      enabled: true, policyVersion: config.policy.version,
+      disclosure: { ...moduleApiDisclosure(config.policy, moduleApiBackendQuota, false),
+        sentData: CHAT_SENT_DATA, localRetention: CHAT_LOCAL_RETENTION },
+      limits: { questionBytes: HISTORY.questionBytes, bodyBytes: HISTORY.bodyBytes }, deliveryMode: 'completed-response', pending: false });
+    assert.equal(chatReceiptMatchesProvider(receipt, context), true);
+    assert.equal(chatReceiptMatchesProvider({ ...receipt, source: OPENAI_ESTIMATE_SOURCE }, context), false);
+    assert.equal(chatReceiptMatchesProvider({ ...receipt, costMicros: 0, source: OPENROUTER_RECEIPT_SOURCE }, context), false);
+  });
+}

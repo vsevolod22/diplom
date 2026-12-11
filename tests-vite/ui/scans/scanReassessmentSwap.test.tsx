@@ -25,7 +25,7 @@ async function openReassessment() {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  await user.click(screen.getByRole('link', { name: 'Демо: переоценка сборки' }));
+  await user.click(screen.getByRole('link', { name: 'Переоценка сборки' }));
   const region = await screen.findByRole('region', { name: reassessmentName });
   return { user, router, region };
 }

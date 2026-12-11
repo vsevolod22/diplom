@@ -61,7 +61,7 @@ export function encodeDelivery(value: ChatDelivery, outputTokens: number = CEILI
     !count(value.revision) ||
     !/^sha256:[a-f0-9]{64}$/.test(value.digest) ||
     !/^[a-f0-9]{64}$/.test(value.reportVersion) ||
-    value.platform !== 'linux/amd64'
+    value.platform !== 'linux/amd64' && value.platform !== 'source'
   )
     throw unavailable();
   const failure = value.outcome === 'failed' && value.failure !== undefined ? safeProviderFailure(value.failure) : undefined;

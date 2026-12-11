@@ -1,9 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import {
@@ -33,6 +34,7 @@ vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  focusManager.setFocused(undefined);
   transitionScanSession(null, new QueryClient(), true);
   localStorage.clear();
   fetchMock.mockReset();
@@ -120,6 +122,9 @@ describe('batch4 regression: obsolete auth operations', () => {
       if (action !== 'logout') {
         await user.type(screen.getByLabelText('Email'), identity.email);
         await user.type(screen.getByLabelText('Пароль'), 'synthetic-long-auth-password');
+        if (action === 'register') {
+          await user.click(screen.getByRole('checkbox', { name: 'Принимаю пользовательское соглашение' }));
+        }
         await user.click(
           screen.getByRole('button', { name: action === 'register' ? 'Создать аккаунт' : 'Войти' }),
         );
@@ -151,7 +156,11 @@ describe('batch4 regression: obsolete auth operations', () => {
       });
       await waitFor(() => expect(scanSession().subject).toBe(action === 'logout' ? null : identity.id));
       expect(client.getQueryData(['demo-auth', 'me'])).toEqual(action === 'logout' ? null : identity);
-      expect(screen.getByLabelText('Obsolete auth route')).toHaveTextContent('/account');
+      await waitFor(() =>
+        expect(screen.getByLabelText('Obsolete auth route')).toHaveTextContent(
+          action === 'logout' ? /^\/login$/ : /^\/account$/,
+        ),
+      );
       expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
       expect(localStorage.length).toBe(0);
       client.clear();
@@ -207,9 +216,6 @@ describe('optional demo account', () => {
     const language = within(panel).getByRole('combobox', { name: 'Язык исходных описаний уязвимостей' });
     expect(language).toHaveProperty('value', 'original');
     expect(language).toHaveAttribute('id', 'report-preferences-language');
-    expect(language).toHaveAccessibleDescription(
-      'Переводятся только описания уязвимостей из источников, не ответы ИИ.',
-    );
     expect(
       within(language)
         .getAllByRole('option')
@@ -234,15 +240,13 @@ describe('optional demo account', () => {
       'Atlas Cloud',
       'atlas-cloud/fp8',
       'no-training',
-      'но не отсутствие хранения',
       'могут сохраняться',
       'не Zero Data Retention (ZDR)',
-      'качество в продукте ещё не проверено',
+      'Соблюдение декларации и качество ответов',
       'согласованном режиме',
-      'заголовка и',
-      'машинная интерпретация',
-      'лимиты ИИ показаны в аккаунте',
-      'новой версии согласия',
+      'заголовка и описания выбранной уязвимости',
+      'Ответ ИИ не подтверждает безопасность',
+      'Новая версия политики требует нового согласия',
     ]) {
       expect(panel.textContent).toContain(disclosure);
     }
@@ -250,7 +254,7 @@ describe('optional demo account', () => {
     await user.selectOptions(language, 'ru');
     expect(within(panel).getByText(/Сохраняя «Русский»/)).toBeVisible();
     expect(within(panel).getByText(/Сохраняя «Русский»/)).toHaveTextContent(
-      'передать внешнему ИИ только исходные заголовок и описание выбранной уязвимости для перевода. Данные могут сохраняться.',
+      'передать внешней модели исходный заголовок и описание выбранной уязвимости. Эти данные могут храниться.',
     );
     expect(localStorage.length).toBe(0);
     expect(readReportPreferences()).toMatchObject({
@@ -261,7 +265,7 @@ describe('optional demo account', () => {
     await user.click(within(panel).getByRole('button', { name: 'Сохранить настройки отчётов' }));
     expect(await within(panel).findByRole('status')).toHaveProperty(
       'textContent',
-      'Настройки сохранены для аккаунта в этом браузере.',
+      'Настройки сохранены.',
     );
     expect(readReportPreferences()).toMatchObject({ language: 'ru', autoSummary: false, authorized: true });
     expect(JSON.parse(localStorage.getItem('report-preferences:v1:preferences-owner')!)).toEqual({
@@ -337,6 +341,7 @@ describe('optional demo account', () => {
 
   it('shows a storage failure without enabling automatic requests', async () => {
     const user = userEvent.setup();
+    const showError = vi.spyOn(toast, 'error');
     fetchMock.mockResolvedValueOnce(response(200, { id: 'storage-owner', email: 'owner@example.org' }));
     setup('/account');
     await openPreferences();
@@ -346,10 +351,7 @@ describe('optional demo account', () => {
       throw new Error('Unavailable');
     });
     await user.click(screen.getByRole('button', { name: 'Сохранить настройки отчётов' }));
-    expect(await screen.findByRole('alert')).toHaveProperty(
-      'textContent',
-      'Не удалось сохранить настройки.',
-    );
+    expect(showError.mock.calls.map(([text]) => text)).toEqual(['Не удалось сохранить настройки.']);
     expect(readReportPreferences()).toMatchObject({
       language: 'original',
       autoSummary: false,
@@ -377,9 +379,9 @@ describe('optional demo account', () => {
     expect(screen.queryByRole('region', { name: 'Настройки отчётов' })).not.toBeInTheDocument();
     expect(localStorage.length).toBe(0);
   });
-  it('registers with same-origin cookie requests, clears cached data and logs out', async () => {
+  it('registers and verifies a server-accepted address with same-origin cookie requests, then logs out', async () => {
     const user = userEvent.setup();
-    const identity = { id: 'u1', email: 'test@example.org' };
+    const identity = { id: 'u1', email: 'test%tag@example.invalid' };
     let authenticated = false;
     fetchMock.mockImplementation(async (input, init) => {
       const path = String(input);
@@ -405,7 +407,20 @@ describe('optional demo account', () => {
     expect(screen.getByLabelText('Пароль')).toHaveAttribute('autocomplete', 'new-password');
     await user.type(screen.getByLabelText('Email'), identity.email);
     await user.type(screen.getByLabelText('Пароль'), 'long-unique-password');
-    await user.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
+    const submit = screen.getByRole('button', { name: 'Создать аккаунт' });
+    await user.click(submit);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Примите пользовательское соглашение, чтобы создать аккаунт.',
+    );
+    const agreement = screen.getByRole('checkbox', { name: 'Принимаю пользовательское соглашение' });
+    expect(agreement).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'Открыть текст соглашения' })).toHaveAttribute(
+      'href',
+      '/agreement',
+    );
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+    await user.click(agreement);
+    await user.click(submit);
     expect(await screen.findByText(identity.email)).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: 'Аккаунт' })).toBeVisible();
     expect(screen.queryByText(identity.id)).not.toBeInTheDocument();
@@ -439,18 +454,20 @@ describe('optional demo account', () => {
     expect(fetchMock.mock.calls.at(-1)![0]).toBe('/api/v1/auth/me');
     expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(2);
   });
-  it('describes the login password byte limits before rejecting an out-of-range password locally', async () => {
+  it('explains the login password byte limits when rejecting an out-of-range password locally', async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(response(401));
     setup('/login');
 
     const password = screen.getByLabelText('Пароль');
-    expect(password).toHaveAccessibleDescription(/От 12 до 128 байт UTF-8/);
+    expect(password).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(/От 12 до 128 байт UTF-8/)).not.toBeInTheDocument();
     await user.type(screen.getByLabelText('Email'), 'login@example.test');
     await user.type(password, 'too-short');
     await user.click(screen.getByRole('button', { name: 'Войти' }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/От 12 до 128 байт UTF-8/);
+    expect(screen.getByRole('alert')).toHaveTextContent('Пароль должен быть от 12 до 128 байт.');
+    expect(password).toHaveAccessibleDescription('Пароль должен быть от 12 до 128 байт.');
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
   });
   it.each([
@@ -467,7 +484,7 @@ describe('optional demo account', () => {
     await user.type(email, 'entry@example.test');
     await user.type(password, 'short');
     await user.click(submit);
-    expect(screen.getByRole('alert')).toHaveTextContent(/От 12 до 128 байт UTF-8/);
+    expect(screen.getByRole('alert')).toHaveTextContent('Пароль должен быть от 12 до 128 байт.');
 
     await user.type(email, 'x');
     expect(password).toHaveAttribute('aria-invalid', 'true');
@@ -477,11 +494,37 @@ describe('optional demo account', () => {
     await user.type(password, '-now-valid');
     expect(password).not.toHaveAttribute('aria-invalid');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(password).toHaveAccessibleDescription(/От 12 до 128 байт UTF-8/);
+    if (path === '/register') expect(password).toHaveAccessibleDescription(/12–128 байт/);
+    else expect(password).not.toHaveAccessibleDescription();
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+  });
+  it('masks the registration password and shows brief standards with a strength estimate', async () => {
+    fetchMock.mockResolvedValue(response(401));
+    const user = userEvent.setup();
+    setup('/register');
+    const password = screen.getByLabelText('Пароль');
+    expect(password).toHaveAttribute('type', 'password');
+    expect(screen.queryByText('Стандарты пароля')).not.toBeInTheDocument();
+    expect(screen.queryByText(/От 12 до 128 байт UTF-8/)).not.toBeInTheDocument();
+    await user.click(password);
+    const guide = screen.getByText('Стандарты пароля').closest('.demo-auth__password-guide')!;
+    expect(guide).toBeVisible();
+    expect(within(guide as HTMLElement).getByRole('status')).toHaveTextContent('Введите пароль');
+    await user.type(password, 'Strong-pass-2026!');
+    expect(within(guide as HTMLElement).getByRole('status')).toHaveTextContent('Надёжный пароль');
+    const lengthRule = within(guide as HTMLElement)
+      .getAllByRole('listitem')
+      .find((item) => item.textContent?.includes('12–128 байт'));
+    expect(lengthRule).toHaveAttribute('data-met');
+    await user.click(screen.getByRole('button', { name: 'Показать пароль' }));
+    expect(password).toHaveAttribute('type', 'text');
+    expect(screen.getByRole('button', { name: 'Скрыть пароль' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'Скрыть пароль' }));
+    expect(password).toHaveAttribute('type', 'password');
   });
   it('shows invalid credentials without storing the password and offers guest demo', async () => {
     const user = userEvent.setup();
+    const showError = vi.spyOn(toast, 'error');
     fetchMock.mockResolvedValueOnce(response(401)).mockResolvedValueOnce(response(401));
     setup('/login');
     expect(screen.getByRole('heading', { level: 1, name: 'Вход' })).toBeVisible();
@@ -490,7 +533,10 @@ describe('optional demo account', () => {
     await user.type(screen.getByLabelText('Email'), 'test@example.org');
     await user.type(screen.getByLabelText('Пароль'), 'long-unique-password');
     await user.click(screen.getByRole('button', { name: 'Войти' }));
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Неверный email или пароль.');
+    await waitFor(() =>
+      expect(showError.mock.calls.map(([text]) => text)).toEqual(['Неверный email или пароль.']),
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     const demo = screen.getByRole('link', { name: 'Посмотреть пример без входа' });
     expect(demo).toBeVisible();
     expect(demo).toHaveAttribute('href', '/demo/scans');
@@ -498,20 +544,20 @@ describe('optional demo account', () => {
     expect(screen.queryByRole('combobox')).toBeNull();
   });
   it.each(['network', '503'])(
-    'keeps account verification failure %s closed locally without logging out, then retries manually',
+    'keeps account verification failure %s closed locally without logging out, then rechecks on focus',
     async (failure) => {
-      const user = userEvent.setup();
+      const showError = vi.spyOn(toast, 'error');
+      focusManager.setFocused(false);
       const identity = { id: 'retry-owner', email: 'retry@example.org' };
       if (failure === 'network') fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
       else fetchMock.mockResolvedValueOnce(response(503));
       fetchMock.mockResolvedValueOnce(response(200, identity));
       const client = setup('/account');
       client.setQueryData(['live-scans', 0, 'retry-owner', 'private-snapshot'], { secret: 'must clear' });
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Данные скрыты до успешной проверки. Выход из аккаунта не выполнялся.',
+      await waitFor(() =>
+        expect(showError.mock.calls.map(([text]) => text)).toEqual(['Не удалось проверить вход.']),
       );
       expect(screen.getByRole('heading', { level: 1, name: 'Аккаунт' })).toBeVisible();
-      expect(screen.getByRole('heading', { level: 2, name: 'Не удалось проверить вход' })).toBeVisible();
       expect(screen.queryByText(identity.email)).not.toBeInTheDocument();
       expect(
         screen.queryByRole('combobox', { name: 'Язык исходных описаний уязвимостей' }),
@@ -519,7 +565,7 @@ describe('optional demo account', () => {
       expect(screen.queryByRole('button', { name: 'Выйти из аккаунта' })).not.toBeInTheDocument();
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(scanSession().subject).toBeNull();
-      await user.click(screen.getByRole('button', { name: 'Повторить проверку сессии' }));
+      act(() => focusManager.setFocused(true));
       expect(await screen.findByText(identity.email)).toBeVisible();
       expect(screen.queryByText(identity.id)).not.toBeInTheDocument();
       expect(scanSession().subject).toBe(identity.id);

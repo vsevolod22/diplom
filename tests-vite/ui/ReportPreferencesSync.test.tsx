@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { SITE_AGREEMENT_STORAGE_KEY, SITE_AGREEMENT_VERSION } from '@/app/agreement/acceptance';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 import { readReportPreferencesSyncStatus } from '@/shared/api/preferences/reportPreferences';
@@ -39,6 +40,7 @@ afterEach(() => {
   cleanup();
   transitionScanSession(null, sessionClient, true);
   sessionClient.clear();
+  localStorage.removeItem(SITE_AGREEMENT_STORAGE_KEY);
   window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
 });
@@ -47,6 +49,7 @@ it('syncs report preferences only while a matching route is mounted', () => {
   const fetchMock = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
   vi.stubGlobal('fetch', fetchMock);
   window.history.replaceState(null, '', '/account');
+  localStorage.setItem(SITE_AGREEMENT_STORAGE_KEY, SITE_AGREEMENT_VERSION);
   transitionScanSession('preferences-owner', sessionClient, true);
   expect(readReportPreferencesSyncStatus()).toBe('inactive');
   expect(fetchMock).not.toHaveBeenCalled();

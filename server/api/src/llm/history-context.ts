@@ -2,7 +2,7 @@ import { HISTORY, bytes, chatReportSourcesFit, contextLimit, hashValue, type His
 import type { LlmPolicy } from './policy.js';
 import { prepareHistory } from './prepared-request.js';
 import type { ReportContext, SafeFinding } from './report-context.js';
-import { compareFindings, mandatoryFinding } from './summary-context.js';
+import { SOURCE_ALL_FINDINGS_LIMIT, SOURCE_ALL_SELECTION_STRATEGY, compareFindings, mandatoryFinding } from './summary-context.js';
 
 export type HistoryContext = { version: string; report: ReportContext; history: {
   epoch: string; revision: number; userTurns: unknown[]; decisions: unknown[]; optionalExplanations: unknown[] };
@@ -14,16 +14,23 @@ export function selectHistoryContext(report: ReportContext, head: HistoryHead, q
 export function selectPreparedHistory<T extends { reserve: { input: number } }>(report: ReportContext, head: HistoryHead,
   question: string, maxFindings: number, inputCeiling: number, prepare: (context: HistoryContext) => T,
     maxCitations: number = HISTORY.citations) {
+  const sourceAll = report.sourceSelection === 'all';
   const required = report.findings.filter(mandatory);
-  if (required.length > maxFindings) return contextLimit();
+  const limit = sourceAll ? Math.min(maxFindings, SOURCE_ALL_FINDINGS_LIMIT) : maxFindings;
+  if (required.length > limit) return contextLimit();
   const words = question.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter(w => w.length > 2).slice(0, 64);
   const score = (f: SafeFinding) => words.reduce((n, w) => n + Number(JSON.stringify(f).toLowerCase().includes(w)), 0);
   const optional = report.findings.filter(f => !mandatory(f)).sort((a, b) => score(b) - score(a) || compareFindings(a, b));
-  let count = Math.min(16, optional.length, maxFindings - required.length), recent = Math.min(4, head.turns.length);
+  let count = Math.min(16, optional.length, limit - required.length), recent = Math.min(4, head.turns.length);
   for (;;) {
     const findings = [...required, ...optional.slice(0, count)].sort((a, b) => a.findingId.localeCompare(b.findingId));
         if (!findings.length) return contextLimit();
-    const context: HistoryContext = { version: HISTORY.version, report: { ...report, findings }, question,
+    const selectedReport = report.sourceSelection === 'all' ? { ...report, findings, contextSelection: {
+      totalFindings: report.findingCount, selectedFindings: findings.length,
+      omittedFindings: report.findingCount - findings.length, strategy: SOURCE_ALL_SELECTION_STRATEGY,
+      selectedFindingIds: findings.map(f => f.findingId),
+    } } : { ...report, findings };
+    const context: HistoryContext = { version: HISTORY.version, report: selectedReport, question,
       history: { epoch: head.epoch, revision: head.revision,
         // All user content is conservatively decision-bearing. Age never excludes it.
         userTurns: head.turns.map(t => ({ id: t.id, text: t.question, report: t.report,

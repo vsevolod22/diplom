@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Public-only trust/lifecycle. A v1 binding is migrated only by the explicit
-// coordinated provision command; ordinary refresh never adopts LOCAL state.
+// provision command; the unpinned v1 profile uses explicit first activation.
 import * as fs from 'node:fs';
 import {
   createHash,
@@ -240,11 +240,40 @@ function directoryFence(path, mode) {
   };
 }
 function releaseFences(cve) {
-  return [
+  const files = [
     ['descriptor.json', 4096],
     ['descriptor.sig', 64],
     ['db/metadata.json', 4096],
   ].map(([name, cap]) => fileFence(join(cve.releaseHostDir, name), cap, 0o444));
+  for (const name of ['bundle.bin', 'db/trivy.db']) {
+    const stamp = () => {
+      const s = fs.lstatSync(join(cve.releaseHostDir, name), { bigint: true });
+      safe(s.isFile() && s.nlink === 1n && s.uid === BigInt(process.getuid()) && (s.mode & 0o7777n) === 0o444n);
+      return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].map(String);
+    };
+    const before = stamp();
+    files.push({ verify() { safe(equal(before, stamp())); } });
+  }
+  return [
+    directoryFence(cve.releaseHostDir, 0o555),
+    directoryFence(join(cve.releaseHostDir, 'db'), 0o555),
+    ...files,
+  ];
+}
+function readActiveDescriptor(paths, current, cve) {
+  const bytes = readBounded(join(cve.releaseHostDir, 'descriptor.json'), 4096, 0o444);
+  const descriptor = JSON.parse(bytes);
+  safe(
+    HEX.test(descriptor.dbSha256) &&
+      descriptor.manifestDigest === current.manifestDigest &&
+      descriptor.artifactSha256 === current.artifactSha256 &&
+      descriptor.signer === 'local-db-operator-v1' &&
+      descriptor.source === `ghcr.io/aquasecurity/trivy-db@${current.manifestDigest}` &&
+      descriptor.schemaVersion === 2 &&
+      verifySignature(null, Buffer.from(bytes), publicKey(paths, current.publicKeySha256),
+        readSignature(join(cve.releaseHostDir, 'descriptor.sig'))),
+  );
+  return descriptor;
 }
 function one(resources, name) {
   const rows = resources.containers.filter((c) => role(c) === name);
@@ -286,11 +315,12 @@ function sameEpoch(a, b) {
 // Public ledger schema 15, not the LOCAL v14 predicate. Pending outbox, delayed
 // retries, cancelled-but-leased attempts all block. No ScanLedger constructor,
 // RW open, schema migration, cancellation or lease expiry manipulation.
+export const PUBLIC_DRAIN_COUNTS_SQL = "SELECT (SELECT count(*) FROM scans WHERE state IN ('queued','running')) AS jobs,(SELECT count(*) FROM outbox WHERE delivered_at IS NULL) AS outbox,(SELECT count(*) FROM outbox WHERE lease_until IS NOT NULL OR lease_token IS NOT NULL) AS leases";
 export const PUBLIC_DRAIN_PROBE = `const DB=require('better-sqlite3');
 const db=new DB('/data/ledger.sqlite',{readonly:true,fileMustExist:true,timeout:2000});
 try {db.pragma('query_only = ON');db.exec('BEGIN');
 if(db.pragma('user_version',{simple:true})!==15)throw Error('schema');
-const r=db.prepare("SELECT (SELECT count(*) FROM scans WHERE state IN ('queued','running')) AS jobs,(SELECT count(*) FROM outbox WHERE delivered_at IS NULL) AS outbox,(SELECT count(*) FROM outbox WHERE lease_until IS NOT NULL OR lease_token IS NOT NULL) AS leases").get();
+ const r=db.prepare(${JSON.stringify(PUBLIC_DRAIN_COUNTS_SQL)}).get();
 if(!Object.values(r).every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('count');
 db.exec('ROLLBACK');console.log(JSON.stringify(r));}finally{db.close();}`;
 // Public worker intentionally does not emit nginx-local.ready. chainReady checks
@@ -426,7 +456,9 @@ export async function refreshPublicCve(
   const remaining = (cap) => cveTimeout(cap, deadline, now());
   try {
     const migrating = argv.length === 2 && argv[0] === '--migrate-v1' && /^[a-f0-9]{32}$/.test(argv[1]);
-    safe(equal(argv, []) || equal(argv, ['--stage-only']) || migrating);
+    const bootstrap = equal(argv, ['--bootstrap']) || equal(argv, ['--bootstrap', '--stage-only']);
+    const stageOnly = equal(argv, ['--stage-only']) || equal(argv, ['--bootstrap', '--stage-only']);
+    safe(equal(argv, []) || stageOnly || migrating || bootstrap);
     requirePublicIntegration(integration);
     await integration.assertCompatible(root); // source compatibility/history, no LOCAL access
     const paths = publicPaths(root);
@@ -459,51 +491,37 @@ export async function refreshPublicCve(
       '.compose.images.pending',
     ])
       safe(!present(join(paths.stand, name)));
-    const migration = migrating
-      ? (await import('./public-cve-provision.mjs')).loadMigrationPlan(root, argv[1])
-      : null;
-    const { current, cve } = migration ?? loadPublicBinding(root);
+    const provision = migrating || bootstrap ? await import('./public-cve-provision.mjs') : null;
+    const migration = migrating ? provision.loadMigrationPlan(root, argv[1]) : null;
+    const profile = fileFence(paths.profile, 4096);
+    if (bootstrap) safe(profile.bytes === json({ version: 1, project: PROJECT, cve: null }));
+    const { current, cve } = bootstrap ? { current: null, cve: null } : migration ?? loadPublicBinding(root);
+    const overlay = cve ? fileFence(paths.overlay, 16384) : { verify() { safe(!present(paths.overlay)); } };
+    overlay.verify();
     const runtime = await loadCveRuntime(root);
-    const profile = fileFence(paths.profile, 4096),
-      overlay = fileFence(paths.overlay, 16384);
     const pinsFile = fileFence(paths.pins, 16384),
       jwt = fileFence(join(paths.stand, 'scan-jwt'), 96);
     safe(/^[a-f0-9]{96}(?![\s\S])/.test(jwt.bytes));
-    const trust = fileFence(cve.publicKeyPath, 8192, 0o444),
-      oldFiles = [
+    const oldFiles = cve
+      ? [
+        fileFence(cve.publicKeyPath, 8192, 0o444),
         directoryFence(paths.trust, 0o700),
         directoryFence(paths.releases, 0o700),
-        directoryFence(cve.releaseHostDir, 0o555),
-        directoryFence(join(cve.releaseHostDir, 'db'), 0o555),
         ...releaseFences(cve),
-      ];
+      ] : [];
+    const candidateFiles = [];
     const cas = () => {
       lock.verify();
       runtime.verify();
       migration?.verify();
-      [profile, overlay, pinsFile, jwt, trust, ...oldFiles, ...records.values()].forEach((f) => f.verify());
+      [profile, overlay, pinsFile, jwt, ...oldFiles, ...candidateFiles, ...records.values()].forEach((f) => f.verify());
     };
-    const oldDescriptor = JSON.parse(readBounded(join(cve.releaseHostDir, 'descriptor.json'), 4096, 0o444));
-    safe(
-      HEX.test(oldDescriptor.dbSha256) &&
-        oldDescriptor.manifestDigest === current.manifestDigest &&
-        oldDescriptor.artifactSha256 === current.artifactSha256 &&
-        oldDescriptor.signer === 'local-db-operator-v1' &&
-        oldDescriptor.source === `ghcr.io/aquasecurity/trivy-db@${current.manifestDigest}` &&
-        oldDescriptor.schemaVersion === 2 &&
-        verifySignature(
-          null,
-          Buffer.from(readBounded(join(cve.releaseHostDir, 'descriptor.json'), 4096, 0o444)),
-          publicKey(paths, current.publicKeySha256),
-          readSignature(join(cve.releaseHostDir, 'descriptor.sig')),
-        ),
-    );
+    const oldDescriptor = cve ? readActiveDescriptor(paths, current, cve) : null;
     const child = (exe, args, cap) => {
       cas();
       return run(exe, args, { cwd: root, env: childEnvironment(), timeout: remaining(cap) });
     };
-    const keys = { publicPath: cve.publicKeyPath, publicKeySha256: current.publicKeySha256 };
-    const verify = async (release, pins, anchor = keys) =>
+    const verify = async (release, pins, anchor) =>
       verifiedOutput(
         await child(process.execPath, verifierArguments(root, release, anchor, pins), 120_000),
         pins,
@@ -534,9 +552,10 @@ export async function refreshPublicCve(
       const found = /^Review upstream tag :2, then download by digest: (sha256:[a-f0-9]{64})\r?\n$/.exec(discovered);
       safe(found);
       manifest = found[1];
-      if (manifest === current.manifestDigest) {
+      if (manifest === current?.manifestDigest) {
         mark('verify-current');
-        await verify(cve.releaseHostDir, { ...current, dbSha256: oldDescriptor.dbSha256 });
+        await verify(cve.releaseHostDir, { ...current, dbSha256: oldDescriptor.dbSha256 },
+          { publicPath: cve.publicKeyPath, publicKeySha256: current.publicKeySha256 });
         cas();
         log('PUBLIC CVE unchanged; signature/hashes/freshness verified; no Docker or signing.');
         return { outcome: 'unchanged', manifest };
@@ -544,6 +563,14 @@ export async function refreshPublicCve(
       // Discovery/unchanged verification needs no preservation slot. A changed
       // candidate (including stage-only) must fit before any payload preparation.
       await reservePreservation();
+      if (bootstrap) {
+        directory(paths.trust, 0o700, true);
+        directory(paths.releases, 0o700, true);
+        oldFiles.push(directoryFence(paths.trust, 0o700), directoryFence(paths.releases, 0o700));
+        cas();
+        provision.preparePublicRefreshSigner(paths);
+        syncDirectory(paths.stand);
+      }
       const signerFile = fileFence(join(paths.trust, 'refresh-signer.json'), 4096);
       const signer = JSON.parse(signerFile.bytes);
       safe(
@@ -574,8 +601,9 @@ export async function refreshPublicCve(
         validateCandidate: (value) => validatePublicRelease(root, value),
       }));
     }
+    candidateFiles.push(...releaseFences(next));
     cas();
-    if (argv[0] === '--stage-only') {
+    if (stageOnly) {
       mark('preflight', 'preservation-capacity');
       earlyReservation.verify();
       cas();
@@ -691,13 +719,12 @@ export async function refreshPublicCve(
     writeExclusive(nextOverlay, json(cveOverlay(next)), 0o600);
     temporaryOverlay = fileFence(nextOverlay, 16384);
     records.set('candidate.cve.json', temporaryOverlay);
-    const compose = (args, prospective = false) => runtime.compose(args, { prospective });
     for (const [prospective, model, binding] of [
       [false, config, cve],
       [true, nextConfig, next],
     ]) {
       const rendered = JSON.parse(
-        await d(compose(['config', '--format', 'json'], prospective), {
+        await d(runtime.compose(['config', '--format', 'json'], { prospective, cve: Boolean(binding) }), {
           env: { ...env, SCAN_JWT_SECRET: CONFIG_SECRET },
         }),
       );
@@ -833,7 +860,7 @@ export async function refreshPublicCve(
       } while (true);
       await resumeWeb(config, cas);
       const after = await inventory(config);
-      runtime.storage(before, after);
+      runtime.storage(before, after, { ignoreBridgeAllocationStatus: true });
       runtime.membership(after);
       for (const prior of before.containers) {
         const observed = one(after, role(prior));
@@ -882,12 +909,7 @@ export async function refreshPublicCve(
     await writers();
     mark('verify');
     await verify(release, pins, candidateAnchor);
-    const candidateFiles = [
-      directoryFence(next.releaseHostDir, 0o555),
-      directoryFence(join(next.releaseHostDir, 'db'), 0o555),
-      ...releaseFences(next),
-    ];
-    candidateFiles.forEach((f) => f.verify());
+    cas();
     mark('activate');
     const pendingProfile = join(paths.stand, '.profile.pending'),
       pendingOverlay = join(paths.stand, '.compose.cve.pending');
@@ -910,7 +932,6 @@ export async function refreshPublicCve(
         newOverlay,
         pinsFile,
         jwt,
-        trust,
         ...oldFiles,
         ...candidateFiles,
         ...records.values(),
@@ -936,7 +957,7 @@ export async function refreshPublicCve(
                 '--input-type=module',
                 '-e',
                 name === 'api' && runtime.selection
-                  ? runtime.llm.PUBLIC_LLM_GATEWAY_PROBE + PUBLIC_READY_PROBE
+                  ? runtime.llm.publicLlmGatewayReadinessProbe(runtime.selection) + PUBLIC_READY_PROBE
                   : PUBLIC_READY_PROBE,
               ],
               { timeout: 120_000 },
@@ -957,7 +978,7 @@ export async function refreshPublicCve(
     const up = async (name) => {
       committedFence();
       record(`up-${name}.json`, { version: 1, project: PROJECT, phase: `up-${name}`, endpoint });
-      await d(compose(['up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--force-recreate', name]), {
+      await d(runtime.compose(['up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--force-recreate', name]), {
         env: { ...env, SCAN_JWT_SECRET: jwt.bytes },
         timeout: 120_000,
       });
@@ -1009,7 +1030,7 @@ export async function refreshPublicCve(
     await preservation.verify({ d, lock, endpoint, phase: 'after-api' });
     mark('readiness');
     const after = await inventory(nextConfig);
-    runtime.storage(before, after);
+    runtime.storage(before, after, { ignoreBridgeAllocationStatus: true });
     runtime.membership(after);
     const finalWorker = one(after, 'worker'),
       finalApi = one(after, 'api');
@@ -1023,7 +1044,7 @@ export async function refreshPublicCve(
       sameEpoch(prior, one(after, role(prior)));
     const resumedWeb = await resumeWeb(nextConfig, committedFence);
     const accepted = await inventory(nextConfig);
-    runtime.storage(before, accepted);
+    runtime.storage(before, accepted, { ignoreBridgeAllocationStatus: true });
     runtime.membership(accepted);
     sameEpoch(readyWorker, one(accepted, 'worker'));
     sameEpoch(readyApi, one(accepted, 'api'));

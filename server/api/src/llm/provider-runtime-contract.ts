@@ -26,6 +26,8 @@ export type RuntimeAttempt<T> = Readonly<{
 export type PreparedOperation<T> = Readonly<{
   hash: string; reserve: Vector;
   checkAdapter?: () => void;
+  // Read only: a dispatched attempt may have sent even without a usage receipt.
+  alreadySent?(ledger: QuotaLedger, binding: QuotaBindings): boolean;
   snapshot(ledger: QuotaLedger, binding: QuotaBindings): QuotaSnapshot;
   reserveAttempt(ledger: QuotaLedger, binding: QuotaBindings): RuntimeAttempt<T>;
 }>;

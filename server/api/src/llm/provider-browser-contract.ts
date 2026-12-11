@@ -1,5 +1,5 @@
 import type { OpenAiPolicy } from './openai-policy.js';
-import type { ModuleApiPolicy } from './moduleapi-policy.js';
+import type { ModuleApiModel, ModuleApiPolicy } from './moduleapi-policy.js';
 import { MODULEAPI_COST_BASIS } from './moduleapi-accounting.js';
 import type { QuotaPolicy } from './quota-policy.js';
 import { exact } from './response.js';
@@ -10,6 +10,7 @@ export const MODULEAPI_ESTIMATE_SOURCE = MODULEAPI_COST_BASIS;
 export const OPENROUTER_RECEIPT_SOURCE = 'server-validated-provider-reported-not-invoice';
 export const LEGACY_SCANNER_DATA = 'Sanitized scanner findings and coverage; no raw evidence or credentials.';
 export const PUBLIC_SCANNER_DATA = 'Sanitized scanner findings, package names, installed and reported fixed versions, and coverage; no raw evidence or credentials.';
+export const SOURCE_SCANNER_DATA = 'Sanitized GitHub source findings, package names, installed and reported fixed versions, scanner-provided impact summaries, and coverage; no raw evidence or credentials.';
 export const CHAT_SENT_DATA = 'Cleaned question, all user history/accepted decisions and selected findings with complete coverage.';
 export const PUBLIC_CHAT_SENT_DATA = 'Cleaned question, all retained user questions and accepted decisions, cited sources including from earlier reports, selected prior assistant replies, and selected current findings with complete coverage.';
 export const CHAT_LOCAL_RETENTION = 'Durable owner+scan history until separately authorized operator lifecycle; capacity can refuse; context cache only, not output cache.';
@@ -19,16 +20,16 @@ export type OpenAiDisclosure = {
   operatorApprovedRouting: true; providerComplianceNotProvenByDeclaration: true; zeroDataRetentionVerified: false;
   costBasis: typeof OPENAI_ESTIMATE_SOURCE;
   estimatedPrice: { unit: 'microUSD-per-million-tokens'; input: number; output: number };
-  data: typeof LEGACY_SCANNER_DATA | typeof PUBLIC_SCANNER_DATA;
+  data: typeof LEGACY_SCANNER_DATA | typeof PUBLIC_SCANNER_DATA | typeof SOURCE_SCANNER_DATA;
   lifetimeUserCostMicros?: number;
 } & ({ monetaryLimit: 'uncapped'; requestBudgetMicros: null; userBudgetMicros: null; scanBudgetMicros: null } |
   { monetaryLimit: 'capped'; requestBudgetMicros: number; userBudgetMicros: number; scanBudgetMicros: number });
 export type ModuleApiDisclosure = {
-  provider: 'ModuleAPI'; model: 'gpt-5.4-mini'; retention: 'unknown';
+  provider: 'ModuleAPI'; model: ModuleApiModel; retention: 'unknown';
   operatorApprovedRouting: true; providerComplianceNotProvenByDeclaration: true; zeroDataRetentionVerified: false;
   tariffVerified: false; costBasis: typeof MODULEAPI_ESTIMATE_SOURCE;
   estimatedPrice: { unit: 'microUSD-per-million-tokens'; input: number; output: number };
-  data: typeof LEGACY_SCANNER_DATA | typeof PUBLIC_SCANNER_DATA;
+  data: typeof LEGACY_SCANNER_DATA | typeof PUBLIC_SCANNER_DATA | typeof SOURCE_SCANNER_DATA;
   lifetimeUserCostMicros?: number;
 } & ({ monetaryLimit: 'uncapped'; requestBudgetMicros: null; userBudgetMicros: null; scanBudgetMicros: null } |
   { monetaryLimit: 'capped'; requestBudgetMicros: number; userBudgetMicros: number; scanBudgetMicros: number });
@@ -38,12 +39,13 @@ export type ChatReceipt = Readonly<{ input: number; output: number } & (
   { costMicros: number; source: typeof OPENAI_ESTIMATE_SOURCE } |
     { costMicros: number; source: typeof MODULEAPI_ESTIMATE_SOURCE })>;
 
-export function openAiDisclosure(policy: OpenAiPolicy, quota: QuotaPolicy, publicReport: boolean): OpenAiDisclosure {
+export function openAiDisclosure(policy: OpenAiPolicy, quota: QuotaPolicy, publicReport: boolean,
+  sourceReport = false): OpenAiDisclosure {
   const base: Omit<OpenAiDisclosure, 'monetaryLimit' | 'requestBudgetMicros' | 'userBudgetMicros' | 'scanBudgetMicros'> = { provider: 'OpenAI' as const, model: policy.model, retention: policy.retention,
     operatorApprovedRouting: true as const, providerComplianceNotProvenByDeclaration: true as const, zeroDataRetentionVerified: false as const,
     costBasis: OPENAI_ESTIMATE_SOURCE, estimatedPrice: { unit: 'microUSD-per-million-tokens' as const,
       input: policy.inputPriceMicrosPerMillion, output: policy.outputPriceMicrosPerMillion },
-    data: publicReport ? PUBLIC_SCANNER_DATA : LEGACY_SCANNER_DATA,
+    data: sourceReport ? SOURCE_SCANNER_DATA : publicReport ? PUBLIC_SCANNER_DATA : LEGACY_SCANNER_DATA,
     ...(quota.lifetimeUserCostMicros !== undefined ? { lifetimeUserCostMicros: quota.lifetimeUserCostMicros } : {}) };
   if (policy.monetaryLimit === 'uncapped' && quota.monetaryLimit === 'uncapped')
     return { ...base, monetaryLimit: 'uncapped', requestBudgetMicros: null, userBudgetMicros: null, scanBudgetMicros: null };
@@ -53,13 +55,14 @@ export function openAiDisclosure(policy: OpenAiPolicy, quota: QuotaPolicy, publi
   throw new Error('Incompatible accounting configuration');
 }
 
-export function moduleApiDisclosure(policy: ModuleApiPolicy, quota: QuotaPolicy, publicReport: boolean): ModuleApiDisclosure {
+export function moduleApiDisclosure(policy: ModuleApiPolicy, quota: QuotaPolicy, publicReport: boolean,
+  sourceReport = false): ModuleApiDisclosure {
   const base: Omit<ModuleApiDisclosure, 'monetaryLimit' | 'requestBudgetMicros' | 'userBudgetMicros' | 'scanBudgetMicros'> = { provider: 'ModuleAPI' as const, model: policy.model, retention: policy.retention,
     operatorApprovedRouting: true as const, providerComplianceNotProvenByDeclaration: true as const,
     zeroDataRetentionVerified: false as const, tariffVerified: false as const, costBasis: MODULEAPI_ESTIMATE_SOURCE,
     estimatedPrice: { unit: 'microUSD-per-million-tokens' as const,
       input: policy.inputPriceMicrosPerMillion, output: policy.outputPriceMicrosPerMillion },
-    data: publicReport ? PUBLIC_SCANNER_DATA : LEGACY_SCANNER_DATA,
+    data: sourceReport ? SOURCE_SCANNER_DATA : publicReport ? PUBLIC_SCANNER_DATA : LEGACY_SCANNER_DATA,
     ...(quota.lifetimeUserCostMicros !== undefined ? { lifetimeUserCostMicros: quota.lifetimeUserCostMicros } : {}) };
   if (policy.monetaryLimit === 'uncapped' && quota.monetaryLimit === 'uncapped')
     return { ...base, monetaryLimit: 'uncapped', requestBudgetMicros: null, userBudgetMicros: null, scanBudgetMicros: null };
@@ -100,7 +103,7 @@ export type ModuleApiReadiness = {
   status: 'setup-required' | 'locally-configured'; localReady: boolean; blockers: ModuleApiReadinessBlocker[];
   credential: 'unavailable' | 'environment-valid'; quota: 'available' | 'unavailable'; history: 'available' | 'unavailable';
   accounting: 'unavailable' | 'configured'; costBasis: typeof MODULEAPI_ESTIMATE_SOURCE;
-  provider: { name: 'ModuleAPI'; model: 'gpt-5.4-mini' | null;
+  provider: { name: 'ModuleAPI'; model: ModuleApiModel | null;
     status: 'configured-unprobed' | 'configuration-unavailable'; liveVerified: false;
     retention: 'unknown'; operatorApprovedRouting: true; zeroDataRetentionVerified: false; tariffVerified: false };
   generationVerified: false; requiresConsent: true; acceptsCredentials: false; setupAction: 'operator-server-environment-configuration';

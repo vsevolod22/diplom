@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render as renderUi, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import type { ReactNode } from 'react';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { createAuthorizedScanTransport } from '@/shared/api/scans/httpScanTransport';
@@ -27,7 +28,7 @@ let queryClient: QueryClient;
 function render(ui: ReactNode) {
   const view = renderUi(ui, { wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider> });
   // Exercise disclosed inventory and filters through the same summaries as a user.
-  for (const summary of screen.queryAllByText(/^(Состав образа · найти пакет и его версию|Фильтры и сортировка ·)/, { selector: 'summary' })) {
+  for (const summary of screen.queryAllByText(/^(Пакеты образа \(SBOM\)$|Фильтры и сортировка ·)/, { selector: 'summary' })) {
     if (!summary.closest('details')!.open) fireEvent.click(summary);
   }
   return view;
@@ -40,6 +41,7 @@ beforeEach(() => {
   requests = [];
   overrides = [];
   secretOverride = null;
+  vi.spyOn(toast, 'error');
   // Closed synthetic endpoint dispatcher; unexpected requests fail instead of reaching any network.
   vi.stubGlobal('fetch', vi.fn(async (path: string, options: RequestInit) => {
     const url = new URL(path, 'https://synthetic.invalid');
@@ -97,6 +99,16 @@ const cvePager = () => within(cve().getByRole('navigation', { name: 'Пагин�
 const next = async () => { fireEvent.click(cvePager().getByRole('button', { name: 'Следующая страница' })); await screen.findByText('CVE-2026-1007'); };
 const retry = () => fireEvent.click(cve().getByRole('button', { name: 'Повторить загрузку Уязвимости' }));
 const lastVulnRequest = () => requests.filter(url => url.pathname.endsWith('/vuln')).at(-1)!;
+const previousPage = 'Показана предыдущая страница';
+const confirmationError = 'Не удалось подтвердить страницу отчёта.';
+const loadError = 'Не удалось загрузить страницу.';
+const replayError = 'Содержимое отчёта изменилось. Начните с первой страницы.';
+const cursorError = 'Переход устарел. Начните с первой страницы.';
+async function expectPageToast(message: string, label = 'Уязвимости') {
+  const notify = vi.mocked(toast.error);
+  await waitFor(() => expect(notify).toHaveBeenLastCalledWith(`${label}: ${message}`, { closeButton: true }));
+  notify.mockClear();
+}
 
 describe('actual parser → opt-in HTTP transport → sections / dual cursor pagers', () => {
   it('loads all saved cancelled datasets, pages them independently and reloads without discarding results', async () => {
@@ -129,7 +141,9 @@ describe('actual parser → opt-in HTTP transport → sections / dual cursor pag
     expect(requests[0].pathname.endsWith(check === 'secret' ? '/results' : `/${check}`)).toBe(true);
     for (const absent of (['secret', 'sbom', 'vuln'] as const).filter(kind => kind !== check)) {
       const label = absent === 'secret' ? 'Возможные секреты' : absent === 'sbom' ? 'Пакеты SBOM' : 'Результаты Уязвимости';
-      expect(within(screen.getByLabelText(label)).getByText(/не сохранён/)).toHaveTextContent(/неизвестно/);
+      const report = within(screen.getByLabelText(label));
+      expect(report.getByText(/не сохранён/)).toBeInTheDocument();
+      expect(report.queryByText(/(Совпадений во всём отчёте|Подтверждённый итог).*: 0/)).not.toBeInTheDocument();
     }
     expect(screen.queryByText(/Ожидаем результат Уязвимости/)).not.toBeInTheDocument();
   });
@@ -137,7 +151,8 @@ describe('actual parser → opt-in HTTP transport → sections / dual cursor pag
     overrides.push(wire => json({ outcome: 'failed', coverage: 'image', errorCode: 'SCAN_TIMEOUT', findings: [], nextCursor: null,
       page: { ...wire.page, returnedCount: 0, totalCount: null, matchedCount: null } }));
     mount(['vuln'], { ...status, state: 'cancelled', perCheck: { vuln: { check: 'vuln', coverage: 'image', outcome: 'failed', errorCode: 'SCAN_TIMEOUT' } } });
-    await screen.findByText('Не удалось проверить уязвимости');
+    await screen.findByText(/Превышено время выполнения проверки/);
+    expect(cve().getByText('Итог неизвестен')).toBeVisible();
     expect(requests).toHaveLength(1);
     expect(screen.queryByText(/0 находок в выполненной|Совпадений во всём отчёте Уязвимости: 0|Всего находок в проверенной области:/)).not.toBeInTheDocument();
   });
@@ -145,7 +160,6 @@ describe('actual parser → opt-in HTTP transport → sections / dual cursor pag
     mount(['secret', 'sbom', 'vuln'], { ...status, state: 'cancelled', perCheck: { secret: null, sbom: null, vuln: null } });
     expect(requests).toHaveLength(0);
     expect(screen.getAllByText(/не сохранён/)).toHaveLength(3);
-    for (const message of screen.getAllByText(/не сохранён/)) expect(message).toHaveTextContent(/неизвестно/);
     expect(screen.queryByText(/Совпадений во всём отчёте|Всего находок в проверенной области|0 находок/)).not.toBeInTheDocument();
   });
   it('preserves dual seven-row CVE pagers and independent SBOM page-size5 cursor reset, ranges and totals', async () => {
@@ -186,12 +200,13 @@ describe('actual parser → opt-in HTTP transport → sections / dual cursor pag
     await screen.findByText('CVE-2026-1000');
     fireEvent.click(cve().getByRole('button', { name: 'Высокие и критические' }));
     await waitFor(() => expect(cve().getByText('Совпадений во всём отчёте Уязвимости: 20')).toBeVisible());
-    expect(cve().getByText(/Всего находок в проверенной области:/)).toHaveTextContent('30');
+    expect(cve().getByText('Полный итог Уязвимости: 30')).toBeVisible();
     expect(cve().getAllByRole('navigation')).toHaveLength(2);
     expect(cvePager().getByRole('button', { name: 'Страница 3' })).toBeEnabled();
     await chooseScanSelect(cve().getByLabelText('Уровень опасности · Уязвимости'), 'Не определён');
-    await cve().findByText(/По выбранному фильтру находок нет/);
-    expect(cve().getByText('Совпадений во всём отчёте Уязвимости: 0')).toBeVisible();
+    expect(await cve().findByText('Совпадений во всём отчёте Уязвимости: 0')).toBeVisible();
+    expect(cve().getByText('Полный итог Уязвимости: 30')).toBeVisible();
+    expect(cve().getByRole('list', { name: 'Находки Уязвимости' })).toBeEmptyDOMElement();
     expect(cve().queryAllByRole('navigation')).toHaveLength(0);
     expect(cve().queryByText(/0 находок в выполненной/)).not.toBeInTheDocument();
   });
@@ -256,7 +271,7 @@ describe('actual parser → opt-in HTTP transport → sections / dual cursor pag
     mount(); await screen.findByText('CVE-2026-1000');
     overrides.push(() => json({ errorCode }, Number(code)));
     fireEvent.click(cvePager().getByRole('button', { name: 'Следующая страница' }));
-    await cve().findByRole('alert');
+    await expectPageToast(cursorError);
     expect(cve().queryByText('CVE-2026-1000')).not.toBeInTheDocument();
     expect(cve().queryAllByRole('navigation')).toHaveLength(0);
     retry(); await screen.findByText('CVE-2026-1000');
@@ -265,47 +280,61 @@ describe('actual parser → opt-in HTTP transport → sections / dual cursor pag
   it('ordinary503 retains last confirmed rows and retries attempted opaque cursor; selection after error resets first', async () => {
     mount(); await screen.findByText('CVE-2026-1000');
     overrides.push(() => json({}, 503));
-    fireEvent.click(cvePager().getByRole('button', { name: 'Следующая страница' }));
-    await cve().findByRole('alert');
+    const advance = cvePager().getByRole('button', { name: 'Следующая страница' });
+    fireEvent.click(advance);
+    await expectPageToast(loadError);
+    expect(cve().getByText(previousPage)).toBeVisible();
     expect(cve().getByText('CVE-2026-1000')).toBeVisible();
-    retry(); await screen.findByText('CVE-2026-1007');
+    expect(cve().queryByRole('button', { name: 'Повторить загрузку Уязвимости' })).not.toBeInTheDocument();
+    fireEvent.click(advance);
+    await screen.findByText('CVE-2026-1007');
     expect(lastVulnRequest().searchParams.get('cursor')).toBe(vulnCursor(7));
     overrides.push(() => json({}, 503));
     fireEvent.click(cvePager().getByRole('button', { name: 'Предыдущая страница' }));
-    await cve().findByRole('alert');
+    await expectPageToast(loadError);
     await chooseScanSelect(cve().getByLabelText('Сортировка · Уязвимости'), 'Сначала низкие');
     await cve().findByText('Строки 1–7');
     expect(cve().getByText('CVE-2026-1029')).toBeVisible();
     expect(lastVulnRequest().searchParams.get('sort')).toBe('severity:asc');
     expect(lastVulnRequest().searchParams.has('cursor')).toBe(false);
-    expect(cve().queryByRole('alert')).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
   });
   it('C4 remains content-only last-confirmed historical retention; failed recovery retains it, selection discards it', async () => {
     mount(); await screen.findByText('CVE-2026-1000'); await next();
     overrides.push(wire => json({ ...wire, findings: wire.findings.map((item, index) => index === 0 ? { ...item, fixedVersion: '9.9' } : item) }));
     fireEvent.click(cvePager().getByRole('button', { name: 'Предыдущая страница' }));
-    await cve().findByText(/Сохранён прежний подтверждённый снимок/);
+    await expectPageToast(replayError);
+    expect(cve().getByText(previousPage)).toBeVisible();
     expect(cve().getByText('CVE-2026-1007')).toBeVisible();
     expect(cvePager().getByRole('button', { name: 'Предыдущая страница' })).toBeDisabled();
-    overrides.push(() => json({}, 503)); retry(); await cve().findByRole('alert');
+    overrides.push(() => json({}, 503)); retry(); await expectPageToast(loadError);
     expect(cve().getByText('CVE-2026-1007')).toBeVisible();
     expect(lastVulnRequest().searchParams.has('cursor')).toBe(false);
     fireEvent.click(cve().getByRole('button', { name: 'Высокие и критические' }));
     expect(cve().queryByText('CVE-2026-1007')).not.toBeInTheDocument();
     await screen.findByText('CVE-2026-1000');
-    expect(cve().queryByText(/Сохранён прежний подтверждённый снимок/)).not.toBeInTheDocument();
+    expect(cve().queryByText(previousPage)).not.toBeInTheDocument();
     expect(lastVulnRequest().searchParams.has('cursor')).toBe(false);
   });
-  it.each(['metadata', 'access', 'stale', 'query', 'invalid-json'])('clears even retained C4 historical snapshot on %s failure', async mode => {
+  it.each(['metadata', 'access', 'stale', 'query', 'invalid-json'] as const)('clears even retained C4 historical snapshot on %s failure', async mode => {
     mount(); await screen.findByText('CVE-2026-1000'); await next();
     overrides.push(wire => json({ ...wire, findings: wire.findings.map((item, index) => index === 0 ? { ...item, fixedVersion: '9.9' } : item) }));
     fireEvent.click(cvePager().getByRole('button', { name: 'Предыдущая страница' }));
-    await cve().findByText(/Сохранён прежний подтверждённый снимок/);
+    await expectPageToast(replayError);
+    expect(cve().getByText(previousPage)).toBeVisible();
     overrides.push(wire => mode === 'access' ? json({}, 403) : mode === 'stale' ? json({ errorCode: 'REPORT_CURSOR_STALE' }, 409) : mode === 'query' ? json({ errorCode: 'REPORT_CURSOR_QUERY_MISMATCH' }, 400) : mode === 'invalid-json' ? new Response('{bad-json') : json({ ...wire, page: { ...wire.page, version: 2 } }));
     retry();
-    await waitFor(() => expect(cve().queryByText('CVE-2026-1007')).not.toBeInTheDocument());
+    const messages = {
+      metadata: confirmationError,
+      access: 'Доступ к отчёту утрачен.',
+      stale: cursorError,
+      query: cursorError,
+      'invalid-json': confirmationError,
+    };
+    await expectPageToast(messages[mode]);
+    expect(cve().queryByText('CVE-2026-1007')).not.toBeInTheDocument();
     expect(cve().queryAllByRole('navigation')).toHaveLength(0);
-    expect(cve().queryByText(/Сохранён прежний подтверждённый снимок/)).not.toBeInTheDocument();
+    expect(cve().queryByText(previousPage)).not.toBeInTheDocument();
     if (mode !== 'access') { retry(); await screen.findByText('CVE-2026-1000'); expect(lastVulnRequest().searchParams.has('cursor')).toBe(false); }
   });
   it('does not downgrade malformed v2 on revisited cursor; strictly clears and first-recovers', async () => {
@@ -316,7 +345,7 @@ describe('actual parser → opt-in HTTP transport → sections / dual cursor pag
     overrides.push(wire => json({ ...wire, ...evidence })); await next();
     overrides.push(wire => json({ ...wire, ...evidence, dbPolicy: null }));
     fireEvent.click(cvePager().getByRole('button', { name: 'Предыдущая страница' }));
-    await cve().findByRole('alert');
+    await expectPageToast(confirmationError);
     expect(cve().queryByText('CVE-2026-1007')).not.toBeInTheDocument();
     overrides.push(wire => json({ ...wire, ...evidence })); retry(); await screen.findByText('CVE-2026-1000');
     expect(lastVulnRequest().searchParams.has('cursor')).toBe(false);
@@ -324,7 +353,7 @@ describe('actual parser → opt-in HTTP transport → sections / dual cursor pag
   it('unchanged Back/forward revisit and subject-remount isolation preserve existing fences', async () => {
     const mounted = mount(); await screen.findByText('CVE-2026-1000'); await next();
     fireEvent.click(cvePager().getByRole('button', { name: 'Предыдущая страница' })); await screen.findByText('CVE-2026-1000');
-    await next(); expect(cve().queryByRole('alert')).not.toBeInTheDocument();
+    await next(); expect(toast.error).not.toHaveBeenCalled();
     mounted.rerender(<ScanReportSections {...mounted.props} scope={['other-synthetic', 2]} />);
     expect(cve().queryByText('CVE-2026-1007')).not.toBeInTheDocument();
     await screen.findByText('CVE-2026-1000'); expect(lastVulnRequest().searchParams.has('cursor')).toBe(false);
@@ -340,7 +369,7 @@ describe('actual parser → opt-in HTTP transport → sections / dual cursor pag
     overrides.push(() => json({}, 503));
     fireEvent.click(cve().getByRole('button', { name: 'Высокие и критические' }));
     expect(cve().queryByText('CVE-2026-1007')).not.toBeInTheDocument();
-    await cve().findByRole('alert');
+    await expectPageToast(loadError);
     expect(cve().queryAllByRole('navigation')).toHaveLength(0);
     expect(lastVulnRequest().searchParams.has('cursor')).toBe(false);
     fireEvent.click(cve().getByRole('button', { name: 'Высокие и критические' }));
@@ -377,7 +406,8 @@ describe('actual parser → opt-in HTTP transport → sections / dual cursor pag
     await secrets.findByText('ID: secret-26');
     secretOverride = wire => json({ ...wire, findings: wire.findings.map((item, index) => index === 0 ? { ...item, line: 123 } : item) });
     fireEvent.click(secrets.getByRole('button', { name: 'Назад · Возможные секреты · сверху' }));
-    await secrets.findByText(/Сохранён прежний подтверждённый снимок/);
+    await expectPageToast(replayError, 'Возможные секреты');
+    expect(secrets.getByText(previousPage)).toBeVisible();
     const retainedId = secrets.getByText('ID: secret-26');
         fireEvent.click(within(retainedId.closest('li')!).getByText('Подробности · правило и место находки', { selector: 'summary' }));
         expect(retainedId).toBeVisible();
@@ -385,31 +415,38 @@ describe('actual parser → opt-in HTTP transport → sections / dual cursor pag
     await chooseScanSelect(secrets.getByLabelText('Номер строки'), 'Известен');
     expect(secrets.queryByText('ID: secret-26')).not.toBeInTheDocument();
     await secrets.findByText('ID: secret-1');
-    expect(secrets.queryByText(/Сохранён прежний подтверждённый снимок/)).not.toBeInTheDocument();
+    expect(secrets.queryByText(previousPage)).not.toBeInTheDocument();
     expect(requests.at(-1)?.searchParams.has('cursor')).toBe(false);
   });
   it('ordinary network failure retains confirmation and same-cursor retry', async () => {
     mount(); await screen.findByText('CVE-2026-1000');
     overrides.push(() => { throw new TypeError('Synthetic offline'); });
-    fireEvent.click(cvePager().getByRole('button', { name: 'Следующая страница' }));
-    await cve().findByRole('alert');
+    const advance = cvePager().getByRole('button', { name: 'Следующая страница' });
+    fireEvent.click(advance);
+    await expectPageToast(loadError);
     expect(cve().getByText('CVE-2026-1000')).toBeVisible();
-    retry(); await screen.findByText('CVE-2026-1007');
+    expect(cve().queryByRole('button', { name: 'Повторить загрузку Уязвимости' })).not.toBeInTheDocument();
+    fireEvent.click(advance);
+    await screen.findByText('CVE-2026-1007');
     expect(lastVulnRequest().searchParams.get('cursor')).toBe(vulnCursor(7));
   });
   it('unknown nonchecked totals do not become zero or no-match claims', async () => {
     overrides.push(() => json({ outcome: 'failed', coverage: 'image', errorCode: 'SCAN_FAILED', findings: [], nextCursor: null, page: meta({ limit: 7, returnedCount: 0, totalCount: null, matchedCount: null }) }));
     mount(['vuln'], { ...status, perCheck: { vuln: { check: 'vuln', coverage: 'image', outcome: 'failed', errorCode: 'SCAN_FAILED' } } });
-    await cve().findByText(/Не удалось проверить уязвимости/);
+    await cve().findByText(/Не удалось выполнить проверку/);
+    expect(cve().getByText('Итог неизвестен')).toBeVisible();
     expect(cve().queryAllByRole('navigation')).toHaveLength(0);
     expect(cve().queryByText(/Совпадений во всём отчёте Уязвимости: 0/)).not.toBeInTheDocument();
     expect(cve().queryByText(/По выбранному фильтру находок нет/)).not.toBeInTheDocument();
   });
   it('labels fixture controls unsupported and never sends view options', async () => {
+    const readSecrets = vi.spyOn(fixtureScanTransport, 'results');
     render(<ScanReportSections status={{ scanId: 'partial-demo', state: 'partial' }} transport={fixtureScanTransport} scope={['demo']} demo filter="all" onResetFilter={vi.fn()} />);
     await screen.findByText('Правило: SECRET_DETECTED · категория: secret');
-    expect(screen.getByText('Демонстрационные данные. Фильтры и размер страницы в этом режиме недоступны.')).toBeVisible();
+    expect(screen.queryByText('Фильтры и сортировка · Возможные секреты')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Строк на странице · Возможные секреты')).not.toBeInTheDocument();
+    expect(readSecrets).toHaveBeenCalled();
+    expect(readSecrets.mock.calls.every(([, , , query]) => query === undefined)).toBe(true);
     expect(requests).toHaveLength(0);
   });
 });

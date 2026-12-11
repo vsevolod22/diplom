@@ -66,7 +66,6 @@
 .scan-compare__demo {
   border-bottom: 1px solid var(--wb-line);
 }
-.scan-compare__demo small,
 .scan-compare__copy span {
   color: var(--wb-muted);
 }
@@ -147,7 +146,8 @@
   border-top: 1px solid var(--wb-line);
 }
 .scan-compare__passport-details summary,
-.scan-compare__group summary {
+.scan-compare__group summary,
+.scan-compare__help summary {
   min-height: 44px;
   padding: 10px 0;
   cursor: pointer;

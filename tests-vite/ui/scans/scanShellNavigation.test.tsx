@@ -35,15 +35,16 @@ function mountShell(demo: boolean, path: string, compact = false) {
 
 describe('ScanShell navigation destinations', () => {
   it.each([
-    { path: '/demo/scans', current: 'Мои проверки' },
+    { path: '/demo/scans', current: 'Примеры проверок' },
     { path: '/demo/scans/new', current: 'Новая проверка' },
+    { path: '/demo/scans/new/', current: 'Новая проверка' },
   ])('keeps demo destinations unique and exactly one current link at $path', ({ path, current }) => {
     const nav = mountShell(true, path);
     const links = within(nav).getAllByRole('link');
     const destinations = links.map(link => link.getAttribute('href'));
     expect(new Set(destinations).size).toBe(links.length);
     expect(destinations).toEqual(['/demo/scans', '/demo/scans/new']);
-    expect(within(nav).getByRole('link', { name: 'Мои проверки' })).toHaveAttribute('href', '/demo/scans');
+    expect(within(nav).getByRole('link', { name: 'Примеры проверок' })).toHaveAttribute('href', '/demo/scans');
     expect(within(nav).queryByRole('link', { name: 'Демо' })).not.toBeInTheDocument();
     expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
     expect(within(nav).getByRole('link', { name: current })).toHaveAttribute('aria-current', 'page');
@@ -79,7 +80,7 @@ describe('ScanShell navigation destinations', () => {
   });
 
   it.each([
-    { demo: true, path: '/demo/scans', current: 'Мои проверки' },
+    { demo: true, path: '/demo/scans', current: 'Примеры проверок' },
     { demo: true, path: '/demo/scans/new', current: 'Новая проверка' },
     { demo: false, path: '/scans', current: 'Мои проверки' },
     { demo: false, path: '/scans/new', current: 'Новая проверка' },
@@ -93,7 +94,7 @@ describe('ScanShell navigation destinations', () => {
     expect(within(nav).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
       `${prefix}/scans`, `${prefix}/scans/new`,
     ]);
-    expect(within(nav).getByRole('link', { name: 'Мои проверки' })).toHaveAttribute('href', `${prefix}/scans`);
+    expect(within(nav).getByRole('link', { name: demo ? 'Примеры проверок' : 'Мои проверки' })).toHaveAttribute('href', `${prefix}/scans`);
     expect(within(nav).getByRole('link', { name: 'Новая проверка' })).toHaveAttribute('href', `${prefix}/scans/new`);
     expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
     expect(within(nav).getByRole('link', { name: current })).toHaveAttribute('aria-current', 'page');
@@ -129,14 +130,17 @@ describe('ScanShell navigation destinations', () => {
       const brand = screen.getByRole('link', { name: 'OCI / VISION — на главную' });
       expect(brand).toHaveAttribute('href', '/');
       expect(brand).toBeVisible();
-      const listLink = within(nav).getByRole('link', { name: 'Мои проверки' });
+      const listLink = within(nav).getByRole('link', { name: demo ? 'Примеры проверок' : 'Мои проверки' });
       const newLink = within(nav).getByRole('link', { name: 'Новая проверка' });
       const accountLink = screen.getByRole('link', { name: 'Аккаунт' });
       expect(accountLink).toHaveAttribute('href', '/account');
       expect(accountLink).toBeVisible();
       if (demo) {
-        expect(screen.getByRole('note')).toHaveTextContent('Демо: вымышленные данные, не результат проверки вашего образа');
-        expect(screen.getByRole('note')).toBeVisible();
+        const badge = screen.getByRole('note');
+        expect(badge).toHaveTextContent(/^Демо$/);
+        expect(badge).toBeVisible();
+        expect(brand.closest('header')).toContainElement(badge);
+        expect(screen.queryByRole('link', { name: 'Демо' })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Выйти' })).not.toBeInTheDocument();
       } else {
         expect(screen.queryByRole('note')).not.toBeInTheDocument();

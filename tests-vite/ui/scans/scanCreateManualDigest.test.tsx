@@ -31,7 +31,7 @@ it('requires a single known repository, not a matching tag or the first of sever
 it.each([OLDER_IMAGE_PRESETS[0], pinnedExample])('selects only the known pinned reference on explicit application: $label', async ({ reference }) => {
   const input = manualInput();
   const digest = reference.split('@')[1];
-  const consent = screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ });
+  const consent = screen.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' });
   fireEvent.click(consent);
   fireEvent.change(input, { target: { value: digest } });
   fireEvent.blur(input);

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, openSync, realpathSync, statfsSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
+import { ConflictException } from '@nestjs/common';
 import Database from 'better-sqlite3';
 import { PUBLIC_FREE_OUTPUT_TOKENS, type LlmPolicy } from './policy.js';
 import { checkedPreparedTranslation, type PreparedRequest } from './prepared-request.js';
@@ -15,6 +16,12 @@ const APPLICATION = 1145655601;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export type QuotaBindings = { subject: string; scanId: string; reportVersion: string; policyVersion: string; requestHash: string };
+const BOUND_ATTEMPTS = 'user_key=? AND scan_key=? AND report_hash=? AND policy_hash=? AND request_hash=?';
+const SENT_ATTEMPTS = "state IN ('dispatched','settled','fault')";
+const bindingValues = (binding: QuotaBindings) => [
+  hash(binding.subject), hash(JSON.stringify([binding.subject, binding.scanId])),
+  binding.reportVersion, binding.policyVersion, binding.requestHash,
+] as const;
 type AdmissionKind = 'free' | 'paid' | 'translation';
 type AttemptAccounting = { kind: 'free' } | { kind: 'paid' | 'translation'; snapshot: string };
 export type TranslationQuotaAttempt = Readonly<{
@@ -319,13 +326,23 @@ export class QuotaLedger {
       release: () => this.releaseFree(id, matches),
     });
   }
-  private reserveAttempt(binding: QuotaBindings, reserve: Vector, accounting: AttemptAccounting = { kind: 'free' }): string {
+  private reserveAttempt(binding: QuotaBindings, reserve: Vector, accounting: AttemptAccounting = { kind: 'free' },
+    singleSend = false): string {
     return this.write(() => {
       // The authoritative clock is intentionally sampled AFTER BEGIN IMMEDIATE.
       const time = this.time();
       if (!binding.subject || binding.subject.length > 200 || !binding.scanId || binding.scanId.length > 200 ||
           ![binding.reportVersion, binding.policyVersion, binding.requestHash].every(v => /^[a-f0-9]{64}$/.test(v))) throw quotaUnavailable();
       this.validateReserve(reserve, accounting.kind);
+      const keys = bindingValues(binding);
+      if (singleSend) {
+        const blocked = this.db.prepare(`SELECT 1 FROM quota_attempt WHERE ${BOUND_ATTEMPTS}
+          AND (${SENT_ATTEMPTS} OR (state='reserved' AND expires>=?)) LIMIT 1`).get(...keys, time);
+        if (blocked) throw new ConflictException({ errorCode: 'LLM_SOURCE_ALREADY_SENT' });
+        // Expiry proves non-send only while the matching attempt is still reserved.
+        this.db.prepare(`UPDATE quota_attempt SET state='released',input=0,output=0,cost=0
+          WHERE ${BOUND_ATTEMPTS} AND state='reserved' AND expires<?`).run(...keys, time);
+      }
       // Retain settlements even while lifetime enforcement is disabled, so a later
       // enable cannot erase spend. Rows deleted by older cleanup are unrecoverable;
       // lifetime totals can only include retained history. Released rows owe zero.
@@ -336,8 +353,7 @@ export class QuotaLedger {
       if (view.admission.status !== 'fits') throw quotaExceeded(view.admission);
       const id = randomUUID();
       this.db.prepare(`INSERT INTO quota_attempt VALUES(?,?,?,?,?,?,?,?,?,'reserved',?,?,?,?,?,?,NULL)`).run(
-        id, hash(binding.subject), hash(JSON.stringify([binding.subject, binding.scanId])), binding.reportVersion, binding.policyVersion,
-        binding.requestHash, accounting.kind === 'free' ? JSON.stringify(this.policy) : accounting.snapshot, view.window.start, time + this.policy.receiptMs,
+        id, ...keys, accounting.kind === 'free' ? JSON.stringify(this.policy) : accounting.snapshot, view.window.start, time + this.policy.receiptMs,
         reserve.input, reserve.output, reserve.costMicros, reserve.input, reserve.output, reserve.costMicros);
       this.db.prepare('UPDATE quota_meta SET clock=? WHERE id=1').run(time);
       return id;
@@ -482,9 +498,19 @@ export class QuotaLedger {
       })();
     } catch { throw quotaUnavailable(); }
   }
-  reserveModuleApi(context: ModuleApiQuotaContext): string {
+  moduleApiAlreadySent(context: ModuleApiQuotaContext): boolean {
     this.currentModuleApiPolicy(context);
-    return this.reserveAttempt(context.binding, context.reserve, { kind: 'paid', snapshot: this.moduleApiPolicySnapshot(context) });
+    try {
+      return this.db.transaction(() => {
+        this.safety();
+        return !!this.db.prepare(`SELECT 1 FROM quota_attempt WHERE ${BOUND_ATTEMPTS}
+          AND ${SENT_ATTEMPTS} LIMIT 1`).get(...bindingValues(context.binding));
+      })();
+    } catch { throw quotaUnavailable(); }
+  }
+  reserveModuleApi(context: ModuleApiQuotaContext, { singleSend = false }: { singleSend?: boolean } = {}): string {
+    this.currentModuleApiPolicy(context);
+    return this.reserveAttempt(context.binding, context.reserve, { kind: 'paid', snapshot: this.moduleApiPolicySnapshot(context) }, singleSend);
   }
   assertModuleApiReserved(id: string, context: ModuleApiQuotaContext): boolean {
     this.currentModuleApiPolicy(context);

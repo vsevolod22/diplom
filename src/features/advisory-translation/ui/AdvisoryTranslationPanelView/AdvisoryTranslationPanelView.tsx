@@ -10,10 +10,10 @@ type ResultProps = {
 
 type Props = {
   refresh: { disabled: boolean; onClick: () => void } | null;
-  manual: { label: string; onClick: () => void } | null;
+  manual: (() => void) | null;
   unavailableMessage: string | null;
   waiting: { message: string; onCancel: () => void } | null;
-  alertMessage: string | null;
+  cancellation: string | null;
   result: ResultProps | null;
 };
 
@@ -22,7 +22,7 @@ export function AdvisoryTranslationPanelView({
   manual,
   unavailableMessage,
   waiting,
-  alertMessage,
+  cancellation,
   result,
 }: Props) {
   return (
@@ -33,8 +33,8 @@ export function AdvisoryTranslationPanelView({
         </button>
       ) : null}
       {manual ? (
-        <button type="button" className="scan-a1__link" onClick={manual.onClick}>
-          {manual.label}
+        <button type="button" className="scan-a1__link" onClick={manual}>
+          Перевести
         </button>
       ) : null}
       {unavailableMessage !== null ? <p role="status">{unavailableMessage}</p> : null}
@@ -46,7 +46,7 @@ export function AdvisoryTranslationPanelView({
           </button>
         </>
       ) : null}
-      {alertMessage !== null ? <p role="alert">{alertMessage}</p> : null}
+      {cancellation !== null ? <p role="status">{cancellation}</p> : null}
       {result ? <TranslationResult {...result} /> : null}
     </>
   );
@@ -61,7 +61,7 @@ function TranslationResult({
 }: ResultProps) {
   return (
     <div>
-      <p>Машинный перевод на русский · не официальный текст NVD или БДУ. Сверяйте с оригиналом.</p>
+      <p>Машинный перевод. Сверяйте с оригиналом.</p>
       <div role="group" aria-label="Отображение перевода">
         <button
           type="button"
@@ -98,14 +98,12 @@ function TranslationResult({
             {reply.provider} · {reply.model} · {reply.generatedAt}
           </p>
         </div>
-      ) : (
-        <p>Показан оригинальный текст источника выше.</p>
-      )}
+      ) : null}
       {showTruncatedWarning ? (
-        <p>Исходный текст сокращён; перевод не восстанавливает пропущенное.</p>
+        <p>Исходный текст сокращён.</p>
       ) : null}
       {showRedactedWarning ? (
-        <p>Скрытые поля не переводились и не восстанавливались.</p>
+        <p>Скрытые поля не переводились.</p>
       ) : null}
     </div>
   );

@@ -35,7 +35,7 @@ export function comparisonReportGap(a: ScanSnapshot, b: ScanSnapshot, check: Che
     }
     const report = snapshot[check];
     if (!report || snapshot.invalidReports.includes(check)) {
-      return `${side}: не удалось подтвердить полный отчёт. Повторите загрузку.`;
+      return `${side}: не удалось подтвердить полный отчёт.`;
     }
     // The reader validates pagination; here verify that the projected rows still match both totals.
     // CVE's total includes TEMP/DLA; SBOM's total counts component rows, not distinct package names.
@@ -48,7 +48,7 @@ export function comparisonReportGap(a: ScanSnapshot, b: ScanSnapshot, check: Che
       report.rows.length !== reportCount ||
       (check === 'sbom' && reportCount === 0)
     ) {
-      return `${side}: число строк не соответствует полному отчёту. Повторите загрузку.`;
+      return `${side}: число строк не соответствует полному отчёту.`;
     }
   }
   return null;

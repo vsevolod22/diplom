@@ -1,0 +1,35 @@
+.finding-advice-details {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.finding-advice-details > div {
+  display: grid;
+  grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr);
+  gap: 3px 12px;
+}
+
+.finding-advice-details dt { font-weight: 650; color: var(--a1-muted, #c2bfd1); }
+.finding-advice-details dd { margin: 0; }
+.finding-advice-details dd a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--a1-accent, #ddd5f4);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.finding-advice-details__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+
+@media (max-width: 639px) {
+  .finding-advice-details > div { grid-template-columns: minmax(0, 1fr); }
+}

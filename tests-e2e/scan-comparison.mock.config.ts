@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
+import { acceptedSiteAgreement } from './acceptedSiteAgreement';
 
 const baseURL = 'http://127.0.0.1:4179';
 
@@ -13,6 +14,7 @@ export default defineConfig({
     browserName: 'chromium',
     serviceWorkers: 'block',
     reducedMotion: 'reduce',
+    storageState: acceptedSiteAgreement(baseURL),
   },
   webServer: {
     cwd: fileURLToPath(new URL('..', import.meta.url)),

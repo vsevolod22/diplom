@@ -4,12 +4,16 @@ import type { ReportContext, SafeFinding } from './report-context.js';
 import { PUBLIC_IMAGE_PROFILE } from '../oci/public-image-policy.js';
 import { exact, invalidChatReply, invalidGroundingReply, invalidLanguageReply, object } from './response.js';
 import { safeHistoryFinding } from './history-sources.js';
-import { advisoryGroundingWitness, russianHumanText } from './russian-text.js';
+import { advisoryGroundingWitness, russianHumanText, sourceReportHumanText } from './russian-text.js';
 import { remediationGroundingRejection, publicReportLanguageFailure } from './remediation-identifiers.js';
 import { diagnose } from './provider-diagnostic.js';
 import { BadGatewayException } from '@nestjs/common';
 import { CHAT_SOURCE_BUDGET, chatSourcesWithinBudget } from './chat-source-budget.js';
 
+// Chat history is namespaced by report family. The image default is the original
+// [owner, scanId] key so existing rows remain byte-identical; GitHub source chat
+// uses a third component and can never collide with an image scan UUID.
+export const SOURCE_HISTORY_NAMESPACE = 'github-commit';
 export const HISTORY = Object.freeze({ version: 'owner-history-v1', questionBytes: 2048, bodyBytes: 8192,
   scopeBytes: 524288, turns: 256, decisions: 128, references: 4096, heads: 128,
   dbBytes: 8388608, sidecarBytes: 16777216, diskHeadroom: 134217728, busyMs: 100,
@@ -109,7 +113,10 @@ export function validateChatReply(value: unknown, report: ReportContext, require
   if (groundingFailure) return invalidGroundingReply(groundingFailure.predicate, 0, groundingFailure.witness);
   const advisoryFailure = requireRussian ? advisoryGroundingWitness(text, evidence) : undefined;
   if (advisoryFailure) return invalidGroundingReply('advisory_identifier', 0, advisoryFailure);
-  if (requireRussian && isPublic) {
+  if (requireRussian && report.sourceSelection === 'all') {
+    if (!sourceReportHumanText(text, evidence))
+      throw diagnose(new BadGatewayException({ errorCode: 'LLM_INVALID_RESPONSE' }), 'language', 'not_russian');
+  } else if (requireRussian && isPublic) {
     const languageFailure = publicReportLanguageFailure(text, evidence);
     if (languageFailure) return invalidLanguageReply(languageFailure, 0);
   } else if (requireRussian && !russianHumanText(text, JSON.stringify(evidence)))
@@ -123,7 +130,8 @@ export function validateHead(value: unknown): asserts value is HistoryHead {
     value.pending !== null && !object(value.pending)) return historyUnavailable();
   const mutationIds = new Set<string>(), ids = new Set<string>(); let refs = 0;
   const binding = (b: unknown) => object(b) && exact(b, ['scanId', 'digest', 'platform', 'reportVersion']) && isId(b.scanId) &&
-    typeof b.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(b.digest) && b.platform === 'linux/amd64' &&
+    typeof b.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(b.digest) &&
+    (b.platform === 'linux/amd64' || b.platform === 'source') &&
     typeof b.reportVersion === 'string' && /^[a-f0-9]{64}$/.test(b.reportVersion);
   const sources = (s: unknown, report: ReportBinding): boolean => Array.isArray(s) && chatSourcesWithinBudget(s) &&
       new Set(s.map(source => object(source) && object(source.finding) ? source.finding.findingId : null)).size === s.length && s.every(source => {

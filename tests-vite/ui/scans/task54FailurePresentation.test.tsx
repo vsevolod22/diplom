@@ -34,15 +34,15 @@ it.each(checks)('runtime %s failure detail visible in progress/report; successfu
   const tree=()=> <QueryClientProvider client={client}><MemoryRouter><ScanProgressPanel scan={status} /><ScanReportSections status={status} transport={transport} scope={['runtime-failure',failed]} demo={false} filter="all" onResetFilter={()=>{}} /></MemoryRouter></QueryClientProvider>;
   let view=render(tree());
   for(let reload=0;reload<2;reload++) {
-    const inventory=screen.getByLabelText('Пакеты SBOM');fireEvent.click(within(inventory).getByText(/^Состав образа · найти пакет и его версию/,{selector:'summary'}));
+    const inventory=screen.getByLabelText('Пакеты SBOM');fireEvent.click(within(inventory).getByText('Пакеты образа (SBOM)',{selector:'summary'}));
     const region=failed==='sbom'?inventory:screen.getByRole('region',{name:failed==='secret'?'Возможные секреты':'Результаты Уязвимости'});
     expect(await within(region).findByText('Образ превысил ограничения проверки.')).toBeVisible();
     expect(within(region).getByText(/Для обработки образа потребовалось больше ресурсов/)).toBeVisible();
     expect(within(region).getByText(/Выберите меньшую сборку/)).toBeVisible();
     expect(within(screen.getByRole('group',{name:`Ход сканирования ${id}`})).getByText('Образ превысил ограничения проверки.')).toBeVisible();
     if(failed!=='sbom') expect(await screen.findByText('fixture-package')).toBeVisible();
-    if(failed!=='secret') expect(await screen.findByText(/В выполненной проверке секретов находок нет/)).toBeVisible();
-    if(failed!=='vuln') expect(await screen.findByText(/0 находок в выполненной проверенной области/)).toBeVisible();
+    if(failed!=='secret') expect(await screen.findByText('Совпадений во всём отчёте Возможные секреты: 0')).toBeVisible();
+    if(failed!=='vuln') expect(await screen.findByText('Совпадений во всём отчёте Уязвимости: 0')).toBeVisible();
     expect(document.body.textContent).not.toContain('100%');
     if(reload===0){view.unmount();view=render(tree());}
   }

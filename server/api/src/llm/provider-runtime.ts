@@ -1,4 +1,5 @@
 import { HttpException } from '@nestjs/common';
+import { GITHUB_SCAN_SCOPE } from '../github/github-report.js';
 import { hashValue, HISTORY, validateChatReply } from './history-contract.js';
 import { prepareSummary, prepareHistory, type PreparedRequest } from './prepared-request.js';
 import { OpenRouterProvider, configError, type LlmProvider } from './openrouter-provider.js';
@@ -175,7 +176,7 @@ export function createOpenAiRuntime(config: OpenAiServerConfiguration, quota: Qu
     chatEnabled: true, durableSummary: true,
     summaryPolicy: Object.freeze({ provider: 'OpenAI', version, policy, findings: policy.findings,
       requestBytes: policy.requestBytes, responseBytes: policy.responseBytes }),
-    disclosure: report => openAiDisclosure(policy, quota, !!report.profile),
+    disclosure: report => openAiDisclosure(policy, quota, !!report.profile, report.scope === GITHUB_SCAN_SCOPE),
     prepareSummary: report => operation(prepareOpenAiSummary(report, policy), result => {
       if (result.operation !== 'summary') throw configError(); return result.value;
     }),
@@ -202,12 +203,15 @@ export function createModuleApiRuntime(config: ModuleApiServerConfiguration, quo
     ...(policy.monetaryLimit === undefined ? {} : { monetaryLimit: policy.monetaryLimit }) }, policy, quota);
   if (!approval) return null;
   const version = hashValue(['moduleapi-runtime-v1', policy.version, quota.version, approval.version]);
-  function operation<T>(prepared: ModuleApiPrepared, select: (result: Awaited<ReturnType<ModuleApiProvider['generate']>>) => T): PreparedOperation<T> {
+  function operation<T>(prepared: ModuleApiPrepared, select: (result: Awaited<ReturnType<ModuleApiProvider['generate']>>) => T,
+    sourceSummary = false): PreparedOperation<T> {
     const contextFor = (binding: QuotaBindings) => createModuleApiQuotaContext(binding, prepared, policy, approval!);
     return Object.freeze({ hash: prepared.hash, reserve: prepared.reserve,
+      ...(sourceSummary ? { alreadySent: (ledger: QuotaLedger, binding: QuotaBindings) => ledger.moduleApiAlreadySent(contextFor(binding)) } : {}),
       snapshot: (ledger: QuotaLedger, binding: QuotaBindings) => ledger.snapshotModuleApi(contextFor(binding)),
       reserveAttempt: (ledger: QuotaLedger, binding: QuotaBindings): RuntimeAttempt<T> => {
-        const context = contextFor(binding), id = ledger.reserveModuleApi(context), bound = bindModuleApiAccounting(ledger, id, context);
+        const context = contextFor(binding), id = ledger.reserveModuleApi(context, { singleSend: sourceSummary });
+        const bound = bindModuleApiAccounting(ledger, id, context);
         return Object.freeze({ id, release: () => { bound.release(); },
           async generate(signal, fence, observed, dispatched) {
             let release: (() => void) | undefined;
@@ -246,10 +250,10 @@ export function createModuleApiRuntime(config: ModuleApiServerConfiguration, quo
     chatEnabled: true, durableSummary: true,
     summaryPolicy: Object.freeze({ provider: 'ModuleAPI', version, policy, findings: policy.findings,
       requestBytes: policy.requestBytes, responseBytes: policy.responseBytes }),
-    disclosure: report => moduleApiDisclosure(policy, quota, !!report.profile),
+    disclosure: report => moduleApiDisclosure(policy, quota, !!report.profile, report.scope === GITHUB_SCAN_SCOPE),
     prepareSummary: report => operation(prepareModuleApiSummary(report, policy), result => {
       if (result.operation !== 'summary') throw configError(); return result.value;
-    }),
+    }, report.scope === GITHUB_SCAN_SCOPE),
     prepareSummaryCorrection: report => operation(prepareModuleApiSummaryCorrection(report, policy), result => {
       if (result.operation !== 'summary') throw configError(); return result.value;
     }),

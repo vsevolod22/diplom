@@ -24,8 +24,12 @@ import {
   frameLines,
   ndjson,
 } from './llmChatFixtures';
+import { findErrorToast, mountAiToasts, queryErrorToast } from './aiToasts';
 
-beforeEach(() => transitionScanSession('alice', new QueryClient(), true));
+beforeEach(() => {
+  mountAiToasts();
+  transitionScanSession('alice', new QueryClient(), true);
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -166,11 +170,12 @@ it.each([
     await open();
     prepare();
     fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    const alert = await findErrorToast();
+    expect(alert).toHaveTextContent(message);
     expect(document.body.textContent).not.toContain('PRIVATE_CANARY');
     expect(connection()).toBeEmptyDOMElement();
     expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
-    expect(screen.getByRole('alert')).not.toHaveTextContent(/LLM_|HTTP|PRIVATE_CANARY|receipt/);
+    expect(alert).not.toHaveTextContent(/LLM_|HTTP|PRIVATE_CANARY|receipt/);
     fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
     await open();
     expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
@@ -189,7 +194,7 @@ it.each([401, 403])(
         : api.fetcher(path, init),
     );
     mount(api, fetcher);
-    const alert = await screen.findByRole('alert');
+    const alert = await findErrorToast();
     expect(alert).toHaveTextContent(
       code === 401 ? 'Сессия изменилась или истекла' : 'Доступ к чату этого отчёта не подтверждён',
     );
@@ -226,7 +231,7 @@ it('shows duplicate-only delivery as recovery, not an answer; rereads history on
   await open();
   prepare();
   fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Запрос уже зарегистрирован');
+  expect(await findErrorToast()).toHaveTextContent('Запрос уже зарегистрирован');
   expect(client.chat).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('Ответ · проверьте по источникам')).toBeNull();
   const reads = api.requests.length;
@@ -455,7 +460,7 @@ it('rejects public source pages with a different whole-report partition before e
 it.each([
   ['missing', true, /Чат не настроен/],
   ['unsafe', true, /не прошли проверку безопасности/],
-  ['metadata-valid', false, /Не удалось проверить лимиты/],
+  ['metadata-valid', false, /Учёт лимитов временно недоступен/],
 ] as const)(
   'public readiness %s / quota %s blocks generation and preserves the legacy decision client, not removed UI',
   async (credential, quota, reason) => {
@@ -504,7 +509,7 @@ it('keeps public readiness blockers visible even when the history store prevents
       client={createChatClient(scanSession(), fetcher)}
     />,
   );
-  await screen.findByRole('alert');
+  await findErrorToast();
   inspectData(() => expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
     'История временно недоступна',
   ));
@@ -525,7 +530,7 @@ it('local public readiness is explicitly unverified generation, not a provider s
   await open();
   expect(screen.queryByText(/dots-studio\/dots-3-note-preview:free/)).toBeNull();
   const notice = document.getElementById('scan-chat-send-help');
-  expect(notice).toBeVisible();
+  expect(notice?.querySelector('summary')).toBeVisible();
   expect(notice).toHaveTextContent('провайдеру OpenRouter (atlas-cloud/fp8)');
   expect(notice).toHaveTextContent('имена пакетов, установленные и сообщённые исправленные версии');
   expect(notice).toHaveTextContent('Запрет обучения заявлен, но хранение возможно.');
@@ -582,7 +587,7 @@ it('rechecks readiness before public send and dispatches no POST when the key be
   await open();
   prepare();
   fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
-  await screen.findByRole('alert');
+  await findErrorToast();
   expect(connection()).toBeEmptyDOMElement();
   expect(checks).toBe(2);
   inspectData(() => expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
@@ -598,7 +603,7 @@ it('rechecks readiness before public send and dispatches no POST when the key be
   fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
   await open();
   expect(checks).toBe(3);
-  expect(screen.queryByRole('alert')).toBeNull();
+  await waitFor(() => expect(queryErrorToast()).toBeNull());
   expect(connection()).toHaveTextContent('Чат не настроен');
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Что проверить дальше?');
@@ -644,7 +649,7 @@ it.each([401, 403, 404])(
         client={createChatClient(scanSession(), fetcher)}
       />,
     );
-    await screen.findByRole('alert');
+    await findErrorToast();
     expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
@@ -668,7 +673,7 @@ it('rejects readiness for a different report revision even when its local setup 
       client={createChatClient(scanSession(), fetcher)}
     />,
   );
-  await screen.findByRole('alert');
+  await findErrorToast();
   expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(true);
   inspectData(() => expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
     'Готовность генерации неизвестна',

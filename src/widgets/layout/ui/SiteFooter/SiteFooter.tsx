@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { AgreementLink } from '@/shared/ui/navigation/AgreementLink';
 
 function sectionCurrent(currentPath: string | undefined, section: string) {
   if (currentPath === section) return 'page';
@@ -8,13 +9,7 @@ function sectionCurrent(currentPath: string | undefined, section: string) {
 export function SiteFooter({ currentPath }: { currentPath?: string }) {
   return (
     <footer className="site-footer">
-      <div>
-        <strong>OCI / VISION</strong>
-        <p>
-          Проверка публичных образов Docker Hub. Отчёт помогает разобраться в находках, но не гарантирует
-          безопасность.
-        </p>
-      </div>
+      <strong>OCI / VISION</strong>
       <nav aria-label="Навигация внизу страницы">
         <Link to="/" aria-current={currentPath === '/' ? 'page' : undefined}>
           Главная
@@ -23,13 +18,13 @@ export function SiteFooter({ currentPath }: { currentPath?: string }) {
           Мои проверки
         </Link>
         <Link to="/demo/scans" aria-current={sectionCurrent(currentPath, '/demo/scans')}>
-          Демо без входа
+          Примеры проверок
         </Link>
         <Link to="/account" aria-current={currentPath === '/account' ? 'page' : undefined}>
           Аккаунт
         </Link>
+        <AgreementLink label="Пользовательское соглашение" />
       </nav>
-      <p>Демо содержит вымышленные данные. Реальные проверки требуют входа и разрешения сервера.</p>
     </footer>
   );
 }

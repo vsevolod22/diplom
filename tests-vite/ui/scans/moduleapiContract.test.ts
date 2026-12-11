@@ -4,11 +4,13 @@ import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSessio
 import {
   LEGACY_SCANNER_DISCLOSURE,
   MODULEAPI_COST_BASIS,
+  MODULEAPI_LUNA_MODEL,
   MODULEAPI_MODEL,
   OPENAI_COST_BASIS,
   OPENAI_MODEL,
   moduleApiDisclosureSchema,
   openAiDisclosureSchema,
+  type ModuleApiDisclosure,
 } from '@/shared/api/scans/llmPublicContract';
 import {
   chatContextSchema,
@@ -30,7 +32,6 @@ import { moduleApiReadinessWire } from './moduleapiReadinessFixture';
 
 const base = {
   provider: 'ModuleAPI',
-  model: MODULEAPI_MODEL,
   retention: 'unknown',
   operatorApprovedRouting: true,
   providerComplianceNotProvenByDeclaration: true,
@@ -41,11 +42,12 @@ const base = {
   estimatedPrice: { unit: 'microUSD-per-million-tokens', input: 900000, output: 5000000 },
   data: LEGACY_SCANNER_DISCLOSURE,
 } as const;
-function disclosure(mode: 'capped' | 'uncapped' = 'uncapped') {
+function disclosure(mode: 'capped' | 'uncapped' = 'uncapped', model: ModuleApiDisclosure['model'] = MODULEAPI_MODEL) {
   return moduleApiDisclosureSchema.parse(
     mode === 'capped'
       ? {
           ...base,
+          model,
           monetaryLimit: mode,
           requestBudgetMicros: 1000,
           userBudgetMicros: 2000,
@@ -53,6 +55,7 @@ function disclosure(mode: 'capped' | 'uncapped' = 'uncapped') {
         }
       : {
           ...base,
+          model,
           monetaryLimit: mode,
           requestBudgetMicros: null,
           userBudgetMicros: null,
@@ -61,12 +64,12 @@ function disclosure(mode: 'capped' | 'uncapped' = 'uncapped') {
         },
   );
 }
-function context(mode: 'capped' | 'uncapped' = 'uncapped') {
+function context(mode: 'capped' | 'uncapped' = 'uncapped', model?: ModuleApiDisclosure['model']) {
   return summaryContextSchema.parse({
     ...binding,
     enabled: true,
     policyVersion: 'c'.repeat(64),
-    disclosure: disclosure(mode),
+    disclosure: disclosure(mode, model),
   });
 }
 const ready = {
@@ -113,11 +116,17 @@ beforeEach(() => {
   transitionScanSession('moduleapi-contract-owner', new QueryClient(), true);
 });
 
-it.each(['capped', 'uncapped'] as const)(
-  'strict ModuleAPI %s summary/chat branches preserve exact metadata',
-  (mode) => {
-    const value = disclosure(mode);
-    expect(context(mode).disclosure).toEqual(value);
+it.each([
+  [MODULEAPI_MODEL, 'capped'],
+  [MODULEAPI_MODEL, 'uncapped'],
+  [MODULEAPI_LUNA_MODEL, 'capped'],
+  [MODULEAPI_LUNA_MODEL, 'uncapped'],
+] as const)(
+  'strict ModuleAPI %s %s summary/chat branches preserve exact metadata',
+  (model, mode) => {
+    const value = disclosure(mode, model);
+    expect(context(mode, model).disclosure).toEqual(value);
+    expect(value.model).toBe(model);
     if (!freeChat.disclosure) throw new Error('Expected synthetic chat disclosure');
     const chatDisclosure = {
       ...value,
@@ -137,6 +146,9 @@ it.each([
   { provider: 'moduleapi' },
   { model: OPENAI_MODEL },
   { model: 'other' },
+  { model: 'openai/gpt-6-luna' },
+  { model: 'gpt-6-luna-2026-12-10' },
+  { model: 'gpt-6-luna ' },
   { retention: 'no-training' },
   { retention: 'no-storage' },
   { retention: undefined },
@@ -159,7 +171,7 @@ it.each([
   { estimatedPrice: { unit: 'microUSD-per-million-tokens', input: 0, output: 2 } },
   { estimatedPrice: { unit: 'microUSD-per-million-tokens', input: 1, output: 2, hiddenFee: 1 } },
 ])('rejects inaccurate, permissive or malformed ModuleAPI disclosure %j', (patch) => {
-  const raw = { ...disclosure(), ...patch };
+  const raw = { ...disclosure('uncapped', MODULEAPI_LUNA_MODEL), ...patch };
   expect(moduleApiDisclosureSchema.safeParse(raw).success).toBe(false);
   expect(summaryContextSchema.safeParse({ ...context(), disclosure: raw }).success).toBe(false);
   if (!freeChat.disclosure) throw new Error('Expected synthetic chat disclosure');
@@ -179,6 +191,11 @@ it('decodes the exact actual backend readiness projection, including unavailable
   const actual = { ...binding, ...moduleApiReadinessWire() };
   expect(actual).toEqual(ready);
   expect(chatReadinessSchema.parse(actual)).toEqual(ready);
+  const luna = { ...binding, ...moduleApiReadinessWire({ model: MODULEAPI_LUNA_MODEL }) };
+  expect(chatReadinessSchema.parse(luna)).toEqual({
+    ...ready,
+    provider: { ...ready.provider, model: MODULEAPI_LUNA_MODEL },
+  });
   const unavailable = {
     ...ready,
     status: 'setup-required',
@@ -211,9 +228,14 @@ it('decodes the exact actual backend readiness projection, including unavailable
   expect(
     chatReadinessSchema.safeParse({ ...unavailable, blockers: [...unavailable.blockers].reverse() }).success,
   ).toBe(false);
+  expect(chatReadinessSchema.safeParse({
+    ...unavailable,
+    provider: { ...unavailable.provider, model: MODULEAPI_LUNA_MODEL },
+  }).success).toBe(false);
 });
 it.each([
   { provider: { ...ready.provider, model: OPENAI_MODEL } },
+  { provider: { ...ready.provider, model: 'gpt-6-luna-preview' } },
   { provider: { ...ready.provider, name: 'OpenAI' } },
   { provider: { ...ready.provider, model: null } },
   { provider: { ...ready.provider, liveVerified: true } },
@@ -239,43 +261,47 @@ it.each([
   expect(chatReadinessSchema.safeParse({ ...ready, ...patch }).success).toBe(false);
 });
 
-it('separates ModuleAPI, OpenAI and free receipt provenance without accepting invoice semantics', () => {
-  const moduleReceipt = chatReceiptSchema.parse({
-    input: 100,
-    output: 10,
-    costMicros: 140,
-    source: MODULEAPI_COST_BASIS,
-  });
-  const moduleChat = chatContextSchema.parse({
-    ...freeChat,
-    disclosure: {
-      ...disclosure(),
-      sentData: freeChat.disclosure!.sentData,
-      localRetention: freeChat.disclosure!.localRetention,
-    },
-  });
-  const openAiChat = chatContextSchema.parse({
-    ...freeChat,
-    disclosure: {
-      ...openAi(),
-      sentData: freeChat.disclosure!.sentData,
-      localRetention: freeChat.disclosure!.localRetention,
-    },
-  });
-  expect(chatReceiptMatchesProvider(moduleReceipt, moduleChat)).toBe(true);
-  expect(chatReceiptMatchesProvider(moduleReceipt, freeChat)).toBe(false);
-  expect(chatReceiptMatchesProvider(moduleReceipt, openAiChat)).toBe(false);
-  expect(chatReceiptMatchesProvider({ ...moduleReceipt, source: OPENAI_COST_BASIS }, moduleChat)).toBe(false);
-  for (const patch of [
-    { source: 'invoice' },
-    { costMicros: 0 },
-    { input: 0 },
-    { output: 4097 },
-    { hiddenFee: 1 },
-  ]) {
-    expect(chatReceiptSchema.safeParse({ ...moduleReceipt, ...patch }).success).toBe(false);
-  }
-});
+it.each([MODULEAPI_MODEL, MODULEAPI_LUNA_MODEL] as const)(
+  'keeps %s receipts provider-bound without accepting extra model or invoice metadata',
+  (model) => {
+    const moduleReceipt = chatReceiptSchema.parse({
+      input: 100,
+      output: 10,
+      costMicros: 140,
+      source: MODULEAPI_COST_BASIS,
+    });
+    const moduleChat = chatContextSchema.parse({
+      ...freeChat,
+      disclosure: {
+        ...disclosure('uncapped', model),
+        sentData: freeChat.disclosure!.sentData,
+        localRetention: freeChat.disclosure!.localRetention,
+      },
+    });
+    const openAiChat = chatContextSchema.parse({
+      ...freeChat,
+      disclosure: {
+        ...openAi(),
+        sentData: freeChat.disclosure!.sentData,
+        localRetention: freeChat.disclosure!.localRetention,
+      },
+    });
+    expect(chatReceiptMatchesProvider(moduleReceipt, moduleChat)).toBe(true);
+    expect(chatReceiptMatchesProvider(moduleReceipt, freeChat)).toBe(false);
+    expect(chatReceiptMatchesProvider(moduleReceipt, openAiChat)).toBe(false);
+    expect(chatReceiptMatchesProvider({ ...moduleReceipt, source: OPENAI_COST_BASIS }, moduleChat)).toBe(false);
+    for (const patch of [
+      { source: 'invoice' },
+      { costMicros: 0 },
+      { input: 0 },
+      { output: 4097 },
+      { hiddenFee: 1 },
+      { model: MODULEAPI_LUNA_MODEL },
+    ]) {
+      expect(chatReceiptSchema.safeParse({ ...moduleReceipt, ...patch }).success).toBe(false);
+    }
+  },
+);
 
 it.each(['free', 'OpenAI'] as const)('old %s permission is never migrated into ModuleAPI consent', (kind) => {
   expect(
@@ -333,6 +359,7 @@ it.each(['save', 'storage'] as const)('fresh %s ModuleAPI grant is deeply immuta
     { disclosure: { ...saved.disclosure, lifetimeUserCostMicros: 6000000 } },
     { disclosure: { ...saved.disclosure, estimatedPrice: { ...saved.disclosure.estimatedPrice, input: 1 } } },
     { disclosure: disclosure('capped') },
+    { disclosure: disclosure('uncapped', MODULEAPI_LUNA_MODEL) },
     { disclosure: openAi() },
     { disclosure: freeChat.disclosure },
   ];

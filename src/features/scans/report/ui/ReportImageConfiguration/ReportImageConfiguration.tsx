@@ -2,6 +2,8 @@ import { reportSourceFocusId, reportSourceTargets } from '@/features/report-sour
 import { scanReasonLabel } from '@/features/scans/scanProgressPresentation';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 import { coverageLabels } from '../../coverageLabels';
+import { imageConfigurationAdvice } from '../../model/findingAdvice';
+import { FindingAdviceDetails } from '../FindingAdviceDetails/FindingAdviceDetails';
 
 export function ReportImageConfiguration({ config }: { config: NonNullable<ScanStatus['config']> }) {
   return (
@@ -12,14 +14,32 @@ export function ReportImageConfiguration({ config }: { config: NonNullable<ScanS
       className="scan-report-section"
     >
       <h3 id={reportSourceFocusId('config')} tabIndex={-1}>
-        Пользователь запуска контейнера
+        Пользователь образа (USER)
       </h3>
-      <p>
-        {coverageLabels[config.config.outcome]}
-        {config.config.outcome !== 'checked'
-          ? ` · ${scanReasonLabel(config.config.reason)}`
-          : ''}
-      </p>
+      {config.findings.length ? (
+        <ul className="report-v2__config-findings">
+          {config.findings.map((finding) => {
+            const advice = imageConfigurationAdvice(finding);
+            return (
+              <li key={finding.findingId}>
+                <strong>{advice.title}</strong>
+                <FindingAdviceDetails advice={advice} />
+                <details>
+                  <summary>Подробности · данные сканера</summary>
+                  <p>{finding.ruleId} · {finding.classification} · {finding.severity}</p>
+                  <p>{finding.message}</p>
+                  <p>{finding.recommendation}</p>
+                  <p>ID: {finding.findingId}</p>
+                </details>
+              </li>
+            );
+          })}
+        </ul>
+      ) : config.config.outcome === 'checked' ? (
+        <p>Настройки USER не указывают на запуск от root.</p>
+      ) : (
+        <p>{coverageLabels[config.config.outcome]} · {scanReasonLabel(config.config.reason)}</p>
+      )}
       <details className="scan-a1__coverage-technical">
         <summary>Подробности проверки настроек</summary>
         <p>
@@ -35,46 +55,13 @@ export function ReportImageConfiguration({ config }: { config: NonNullable<ScanS
           History: {config.history.reason}. Dockerfile:{' '}
           {config.dockerfile.reason}. IaC: {config.iac.reason}.
         </p>
-      </details>
-      <p>
-        Проверены только настройки пользователя в образе, не права запущенного контейнера.
-        История сборки не анализируется. Dockerfile и файлы инфраструктуры не предоставлены.
-      </p>
-      {config.findings.length ? (
-        <ul className="report-v2__config-findings">
-          {config.findings.map((finding) => (
-            <li key={finding.findingId}>
-              <strong>
-                {finding.classification === 'DEFAULT_ROOT'
-                  ? 'Не задан пользователь без прав администратора'
-                  : 'В образе явно указан пользователь root'}
-              </strong>
-              <p>
-                Запуск с правами администратора усиливает последствия ошибок. Задайте
-                ненулевой числовой ID пользователя и проверьте права при запуске.
-              </p>
-              <details>
-                <summary>Подробности · данные сканера</summary>
-                <p>
-                  {finding.ruleId} · {finding.classification} · {finding.severity}
-                </p>
-                <p>{finding.message}</p>
-                <p>{finding.recommendation}</p>
-                <p>
-                  Место: {finding.location} · ID: {finding.findingId}
-                </p>
-              </details>
-            </li>
-          ))}
-        </ul>
-      ) : config.config.outcome === 'checked' ? (
         <p>
-          В метаданных не найдено указания на запуск от root. Это не гарантия безопасного
-          запуска.
+          {config.config.outcome === 'checked'
+            ? 'Проверено поле USER в метаданных образа.'
+            : 'Область проверки — поле USER в метаданных образа.'}{' '}
+          Права работающего контейнера не проверялись.
         </p>
-      ) : (
-        <p>Число замечаний неизвестно.</p>
-      )}
+      </details>
     </section>
   );
 }

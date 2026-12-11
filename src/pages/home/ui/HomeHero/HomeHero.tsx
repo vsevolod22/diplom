@@ -39,8 +39,7 @@ export function HomeHero({ reducedMotion }: HomeMotionProps) {
 
         <div className="home__hero-bottom">
           <p className="home__lead">
-            Узнайте, что скрывает образ Docker Hub: уязвимости, возможные секреты и состав пакетов.
-            Находки и следующие шаги — в одном отчёте.
+            Уязвимости, возможные секреты и состав пакетов в образах Docker Hub.
           </p>
           <HomeActionLinks placement="hero" />
         </div>
@@ -71,7 +70,6 @@ export function HomeHero({ reducedMotion }: HomeMotionProps) {
               <br />
               <em>образа?</em>
             </div>
-            <p className="home__preview-note">Иллюстрация, не результат проверки</p>
             <div className="home__stack-frame" ref={previewStackRef}>
               <ol
                 className="home__preview-stack"

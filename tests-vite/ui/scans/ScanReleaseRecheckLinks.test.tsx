@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { ScanReleaseVerification } from '@/features/release-verification';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
@@ -82,6 +83,7 @@ it('copies distinct unmatched pairs in input order and accepts them back in the 
 
 it('keeps a manually copyable list after clipboard denial', async () => {
   const user = userEvent.setup();
+  const showError = vi.spyOn(toast, 'error');
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Permission denied'));
   render(verifier([]));
   fireEvent.click(screen.getByText('Сверить образы релиза'));
@@ -89,7 +91,10 @@ it('keeps a manually copyable list after clipboard denial', async () => {
   submit(pair);
   await user.click(screen.getByText(action));
   await user.click(copyButton());
-  expect(copyStatus()).toHaveTextContent(/скопируйте вручную/);
+  expect(showError).toHaveBeenCalledWith('Не удалось скопировать. Скопируйте список вручную.', {
+    id: 'scan-release-copy-list',
+  });
+  expect(copyStatus()).toBeEmptyDOMElement();
   expect(copyButton()).toHaveFocus();
   const output = screen.getByRole('textbox', { name: field });
   expect(output).toHaveAttribute('readonly');

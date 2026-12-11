@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { PROJECT, STATE } from './public-image-stand.mjs';
 import { DEPLOYMENT_RETAINED_REFERENCE_LIMIT } from './public-llm-deployment-catalog.mjs';
-import { completionReferences, retainedReferenceHistory, assertAdapterHistoryCapacity } from './deploy-reference-custody.mjs';
+import { BOOTSTRAP_COMPLETION_VERSION, completionReferences, retainedReferenceHistory, assertAdapterHistoryCapacity } from './deploy-reference-custody.mjs';
 import { captureImageRetirements } from './deploy-image-retirements.mjs';
 const RECORDS = 'deploy-adapter-v1';
 export const SNAPSHOT_OFFLOADS = 'snapshot-offloads-v1';
@@ -145,7 +145,7 @@ export function captureBuildHistory(root, own = null, legacy = [], checkDeadline
   for(const nonce of names){
     checkDeadline();const dir=join(parent,nonce);guards.push(protectedDirectory(dir));
     const proof=captureFile(join(dir,'complete.json'),{limit:262144}),r=JSON.parse(proof.bytes);guards.push(proof.verify);
-    need([2,3,4].includes(r.version)&&r.nonce===nonce&&r.project===PROJECT&&['published','old-restored','pre-mutation-aborted'].includes(r.outcome)&&Array.isArray(r.references)&&Array.isArray(r.evidence),'ADAPTER_HISTORY_INCOMPLETE');
+    need([2,3,4,BOOTSTRAP_COMPLETION_VERSION].includes(r.version)&&r.nonce===nonce&&r.project===PROJECT&&['published','old-restored','pre-mutation-aborted'].includes(r.outcome)&&Array.isArray(r.references)&&Array.isArray(r.evidence),'ADAPTER_HISTORY_INCOMPLETE');
     const rootEntries=fs.readdirSync(dir).sort();
     const publishedFile=r.outcome==='published' && r.evidence.some(e=>e.path==='published.json')
       ? captureFile(join(dir,'published.json'),{limit:262144}) : null;

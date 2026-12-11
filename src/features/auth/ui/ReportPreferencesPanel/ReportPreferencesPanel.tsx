@@ -14,7 +14,9 @@ import {
   type ReportPreferencesInput,
 } from '@/shared/api/preferences/reportPreferences';
 import { PaidProviderDisclosure } from '@/features/report-summary/disclosure';
+import { AgreementLink } from '@/shared/ui/navigation/AgreementLink';
 import { Button } from '@/shared/ui/actions/Button';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import './ReportPreferencesPanel.css';
 
 type Choice = Pick<ReportPreferencesInput, 'language' | 'autoSummary'>;
@@ -80,11 +82,13 @@ function restoreFocus(panel: HTMLElement, id: string) {
 export function ReportPreferencesPanel({
   subject,
   disabled = false,
+  visible = true,
   suspension,
   canSuspend,
 }: {
   subject: string;
   disabled?: boolean;
+  visible?: boolean;
   suspension?: RefObject<ReportPreferencesSuspension>;
   canSuspend?: () => boolean;
 }) {
@@ -104,7 +108,6 @@ export function ReportPreferencesPanel({
   const saveNotice = useRef<HTMLParagraphElement>(null);
   const languageField = useRef<HTMLSelectElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
-  const retryButton = useRef<HTMLButtonElement>(null);
   const active = session.subject === subject;
   const standalone = status === 'standalone';
   const locked = !active || disabled || (!standalone && status !== 'ready');
@@ -115,10 +118,17 @@ export function ReportPreferencesPanel({
     ? pendingChoice
     : draft?.source === preferences ? draft.choice : preferences;
   const paidConsent = preferences.moduleApiSummaryConsent ?? preferences.openAiSummaryConsent;
-  const savedMessage = standalone ? 'Настройки сохранены для аккаунта в этом браузере.' : 'Настройки сохранены.';
   const saveMessage = status === 'saving'
     ? 'Сохраняем настройки…'
-    : currentFeedback?.failed === false ? savedMessage : null;
+    : currentFeedback?.failed === false ? 'Настройки сохранены.' : null;
+  let errorMessage = '';
+  if (revalidation === 'stale') errorMessage = 'Не удалось подтвердить настройки отчётов.';
+  else if (status === 'error') {
+    errorMessage = pendingChoice || currentFeedback?.failed
+      ? 'Не удалось подтвердить сохранение.'
+      : 'Не удалось загрузить настройки.';
+  } else if (currentFeedback?.failed) errorMessage = 'Не удалось сохранить настройки.';
+  useErrorToast(active && visible ? errorMessage : null);
 
   useLayoutEffect(() => {
     const handoff = focusHandoff.current;
@@ -148,7 +158,7 @@ export function ReportPreferencesPanel({
     focusHandoff.current = null;
     // The notices stay mounted so completion never has to reclaim focus from body.
     if (activeElement !== handoff.element) return;
-    if (status === 'error') retryButton.current?.focus();
+    if (status === 'error') saveButton.current?.focus();
     if (status === 'ready') (handoff.action === 'save' ? saveButton : languageField).current?.focus();
   }, [active, disabled, session.generation, status]);
 
@@ -231,12 +241,6 @@ export function ReportPreferencesPanel({
     focusHandoff.current = null;
   }
 
-  function retry() {
-    if (!active || disabled || readReportPreferences() !== preferences || readReportPreferencesSyncStatus() !== 'error') return;
-    ownFocus('retry', retryButton.current);
-    retryReportPreferences();
-  }
-
   function select(patch: Partial<Choice>) {
     setDraft({
       source: preferences,
@@ -247,7 +251,13 @@ export function ReportPreferencesPanel({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked || readReportPreferences() !== preferences || readReportPreferencesSyncStatus() !== status) return;
+    if (!active || disabled || readReportPreferences() !== preferences || readReportPreferencesSyncStatus() !== status) return;
+    if (status === 'error') {
+      ownFocus('retry', saveButton.current);
+      retryReportPreferences();
+      return;
+    }
+    if (locked) return;
     const next = {
       language: selection.language,
       autoSummary: selection.autoSummary,
@@ -277,14 +287,9 @@ export function ReportPreferencesPanel({
         {revalidation === 'checking' ? (
           <p role="status">Проверяем настройки отчётов…</p>
         ) : (
-          <>
-            <p role="alert">
-              Не удалось подтвердить прежние настройки отчётов. Обновите страницу, чтобы загрузить актуальные.
-            </p>
-            <button type="button" className="demo-auth__text-link" onClick={() => window.location.reload()}>
-              Обновить страницу
-            </button>
-          </>
+          <button type="button" className="demo-auth__text-link" onClick={() => window.location.reload()}>
+            Обновить страницу
+          </button>
         )}
       </section>
     );
@@ -302,26 +307,11 @@ export function ReportPreferencesPanel({
       >
         {status === 'loading' ? 'Загружаем настройки…' : null}
       </p>
-      {status === 'error' ? (
-        <div role="alert" className="demo-auth__error">
-          <p>{pendingChoice || currentFeedback?.failed ? 'Не удалось подтвердить сохранение.' : 'Не удалось загрузить настройки.'}</p>
-          <button
-            ref={retryButton}
-            type="button"
-            className="demo-auth__text-link"
-            onClick={retry}
-            disabled={!active || disabled}
-          >
-            Загрузить снова
-          </button>
-        </div>
-      ) : null}
       <form onSubmit={(event) => { void save(event); }} aria-busy={status === 'saving'}>
         <label htmlFor="report-preferences-language">Язык исходных описаний уязвимостей</label>
         <select
           ref={languageField}
           id="report-preferences-language"
-          aria-describedby="report-preferences-language-description"
           value={selection.language}
           disabled={locked}
           onChange={(event) => select({ language: event.target.value as ReportPreferencesInput['language'] })}
@@ -329,10 +319,6 @@ export function ReportPreferencesPanel({
           <option value="original">Оригинал</option>
           <option value="ru">Русский</option>
         </select>
-
-        <p id="report-preferences-language-description">
-          Переводятся только описания уязвимостей из источников, не ответы ИИ.
-        </p>
 
         <label htmlFor="report-preferences-summary">ИИ-разбор</label>
         <select
@@ -342,7 +328,7 @@ export function ReportPreferencesPanel({
           onChange={(event) => select({ autoSummary: event.target.value === 'on' })}
         >
           <option value="off">Выключен</option>
-          <option value="on">Включён — разбирать новые отчёты автоматически</option>
+          <option value="on">Включён для новых отчётов</option>
         </select>
 
         <div
@@ -354,58 +340,52 @@ export function ReportPreferencesPanel({
             <>
               <PaidProviderDisclosure disclosure={paidConsent.disclosure} />
               <p>
-                Согласие для {paidConsent.disclosure.provider} действует на этом устройстве. При смене условий подтвердите его в отчёте.
+                Согласие действует в этом браузере. Новые условия подтверждаются в отчёте.
               </p>
             </>
           ) : null}
           {selection.autoSummary ? (
             <p>
-              Находки, имена пакетов и версии передаются внешней модели. Она может хранить эти данные.
+              Сохранение разрешает передавать находки, имена пакетов и версии внешней модели. Она может
+              хранить эти данные.
               {!paidConsent ? ' Для OpenAI или ModuleAPI отдельно подтвердите согласие в отчёте.' : ''}
             </p>
           ) : null}
           {selection.language === 'ru' ? (
             <p>
-              Сохраняя «Русский», вы разрешаете передать внешнему ИИ только исходные заголовок и описание
-              выбранной уязвимости для перевода. Данные могут сохраняться.
+              Сохраняя «Русский», вы разрешаете передать внешней модели исходный заголовок и описание
+              выбранной уязвимости. Эти данные могут храниться.
             </p>
           ) : null}
           <details id="report-preferences-terms">
             <summary id="report-preferences-terms-summary">Условия ИИ-разбора и перевода</summary>
             <p>
-              Сохранение включённого ИИ-разбора разрешает автоматически передавать очищенные находки, имена
-              пакетов, установленные и сообщённые исправленные версии и покрытие проверок. Свободный текст
-              находок, ссылки, учётные данные, переменные окружения и исходный вывод сканеров исключены; имена
-              пакетов и версии — санитизированные факты сканера. Разбор запрашивается один раз для отчёта и
-              текущей политики. После ошибки или отмены браузер не повторяет POST автоматически. Для
+              ИИ-разбор передаёт очищенные находки, имена пакетов, установленные и сообщённые исправленные
+              версии и покрытие проверок. Свободный текст, ссылки, учётные данные, переменные окружения и
+              исходный вывод сканеров исключены. Один разбор на отчёт и версию политики. После ошибки или
+              отмены браузер не повторяет POST автоматически. Для
               ИИ-разбора ModuleAPI сервер может выполнить не более 1 автоматической попытки исправления
               формата — только при content / invalid_json, не при HTTP-ошибках (включая 429), сетевых или
               других сбоях. На один разбор возможно до 2 запросов к ModuleAPI, каждый учитывается отдельно.
-              Новая версия политики требует нового согласия; прежнее согласие не действует. Это ответ модели,
-              не гарантия безопасности или устранения уязвимостей.
+              Новая версия политики требует нового согласия; прежнее согласие не действует.
             </p>
             <p>
-              Разбор по прежнему профилю и отдельный перевод используют профиль ниже; это не разрешение OpenAI
-              или ModuleAPI. Сохранение «Русский» разрешает ограниченный автоматический перевод только
-              исходных заголовка и описания выбранной уязвимости (advisory), не всего отчёта. Эти данные
-              передаются через OpenRouter только модели Dots (dots-studio/dots-3-note-preview:free),
-              провайдеру Atlas Cloud (atlas-cloud/fp8), только в согласованном режиме, без автоматической
-              замены модели или провайдера. Провайдер декларирует отсутствие обучения (no-training), но не
-              отсутствие хранения: запросы могут сохраняться, это не Zero Data Retention (ZDR). Декларация и
-              одобрение оператора не доказывают соблюдение; качество в продукте ещё не проверено.
+              Разбор по прежнему профилю и перевод исходного заголовка и описания выбранной уязвимости
+              используют OpenRouter, модель Dots (dots-studio/dots-3-note-preview:free) и Atlas Cloud
+              (atlas-cloud/fp8) в согласованном режиме. Это не согласие на OpenAI или ModuleAPI. Автоматической
+              замены модели или провайдера нет. Atlas Cloud заявляет отсутствие обучения (no-training), но запросы могут
+              сохраняться: это не Zero Data Retention (ZDR). Соблюдение декларации и качество ответов
+              в продукте не подтверждены.
             </p>
             <p>
-              Результат — машинная интерпретация, а не подтверждение безопасности. Доступность определяется
-              сервером; лимиты ИИ показаны в аккаунте. Смена модели, провайдера, состава передаваемых данных
-              или условий требует новой версии согласия: прежняя версия отключает автоматику до повторного
-              сохранения.
+              Ответ ИИ не подтверждает безопасность. При смене модели, провайдера, состава данных или условий
+              автоматика остановится до нового согласия.
             </p>
             <p>
-              До сохранения выбора внешняя отправка не разрешена. Чтобы отключить авторазбор, выберите
-              «Выключен» в настройке «ИИ-разбор» и сохраните. Для отключения перевода выберите «Оригинал» и
-              сохраните. Это останавливает будущие автоматические запросы, но не отзывает уже отправленные
-              данные. Пароли, ключи и содержимое отчётов не входят в настройки.
+              Автоматические запросы разрешены только после сохранения. Чтобы остановить будущие запросы, выключите
+              ИИ-разбор или выберите «Оригинал» для перевода и сохраните. Уже отправленные данные не отзываются.
             </p>
+            <AgreementLink />
           </details>
         </div>
         <p
@@ -417,11 +397,14 @@ export function ReportPreferencesPanel({
         >
           {saveMessage}
         </p>
-        {status !== 'error' && currentFeedback?.failed ? (
-          <p role="alert" className="demo-auth__error">Не удалось сохранить настройки.</p>
-        ) : null}
-        <Button id="report-preferences-save" ref={saveButton} variant="account-primary" type="submit" disabled={locked}>
-          {status === 'saving' ? 'Сохраняем…' : 'Сохранить настройки отчётов'}
+        <Button
+          id="report-preferences-save"
+          ref={saveButton}
+          variant="account-primary"
+          type="submit"
+          disabled={!active || disabled || (locked && status !== 'error')}
+        >
+          {status === 'error' ? 'Загрузить настройки' : 'Сохранить настройки отчётов'}
         </Button>
       </form>
     </section>

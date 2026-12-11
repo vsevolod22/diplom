@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adapterFixture, openAiSelection, moduleApiSelection } from './moduleapi-slot-transition-fixture.mjs';
-import { runDeployment } from './deploy-core.mjs';
+import { MODULEAPI_BOOTSTRAP_TARGETS, runDeployment } from './deploy-core.mjs';
+import { evidenceIndex } from './deploy-history-leaf.mjs';
+import { BOOTSTRAP_COMPLETION_VERSION, createReferenceCustody, custodyCompletionReferences } from './deploy-reference-custody.mjs';
 import { loadCveRuntime } from './public-cve-bridge-runtime.mjs';
 import { PROJECT } from './public-image-stand.mjs';
 import { validateOpenAiDeployment, validateModuleApiDeployment, validateModuleApiBuildDeployment } from './public-llm-source-build.mjs';
@@ -16,6 +18,55 @@ import { loadPublicLlmSettings, PUBLIC_LLM_ENV, validatePublicLlmTransition, val
 
 const clone = value => structuredClone(value);
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+
+test('v7 status accepts an originally owned bootstrap gateway tag without fabricating an old slot', async t => {
+  const f = await adapterFixture(t, { publishedVersion: 7 });
+  f.volumes.find(volume => volume.Name === 'moduleapi-secrets').Labels = {
+    'org.diplom.moduleapi-secret': 'v1', 'org.diplom.moduleapi-secret.claim': 'e'.repeat(32),
+  };
+  const role = 'openai-egress', localTag = `${PROJECT}-${role}:local`;
+  const current = Object.fromEntries(f.containers().map(c => [f.role(c), f.images.get(c.Image)]));
+  const retained = { ...clone(current[role]), Id: 'sha256:' + '7'.repeat(64), RepoTags: [localTag] };
+  current[role].RepoTags = current[role].RepoTags.filter(tag => tag !== localTag);
+  f.images.set(retained.Id, retained);
+
+  const nonce = 'b'.repeat(32), newRoles = ['llm-egress', role];
+  const targets = [...MODULEAPI_BOOTSTRAP_TARGETS];
+  const old = targets.filter(name => !newRoles.includes(name));
+  const images = Object.fromEntries(old.map(name => [name, current[name].Id]));
+  const custody = createReferenceCustody({ nonce, targets, published: images, runtime: images, references: [], bootstrap: true });
+  const built = Object.fromEntries(custody.candidates.map(({ name, tag }) => {
+    const prior = custody.old.find(row => row.name === name);
+    return [name, { image: name === role ? retained.Id : current[name].Id, tag,
+      oldImage: prior?.image ?? null, oldTag: prior?.tag ?? null }];
+  }));
+  const refs = custodyCompletionReferences(custody, nonce, built);
+  for (const ref of refs.references) f.images.get(ref.image).RepoTags.push(ref.tag);
+
+  const audit = join(f.stand, 'deploy-adapter-v1', nonce);
+  fs.mkdirSync(join(audit, 'operation.lock'), { recursive: true, mode: 0o700 });
+  const write = (name, value) => fs.writeFileSync(join(audit, name), JSON.stringify(value), { mode: 0o600 });
+  write('operation.lock/deploy-adapter-owner.json', { version: 2, nonce, kind: 'preserving-deployment' });
+  write('reference-custody.json', custody);
+  write('intent.json', { version: 2, nonce, project: PROJECT, kind: 'preserving-deployment',
+    firstPublication: 'moduleapi-v7', addedServices: newRoles, referenceCustody: custody,
+    old: old.map(name => ({ role: name, image: current[name].Id })) });
+  const sealBuild = evidence => {
+    write(`built-${role}.json`, { role, ...evidence });
+    write('complete.json', { version: BOOTSTRAP_COMPLETION_VERSION, nonce, project: PROJECT, outcome: 'published',
+      referenceCustody: custody, ...refs, evidence: evidenceIndex(audit) });
+  };
+  sealBuild(built[role]);
+
+  const runtime = await loadCveRuntime(f.root);
+  const inspect = () => runtime.inspect(f.publicRun, {}, null);
+  assert.ok((await inspect()).images.includes(localTag));
+  sealBuild({ ...built[role], oldImage: current[role].Id });
+  await assert.rejects(inspect, 'a bootstrap build seal cannot authorize a fictitious old gateway');
+  sealBuild(built[role]);
+  retained.RepoTags = [localTag];
+  await assert.rejects(inspect, 'the local alias still requires the retained candidate tag');
+});
 
 test('Compose pruning normalizes only unused known retired OpenAI external declaration', () => {
   const selection = validateModuleApiDeployment(moduleApiSelection(validateOpenAiDeployment(openAiSelection())));

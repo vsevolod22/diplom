@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { transitionPendingGitHubCreateSession } from '../scans/githubPendingCreateIntent';
 import { transitionPendingCreateSession } from '../scans/pendingCreateIntent';
 
 // A generation also distinguishes two logins by the same subject in one tab.
@@ -27,6 +28,7 @@ export function transitionScanSession(next: string | null, client: QueryClient, 
   }
   // A confirmed anonymous result must clear retained intents even after an outage already set subject=null.
   transitionPendingCreateSession(next, generation, verification === 'unverified' && !force);
+  transitionPendingGitHubCreateSession({ subject: next, generation }, verification, force);
   if (!changed) return;
   for (const listener of listeners) listener();
   void client.cancelQueries({ queryKey: ['live-scans'] });

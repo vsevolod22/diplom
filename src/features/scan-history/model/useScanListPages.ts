@@ -6,6 +6,7 @@ import { ScanListIdentityError, type ScanSummary, type ScanTransport } from '@/s
 
 const ACTIVE_BATCH_SIZE = 5;
 const ACTIVE_REFRESH_MS = 2000;
+const ACTIVE_REFRESH_BACKOFF_MS = 10_000;
 const isActive = ({ state }: ScanSummary) => isActiveScanState(state);
 type Snapshot = { scans: ScanSummary[]; nextCursor: string | null; cursors: string[] };
 type ListFailure = { error: Error; source: 'first-page' | 'next-page' | 'refresh' };
@@ -39,8 +40,7 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
   const [pending, setPending] = useState(false);
   const [listFailure, setListFailure] = useState<ListFailure | null>(null);
   const error = listFailure?.error ?? null;
-  const [refreshError, setRefreshError] = useState<Error | null>(null);
-  const [refreshPending, setRefreshPending] = useState(false);
+  const [refreshFailures, setRefreshFailures] = useState(0);
   const pageRequest = useRef<AbortController | null>(null);
   const refreshRequest = useRef<AbortController | null>(null);
   const generation = useRef(0);
@@ -51,7 +51,6 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
     const controller = new AbortController();
     pageRequest.current = controller;
     refreshRequest.current?.abort();
-    setRefreshPending(false);
     setPending(true);
     setListFailure(null);
     if (cursor === undefined) generation.current++;
@@ -71,7 +70,7 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
       const next = { scans: [...(previous?.scans ?? []), ...page.scans], nextCursor: page.nextCursor, cursors };
       confirmed.current = next;
       setSnapshot(next);
-      setRefreshError(null);
+      setRefreshFailures(0);
     } catch (failure) {
       if (!controller.signal.aborted) {
         setListFailure({
@@ -98,7 +97,7 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
 
   useEffect(() => {
     if (!refreshActive || !snapshot || pending || error instanceof ScanAccessError || error instanceof ScanListIdentityError ||
-        refreshError || !transport.capabilities.list || !snapshot.scans.some(isActive)) return;
+        !transport.capabilities.list || !snapshot.scans.some(isActive)) return;
     const controller = new AbortController();
     refreshRequest.current = controller;
     const timer = window.setTimeout(async () => {
@@ -107,7 +106,6 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
       const start = activeOffset.current % active.length;
       const batch = Array.from({ length: Math.min(ACTIVE_BATCH_SIZE, active.length) }, (_, index) => active[(start + index) % active.length]);
       activeOffset.current = (start + batch.length) % active.length;
-      setRefreshPending(true);
       try {
         const updates = await Promise.all(batch.map(async scan => {
           const incoming = await read(client, [...baseKey, generation.current, 'active', scan.scanId], controller,
@@ -123,29 +121,27 @@ export function useScanListPages(transport: ScanTransport, scope: readonly unkno
         const next = { ...current, scans: current.scans.map(scan => byId.get(scan.scanId) ?? scan) };
         confirmed.current = next;
         setSnapshot(next);
+        setRefreshFailures(0);
       } catch (failure) {
         if (!controller.signal.aborted) {
           controller.abort();
           const problem = failure instanceof Error ? failure : new Error('Не удалось обновить проверки');
           if (problem instanceof ScanAccessError || problem instanceof ScanListIdentityError) setListFailure({ error: problem, source: 'refresh' });
-          else setRefreshError(problem);
+          else setRefreshFailures((count) => count + 1);
         }
-      } finally {
-        if (refreshRequest.current === controller) setRefreshPending(false);
       }
-    }, ACTIVE_REFRESH_MS);
+    }, refreshFailures ? ACTIVE_REFRESH_BACKOFF_MS : ACTIVE_REFRESH_MS);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
       if (refreshRequest.current === controller) refreshRequest.current = null;
     };
-  }, [baseKey, client, refreshActive, error, pending, refreshError, snapshot, transport]);
+  }, [baseKey, client, refreshActive, error, pending, refreshFailures, snapshot, transport]);
 
   return {
-    snapshot, pending, error, refreshError, refreshPending,
+    snapshot, pending, error, refreshFailed: refreshFailures > 0,
     firstPageFailed: listFailure?.source === 'first-page',
     reload: () => void load(),
     next: () => { if (confirmed.current?.nextCursor) void load(confirmed.current.nextCursor); },
-    retryRefresh: () => setRefreshError(null),
   };
 }

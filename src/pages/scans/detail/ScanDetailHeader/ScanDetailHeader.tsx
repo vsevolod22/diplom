@@ -14,6 +14,7 @@ export function ScanDetailHeader({
   headingRef,
   snapshot,
   loadingReport,
+  actions,
   children,
 }: {
   demo: boolean;
@@ -21,6 +22,7 @@ export function ScanDetailHeader({
   headingRef: RefObject<HTMLHeadingElement | null>;
   snapshot: ScanStatus | undefined;
   loadingReport: boolean;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const paths = scanWorkspacePaths(demo);
@@ -29,14 +31,17 @@ export function ScanDetailHeader({
       <div className="report-v2__topbar scan-journey-enter">
         <nav className="report-v2__breadcrumb" aria-label="Путь к отчёту">
           <Link to={paths.list}>
-            <ArrowLeft size={17} aria-hidden="true" /> Мои проверки
+            <ArrowLeft size={17} aria-hidden="true" /> {demo ? 'Примеры проверок' : 'Мои проверки'}
           </Link>
           <span aria-hidden="true">/</span>
           <span aria-current="page">Отчёт</span>
         </nav>
-        <Link className="report-v2__new-scan" to={paths.create}>
-          Новая проверка
-        </Link>
+        <div className="report-v2__header-actions">
+          {actions}
+          <Link className="report-v2__new-scan" to={paths.create}>
+            Новая проверка
+          </Link>
+        </div>
       </div>
       <div className="scan-a1__lead scan-journey-enter">
         <div className="scan-a1__lead-copy">
@@ -48,13 +53,9 @@ export function ScanDetailHeader({
           >
             {title}
           </h1>
-          <p className="scan-a1__reference">
-            {snapshot
-              ? (snapshot.imageReference?.split('@')[0] ?? 'Образ не указан сервером')
-              : loadingReport
-                ? <Skeleton className="h-4 w-40 max-w-full" />
-                : 'Образ не подтверждён'}
-          </p>
+          {snapshot?.imageReference ? (
+            <p className="scan-a1__reference">{snapshot.imageReference.split('@')[0]}</p>
+          ) : loadingReport ? <Skeleton className="h-4 w-40 max-w-full" /> : null}
         </div>
         {children}
       </div>
@@ -75,23 +76,16 @@ const stateTone: Record<ScanStatus['state'], 'neutral' | 'info' | 'warning' | 'd
 export function ScanDetailStatus({
   state,
   active,
-  realtimeLabel,
   children,
 }: {
   state: ScanStatus['state'];
   active: boolean;
-  realtimeLabel: string | undefined;
   children: ReactNode;
 }) {
   return (
     <div className="scan-a1__summary" data-terminal={!active}>
       <Badge tone={stateTone[state]}>{stateLabels[state]}</Badge>
       {children}
-      {realtimeLabel !== undefined ? (
-        <span className="sr-only" role="status" aria-label="Состояние realtime">
-          {realtimeLabel}
-        </span>
-      ) : null}
     </div>
   );
 }

@@ -31,6 +31,7 @@ import {
   sourceTransport,
   turnId,
 } from './llmChatFixtures';
+import { findErrorToast, mountAiToasts } from './aiToasts';
 
 function vulnerability(letter: string, name: string, fixed: string | null) {
   const value = publicSafeFinding.parse({
@@ -292,6 +293,7 @@ function storedChat(value = chatReply()) {
   return api;
 }
 beforeEach(() => {
+  mountAiToasts();
   localStorage.clear();
   sessionStorage.clear();
   transitionScanSession('citation-owner', new QueryClient(), true);
@@ -372,6 +374,8 @@ it('renders exact package names only when the particular paragraph cites them, w
 });
 
 it('restores the report spelling in a chat reply without rewriting the user question', async () => {
+  // Wait for the real lazy renderer before asserting its inline code markup.
+  await import('@/shared/ui/safe-markdown/SafeMarkdownRenderer');
   const perl = vulnerability('a', 'perl', first.fixedVersion!);
   const zlib = vulnerability('b', 'zlib', null);
   const api = storedChat({
@@ -422,12 +426,12 @@ it.each(['OpenAI', 'OpenRouter'] as const)(
 );
 
 it.each([
-  'unknown-citation',
-  'wrong-check',
-  'duplicate-facts',
-  'model-fact-in-paragraph',
-  'foreign-scan',
-] as const)('summary %s never publishes prose/details or falls back to POST', async (kind) => {
+  ['unknown-citation', 'Ответ ИИ не прошёл проверку.'],
+  ['wrong-check', 'Ответ ИИ не прошёл проверку.'],
+  ['duplicate-facts', 'Ответ ИИ не прошёл проверку.'],
+  ['model-fact-in-paragraph', 'Не удалось получить разбор ИИ.'],
+  ['foreign-scan', 'Отчёт или условия разбора изменились.'],
+] as const)('summary %s never publishes prose/details or falls back to POST', async (kind, message) => {
   const raw = structuredClone(reply);
   if (kind === 'unknown-citation') raw.hypotheses[0].citations = [uncited.findingId];
   if (kind === 'wrong-check')
@@ -443,7 +447,7 @@ it.each([
       ? { ...raw, hypotheses: [{ ...raw.hypotheses[0], packageName: 'model-invented-package' }] }
       : raw;
   const { api } = mountSummary('OpenAI', wire);
-  await screen.findByRole('alert');
+  expect(await findErrorToast(message)).toBeVisible();
   expect(screen.queryByText(prose[0])).toBeNull();
   expect(screen.queryByLabelText(/^Источники абзаца /)).toBeNull();
   expect(screen.queryByText('model-invented-package')).toBeNull();
@@ -529,7 +533,8 @@ it.each(['unknown-owned-finding', 'foreign-source-report', 'model-field-in-sourc
         client={createChatClient(scanSession(), fetcher)}
       />,
     );
-    await screen.findByRole('alert');
+    expect(await findErrorToast('Не удалось проверить сохранённую историю. Новый вопрос не отправлялся.'))
+      .toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
     expect(screen.queryByText('Источники (4)')).toBeNull();
     expect(api.requests.every((request) => request.init.method === 'GET')).toBe(true);

@@ -6,9 +6,14 @@ import { useChatWidgetFocus } from './useChatWidgetFocus';
 import './scan-chat-widget.css';
 
 export type ScanChatWidgetControl = { open(opener?: HTMLElement): void };
-type Props = ComponentProps<typeof ScanChatPanel> & { controlRef?: Ref<ScanChatWidgetControl> };
+type Props = Omit<ComponentProps<typeof ScanChatPanel>, 'visible'> & {
+  controlRef?: Ref<ScanChatWidgetControl>;
+  // Source reports opt into lazy mounting so a hidden launcher does not read
+  // history or provider metadata until the user opens the chat.
+  lazy?: boolean;
+};
 
-export function ScanChatWidget({ controlRef, ...props }: Props) {
+export function ScanChatWidget({ controlRef, lazy = false, ...props }: Props) {
   const [open, setOpen] = useState(false);
 
   const id = useId();
@@ -41,15 +46,17 @@ export function ScanChatWidget({ controlRef, ...props }: Props) {
             }}><Minus size={21} aria-hidden="true" /></button>
           </header>
           <div className="scan-chat-widget__body">
-            <ScanChatPanel {...props} onNavigateSource={props.onNavigateSource ? category => {
-              const navigated = props.onNavigateSource?.(category) ?? false;
-              if (navigated) {
-                // The report owns focus after successful source navigation.
-                prepareClose(false);
-                closeWindow();
-              }
-              return navigated;
-            } : undefined} />
+            {lazy && !open ? null : (
+              <ScanChatPanel {...props} visible={open} onNavigateSource={props.onNavigateSource ? category => {
+                const navigated = props.onNavigateSource?.(category) ?? false;
+                if (navigated) {
+                  // The report owns focus after successful source navigation.
+                  prepareClose(false);
+                  closeWindow();
+                }
+                return navigated;
+              } : undefined} />
+            )}
           </div>
         </div>, document.body,
       )}

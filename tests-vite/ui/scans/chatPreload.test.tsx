@@ -39,7 +39,7 @@ it('finishes the background read while the dialog stays closed', async () => {
   await screen.findByRole('heading', { name: 'Напишите первое сообщение' });
 });
 
-it('keeps the same focused unsent draft when background preferences resolve, without starting another chat read', async () => {
+it.each(['open', 'minimized'] as const)('checks fresh history without sending a draft as settings resolve: %s', async view => {
   const api = chatApi();
   const transport = sourceTransport();
   let resolvePreferences!: (response: Response) => void;
@@ -48,7 +48,8 @@ it('keeps the same focused unsent draft when background preferences resolve, wit
   vi.stubGlobal('fetch', fetchPreferences);
   const stop = startReportPreferencesSync();
   try {
-    render(<ScanChatWidget status={status} transport={transport} client={createChatClient(scanSession(), api.fetcher)} />);
+    const client = createChatClient(scanSession(), api.fetcher);
+    render(<ScanChatWidget status={status} transport={transport} client={client} />);
     fireEvent.click(screen.getByRole('button', { name: 'Открыть чат по отчёту' }));
     await screen.findByRole('heading', { name: 'Напишите первое сообщение' });
     const editor = screen.getByRole('textbox', { name: 'Вопрос чату' });
@@ -59,22 +60,37 @@ it('keeps the same focused unsent draft when background preferences resolve, wit
     await waitFor(() => expect(send).toBeEnabled());
     const reads = api.requests.length;
     const sourceReads = vi.mocked(transport.results).mock.calls.length;
+    let releaseHistory!: () => void;
+    const historyGate = new Promise<void>(resolve => { releaseHistory = resolve; });
+    const history = client.history;
+    const historyRead = vi.spyOn(client, 'history').mockImplementationOnce(async (...args) => {
+      await historyGate;
+      return history(...args);
+    });
+    if (view === 'minimized') fireEvent.click(screen.getByRole('button', { name: 'Свернуть чат' }));
 
     await act(async () => resolvePreferences(new Response(JSON.stringify({
       subject: 'preload-owner', language: 'ru', autoSummary: true, revision: REPORT_AUTOMATION_REVISION,
     }))));
+    if (view === 'minimized') {
+      expect(historyRead).not.toHaveBeenCalled();
+      expect(api.requests).toHaveLength(reads);
+      fireEvent.click(screen.getByRole('button', { name: 'Открыть чат по отчёту' }));
+    }
+    await waitFor(() => expect(historyRead).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toBe(editor);
-    expect(editor).toHaveFocus();
+    if (view === 'open') expect(editor).toHaveFocus();
     expect(editor).toHaveValue(draft);
     expect(send).toBeDisabled();
     fireEvent.submit(screen.getByRole('form', { name: 'Отправка вопроса по отчёту' }));
-    expect(api.requests).toHaveLength(reads);
-    expect(transport.results).toHaveBeenCalledTimes(sourceReads);
+    expect(api.requests.slice(reads).every(request => request.init.method === 'GET')).toBe(true);
     expect(fetchPreferences).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Повторить загрузку' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+    await act(async () => releaseHistory());
     await waitFor(() => expect(send).toBeEnabled());
     expect(editor).toHaveValue(draft);
+    expect(vi.mocked(transport.results).mock.calls.length).toBeGreaterThan(sourceReads);
     expect(api.requests.length).toBeGreaterThan(reads);
     expect(api.requests.every(request => request.init.method === 'GET')).toBe(true);
   } finally {

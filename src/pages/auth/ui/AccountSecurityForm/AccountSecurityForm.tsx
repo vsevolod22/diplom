@@ -23,7 +23,6 @@ function passwordError(field: PasswordField, draft: AccountSecurityDraft) {
 type Props = {
   draft: AccountSecurityDraft;
   disabled: boolean;
-  error: string;
   pendingAction: AccountSecurityAction | 'logout' | null;
   openSection: AccountSecurityAction | null;
   onSectionChange: (section: AccountSecurityAction | null) => void;
@@ -36,7 +35,6 @@ type Props = {
 export function AccountSecurityForm({
   draft,
   disabled,
-  error,
   pendingAction,
   openSection,
   onSectionChange,
@@ -121,10 +119,6 @@ export function AccountSecurityForm({
           aria-busy={pendingAction === 'change-password'}
           aria-describedby="account-password-effect"
         >
-          <p id="account-password-effect">
-            После смены пароля все сеансы завершатся, в том числе в этом браузере. Для следующего входа
-            используйте новый пароль.
-          </p>
           <fieldset disabled={disabled && pendingAction !== 'change-password'}>
             <legend className="sr-only">Текущий и новый пароль</legend>
             <label htmlFor="account-current-password">Текущий пароль</label>
@@ -184,13 +178,8 @@ export function AccountSecurityForm({
                 checked={confirmedAction === 'change-password'}
                 onChange={(event) => setConfirmedAction(event.target.checked ? 'change-password' : null)}
               />
-              <span>Подтверждаю смену пароля и выход на всех устройствах, включая это.</span>
+              <span>Подтверждаю смену пароля</span>
             </label>
-            {openSection === 'change-password' && error ? (
-              <p role="alert" className="demo-auth__error">
-                {error}
-              </p>
-            ) : null}
             <Button
               id="account-change-submit"
               variant="account-secondary"
@@ -200,6 +189,12 @@ export function AccountSecurityForm({
               {pendingAction === 'change-password' ? 'Меняем пароль…' : 'Сменить пароль и выйти везде'}
             </Button>
           </fieldset>
+          <details className="demo-auth__action-help">
+            <summary id="account-password-help">Что произойдёт</summary>
+            <p id="account-password-effect">
+              Все сеансы завершатся, включая текущий. Для входа нужен новый пароль.
+            </p>
+          </details>
         </form>
       </details>
       <details className="demo-auth__security-section" open={openSection === 'revoke-all'}>
@@ -222,10 +217,6 @@ export function AccountSecurityForm({
           aria-busy={pendingAction === 'revoke-all'}
           aria-describedby="account-revoke-effect"
         >
-          <p id="account-revoke-effect">
-            Используйте, если входили на чужом устройстве. Пароль не изменится, но везде потребуется войти
-            заново. Уже выполненные действия не отменяются.
-          </p>
           <fieldset disabled={disabled && pendingAction !== 'revoke-all'}>
             <legend className="sr-only">Подтверждение выхода со всех устройств</legend>
             <label htmlFor="account-revoke-password">Текущий пароль для выхода</label>
@@ -255,13 +246,8 @@ export function AccountSecurityForm({
                 checked={confirmedAction === 'revoke-all'}
                 onChange={(event) => setConfirmedAction(event.target.checked ? 'revoke-all' : null)}
               />
-              <span>Подтверждаю выход на всех устройствах, включая это.</span>
+              <span>Подтверждаю выход со всех устройств</span>
             </label>
-            {openSection === 'revoke-all' && error ? (
-              <p role="alert" className="demo-auth__error">
-                {error}
-              </p>
-            ) : null}
             <Button
               id="account-revoke-submit"
               variant="account-danger"
@@ -271,6 +257,12 @@ export function AccountSecurityForm({
               {pendingAction === 'revoke-all' ? 'Завершаем сеансы…' : 'Выйти со всех устройств'}
             </Button>
           </fieldset>
+          <details className="demo-auth__action-help">
+            <summary id="account-revoke-help">Что произойдёт</summary>
+            <p id="account-revoke-effect">
+              Потребуется войти заново на всех устройствах, включая это. Пароль не изменится.
+            </p>
+          </details>
         </form>
       </details>
       <p className="demo-auth__recovery-note">

@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import './mockChatEditor';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel/ScanChatPanel';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -18,6 +19,7 @@ import {
   status,
   turnId,
 } from './llmChatFixtures';
+import { findErrorToast, getErrorToast, mountAiToasts, queryErrorToast } from './aiToasts';
 
 const QUESTION = 'Как проверить сохранённую находку?';
 const DRAFT = 'Сначала проверим пакет';
@@ -92,6 +94,7 @@ function noPosts(api: ReturnType<typeof chatApi>) {
 }
 
 beforeEach(() => {
+  mountAiToasts();
   localStorage.clear();
   sessionStorage.clear();
   transitionScanSession(OWNER, queryClient, true);
@@ -156,7 +159,7 @@ it('failed initial history read retains an explicit GET-only retry without norma
   // A report remount models reload, not minimizing the still-mounted widget.
   view.rerender(<ScanChatPanel key="reopened" status={status} transport={sourceTransport()} client={client} />);
   await ready();
-  expect(screen.getByRole('alert')).toHaveTextContent(/Новый вопрос не отправлялся/);
+  expect(await findErrorToast()).toHaveTextContent(/Новый вопрос не отправлялся/);
   expect(screen.queryByText(QUESTION)).toBeNull();
   expect(send()).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Обновить историю' })).toBeNull();
@@ -165,7 +168,7 @@ it('failed initial history read retains an explicit GET-only retry without norma
   fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
   await ready();
   expect(screen.getByText(QUESTION)).toBeVisible();
-  expect(screen.queryByRole('alert')).toBeNull();
+  await waitFor(() => expect(queryErrorToast()).toBeNull());
   expect(screen.queryByRole('button', { name: 'Повторить загрузку' })).toBeNull();
   const recovery = api.requests.slice(before);
   expect(recovery.length).toBeGreaterThan(0);
@@ -249,7 +252,7 @@ it.each(['SESSION', 'ACCESS', 'INVALID', 'STALE', 'LLM_HISTORY_UNAVAILABLE', 'UN
     expect(screen.queryByText('Источники (1)')).toBeNull();
     if (code === 'SESSION' || code === 'ACCESS') expect(input()).toHaveValue('');
     expect(send()).toBeDisabled();
-    expect(screen.getByRole('alert')).not.toHaveTextContent(/PRIVATE_BATCH26_INTERNAL|LLM_|INVALID/);
+    expect(await findErrorToast()).not.toHaveTextContent(/PRIVATE_BATCH26_INTERNAL|LLM_|INVALID/);
     noPosts(api);
   },
 );
@@ -321,7 +324,7 @@ it('capacity failure describes shared storage/admission rather than asserting th
   vi.spyOn(client, 'chat').mockRejectedValueOnce(new ChatError('LLM_HISTORY_CAPACITY'));
   prepare();
   fireEvent.click(send());
-  const alert = await screen.findByRole('alert');
+  const alert = await findErrorToast();
   expect(alert).not.toHaveTextContent('В чате слишком много данных');
   expect(alert).toHaveTextContent(/хранилищ|мест|ёмкост|сервис|общ|лимит/i);
   expect(alert).not.toHaveTextContent(/удалите|очистите|возврат выполнен|PRIVATE/);
@@ -343,14 +346,15 @@ it('metadata deadline ends within bounds, hides old private view, never claims g
   expect(screen.getByText(QUESTION)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Отменить обновление истории' })).toBeNull();
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(45_001);
+    await vi.advanceTimersByTimeAsync(45_010);
   });
+  await act(async () => vi.advanceTimersByTimeAsync(10));
   vi.useRealTimers();
   await ready();
   expect(screen.queryByText(QUESTION)).toBeNull();
   expect(send()).toBeDisabled();
-  expect(screen.getByRole('alert')).toHaveTextContent(/только чтение|новый вопрос не отправлялся/i);
-  expect(screen.getByRole('alert')).not.toHaveTextContent('Ответ ещё может сохраниться');
+  expect(await findErrorToast()).toHaveTextContent(/новый вопрос не отправлялся/i);
+  expect(getErrorToast()).not.toHaveTextContent('Ответ ещё может сохраниться');
   await act(async () => gate.resolve(chatContextSchema.parse({ ...context, revision: 2 })));
   expect(screen.queryByText(QUESTION)).toBeNull();
   noPosts(api);
@@ -455,15 +459,21 @@ it('shows OpenAI consent without billing counters and prepares a retry without s
     integrationEnabled: true,
     quotaEnabled: false,
   });
-  render(<ScanChatPanel status={status} transport={sourceTransport()} client={client} />);
+  render(
+    <MemoryRouter>
+      <ScanChatPanel status={status} transport={sourceTransport()} client={client} />
+    </MemoryRouter>,
+  );
   await ready();
-  expect(document.querySelector('.scan-chat-paid-notice')).toBeVisible();
   expect(screen.queryByLabelText('Условия OpenAI')).toBeNull();
   expect(region()).not.toHaveTextContent(/микро-USD|Оконные счётчики/i);
-  const notice = document.getElementById('scan-chat-send-help');
-  expect(notice).toHaveTextContent('провайдеру OpenAI: очищенный вопрос');
-  expect(notice).toHaveTextContent('Запрет обучения заявлен, но хранение возможно.');
-  expect(notice).toHaveTextContent('Запрос платный; расчёт расходов — оценка, не счёт.');
+  expect(send()).toHaveAccessibleDescription(/согласие на платный запрос в OpenAI/);
+  fireEvent.click(screen.getByRole('button', { name: 'Условия запроса' }));
+  const terms = screen.getByRole('dialog', { name: 'Условия чата · OpenAI' });
+  expect(terms).toHaveTextContent('провайдеру OpenAI: очищенный вопрос');
+  expect(terms).toHaveTextContent('Запрет обучения заявлен, но хранение возможно.');
+  expect(terms).toHaveTextContent('Запрос платный; расчёт расходов — оценка, не счёт.');
+  fireEvent.click(within(terms).getByRole('button', { name: 'Закрыть' }));
   fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
   const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
   expect(dialog).toHaveTextContent('OpenAI');

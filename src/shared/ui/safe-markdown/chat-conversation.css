@@ -360,12 +360,6 @@
   white-space: nowrap;
   border: 0;
 }
-.scan-markdown__copy-status {
-  color: #ffd2a3;
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
 .scan-markdown__table {
   max-width: 100%;
   overflow-x: auto;

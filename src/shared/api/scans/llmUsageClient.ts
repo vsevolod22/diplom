@@ -41,7 +41,7 @@ const scope = z
 const binding = {
   scanId: z.string().uuid(),
   digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-  platform: z.literal('linux/amd64'),
+  platform: z.enum(['linux/amd64', 'source']),
   reportVersion: z.string().regex(/^[a-f0-9]{64}$/),
   integrationEnabled: z.boolean(),
   quotaEnabled: z.boolean(),

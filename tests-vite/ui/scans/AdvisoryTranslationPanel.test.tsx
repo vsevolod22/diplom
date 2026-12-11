@@ -22,9 +22,11 @@ import type { VulnFinding } from '@/shared/api/scans/scanTransport';
 import { reportAutomationKey, runReportAutomation } from '@/shared/api/scans/reportAutomation';
 import { finding, replyFor, status, translationApi, translationReadinessWire } from './advisoryTranslationFixtures';
 import { json } from './llmChatFixtures';
+import { findErrorToast, getErrorToast, getErrorToasts, mountAiToasts, queryErrorToast } from './aiToasts';
 
 
 beforeEach(() => {
+  mountAiToasts();
   vi.stubGlobal('crypto', webcrypto);
   localStorage.clear();
   sessionStorage.clear();
@@ -198,8 +200,8 @@ it.each([
   if (providerChanged) {
     // The dedicated decoder now rejects this forged profile before consent evaluation.
     expect(translationReadinessSchema.safeParse(forgedReadiness).success).toBe(false);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось безопасно получить перевод. Оригинал не изменён; автоматического повтора нет. Обновите условия перед новым запросом.');
-  } else expect(await screen.findByRole('alert')).toHaveTextContent('не совпадают с разрешением аккаунта');
+    expect(await findErrorToast()).toHaveTextContent('Не удалось проверить условия перевода.');
+  } else expect(await findErrorToast()).toHaveTextContent('не совпадают с разрешением аккаунта');
   expect(translate).not.toHaveBeenCalled();
 });
 
@@ -237,7 +239,7 @@ it('many opened assessments bound passive metadata GETs to two and a finite queu
     </AdvisoryTranslationScope>,
   );
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(7));
+  await waitFor(() => expect(getErrorToasts()).toHaveLength(7));
   expect(peak).toBe(2);
   expect(sessionStorage.getItem('report-automation-v1:attempts')).toBeNull();
   expect(fetcher.mock.calls.every(([, init]) => init!.method === 'GET')).toBe(true);
@@ -296,6 +298,7 @@ it('collapsed cards do no I/O; opening translates automatically once and focus/r
   await translated();
   expect(posts(api)).toHaveLength(1);
   expect(screen.getAllByRole('region', { name: /Перевод / })).toHaveLength(1);
+  fireEvent.click(screen.getByText('Условия перевода · $0', { selector: 'summary' }));
   fireEvent.click(screen.getByRole('button', { name: 'Обновить условия перевода' }));
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Обновить условия перевода' })).toBeEnabled(),
@@ -391,13 +394,15 @@ it('automatic translation keeps exact per-POST consent, provenance and original 
     consent: { accepted: true, policyVersion: api.context.policyVersion },
   });
   expect(screen.queryByRole('checkbox')).toBeNull();
-  expect(document.body.textContent).toContain('Без обучения (no-training)');
-  expect(document.body.textContent).toContain('отсутствие хранения не заявлено, это не ZDR');
+  const terms = screen.getByText('Условия перевода · $0', { selector: 'summary' });
+  expect(terms.closest('details')).not.toHaveAttribute('open');
+  expect(terms.closest('details')).toHaveTextContent('Запрет обучения заявлен, хранение возможно.');
+  expect(terms.closest('details')).toHaveTextContent('Отправляются только заголовок и описание выбранного источника.');
   expect(document.body.textContent).not.toContain('Без хранения и обучения');
-  expect(screen.getByText(/Машинный перевод на русский · не официальный текст/)).toBeVisible();
+  expect(screen.getByText('Машинный перевод. Сверяйте с оригиналом.')).toBeVisible();
   expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
   expect(screen.getByText(/Язык источника: en/)).toBeVisible();
-  expect(screen.getByText(/Severity источника: HIGH/)).toBeVisible();
+  expect(screen.getByText(/Оценка: HIGH/)).toBeVisible();
   const requestCount = api.requests.length;
   const display = screen.getByRole('group', { name: 'Отображение перевода' });
   const originalButton = within(display).getByRole('button', { name: 'Оригинал', pressed: false });
@@ -408,7 +413,7 @@ it('automatic translation keeps exact per-POST consent, provenance and original 
   expect(originalButton).toHaveAttribute('aria-pressed', 'true');
   expect(translationButton).toHaveAttribute('aria-pressed', 'false');
   expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
-  expect(screen.getByText('Показан оригинальный текст источника выше.')).toBeVisible();
+  expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
   translationButton.focus();
   fireEvent.click(translationButton);
   expect(translationButton).toHaveFocus();
@@ -452,7 +457,7 @@ it('closing native details aborts translation and reopening cannot replay or pub
   fireEvent.click(summary);
   await waitFor(() => expect(posts(api)[0].init.signal?.aborted).toBe(true));
   fireEvent.click(summary);
-  await screen.findByRole('alert');
+  await findErrorToast();
   await act(async () => finish());
   expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
   expect(posts(api)).toHaveLength(1);
@@ -466,11 +471,10 @@ it.each([
   const api = translationApi();
   api.post = async () => json({ errorCode }, status);
   const view = mount(api);
-  const alert = await screen.findByRole('alert');
+  const alert = await findErrorToast();
   if (errorCode === 'LLM_CONSENT_REQUIRED') {
-    expect(alert).toHaveTextContent('Сервер не подтвердил согласие на перевод');
-    expect(alert).toHaveTextContent('Передача провайдеру уже могла начаться');
-    expect(alert).toHaveTextContent('автоматического повтора нет');
+    expect(alert).toHaveTextContent('Согласие на перевод не подтверждено');
+    expect(alert).toHaveTextContent('Текст уже мог быть отправлен');
     expect(alert).not.toHaveTextContent(/ключ/i);
   }
   expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
@@ -479,7 +483,7 @@ it.each([
   fireEvent(window, new Event('online'));
   view.unmount();
   mount(api);
-  await screen.findByRole('alert');
+  await screen.findByRole('button', { name: /^Перевести$/ });
   expect(posts(api)).toHaveLength(1);
   const automaticBody = JSON.parse(String(posts(api)[0].init.body));
   expect(automaticBody.intent).toBe('automatic');
@@ -487,8 +491,13 @@ it.each([
   if (errorCode === 'LLM_CONSENT_REQUIRED')
     api.context = { ...api.context, policyVersion: 'f'.repeat(64) };
   api.post = async () => json(replyFor(api.context));
-  fireEvent.click(screen.getByRole('button', { name: 'Обновить условия перевода' }));
-  const button = await screen.findByRole('button', { name: 'Повторить перевод' });
+  if (errorCode === 'LLM_CONSENT_REQUIRED') {
+    fireEvent.click(screen.getByRole('button', { name: /^Перевести$/ }));
+    expect(await findErrorToast(/условия изменились/)).toBeVisible();
+    expect(posts(api)).toHaveLength(1);
+  }
+  const button = await screen.findByRole('button', { name: /^Перевести$/ });
+  expect(screen.queryByRole('button', { name: 'Обновить условия перевода' })).not.toBeInTheDocument();
   expect(posts(api)).toHaveLength(1);
 
   fireEvent.click(button);
@@ -506,7 +515,7 @@ it('missing-key readiness blocks translation without claiming provider success',
   const api = translationApi();
   api.ready = translationReadinessWire('missing');
   mount(api);
-  expect(await screen.findByText('Перевод недоступен. Показан оригинал.')).toBeVisible();
+  expect(await screen.findByText('Перевод недоступен.')).toBeVisible();
   expect(screen.getAllByRole('status')).toHaveLength(1);
   expect(posts(api)).toHaveLength(0);
   expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
@@ -525,8 +534,8 @@ it.each(['failed', 'not ready'] as const)(
     mount(api, finding, fetcher);
     const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
     expect(refresh).toBeDisabled();
-    if (firstRead === 'failed') await screen.findByRole('alert');
-    else await screen.findByText('Перевод недоступен. Показан оригинал.');
+    if (firstRead === 'failed') await findErrorToast();
+    else await screen.findByText('Перевод недоступен.');
     expect(refresh).toBeEnabled();
     expect(screen.queryByRole('button', { name: /^(Перевести|Повторить перевод)$/ })).not.toBeInTheDocument();
 
@@ -535,7 +544,7 @@ it.each(['failed', 'not ready'] as const)(
     api.ready = translationReadinessWire();
     fireEvent.click(refresh);
     const translate = await screen.findByRole('button', { name: 'Перевести' });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(queryErrorToast()).not.toBeInTheDocument());
     expect(api.requests.slice(initialReads).map(({ init }) => init.method)).toEqual(['GET', 'GET']);
     expect(posts(api)).toHaveLength(0);
 
@@ -581,19 +590,19 @@ it('cancel leaves refresh available without replaying the POST or accepting its 
     });
   mount(api);
   await waitFor(() => expect(posts(api)).toHaveLength(1));
-  const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
-  expect(refresh).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Обновить условия перевода' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Отменить ожидание перевода' }));
   expect(posts(api)[0].init.signal?.aborted).toBe(true);
+  const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
   expect(refresh).toBeEnabled();
   const requestCount = api.requests.length;
 
   fireEvent.click(refresh);
-  const retry = await screen.findByRole('button', { name: 'Повторить перевод' });
+  const retry = await screen.findByRole('button', { name: /^Перевести$/ });
   await act(async () => finish());
   expect(api.requests.slice(requestCount).map(({ init }) => init.method)).toEqual(['GET', 'GET']);
   expect(screen.queryByText('Пакет содержит уязвимость.')).not.toBeInTheDocument();
-  expect(screen.getByRole('alert')).toHaveTextContent('Ожидание перевода остановлено');
+  expect(screen.getByRole('status')).toHaveTextContent('Ожидание перевода остановлено');
 
   api.post = async () => json(replyFor(api.context));
   fireEvent.click(retry);
@@ -609,10 +618,11 @@ it('a refresh with a mismatched source clears the old result and cannot enable t
   api.context = { ...api.context, sourceVersion: 'f'.repeat(64) };
 
   const requestCount = api.requests.length;
+  fireEvent.click(screen.getByText('Условия перевода · $0', { selector: 'summary' }));
   const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
   fireEvent.click(refresh);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Отчёт, источник или политика изменились');
-  expect(refresh).toBeEnabled();
+  expect(await findErrorToast()).toHaveTextContent('Отчёт, источник или условия изменились');
+  expect(screen.getByRole('button', { name: 'Обновить условия перевода' })).toBeEnabled();
   expect(api.requests.slice(requestCount).map(({ init }) => init.method)).toEqual(['GET', 'GET']);
   expect(screen.queryByRole('button', { name: /^(Перевести|Повторить перевод)$/ })).not.toBeInTheDocument();
   expect(screen.queryByText('Пакет содержит уязвимость.')).not.toBeInTheDocument();
@@ -623,7 +633,7 @@ it('silent account preference revocation blocks a rendered refresh from issuing 
   const api = translationApi();
   api.ready = translationReadinessWire('missing');
   mount(api);
-  await screen.findByText('Перевод недоступен. Показан оригинал.');
+  await screen.findByText('Перевод недоступен.');
   const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
   const requestCount = api.requests.length;
 
@@ -648,7 +658,7 @@ it.each(['policy', 'source', 'report', 'readiness'] as const)(
       return response;
     };
     mount(api, finding, fetcher);
-    await screen.findByRole('alert');
+    await findErrorToast();
     expect(posts(api)).toHaveLength(0);
   },
 );
@@ -665,7 +675,7 @@ it.each(['policy', 'source', 'report'] as const)(
       return json(reply);
     };
     mount(api);
-    await screen.findByRole('alert');
+    await findErrorToast();
     expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
     expect(posts(api)).toHaveLength(1);
   },
@@ -713,7 +723,8 @@ it('noncooperative metadata read times out at 45 seconds and cannot continue aft
   await act(async () => {
     await vi.advanceTimersByTimeAsync(45001);
   });
-  expect(screen.getByRole('alert')).toHaveTextContent('Ожидание перевода остановлено');
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+  expect(getErrorToast()).toHaveTextContent('Запрос на перевод не отправлен.');
   await act(async () => finish(api.context));
   expect(read).toHaveBeenCalledTimes(1);
   expect(posts(api)).toHaveLength(0);
@@ -738,11 +749,12 @@ it('noncooperative translation times out at 120 seconds; late completion is neve
   const signal = translate.mock.calls[0][3];
   await act(async () => vi.advanceTimersByTimeAsync(45_001));
   expect(signal.aborted).toBe(false);
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(queryErrorToast()).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
   expect(signal.aborted).toBe(false);
   await act(async () => vi.advanceTimersByTimeAsync(15_000));
-  expect(screen.getByRole('alert')).toBeTruthy();
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+  expect(getErrorToast()).toHaveTextContent('Ожидание перевода остановлено');
   expect(signal.aborted).toBe(true);
   await act(async () => finish());
   expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
@@ -769,7 +781,7 @@ it('redacted/truncated source fields stay redacted/truncated and only eligible t
   mount(api, partial);
   await screen.findByText('Сокращённое описание');
   expect(screen.getByText(/Скрытые поля не переводились/)).toBeVisible();
-  expect(screen.getByText(/Исходный текст сокращён; перевод/)).toBeVisible();
+  expect(screen.getByText('Исходный текст сокращён.')).toBeVisible();
   expect(screen.queryByText('Перевод заголовка:')).toBeNull();
 });
 
@@ -809,7 +821,7 @@ it('TEMP stays a Debian advisory and malicious translated fields never become ma
   const view = mount(api, temp);
   await translated();
   expect(screen.getByText('TEMP-1234567-ABCDEF · Уведомление Debian (не CVE)')).toBeVisible();
-  expect(screen.getByText('Уведомление Debian (не CVE): TEMP-1234567-ABCDEF')).toBeVisible();
+  expect(screen.getByRole('region', { name: /Перевод TEMP-1234567-ABCDEF, источник nvd/ })).toBeVisible();
   view.unmount();
   const malicious = translationApi();
   malicious.post = async () =>
@@ -818,7 +830,7 @@ it('TEMP stays a Debian advisory and malicious translated fields never become ma
       translation: { title: '<script>bad</script>', description: '[click](https://example.invalid)' },
     });
   const second = mount(malicious);
-  await screen.findByRole('alert');
+  await findErrorToast();
   expect(second.container.querySelector('script')).toBeNull();
   expect(screen.queryByRole('link', { name: 'click' })).toBeNull();
   expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
@@ -905,9 +917,9 @@ it('unavailable attempt storage fails closed without a provider call', async () 
   });
   const api = translationApi();
   mount(api);
-  await screen.findByRole('alert');
+  await findErrorToast();
   expect(posts(api)).toHaveLength(0);
-  expect(screen.getByRole('alert')).toHaveTextContent('отправка остановлена');
+  expect(getErrorToast()).toHaveTextContent('отправка остановлена');
 });
 
 it('serializes different source POSTs with a finite queue and never replays overflow automatically', async () => {

@@ -1,5 +1,5 @@
-import { useId, useState, type FormEvent } from 'react';
-
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
 
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { ScanShell } from '@/widgets/scan-shell';
@@ -12,14 +12,11 @@ import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
-import {
-  compareDemoIds,
-  compareDemoRevision,
-  compareDemoScans,
-} from '@/shared/api/scans/scanComparisonFixture';
+import { compareDemoIds, compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { Alert } from '@/shared/ui/feedback/Alert';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import { Button } from '@/shared/ui/actions/Button';
 import { Skeleton } from '@/shared/ui/loading/Skeleton';
 import { ComparePairForm } from './compare/ComparePairForm/ComparePairForm';
@@ -47,7 +44,7 @@ const demoTransport: ScanTransport = {
 };
 
 
-export function ScanComparePage({ demo = false }: { demo?: boolean }) {
+export function ScanComparePage({ demo = false, embedded = false }: { demo?: boolean; embedded?: boolean }) {
   const live = useLiveScanSession();
   const scope = demo ? demoScope : (live?.scope ?? ['live-scans', 'unavailable']);
   const transport = demo ? demoTransport : (live?.transport ?? unavailableScanTransport);
@@ -58,6 +55,7 @@ export function ScanComparePage({ demo = false }: { demo?: boolean }) {
       transport={transport}
       demo={demo}
       owner={demo ? 'demo' : (live?.scope[2] ?? '')}
+      embedded={embedded}
     />
   );
 }
@@ -65,14 +63,25 @@ export function ScanComparePage({ demo = false }: { demo?: boolean }) {
 
 function CopyPair({ search }: { search: string }) {
   const [message, setMessage] = useState('');
+  const copying = useRef(false);
+  useLayoutEffect(() => () => { copying.current = false; }, []);
+
   async function copy() {
+    if (copying.current) return;
+    copying.current = true;
     try {
       const url = new URL(window.location.pathname, window.location.origin);
       url.search = search;
       await navigator.clipboard.writeText(url.href);
-      setMessage('Ссылка скопирована.');
+      if (copying.current) setMessage('Ссылка скопирована.');
     } catch {
-      setMessage('Скопируйте ссылку из адресной строки.');
+      if (!copying.current) return;
+      setMessage('');
+      toast.error('Не удалось скопировать ссылку. Скопируйте её из адресной строки.', {
+        id: 'scan-compare-copy-link',
+      });
+    } finally {
+      copying.current = false;
     }
   }
   return (
@@ -90,11 +99,13 @@ function CompareSession({
   transport,
   demo,
   owner,
+  embedded,
 }: {
   scope: readonly unknown[];
   transport: ScanTransport;
   demo: boolean;
   owner: string;
+  embedded: boolean;
 }) {
   const {
     committed,
@@ -118,18 +129,30 @@ function CompareSession({
 
   const { list: listPath } = scanWorkspacePaths(demo);
   const list = useScanListPages(transport, scope, demo, false);
+  const [canRetryHistory, setCanRetryHistory] = useState(true);
   const hasNext = Boolean(list.snapshot?.nextCursor);
   const { showContinuation, requestNextPage } = useHistoryContinuation(hasNext, list.next);
   const denied = list.error instanceof ScanAccessError;
+  const canList = !denied && transport.capabilities.list;
   const scans = denied ? [] : (list.snapshot?.scans.filter(isSavedScan) ?? []);
+  const shouldRetryHistory = list.firstPageFailed && !denied && canRetryHistory;
 
-  const { pending, snapshots, copyReady, isSnapshotCurrent, isError, error, refetch } = useCompareReports({
+  useEffect(() => {
+    if (!shouldRetryHistory) return;
+    setCanRetryHistory(false);
+    list.reload();
+  }, [shouldRetryHistory, list]);
+  useErrorToast(list.error && !denied && !shouldRetryHistory ? 'Не удалось загрузить историю.' : null);
+
+  const { pending, snapshots, copyReady, isSnapshotCurrent, error, refetch } = useCompareReports({
     scope,
     transport,
     committed,
     valid,
     denied,
   });
+  const unavailablePair = error instanceof ScanPairUnavailable;
+  useErrorToast(error && !unavailablePair && !denied && !pending ? 'Не удалось загрузить отчёты.' : null);
 
   function canCopyReleaseSummary() {
     if (!isSnapshotCurrent()) return false;
@@ -141,6 +164,7 @@ function CompareSession({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (denied) return;
+    if (list.firstPageFailed) list.reload();
     const outcome = submitSelection();
     if (outcome === 'incomplete') {
       const firstEmpty = event.currentTarget.elements.namedItem(!selection.a ? aControlId : bControlId);
@@ -150,38 +174,39 @@ function CompareSession({
     if (outcome === 'repeat' && !pending) void refetch();
   }
 
+  const Heading = embedded ? 'h2' : 'h1';
   return (
-    <ScanShell demo={demo} compact>
+    <ScanShell demo={demo} compact embedded={embedded}>
       <section className="workbench-v2 scan-compare" aria-labelledby="scan-compare-title">
         <header className="workbench-v2__heading">
-          <div>
-            <h1 id="scan-compare-title">Сравнение проверок</h1>
-            <p>Выберите две проверки одного репозитория. Сборки определяются по digest, а не по тегу.</p>
-          </div>
+          <Heading id="scan-compare-title">Сравнение проверок</Heading>
+          {canList ? (
+            <details className="scan-compare__help">
+              <summary>Условия сравнения</summary>
+              <p>Один репозиторий и платформа. Сборки определяются по digest.</p>
+            </details>
+          ) : null}
         </header>
         {demo ? (
           <div className="scan-compare__demo">
             <WorkbenchLink
               to={`?${pairSearch({ a: compareDemoIds.a, b: compareDemoIds.b })}`}
             >
-              Демо: обновление пакета
+              Обновление пакета
             </WorkbenchLink>
             <WorkbenchLink
               to={`?${pairSearch({ a: compareDemoIds.a, b: compareDemoIds.partial })}`}
             >
-              Демо: неполная проверка
+              Неполная проверка
             </WorkbenchLink>
             <WorkbenchLink
               to={`?${pairSearch({ a: compareDemoIds.b, b: compareDemoIds.reassessment }, undefined, true)}`}
             >
-              Демо: переоценка сборки
+              Переоценка сборки
             </WorkbenchLink>
-            <small>
-              Фикстура <code>{compareDemoRevision}</code>
-            </small>
           </div>
         ) : null}
-        {!denied && transport.capabilities.list ? (
+        {canList ? (
           <ComparePairForm
             formId={formId}
             scans={scans}
@@ -191,7 +216,6 @@ function CompareSession({
             invalidB={invalidB}
             pending={pending}
             sameSelection={sameSelection}
-            valid={valid}
             onSelect={select}
             onSubmit={submit}
             historyAction={showContinuation && !list.firstPageFailed ? (
@@ -204,27 +228,17 @@ function CompareSession({
                   ? 'Загружаем…'
                   : !hasNext
                     ? 'Все проверки загружены'
-                    : list.error
-                      ? 'Повторить загрузку страницы'
-                      : 'Загрузить ещё проверки'}
+                    : 'Загрузить ещё проверки'}
               </GuardedButton>
             ) : null}
           />
         ) : null}
         {list.pending && !list.snapshot ? <p role="status">Загружаем историю…</p> : null}
         {!sameSelection && snapshots ? (
-          <p role="status">Показана предыдущая пара. Нажмите «Сравнить», чтобы применить выбор.</p>
+          <p role="status">Показана предыдущая пара.</p>
         ) : null}
-        {denied || !transport.capabilities.list ? (
+        {!canList ? (
           <Alert role="alert">История проверок недоступна.</Alert>
-        ) : null}
-        {!denied && list.error ? (
-          <Alert role="alert" tone="neutral">
-            Не удалось загрузить историю.{' '}
-            <Button type="button" variant="ghost" onClick={list.reload}>
-              Обновить список
-            </Button>
-          </Alert>
         ) : null}
         {!denied &&
         !list.pending &&
@@ -236,10 +250,10 @@ function CompareSession({
           <p>В истории пока нет завершённых проверок.</p>
         ) : null}
         {awaitingFollowup && selection.a === committed.a && !denied ? (
-          <p>Выберите повторную проверку B для выбранной находки.</p>
+          <p>Выберите проверку B для этой находки.</p>
         ) : null}
-        {invalidLink ? (
-          <Alert role="alert">В ссылке не указаны две проверки. Выберите их из списка.</Alert>
+        {invalidLink && canList ? (
+          <Alert role="alert">В ссылке нет полной пары. Выберите проверки A и B.</Alert>
         ) : null}
         <p className="sr-only" role="status">
           {pending ? 'Загружаем сохранённые отчёты…' : snapshots ? 'Сравнение загружено.' : ''}
@@ -250,13 +264,7 @@ function CompareSession({
             <Skeleton className="scan-compare__skeleton" />
           </div>
         ) : null}
-        {!denied && !pending && isError ? (
-          <Alert role="alert" tone="neutral">
-            {error instanceof ScanPairUnavailable
-              ? error.message
-              : 'Не удалось загрузить пару. Повторите сравнение.'}
-          </Alert>
-        ) : null}
+        {!denied && !pending && unavailablePair ? <Alert role="alert">{error.message}</Alert> : null}
         {snapshots ? (
           <ScanComparisonResults
             key={committedSearch}

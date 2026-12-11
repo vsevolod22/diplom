@@ -146,6 +146,34 @@ for (const profile of ['legacy', 'public'] as const) {
     assert.equal(saved.vuln?.dbPolicy?.evaluatedAt, f.now); assert.equal(saved.checkedAt, f.now);
   });
 
+  test(`${profile} preserved legacy-policy CVE checkpoint downgrades at NextUpdate with siblings intact`, t => {
+    const f = setup(t, profile);
+    if (f.value.vuln?.outcome !== 'checked') throw new Error('fixture');
+    f.value.vuln.db = { ...f.value.vuln.db, nextUpdate: new Date(f.now + 100).toISOString() };
+    checkpointAll(f);
+    f.reopen();
+
+    const final = structuredClone(f.value);
+    final.vuln = { outcome: 'failed', reason: 'DB_UNAVAILABLE' };
+    const clockRollbackMs = 6 * 60_000;
+    f.advance(-clockRollbackMs);
+    rejectsWithoutWrites(f, final, /Invalid CVE policy evidence/);
+    f.advance(clockRollbackMs + 99);
+    rejectsWithoutWrites(f, final);
+    f.advance(1);
+    for (const check of ['secret', 'sbom'] as const) {
+      const contradictory = structuredClone(final);
+      contradictory[check] = { outcome: 'failed', reason: 'SCAN_FAILED' };
+      rejectsWithoutWrites(f, contradictory);
+    }
+
+    assert.equal(f.ledger.finishArchive(f.id, f.job.attempts, final, undefined, f.job.leaseToken), true);
+    f.reopen();
+    assert.equal(f.ledger.state(f.id, 'alice'), 'partial');
+    assert.deepEqual(f.ledger.archiveResult(f.id, 'alice'), final);
+    assert.deepEqual(f.ledger.events(f.id, 'alice', null)?.map(event => event.state), ['queued', 'running', 'partial']);
+  });
+
   for (const downgrade of ['ledger', 'returned'] as const) test(`${profile} genuine current DB ${downgrade} downgrade cannot erase unrelated checkpoints`, t => {
     const f = setup(t, profile, true);
     if (f.value.vuln?.outcome !== 'checked') throw new Error('fixture');

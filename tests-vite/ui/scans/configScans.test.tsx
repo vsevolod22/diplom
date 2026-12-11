@@ -60,12 +60,12 @@ it.each([true, false])('cancelled config checkpoint saved=%s remains independent
   vi.stubGlobal('fetch', vi.fn(async (path: string) => path === '/api/v1/auth/me'
     ? json({ id: 'alice', email: 'alice@example.com' }) : json(snapshot)));
   const client = mount(`/scans/${id}`);
-  await screen.findByText(saved ? /Сканирование отменено\. Сохранены результаты/ : /Сканирование отменено\. Сохранённых результатов/);
+  await screen.findByText('Отменён', { exact: true });
   if (saved) {
-    expect(screen.getByRole('heading', { name: 'Пользователь запуска контейнера' }).closest('details')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Пользователь образа (USER)' }).closest('details')).toBeNull();
     expect(screen.getByText(/Правила: выполнено/).textContent).toContain('1 /');
-  } else expect(screen.queryByRole('heading', { name: 'Пользователь запуска контейнера' })).toBeNull();
-  expect(screen.getByText(/Поиск секретов: завершение не подтверждено; сохранённого результата нет/)).toBeTruthy();
+  } else expect(screen.queryByRole('heading', { name: 'Пользователь образа (USER)' })).toBeNull();
+  expect(screen.getByText('Поиск секретов: результат не сохранён')).toBeTruthy();
   expect(vi.mocked(fetch).mock.calls.some(([path]) => /\/(results|sbom|vuln)\?/.test(String(path)))).toBe(false);
   cleanup(); client.clear();
 });
@@ -91,16 +91,15 @@ it('checkbox is default-off and a toggle resets confirmation; canonical four-che
     throw Error('Unexpected fetch');
   }));
   mount('/scans/new');
-  const config = await screen.findByRole('checkbox', { name: /^НастройкиОт какого пользователя запускается образ$/ });
+  const config = await screen.findByRole('checkbox', { name: /^Настройки.*Пользователь образа/ });
   expect((config as HTMLInputElement).checked).toBe(false);
   expect((config as HTMLInputElement).value).toBe('config');
   fireEvent.click(screen.getByText('Указать адрес вручную'));
   fireEvent.change(screen.getByLabelText('Адрес образа в Docker Hub'), { target: { value: 'registry-1.docker.io/library/alpine:3.21' } });
-  await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.');
-  const confirmation = screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }); fireEvent.click(confirmation);
+  const confirmation = screen.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' }); fireEvent.click(confirmation);
   fireEvent.click(config); expect((confirmation as HTMLInputElement).checked).toBe(false);
   fireEvent.click(screen.getByRole('checkbox', { name: /^Состав образаСписок пакетов и версий$/ }));
-  fireEvent.click(screen.getByRole('checkbox', { name: /^УязвимостиСравнение пакетов с базой известных проблем$/ })); fireEvent.click(confirmation);
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Уязвимости.*Проверка по базе CVE$/ })); fireEvent.click(confirmation);
   const launch = screen.getByRole('button', { name: 'Запустить проверку' });
   await waitFor(() => expect(launch.hasAttribute('disabled')).toBe(false));
   fireEvent.click(launch);
@@ -122,7 +121,7 @@ for (const [outcome, reason] of [['checked', undefined], ['failed', 'INVALID_CON
       return json(wire(configReport(outcome, reason), outcome !== 'skipped'));
     }));
     const client = mount(`/scans/${id}`);
-    const heading = await screen.findByRole('heading', { name: 'Пользователь запуска контейнера' });
+    const heading = await screen.findByRole('heading', { name: 'Пользователь образа (USER)' });
     expect(heading.closest('details')).toBeNull();
     const metadata = screen.getByText('Подробности проверки настроек');
     expect(metadata.closest('details')?.open).toBe(false);
@@ -131,7 +130,9 @@ for (const [outcome, reason] of [['checked', undefined], ['failed', 'INVALID_CON
     expect(screen.getByText(/Правила: выполнено/).textContent).toContain(outcome === 'checked' ? '1 /' : '0 /');
     expect(screen.getAllByText(/image-config-user-v1/).length).toBeGreaterThan(0);
     expect(screen.getByText(/History: RULE_NOT_IMPLEMENTED/).textContent).toContain('Dockerfile: SOURCE_NOT_PROVIDED');
-    expect(screen.getByText(/Проверены только настройки пользователя в образе, не права запущенного контейнера/)).toBeTruthy();
+    expect(screen.getByText(outcome === 'checked'
+      ? /Проверено поле USER в метаданных образа/
+      : /Область проверки — поле USER в метаданных образа/)).toBeTruthy();
     expect(document.body.textContent).not.toContain('CANARY');
     if (outcome !== 'skipped') expect(requests).not.toContain(`/api/v1/browser/scans/${id}/results?limit=50`);
     act(() => transitionScanSession('bob', client));

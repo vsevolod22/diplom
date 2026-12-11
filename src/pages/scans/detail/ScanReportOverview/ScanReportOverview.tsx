@@ -57,16 +57,6 @@ export function ScanReportOverview({
     incompleteVuln ||
     countsUnknown ||
     ['partial', 'failed', 'cancelled'].includes(status.state);
-  const knownZero = findings.some((row) => row.count === 0);
-  const title = active
-    ? 'Проверка ещё идёт'
-    : hasFindings
-      ? 'Есть находки для проверки'
-      : incomplete
-        ? 'Результаты неполны.'
-        : knownZero
-          ? 'В выполненных проверках находок нет'
-          : 'Получен состав образа, не оценка рисков';
   const countFor = (check: ScanCheck) => rows.find((row) => row.check === check)?.count ?? null;
   const secretCount = countFor('secret');
   const vulnCount = countFor('vuln');
@@ -78,10 +68,7 @@ export function ScanReportOverview({
       data-terminal={!active}
       aria-labelledby="scan-report-outcome"
     >
-      <h2 id="scan-report-outcome">{title}</h2>
-      {!active && hasFindings && incomplete ? (
-        <p className="scan-report-overview__warning">Результаты неполны.</p>
-      ) : null}
+      <h2 id="scan-report-outcome">Итоги проверки</h2>
       <dl className="scan-report-overview__counts">
         {rows.map((row) => (
           <div
@@ -96,10 +83,10 @@ export function ScanReportOverview({
                 snapshot.requested.length ? (
                   'Не запрашивалось'
                 ) : (
-                  'Неизвестно, запрашивалось ли'
+                  'Неизвестно'
                 )
               ) : row.entry.outcome === 'checked' ? (
-                'Количество пока неизвестно'
+                'Количество неизвестно'
               ) : row.entry.outcome === null ? (
                 active ? (
                   'Ожидаем результат'
@@ -113,23 +100,13 @@ export function ScanReportOverview({
           </div>
         ))}
       </dl>
-      <div className="scan-report-overview__context">
-        <p className="scan-report-overview__caption">
-          {active
-            ? 'Итоговые количества пока неизвестны.'
-            : 'Итоги по всему отчёту. Неизвестно — не значит ноль; отсутствие находок не гарантирует безопасность.'}
-        </p>
-        {!active && incompleteVuln ? (
-          <p className="scan-report-overview__warning">
-            Покрытие системных пакетов и пакетов приложения неполное или неизвестно.
-          </p>
-        ) : null}
-        {!active && incomplete ? (
+      {!active && incomplete ? (
+        <div className="scan-report-overview__context">
           <a href={`#${reportCoverageIds.disclosure}`} onClick={onShowCoverage}>
             Что осталось непроверенным
           </a>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       {!active && hasFindings ? (
         <section aria-labelledby="scan-report-actions">
           <h3 id="scan-report-actions">Что требует внимания</h3>
@@ -139,7 +116,6 @@ export function ScanReportOverview({
                 <a href={`#${reportSourceTargets.secret}`} onClick={() => onShowFindings('secret')}>
                   Посмотреть возможные секреты
                 </a>
-                <p>Действующий ключ может дать посторонним доступ.</p>
               </li>
             ) : null}
             {vulnCount !== null && vulnCount > 0 ? (
@@ -147,7 +123,6 @@ export function ScanReportOverview({
                 <a href={`#${reportSourceTargets.vuln}`} onClick={() => onShowFindings('vuln')}>
                   Открыть пакеты и исправления
                 </a>
-                <p>Начните с высоких и критических оценок. Перед обновлением уточните применимость.</p>
               </li>
             ) : null}
             {configCount !== null && configCount > 0 ? (
@@ -158,11 +133,9 @@ export function ScanReportOverview({
                 >
                   Открыть замечание к настройкам
                 </a>
-                <p>Настройте запуск без прав администратора и проверьте его в своём окружении.</p>
               </li>
             ) : null}
           </ul>
-          <p className="scan-a1__muted">После исправлений пересоберите образ и проверьте новую сборку.</p>
         </section>
       ) : null}
       {isSavedScan(status) ? <ScanImageVerification status={status} /> : null}

@@ -12,7 +12,7 @@ import {
   inspectNamespace, acquireLock, loadSecret, readProfile, checkIgnores, assertReconciliationHistory,
   runIsolatedDocker, copyStableSqlite, sqliteTypedRow, recoverySqlite, backupArguments,
   validateBackupHelper, helperAuthorityProjection, RECOVERY_BACKUP, backupExportOperation,
-  validateExportManifest, transferBackupSnapshot, isolatedDockerDiagnostic,
+  validateExportManifest, transferBackupSnapshot, isolatedDockerDiagnostic, DEFAULT_BRIDGE_OPTIONS,
 } from './public-image-stand.mjs';
 import { dockerEnvironment } from './local-stand.mjs';
 import { directory, readBounded, writeExclusive, syncDirectory } from './setup-local-cve.mjs';
@@ -23,6 +23,7 @@ import { captureDeploymentCatalog, DEPLOYMENT_ACTIVE_LIMIT, DEPLOYMENT_TOTAL_LIM
   validatePublicStopDiagnostic, PUBLIC_STOP_DIAGNOSTIC_STEPS } from './public-llm-deployment-catalog.mjs';
 export { LEGACY_GATEWAY_STOP_ACK, LEGACY_GATEWAY_STOP_IDS } from './public-llm-deployment-catalog.mjs';
 import { readCurrentBackupExport, transferCurrentBackupSnapshot } from './public-current-backup-transfer.mjs';
+import { ADAPTER_HISTORY_LIMIT, BOOTSTRAP_COMPLETION_VERSION, completionReferences } from './deploy-reference-custody.mjs';
 import { OPENAI_DEPLOYMENT, validateOpenAiDeployment, validateOpenAiVolume,
   openAiEnvironment, assertNoOpenAiDockerSecret, validateOpenAiBuildDeployment, selectOpenAiOperations,
     PUBLIC_IMAGE_OPERATIONS, PUBLIC_IMAGE_OPERATIONS_ACK, PUBLIC_IMAGE_LOGGING,
@@ -408,7 +409,8 @@ export async function inspectPublicLlmNamespace(run, options, root, cve = null, 
   for (const n of netNames) {
     const a = JSON.parse(await run(['network', 'inspect', `${PROJECT}_${n}`], options)); safe(a.length === 1);
     const v = a[0]; safe(v.Name === `${PROJECT}_${n}` && owned(v.Labels) && v.Driver === 'bridge' && Boolean(v.Internal) === n.endsWith('_internal') &&
-      !v.Attachable && !v.Ingress && !v.EnableIPv6 && equal(v.Options ?? {}, {}) && (!v.IPAM || v.IPAM.Driver === 'default' && equal(v.IPAM.Options ?? {}, {})));
+      !v.Attachable && !v.Ingress && !v.EnableIPv6 && v.EnableIPv4 !== false &&
+      (equal(v.Options ?? {}, {}) || equal(v.Options, DEFAULT_BRIDGE_OPTIONS)) && (!v.IPAM || v.IPAM.Driver === 'default' && equal(v.IPAM.Options ?? {}, {})));
     networks.push(v);
   }
   let keyVolume;
@@ -737,6 +739,15 @@ const initSource = initialize => "import * as io from 'node:fs';import {HistoryS
 export const PUBLIC_LLM_INITIALIZE_PROGRAM = initSource(true);
 export const PUBLIC_LLM_CHECK_PROGRAM = initSource(false);
 export const PUBLIC_LLM_GATEWAY_PROBE = "import {connect as connectLlmGateway} from 'node:net';const llmGatewayReady=await new Promise(resolve=>{const s=connectLlmGateway({host:'llm-egress',port:8080,timeout:2000});let done=false;const finish=v=>{if(!done){done=true;s.destroy();resolve(v);}};s.once('connect',()=>finish(true));s.once('error',()=>finish(false));s.once('timeout',()=>finish(false));});if(!llmGatewayReady)throw Error('llm-gateway-not-ready');";
+
+export function publicLlmGatewayReadinessProbe(selection) {
+  if (![6, 7].includes(selection?.version)) return PUBLIC_LLM_GATEWAY_PROBE;
+  const moduleApi = selection.version === 7;
+  return PUBLIC_LLM_GATEWAY_PROBE + PUBLIC_LLM_GATEWAY_PROBE
+    .replaceAll('llmGateway', moduleApi ? 'moduleApiGateway' : 'openAiGateway')
+    .replaceAll('connectLlmGateway', moduleApi ? 'connectModuleApiGateway' : 'connectOpenAiGateway')
+    .replaceAll('llm-egress', moduleApi ? 'moduleapi-egress' : 'openai-egress');
+}
 const readyProgram = "const fs=require('node:fs');try{process.stdout.write(fs.readFileSync('/backup/ready.json','utf8'));}catch{process.stdout.write('{}');}";
 export function publicLlmHelperArguments(name, image, purpose = 'backup') {
   safe(new RegExp(`^${PROJECT}-llm-[a-f0-9]{32}-(?:(?:continued|initialize-current|rebuild-current|init-exit-current|admit-current|api-current|rollout-current|existing-build-current)-)?(?:fenced|before-api|after-api|initialize|check)$`).test(name) && imageId(image) && ['backup', 'initialize', 'check'].includes(purpose));
@@ -1292,17 +1303,72 @@ export const PUBLIC_LLM_RESERVATION_MIGRATE_PROGRAM = helperImports + safeSource
   'const header=' + reservationHistoryHeader.toString() + ';const reservationHistorySchema=' + reservationHistorySchema.toString() +
   ";const timer=setTimeout(()=>process.exit(71),120000);try{process.umask(0o077);safe(header(io).historyVersion===4);const {HistoryStore}=await import('./src/llm/history-store.ts');HistoryStore.migrateSummaryReservations({path:'/auth/llm-history.sqlite'});safe(header(io).historyVersion===5);const db=new DB('/auth/llm-history.sqlite',{readonly:true,fileMustExist:true});try{safe(reservationHistorySchema(db)===5);safe(db.pragma('integrity_check',{simple:true})==='ok'&&db.pragma('foreign_key_check').length===0);}finally{db.close();}for(const path of ['/auth/llm-history.sqlite','/auth']){const fd=io.openSync(path,io.constants.O_RDONLY|io.constants.O_NOFOLLOW);try{io.fsyncSync(fd);}finally{io.closeSync(fd);}}" +
   writeReady + "save('/backup/ready.json',{ready:true,migration:'history-reservations-v4-to-v5',from:4,to:5});clearTimeout(timer);" + keeper + "}catch{process.exit(70);}";
+export const PUBLIC_LLM_BOOTSTRAP_INITIALIZE = reservationNativeSource + `
+  import { initializeEmptyLlmStores, requireAbsentLlmStores } from './src/llm/bootstrap-stores.ts';
+  const timer = setTimeout(() => process.exit(71), 120000);
+  try {
+    process.umask(0o077);
+    const directory = '/auth';
+    const source = io.lstatSync(directory, { bigint: true });
+    const verifyDirectory = () => {
+      const current = io.lstatSync(directory, { bigint: true });
+      safe(current.isDirectory() && current.uid === BigInt(process.getuid()) &&
+        (current.mode & 0o022n) === 0n && current.dev === source.dev && current.ino === source.ino &&
+        io.realpathSync(directory) === directory);
+    };
+    verifyDirectory();
+    safe(!io.readdirSync(directory).some(name => name.startsWith('.b0-llm-')));
+    requireAbsentLlmStores(directory);
+    const stage = io.mkdtempSync(directory + '/.b0-llm-');
+    const quotaPolicyVersion = initializeEmptyLlmStores(stage, JSON.parse(process.argv[1]));
+    const stores = [['history', 'llm-history.sqlite'], ['quota', 'llm-usage.sqlite']];
+    const llm = {};
+    for (const [kind, name] of stores) {
+      const path = stage + '/' + name;
+      llm[kind] = llmFingerprint(DB, io, crypto, path, kind);
+      const fd = io.openSync(path, io.constants.O_RDONLY | io.constants.O_NOFOLLOW);
+      try { io.fsyncSync(fd); } finally { io.closeSync(fd); }
+    }
+    verifyDirectory();
+    requireAbsentLlmStores(directory);
+    for (const [, name] of stores) {
+      const path = stage + '/' + name;
+      safe(['', '-journal', '-wal', '-shm'].every(suffix =>
+        io.lstatSync(directory + '/' + name + suffix, { throwIfNoEntry: false }) === undefined));
+      io.linkSync(path, directory + '/' + name);
+      io.unlinkSync(path);
+    }
+    io.rmdirSync(stage);
+    const dir = io.openSync(directory, io.constants.O_RDONLY | io.constants.O_DIRECTORY | io.constants.O_NOFOLLOW);
+    try { io.fsyncSync(dir); } finally { io.closeSync(dir); }
+    verifyDirectory();
+    for (const [kind, name] of stores)
+      safe(llmFingerprint(DB, io, crypto, directory + '/' + name, kind) === llm[kind]);
+    ${writeReady}
+    save('/backup/ready.json', { ready: true, historyVersion: 5, quotaPolicyVersion, llm });
+    clearTimeout(timer);
+    ${keeper}
+  } catch { process.exit(70); }
+`;
 function reservationHelperProgram(name, purpose) {
+  if (purpose === 'initialize-b0-llm') {
+    safe(new RegExp(`^${PROJECT}-llm-[a-f0-9]{32}-initialize-b0-llm$`).test(name));
+    return PUBLIC_LLM_BOOTSTRAP_INITIALIZE;
+  }
   const match = new RegExp(`^${PROJECT}-llm-[a-f0-9]{32}-(fenced|post-migration|before-api|after-api|migrate-history-v4-to-v5)$`).exec(name);
   safe(match && (purpose === 'backup' ? match[1] !== 'migrate-history-v4-to-v5' : purpose === 'migrate-history-v4-to-v5' && match[1] === purpose));
   return purpose === 'backup' ? PUBLIC_LLM_RESERVATION_BACKUP_PROGRAM : PUBLIC_LLM_RESERVATION_MIGRATE_PROGRAM;
 }
-export function reservationPublicLlmHelperArguments(name, image, purpose = 'backup') {
+export function reservationPublicLlmHelperArguments(name, image, purpose = 'backup', quotaEnvironment) {
   const program = reservationHelperProgram(name, purpose); safe(imageId(image));
   const args = backupArguments(name, image); args[args.length - 1] = program;
   args.splice(args.indexOf(image) + 1, 0, '--import', 'tsx');
   args.splice(args.indexOf('--workdir'), 0, '--env', 'TMPDIR=/backup');
-  if (purpose === 'migrate-history-v4-to-v5') {
+  if (purpose === 'initialize-b0-llm') {
+    safe(quotaEnvironment && Object.keys(quotaEnvironment).every(key => /^LLM_QUOTA_[A-Z_]+$/.test(key)));
+    args.push(JSON.stringify(quotaEnvironment));
+  }
+  if (purpose === 'migrate-history-v4-to-v5' || purpose === 'initialize-b0-llm') {
     const label = args.indexOf('org.diplom.recovery-purpose=backup'); safe(label > 0 && args[label - 1] === '--label');
     args[label] = 'org.diplom.recovery-purpose=' + purpose;
     const at = args.indexOf(`type=volume,src=${PROJECT}_auth_accounts,dst=/auth,readonly,volume-nocopy`); safe(at >= 0);
@@ -1310,13 +1376,15 @@ export function reservationPublicLlmHelperArguments(name, image, purpose = 'back
   }
   return args;
 }
-export function validateReservationPublicLlmHelper(c, name, image, purpose, state) {
+export function validateReservationPublicLlmHelper(c, name, image, purpose, state, quotaEnvironment) {
   const program = reservationHelperProgram(name, purpose);
   safe(c.Config?.Labels?.['org.diplom.recovery-purpose'] === purpose);
-  safe(c.RestartCount === 0 && c.State?.Paused !== true && equal(c.Config.Cmd, ['--import', 'tsx', '--input-type=module', '-e', program]) && equal(c.Args, c.Config.Cmd));
+  const args = ['--import', 'tsx', '--input-type=module', '-e', program];
+  if (purpose === 'initialize-b0-llm') args.push(JSON.stringify(quotaEnvironment));
+  safe(c.RestartCount === 0 && c.State?.Paused !== true && equal(c.Config.Cmd, args) && equal(c.Args, c.Config.Cmd));
   const copy = structuredClone(c); copy.Config.Cmd = ['--input-type=module', '-e', RECOVERY_BACKUP]; copy.Args = copy.Config.Cmd;
   safe(equal(envMap(copy.Config.Env), { ...envMap(image.Config.Env), TMPDIR: '/backup' })); copy.Config.Env = image.Config.Env;
-  if (purpose === 'migrate-history-v4-to-v5') {
+  if (purpose === 'migrate-history-v4-to-v5' || purpose === 'initialize-b0-llm') {
     const m = copy.HostConfig.Mounts.filter(m => m.Target === '/auth'), o = copy.Mounts.filter(m => m.Destination === '/auth');
     safe(m.length === 1 && o.length === 1 && (!Object.hasOwn(m[0], 'ReadOnly') || m[0].ReadOnly === false) && o[0].RW === true);
     m[0].ReadOnly = true; o[0].RW = false;
@@ -1390,11 +1458,13 @@ export async function executePublicLlmMaintenance(ops, originalBaseline = null, 
 export function capturePublicLlmSource(root, { openai = false, moduleapi = false } = {}) {
   safe(typeof openai === 'boolean' && typeof moduleapi === 'boolean' && !(openai && moduleapi));
   checkIgnores(root);
-  if (moduleapi) for (const name of ['gateway/moduleapi.Dockerfile', 'moduleapi-api.Dockerfile', 'moduleapi-secret-init.Dockerfile'])
-    safe(!has(join(root, 'server/deploy', name + '.dockerignore')));
-  if (openai) for (const name of ['gateway/openai.Dockerfile', 'openai-api.Dockerfile'])
-    safe(!has(join(root, 'server/deploy', name + '.dockerignore')));
-  for (const file of ['public-stand.Dockerfile', 'gateway/openrouter.Dockerfile']) safe(!has(join(root, 'server/deploy', file + '.dockerignore')));
+  const recipes = ['public-stand.Dockerfile', 'gateway/openrouter.Dockerfile',
+    ...(openai ? ['gateway/openai.Dockerfile', 'openai-api.Dockerfile'] : []),
+    ...(moduleapi ? ['gateway/moduleapi.Dockerfile', 'moduleapi-api.Dockerfile', 'moduleapi-secret-init.Dockerfile', 'worker.Dockerfile', 'gateway/Dockerfile'] : [])];
+  const verifyRecipeIgnores = () => {
+    for (const file of recipes) safe(!has(join(root, 'server/deploy', `${file}.dockerignore`)));
+  };
+  verifyRecipeIgnores();
   const ignore = readBounded(join(root, '.dockerignore'), 131072).split(/\r?\n/).map(s => s.trim());
   safe(['.env', '.env.*', '**/.env', '**/.env.*', '**/*.local', '.local-auth', '.local-stand', '.local-public-images/'].every(s => ignore.includes(s)) && !ignore.some(s => s.startsWith('!')));
   const paths = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'index.html', 'admin.html', 'vite.config.ts', 'tsconfig.json', '.gitignore', '.dockerignore',
@@ -1455,7 +1525,7 @@ export function capturePublicLlmSource(root, { openai = false, moduleapi = false
   safe(nginx.includes('set $history_ingress_enabled 1;') && nginx.includes('set $runtime_ingress_enabled 0;') && nginx.includes('context|usage|readiness'));
   return { manifest: { files: files.map(f => ({ path: f.path.slice(root.length + 1), ...f.snapshot })), directories,
     ...(executionClosure ? { executionClosure } : {}) }, verify() {
-    checkIgnores(root); for (const f of files) f.verify();
+    checkIgnores(root); verifyRecipeIgnores(); for (const f of files) f.verify();
     for (const [path, initial] of executionDirectories) {
       const s = fs.lstatSync(path); safe(s.isDirectory() && !s.isSymbolicLink() && equal(initial, { dev: s.dev, ino: s.ino, uid: s.uid, mode: s.mode }));
     }
@@ -2363,15 +2433,15 @@ function captureModuleApiLocalImageCustody(root, image) {
   };
   const verify = () => { directories.forEach(check => check()); proofs.forEach(proof => proof.verify()); };
   if (has(parent)) {
-    const names = directoryProof(parent); safe(names.length <= 48 && names.every(name => /^[a-f0-9]{32}$/.test(name)));
+    const names = directoryProof(parent); safe(names.length <= ADAPTER_HISTORY_LIMIT && names.every(name => /^[a-f0-9]{32}$/.test(name)));
     for (const nonce of names) {
       const dir = join(parent, nonce); directoryProof(dir);
       const completion = capture(join(dir, 'complete.json')), record = privateJson(completion.bytes);
-      safe(record.project === PROJECT && record.nonce === nonce && [2, 3, 4].includes(record.version) &&
-        ['published', 'old-restored', 'pre-mutation-aborted'].includes(record.outcome) && Array.isArray(record.references) && record.references.length <= 12);
-      const references = record.references.filter(ref => ref.name === moduleApiSlot && ref.image === image.Id);
+      safe(record.project === PROJECT && ['published', 'old-restored', 'pre-mutation-aborted'].includes(record.outcome));
+      const bootstrap = record.version === BOOTSTRAP_COMPLETION_VERSION;
+      const references = completionReferences(record, nonce).owned.filter(ref => ref.name === moduleApiSlot && ref.image === image.Id);
       if (!references.length) continue;
-      safe([3, 4].includes(record.version) && record.referenceCustody && Array.isArray(record.evidence) && record.evidence.length <= 256 &&
+      safe(record.version !== 2 && record.referenceCustody && Array.isArray(record.evidence) && record.evidence.length <= 256 &&
         new Set(record.evidence.map(entry => entry.path)).size === record.evidence.length);
       const sealed = name => {
         const proof = capture(join(dir, name)), matches = record.evidence.filter(entry => entry.path === name);
@@ -2382,12 +2452,7 @@ function captureModuleApiLocalImageCustody(root, image) {
       safe(equal(privateJson(capture(join(dir, 'operation.lock/deploy-adapter-owner.json')).bytes), { version: 2, nonce, kind: 'preserving-deployment' }));
       const custody = sealed('reference-custody.json'), intent = sealed('intent.json');
       safe(equal(custody, record.referenceCustody) && equal(intent.referenceCustody, custody) && intent.nonce === nonce &&
-        intent.project === PROJECT && intent.kind === 'preserving-deployment' && intent.version === 2 &&
-        [1, 2].includes(custody.version) && Array.isArray(custody.old) && Array.isArray(custody.candidates) &&
-        custody.old.length > 0 && custody.old.length <= 6 && custody.candidates.length === custody.old.length &&
-        record.version === (custody.version === 2 ? 4 : 3) &&
-        new Set(custody.old.map(row => row.name)).size === custody.old.length &&
-        custody.candidates.every((row, index) => row.name === custody.old[index].name));
+        intent.project === PROJECT && intent.kind === 'preserving-deployment' && intent.version === 2);
       for (const ref of references) {
         const old = custody.old.find(row => row.name === moduleApiSlot), candidate = custody.candidates.find(row => row.name === moduleApiSlot);
         safe(equal(Object.keys(ref).sort(), ['image', 'name', 'tag']));
@@ -2397,10 +2462,15 @@ function captureModuleApiLocalImageCustody(root, image) {
             intent.old?.some(row => row.role === moduleApiSlot && row.image === image.Id));
           verify(); return { reference: ref.tag, verify };
         }
-        if (custody.version === 1 && candidate && candidate.tag === ref.tag) {
+        if ((custody.version === 1 || bootstrap) && candidate?.tag === ref.tag) {
           safe(equal(Object.keys(candidate).sort(), ['name', 'tag']) && ref.tag === `dip-deploy-${moduleApiSlot}:candidate-${nonce}`);
           const built = sealed(`built-${moduleApiSlot}.json`);
-          safe(built.role === moduleApiSlot && built.image === image.Id && built.tag === ref.tag && built.oldImage === old?.image && built.oldTag === old?.tag);
+          safe(built.role === moduleApiSlot && built.image === image.Id && built.tag === ref.tag);
+          if (bootstrap) {
+            safe(intent.firstPublication === 'moduleapi-v7' && equal(intent.addedServices, ['llm-egress', moduleApiSlot]) &&
+              Array.isArray(intent.old) && !intent.old.some(row => row.role === moduleApiSlot) &&
+              !old && built.oldImage === null && built.oldTag === null && equal(image.Config.Cmd, MODULEAPI_SLOT_DEPLOYMENT.gatewayCommand));
+          } else safe(built.oldImage === old?.image && built.oldTag === old?.tag);
           verify(); return { reference: ref.tag, verify };
         }
       }
@@ -2429,7 +2499,8 @@ export async function inspectModuleApiNamespace(run, options, root, cve, selecti
   for (const name of MODULEAPI_SLOT_DEPLOYMENT.networks) {
     const n = await one('network', `${PROJECT}_${name}`);
     safe(n.Name === `${PROJECT}_${name}` && owned(n.Labels) && n.Driver === 'bridge' && Boolean(n.Internal) === name.endsWith('_internal') &&
-      !n.Attachable && !n.Ingress && !n.EnableIPv6 && equal(n.Options ?? {}, {}) && (!n.IPAM || n.IPAM.Driver === 'default' && equal(n.IPAM.Options ?? {}, {}))); networks.push(n);
+      !n.Attachable && !n.Ingress && !n.EnableIPv6 && n.EnableIPv4 !== false &&
+      (equal(n.Options ?? {}, {}) || equal(n.Options, DEFAULT_BRIDGE_OPTIONS)) && (!n.IPAM || n.IPAM.Driver === 'default' && equal(n.IPAM.Options ?? {}, {}))); networks.push(n);
   }
   for (const [volumeName, current] of [[s.openai.credentialVolume, false], [s.credentialVolume, true]]) if (volumeName) {
     const volume = await one('volume', volumeName);

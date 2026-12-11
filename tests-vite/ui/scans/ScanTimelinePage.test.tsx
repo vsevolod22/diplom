@@ -1,9 +1,10 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanTimelinePage } from '@/pages/scans/ScanTimelinePage';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
@@ -69,7 +70,10 @@ function deferred() {
   return { promise, resolve };
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 it('uses pinned fixture references for demo grouping, shows fixture dates, and links to demo comparisons', async () => {
   const session = live(vi.fn());
@@ -89,6 +93,7 @@ it('uses pinned fixture references for demo grouping, shows fixture dates, and l
 });
 
 it('preserves live order and changes builds by exact digest, including repeat and return links across pages', async () => {
+  const notify = vi.spyOn(toast, 'error');
   const continuation = deferred();
   const listPage = vi
     .fn()
@@ -119,16 +124,16 @@ it('preserves live order and changes builds by exact digest, including repeat an
   expect(rows()[1]).toHaveTextContent(id(4));
   expect(rows()[2]).toHaveTextContent('Дата недоступна');
   expect(rows()[0].querySelector('time')).toHaveAttribute('datetime', createdAt);
-  expect(screen.getByText(/Не удалось подтвердить точную сборку у записей: 3\./)).toBeVisible();
+  expect(screen.getByText('Проверки без подтверждённой сборки: 3')).toBeVisible();
   expect(within(rows()[0]).getByRole('link')).toHaveAttribute('href', `/scans/compare?a=${id(4)}&b=${id(5)}`);
   expect(within(rows()[1]).getByRole('link')).toHaveAttribute('href', `/scans/compare?a=${id(3)}&b=${id(4)}`);
-  expect(screen.getByText(/Есть более ранние страницы/)).toBeVisible();
+  expect(screen.getByText('Загружено: 9.')).toBeVisible();
 
-  const older = screen.getByRole('button', { name: 'Загрузить более ранние записи' });
+  const older = screen.getByRole('button', { name: 'Показать ещё' });
   older.focus();
   await user.keyboard('{Enter}');
-  await screen.findByRole('alert', { name: '' });
-  expect(older).toHaveAccessibleName('Повторить загрузку страницы');
+  await waitFor(() => expect(notify).toHaveBeenCalledWith('Не удалось загрузить историю', expect.any(Object)));
+  expect(older).toHaveAccessibleName('Показать ещё');
   expect(older).toHaveFocus();
   expect(rows()).toHaveLength(3);
   await user.keyboard('{Enter}');
@@ -136,9 +141,9 @@ it('preserves live order and changes builds by exact digest, including repeat an
   await user.keyboard('{Enter}');
   expect(listPage.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, '10:2', '10:2']);
   await act(async () => continuation.resolve(page([scan(1, { createdAt: '2026-09-01T00:00:00Z' })])));
-  expect(older).toHaveFocus();
-  expect(older).toHaveAccessibleName('Более ранних страниц нет');
-  expect(screen.getByText(/2 сборок, 4 проверок/)).toBeVisible();
+  expect(older).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Обновить историю' })).toHaveFocus();
+  expect(screen.getByText('Сборки: 2 · Проверки: 4')).toBeVisible();
   expect(rows()[1]).toHaveTextContent('Возврат к прежней сборке');
   expect(rows()[1]).toHaveTextContent(digestA);
   expect(rows()[2]).toHaveTextContent(digestB);
@@ -179,7 +184,7 @@ it('preserves live order and changes builds by exact digest, including repeat an
   }
 });
 
-it('restores exhausted pagination without stealing focus until the timeline scope changes', async () => {
+it('removes exhausted pagination without stealing focus when timeline access returns', async () => {
   const newer = scan(2);
   const older = scan(1);
   const fullPage = page([newer, older]);
@@ -191,10 +196,9 @@ it('restores exhausted pagination without stealing focus until the timeline scop
   const session = live(listPage);
   const user = userEvent.setup();
   const view = mount(session);
-  const exhaustedLabel = 'Более ранних страниц нет';
-
-  await user.click(await screen.findByRole('button', { name: 'Загрузить более ранние записи' }));
-  const exhausted = await screen.findByRole('button', { name: exhaustedLabel });
+  await user.click(await screen.findByRole('button', { name: 'Показать ещё' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument());
+  expect(screen.getByRole('button', { name: 'Обновить историю' })).toHaveFocus();
 
   view.owner({
     ...session,
@@ -203,32 +207,33 @@ it('restores exhausted pagination without stealing focus until the timeline scop
       capabilities: { ...session.transport.capabilities, list: false },
     },
   });
-  expect(exhausted).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Обновить историю' })).not.toBeInTheDocument();
   const historyLink = screen.getByRole('link', { name: 'Мои проверки' });
   historyLink.focus();
 
   view.owner(session);
-  expect(await screen.findByRole('button', { name: exhaustedLabel })).toHaveAttribute('aria-disabled', 'true');
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
   expect(historyLink).toHaveFocus();
 
   view.owner({ ...session, scope: ['live-scans', 2, 'alice'] });
-  await screen.findByText(/Загружено записей: 2\. Все страницы истории загружены\./);
-  expect(screen.queryByRole('button', { name: exhaustedLabel })).not.toBeInTheDocument();
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
   expect(listPage.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, '2:1', undefined, undefined]);
 });
 
 it('distinguishes unconfirmed history from empty history and discards records across owner changes or denial', async () => {
+  const notify = vi.spyOn(toast, 'error');
   const firstPage = deferred();
   const continuation = deferred();
   const listPage = vi.fn().mockReturnValueOnce(firstPage.promise).mockReturnValueOnce(continuation.promise);
   const user = userEvent.setup();
   const view = mount(live(listPage));
   expect(screen.getByText('Загружаем историю…')).toBeVisible();
-  expect(screen.queryByText(/В истории пока нет/)).toBeNull();
+  expect(screen.queryByText('Проверок пока нет')).toBeNull();
   await act(async () => firstPage.resolve(page([scan(1)], '2:1')));
   expect(rows()[0]).toHaveTextContent(id(1));
-  await user.click(screen.getByRole('button', { name: 'Загрузить более ранние записи' }));
+  await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
 
   const newOwnerPage = deferred();
   view.owner(live(vi.fn().mockReturnValueOnce(newOwnerPage.promise), 'bob'));
@@ -236,9 +241,9 @@ it('distinguishes unconfirmed history from empty history and discards records ac
   await act(async () => continuation.resolve(page([scan(9)])));
   expect(screen.queryByText(id(1))).toBeNull();
   expect(screen.queryByText(id(9))).toBeNull();
-  expect(screen.queryByText(/В истории пока нет/)).toBeNull();
+  expect(screen.queryByText('Проверок пока нет')).toBeNull();
   await act(async () => newOwnerPage.resolve(page([])));
-  expect(screen.getByText('В истории пока нет сохранённых проверок.')).toBeVisible();
+  expect(screen.getByText('Проверок пока нет')).toBeVisible();
 
   view.owner(
     live(
@@ -250,8 +255,8 @@ it('distinguishes unconfirmed history from empty history and discards records ac
     ),
   );
   await screen.findByRole('list', { name: 'Сохранённые проверки' });
-  await user.click(screen.getByRole('button', { name: 'Загрузить более ранние записи' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('История недоступна этому аккаунту.');
+  await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
+  await waitFor(() => expect(notify).toHaveBeenCalledWith('Нет доступа к истории', expect.any(Object)));
   expect(screen.queryByText(id(2))).toBeNull();
-  expect(screen.queryByText(/В истории пока нет/)).toBeNull();
+  expect(screen.queryByText('Проверок пока нет')).toBeNull();
 });

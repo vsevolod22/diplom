@@ -45,22 +45,23 @@ it('B2 keeps the visible countdown but announces only waiting and manual-retry a
   input.focus();
   await act(async () => { await vi.advanceTimersByTimeAsync(150); });
   const region = screen.getByRole('status', { name: 'Ожидание сервера' });
-  expect(region).toHaveTextContent('Лимит частоты проверки допуска');
-  const visual = screen.getByText(/повтор не раньше чем через 4 с\./);
+  expect(region).toHaveTextContent('Слишком много запросов.');
+  const visual = region.closest('p')!;
+  expect(visual).toHaveTextContent('Повтор через 4 с.');
   const updates: string[] = [];
   const observer = new MutationObserver(() => updates.push(region.textContent ?? ''));
   observer.observe(region, { childList: true, characterData: true, subtree: true });
   try {
     for (const remaining of [3, 2, 1]) {
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-      expect(visual).toHaveTextContent(`повтор не раньше чем через ${remaining} с.`);
+      expect(visual).toHaveTextContent(`Повтор через ${remaining} с.`);
       expect(input).toHaveFocus();
     }
     expect(updates).toEqual([]);
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(visual).toHaveTextContent('можно повторить вручную');
+    expect(visual).toHaveTextContent('Можно повторить.');
     expect(updates).toHaveLength(1);
-    expect(region).toHaveTextContent('можно повторить вручную');
+    expect(region).toHaveTextContent('Можно повторить.');
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(updates).toHaveLength(1);
     expect(calls.filter(path => path.endsWith('/eligibility'))).toHaveLength(1);

@@ -26,7 +26,6 @@ export type ScanImageDiscoveryProps = {
 
 export type ScanCreateViewProps = ScanImageDiscoveryProps & {
   live: boolean;
-  restoredAttempt: boolean;
   errors: FieldErrors<FormValues>;
   manualReference: UseFormRegisterReturn<'imageReference'>;
   checkRegistrations: Record<FormValues['checks'][number], UseFormRegisterReturn<'checks'>> | null;
@@ -40,20 +39,16 @@ export type ScanCreateViewProps = ScanImageDiscoveryProps & {
   submissionPhase: 'rechecking' | 'launching' | null;
   admissionWaiting: boolean;
   eligibilityWaiting: boolean;
-  recoveryEligible: boolean;
-  selectionEligible: boolean | undefined;
   localEligibility: ImageEligibility | null;
   eligibilityError: string;
   confirmed: boolean;
   wait: ScanWait | null;
   waitLabel: string;
   waitSeconds: number;
-  samePendingAttempt: boolean;
-  error: string;
   onSubmit: FormEventHandler<HTMLFormElement>;
+  onLaunch: () => void;
   normalizeManualReference: (showError: boolean) => void;
   onManualKeyDown: KeyboardEventHandler<HTMLInputElement>;
   onCheckSetChange: (checks: FormValues['checks']) => void;
   onConsentChange: ChangeEventHandler<HTMLInputElement>;
-  onRefreshEligibility: () => void;
 };

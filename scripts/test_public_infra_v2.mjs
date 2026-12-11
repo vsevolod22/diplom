@@ -111,17 +111,20 @@ test('A3 nginx exact auth routes enforce method/body/encoding/query/log and resp
   const tree = parseNginx(source), blocks = [];
   const walk = block => { blocks.push(block); block.children.forEach(walk); }; walk(tree);
   const expected = new Map([
-    ['register', ['POST', '1k']], ['login', ['POST', '1k']], ['logout', ['POST', '1k']], ['me', ['GET', '1k']],
-    ['change-password', ['POST', '2k']], ['revoke-all', ['POST', '2k']],
-    ['password-reset/request', ['POST', '2k']], ['password-reset/confirm', ['POST', '2k']], ['password-reset/status', ['GET', '1k']],
+    ['register', ['!= POST', '3k']], ['login', ['!= POST', '3k']], ['logout', ['!= POST', '1k']],
+    ['ai-usage', ['!= GET', '1k']], ['me', ['!= GET', '1k']],
+    ['report-preferences', ['!~ ^(GET|PUT)$', '1k']], ['chat-consent', ['!~ ^(GET|PUT)$', '1k']],
+    ['change-password', ['!= POST', '2k']], ['revoke-all', ['!= POST', '2k']],
+    ['password-reset/request', ['!= POST', '2k']], ['password-reset/confirm', ['!= POST', '2k']],
+    ['password-reset/status', ['!= GET', '1k']],
   ]);
   const exact = blocks.filter(b => b.head[0] === 'location' && b.head[1] === '=' && b.head[2]?.startsWith('/api/v1/auth/'));
   assert.equal(exact.length, expected.size);
-  for (const [route, [method, cap]] of expected) {
+  for (const [route, [methodRule, cap]] of expected) {
     const matches = exact.filter(b => b.head[2] === '/api/v1/auth/' + route); assert.equal(matches.length, 1);
     const block = matches[0];
     for (const [condition, status] of [
-      [`($request_method != ${method})`, '405'], ['($http_transfer_encoding != "")', '400'],
+      [`($request_method ${methodRule})`, '405'], ['($http_transfer_encoding != "")', '400'],
       ['($http_content_encoding != "")', '400'], ['($http_expect != "")', '400'], ['($args != "")', '400'],
     ]) {
       const guard = block.children.find(c => c.head[0] === 'if' && c.head.slice(1).join(' ').replace(/\s+\)/g, ')') === condition);
@@ -136,6 +139,24 @@ test('A3 nginx exact auth routes enforce method/body/encoding/query/log and resp
   const fallback = blocks.filter(b => JSON.stringify(b.head) === JSON.stringify(['location', '^~', '/api/v1/auth/']));
   assert.equal(fallback.length, 1); assert.deepEqual(fallback[0].directives, [['return', '404']]);
   validateHeaders(source);
+});
+
+test('LOCAL nginx grants larger envelopes only to the exact credential and password replacement routes', () => {
+  const source = fs.readFileSync(new URL('../server/deploy/stand.nginx.conf', import.meta.url), 'utf8');
+  const http = parseNginx(source).children.find(block => block.head[0] === 'http');
+  const server = http?.children.find(block => block.head[0] === 'server');
+  const auth = server?.children.find(block => block.head.join(' ') === 'location ^~ /api/v1/auth/');
+  assert.ok(auth);
+  assert.deepEqual(auth.directives.find(([name]) => name === 'client_max_body_size'), ['client_max_body_size', '1k']);
+  const expected = [['register', '3k'], ['login', '3k'], ['change-password', '2k'], ['password-reset/confirm', '2k']];
+  assert.equal(auth.children.length, expected.length);
+  for (const [route, cap] of expected) {
+    const location = auth.children.find(block => block.head.join(' ') === `location = /api/v1/auth/${route}`);
+    assert.ok(location, route);
+    const { directives } = location;
+    assert.deepEqual(directives.find(([name]) => name === 'client_max_body_size'), ['client_max_body_size', cap], route);
+    assert.deepEqual(directives.find(([name]) => name === 'proxy_pass'), ['proxy_pass', 'http://$api_upstream'], route);
+  }
 });
 
 test('nginx every location including cache-header shadowing inherits all four always security headers', () => {

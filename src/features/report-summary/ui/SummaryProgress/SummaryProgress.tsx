@@ -8,7 +8,7 @@ const summaryPhases = {
   recovery: 'Ищем сохранённый разбор',
   waiting: 'Ожидаем начала разбора',
   generation: 'Модель готовит рекомендации',
-  verification: 'Проверяем источники и готовим результат',
+  verification: 'Проверяем источники',
 } as const;
 export type SummaryPhase = keyof typeof summaryPhases;
 
@@ -35,17 +35,9 @@ export function SummaryProgress({ phase, lookup }: { phase: SummaryPhase; lookup
             <Activity size={18} />
           </span>
         ) : null}
-        <span>
-          <span className="sr-only">Готовим разбор… </span>
-          {summaryPhases[phase]}
-        </span>
+        <span>{summaryPhases[phase]}</span>
       </InlineStatus>
       <progress aria-label="Подготовка ИИ-отчёта" />
-      {!lookup ? (
-        <small>
-          Точный процент пока неизвестен. Исходные находки доступны в разделе «Находки и исправления».
-        </small>
-      ) : null}
       {seconds >= 10 ? <small className="scan-summary-progress__elapsed">Ожидание: {seconds} с</small> : null}
     </div>
   );

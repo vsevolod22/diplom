@@ -1,8 +1,9 @@
 import '@testing-library/jest-dom/vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
@@ -66,13 +67,14 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
   for (const client of clients.splice(0)) { transitionScanSession(null, client, true); client.clear(); }
   vi.restoreAllMocks(); vi.unstubAllGlobals();
   localStorage.clear(); sessionStorage.clear();
 });
 
 describe('batch4 regression: optional scan target storage', () => {
-  it('failed optional storage read preserves the exact owner-bound pending key and still requires manual fresh eligibility plus new consent', async () => {
+  it('failed optional storage read preserves the owner-bound key and rechecks eligibility on explicit launch', async () => {
     const user = userEvent.setup();
     const target = 'registry-1.docker.io/library/node:22.14.0-alpine3.21';
     const posts: Array<{ imageReference: string; checks: string[]; idempotencyKey: string }> = [];
@@ -103,24 +105,19 @@ describe('batch4 regression: optional scan target storage', () => {
     expect(within(form).getByLabelText('Адрес образа в Docker Hub')).toHaveValue(target);
     expect(readPendingCreateIntent(scanSession())).toEqual(pending);
     expect(readPendingCreateIntent({ subject: 'other-owner', generation: scanSession().generation })).toBeNull();
-    const consent = within(form).getByRole('checkbox', { name: /Подтверждаю выбранную цель/ });
+    const consent = within(form).getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' });
     expect(consent).not.toBeChecked();
     const before = reads;
     fireEvent.focus(window); fireEvent.online(window); await pause();
     expect(reads).toBe(before); expect(posts).toHaveLength(0);
     await user.click(consent);
-    expect(within(form).getByRole('button', { name: 'Запустить проверку' })).toBeDisabled();
-    await user.click(consent);
-    await user.click(within(form).getByRole('button', { name: 'Проверить доступность снова' }));
-    await waitFor(() => expect(reads).toBe(before + 1));
-    await waitFor(() => expect(within(form).getByRole('button', { name: 'Проверить доступность снова' })).toBeEnabled());
-    expect(consent).not.toBeChecked();
-    await user.click(consent);
+    expect(reads).toBe(before);
+    expect(posts).toHaveLength(0);
     const launch = within(form).getByRole('button', { name: 'Запустить проверку' });
     await waitFor(() => expect(launch).toBeEnabled()); await user.click(launch);
     await screen.findByText('Private report boundary');
     expect(posts).toEqual([{ imageReference: target, checks: ['secret'], scope: 'image', idempotencyKey: pending.key }]);
-    expect(reads).toBe(before + 2);
+    expect(reads).toBe(before + 1);
     expect(readPendingCreateIntent(scanSession())).toBeNull();
   });
   it.each(['getItem', 'removeItem'] as const)('%s failure leaves the private create form usable without granting intent/consent', async method => {
@@ -139,7 +136,7 @@ describe('batch4 regression: optional scan target storage', () => {
     expect(() => mount('/scans/new')).not.toThrow();
     const form = await screen.findByRole('form', { name: 'Параметры скана' });
     expect(within(form).getByLabelText('Адрес образа в Docker Hub')).toBeEnabled();
-    expect(within(form).getByRole('checkbox', { name: /Подтверждаю выбранную цель/ })).not.toBeChecked();
+    expect(within(form).getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' })).not.toBeChecked();
     expect(within(form).getByRole('button', { name: 'Запустить проверку' })).toBeDisabled();
     expect(fetchMock.mock.calls.some(([path, init]) => path === '/api/v1/browser/scans' && init?.method === 'POST')).toBe(false);
     if (method === 'getItem') {
@@ -170,7 +167,7 @@ describe('batch4 regression: optional scan target storage', () => {
     await waitFor(() => expect(card).toBeEnabled());
     await user.click(card);
     expect(within(form).getByLabelText('Адрес образа в Docker Hub')).toHaveValue(reference);
-    expect(within(form).getByRole('checkbox', { name: /Подтверждаю выбранную цель/ })).not.toBeChecked();
+    expect(within(form).getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' })).not.toBeChecked();
     expect(within(form).getByRole('button', { name: 'Запустить проверку' })).toBeDisabled();
     expect(fetchMock.mock.calls.some(([path, init]) => path === '/api/v1/browser/scans' && init?.method === 'POST')).toBe(false);
     expect(screen.getByRole('form', { name: 'Параметры скана' })).toBe(form);
@@ -184,6 +181,8 @@ describe('submitted scan intent stays immutable until receipt', () => {
     const pending = deferred<Response>();
     const posts: unknown[] = [];
     let holdPreflight = false;
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
     const publicProfile = profile === 'public checkboxes';
     const target = publicProfile ? 'registry-1.docker.io/library/node:22.14.0-alpine3.21' : reference;
     installFetch((path, init) => {
@@ -203,7 +202,6 @@ describe('submitted scan intent stays immutable until receipt', () => {
     if (publicProfile) {
       fireEvent.click(within(form).getByText('Указать адрес вручную'));
       await user.type(within(form).getByLabelText('Адрес образа в Docker Hub'), target);
-      await within(form).findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.');
     } else {
       fireEvent.click(within(form).getByText('Указать адрес вручную'));
     fireEvent.click(within(form).getByText('Сохранённый пример для прежнего профиля'));
@@ -212,13 +210,14 @@ describe('submitted scan intent stays immutable until receipt', () => {
       await user.click(card);
       await within(form).findByRole('radio', { name: 'Состав пакетов (SBOM)' });
     }
-    const consent = within(form).getByRole('checkbox', { name: /Подтверждаю выбранную цель/ });
+    const consent = within(form).getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' });
     await user.click(consent);
     const launch = within(form).getByRole('button', { name: 'Запустить проверку' });
     await waitFor(() => expect(launch).toBeEnabled());
+    now += 30_001;
     holdPreflight = true;
     await user.click(launch);
-    const status = await within(form).findByText('Повторно проверяем допуск перед запуском…');
+    const status = await within(form).findByText('Проверяем доступность…');
     expect(status.closest('[role="status"]')).not.toBeNull();
     expect(posts).toHaveLength(0);
     expect(launch).toHaveFocus();
@@ -228,7 +227,7 @@ describe('submitted scan intent stays immutable until receipt', () => {
     await act(async () => preflight.resolve(reply(200, eligibility(target, publicProfile))));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(screen.getByLabelText('Current route')).toHaveTextContent('/scans/new');
-    expect(within(form).getByText('Ждём подтверждения запроса на запуск…')).toBeVisible();
+    expect(within(form).getByText('Ждём подтверждения запуска…')).toBeVisible();
     expect(launch).toHaveFocus();
     expect(launch).toHaveAttribute('aria-disabled', 'true');
     const information = within(form).getByRole('button', { name: 'Ограничения проверки' });
@@ -268,13 +267,13 @@ describe('submitted scan intent stays immutable until receipt', () => {
 describe('transient auth verification is not logout', () => {
   it.each([
     ['/account', 'network'], [reportPath, 'network'], ['/account', '503'], [reportPath, '503'],
-  ])('closes stale private UI and recovers only by manual GET retry at %s after %s', async (path, failure) => {
-    const user = userEvent.setup();
+  ])('closes stale private UI and recovers by session GET at %s after %s', async (path, failure) => {
     let reads = 0;
+    let unreachable = false;
     const fetchMock = installFetch((url) => {
       if (url === '/api/v1/auth/me') {
         reads++;
-        if (reads === 2) {
+        if (unreachable) {
           if (failure === '503') return reply(503);
           throw new TypeError('Synthetic transient network failure');
         }
@@ -287,17 +286,21 @@ describe('transient auth verification is not logout', () => {
     const client = mount(path);
     const privateText = path === '/account' ? owner.email : 'Private report boundary';
     expect(await screen.findByText(privateText)).toBeVisible();
+    unreachable = true;
     await act(async () => { await client.refetchQueries({ queryKey: ['demo-auth', 'me'] }); });
     await waitFor(() => expect(screen.queryByText(privateText)).not.toBeInTheDocument());
     expect(scanSession().subject).toBeNull();
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
     expect(screen.getByLabelText('Current route')).toHaveTextContent(path);
-    const retry = screen.getByRole('button', { name: /Повторить.*сесси|Проверить.*сесси/i });
-    await pause();
-    expect(reads).toBe(2);
-    await user.click(retry);
+    const retry = screen.queryByRole('button', { name: 'Проверить сессию снова' });
+    if (path === reportPath) expect(retry).toBeVisible();
+    else expect(retry).not.toBeInTheDocument();
+    const failedReads = reads;
+    unreachable = false;
+    if (retry && failure === '503') fireEvent.click(retry);
+    else act(() => { focusManager.setFocused(false); focusManager.setFocused(true); });
     expect(await screen.findByText(privateText)).toBeVisible();
-    expect(reads).toBe(3);
+    expect(reads).toBe(failedReads + 1);
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
   });
 
@@ -307,7 +310,7 @@ describe('transient auth verification is not logout', () => {
       throw new Error(`Unexpected request: ${path}`);
     });
     mount(reportPath);
-    expect(await screen.findByRole('link', { name: /войдите/i })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Вход' })).toBeVisible();
     expect(screen.queryByText('Private report boundary')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Повторить.*сесси|Проверить.*сесси/i })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -316,30 +319,33 @@ describe('transient auth verification is not logout', () => {
 });
 
 describe('manual request recovery', () => {
-  it('does not automatically retry denied eligibility, but explicit retry sends a new request after 403', async () => {
+  it('does not retry denied eligibility automatically; the original launch button rechecks after 403', async () => {
     const user = userEvent.setup();
     let reads = 0;
     let now = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     const fetchMock = installFetch((path) => {
       if (path === '/api/v1/auth/me') return reply(200, owner);
-      if (path.endsWith('/images/eligibility')) return ++reads === 1 ? reply(403) : reply(200, eligibility());
+      if (path.endsWith('/images/eligibility')) return ++reads === 1 ? reply(403) : reply(200, {
+        ...eligibility(), eligible: false, reason: 'SCANNER_UNAVAILABLE',
+      });
       throw new Error(`Unexpected request: ${path}`);
     });
     mount('/scans/new');
-    const retry = await screen.findByRole('button', { name: 'Проверить доступность снова' });
+    const launch = await screen.findByRole('button', { name: 'Запустить проверку' });
     fireEvent.click(screen.getByText('Указать адрес вручную'));
     fireEvent.click(screen.getByText('Сохранённый пример для прежнего профиля'));
     fireEvent.click(screen.getByRole('button', { name: 'Выбрать закреплённый nginx' }));
     await waitFor(() => expect(reads).toBe(1));
-    await waitFor(() => expect(retry).toBeEnabled());
-    expect(screen.getByRole('button', { name: 'Запустить проверку' })).toBeDisabled();
+    expect(launch).toBeDisabled();
     now += 60_001;
     fireEvent(window, new Event('focus'));
     fireEvent(window, new Event('online'));
     await pause();
     expect(reads).toBe(1);
-    await user.click(retry);
+    await user.click(screen.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' }));
+    await waitFor(() => expect(launch).toBeEnabled());
+    await user.click(launch);
     await waitFor(() => expect(reads).toBe(2));
     const card = screen.getByRole('button', { name: /Выбрать закреплённый nginx/ });
     await waitFor(() => expect(card).toBeEnabled());
@@ -348,6 +354,7 @@ describe('manual request recovery', () => {
 
   it('initial list failure stays unknown without automatic retries and manual retry restores the list', async () => {
     const user = userEvent.setup();
+    const notify = vi.spyOn(toast, 'error');
     let reads = 0;
     const fetchMock = installFetch(path => {
       if (path === '/api/v1/auth/me') return reply(200, owner);
@@ -357,11 +364,11 @@ describe('manual request recovery', () => {
       throw new Error(`Unexpected request: ${path}`);
     });
     mount('/scans');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить проверки. Список пока неизвестен.');
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Не удалось загрузить проверки', expect.any(Object)));
     expect(screen.queryByRole('heading', { name: 'Проверок пока нет' })).not.toBeInTheDocument();
     await pause();
     expect(reads).toBe(1);
-    await user.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+    await user.click(screen.getByRole('button', { name: 'Обновить список' }));
     expect(await screen.findByRole('link', { name: 'Открыть отчёт: restored synthetic target, ID 00000000-0000-4000-8000-000000000061' })).toHaveAttribute('href', reportPath);
     expect(reads).toBe(2);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -380,7 +387,7 @@ describe('login returnTo boundary', () => {
       throw new Error(`Unexpected request: ${path}`);
     });
     mount(destination);
-    await user.click(await screen.findByRole('link', { name: /войдите/i }));
+    await screen.findByRole('heading', { name: 'Вход' });
     await user.type(screen.getByLabelText('Email'), owner.email);
     await user.type(screen.getByLabelText('Пароль'), 'synthetic-password-1234');
     await user.click(screen.getByRole('button', { name: 'Войти' }));

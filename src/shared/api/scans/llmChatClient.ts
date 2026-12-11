@@ -95,7 +95,8 @@ export function allowsLegacyChat() {
     ['127.0.0.1', 'localhost'].includes(location.hostname) && location.port !== '8081';
 }
 
-export function createChatClient(session = scanSession(), fetcher: typeof fetch = fetch) {
+export function createChatClient(session = scanSession(), fetcher: typeof fetch = fetch,
+  basePath = BROWSER_SCANS_PATH) {
   const current = () => {
     const now = scanSession();
     return !!session.subject && now.subject === session.subject && now.generation === session.generation;
@@ -136,7 +137,7 @@ export function createChatClient(session = scanSession(), fetcher: typeof fetch 
     });
     const operation = async () => {
       if (controller.signal.aborted) throw new ChatError('ABORTED');
-      const response = await fetcher(`${BROWSER_SCANS_PATH}/${scanId}/llm/${endpoint}`, {
+      const response = await fetcher(`${basePath}/${scanId}/llm/${endpoint}`, {
         method: body ? 'POST' : 'GET',
         credentials: 'same-origin',
         cache: 'no-store',

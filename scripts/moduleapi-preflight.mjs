@@ -5,9 +5,9 @@ import { userInfo } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkServerIdentity } from 'node:tls';
+import { MODULEAPI_MODELS, MODULEAPI_SLOT_DEPLOYMENT } from './public-llm-source-build.mjs';
 
 const HOST = 'moduleapi.pro';
-const CANDIDATE = 'gpt-5.4-mini';
 const PREFIX = Buffer.from('MODULEAPI_ENABLED=false\nMODULE_API_KEY=');
 const MAX_FILE_BYTES = PREFIX.length + 512 + 1;
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -128,7 +128,7 @@ function responseFraming(message) {
   return null;
 }
 
-function modelListed(bytes) {
+function modelListed(bytes, model) {
   const root = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
   if (!root || typeof root !== 'object' || Array.isArray(root) || Object.hasOwn(root, 'error') ||
       !Array.isArray(root.data) || root.data.length > 512) refuse();
@@ -138,10 +138,10 @@ function modelListed(bytes) {
         item.id.length === 0 || item.id.length > 256 || /[\u0000-\u0020\u007f]/u.test(item.id) || ids.has(item.id)) refuse();
     ids.add(item.id);
   }
-  return ids.has(CANDIDATE);
+  return ids.has(model);
 }
 
-function probeModels(key, { request, checkIdentity, setTimer, clearTimer, now }) {
+function probeModels(key, model, { request, checkIdentity, setTimer, clearTimer, now }) {
   return new Promise(resolveResult => {
     const deadline = now() + TIMEOUT_MS;
     let req, response, timer, settled = false, verified = false, status = null;
@@ -192,7 +192,7 @@ function probeModels(key, { request, checkIdentity, setTimer, clearTimer, now })
                   expectedBytes !== null && received !== expectedBytes ||
                   !Array.isArray(message.rawTrailers) || message.rawTrailers.length !== 0) refuse();
               body = Buffer.concat(chunks, received);
-              finish(true, modelListed(body));
+              finish(true, modelListed(body, model));
             } catch { finish(false); }
             finally { body?.fill(0); }
           });
@@ -224,12 +224,15 @@ function probeModels(key, { request, checkIdentity, setTimer, clearTimer, now })
 async function run(argv, { env, execArgv, credentials, probe }) {
   const result = summary();
   if (argv.length === 0) return { code: 0, result };
-  if (argv.length !== 1 || argv[0] !== '--check-model-access') return { code: 1, result };
+  if (argv.length > 2 || argv[0] !== '--check-model-access') return { code: 1, result };
+  const model = argv.length === 1 ? MODULEAPI_SLOT_DEPLOYMENT.model :
+    MODULEAPI_MODELS.find(candidate => argv[1] === `--model=${candidate}`);
+  if (!model) return { code: 1, result };
   let key;
   try {
     checkProcess(env, execArgv);
     key = credentials();
-    const checked = await probe(key);
+    const checked = await probe(key, model);
     result.httpStatus = checked.httpStatus;
     result.modelListed = checked.ok && checked.modelListed;
     return { code: checked.ok && checked.modelListed ? 0 : 1, result };
@@ -250,7 +253,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
           process.getuid() !== process.geteuid() || account.uid !== process.getuid()) refuse();
       return readCredential({ filesystem: fs, home: account.homedir, uid: account.uid });
     },
-    probe: key => probeModels(key, { request: https.request, checkIdentity: checkServerIdentity,
+    probe: (key, model) => probeModels(key, model, { request: https.request, checkIdentity: checkServerIdentity,
       setTimer: setTimeout, clearTimer: clearTimeout, now: () => performance.now() }) });
   process.stdout.write(`${JSON.stringify(outcome.result)}\n`);
   process.exitCode = outcome.code;

@@ -2,6 +2,7 @@ import type { MouseEventHandler } from 'react';
 import { REMEDIATION_SCANNER_DISCLOSURE, type PaidDisclosure } from '@/shared/api/scans/llmPublicContract';
 import type { SummaryContext } from '@/shared/api/scans/llmSummaryClient';
 import { Button } from '@/shared/ui/actions/Button';
+import { AgreementLink } from '@/shared/ui/navigation/AgreementLink';
 
 type FreeDisclosure = Pick<
   Extract<SummaryContext['disclosure'], { provider: 'OpenRouter' }>,
@@ -21,23 +22,26 @@ export function SummaryConsent({ freeDisclosure, paidProvider, showLimits, disab
     <div className="scan-summary-panel__consent">
       {freeDisclosure ? (
         <div className="scan-summary-panel__terms" id="scan-summary-provider-terms">
-          <h4>{freeDisclosure.provider} → {freeDisclosure.providers.join(', ')} · {freeDisclosure.model}</h4>
-          <p>
-            Провайдеру передаются очищенные находки и покрытие проверок
-            {freeDisclosure.data === REMEDIATION_SCANNER_DISCLOSURE
-              ? ', имена пакетов, установленные и сообщённые исправленные версии'
-              : ''}. Без исходных свидетельств и ключей.
-          </p>
-          <p>
-            Тариф запроса у провайдера — $0. Запрет обучения заявлен, но хранение возможно.
-            Согласие относится только к указанным провайдеру и условиям.
-          </p>
+          <details>
+            <summary>Условия OpenRouter · $0</summary>
+            <h4>{freeDisclosure.provider} → {freeDisclosure.providers.join(', ')} · {freeDisclosure.model}</h4>
+            <p>
+              Передаются очищенные находки и покрытие проверок
+              {freeDisclosure.data === REMEDIATION_SCANNER_DISCLOSURE
+                ? ', имена пакетов, установленные версии и версии исправлений по данным сканеров'
+                : ''}. Без исходных свидетельств и ключей.
+            </p>
+            <p>
+              Запрет обучения заявлен, но хранение возможно.
+              Согласие действует только для указанных провайдера и версии условий.
+            </p>
+            <p>
+              Авторазбор применяется и к новым проверкам. Его можно отключить в <a href="/account">настройках аккаунта</a>.
+            </p>
+            <AgreementLink />
+          </details>
         </div>
       ) : null}
-      <p id="scan-summary-send-help">
-        Включение разрешает авторазбор только для показанных {paidProvider ?? 'OpenRouter'} и
-        условий, в том числе для следующих проверок. Его можно отключить в <a href="/account">настройках аккаунта</a>.
-      </p>
       {showLimits ? (
         <p className="scan-summary-panel__limits">
           <a href="/account#account-ai-limits">Лимиты ИИ — в аккаунте</a>
@@ -45,7 +49,7 @@ export function SummaryConsent({ freeDisclosure, paidProvider, showLimits, disab
       ) : null}
       <Button
         type="button"
-        aria-describedby="scan-summary-provider-terms scan-summary-send-help"
+        aria-describedby="scan-summary-provider-terms"
         disabled={disabled}
         onClick={onEnableAutomation}
       >

@@ -15,11 +15,10 @@ export function ScanCreateChecksSection({
       aria-describedby={errors.checks ? 'scan-checks-error' : undefined}
       aria-errormessage={errors.checks ? 'scan-checks-error' : undefined}>
       <legend><span className="workbench-v2__step">2</span> Проверки</legend>
-      {localSelected ? <div role="group" aria-label="Доказанные наборы локального профиля">
+      {localSelected ? <div role="group" aria-label="Доступные наборы проверок">
         {localCheckSets.map(set => <label key={set.join(',')}><input type="radio" name="local-check-set"
           checked={JSON.stringify(canonicalSelected) === JSON.stringify(set)} onChange={() => onCheckSetChange(set)} />
           <span>{set.map(check => scanCheckLabels[check]).join(' + ')}</span></label>)}
-        <p>Для этого образа доступны только показанные наборы проверок. Проверка настроек образа недоступна.</p>
       </div> : <div className="workbench-v2__check-options">
         <label>
           <input type="checkbox" value="secret" {...checkRegistrations!.secret} />
@@ -31,11 +30,11 @@ export function ScanCreateChecksSection({
         </label>
         <label>
           <input type="checkbox" value="vuln" {...checkRegistrations!.vuln} />
-          <span><strong>Уязвимости</strong><small>Сравнение пакетов с базой известных проблем</small></span>
+          <span><strong>Уязвимости</strong><small>Проверка по базе CVE</small></span>
         </label>
         <label>
           <input type="checkbox" value="config" {...checkRegistrations!.config} />
-          <span><strong>Настройки</strong><small>От какого пользователя запускается образ</small></span>
+          <span><strong>Настройки</strong><small>Пользователь образа (USER)</small></span>
         </label>
       </div>}
 

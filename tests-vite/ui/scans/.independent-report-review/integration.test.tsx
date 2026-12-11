@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
 import { parseReportQuery, ReportViewError } from '../../../../server/api/src/scans/report-query';
 import { pageSbom, pageSecrets, pageVuln } from '../../../../server/api/src/scans/report-page';
 import { parseCurrentResults, parseCurrentSbom, parseCurrentVuln } from '@/shared/api/scans/scanTransport';
@@ -10,12 +11,13 @@ import { fingerprintReportRows } from '@/features/scans/report/model/reportRowFi
 // Independent regressions for the corrected R1–R5 defects, using actual pure backend pages.
 // Only pure query/page + local schema/UI leaves; no runtime/ledger/env/HTTP/test imports.
 beforeEach(() => {
+  vi.spyOn(toast, 'error');
   vi.stubGlobal('fetch', vi.fn(() => { throw Error('Network forbidden'); }));
   vi.stubGlobal('XMLHttpRequest', class { constructor() { throw Error('Network forbidden'); } });
   vi.stubGlobal('WebSocket', class { constructor() { throw Error('Network forbidden'); } });
   vi.stubGlobal('EventSource', class { constructor() { throw Error('Network forbidden'); } });
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const context = { subject: 'independent-synthetic', scanId: '10000000-0000-4000-8000-000000000001' };
 const image = `registry-1.docker.io/library/alpine@sha256:${'a'.repeat(64)}`;
 const metadata = { image, platform: 'linux/amd64', scannerVersion: '0.69.3', checkedAt: '2026-01-02T00:00:00.000Z' };
@@ -94,15 +96,17 @@ it('R4 regression: inter-page duplicate IDs clear data/navigation and retry the 
   </CursorReportPager>);
   await screen.findByText('vuln-000');
   fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE · сверху' }));
-  await screen.findByRole('alert');
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+    'CVE: Не удалось подтвердить страницу отчёта.', { closeButton: true },
+  ));
   expect(screen.queryByText('vuln-000')).toBeNull();
   expect(screen.queryByText('vuln-005')).toBeNull();
   expect(screen.queryByRole('navigation')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Далее · CVE · сверху' })).toBeNull();
-  expect(screen.getByRole('alert').textContent).toContain('Не удалось подтвердить, что ответ относится к текущему отчёту. Прежние данные скрыты; повторите загрузку с первой страницы.');
+  expect(screen.getByText('Итог неизвестен')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку CVE' }));
   await screen.findByText('vuln-000');
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(screen.queryByText('Итог неизвестен')).toBeNull();
   expect(cursors).toHaveLength(3);
   expect(cursors[1]).toBeTruthy();
   expect(cursors[2]).toBeUndefined();

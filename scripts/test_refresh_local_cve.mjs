@@ -817,9 +817,18 @@ test('actual readonly drain predicate counts queued, running and undelivered out
     return answer.pending;
   };
   try {
-    assert.equal(probe(), 0); db.exec("INSERT INTO scans VALUES ('queued'),('running'),('completed'); INSERT INTO outbox VALUES (NULL),('delivered');");
-    assert.equal(probe(), 3); db.exec("UPDATE scans SET state='completed';"); assert.equal(probe(), 1);
-    db.exec('UPDATE outbox SET delivered_at=\'done\';'); assert.equal(probe(), 0);
+    for (const version of [14, 15, 16]) {
+      db.pragma(`user_version = ${version}`);
+      assert.equal(probe(), 0);
+      db.exec("INSERT INTO scans VALUES ('queued'),('running'),('completed'); INSERT INTO outbox VALUES (NULL),('delivered');");
+      assert.equal(probe(), 3);
+      db.exec("UPDATE scans SET state='completed';");
+      assert.equal(probe(), 1);
+      db.exec("DELETE FROM outbox; DELETE FROM scans;");
+      assert.equal(probe(), 0);
+    }
+    db.pragma('user_version = 17');
+    assert.throws(probe, /schema/);
   } finally { db.close(); }
 });
 

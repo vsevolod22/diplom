@@ -92,8 +92,11 @@ function fixture(t, enabled = false, publicMeta = META) {
     assert(!args.some(a => /dip-local-full|dip-auth-stand|\.local-auth|scan-jwt/.test(a)), 'never address legacy resources or a JWT in argv');
     if (args[0] === 'context') { assert.equal(args[1], 'inspect'); return JSON.stringify(f.endpoint ?? 'unix:///fixture/docker.sock'); }
     if (args[0] === 'buildx') {
-      assert.deepEqual(args, ['buildx', 'inspect', 'desktop-linux']);
-      return f.builderDescription ?? 'Name: desktop-linux\nDriver: docker\n\nNodes:\nName: desktop-linux\nEndpoint: desktop-linux\nDevices:\n Name: gpu=webgpu';
+      const name = args[2];
+      assert.deepEqual(args, ['buildx', 'inspect', name]);
+      assert(['desktop-linux', 'default'].includes(name));
+      const description = name === 'desktop-linux' ? f.builderDescription : f.defaultBuilderDescription;
+      return description ?? `Name: ${name}\nDriver: docker\n\nNodes:\nName: ${name}\nEndpoint: ${name}\nDevices:\n Name: gpu=webgpu`;
     }
     if (args[0] === 'compose') {
       assert.equal(args[args.indexOf('-p') + 1], PROJECT);
@@ -301,9 +304,15 @@ test('first Desktop build binds Compose to the verified builder without forwardi
   assert.equal(fs.existsSync(f.state), false);
   assert.equal(f.calls.some(({ args }) => args[0] === 'compose'), false);
   f.builderDescription = undefined;
+  f.defaultBuilderDescription = 'Name: default\nDriver: docker-container\nNodes:\nName: default\nEndpoint: default';
+  await assert.rejects(f.launch(args, { ambient: local }), /single socket-bound default Docker builder/);
+  assert.equal(fs.existsSync(f.state), false);
+  assert.equal(f.calls.some(({ args }) => args[0] === 'compose'), false);
+  f.defaultBuilderDescription = undefined;
   await f.launch(args, { ambient: local });
   const build = f.calls.find(({ args }) => args[0] === 'compose' && args.includes('build'));
-  assert.deepEqual(build.args.slice(-3), ['build', '--builder', 'desktop-linux']);
+  assert.deepEqual(build.args.slice(-3), ['build', '--builder', 'default']);
+  assert.equal(build.options.env.DOCKER_HOST, local.DOCKER_HOST);
   assert.equal(build.options.env.BUILDX_BUILDER, undefined);
   await assert.rejects(f.launch(args, { ambient: local }), /fresh checkout only/);
 });
@@ -343,6 +352,7 @@ test('runtime inspection refuses drift before lifecycle mutation, including sock
     f => { f.containers[3].HostConfig.UnknownAuthority = 'host'; }, f => { f.containers[3].HostConfig.CapAdd = ['SYS_ADMIN']; },
     f => { f.containers[4].Config.Env.push('PUBLIC_IMAGES=true'); },
     f => { f.containers[5].HostConfig.PortBindings['8080/tcp'][0].HostIp = '0.0.0.0'; },
+    f => { f.containers[5].NetworkSettings.Ports['3001/tcp'] = null; },
     f => { f.containers[3].Mounts[0].Name = 'dip-local-full_scan_ledger'; },
     f => { f.containers[3].NetworkSettings.Networks.old_shared = {}; },
     f => { f.networks[0].Containers['f'.repeat(64)] = {}; }, f => { f.foreignWriter = 'f'.repeat(64); },
@@ -358,6 +368,30 @@ test('runtime inspection refuses drift before lifecycle mutation, including sock
     assert(!f.calls.some(c => c.args.includes('up') || c.args.includes('stop')));
     assert(!fs.existsSync(f.lock)); assert.equal(f.activationReads, 0);
   }
+});
+
+test('runtime inspection accepts Docker Desktop defaults for ports, named volumes and bridge options', async t => {
+  const f = fixture(t, true); f.populate();
+  for (const container of f.containers) {
+    const host = container.HostConfig;
+    host.Binds = host.Mounts.filter(m => m.Type === 'volume').map(m => `${m.Source}:${m.Target}:rw`);
+    host.Mounts = host.Mounts.filter(m => m.Type !== 'volume');
+  }
+  const web = f.containers.find(c => c.Config.Labels['com.docker.compose.service'] === 'web');
+  delete web.NetworkSettings.Ports['80/tcp'];
+  for (const network of f.networks) {
+    network.Options = { 'com.docker.network.enable_ipv4': 'true', 'com.docker.network.enable_ipv6': 'false' };
+  }
+  const inspect = () => inspectNamespace(f.run, { root: f.root, env: {} }, f.config);
+  await inspect();
+
+  const writer = f.containers.find(c => c.Config.Labels['com.docker.compose.service'] === 'worker');
+  const [bind] = writer.HostConfig.Binds;
+  writer.HostConfig.Binds = [`${bind},nocopy`];
+  await assert.rejects(inspect(), /bind declaration/);
+  writer.HostConfig.Binds = [bind];
+  f.networks[0].Options['com.docker.network.enable_ipv6'] = 'true';
+  await assert.rejects(inspect());
 });
 
 for (const command of ['up', 'stop']) test(`${command} failure retains sticky uncertainty marker; no retry/cleanup/secret rotation`, async t => {
@@ -771,6 +805,13 @@ test('reviewed metadata allowances stay role-specific and reject hooks, malforme
   const f = fixture(t);
   for (const [index, name] of Object.keys(f.config.services).entries()) {
     const image = f.imageFor(name, index); validateImage(image, name);
+    for (const key of ['User', 'WorkingDir']) {
+      const missing = structuredClone(image); delete missing.Config[key];
+      if (name.endsWith('volume-init')) validateImage(missing, name);
+      else assert.throws(() => validateImage(missing, name));
+      missing.Config[key] = null;
+      assert.throws(() => validateImage(missing, name));
+    }
     for (const value of [null, 0, 1, 'true', 'false', [], {}]) {
       const copy = structuredClone(image); copy.Config.ArgsEscaped = value; assert.throws(() => validateImage(copy, name));
     }
@@ -1408,10 +1449,7 @@ test('next up HOLD emits fixed failure category/stage and keeps start evidence, 
 });
 
 const RUNNING_RECONCILE = ['reconcile-running-build-only', '--ack-build-failed-before-start'];
-function seedRunningBuildHold(f) {
-  seedBuildHold(f, { endpoint: 'unix:///fixture/docker.sock' }); f.imageFor('auth-volume-init', 0);
-  const pins = { services: Object.fromEntries(Object.entries(f.config.services).map(([name, spec]) => [name, { image: f.images.get(spec.image).Id }])) };
-  fs.writeFileSync(join(f.state, 'compose.images.json'), JSON.stringify(pins), { mode: 0o600 }); f.populate(SECRET, pins.services);
+function addRunningProofMetadata(f) {
   for (const [i, n] of f.networks.entries()) {
     const key = n.Name.slice(PROJECT.length + 1);
     Object.assign(n, { Id: (i + 1).toString(16).repeat(64), Scope: 'local', EnableIPv4: true, EnableIPv6: false,
@@ -1432,6 +1470,17 @@ function seedRunningBuildHold(f) {
       FinishedAt: c.State.Running ? '0001-01-01T00:00:00Z' : '2026-10-18T00:00:01Z', Restarting: false, Dead: false, OOMKilled: false, Error: '' });
     if (f.config.services[c.Config.Labels['com.docker.compose.service']].healthcheck) c.State.Health = { Status: 'healthy', FailingStreak: 0, Log: [] };
   }
+}
+function seedRunningNamespace(f) {
+  f.imageFor('auth-volume-init', 0);
+  const pins = { services: Object.fromEntries(Object.entries(f.config.services).map(([name, spec]) => [name, { image: f.images.get(spec.image).Id }])) };
+  fs.writeFileSync(join(f.state, 'compose.images.json'), JSON.stringify(pins), { mode: 0o600 });
+  f.populate(SECRET, pins.services); addRunningProofMetadata(f);
+  return pins;
+}
+function seedRunningBuildHold(f) {
+  seedBuildHold(f, { endpoint: 'unix:///fixture/docker.sock' });
+  const pins = seedRunningNamespace(f);
   // A failed rebuild can legitimately retarget API/worker tags, not runtime pins.
   for (const [role, digit] of [['api', 'f'], ['worker', '0']]) {
     const tag = `${PROJECT}-${role}:local`, previous = f.images.get(tag), next = structuredClone(previous);
@@ -1440,6 +1489,140 @@ function seedRunningBuildHold(f) {
   return { marker: fs.readFileSync(join(f.lock, 'mutation.json'), 'utf8'), pins, containers: structuredClone(f.containers),
     volumes: structuredClone(f.volumes), networks: structuredClone(f.networks) };
 }
+
+const COMPLETED_START = ['reconcile-completed-start', '--ack-start-returned'];
+function seedCompletedStartHold(f) {
+  const endpoint = 'unix:///fixture/docker.sock';
+  seedBuildHold(f, { phase: 'start-outcome-unconfirmed', endpoint });
+  fs.writeFileSync(join(f.lock, 'start-submission.json'), JSON.stringify({
+    version: 1, project: PROJECT, phase: 'service-start-submission', endpoint,
+  }), { mode: 0o600 });
+  seedRunningNamespace(f);
+}
+
+test('completed-start archives a non-build up postflight HOLD with exact running baseline evidence', async t => {
+  const f = fixture(t); seedState(f);
+  fs.mkdirSync(join(f.root, 'server/deploy'), { recursive: true });
+  fs.copyFileSync(join(ROOT, 'server/deploy/compose.public-images.yaml'), join(f.root, 'server/deploy/compose.public-images.yaml'));
+  for (const [i, role] of Object.keys(f.config.services).entries()) f.imageFor(role, i);
+  f.postDrift = true;
+  await assert.rejects(f.launch(['up']), /checkpoint=postflight; failure=guard/);
+  f.containers.find(c => c.Config.Labels['com.docker.compose.service'] === 'worker').HostConfig.Memory = Number(f.config.services.worker.mem_limit);
+  addRunningProofMetadata(f);
+  for (const network of f.networks) {
+    network.Options = { 'com.docker.network.enable_ipv4': 'true', 'com.docker.network.enable_ipv6': 'false' };
+    network.Status = { IPAM: { Subnets: { [network.IPAM.Config[0].Subnet]: { IPsInUse: 4, DynamicIPsAvailable: 252 } } } };
+  }
+  for (const c of f.containers) {
+    c.HostConfig.Binds = c.HostConfig.Mounts.map(m => `${m.Source}:${m.Target}:rw`);
+    c.HostConfig.Mounts = [];
+  }
+  delete f.containers.find(c => c.Config.Labels['com.docker.compose.service'] === 'web').NetworkSettings.Ports['80/tcp'];
+  const before = structuredClone([f.containers, f.volumes, f.networks]);
+  const stateFiles = ['profile.json', 'compose.images.json', 'scan-jwt'];
+  const stateEvidence = path => ({ bytes: fs.readFileSync(path, 'utf8'), ino: fs.lstatSync(path).ino });
+  const stateBefore = stateFiles.map(name => stateEvidence(join(f.state, name)));
+  const records = ['mutation.json', 'start-submission.json'];
+  const recordsBefore = records.map(name => stateEvidence(join(f.lock, name)));
+  const lockInode = fs.lstatSync(f.lock).ino, callStart = f.calls.length;
+  const { operation, archive } = await f.launch(COMPLETED_START);
+  assert.equal(operation, 'START_HOLD_RECONCILED_NO_LIFECYCLE_SUBMITTED');
+  assert.match(archive, /^reconciliations\/completed-start-[a-f0-9]{32}$/);
+  const path = join(f.state, archive), original = join(path, 'original-operation.lock');
+  assert.equal(fs.lstatSync(original).ino, lockInode);
+  assert.deepEqual(records.map(name => stateEvidence(join(original, name))), recordsBefore);
+  assert.deepEqual(stateFiles.map(name => stateEvidence(join(f.state, name))), stateBefore);
+  assert.deepEqual([f.containers, f.volumes, f.networks], before);
+  const receipt = fs.readFileSync(join(path, 'acknowledgement.json'), 'utf8'), ack = JSON.parse(receipt);
+  assert.equal(ack.originalOutcome, 'HOLD_PRESERVED'); assert.equal(ack.acknowledgement, '--ack-start-returned');
+  assert.equal(ack.operatorAttestation, 'START_LAUNCHER_RETURNED_AND_QUIESCENT');
+  assert.equal(ack.originalStartSubmissionSha256, createHash('sha256').update(recordsBefore[1].bytes).digest('hex'));
+  assert.deepEqual(ack.runtime.tagImages, ack.images);
+  assert(!receipt.includes(SECRET)); assert(!f.logs.join('\n').includes(SECRET));
+  assert(f.calls.slice(callStart).every(({ args }) => args[0] === 'compose' ? args.includes('config') : ['inspect', 'ls'].includes(args[1])));
+  assert(!fs.existsSync(f.lock) && !fs.existsSync(join(f.state, '.reconcile-running-build-only.lock')));
+  isolated.assertReconciliationHistory(f.root);
+  await f.launch(['stop']); // Ordinary lifecycle accepts the archive; fixture only.
+});
+
+test('completed-start requires explicit acknowledgement, exact endpoint-bound start evidence and baseline-only state', async t => {
+  for (const argv of [[COMPLETED_START[0]], [COMPLETED_START[0], '--ack-no-services'], [...COMPLETED_START, '--force']]) {
+    const f = fixture(t); await assert.rejects(f.launch(argv), /Usage/); assert.equal(f.calls.length, 0);
+  }
+  for (const change of [
+    f => fs.unlinkSync(join(f.lock, 'mutation.json')),
+    f => fs.unlinkSync(join(f.lock, 'start-submission.json')),
+    f => fs.writeFileSync(join(f.lock, 'mutation.json'), JSON.stringify({ version: 1, project: PROJECT, command: 'up', phase: 'start-outcome-unconfirmed' })),
+    f => fs.writeFileSync(join(f.lock, 'start-submission.json'), JSON.stringify({ version: 1, project: PROJECT, phase: 'service-start-submission', endpoint: 'unix:///other.sock' })),
+    f => fs.writeFileSync(join(f.lock, 'build-evidence.json'), '{}', { mode: 0o600 }),
+    ...['compose.cve.json', 'llm-profile.json', '.llm-pending-profile', '.compose.images.pending'].map(name =>
+      f => fs.writeFileSync(join(f.state, name), '{}', { mode: 0o600 })),
+    f => fs.writeFileSync(join(f.state, 'profile.json'), JSON.stringify({ version: 2, project: PROJECT, cve: null })),
+  ]) {
+    const f = fixture(t); seedCompletedStartHold(f); change(f);
+    await assert.rejects(f.launch(COMPLETED_START), /HOLD/);
+    assert.equal(f.calls.length, 0); assert(fs.existsSync(f.lock));
+    assert(!fs.existsSync(join(f.state, 'reconciliations')));
+  }
+  const cve = fixture(t, true); seedCompletedStartHold(cve);
+  await assert.rejects(cve.launch(COMPLETED_START), /HOLD/);
+  assert.equal(cve.calls.length, 0); assert.equal(cve.verifications, 0);
+  const wrongEndpoint = fixture(t); seedCompletedStartHold(wrongEndpoint);
+  await assert.rejects(wrongEndpoint.launch(COMPLETED_START, { ambient: { DOCKER_HOST: 'unix:///other.sock' } }), /HOLD/);
+  assert.equal(wrongEndpoint.calls.length, 0);
+});
+
+test('completed-start refuses mismatched pins or tags, unhealthy services, JWT and mount/network drift', async t => {
+  const changes = {
+    pins: f => {
+      const path = join(f.state, 'compose.images.json'), pins = JSON.parse(fs.readFileSync(path));
+      pins.services.api.image = `sha256:${'f'.repeat(64)}`;
+      fs.writeFileSync(path, JSON.stringify(pins));
+    },
+    tag: f => { f.images.get(`${PROJECT}-api:local`).Id = `sha256:${'f'.repeat(64)}`; },
+    unhealthy: f => { f.containers[4].State.Health.Status = 'unhealthy'; },
+    jwt: f => { fs.writeFileSync(join(f.state, 'scan-jwt'), 'cd'.repeat(48)); },
+    mount: f => { f.containers[3].Mounts[0].Name = `${PROJECT}_auth_accounts`; },
+    network: f => { f.networks[0].ConfigOnly = true; },
+    networkStatus: f => { f.networks[0].Status = { IPAM: { Subnets: { '192.0.2.0/24': { IPsInUse: 4, DynamicIPsAvailable: 252 } } } }; },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const f = fixture(t); seedCompletedStartHold(f); change(f);
+    await assert.rejects(f.launch(COMPLETED_START), /HOLD/, name);
+    assert(fs.existsSync(join(f.lock, 'mutation.json')) && fs.existsSync(join(f.lock, 'start-submission.json')), name);
+    assert(!fs.existsSync(join(f.state, 'reconciliations')), name);
+    assert(!f.calls.some(c => c.args[2] === `sha256:${'f'.repeat(64)}`), name);
+  }
+});
+
+test('completed-start archival fault keeps the shared running guard and original evidence', async t => {
+  const f = fixture(t); seedCompletedStartHold(f);
+  const start = fs.readFileSync(join(f.lock, 'start-submission.json'), 'utf8');
+  await assert.rejects(f.launch(COMPLETED_START, { onReconcileCheckpoint: stage => {
+    if (stage === 'guard-archived') throw Error('private-fault-canary');
+  } }), /HOLD; checkpoint=guard-release/);
+  const history = join(f.state, 'reconciliations'), archive = join(history, fs.readdirSync(history)[0]);
+  assert(fs.existsSync(join(f.state, '.reconcile-running-build-only.lock', 'intent.json')));
+  assert.equal(fs.readFileSync(join(archive, 'original-operation.lock', 'start-submission.json'), 'utf8'), start);
+  const calls = f.calls.length;
+  for (const argv of [['up'], ['stop'], RUNNING_RECONCILE, COMPLETED_START]) await assert.rejects(f.launch(argv), /HOLD/);
+  assert.equal(f.calls.length, calls);
+});
+
+test('completed-start history rejects changed tag evidence even with a recomputed acknowledgement checksum', async t => {
+  const f = fixture(t); seedCompletedStartHold(f);
+  const result = await f.launch(COMPLETED_START), archive = join(f.state, result.archive);
+  const ackPath = join(archive, 'acknowledgement.json'), completionPath = join(archive, 'completion.json');
+  const ack = JSON.parse(fs.readFileSync(ackPath)), completion = JSON.parse(fs.readFileSync(completionPath));
+  ack.runtime.tagImages.api = `sha256:${'f'.repeat(64)}`;
+  const bytes = JSON.stringify(ack);
+  completion.acknowledgementSha256 = createHash('sha256').update(bytes).digest('hex');
+  fs.writeFileSync(ackPath, bytes); fs.writeFileSync(completionPath, JSON.stringify(completion));
+  assert.throws(() => isolated.assertReconciliationHistory(f.root));
+  const calls = f.calls.length;
+  await assert.rejects(f.launch(['stop']), /HOLD/);
+  assert.equal(f.calls.length, calls);
+});
 
 test('running-build-only preserves pinned running namespace while recording retargeted build tags, never submits lifecycle', async t => {
   const f = fixture(t), before = seedRunningBuildHold(f), jwt = fs.lstatSync(join(f.state, 'scan-jwt'));
@@ -1922,18 +2105,19 @@ test('started legacy helper proves only the observed OOM false/null delta and cl
   });
 });
 
-test('helper authority projections consolidate validated Engine 28 defaults, not sandbox authority or process state',async t=>{
+test('helper authority projections accept engine defaults without losing isolation checks',async t=>{
   const f=await startedDrainFixture(t),original=f.getHelper(),image=f.fresh.api;
   const engineNeutral={Binds:null,ContainerIDFile:'',VolumeDriver:'',VolumesFrom:null,Dns:[],DnsOptions:[],DnsSearch:[],ExtraHosts:null,GroupAdd:null,Cgroup:'',Links:null,Isolation:'',BlkioWeight:0,BlkioWeightDevice:[],BlkioDeviceReadBps:[],BlkioDeviceWriteBps:[],BlkioDeviceReadIOps:[],BlkioDeviceWriteIOps:[],Devices:[],DeviceCgroupRules:null,DeviceRequests:null,Ulimits:[],CpuCount:0,CpuPercent:0,IOMaximumIOps:0,IOMaximumBandwidth:0};
   let expected;
   for(const state of ['created','running','exited']){const c=structuredClone(original);Object.assign(c.HostConfig,engineNeutral,{OomKillDisable:state==='created'?false:null,MemorySwappiness:state==='created'?null:-1});
     Object.assign(c.State,{Status:state,Running:state==='running',Pid:state==='running'?900:0});c.State.Health={ignored:'not authority'};
     c.HostConfig.SecurityOpt=[state==='created'?'no-new-privileges':'no-new-privileges:true'];
+    c.HostConfig.MaskedPaths.sort(); // Docker 29 CLI-created helpers report the same paths in a different order.
     c.Mounts.reverse();if(state==='created')for(const m of c.HostConfig.Mounts)delete m.VolumeOptions.DriverConfig;
     if(state!=='created')c.Mounts.push({Type:'tmpfs',Destination:'/backup',RW:true});
     isolated.validateBackupHelper(c,c.Name.slice(1),image,'drain',state);const p=isolated.helperAuthorityProjection(c);if(expected)assert.deepEqual(p,expected);else expected=p;
   }
-  for(const change of [c=>{c.HostConfig.OomKillDisable=true;},c=>{c.HostConfig.Devices=[{PathOnHost:'/dev/unsafe'}];},c=>{c.HostConfig.Memory=1;},c=>{c.HostConfig.Tmpfs['/backup']='rw,size=1g';},c=>{c.Config.Env.push('NODE_OPTIONS=unsafe');},c=>{c.HostConfig.Mounts[0].VolumeOptions.DriverConfig={Name:'local'};}]){
+  for(const change of [c=>{c.HostConfig.OomKillDisable=true;},c=>{c.HostConfig.Devices=[{PathOnHost:'/dev/unsafe'}];},c=>{c.HostConfig.Memory=1;},c=>{c.HostConfig.Tmpfs['/backup']='rw,size=1g';},c=>{c.HostConfig.MaskedPaths.pop();},c=>{c.Config.Env.push('NODE_OPTIONS=unsafe');},c=>{c.HostConfig.Mounts[0].VolumeOptions.DriverConfig={Name:'local'};}]){
     const c=structuredClone(original);change(c);assert.throws(()=>isolated.validateBackupHelper(c,c.Name.slice(1),image,'drain','running'));}
 });
 

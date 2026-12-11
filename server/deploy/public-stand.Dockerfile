@@ -11,7 +11,7 @@ COPY public ./public
 COPY server/runtime/src/contract.ts server/runtime/src/runtime-json.ts ./server/runtime/src/
 RUN node -e "require('node:fs').writeFileSync('tsconfig.public.json',JSON.stringify({extends:'./tsconfig.json',include:['src','vite.config.ts']}))" \
     && pnpm exec tsc --project tsconfig.public.json \
-    && pnpm exec vite build
+    && VITE_GITHUB_SCAN_ENABLED=true pnpm exec vite build
 
 FROM nginx:1.27.5-alpine
 COPY server/deploy/public-stand.nginx.conf /etc/nginx/nginx.conf

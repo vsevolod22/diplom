@@ -1,31 +1,31 @@
-# ModuleAPI v7 — preserving deployment, implementation qualified offline
+# ModuleAPI v7 — preserving deployment
 
-## Current state — 2026-11-08
+## Current state — 2026-12-10
 
-The explicit ModuleAPI v7 transition is now implemented in the existing deploy adapter. Earlier source-only/new-gateway estimates are superseded by this document. **ModuleAPI has not been activated or deployed, and no live report generation has been verified.**
+Local `8081` is running v7 with `gpt-6-luna` through ModuleAPI. First publication preserved Auth A5 and ledger v15, initialized empty History v5 and Quota v1, and verified all four stores before opening web. The operation completed and released its lock; the separate `8080` stand remained healthy.
 
-The operator/user authorized the provider switch and a bounded real test. Remaining prerequisites are secure local key input, immutable Linux initializer/bootstrap qualification, explicit effective-tariff/estimate configuration, protected nonsecret descriptor installation and the actual preserving rollout. At the last metadata-only check, `~/.diplom-moduleapi/server.env` did not exist. The latest current-site status was `ready:true`, `locked:false`; no lifecycle action was taken.
+The signed Trivy CVE database is also active on `8081`. The first CVE activation preserved all four stores and resumed the original web container; the running Luna configuration and its gateways were retained.
+
+The configured estimates match ModuleAPI's Mini catalog rates: $0.01 input and $0.044 output per million tokens, with a $5 lifetime estimate cap per account. The provider account's actual tariff remains unverified. Generation on an existing owner's report still requires that owner's fresh consent and acceptance check.
 
 ## Runtime identity and limits
 
-- Explicit selector `LLM_PROVIDER=moduleapi`; request alias `gpt-5.4-mini`, fixed endpoint `https://moduleapi.pro/v1/chat/completions`.
+- Explicit selector `LLM_PROVIDER=moduleapi`; `MODULEAPI_MODEL` accepts `gpt-5.4-mini` or `gpt-6-luna`, with the same fixed endpoint `https://moduleapi.pro/v1/chat/completions`. The active model is part of the policy and consent. The addition of Luna to the descriptor does not bootstrap a baseline stand or verify provider access.
 - Separate branded policy, prepared request, provider, usage and accounting modules. No conversion into `OpenAiPolicy` and no automatic OpenAI/OpenRouter fallback.
 - ModuleAPI is a third-party recipient. Retention/training and effective account/group tariff are unverified. Disclosure says `retention: unknown`, `tariffVerified: false`, `zeroDataRetentionVerified: false` and requires a fresh ModuleAPI-specific grant. Old OpenAI/free consent is not reused.
 - Integer configured-rate estimates use `moduleapi-server-estimated-configured-rates-not-invoice`. Neither catalog prices nor `x-moduleapi-cost` are silently promoted into invoice authority. Explicit input/output rates and all finite technical bounds are required; there are no rate defaults.
 - The same durable ledger and owner identity enforce the existing **5,000,000 microUSD account-lifetime estimate budget**, including all retained historical provider spend and UNKNOWN holds. No reset, migration or deletion is part of this transition. This local estimate cap is not a proven cap on the provider invoice.
-- One guarded send, usage before content validation, grounded Russian validation and durable commit before publication remain in place. No repair, retry or posttranslation. GET/reload never generates.
+- Each provider send is guarded and accounted before content validation. A summary POST may make one separately accounted correction request after observed usage and an `invalid_json` response. Chat has no such correction. Russian output must pass grounding before durable publication; GET/reload never generates.
 
-## Same topology, explicit provider change
+## Runtime topology
 
-V7 keeps the existing **eight services/eight networks**. The historical infrastructure slot `openai-egress` is replaced with the ModuleAPI gateway image/command; the internal name is not the application/provider identity.
+V7 runs **eight services on eight networks**. The infrastructure role `openai-egress` runs the ModuleAPI gateway. First publication adds that role, `llm-egress`, and their four networks to B0. An upgrade from v6 preserves the existing gateway role names and network identities.
 
-- Existing `openai_internal`/`openai_uplink` network identities remain unchanged.
-- Only the API-facing internal endpoint receives the `moduleapi-egress` alias. No host gateway ports, new worker/web access or new gateway service role.
+- Only the API-facing `openai_internal` endpoint receives the `moduleapi-egress` alias. The gateway has no host port, worker or web access.
 - Fixed CONNECT `moduleapi.pro:443`, public DNS validation and numeric dial; verified TLS identity precedes Authorization. Only POST `/v1/chat/completions`; bounded bytes, deadlines and admission; no proxy/direct/redirect/retry fallback.
 - API uses `moduleapi-api.Dockerfile` plus its own bootstrap and readonly/nocopy `moduleapi-secrets` mount.
-- The old OpenAI secret volume stays externally declared, unmounted after replacement, with metadata/consumer fences. OpenRouter resources remain unchanged. Both old and new credential-volume metadata are checked during mixed-authority replacement.
-- Existing image custody, supervisor, engine journal, fresh readonly four-store snapshots, disposable quota compatibility checks, before/after-API equality and web-last ordering are reused. No fabricated old image, candidate-only role or historical checkpoint.
-- First transition requires targets `web,api,openai-egress`, without operations upgrade or migrations. A later normal v7 update uses the usual selected services. V7→v6 is not an implicit rollback.
+- On a v6 upgrade, any old OpenAI secret volume stays externally declared and unmounted after replacement. OpenRouter resources are retained. The adapter checks credential-volume metadata and consumers throughout the switch.
+- The adapter records immutable image custody, captures fresh readonly snapshots, checks store equality before and after API startup, and starts web last. First publication records candidate images only for the two added gateway roles.
 
 `MODULEAPI_SLOT_DEPLOYMENT` and `validateModuleApiDeployment` in `scripts/public-llm-source-build.mjs` are the implemented authority. The older `MODULEAPI_DEPLOYMENT` / `moduleApiDeploymentSupport()` export remains explicitly historical and nonexecutable; it is not a v7 configuration or release-readiness API.
 
@@ -45,15 +45,29 @@ Optional bounded metadata-only preflight, after secure input:
 node scripts/moduleapi-preflight.mjs --check-model-access
 ```
 
-This makes one verified-TLS GET `/v1/models`; catalog visibility is **not generation, billing, privacy or schema compatibility verification**. No report data is sent.
+For Luna, run the same check with `--model=gpt-6-luna`. Without that option the check still targets `gpt-5.4-mini`. This makes one verified-TLS GET `/v1/models`; catalog visibility is **not generation, billing, privacy or schema compatibility verification**. No report data is sent.
 
-`moduleapi-secret-provision.py` requires an independently reviewed immutable local initializer image ID. Build its minimal public-only context from `moduleapi-secret-init.Dockerfile` and `moduleapi-secret-init.py`, qualify Linux ownership/modes/execve and approve the final ID before provisioning. No approved ModuleAPI initializer image ID is recorded yet; do not substitute a generic Python image/tag or bind mutable host code.
+For a fresh credential volume, `moduleapi-secret-provision.py` requires an independently reviewed immutable local initializer image ID. Build its minimal public-only context from `moduleapi-secret-init.Dockerfile` and `moduleapi-secret-init.py`, qualify Linux ownership/modes/execve and approve the final ID before provisioning.
 
 The provisioner passes protected FD→initializer stdin without reading/printing/hash-recording the key. A fresh external volume is exclusive/no-overwrite; collisions/failures retain evidence and lock. Initializer: no network/logs/core, bounded resources/deadline, file0400/dir0700 uid/gid65532. API bootstrap validates metadata/payload and injects only `MODULE_API_KEY` into the replacement process. Missing/bad secret refuses; ambient key is not fallback. Disabled payload marker does not activate the runtime. Debug/coverage/TLS-key-log overrides refuse before credential read. Mutable buffers are cleared best-effort; immutable runtime strings cannot be guaranteed erased.
 
 ## Nonsecret descriptor and rollout
 
-Prepare a reviewed nonsecret v7 JSON descriptor outside source control, based on the exact published v6 descriptor. It preserves the complete embedded OpenAI/OpenRouter identities, `public-images-v2` operations and all `LLM_QUOTA_*` settings, including the lifetime cap. ModuleAPI rates/revisions/technical settings are explicit, not inherited as supposedly verified prices. Do not use synthetic fixture values as production settings.
+### First publication from stopped B0
+
+`node scripts/deploy.mjs moduleapi-bootstrap` is the metadata and store preflight for a **running** B0. For a **cleanly stopped** B0 with `cve:null`, use:
+
+```sh
+node scripts/deploy.mjs app --bootstrap-moduleapi
+```
+
+This plan checks the pinned origin, six-service target, and protected nonsecret configuration. Create the fixed settings directory and `llm.env` with `public-llm-config.py --prepare`; install matching descriptors through `--prepare-openai` and `--prepare-moduleapi`. Both descriptors must match the OpenRouter identity in `llm.env` (version 5 for a fresh `--prepare`). OpenAI must be disabled and both legacy credential volumes must be null. The v7 descriptor selects enabled `gpt-6-luna`, the prepared `moduleapi-secrets` volume, `public-images-v2`, and a 5,000,000 microUSD lifetime cap. Set `MODULEAPI_INPUT_PRICE_MICROS_PER_MILLION` and `MODULEAPI_OUTPUT_PRICE_MICROS_PER_MILLION` to the approved estimates, in microUSD per million tokens.
+
+With the reviewed configuration and provisioned key, `node scripts/deploy.mjs app --bootstrap-moduleapi --apply` builds the candidates before switching. It proves exact Auth A5, an idle preserved scan ledger, and absence of LLM files and sidecars from readonly snapshots. It initializes empty History v5 and Quota v1, adds the two gateway roles and four networks, and verifies all four stores across candidate API startup before opening web. B0 `profile.json`, JWT, existing networks and data volumes are retained. The CVE configuration on the separate `8080` stand is independent. A failed initialization, switch, or publication retains the owned lock and evidence. The History-v4-to-v5 recovery command does not apply to a B0 first-publication HOLD.
+
+### Upgrade from published v6 or v7
+
+The normal app upgrade path expects a running published stand. Prepare a reviewed nonsecret v7 JSON descriptor outside source control, based on its exact embedded v6 descriptor. It preserves the OpenAI/OpenRouter identities, `public-images-v2` operations and all `LLM_QUOTA_*` settings, including the lifetime cap. ModuleAPI rates, revisions and technical settings are explicit. Do not use synthetic fixture values as production settings.
 
 The protected installer accepts that full JSON through stdin:
 
@@ -79,6 +93,17 @@ These v7 commands have **not** been run on the live site. Do not add `--migrate`
 
 After publication, current gateway images are validated strictly as v7. Optional old `:local` tags are admitted only through original sealed owner/custody/intent evidence and fresh immutable ID/OS/Config/retained-tag equality, with across-await fences. This permits CVE/status/stop readers to inspect the unchanged retained image without treating it as the current provider.
 
+### Enable CVE on a running 8081
+
+For an existing `8081` with `version:1, cve:null`, first stage a signed Trivy database, then activate it:
+
+```sh
+node scripts/refresh-public-cve.mjs --bootstrap --stage-only
+node scripts/refresh-public-cve.mjs --bootstrap
+```
+
+Staging downloads and verifies the upstream release with a dedicated `8081` signing key and does not restart services. Activation replaces only the API and worker containers on their existing image pins. It compares all four stores before resuming the original web container. After the first activation, use `node scripts/refresh-public-cve.mjs` for subsequent refreshes.
+
 ## Qualification evidence and remaining real acceptance
 
 - Core/backend/UI: separate provider brands, strict actual backend→browser wire, fresh consent, shared lifetime/UNKNOWN accounting and durable summary/chat paths qualified synthetically. Independent source review: DIP-ARTF-647.
@@ -88,6 +113,8 @@ After publication, current gateway images are validated strictly as v7. Optional
 - Independent review DIP-ARTF-652 found two P2s; both fixed and independently closed by DIP-ARTF-655 (22 selected rereview checks). No blanket retained-provider allowance or weakened published transition.
 - Parent fixed stale positive OpenAI browser fixtures to use explicit fitting admission, retaining negative unknown-admission cases. Selected OpenAI/ModuleAPI browser+contract116/116, root/API typechecks and frontend build passed before final deploy-only fixes; build warns about existing >500kB chunks.
 
-These counts overlap and must not be summed into a full-suite claim. No full test suite, actual Docker image/bootstrap qualification, ModuleAPI deployment or paid provider request is represented by them.
+These historical counts overlap. First-publication qualification built the six candidate images and validated the pinned and external-resource Compose renders. An isolated Docker 29 run used disposable populated stores, verified all four stores before and after API startup, and opened web last. The adapter regressions also verified that a restarted origin writer, a replaced snapshot, and a substituted image pin prevent publication or unlock. The live first-publication audit confirms preservation and health on `8081`. One synthetic summary through the deployed gateway passed exact Luna model, response schema, grounding, and usage validation.
 
 After live rollout, on an authorized owned report: verify ModuleAPI readiness/disclosure/remaining lifetime; obtain fresh exact consent; perform **one** summary POST; verify grounded Russian output and durable GET/reload with no extra POST. Only after success, one explicit chat POST may verify completed response/history reload. Unexpected schema/model/usage/provider failure stops the check and retains liabilities. Metadata200 or infrastructure READY is not report acceptance.
+
+Saved summary results are policy-bound. A summary generated under a different model is not returned for the newly selected policy. Saving a new summary replaces the previous summary for that owner and scan; chat history and quota receipts remain.

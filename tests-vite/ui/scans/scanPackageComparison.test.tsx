@@ -64,7 +64,7 @@ async function openPackage(user: User, label: string) {
   expect(item).not.toHaveAttribute('open');
   await user.click(summary);
   const scope = within(item);
-  await scope.findByRole('heading', { name: 'Версии пакета (SBOM)' });
+  await scope.findAllByRole('heading', { level: 3 });
   expect(item).toHaveAttribute('open');
   return scope;
 }
@@ -108,12 +108,11 @@ it('defaults to categories and compares CVE sets per package even when the count
 
   const web = await openPackage(user, 'npm / example-web');
   expectSides(group(web, 'Версии пакета (SBOM)', 3), '1.0.0', '2.0.0');
-  expect(group(web, 'Появились').getByText('CVE-2099-1003')).toBeVisible();
-  expect(group(web, 'Больше не обнаружены').getByText('CVE-2099-1001')).toBeVisible();
-  const retained = group(web, 'Сохранились');
+  expect(group(web, 'Только в B').getByText('CVE-2099-1003')).toBeVisible();
+  expect(group(web, 'Только в A').getByText('CVE-2099-1001')).toBeVisible();
+  const retained = group(web, 'В обоих отчётах');
   const changed = within(retained.getByText('CVE-2099-1002').closest('li')!);
   expectSides(changed, '1.0.0 / MEDIUM', '2.0.0 / MEDIUM');
-  expect(changed.getByText('Изменилась версия или уровень опасности в отчёте.')).toBeVisible();
   expect(retained.getByText('CVE-2099-2001')).toBeVisible();
 
   await user.click(categories);
@@ -185,8 +184,8 @@ it('keeps identical names and CVE IDs in different ecosystems separate', async (
   const npm = await openPackage(user, 'npm / example-web');
   expectSides(group(deb, 'Версии пакета (SBOM)', 3), '11.1', '11.2');
   expectSides(group(npm, 'Версии пакета (SBOM)', 3), '1.0.0', '2.0.0');
-  expect(group(deb, 'Появились').getByText('CVE-2099-1001')).toBeVisible();
-  expect(group(npm, 'Больше не обнаружены').getByText('CVE-2099-1001')).toBeVisible();
+  expect(group(deb, 'Только в B').getByText('CVE-2099-1001')).toBeVisible();
+  expect(group(npm, 'Только в A').getByText('CVE-2099-1001')).toBeVisible();
 });
 
 it('shows each ambiguous version and CVE record by side without assigning a CVE delta', async () => {
@@ -203,7 +202,7 @@ it('shows each ambiguous version and CVE record by side without assigning a CVE 
   await showPackages(user);
   const web = await openPackage(user, 'npm / example-web');
   const versions = group(web, 'Версии пакета (SBOM)', 3);
-  expect(versions.getByText('Версии не сопоставлены: несколько записей SBOM.')).toBeVisible();
+  expect(versions.getByText('Несколько записей SBOM.')).toBeVisible();
   const [sbomA, sbomB] = versions.getAllByRole('definition');
   expect(
     within(sbomA)
@@ -226,9 +225,9 @@ it('shows each ambiguous version and CVE record by side without assigning a CVE 
       .getAllByRole('listitem')
       .map((item) => item.textContent),
   ).toEqual(['2.0.0 / MEDIUM', '2.1.0 / MEDIUM']);
-  for (const heading of ['Появились', 'Сохранились', 'Больше не обнаружены']) {
-    expect(group(web, heading).queryByText('CVE-2099-1002')).not.toBeInTheDocument();
-  }
+  expect(web.queryByRole('heading', { name: 'Только в B' })).not.toBeInTheDocument();
+  expect(web.queryByRole('heading', { name: 'В обоих отчётах' })).not.toBeInTheDocument();
+  expect(group(web, 'Только в A').queryByText('CVE-2099-1002')).not.toBeInTheDocument();
 });
 
 it.each([
@@ -241,8 +240,8 @@ it.each([
   expect(within(region).getByText(reason)).toBeVisible();
   const web = await openPackage(user, 'npm / example-web');
   expectSides(group(web, 'Версии пакета (SBOM)', 3), '1.0.0', '2.0.0');
-  expect(web.getByText('CVE не сопоставимы.')).toBeVisible();
-  expect(web.queryByRole('heading', { name: 'Сохранились' })).not.toBeInTheDocument();
+  expect(within(region).getAllByText('CVE не сопоставимы.')).toHaveLength(1);
+  expect(web.queryByRole('heading', { name: 'Уязвимости (CVE)' })).not.toBeInTheDocument();
   expect(web.queryByText(/CVE-2099-/)).not.toBeInTheDocument();
 });
 
@@ -252,13 +251,12 @@ it('does not derive SBOM versions from CVE when the inventory report is incomple
   const user = renderPair(a, b);
   const region = await showPackages(user);
   expect(
-    within(region).getByText('B: не удалось подтвердить полный отчёт. Повторите загрузку.'),
+    within(region).getByText('B: не удалось подтвердить полный отчёт.'),
   ).toBeVisible();
   const web = await openPackage(user, 'npm / example-web');
-  const versions = group(web, 'Версии пакета (SBOM)', 3);
-  expect(versions.getByText('SBOM не сопоставим.')).toBeVisible();
-  expect(versions.queryByRole('definition')).not.toBeInTheDocument();
-  expect(group(web, 'Сохранились').getByText('CVE-2099-1002')).toBeVisible();
+  expect(within(region).getAllByText('SBOM не сопоставим.')).toHaveLength(1);
+  expect(web.queryByRole('heading', { name: 'Версии пакета (SBOM)' })).not.toBeInTheDocument();
+  expect(group(web, 'В обоих отчётах').getByText('CVE-2099-1002')).toBeVisible();
   expect(within(region).queryByText('deb / base-files')).not.toBeInTheDocument();
 });
 
@@ -295,11 +293,13 @@ it('shows SBOM absence only from comparable inventories, and keeps CVE-only pack
 
   const base = await openPackage(user, 'deb / base-files');
   expectSides(group(base, 'Версии пакета (SBOM)', 3), '12.0', '12.0');
+  expect(base.getByText('Нет записей CVE в A и B.')).toBeVisible();
+  expect(base.queryByRole('heading', { level: 4 })).not.toBeInTheDocument();
   const parser = await openPackage(user, 'npm / example-parser');
   expectSides(group(parser, 'Версии пакета (SBOM)', 3), 'Нет записи в SBOM', '1.0.0');
   const cveOnly = await openPackage(user, 'npm / cve-only');
   expectSides(group(cveOnly, 'Версии пакета (SBOM)', 3), 'Нет записи в SBOM', 'Нет записи в SBOM');
-  expect(group(cveOnly, 'Появились').getByText('CVE-2099-1003')).toBeVisible();
+  expect(group(cveOnly, 'Только в B').getByText('CVE-2099-1003')).toBeVisible();
 });
 
 it('keeps focus on the show-more control when all package rows have been shown', async () => {

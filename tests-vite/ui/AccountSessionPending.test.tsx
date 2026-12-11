@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
 import { revalidateBrowserSession } from '@/shared/api/auth/revalidateBrowserSession';
@@ -30,20 +30,27 @@ function mountAccount(fetchMock: typeof fetch) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/account']}>
-        <DemoAuthPage mode="account" />
+        <Routes>
+          <Route path="/account" element={<DemoAuthPage mode="account" />} />
+          <Route path="/login" element={<LoginDestination />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
   return client;
 }
 
-function expectPrivateLoading(message = 'Проверяем сессию…') {
+function LoginDestination() {
+  const { state } = useLocation();
+  return <output aria-label="После входа">{state?.returnTo}</output>;
+}
+
+function expectPrivateLoading() {
   const region = screen.getByRole('region', { name: 'Проверка входа' });
   expect(region).toBeVisible();
   const status = within(region).getByRole('status');
-  expect(status).toHaveTextContent(message);
+  expect(status).toHaveTextContent('Проверяем вход…');
   expect(status).toHaveAttribute('aria-atomic', 'true');
-  expect(within(region).getByText('Данные аккаунта скрыты до успешной проверки.')).toBeVisible();
   expect(screen.queryByText(owner.email)).not.toBeInTheDocument();
   expect(screen.queryByRole('form', { name: 'Смена пароля' })).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Текущий пароль', { exact: true })).not.toBeInTheDocument();
@@ -99,7 +106,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('account initial loading preserves privacy labels without hidden skeleton placeholders', async () => {
+it('account loading keeps private data hidden and replaces a confirmed guest route with login', async () => {
   const request = deferredResponse();
   const fetchMock = accountRequests(request);
   mountAccount(fetchMock);
@@ -110,8 +117,7 @@ it('account initial loading preserves privacy labels without hidden skeleton pla
 
   await act(async () => { request.resolve(response(401)); });
 
-  expect(await screen.findByRole('link', { name: 'Войти' })).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Создать аккаунт' })).toBeVisible();
+  expect(await screen.findByLabelText('После входа')).toHaveTextContent(/^\/account$/);
   expect(screen.queryByRole('region', { name: 'Проверка входа' })).not.toBeInTheDocument();
   expect(callsTo(fetchMock, '/api/v1/auth/me')).toHaveLength(1);
   expect(callsTo(fetchMock, '/api/v1/auth/ai-usage')).toHaveLength(0);
@@ -140,11 +146,8 @@ it('account revalidation hides an existing owner behind placeholder-free privacy
   act(() => { result = revalidateBrowserSession(client); });
   const settled = result.then(value => ({ value }), error => ({ error }));
   try {
-    expectPrivateLoading('Подтверждаем сессию…');
-    await waitFor(() => {
-      const region = screen.getByRole('region', { name: 'Проверка входа' });
-      expect(within(region).getByRole('status')).toHaveTextContent('Проверяем сессию…');
-    });
+    expectPrivateLoading();
+    await waitFor(() => expect(callsTo(fetchMock, '/api/v1/auth/me')).toHaveLength(2));
     expectPrivateLoading();
     expect(callsTo(fetchMock, '/api/v1/auth/me')).toHaveLength(2);
     expect(callsTo(fetchMock, '/api/v1/auth/ai-usage')).toHaveLength(1);

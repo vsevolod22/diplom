@@ -195,6 +195,62 @@ test('authenticated candidate stages/freeze without Docker; staged release reuse
   assert.equal(f.calls.filter((c) => c.args[0]?.endsWith('sign-offline-db.mjs')).length, signs);
 });
 
+test('first public CVE activation stages a dedicated signer and reuses the fenced refresh on apply', async (t) => {
+  const f = fixture(t, { unpinned: true });
+  const prior = f.read('profile.json'), pins = f.read('compose.images.json'), jwt = f.read('scan-jwt');
+  await assert.rejects(f.refresh(), refusal('preflight', false));
+  assert.equal(f.calls.length, 0);
+
+  assert.equal((await f.refresh(['--bootstrap', '--stage-only'])).outcome, 'staged');
+  assert.equal(f.read('profile.json'), prior);
+  assert(!fs.existsSync(join(f.stand, 'compose.cve.json')));
+  noLock(f);
+  assert.equal(f.calls.some(c => c.kind === 'docker'), false);
+  const signer = f.read('trust/refresh-signer.json');
+  const signerPath = join(f.stand, 'trust/refresh-signing-key.pem');
+  const keyIdentity = fs.statSync(signerPath).ino;
+  assert.equal(fs.statSync(signerPath).mode & 0o777, 0o600);
+
+  // Docker 29 counts live endpoints while the original web is stopped.
+  const network = f.networks.find(n => n.Name === `${PROJECT}_auth_internal`);
+  const subnet = '172.20.0.0/16';
+  network.IPAM = { Driver: 'default', Config: [{ Subnet: subnet }] };
+  const counts = (n) => ({ IPAM: { Subnets: { [subnet]: { IPsInUse: n, DynamicIPsAvailable: 65536 - n } } } });
+  network.Status = counts(5);
+  f.beforeDocker = (args) => {
+    if (args[0] !== 'container' || !['stop', 'start'].includes(args[1])) return;
+    if (args.at(-1) === f.containers.find(c => c.Name === `/${PROJECT}-web-1`).Id)
+      network.Status = counts(args[1] === 'stop' ? 4 : 5);
+  };
+  assert.deepEqual(await f.refresh(['--bootstrap']), { outcome: 'activated', manifest: f.manifest });
+  assert.deepEqual(JSON.parse(f.read('profile.json')), { version: 2, project: PROJECT, cve: loadPublicBinding(f.root).current });
+  assert.equal(loadPublicBinding(f.root).current.publicKeySha256, JSON.parse(signer).publicKeySha256);
+  assert.equal(f.read('compose.images.json'), pins);
+  assert.equal(f.read('scan-jwt'), jwt);
+  assert.equal(f.read('trust/refresh-signer.json'), signer);
+  assert.equal(fs.statSync(signerPath).ino, keyIdentity);
+  assert.equal(f.calls.filter(c => c.args[0]?.endsWith('sign-offline-db.mjs')).length, 1);
+  const renders = f.calls.filter(c => c.args[0] === 'compose' && c.args.includes('config'));
+  assert.equal(renders.length, 2);
+  assert(!renders[0].args.some(arg => arg.endsWith('.cve.json')));
+  assert(renders[1].args.includes(join(lock(f), 'candidate.cve.json')));
+  assert.equal(f.captures, 1);
+  assert.deepEqual(f.comparisons, ['before-api', 'after-api']);
+  noLock(f);
+  await assert.rejects(f.refresh(['--bootstrap']), refusal('preflight', false));
+  f.discover = f.manifest;
+  assert.equal((await f.refresh()).outcome, 'unchanged');
+});
+
+test('first public CVE activation refuses a conflicting overlay before discovery or Docker', async (t) => {
+  const f = fixture(t, { unpinned: true });
+  fs.symlinkSync('/nonexistent-overlay', join(f.stand, 'compose.cve.json'));
+  await assert.rejects(f.refresh(['--bootstrap']), refusal('preflight', false));
+  assert.equal(f.calls.length, 0);
+  assert(!fs.existsSync(join(f.stand, 'trust')));
+  noLock(f);
+});
+
 test('full public workflow fences/drains/stops, preserves data contract, recreates worker then API with same pins only', async (t) => {
   const f = fixture(t),
     old = f.read('profile.json'),

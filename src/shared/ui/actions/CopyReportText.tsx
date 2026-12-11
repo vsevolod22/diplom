@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { InlineStatus } from '../feedback/InlineStatus';
+import { useErrorToast } from '../feedback/useErrorToast';
 import { GuardedButton } from './GuardedButton';
 
 type CopyState =
@@ -12,6 +13,10 @@ export function CopyReportText({ label, getText }: { label: string; getText: () 
   const latest = useRef(getText);
   const operation = useRef<symbol | null>(null);
 
+  useErrorToast(
+    state.kind === 'manual' ? 'Не удалось скопировать' :
+      state.kind === 'unavailable' ? 'Данные изменились. Откройте актуальный результат.' : null,
+  );
   useLayoutEffect(() => {
     latest.current = getText;
   }, [getText]);
@@ -51,11 +56,7 @@ export function CopyReportText({ label, getText }: { label: string; getText: () 
       <GuardedButton aria-disabled={state.kind === 'pending' || undefined} onClick={() => void copy()}>
         {label}
       </GuardedButton>
-      <InlineStatus>
-        {state.kind === 'copied' && 'Текст скопирован.'}
-        {state.kind === 'manual' && 'Буфер обмена недоступен. Скопируйте текст вручную.'}
-        {state.kind === 'unavailable' && 'Данные изменились. Откройте актуальный результат.'}
-      </InlineStatus>
+      <InlineStatus>{state.kind === 'copied' && 'Текст скопирован.'}</InlineStatus>
       {state.kind === 'manual' && (
         <div>
           <label htmlFor={previewId}>Текст для ручного копирования</label>

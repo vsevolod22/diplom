@@ -18,7 +18,7 @@ const eligibility: ImageEligibility = { imageReference: image, eligible: true, e
 const scanId = 'c3e21eca-f3c7-4617-8742-fc3abed04200';
 const row = { scanId, digest, platform: 'linux/amd64', targetLabel: image, state: 'queued' };
 const status = { scanId, digest, platform: row.platform, imageReference: image, checks: ['secret'], state: 'running', result: null };
-const name = 'Найти такой же активный запуск';
+const name = 'Найти активный запуск';
 const json = (body: unknown) => new Response(JSON.stringify(body));
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 function context(owner: string): LiveContext {
@@ -33,7 +33,7 @@ function deferred<T>() {
   return { resolve, promise };
 }
 afterEach(() => {
-  cleanup(); transitionScanSession(null, client, true); client.clear(); sessionStorage.clear(); vi.unstubAllGlobals(); vi.useRealTimers();
+  cleanup(); transitionScanSession(null, client, true); client.clear(); sessionStorage.clear(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks();
 });
 
 it('checks only on explicit activation and leaves consent, admission and focus alone', async () => {
@@ -64,12 +64,12 @@ it('checks only on explicit activation and leaves consent, admission and focus a
   const user = userEvent.setup();
   await user.keyboard('{Enter}');
   expect(check).toHaveAttribute('aria-disabled', 'true');
-  expect(check).toHaveAccessibleDescription(/Ищем совпадение/);
+  expect(check).toHaveAccessibleDescription('Ищем в истории…');
   expect(launch).toBeEnabled();
   await user.keyboard(' ');
   await act(async () => page.resolve(json({ scans: [row], nextCursor: '50:20' })));
   expect(check).toHaveFocus();
-  expect(check).toHaveAccessibleDescription(/уже есть такая проверка: выполняется/i);
+  expect(check).toHaveAccessibleDescription('Такая проверка выполняется.');
   expect(confirmation.getByRole('link', { name: 'Открыть найденную проверку' })).toHaveAttribute('href', `/scans/${scanId}`);
   expect(fetcher.mock.calls.map(([path, init]) => [path, init?.method])).toEqual([[`${base}?limit=50`, 'GET'], [`${base}/${scanId}`, 'GET']]);
   expect(consent).toBeChecked();
@@ -84,6 +84,8 @@ it.each(['list', 'status'] as const)('disables the lookup during launch and abor
   const receipt = deferred<Response>();
   const listPath = `${base}?limit=50`;
   const statusPath = `${base}/${scanId}`;
+  let now = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
   let eligibilityCalls = 0;
   let listCalls = 0;
   const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
@@ -117,8 +119,9 @@ it.each(['list', 'status'] as const)('disables the lookup during launch and abor
   expect(launch).toBeEnabled();
 
   const user = userEvent.setup();
+  now += 30_001;
   await user.click(launch);
-  await confirmation.findByText(/Повторно проверяем допуск/);
+  await confirmation.findByText('Проверяем доступность…');
   expect(check).toBeDisabled();
   expect(signal?.aborted).toBe(true);
   expect(launch).toHaveFocus();
@@ -128,7 +131,7 @@ it.each(['list', 'status'] as const)('disables the lookup during launch and abor
   expect(confirmation.queryByRole('link', { name: 'Открыть найденную проверку' })).toBeNull();
 
   await act(async () => preflight.resolve(json(eligibility)));
-  await confirmation.findByText(/Ждём подтверждения запроса на запуск/);
+  await confirmation.findByText('Ждём подтверждения запуска…');
   expect(check).toBeDisabled();
   fireEvent.click(check);
   expect(gets()).toEqual(initialGets);
@@ -138,7 +141,7 @@ it.each(['list', 'status'] as const)('disables the lookup during launch and abor
   expect(check).toBeEnabled();
   expect(gets()).toEqual(initialGets);
   fireEvent.click(check);
-  await confirmation.findByText(/точное активное совпадение не подтверждено/);
+  await confirmation.findByText('На первой странице совпадение не подтверждено.');
   expect(gets()).toEqual([...initialGets, listPath]);
 });
 
@@ -162,7 +165,7 @@ it.each(['image', 'checks', 'profile', 'owner', 'generation', 'unmount'] as cons
   await act(async () => pending.resolve(json({ scans: [row], nextCursor: null })));
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('link')).toBeNull();
-  if (change !== 'unmount') expect(screen.getByRole('button', { name })).toHaveAccessibleDescription(/первой странице истории/);
+  if (change !== 'unmount') expect(screen.getByRole('button', { name })).not.toHaveAccessibleDescription();
 });
 
 it('distinguishes an unreadable page from an unconfirmed match and retries only on request', async () => {
@@ -172,11 +175,11 @@ it('distinguishes an unreadable page from an unconfirmed match and retries only 
   render(<MemoryRouter><LiveScanContext.Provider value={live}><ActiveScanHint image={image} checks={['secret']} eligibility={eligibility} /></LiveScanContext.Provider></MemoryRouter>);
   const check = screen.getByRole('button', { name });
   fireEvent.click(check);
-  await screen.findByText(/Не удалось проверить историю/);
+  await screen.findByText('Не удалось загрузить историю.');
   expect(screen.getByRole('link', { name: 'Открыть список проверок' })).toHaveAttribute('href', '/scans');
   expect(fetcher).toHaveBeenCalledTimes(1);
   fireEvent.click(check);
-  await screen.findByText(/точное активное совпадение не подтверждено/);
+  await screen.findByText('На первой странице совпадение не подтверждено.');
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
@@ -215,7 +218,7 @@ it('times out a pending lookup, retries only manually, and ignores a late respon
   fireEvent.click(check);
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
   expect(fetcher.mock.calls[0][1]?.signal?.aborted).toBe(true);
-  expect(check).toHaveAccessibleDescription(/за отведённое время/);
+  expect(check).toHaveAccessibleDescription('Время поиска истекло.');
   expect(check).toHaveFocus();
   expect(check).not.toHaveAttribute('aria-disabled');
   expect(fetcher).toHaveBeenCalledTimes(1);
@@ -226,7 +229,7 @@ it('times out a pending lookup, retries only manually, and ignores a late respon
   expect(fetcher).toHaveBeenCalledTimes(2);
   expect(check).toHaveAttribute('aria-disabled', 'true');
   await act(async () => second.resolve(json({ scans: [], nextCursor: null })));
-  expect(check).toHaveAccessibleDescription(/точное активное совпадение не подтверждено/);
+  expect(check).toHaveAccessibleDescription('На первой странице совпадение не подтверждено.');
   expect(screen.queryByRole('link', { name: 'Открыть найденную проверку' })).toBeNull();
 });
 

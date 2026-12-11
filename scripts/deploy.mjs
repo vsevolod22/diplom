@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DeploymentError, deploymentFailure, normalizeOptions, runDeployment } from './deploy-core.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-export const HELP = `Usage: node scripts/deploy.mjs <web|app|status|recover> [options]
+export const HELP = `Usage: node scripts/deploy.mjs <web|app|status|recover|moduleapi-bootstrap> [options]
 
   web                       Build/switch only web; require backend compatibility.
   app --services web,api     Upgrade exactly this set; plan also lists interruptions.
@@ -12,6 +12,8 @@ export const HELP = `Usage: node scripts/deploy.mjs <web|app|status|recover> [op
   recover --audit <32hex>    Classify a prospective schema5 prestart checkpoint.
   --checkpoint <64hex>      Exact checkpoint SHA256; required for recovery --apply.
                             No migration/build replay; unsupported phases HOLD.
+  moduleapi-bootstrap        Inspect first-publication prerequisites on running B0 8081.
+                             Read-only; accepts --plan or --dry-run, refuses --apply.
 
   --apply                   Execute. Without this flag, show a read-only plan.
   --plan, --dry-run          Explicit read-only plan (not a build or reservation).
@@ -21,6 +23,7 @@ export const HELP = `Usage: node scripts/deploy.mjs <web|app|status|recover> [op
                             separate from --migrate and --upgrade-operations.
   --upgrade-operations      Explicit operations-v2 upgrade; app only, requires exactly
                             web,api,worker,egress,llm-egress,openai-egress.
+  --bootstrap-moduleapi      First v7 publication from stopped B0 (app only; fixed service set).
   --verify                  Opt in to focused verification, not a full test suite.
   --drain-timeout-ms <ms>    App idle-wait budget, 1..300000 (default 30000).
   --help                    Show this help without loading the adapter.
@@ -46,6 +49,11 @@ Output is sanitized JSON. Exit: 0 success/plan, 1 failure, 2 shared lock busy.
 export function parseArgs(argv) {
   if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) return { help: true };
   const [mode, ...args] = argv;
+  if (mode === 'moduleapi-bootstrap') {
+    if (args.some(flag => flag.split('=')[0] === '--apply')) throw new DeploymentError('DEPLOY_BOOTSTRAP_PLAN_ONLY');
+    if (args.length && (args.length !== 1 || !['--plan', '--dry-run'].includes(args[0]))) throw new DeploymentError('DEPLOY_USAGE');
+    return normalizeOptions({ mode, root: ROOT });
+  }
   const options = { mode, root: ROOT };
   const seen = new Set();
   for (let i = 0; i < args.length; i += 1) {
@@ -69,6 +77,7 @@ export function parseArgs(argv) {
       else if (flag === '--migrate') options.migrate = true;
       else if (flag === '--migrate-history-v4-to-v5') options.migrateHistoryV4ToV5 = true;
       else if (flag === '--upgrade-operations') options.upgradeOperations = true;
+      else if (flag === '--bootstrap-moduleapi') options.bootstrapModuleApi = true;
       else if (!['--plan', '--dry-run'].includes(flag)) throw new DeploymentError('DEPLOY_USAGE');
     }
   }

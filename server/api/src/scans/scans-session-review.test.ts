@@ -77,6 +77,27 @@ test('review: same-owner session replacement during inspect never substitutes or
   assert.equal(ledger.pending().length, 0);
 });
 
+test('browser cancellation requires the original session at commit', t => {
+  const ledger = new ScanLedger(':memory:'); t.after(() => ledger.close());
+  const { scanId } = ledger.enqueue({ ...pinned, subject: owner.subject, idempotencyKey: 'cancel-session', checks: '["secret"]' });
+  const service = new ScansService({ ledger } as LedgerStore, {} as OciResolver);
+  const f = browser(t, service);
+  const cancel = service.cancel.bind(service);
+  const calls = t.mock.method(service, 'cancel', (...args: Parameters<ScansService['cancel']>) => {
+    f.replace();
+    return cancel(...args);
+  });
+  const before = ledger.events(scanId, owner.subject, null);
+
+  assert.throws(() => f.controller.cancel(f.req, scanId, {}), status(401));
+  assert.equal(ledger.state(scanId, owner.subject), 'queued');
+  assert.deepEqual(ledger.events(scanId, owner.subject, null), before);
+
+  calls.mock.restore();
+  assert.deepEqual(f.controller.cancel(f.req, scanId, {}), { scanId, state: 'cancelled' });
+  assert.equal(f.guardedActions(), 1);
+});
+
 test('review: idle revoked SSE releases every subject slot; replacement session can reopen without leaked publication', async t => {
   const ledger = new ScanLedger(':memory:'); t.after(() => ledger.close());
   const { scanId } = ledger.enqueue({ ...pinned, subject: owner.subject, idempotencyKey: 'review-idle', checks: '["secret"]' });

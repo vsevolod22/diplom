@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
@@ -39,14 +40,17 @@ async function mount(sbom = fixture()) {
   render(<ScanReportSections status={{ ...status, checks: ['sbom'] }} transport={transport}
     scope={['sbom-combobox-fixture']} demo={false} filter="all" onResetFilter={() => {}} />);
   const section = within(screen.getByLabelText('Пакеты SBOM'));
-  await user.click(section.getByText(/^Состав образа · найти пакет и его версию/, { selector: 'summary' }));
+  await user.click(section.getByText('Пакеты образа (SBOM)', { selector: 'summary' }));
   await user.click(section.getByText('Фильтры и сортировка · Пакеты'));
   await section.findByText('Страница 1');
   const input = section.getByRole('combobox', { name: 'Название пакета' });
   return { user, section, input, sbom };
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 it('opens on focus and click, narrows package/version pairs, and selects without applying a server filter', async () => {
   const { user, section, input, sbom } = await mount();
@@ -108,12 +112,14 @@ it('uses only the displayed page for suggestions and still searches the whole re
 
   await user.clear(input);
   await user.type(input, 'missing-package{Enter}');
-  expect(await section.findByText('Пакетов с такими параметрами нет. Измените фильтр.')).toBeVisible();
+  expect(await section.findByText('Совпадений во всём отчёте Пакеты: 0')).toBeVisible();
+  expect(section.getByText('Полный итог Пакеты: 30')).toBeVisible();
   expect(sbom.mock.calls[3][1]).toBeUndefined();
   expect(sbom.mock.calls[3][3]?.name).toBe('missing-package');
 });
 
 it('withdraws suggestions when the pager rejects a replacement page', async () => {
+  const notify = vi.spyOn(toast, 'error');
   const sbom = fixture();
   const { user, section, input } = await mount(sbom);
   await user.click(input);
@@ -121,7 +127,9 @@ it('withdraws suggestions when the pager rejects a replacement page', async () =
   const firstPage = await sbom.mock.results[0].value;
   sbom.mockResolvedValueOnce(firstPage); // Wrong offset for the requested cursor.
   await user.click(section.getByRole('button', { name: 'Далее · Пакеты · сверху' }));
-  await section.findByText(/Прежние данные скрыты/);
+  await waitFor(() => expect(notify).toHaveBeenCalledWith(
+    'Пакеты: Не удалось подтвердить страницу отчёта.', { closeButton: true },
+  ));
   await user.click(input);
   expect(section.getByText('Нет загруженной страницы для подсказок.')).toBeVisible();
   expect(section.queryByRole('listbox')).not.toBeInTheDocument();

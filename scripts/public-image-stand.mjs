@@ -26,20 +26,29 @@ const COMMANDS = { ...PUBLIC_IMAGE_COMMANDS, 'auth-volume-init': ['chown', '6553
   'scan-volume-init': ['chown', '65532:65532', '/data'], egress: ['python', '-I', 'proxy.py'], web: ['nginx', '-g', 'daemon off;'] };
 const ENTRYPOINTS = { api: ['docker-entrypoint.sh'], worker: ['docker-entrypoint.sh'], web: ['/docker-entrypoint.sh'] };
 const CVE_KEYS = ['version', 'release', 'manifestDigest', 'artifactSha256', 'publicKeySha256'];
-const USAGE = 'Usage: node scripts/public-image-stand.mjs up [--build] [--isolated] [--desktop-builder (first isolated build only)] [--ack-history-summary-v3-to-v4 (existing LLM + --build only)] | status | stop | reconcile-build-only --ack-no-services | reconcile-network-only --ack-no-services | reconcile-running-build-only --ack-build-failed-before-start | recover-build-and-redeploy --ack-unavailable-prior-images | resume-recover-build-and-redeploy --ack-pre-lifecycle-only --audit redeploy-<32hex> | check-recover-created-drain --audit redeploy-<32hex> --helper-id <64hex> | continue-recover-created-drain --ack-created-drain-only --audit redeploy-<32hex> --helper-id <64hex> | check-recover-started-drain --audit redeploy-<32hex> --helper-id <64hex> | continue-recover-started-drain --ack-started-drain-only --audit redeploy-<32hex> --helper-id <64hex> | check-recover-backup-copy --audit redeploy-<32hex> --helper-id <64hex> | continue-recover-backup-copy --ack-quiescent-backup-transfer --audit redeploy-<32hex> --helper-id <64hex>';
 const RECONCILE_GUARD = '.reconcile-build-only.lock';
 const NETWORK_GUARD = '.reconcile-network-only.lock';
 const NETWORK_PAIR = ['auth_internal', 'registry_uplink'];
-const NETWORK_OUTCOME = 'PARTIAL_NETWORKS_ONLY_NO_SERVICES';
 const RUNNING_GUARD = '.reconcile-running-build-only.lock';
 const REDEPLOY_GUARD = '.recover-build-and-redeploy.lock';
 const REDEPLOY_ACK = '--ack-unavailable-prior-images';
 const REDEPLOYS = 'redeployments';
 const RECOVERY_GUARDS = [RECONCILE_GUARD, NETWORK_GUARD, RUNNING_GUARD, REDEPLOY_GUARD];
-const RUNNING_ACK = '--ack-build-failed-before-start';
-const RUNNING_OUTCOME = 'RUNNING_BUILD_ONLY_NO_LIFECYCLE_SUBMITTED';
+const RECONCILIATIONS = {
+  'build-only': { guard: RECONCILE_GUARD, acknowledgement: '--ack-no-services', outcome: 'NOT_EXECUTED_SERVICES' },
+  'network-only': { guard: NETWORK_GUARD, acknowledgement: '--ack-no-services', outcome: 'PARTIAL_NETWORKS_ONLY_NO_SERVICES' },
+  'running-build-only': { guard: RUNNING_GUARD, acknowledgement: '--ack-build-failed-before-start', outcome: 'RUNNING_BUILD_ONLY_NO_LIFECYCLE_SUBMITTED' },
+  'completed-start': { guard: RUNNING_GUARD, acknowledgement: '--ack-start-returned', outcome: 'START_HOLD_RECONCILED_NO_LIFECYCLE_SUBMITTED' },
+};
+const USAGE = 'Usage: node scripts/public-image-stand.mjs up [--build] [--isolated] [--desktop-builder (first isolated build only)] [--ack-history-summary-v3-to-v4 (existing LLM + --build only)] | status | stop | ' +
+  Object.entries(RECONCILIATIONS).map(([kind, { acknowledgement }]) => `reconcile-${kind} ${acknowledgement}`).join(' | ') +
+  ' | recover-build-and-redeploy --ack-unavailable-prior-images | resume-recover-build-and-redeploy --ack-pre-lifecycle-only --audit redeploy-<32hex> | check-recover-created-drain --audit redeploy-<32hex> --helper-id <64hex> | continue-recover-created-drain --ack-created-drain-only --audit redeploy-<32hex> --helper-id <64hex> | check-recover-started-drain --audit redeploy-<32hex> --helper-id <64hex> | continue-recover-started-drain --ack-started-drain-only --audit redeploy-<32hex> --helper-id <64hex> | check-recover-backup-copy --audit redeploy-<32hex> --helper-id <64hex> | continue-recover-backup-copy --ack-quiescent-backup-transfer --audit redeploy-<32hex> --helper-id <64hex>';
 const HISTORY = 'reconciliations';
 const BUILD_PHASE = 'build-pull-start-outcome-unconfirmed';
+const BASELINE_PROFILE = JSON.stringify({ version: 1, project: PROJECT, cve: null });
+const START_RECORDS = ['mutation.json', 'start-submission.json'];
+const START_ATTESTATION = 'START_LAUNCHER_RETURNED_AND_QUIESCENT';
+export const DEFAULT_BRIDGE_OPTIONS = Object.freeze({ 'com.docker.network.enable_ipv4': 'true', 'com.docker.network.enable_ipv6': 'false' });
 const IMAGE_ID = /^sha256:[a-f0-9]{64}(?![\s\S])/;
 const HEX_SHA = /^[a-f0-9]{64}(?![\s\S])/;
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -349,9 +358,11 @@ export function validateImage(image, name) {
     (FILES[name] ? imageOwned(image) : image.RepoTags?.includes('busybox:1.37.0')), 'Untrusted isolated image identity.');
   const policy = imagePolicy(name), c = image.Config, env = environment(c.Env ?? []);
   validateBaseEnvironment(env, name);
+  // Docker's image inspect can omit the empty BusyBox defaults.
+  const { User: user = '', WorkingDir: directory = '' } = c;
   // Version/hash strings are inert metadata, not image authenticity evidence.
-  safe(equal(c.Entrypoint ?? null, policy.entrypoint) && equal(c.Cmd, policy.command) && c.User === policy.user &&
-    c.WorkingDir === policy.directory && equal(c.ExposedPorts ?? {}, policy.ports) && (c.StopSignal ?? '') === policy.stop &&
+  safe(equal(c.Entrypoint ?? null, policy.entrypoint) && equal(c.Cmd, policy.command) && user === policy.user &&
+    directory === policy.directory && equal(c.ExposedPorts ?? {}, policy.ports) && (c.StopSignal ?? '') === policy.stop &&
     allowedArgsEscaped(name, c.ArgsEscaped) &&
     ['Healthcheck', 'OnBuild', 'Volumes', 'Shell', 'Tty', 'OpenStdin', 'StdinOnce', 'NetworkDisabled', 'StopTimeout']
       .every(key => neutral(c[key])), 'Isolated image execution defaults violate the independent policy.');
@@ -419,7 +430,12 @@ function validateRuntimeContainer(item, name, spec, config, { platform = process
   const bindings = name === 'web' ? { '8080/tcp': [{ HostIp: '127.0.0.1', HostPort: '8081' }] } : {};
   const exposed = policy.ports;
   safe(equal(h.PortBindings ?? {}, bindings) && h.PublishAllPorts === false && equal(c.ExposedPorts ?? {}, exposed));
-  if (item.State.Running) safe(equal(item.NetworkSettings.Ports ?? {}, Object.fromEntries(Object.keys(exposed).map(key => [key, bindings[key] ?? null]))));
+  if (item.State.Running) {
+    const ports = item.NetworkSettings.Ports ?? {};
+    // Docker can omit unbound image ports from NetworkSettings.Ports.
+    const withUnboundPorts = Object.fromEntries(Object.keys(exposed).map(key => [key, bindings[key] ?? null]));
+    safe(equal(ports, bindings) || equal(ports, withUnboundPorts), 'Isolated container published port drift.');
+  }
   safe(equal(tmpfs(Object.entries(h.Tmpfs ?? {}).map(([key, val]) => `${key}:${val}`)), tmpfs(spec.tmpfs ?? [])) &&
     equal(sorted(h.MaskedPaths), sorted(MASKED)) && equal(sorted(h.ReadonlyPaths), sorted(READONLY)), 'Isolated tmpfs or kernel path isolation drift.');
   const fixed = { Memory: Number(spec.mem_limit), MemorySwap: Number(spec.memswap_limit), NanoCpus: spec.cpus * 1e9, PidsLimit: spec.pids_limit,
@@ -432,9 +448,19 @@ function validateRuntimeContainer(item, name, spec, config, { platform = process
     ['json-file', 'local'].includes(h.LogConfig?.Type) && equal(h.LogConfig.Config ?? {}, {}));
   const handled = new Set([...Object.keys(fixed), 'Privileged', 'AutoRemove', 'ReadonlyRootfs', 'CapDrop', 'CapAdd', 'SecurityOpt', 'NetworkMode',
     'PortBindings', 'PublishAllPorts', 'Tmpfs', 'MaskedPaths', 'ReadonlyPaths', 'MemorySwappiness', 'OomKillDisable', 'RestartPolicy',
-    'ConsoleSize', 'LogConfig', 'Mounts']);
+    'ConsoleSize', 'LogConfig', 'Mounts', 'Binds']);
   safe(Object.entries(h).every(([key, value]) => handled.has(key) || neutral(value)), 'Unexpected isolated container authority.');
-  const desired = spec.volumes ?? [], observed = item.Mounts ?? [], declarations = h.Mounts ?? [];
+  const desired = spec.volumes ?? [], observed = item.Mounts ?? [];
+  const declarations = [...(h.Mounts ?? [])];
+  if (!neutral(h.Binds)) {
+    // Compose can encode the same project-owned named volumes in Docker's Binds field.
+    const namedVolumes = desired.filter(m => m.type === 'volume' && !m.read_only).map(m => ({
+      Type: 'volume', Source: `${PROJECT}_${m.source}`, Target: m.target, ReadOnly: false,
+    }));
+    safe(Array.isArray(h.Binds) && equal(sorted(h.Binds), sorted(namedVolumes.map(m => `${m.Source}:${m.Target}:rw`))),
+      'Unexpected isolated bind declaration.');
+    declarations.push(...namedVolumes);
+  }
   safe(declarations.length === desired.length && equal(sorted(observed.filter(m => m.Type !== 'tmpfs').map(m => m.Destination)), sorted(desired.map(m => m.target))));
   safe(observed.filter(m => m.Type === 'tmpfs').every(m => (spec.tmpfs ?? []).some(s => s.startsWith(`${m.Destination}:`))));
   for (const mount of desired) {
@@ -475,8 +501,10 @@ export async function inspectNamespace(run, options, config, extra = {}) {
       } else {
         const names = kind === 'volume' ? VOLUMES : NETWORKS;
         safe(names.some(n => name === `${PROJECT}_${n}`) && item.Name === name && item.Driver === (kind === 'volume' ? 'local' : 'bridge'));
+        // Docker can report explicit protocol defaults for a default bridge.
         safe(kind === 'volume' ? neutral(item.Options) : Boolean(item.Internal) === name.endsWith('_internal') &&
-          neutral(item.Options) && !item.Attachable && !item.Ingress && !item.EnableIPv6 &&
+          (neutral(item.Options) || equal(item.Options, DEFAULT_BRIDGE_OPTIONS)) && !item.Attachable && !item.Ingress &&
+          !item.EnableIPv6 && (item.EnableIPv4 === undefined || item.EnableIPv4 === true) &&
           (!item.IPAM || (item.IPAM.Driver === 'default' && neutral(item.IPAM.Options))));
       }
       safe(!destination.some(previous => (kind === 'container' ? previous.Id === item.Id : previous.Name === item.Name)));
@@ -570,11 +598,11 @@ function buildMarker(bytes, endpoint) {
   'Only the exact original build/pull HOLD marker is eligible; recorded endpoints must match.');
   return m;
 }
-function networkStartMarker(bytes, endpoint) {
+function startMarker(bytes, endpoint) {
   const m = JSON.parse(bytes);
   safe(typeof m.endpoint === 'string' && /^unix:\/\/\/[^\s\0]+(?![\s\S])/.test(m.endpoint) &&
     (endpoint === undefined || m.endpoint === endpoint) && bytes === JSON.stringify({ version: 1, project: PROJECT,
-      command: 'up', phase: 'start-outcome-unconfirmed', endpoint: m.endpoint }), 'Only the exact endpoint-bound start HOLD is eligible for network-only reconciliation.');
+      command: 'up', phase: 'start-outcome-unconfirmed', endpoint: m.endpoint }), 'Only the exact endpoint-bound start HOLD is eligible for start reconciliation.');
   return m;
 }
 function startSubmission(bytes, endpoint) {
@@ -598,6 +626,15 @@ function defaultSubnet(config) {
   return { first, last };
 }
 function emptyOwnNetwork(item, key) { return defaultOwnNetwork(item, key, NETWORK_PAIR); }
+export function hasDefaultBridgeAllocationStatus({ IPAM, Status }) {
+  const config = IPAM?.Config;
+  const subnet = config?.[0]?.Subnet;
+  if (!Array.isArray(config) || config.length !== 1 || typeof subnet !== 'string' ||
+      !keys(Status, ['IPAM']) || !keys(Status.IPAM, ['Subnets']) || !keys(Status.IPAM.Subnets, [subnet])) return false;
+  const counters = Status.IPAM.Subnets[subnet];
+  return keys(counters, ['IPsInUse', 'DynamicIPsAvailable']) &&
+    Object.values(counters).every(count => Number.isSafeInteger(count) && count >= 0);
+}
 function defaultOwnNetwork(item, key, allowedKeys) {
   const labels = item?.Labels;
   safe(allowedKeys.includes(key) && item.Name === `${PROJECT}_${key}` && /^[a-f0-9]{64}(?![\s\S])/.test(item.Id) &&
@@ -605,17 +642,20 @@ function defaultOwnNetwork(item, key, allowedKeys) {
     (item.EnableIPv4 === undefined || item.EnableIPv4 === true) && item.EnableIPv6 === false &&
     item.Attachable === false && item.Ingress === false && item.ConfigOnly === false &&
     (item.ConfigFrom === undefined || item.ConfigFrom === null || equal(item.ConfigFrom, { Network: '' })) &&
-    equal(item.Options ?? {}, {}) && equal(item.Containers, {}) && neutral(item.Peers) && neutral(item.Services),
-    'Network-only reconciliation requires an empty default own bridge network.');
+    (equal(item.Options ?? {}, {}) || equal(item.Options, DEFAULT_BRIDGE_OPTIONS)) &&
+    equal(item.Containers, {}) && neutral(item.Peers) && neutral(item.Services),
+    'Reconciliation requires default own bridge network configuration.');
   safe(owned(labels) && labels['com.docker.compose.network'] === key &&
     Object.entries(labels).every(([k, v]) => [LABEL, 'com.docker.compose.project', 'com.docker.compose.network'].includes(k) ||
       (k === 'com.docker.compose.version' && typeof v === 'string' && /^\d{1,3}\.\d{1,3}\.\d{1,3}(?:[-+][0-9A-Za-z.-]{1,32})?(?![\s\S])/.test(v)) ||
       (k === 'com.docker.compose.config-hash' && typeof v === 'string' && HEX_SHA.test(v))), 'Unexpected own network labels.');
   safe(item.IPAM?.Driver === 'default' && equal(item.IPAM.Options ?? {}, {}) && keys(item.IPAM, Object.keys(item.IPAM).filter(k => ['Driver', 'Options', 'Config'].includes(k))) &&
     Array.isArray(item.IPAM.Config) && item.IPAM.Config.length === 1);
-  defaultSubnet(item.IPAM.Config[0]);
+  const [subnet] = item.IPAM.Config;
+  defaultSubnet(subnet);
+  safe(neutral(item.Status) || hasDefaultBridgeAllocationStatus(item), 'Unexpected own network IPAM status.');
   const fields = new Set(['Name', 'Id', 'Created', 'Driver', 'Scope', 'Internal', 'EnableIPv4', 'EnableIPv6', 'Attachable', 'Ingress',
-    'ConfigOnly', 'ConfigFrom', 'Containers', 'Options', 'Labels', 'IPAM', 'Peers', 'Services']);
+    'ConfigOnly', 'ConfigFrom', 'Containers', 'Options', 'Labels', 'IPAM', 'Peers', 'Services', 'Status']);
   safe(Object.entries(item).every(([k, v]) => fields.has(k) || neutral(v)), 'Unexpected own network authority.');
   return { Name: item.Name, Id: item.Id, Driver: 'bridge', Scope: 'local', Internal: item.Internal, EnableIPv4: true, EnableIPv6: false,
     Attachable: false, Ingress: false, ConfigOnly: false, ConfigFrom: { Network: '' }, Containers: {}, Options: {}, Labels: structuredClone(labels),
@@ -690,14 +730,20 @@ async function exactRunningCensus(run, options) {
       'Running-build recovery requires the exact complete owned namespace; no unknown resources inspected.');
   }
 }
-async function runningBuildProof(run, options, root, profile, pins, secret, platform) {
+async function runningBuildProof(run, options, root, profile, pins, secret, platform, requirePinnedTags = false) {
   await exactRunningCensus(run, options);
   const config = expectedConfig(root, profile.cve), images = {}, cache = new Map();
+  if (requirePinnedTags) {
+    // A non-build start cannot have retargeted the tags. Prove the pin IDs are
+    // the fixed tag selection before looking up any ID from the pin file.
+    const selected = await selectedImages(run, options, config);
+    safe(SERVICES.every(role => selected[role].Id === pins[role]), 'Start tags no longer match the immutable image pins.');
+  }
   for (const role of SERVICES) {
     const id = pins[role];
     if (!cache.has(id)) { const values = JSON.parse(await imageEvidence(run, options, id, role, 'pinned')); safe(values.length === 1 && values[0].Id === id); cache.set(id, values[0]); }
     const image = cache.get(id); validateImage(image, role);
-    if (FILES[role]) ownImageReferences(image, role, true);
+    if (FILES[role]) ownImageReferences(image, role, !requirePinnedTags);
     images[role] = image;
   }
   safe(new Set(Object.keys(FILES).map(role => images[role].Id)).size === 4 && pins['auth-volume-init'] === pins['scan-volume-init']);
@@ -734,7 +780,10 @@ async function runningBuildProof(run, options, root, profile, pins, secret, plat
         endpoint.EndpointID === attachment.EndpointID, 'Running-build network endpoint identity changed.');
     }
     subnets.push(defaultSubnet(base.IPAM.Config[0]));
-    networks[key] = { id: n.Id, containers: sorted(members.map(c => c.Id)), controlSha256: controlHash(n) };
+    const controls = { ...n };
+    // IPAM counters are observations, not network configuration.
+    if (requirePinnedTags) delete controls.Status;
+    networks[key] = { id: n.Id, containers: sorted(members.map(c => c.Id)), controlSha256: controlHash(controls) };
   }
   safe(new Set(Object.values(networks).map(n => n.id)).size === 4 && subnets.every((a, i) => subnets.every((b, j) => i === j || a.last < b.first || b.last < a.first)));
   const tags = (await run(['image', 'ls', '--format', '{{.Repository}}:{{.Tag}}'], options)).trim().split('\n').filter(Boolean);
@@ -743,7 +792,8 @@ async function runningBuildProof(run, options, root, profile, pins, secret, plat
   for (const role of Object.keys(FILES)) {
     const tag = `${PROJECT}-${role}:local`, values = JSON.parse(await run(['image', 'inspect', tag], options)); safe(values.length === 1);
     const image = values[0]; validateImage(image, role); ownImageReferences(image, role); tagImages[role] = image.Id;
-    // Old running IDs may now be untagged; new tag IDs must not be in use.
+    if (requirePinnedTags) safe(image.Id === pins[role], 'Start tags no longer match the immutable image pins.');
+    // In running-build recovery, old IDs may be untagged; retargeted IDs must not be in use.
     for (const id of [pins[role], image.Id]) if (!usersChecked.has(id)) {
       const users = (await run(['container', 'ls', '--all', '--filter', `ancestor=${id}`, '--format', '{{.ID}}', '--no-trunc'], options)).trim().split('\n').filter(Boolean);
       safe(equal(sorted(users), sorted(inventory.containers.filter(c => c.Image === id).map(c => c.Id))), 'Running-build image has unexpected container references.');
@@ -753,15 +803,17 @@ async function runningBuildProof(run, options, root, profile, pins, secret, plat
   await exactRunningCensus(run, options);
   return { containers, volumes, networks, tagImages };
 }
-function validateRunningReceipt(ack, name, root, futureBuild = false) {
+function validateRunningReceipt(ack, name, root, kind, futureBuild) {
   const identity = value => keys(value, ['dev', 'ino']) && Object.values(value).every(n => Number.isSafeInteger(n) && n >= 0);
+  const completedStart = kind === 'completed-start', { acknowledgement, outcome } = RECONCILIATIONS[kind];
+  const detailKeys = completedStart ? ['originalStartSubmissionSha256', 'originalStartSubmissionIdentity'] :
+    ['startSubmission', 'prebuildBaseline', ...(futureBuild ? ['buildRecords'] : [])];
   safe(keys(ack, ['version', 'project', 'operation', 'acknowledgement', 'originalOutcome', 'originalMutationSha256', 'profileSha256', 'sourceSha256',
     'originalLockIdentity', 'originalMarkerIdentity', 'cve', 'images', 'imageContainerReferences', 'endpoint', 'endpointProvenance', 'namespace', 'jwtPreserved', 'at',
     'imagePinsSha256', 'imagePinsIdentity', 'imagePins', 'transactionNonce', 'operatorAttestation', 'profileIdentity', 'jwtIdentity', 'cveOverlaySha256', 'cveOverlayIdentity',
-    'startSubmission', 'prebuildBaseline', 'runtime', ...(futureBuild ? ['buildRecords'] : [])]) && ack.version === 1 && ack.project === PROJECT && ack.operation === RUNNING_OUTCOME &&
-    ack.acknowledgement === RUNNING_ACK && ack.originalOutcome === 'HOLD_PRESERVED' && ack.jwtPreserved === true && ack.startSubmission === 'ABSENT' &&
-    ack.prebuildBaseline === 'OPERATOR_ATTESTED' && ack.operatorAttestation === 'BUILD_FAILED_BEFORE_START_LAUNCHER_RETURNED_AND_QUIESCENT' &&
-    ack.transactionNonce === name.slice('running-build-only-'.length) && equal(ack.namespace, { containers: 6, volumes: 2, networks: 4 }) &&
+    'runtime', ...detailKeys]) && ack.version === 1 && ack.project === PROJECT && ack.operation === outcome &&
+    ack.acknowledgement === acknowledgement && ack.originalOutcome === 'HOLD_PRESERVED' && ack.jwtPreserved === true &&
+    ack.transactionNonce === name.slice(kind.length + 1) && equal(ack.namespace, { containers: 6, volumes: 2, networks: 4 }) &&
     ack.endpointProvenance === 'recorded-match' && typeof ack.endpoint === 'string' && /^unix:\/\/\/[^\s\0]+(?![\s\S])/.test(ack.endpoint) && timestamp(ack.at) &&
     HEX_SHA.test(ack.profileSha256) && HEX_SHA.test(ack.sourceSha256) && identity(ack.profileIdentity) && identity(ack.jwtIdentity) && identity(ack.imagePinsIdentity) &&
     keys(ack.imagePins, SERVICES) && Object.values(ack.imagePins).every(id => IMAGE_ID.test(id)) &&
@@ -770,9 +822,16 @@ function validateRunningReceipt(ack, name, root, futureBuild = false) {
     ack.imagePinsSha256 === sha(JSON.stringify({ services: Object.fromEntries(SERVICES.map(role => [role, { image: ack.imagePins[role] }])) })) &&
     (ack.cve === null ? ack.cveOverlaySha256 === null && ack.cveOverlayIdentity === null : identity(ack.cveOverlayIdentity) &&
           ack.cveOverlaySha256 === sha(JSON.stringify(cveOverlay(publicImageCveConfig(root, ack.cve))))));
+  if (completedStart) {
+    safe(ack.cve === null && ack.profileSha256 === sha(BASELINE_PROFILE) && ack.operatorAttestation === START_ATTESTATION);
+  } else {
+    safe(ack.startSubmission === 'ABSENT' && ack.prebuildBaseline === 'OPERATOR_ATTESTED' &&
+      ack.operatorAttestation === 'BUILD_FAILED_BEFORE_START_LAUNCHER_RETURNED_AND_QUIESCENT');
+  }
   const r = ack.runtime;
   safe(keys(r, ['containers', 'volumes', 'networks', 'tagImages']) && keys(r.containers, SERVICES) && keys(r.volumes, VOLUMES) && keys(r.networks, NETWORKS) &&
     keys(r.tagImages, Object.keys(FILES)) && Object.values(r.tagImages).every(id => IMAGE_ID.test(id)));
+  if (completedStart) safe(equal(r.tagImages, ack.images));
   for (const role of SERVICES) {
     const c = r.containers[role], s = c.state, init = role.endsWith('volume-init'), health = role === 'api' ? 'healthy' : null;
     safe(keys(c, ['id', 'image', 'state', 'controlSha256']) && HEX_SHA.test(c.id) && c.image === ack.imagePins[role] && HEX_SHA.test(c.controlSha256) &&
@@ -797,59 +856,63 @@ export function assertReconciliationHistory(root, pendingRedeploy = null) {
   const names = fs.readdirSync(dir);
   safe(names.length <= 32, 'Isolated reconciliation history requires reviewed maintenance/HOLD.');
   for (const name of names) {
-    safe(/^(?:build-only|network-only|running-build-only)-[a-f0-9]{32}(?![\s\S])/.test(name));
-    const network = name.startsWith('network-only-'), running = name.startsWith('running-build-only-');
-    const outcome = running ? RUNNING_OUTCOME : network ? NETWORK_OUTCOME : 'NOT_EXECUTED_SERVICES';
+    const kind = name.slice(0, -33);
+    safe(Object.hasOwn(RECONCILIATIONS, kind) && /-[a-f0-9]{32}(?![\s\S])/.test(name));
+    const network = kind === 'network-only', runningBuild = kind === 'running-build-only', completedStart = kind === 'completed-start';
+    const submittedStart = network || completedStart, { acknowledgement, outcome } = RECONCILIATIONS[kind];
     const archive = join(dir, name); privateDirectory(archive);
     safe(equal(sorted(fs.readdirSync(archive)), sorted(['acknowledgement.json', 'completion.json', 'original-operation.lock', 'reconciliation-operation.lock'])),
       'Incomplete isolated reconciliation history/HOLD; ordinary lifecycle cannot finish it.');
     const original = join(archive, 'original-operation.lock'), guard = join(archive, 'reconciliation-operation.lock');
     privateDirectory(original); privateDirectory(guard);
-    const futureBuild = running && exists(join(original,'build-evidence.json'));
-        safe(equal(sorted(fs.readdirSync(original)), futureBuild ? ['build-evidence.json','build-failure.json','mutation.json'] : network ? ['mutation.json', 'start-submission.json'] : ['mutation.json']) && equal(fs.readdirSync(guard), ['intent.json']));
+    const futureBuild = runningBuild && exists(join(original, 'build-evidence.json'));
+    safe(equal(sorted(fs.readdirSync(original)), futureBuild ? ['build-evidence.json', 'build-failure.json', 'mutation.json'] :
+      submittedStart ? START_RECORDS : ['mutation.json']) && equal(fs.readdirSync(guard), ['intent.json']));
     const marker = privateRead(join(original, 'mutation.json'));
     const { bytes: ackBytes, value: ack } = canonicalJson(join(archive, 'acknowledgement.json'));
     const { value: completion } = canonicalJson(join(archive, 'completion.json'));
     const { value: intent } = canonicalJson(join(guard, 'intent.json'));
-    if (running) {
-          validateRunningReceipt(ack, name, root, futureBuild);
-          if (futureBuild) {
-            const evidence=privateRead(join(original,'build-evidence.json')), failure=privateRead(join(original,'build-failure.json'));
-            safe(equal(ack.buildRecords,{evidenceSha256:sha(evidence),failureSha256:sha(failure)}));
-            validateBuildEvidence(evidence,failure,snapshotBuildBaseline(ack.runtime),ack.endpoint);
-          }
-        }
-    else safe(keys(ack, ['version', 'project', 'operation', 'acknowledgement', 'originalOutcome', 'originalMutationSha256',
+    if (runningBuild || completedStart) {
+      validateRunningReceipt(ack, name, root, kind, futureBuild);
+      if (futureBuild) {
+        const evidence = privateRead(join(original, 'build-evidence.json')), failure = privateRead(join(original, 'build-failure.json'));
+        safe(equal(ack.buildRecords, { evidenceSha256: sha(evidence), failureSha256: sha(failure) }));
+        validateBuildEvidence(evidence, failure, snapshotBuildBaseline(ack.runtime), ack.endpoint);
+      }
+    } else safe(keys(ack, ['version', 'project', 'operation', 'acknowledgement', 'originalOutcome', 'originalMutationSha256',
       'profileSha256', 'sourceSha256', 'originalLockIdentity', 'originalMarkerIdentity', 'cve', 'images', 'imageContainerReferences', 'endpoint', 'endpointProvenance', 'namespace', 'jwtPreserved', 'at',
       ...(network ? ['originalStartSubmissionSha256', 'originalStartSubmissionIdentity', 'imagePinsSha256', 'imagePinsIdentity', 'imagePins', 'networks',
         'transactionNonce', 'operatorAttestation', 'profileIdentity', 'jwtIdentity', 'cveOverlaySha256', 'cveOverlayIdentity'] : [])]) &&
       ack.version === 1 && ack.project === PROJECT && ack.operation === outcome &&
-      ack.acknowledgement === '--ack-no-services' && ack.originalOutcome === 'HOLD_PRESERVED' && ack.jwtPreserved === true &&
+      ack.acknowledgement === acknowledgement && ack.originalOutcome === 'HOLD_PRESERVED' && ack.jwtPreserved === true &&
       equal(ack.namespace, { containers: 0, volumes: 0, networks: network ? 2 : 0 }) && HEX_SHA.test(ack.profileSha256) && HEX_SHA.test(ack.sourceSha256) &&
       keys(ack.images, Object.keys(FILES)) && Object.values(ack.images).every(id => IMAGE_ID.test(id)) && ack.imageContainerReferences === 0 &&
       typeof ack.endpoint === 'string' && /^unix:\/\/\/[^\s\0]+(?![\s\S])/.test(ack.endpoint) && typeof ack.at === 'string');
     publicImageCveConfig(root, ack.cve); // Schema only; never reopen historical private/public assets here.
-    const m = (running ? runningBuildMarker : network ? networkStartMarker : buildMarker)(marker, ack.endpoint), archivedStamp = fileStamp(join(original, 'mutation.json'));
+    const m = (runningBuild ? runningBuildMarker : submittedStart ? startMarker : buildMarker)(marker, ack.endpoint);
     safe(historicalMatch(ack.originalLockIdentity, directoryIdentity(original)) &&
-      historicalMatch(ack.originalMarkerIdentity, { dev: archivedStamp.dev, ino: archivedStamp.ino }), 'Original reconciliation evidence identity changed/HOLD.');
+      historicalMatch(ack.originalMarkerIdentity, fileIdentity(join(original, 'mutation.json'))), 'Original reconciliation evidence identity changed/HOLD.');
     safe(ack.originalMutationSha256 === sha(marker) && ack.endpointProvenance ===
       (Object.hasOwn(m, 'endpoint') ? 'recorded-match' : 'operator-acknowledged-legacy-marker'));
+    if (submittedStart) {
+      const path = join(original, 'start-submission.json'), start = privateRead(path);
+      startSubmission(start, ack.endpoint);
+      safe(ack.originalStartSubmissionSha256 === sha(start) && historicalMatch(ack.originalStartSubmissionIdentity, fileIdentity(path)),
+        'Original start-submission evidence changed/HOLD.');
+    }
     if (network) {
-          const start = privateRead(join(original, 'start-submission.json')), stamp = fileStamp(join(original, 'start-submission.json'));
-          startSubmission(start, ack.endpoint);
-          const identity = value => keys(value, ['dev', 'ino']) && Object.values(value).every(n => Number.isSafeInteger(n) && n >= 0);
-          safe(ack.originalStartSubmissionSha256 === sha(start) && historicalMatch(ack.originalStartSubmissionIdentity, { dev: stamp.dev, ino: stamp.ino }) &&
-            ack.transactionNonce === name.slice('network-only-'.length) && ack.operatorAttestation === 'LAUNCHER_RETURNED_AND_LONG_QUIESCENCE' &&
-            identity(ack.imagePinsIdentity) && identity(ack.profileIdentity) && identity(ack.jwtIdentity) &&
-            keys(ack.imagePins, SERVICES) && Object.values(ack.imagePins).every(id => IMAGE_ID.test(id)) &&
-            Object.keys(FILES).every(role => ack.images[role] === ack.imagePins[role]) &&
-            ack.imagePins['auth-volume-init'] === ack.imagePins['scan-volume-init'] &&
-            ack.imagePinsSha256 === sha(JSON.stringify({ services: Object.fromEntries(SERVICES.map(role => [role, { image: ack.imagePins[role] }])) })) &&
-            equal(ack.networks, networkPairSnapshot(ack.networks)) &&
-            (ack.cve === null ? ack.cveOverlaySha256 === null && ack.cveOverlayIdentity === null :
-              identity(ack.cveOverlayIdentity) && ack.cveOverlaySha256 === sha(JSON.stringify(cveOverlay(publicImageCveConfig(root, ack.cve))))));
-        }
-        safe(equal(intent, { version: 1, project: PROJECT, command: running ? 'reconcile-running-build-only' : network ? 'reconcile-network-only' : 'reconcile-build-only', archive: name, originalMutationSha256: sha(marker) }));
+      const identity = value => keys(value, ['dev', 'ino']) && Object.values(value).every(n => Number.isSafeInteger(n) && n >= 0);
+      safe(ack.transactionNonce === name.slice('network-only-'.length) && ack.operatorAttestation === 'LAUNCHER_RETURNED_AND_LONG_QUIESCENCE' &&
+        identity(ack.imagePinsIdentity) && identity(ack.profileIdentity) && identity(ack.jwtIdentity) &&
+        keys(ack.imagePins, SERVICES) && Object.values(ack.imagePins).every(id => IMAGE_ID.test(id)) &&
+        Object.keys(FILES).every(role => ack.images[role] === ack.imagePins[role]) &&
+        ack.imagePins['auth-volume-init'] === ack.imagePins['scan-volume-init'] &&
+        ack.imagePinsSha256 === sha(JSON.stringify({ services: Object.fromEntries(SERVICES.map(role => [role, { image: ack.imagePins[role] }])) })) &&
+        equal(ack.networks, networkPairSnapshot(ack.networks)) &&
+        (ack.cve === null ? ack.cveOverlaySha256 === null && ack.cveOverlayIdentity === null :
+          identity(ack.cveOverlayIdentity) && ack.cveOverlaySha256 === sha(JSON.stringify(cveOverlay(publicImageCveConfig(root, ack.cve))))));
+    }
+    safe(equal(intent, { version: 1, project: PROJECT, command: `reconcile-${kind}`, archive: name, originalMutationSha256: sha(marker) }));
     safe(keys(completion, ['version', 'project', 'operation', 'archive', 'originalMutationSha256', 'acknowledgementSha256']) &&
       equal(completion, { version: 1, project: PROJECT, operation: outcome, archive: name,
         originalMutationSha256: sha(marker), acknowledgementSha256: sha(ackBytes) }));
@@ -888,15 +951,12 @@ async function builtImageIds(run, options) {
   safe(new Set(Object.values(ids)).size === 4);
   return ids;
 }
-// Share only the durable archival transaction, never the two eligibility policies.
+// The durable archive transaction is shared; each mode proves its own eligibility.
 async function reconcileHeldOperation(kind, root, run, ambient, verifyRelease, log, checkpoint, platform) {
-  safe(['build-only', 'network-only', 'running-build-only'].includes(kind));
-  const network = kind === 'network-only', running = kind === 'running-build-only', command = `reconcile-${kind}`;
-  const outcome = running ? RUNNING_OUTCOME : network ? NETWORK_OUTCOME : 'NOT_EXECUTED_SERVICES';
-  const guardName = running ? RUNNING_GUARD : network ? NETWORK_GUARD : RECONCILE_GUARD;
-  const futureBuild = running && exists(join(root,STATE,'.operation.lock/build-evidence.json'));
-    const originalNames = futureBuild ? ['build-evidence.json','build-failure.json','mutation.json'] : network ? ['mutation.json', 'start-submission.json'] : ['mutation.json'];
-  const parseMarker = running ? runningBuildMarker : network ? networkStartMarker : buildMarker;
+  const { guard: guardName, outcome, acknowledgement } = RECONCILIATIONS[kind], command = `reconcile-${kind}`;
+  const network = kind === 'network-only', runningBuild = kind === 'running-build-only', completedStart = kind === 'completed-start';
+  const running = runningBuild || completedStart, submittedStart = network || completedStart;
+  const parseMarker = runningBuild ? runningBuildMarker : submittedStart ? startMarker : buildMarker;
   const dir = join(root, STATE), operation = join(dir, '.operation.lock'), guardPath = join(dir, guardName);
   let stage = 'state', retain = false, guardIdentity, stateIdentity, archivedGuard, guardMoved = false, committed = false;
   try {
@@ -904,11 +964,13 @@ async function reconcileHeldOperation(kind, root, run, ambient, verifyRelease, l
     safe(RECOVERY_GUARDS.every(name => !exists(join(dir, name))), 'Isolated reconciliation already locked/HOLD.');
     assertReconciliationHistory(root);
     const originalIdentity = directoryIdentity(operation);
-    safe(originalIdentity.dev === stateIdentity.dev, 'Build-only reconciliation requires same-filesystem atomic archival.');
+    const futureBuild = runningBuild && exists(join(operation, 'build-evidence.json'));
+    const originalNames = futureBuild ? ['build-evidence.json', 'build-failure.json', 'mutation.json'] : submittedStart ? START_RECORDS : ['mutation.json'];
+    safe(originalIdentity.dev === stateIdentity.dev, 'Reconciliation requires same-filesystem atomic archival.');
     safe(equal(sorted(fs.readdirSync(operation)), originalNames), 'Only the exact original operation records are eligible.');
     const marker = captureFile(join(operation, 'mutation.json')), initialMarker = parseMarker(marker.bytes);
-    const start = network ? captureFile(join(operation, 'start-submission.json')) : null;
-        const buildFiles = futureBuild ? ['build-evidence.json','build-failure.json'].map(n => [n,captureFile(join(operation,n))]) : [];
+    const start = submittedStart ? captureFile(join(operation, 'start-submission.json')) : null;
+    const buildFiles = futureBuild ? ['build-evidence.json', 'build-failure.json'].map(n => [n, captureFile(join(operation, n))]) : [];
     if (start) startSubmission(start.bytes, initialMarker.endpoint);
     fs.mkdirSync(guardPath, { mode: 0o700 }); guardIdentity = directoryIdentity(guardPath); syncDirectory(dir);
     const guardCheck = () => {
@@ -919,7 +981,9 @@ async function reconcileHeldOperation(kind, root, run, ambient, verifyRelease, l
       verifyDirectory(at, originalIdentity); safe(equal(sorted(fs.readdirSync(at)), originalNames)); marker.verify(join(at, 'mutation.json'));
       start?.verify(join(at, 'start-submission.json')); buildFiles.forEach(([n,f])=>f.verify(join(at,n)));
     };
-    const profileFile = captureFile(join(dir, 'profile.json')), profile = readProfile(root); safe(profile !== undefined); profileFile.verify();
+    const profileFile = captureFile(join(dir, 'profile.json'));
+    if (completedStart) safe(profileFile.bytes === BASELINE_PROFILE, 'Completed-start reconciliation requires the version 1 CVE-disabled baseline.');
+    const profile = readProfile(root); safe(profile !== undefined); profileFile.verify();
     const jwt = captureFile(join(dir, 'scan-jwt'), 96); safe(/^[a-f0-9]{96}(?![\s\S])/.test(jwt.bytes));
     const pinsFile = network || running ? captureFile(join(dir, 'compose.images.json')) : null;
     const pins = pinsFile ? readImagePins(pinsFile.bytes) : null;
@@ -936,14 +1000,14 @@ async function reconcileHeldOperation(kind, root, run, ambient, verifyRelease, l
       }
     }
     const historyPath = join(dir, HISTORY); let historyIdentity = exists(historyPath) ? directoryIdentity(historyPath) : null;
-    safe(!historyIdentity || historyIdentity.dev === stateIdentity.dev, 'Build-only reconciliation history must be on the same filesystem.');
+    safe(!historyIdentity || historyIdentity.dev === stateIdentity.dev, 'Reconciliation history must be on the same filesystem.');
     let archived = false, archivePath;
     const stateCheck = () => {
       verifyDirectory(dir, stateIdentity); safe(fs.realpathSync(root) === root);
       profileFile.verify(); jwt.verify(); source.verify(); cveFile?.verify(); pinsFile?.verify();
       safe(equal(sorted(fs.readdirSync(dir)), sorted(['profile.json', 'scan-jwt', guardName, ...(network || running ? ['compose.images.json'] : []),
         ...(!archived ? ['.operation.lock'] : []), ...(profile.cve ? ['compose.cve.json'] : []), ...(historyIdentity ? [HISTORY] : [])])),
-      'Unexpected isolated state, image pins or pending files are not eligible for build-only reconciliation.');
+      'Unexpected isolated state, image pins or pending files are not eligible for reconciliation.');
       if (historyIdentity) verifyDirectory(historyPath, historyIdentity); else safe(!exists(historyPath));
       if (profile.cve) (profile.version === 2 ? validatePublicImageCveRelease : verifyRelease)(root, metadata(profile.cve));
       safe(publicStamps.every(([path, stamp]) => equal(stamp, fileStamp(path))), 'Pinned public CVE assets changed during reconciliation.');
@@ -951,7 +1015,7 @@ async function reconcileHeldOperation(kind, root, run, ambient, verifyRelease, l
     };
     // Bounded Docker budget; no retries, no build/pull/start/stop/delete calls.
     const deadline = performance.now() + 60_000;
-    const d = (args, options) => { const remaining = Math.floor(deadline - performance.now()); safe(remaining > 0, 'Build-only reconciliation Docker budget exhausted.');
+    const d = (args, options) => { const remaining = Math.floor(deadline - performance.now()); safe(remaining > 0, 'Reconciliation Docker budget exhausted.');
       return run(args, { ...options, timeout: Math.min(30_000, remaining) }); };
     stage = 'endpoint'; stateCheck();
     const options = await requireLocalEngine(d, { root, env: dockerEnvironment(ambient) });
@@ -960,7 +1024,7 @@ async function reconcileHeldOperation(kind, root, run, ambient, verifyRelease, l
     stage = 'proof'; stateCheck();
     const proof = async () => {
       if (running) {
-        const runtime = await runningBuildProof(d, options, root, profile, pins, jwt.bytes, platform);
+        const runtime = await runningBuildProof(d, options, root, profile, pins, jwt.bytes, platform, completedStart);
         stateCheck(); return runtime;
       }
       const networks = network ? await networkOnlyNamespace(d, options) : await emptyNamespace(d, options);
@@ -993,25 +1057,27 @@ async function reconcileHeldOperation(kind, root, run, ambient, verifyRelease, l
     if (!historyIdentity) { fs.mkdirSync(historyPath, { mode: 0o700 }); historyIdentity = directoryIdentity(historyPath); syncDirectory(dir); }
     fs.mkdirSync(archivePath, { mode: 0o700 }); const archiveIdentity = directoryIdentity(archivePath);
     const archiveCheck = () => { guardCheck(); verifyDirectory(historyPath, historyIdentity); verifyDirectory(archivePath, archiveIdentity); };
+    const startEvidence = start ? { originalStartSubmissionSha256: sha(start.bytes), originalStartSubmissionIdentity: start.identity } : null;
     const ack = running ? {
-          version: 1, project: PROJECT, operation: outcome, acknowledgement: RUNNING_ACK, originalOutcome: 'HOLD_PRESERVED',
+          version: 1, project: PROJECT, operation: outcome, acknowledgement, originalOutcome: 'HOLD_PRESERVED',
           originalMutationSha256: sha(marker.bytes), profileSha256: sha(profileFile.bytes), sourceSha256: sha(source.bytes),
           originalLockIdentity: originalIdentity, originalMarkerIdentity: marker.identity, cve: metadata(profile.cve),
           images: Object.fromEntries(Object.keys(FILES).map(role => [role, pins[role]])), imageContainerReferences: 4,
           endpoint: options.env.DOCKER_HOST, endpointProvenance: 'recorded-match', namespace: { containers: 6, volumes: 2, networks: 4 },
           jwtPreserved: true, at: new Date().toISOString(), imagePinsSha256: sha(pinsFile.bytes), imagePinsIdentity: pinsFile.identity,
-          imagePins: pins, transactionNonce: archiveName.slice('running-build-only-'.length),
-          operatorAttestation: 'BUILD_FAILED_BEFORE_START_LAUNCHER_RETURNED_AND_QUIESCENT', startSubmission: 'ABSENT', prebuildBaseline: 'OPERATOR_ATTESTED',
+          imagePins: pins, transactionNonce: archiveName.slice(kind.length + 1),
+          ...(completedStart ? { operatorAttestation: START_ATTESTATION, ...startEvidence } :
+            { operatorAttestation: 'BUILD_FAILED_BEFORE_START_LAUNCHER_RETURNED_AND_QUIESCENT', startSubmission: 'ABSENT', prebuildBaseline: 'OPERATOR_ATTESTED' }),
           profileIdentity: profileFile.identity, jwtIdentity: jwt.identity, cveOverlaySha256: cveFile ? sha(cveFile.bytes) : null,
           cveOverlayIdentity: cveFile?.identity ?? null, runtime: images,
                 ...(futureBuild ? {buildRecords:{evidenceSha256:sha(buildFiles[0][1].bytes),failureSha256:sha(buildFiles[1][1].bytes)}} : {}),
-        } : { version: 1, project: PROJECT, operation: outcome, acknowledgement: '--ack-no-services',
+        } : { version: 1, project: PROJECT, operation: outcome, acknowledgement,
       originalOutcome: 'HOLD_PRESERVED', originalMutationSha256: sha(marker.bytes), profileSha256: sha(profileFile.bytes), sourceSha256: sha(source.bytes),
       originalLockIdentity: originalIdentity, originalMarkerIdentity: marker.identity,
       cve: metadata(profile.cve), images: network ? images.ids : images, imageContainerReferences: 0, endpoint: options.env.DOCKER_HOST,
       endpointProvenance: Object.hasOwn(original, 'endpoint') ? 'recorded-match' : 'operator-acknowledged-legacy-marker',
       namespace: { containers: 0, volumes: 0, networks: network ? 2 : 0 }, jwtPreserved: true, at: new Date().toISOString(),
-      ...(network ? { originalStartSubmissionSha256: sha(start.bytes), originalStartSubmissionIdentity: start.identity,
+      ...(network ? { ...startEvidence,
         imagePinsSha256: sha(pinsFile.bytes), imagePinsIdentity: pinsFile.identity, imagePins: pins, networks: images.networks,
         transactionNonce: archiveName.slice('network-only-'.length), operatorAttestation: 'LAUNCHER_RETURNED_AND_LONG_QUIESCENCE',
         profileIdentity: profileFile.identity, jwtIdentity: jwt.identity,
@@ -1343,7 +1409,7 @@ export function validateBackupHelper(c, name, image, purpose = 'backup', state =
   recoverySafe((keys(c.NetworkSettings?.Networks,['none'])||state==='created'&&equal(c.NetworkSettings?.Networks,{}))&&equal(h.RestartPolicy,{Name:'no',MaximumRetryCount:0}),'HELPER_NETWORK_RESTART');
   const fixed=HELPER_FIXED;
   recoverySafe(Object.entries(fixed).every(([k,v])=>h[k]===v),'HELPER_RESOURCE_NAMESPACE_DEFAULTS');
-  recoverySafe(equal(h.MaskedPaths,MASKED)&&equal(h.ReadonlyPaths,READONLY),'HELPER_KERNEL_PATHS');
+  recoverySafe(equal(sorted(h.MaskedPaths),sorted(MASKED))&&equal(sorted(h.ReadonlyPaths),sorted(READONLY)),'HELPER_KERNEL_PATHS');
   recoverySafe([null,-1].includes(h.MemorySwappiness)&&[null,false].includes(h.OomKillDisable)&&equal(h.ConsoleSize,[0,0])&&['local','json-file'].includes(h.LogConfig?.Type)&&equal(h.LogConfig.Config??{},{}),'HELPER_ENGINE_DEFAULTS');
   const handled=HELPER_HOST_FIELDS;
   recoverySafe(Object.entries(h).every(([k,v])=>handled.includes(k)||neutral(v)),'HELPER_UNKNOWN_HOST_AUTHORITY');
@@ -1928,20 +1994,22 @@ export async function publicImageStand(argv, { root = ROOT, run = runIsolatedDoc
   onReconcileCheckpoint = () => {}, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), request = fetch,
   llmOptions = {}, llmStand } = {}) {
   const [command, ...flags] = argv;
+  const reconcileKind = typeof command === 'string' && command.startsWith('reconcile-') ? command.slice('reconcile-'.length) : '';
+  const reconciliation = Object.hasOwn(RECONCILIATIONS, reconcileKind) ? RECONCILIATIONS[reconcileKind] : null;
   const backupCommand=['check-recover-backup-copy','continue-recover-backup-copy'].includes(command),startedCommand=['check-recover-started-drain','continue-recover-started-drain'].includes(command);
   const createdCommand=backupCommand||startedCommand||['check-recover-created-drain','continue-recover-created-drain'].includes(command),checkOnly=['check-recover-created-drain','check-recover-started-drain','check-recover-backup-copy'].includes(command),ack=backupCommand?'--ack-quiescent-backup-transfer':startedCommand?'--ack-started-drain-only':'--ack-created-drain-only';
   const createdFlags=createdCommand&&!checkOnly&&flags[0]===ack?flags.slice(1):flags;
   const continuation=createdCommand&&(checkOnly||flags[0]===ack)&&createdFlags.length===4&&createdFlags[0]==='--audit'&&/^redeploy-[a-f0-9]{32}(?![\s\S])/.test(createdFlags[1])&&createdFlags[2]==='--helper-id'&&HEX_SHA.test(createdFlags[3])?{checkOnly,helperId:createdFlags[3],started:startedCommand,backup:backupCommand}:null;
   const resumeName=continuation?createdFlags[1]:command==='resume-recover-build-and-redeploy'&&flags.length===3&&flags[0]==='--ack-pre-lifecycle-only'&&flags[1]==='--audit'&&/^redeploy-[a-f0-9]{32}(?![\s\S])/.test(flags[2])?flags[2]:null;
-  safe(['up', 'status', 'stop', 'reconcile-build-only', 'reconcile-network-only', 'reconcile-running-build-only', 'recover-build-and-redeploy', 'resume-recover-build-and-redeploy','check-recover-created-drain','continue-recover-created-drain','check-recover-started-drain','continue-recover-started-drain','check-recover-backup-copy','continue-recover-backup-copy'].includes(command) && (command === 'up' ?
+  safe((reconciliation || ['up', 'status', 'stop', 'recover-build-and-redeploy', 'resume-recover-build-and-redeploy','check-recover-created-drain','continue-recover-created-drain','check-recover-started-drain','continue-recover-started-drain','check-recover-backup-copy','continue-recover-backup-copy'].includes(command)) && (command === 'up' ?
     flags.every(f => ['--build', '--isolated', '--desktop-builder', '--ack-history-summary-v3-to-v4'].includes(f)) && new Set(flags).size === flags.length &&
               (!flags.includes('--desktop-builder') || flags.includes('--build') && flags.includes('--isolated')) &&
           (!flags.includes('--ack-history-summary-v3-to-v4') || flags.includes('--build') && !flags.includes('--isolated')) :
-    createdCommand ? continuation!==null : command === 'resume-recover-build-and-redeploy' ? resumeName!==null : command === 'recover-build-and-redeploy' ? equal(flags,[REDEPLOY_ACK]) : command.startsWith('reconcile-') ? equal(flags, [command === 'reconcile-running-build-only' ? RUNNING_ACK : '--ack-no-services']) : flags.length === 0), USAGE);
+     createdCommand ? continuation!==null : command === 'resume-recover-build-and-redeploy' ? resumeName!==null : command === 'recover-build-and-redeploy' ? equal(flags,[REDEPLOY_ACK]) : reconciliation ? equal(flags, [reconciliation.acknowledgement]) : flags.length === 0), USAGE);
   safe(resolve(root) === root && fs.realpathSync(root) === root, 'Use the canonical absolute repository root.');
-  if (command === 'up' || command.startsWith('reconcile-') || command === 'recover-build-and-redeploy' || resumeName) checkIgnores(root);
+  if (command === 'up' || reconciliation || command === 'recover-build-and-redeploy' || resumeName) checkIgnores(root);
     if (command === 'recover-build-and-redeploy' || resumeName) return recoverBuildAndRedeploy(root,run,ambient,verifyRelease,log,platform,sleep,request,onReconcileCheckpoint,resumeName,continuation);
-  if (command.startsWith('reconcile-')) return reconcileHeldOperation(command.slice('reconcile-'.length), root, run, ambient, verifyRelease, log, onReconcileCheckpoint, platform);
+  if (reconciliation) return reconcileHeldOperation(reconcileKind, root, run, ambient, verifyRelease, log, onReconcileCheckpoint, platform);
   let profile = readProfile(root);
   const desktopBuild = flags.includes('--desktop-builder');
   if (desktopBuild) safe(!profile && !exists(join(root, STATE)), '--desktop-builder is for a fresh checkout only. Preserve existing state for inspection.');
@@ -1980,12 +2048,17 @@ export async function publicImageStand(argv, { root = ROOT, run = runIsolatedDoc
     const env = options.env;
     safe(env.HOME && !env.DOCKER_CONTEXT && !env.DOCKER_CONFIG && env.DOCKER_HOST === `unix://${join(env.HOME, '.docker/run/docker.sock')}`,
       '--desktop-builder requires the standard local Docker Desktop socket.');
-    const description = await run(['buildx', 'inspect', 'desktop-linux'], options);
-    const [header, nodes, ...extra] = description.split(/^Nodes:\s*$/m);
-    const fields = (text, name, indented = false) => [...(text ?? '').matchAll(new RegExp(`^${indented ? '[ \\t]*' : ''}${name}:[ \\t]*(.*)$`, 'gm'))].map(match => match[1].trim());
-    safe(extra.length === 0 && equal(fields(header, 'Name'), ['desktop-linux']) && equal(fields(header, 'Driver'), ['docker']) &&
-      equal(fields(nodes, 'Name'), ['desktop-linux']) && equal(fields(nodes, 'Endpoint', true), ['desktop-linux']),
-      'Buildx did not report the single context-backed Docker Desktop builder.');
+    const verifyBuilder = async (name, failure) => {
+      const description = await run(['buildx', 'inspect', name], options);
+      const [header, nodes, ...extra] = description.split(/^Nodes:\s*$/m);
+      const fields = (text, key, indented = false) => [...(text ?? '').matchAll(new RegExp(`^${indented ? '[ \\t]*' : ''}${key}:[ \\t]*(.*)$`, 'gm'))].map(match => match[1].trim());
+      safe(extra.length === 0 && equal(fields(header, 'Name'), [name]) && equal(fields(header, 'Driver'), ['docker']) &&
+        equal(fields(nodes, 'Name'), [name]) && equal(fields(nodes, 'Endpoint', true), [name]), failure);
+    };
+    await verifyBuilder('desktop-linux', 'Buildx did not report the single context-backed Docker Desktop builder.');
+    // Buildx's named context builder refuses when DOCKER_HOST is explicit.
+    // The verified default Docker driver builds through our pinned socket.
+    await verifyBuilder('default', 'Buildx did not report the single socket-bound default Docker builder.');
     fs.mkdirSync(dir, { mode: 0o700 }); syncDirectory(root);
   } else if (!exists(dir)) { fs.mkdirSync(dir, { mode: 0o700 }); syncDirectory(root); }
   const lock = acquireLock(root); let uncertain = false, stage = 'preflight';
@@ -2034,7 +2107,7 @@ export async function publicImageStand(argv, { root = ROOT, run = runIsolatedDoc
           writeExclusive(join(lock.path,'build-evidence.json'),JSON.stringify({version:1,project:PROJECT,endpoint:options.env.DOCKER_HOST,
             baseline,baselineSha256:controlHash(baseline)}),0o600);syncDirectory(lock.path);
         }
-        const buildArgs = desktopBuild ? ['build', '--builder', 'desktop-linux'] : ['build'];
+        const buildArgs = desktopBuild ? ['build', '--builder', 'default'] : ['build'];
         await run(composeArguments(root, buildArgs, cve), { ...options, env: composeEnv(options.env), timeout: 600_000 });
         stage = 'initializer-pull';
         await run(['image', 'pull', 'busybox:1.37.0'], { ...options, timeout: 120_000 });

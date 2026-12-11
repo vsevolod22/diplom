@@ -7,7 +7,7 @@ import type { ScanCreateViewProps } from './model/viewTypes';
 import { useCreateEligibility, useCreateEligibilityPreview } from './model/useCreateEligibility';
 import { useImageDiscovery } from './model/useImageDiscovery';
 import { submitScanCreate } from './model/submitScanCreate';
-import { deriveScanCreateSelection, formSchema, pinnedExample, type FormValues, type ImageSuggestion } from './scanCreateSchema';
+import { deriveScanCreateSelection, formSchema, imageReferenceError, pinnedExample, type FormValues, type ImageSuggestion } from './scanCreateSchema';
 import { scanChecks } from '@/shared/api/scans/scanTransport';
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { readPendingCreateIntent, type PendingCreateIntent } from '@/shared/api/scans/pendingCreateIntent';
@@ -60,7 +60,6 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
   const [submissionPhase, setSubmissionPhase] = useState<ScanCreateViewProps['submissionPhase']>(null);
   const busy = submissionPhase !== null;
   const submitting = useRef(false);
-  const [error, setError] = useState('');
   const selectedTarget = useRef<ImageSuggestion | null>(null);
   const savedIdentity = useRef('');
   const attempt = useRef<PendingCreateIntent | null>(initialIntent);
@@ -69,16 +68,18 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
   const submissionVersion = useRef(0);
   const [admissionWait, setAdmissionWait] = useState<ScanWait | null>(null);
   const resetSubmissionState = useCallback(() => {
-    setAdmissionWait(null); setError(''); setSubmissionPhase(null);
+    setAdmissionWait(null); setSubmissionPhase(null);
   }, []);
   const {
     preview, requestFresh, localEligibility, eligibilityBusy, eligibilityPending, eligibilityAccessError,
-    eligibilityError, eligibilityWait, recoveryApproval, clearPreview, clearPreviewBusy, recordAccessDenial, retryEligibility,
+    eligibilityError, eligibilityWait, clearPreview, invalidatePreview, consumeReadyPreview, recordAccessDenial,
   } = useCreateEligibility(subject, epoch, demo, resetSubmissionState);
   const wait = admissionWait ?? eligibilityWait;
   const waitLabel = wait ? {
-    admission: 'Ожидание допуска запуска', capacity: 'Сервер проверки допуска заполнен',
-    concurrency: 'Проверка допуска уже выполняется', rate: 'Лимит частоты проверки допуска',
+    admission: 'Скан не создан.',
+    capacity: 'Сервис перегружен.',
+    concurrency: 'Проверка доступности уже идёт.',
+    rate: 'Слишком много запросов.',
   }[wait.reason] : '';
   const [waitSeconds, setWaitSeconds] = useState(0);
   useEffect(() => {
@@ -111,7 +112,8 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
   const eligibilityReference = publicImageReference.safeParse(imageReference).success ? imageReference : null;
   const canonicalSelected = scanChecks.filter(check => checks.includes(check));
   const checkIdentity = canonicalSelected.join(',');
-  useCreateEligibilityPreview(preview, eligibilityReference, checkIdentity, restoredAttempt);
+  const recovering = restoredAttempt && attempt.current?.target === imageReference && attempt.current.checks === checkIdentity;
+  useCreateEligibilityPreview(preview, eligibilityReference, checkIdentity, recovering);
   const onOwnerChange = useCallback((resetDiscoveryInputs: () => void) => {
     ++submissionVersion.current;
     // Reset the picker after invalidating the old submit and before restoring the form.
@@ -123,7 +125,6 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     // Restore only the same revalidated owner's intent, never consent or eligibility.
     const saved = subject ? readSavedTarget(`scan-target-v1:${subject}`) : null;
     if (pending) {
-      clearPreviewBusy();
       attempt.current = pending;
       setValue('imageReference', pending.target);
       setValue('checks', scanChecks.filter(check => pending.checks.split(',').includes(check)));
@@ -131,7 +132,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
       selectedTarget.current = { label: 'Сохранённая закреплённая цель', reference: saved, scannable: false };
       setValue('imageReference', saved);
     } else setValue('imageReference', '');
-  }, [demo, subject, epoch, setValue, clearPreview, clearPreviewBusy]);
+  }, [demo, subject, epoch, setValue, clearPreview]);
   const discovery = useImageDiscovery({
     demo, subject, epoch, sessionIdentity, busy, onOwnerChange,
     isSubmitting: () => submitting.current,
@@ -142,10 +143,12 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     ++submissionVersion.current;
     selectedTarget.current = target;
     if (target.reference.includes('/nginx@') && live) writeSavedTarget(`scan-target-v1:${live.scope[2]}`, target.reference);
+    if (getValues('imageReference') !== target.reference) {
+      invalidatePreview();
+      attempt.current = null;
+    }
     setValue('imageReference', target.reference, { shouldValidate: true });
     setConfirmed(false);
-    if (imageReference !== target.reference) attempt.current = null;
-    setError('');
   }
   function normalizeManualReference(explicit: boolean) {
     if (busy || submitting.current) return;
@@ -161,54 +164,63 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     if (!normalized) {
       if (explicit) setFieldError('imageReference', {
         type: 'manual',
-        message: 'Укажите публичный образ Docker Hub с тегом, например nginx:1.24 или owner/name:Tag. URL, другие реестры и учётные данные не принимаются.',
+        message: imageReferenceError,
       }, { shouldFocus: true });
       return;
     }
     if (normalized !== raw) selectTarget({ label: 'Введённый адрес', reference: normalized, scannable: false });
   }
 
-  const { localSelected, localCheckSets, selectionEligible, recoveryEligible } = deriveScanCreateSelection({
-    localEligibility, imageReference, eligibilityBusy, checkIdentity, restoredAttempt, recoveryApproval, epoch,
+  const { localSelected, localCheckSets } = deriveScanCreateSelection({
+    localEligibility, imageReference,
   });
-  const samePendingAttempt = attempt.current?.target === imageReference && attempt.current?.checks === checkIdentity;
 
   function create(values: FormValues) {
     return submitScanCreate(values, {
       demo, live, navigate,
       form: { confirmed, getValues, clearConfirmation: () => setConfirmed(false) },
       eligibility: {
-        requestFresh, localEligibility, eligibilityAccessError, clearPreview, recordAccessDenial,
-        selectionEligible, recoveryEligible, eligibilityWaiting,
+        requestFresh, consumeReadyPreview, eligibilityBusy, eligibilityAccessError, recordAccessDenial, eligibilityWaiting,
       },
       submission: {
-        busy, restoredAttempt, admissionWaiting,
+        busy, admissionWaiting,
         refs: { submitting, attempt, submissionVersion },
-        setRestoredAttempt, setSubmissionPhase, setAdmissionWait, setError,
+        setSubmissionPhase, setAdmissionWait,
       },
     });
   }
+
+  function changeChecks() {
+    ++submissionVersion.current;
+    invalidatePreview();
+    setConfirmed(false);
+    attempt.current = null;
+  }
+
   return {
     demo,
     live: !!live,
     busy,
     submissionPhase,
-    restoredAttempt,
     ...discovery,
     imageReference,
     errors,
     manualReference: register('imageReference', {
       onChange: () => {
-        ++submissionVersion.current; selectedTarget.current = null; setConfirmed(false); attempt.current = null; setError('');
+        ++submissionVersion.current;
+        invalidatePreview();
+        selectedTarget.current = null;
+        setConfirmed(false);
+        attempt.current = null;
         if (errors.imageReference?.type === 'manual') clearErrors('imageReference');
       },
       onBlur: () => normalizeManualReference(false),
     }),
     checkRegistrations: localSelected ? null : {
-      secret: register('checks', { onChange: () => { ++submissionVersion.current; setConfirmed(false); attempt.current = null; setError(''); } }),
-      sbom: register('checks', { onChange: () => { ++submissionVersion.current; setConfirmed(false); attempt.current = null; setError(''); } }),
-      vuln: register('checks', { onChange: () => { ++submissionVersion.current; setConfirmed(false); attempt.current = null; setError(''); } }),
-      config: register('checks', { onChange: () => { ++submissionVersion.current; setConfirmed(false); attempt.current = null; setError(''); } }),
+      secret: register('checks', { onChange: changeChecks }),
+      sbom: register('checks', { onChange: changeChecks }),
+      vuln: register('checks', { onChange: changeChecks }),
+      config: register('checks', { onChange: changeChecks }),
     },
     localSelected,
     localCheckSets,
@@ -219,19 +231,22 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     eligibilityPending,
     admissionWaiting,
     eligibilityWaiting,
-    recoveryEligible,
-    selectionEligible,
     localEligibility,
     eligibilityError,
     confirmed,
     wait,
     waitLabel,
     waitSeconds,
-    samePendingAttempt,
-    error,
     onSubmit: event => {
-      if (submitting.current) { event.preventDefault(); return; }
-      void handleSubmit(create)(event);
+      event.preventDefault();
+      if (!submitting.current) void handleSubmit(() => {})(event);
+    },
+    onLaunch: () => {
+      if (submitting.current) return;
+      const version = submissionVersion.current;
+      void handleSubmit(values => {
+        if (submissionVersion.current === version) return create(values);
+      })();
     },
     selectTarget,
     normalizeManualReference,
@@ -240,13 +255,10 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
       event.preventDefault();
       normalizeManualReference(true);
     },
-    onCheckSetChange: set => { ++submissionVersion.current; setValue('checks', [...set]); setConfirmed(false); attempt.current = null; setError(''); },
-    onConsentChange: event => { ++submissionVersion.current; setConfirmed(event.target.checked); },
-    onRefreshEligibility: () => {
-      if (submitting.current || eligibilityWaiting || admissionWaiting || !retryEligibility()) return;
-      setConfirmed(false);
-      setError('');
-      setAdmissionWait(null);
+    onCheckSetChange: set => {
+      changeChecks();
+      setValue('checks', [...set]);
     },
+    onConsentChange: event => { ++submissionVersion.current; setConfirmed(event.target.checked); },
   };
 }

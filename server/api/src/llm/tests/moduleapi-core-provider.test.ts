@@ -5,7 +5,7 @@ import test from 'node:test';
 import { setImmediate as immediate } from 'node:timers/promises';
 import { HttpException } from '@nestjs/common';
 import { ModuleApiProvider, type ModuleApiAccountingBinding, type ModuleApiGuardedTransport, type ModuleApiSendGuard } from '../moduleapi-provider.js';
-import { MODULEAPI_ENDPOINT, MODULEAPI_MODEL, MODULEAPI_RETURNED_MODELS, createModuleApiPolicy, type ModuleApiSettings, type ModuleApiPolicy } from '../moduleapi-policy.js';
+import { MODULEAPI_ENDPOINT, MODULEAPI_LUNA_MODEL, MODULEAPI_MODEL, MODULEAPI_RETURNED_MODELS, createModuleApiPolicy, type ModuleApiSettings, type ModuleApiPolicy } from '../moduleapi-policy.js';
 import { prepareModuleApiSummary, prepareModuleApiSummaryCorrection, prepareModuleApiChat } from '../moduleapi-prepared-request.js';
 import { diagnostic, diagnosticHeaders } from '../provider-diagnostic.js';
 import type { ModuleApiUsage } from '../moduleapi-usage.js';
@@ -238,7 +238,7 @@ const moduleApiEnvelope = (...args: Parameters<typeof openAiEnvelope>) => ({ ...
 const moduleApiResponse = (value: unknown = moduleApiEnvelope()) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
 
 
-test('only the two explicit returned-model identifiers are accepted; a cost header cannot become invoice authority', async () => {
+test('mini accepts only its two existing returned-model identifiers; a cost header cannot become invoice authority', async () => {
   assert.ok(Object.isFrozen(MODULEAPI_RETURNED_MODELS));
   assert.deepEqual(MODULEAPI_RETURNED_MODELS, ['gpt-5.4-mini', 'gpt-5.4-mini-2026-03-17']);
   for (const operation of ['summary', 'chat'] as const) {
@@ -250,10 +250,27 @@ test('only the two explicit returned-model identifiers are accepted; a cost head
       assert.equal(result.usage.costMicros, 40);
       assert.equal(h.sends(), 1);
     }
-    for (const model of [null, '', 'gpt-5.4-mini-2026-03-18', 'openai/gpt-5.4-mini', 'gpt-5.4-mini ', 1]) {
+    for (const model of [null, '', 'gpt-5.4-mini-2026-03-18', 'openai/gpt-5.4-mini', 'gpt-5.4-mini ', 'gpt-6-luna', 1]) {
       const h = harness({ operation, response: () => moduleApiResponse({ ...moduleApiEnvelope(moduleApiReply(operation)), model }) });
       await fails(h.run(), 'model', 'mismatch');
       assert.equal(h.observations.length, 0); assert.equal(h.sends(), 1);
+    }
+  }
+});
+
+test('Luna accepts only its exact response model and rejects mini aliases before usage observation', async () => {
+  const policy = makeModuleApiPolicy({ model: MODULEAPI_LUNA_MODEL });
+  for (const operation of ['summary', 'chat'] as const) {
+    const envelope = moduleApiEnvelope(moduleApiReply(operation));
+    const exact = harness({ policy, operation, response: () => moduleApiResponse({ ...envelope, model: 'gpt-6-luna' }) });
+    assert.equal((await exact.run()).operation, operation);
+    assert.deepEqual(exact.events, ['reserved', 'guard', 'send', 'observed']);
+
+    for (const model of [...MODULEAPI_RETURNED_MODELS, 'GPT-6-LUNA', 'gpt-6-luna ', 'gpt-6-luna-2026-12-10', 'openai/gpt-6-luna', undefined]) {
+      const different = harness({ policy, operation, response: () => moduleApiResponse({ ...envelope, model }) });
+      await fails(different.run(), 'model', 'mismatch');
+      assert.deepEqual(different.events, ['reserved', 'guard', 'send']);
+      assert.equal(different.calls(), 1);
     }
   }
 });

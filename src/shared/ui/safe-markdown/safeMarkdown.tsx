@@ -1,5 +1,6 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { toast } from 'sonner';
 import { unfinishedFence } from './safeMarkdownPolicy';
 import './chat-conversation.css';
 
@@ -12,13 +13,15 @@ export function CopyText({ text, label = 'Скопировать текст' }: 
 }
 
 function CopyAction({ text, label }: { text: string; label: string }) {
-  const [status, setStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'copied'>('idle');
   const request = useRef(0);
+  const toastId = useId();
   useEffect(
     () => () => {
       request.current += 1;
+      toast.dismiss(toastId);
     },
-    [],
+    [toastId],
   );
   useEffect(() => {
     if (status !== 'copied') return;
@@ -32,18 +35,17 @@ function CopyAction({ text, label }: { text: string; label: string }) {
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
       await navigator.clipboard.writeText(text);
-      if (currentRequest === request.current) setStatus('copied');
+      if (currentRequest === request.current) {
+        toast.dismiss(toastId);
+        setStatus('copied');
+      }
     } catch {
-      if (currentRequest === request.current) setStatus('error');
+      if (currentRequest === request.current) {
+        toast.error('Не удалось скопировать. Выделите текст и скопируйте вручную.', { id: toastId, closeButton: true });
+      }
     }
   }
 
-  const message =
-    status === 'copied'
-      ? 'Скопировано'
-      : status === 'error'
-        ? 'Копирование недоступно; выделите текст вручную.'
-        : '';
   return (
     <span className="scan-markdown__copy-action" data-copy-status={status}>
       <button
@@ -58,12 +60,8 @@ function CopyAction({ text, label }: { text: string; label: string }) {
         {status === 'copied' ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
         <span className="scan-markdown__sr-only">{label}</span>
       </button>{' '}
-      <span
-        className={status === 'error' ? 'scan-markdown__copy-status' : 'scan-markdown__sr-only'}
-        role="status"
-        aria-atomic="true"
-      >
-        {message}
+      <span className="scan-markdown__sr-only" role="status" aria-atomic="true">
+        {status === 'copied' ? 'Скопировано' : ''}
       </span>
     </span>
   );

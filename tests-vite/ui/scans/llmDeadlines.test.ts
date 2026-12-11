@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
-import { createSummaryClient } from '@/shared/api/scans/llmSummaryClient';
+import { createSummaryClient, type SummaryContext } from '@/shared/api/scans/llmSummaryClient';
 import { createChatClient } from '@/shared/api/scans/llmChatClient';
 import { createAdvisoryTranslationClient } from '@/shared/api/scans/advisoryTranslationClient';
 import { binding, chatApi, context, json } from './llmChatFixtures';
@@ -23,7 +23,7 @@ const generations = [
   {
     name: 'summary',
     start: (fetcher: typeof fetch, signal: AbortSignal) =>
-      createSummaryClient(scanSession(), fetcher).summary(context, signal, 'explicit'),
+      createSummaryClient(scanSession(), fetcher).summary(context as unknown as SummaryContext, signal, 'explicit'),
     responder: () => vi.fn<typeof fetch>(async () => json(summaryReply)),
   },
   {
@@ -113,7 +113,7 @@ it.each([
     kind === 'summary context'
       ? summary.context(binding.scanId, signal)
       : kind === 'saved summary'
-        ? summary.existing(context, signal)
+        ? summary.existing(context as unknown as SummaryContext, signal)
         : kind === 'chat context'
           ? chat.context(binding.scanId, signal)
           : kind === 'chat decision'

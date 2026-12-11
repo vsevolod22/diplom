@@ -1,23 +1,27 @@
 // Generic four-store evidence transfer. No live constructors or recovery authority.
 import * as fs from 'node:fs';
 import * as crypto from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { recoverySqlite, validateExportManifest } from './public-image-stand.mjs';
 import { sealedSnapshotDatabase, reservationLlmFingerprint, reservationHistorySchema, verifyHistoryReservationMigration, PUBLIC_LLM_EXPORT_PROGRAM } from './public-llm-stand.mjs';
 import { readCurrentBackupExport, transferCurrentBackupSnapshot } from './public-current-backup-transfer.mjs';
 import { writeExclusive, syncDirectory } from './setup-local-cve.mjs';
+import { PUBLIC_DRAIN_COUNTS_SQL } from './refresh-public-cve.mjs';
 
 const need = ok => { if (!ok) throw Error('ADAPTER_SNAPSHOT_INVALID'); };
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 // The current candidate's real constructors run twice on disposable copies only.
 // The input environment is the validated public policy, never process.env or JWT.
 export function qualifyAdapterStoreCopies({root,DB,directory,environment,baseline,verify,migrateHistory=false}) {
-  need(typeof migrateHistory === 'boolean' && (migrateHistory ? baseline.historyVersion === 4 : [4,5].includes(baseline.historyVersion)));
+  const bootstrap = baseline.historyVersion === null;
+  need(typeof migrateHistory === 'boolean' && (migrateHistory ? baseline.historyVersion === 4 : [null,4,5].includes(baseline.historyVersion)));
+  if (bootstrap) need(baseline.llm === null);
   verify();const temp=fs.realpathSync(fs.mkdtempSync(join(tmpdir(),'deploy-adapter-stores-')));fs.chmodSync(temp,0o700);
-  const copies=[['ledger','core/ledger.sqlite','ledger.sqlite',baseline.core.ledger.logicalSha256],
-    ['history','llm/auth.sqlite','llm-history.sqlite',baseline.llm.history],['quota','llm/ledger.sqlite','llm-usage.sqlite',baseline.llm.quota]];
+  const copies=[['ledger','core/ledger.sqlite','ledger.sqlite',baseline.core.ledger.logicalSha256]];
+  if (!bootstrap) copies.push(['history','llm/auth.sqlite','llm-history.sqlite',baseline.llm.history],
+    ['quota','llm/ledger.sqlite','llm-usage.sqlite',baseline.llm.quota]);
   try {
     for(const [,source,name]of copies){fs.copyFileSync(join(directory,source),join(temp,name),fs.constants.COPYFILE_EXCL);fs.chmodSync(join(temp,name),0o600);}
     let historyProof = null;
@@ -32,15 +36,22 @@ export function qualifyAdapterStoreCopies({root,DB,directory,environment,baselin
       historyProof=verifyHistoryReservationMigration({DB,beforePath:join(directory,'llm/auth.sqlite'),afterPath:expectedPath});
       need(historyProof.before===baseline.llm.history);copies.find(([kind])=>kind==='history')[3]=historyProof.after;
     }
-    const code=`import fs from 'node:fs';import {ScanLedger} from './src/ledger/ledger.ts';import {HistoryStore} from './src/llm/history-store.ts';import {QuotaLedger} from './src/llm/quota-ledger.ts';import {quotaPolicyFromEnvironment} from './src/llm/quota-policy.ts';try{const {directory,environment,migrateHistory}=JSON.parse(fs.readFileSync(0,'utf8'));if(migrateHistory)HistoryStore.migrateSummaryReservations({path:directory+'/llm-history.sqlite'});const policy=quotaPolicyFromEnvironment(environment);if(!policy)throw Error();const l=new ScanLedger(directory+'/ledger.sqlite');l.close();const h=new HistoryStore(directory+'/llm-history.sqlite',false);h.close();const q=new QuotaLedger(directory+'/llm-usage.sqlite',policy,Date.now,false);q.close();}catch{process.exitCode=70;}`;
+    if (bootstrap) {
+      const SnapshotDB = sealedSnapshotDatabase(DB);
+      const db = new SnapshotDB(join(directory, 'core/ledger.sqlite'), { readonly: true, fileMustExist: true });
+      try { need(Object.values(db.prepare(PUBLIC_DRAIN_COUNTS_SQL).get()).every(count => count === 0)); }
+      finally { db.close(); }
+    }
+    const code=`import fs from 'node:fs';import {ScanLedger} from './src/ledger/ledger.ts';import {HistoryStore} from './src/llm/history-store.ts';import {QuotaLedger} from './src/llm/quota-ledger.ts';import {quotaPolicyFromEnvironment} from './src/llm/quota-policy.ts';try{const {directory,environment,migrateHistory,bootstrap}=JSON.parse(fs.readFileSync(0,'utf8'));if(migrateHistory)HistoryStore.migrateSummaryReservations({path:directory+'/llm-history.sqlite'});const policy=quotaPolicyFromEnvironment(environment);if(!policy)throw Error();const l=new ScanLedger(directory+'/ledger.sqlite');l.close();if(!bootstrap){const h=new HistoryStore(directory+'/llm-history.sqlite',false);h.close();const q=new QuotaLedger(directory+'/llm-usage.sqlite',policy,Date.now,false);q.close();}}catch{process.exitCode=70;}`;
     for(let pass=0;pass<2;pass++){
       verify();const r=spawnSync(process.execPath,['--import','tsx','--input-type=module','-e',code],{
-        cwd:join(root,'server/api'),env:{PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'},input:JSON.stringify({directory:temp,environment,migrateHistory}),encoding:'utf8',timeout:30000,maxBuffer:65536});
+        cwd:join(root,'server/api'),env:{PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'},input:JSON.stringify({directory:temp,environment,migrateHistory,bootstrap}),encoding:'utf8',timeout:30000,maxBuffer:65536});
       need(r.status===0&&r.signal===null&&!r.error&&r.stdout==='');
       for(const [kind,,name,expected]of copies)need(reservationLlmFingerprint(DB,fs,crypto,join(temp,name),kind)===expected);verify();
     }
     if(migrateHistory) need(same(historyProof,verifyHistoryReservationMigration({DB,beforePath:join(directory,'llm/auth.sqlite'),afterPath:join(temp,'llm-history.sqlite')})));
-    return {constructorPasses:2,ledgerUnchanged:true,historyUnchanged:!migrateHistory,quotaUnchanged:true,historyProof};
+    return bootstrap ? { constructorPasses: 2, ledgerUnchanged: true, idle: true } :
+      {constructorPasses:2,ledgerUnchanged:true,historyUnchanged:!migrateHistory,quotaUnchanged:true,historyProof};
   } finally {fs.rmSync(temp,{recursive:true,force:true});verify();}
 }
 const snapshotStat = path => fs.lstatSync(path,{bigint:true});
@@ -69,7 +80,7 @@ function sealSnapshot(path,{bytes,sha256},durable=false) {
     } finally { fs.closeSync(fd); }
   };
   verify(durable);
-  return {path,stat,identity,verify};
+  return {path,stat,bytes,sha256,identity,verify};
 }
 
 function privateSnapshotDirectory(path) {
@@ -152,19 +163,30 @@ async function reuseSnapshot(source,dir,role,receipt,guard,check) {
   return sealed;
 }
 
+// In first publication, the fenced snapshot must prove both LLM stores absent.
+// The next snapshots still require the complete four-store export at schema 5.
 // Recovery callers retain the full transfer protocol unless explicitly opted in.
 export function createAdapterSnapshots({ DB, directory, helper, guard, record, historyVersion=4, migrateHistory=false, cloneUnchangedSnapshots=false }) {
-  need([4,5].includes(historyVersion) && typeof migrateHistory==='boolean' && (!migrateHistory || historyVersion===4) &&
+  need([null,4,5].includes(historyVersion) && typeof migrateHistory==='boolean' && (!migrateHistory || historyVersion===4) &&
     typeof cloneUnchangedSnapshots==='boolean');
   const phases = ['fenced',...(migrateHistory?['post-migration']:[]),'before-api','after-api'];
   const seals = [], completed = new Map(); let next = 0;
   const verify = () => { guard(); seals.forEach(sealed=>sealed.verify()); };
-  return Object.freeze({ verify, async capture(phase) {
+  const verifyEvidence = entries => {
+    guard();
+    for (const sealed of seals) {
+      sealed.identity();
+      const path = relative(dirname(directory), sealed.path);
+      need(entries.some(entry => entry.path === path && entry.bytes === sealed.bytes && entry.sha256 === sealed.sha256));
+    }
+  };
+  return Object.freeze({ verify, verifyEvidence, async capture(phase) {
     need(phase===phases[next]); verify();
+    const llmPresent = historyVersion !== null || phase !== 'fenced';
     const dir=join(directory,phase), captured=[]; fs.mkdirSync(dir,{mode:0o700});syncDirectory(directory);
     await helper(phase,async (id, dispatch, check, receipt) => {
-      need(receipt.ready===true && receipt.llmPresent===true);
-      for(const group of ['core','llm']) {
+      need(receipt.ready===true && receipt.llmPresent===llmPresent);
+      for(const group of llmPresent ? ['core','llm'] : ['core']) {
         const destination=join(dir,group);fs.mkdirSync(destination,{mode:0o700});syncDirectory(dir);
         const read=request=>readCurrentBackupExport({request,check,phase,group,
           dispatch:r=>dispatch(['container','exec',id,'node','-e',PUBLIC_LLM_EXPORT_PROGRAM,JSON.stringify({group,request:r})])});
@@ -187,11 +209,17 @@ export function createAdapterSnapshots({ DB, directory, helper, guard, record, h
     await recoverySqlite(SnapshotDB,fs,crypto,paths,null);
     // The exported fingerprint reader wraps DB itself; keep snapshot wrapping single-layer.
     const core=Object.fromEntries(Object.entries(paths).map(([name,path])=>[name,{logicalSha256:reservationLlmFingerprint(DB,fs,crypto,path,name)}]));
-    const history=join(dir,'llm/auth.sqlite'), quota=join(dir,'llm/ledger.sqlite');
-    const llm={history:reservationLlmFingerprint(DB,fs,crypto,history,'history'),quota:reservationLlmFingerprint(DB,fs,crypto,quota,'quota')};
-    const db=new SnapshotDB(history,{readonly:true,fileMustExist:true});let observedVersion;
-    try { observedVersion=reservationHistorySchema(db); } finally { db.close(); }
-    need(observedVersion===(migrateHistory&&phase!=='fenced'?5:historyVersion));verify();const result=Object.freeze({core,llm,historyVersion:observedVersion});
+    let llm = null;
+    let observedVersion = null;
+    if (llmPresent) {
+      const history=join(dir,'llm/auth.sqlite'), quota=join(dir,'llm/ledger.sqlite');
+      llm={history:reservationLlmFingerprint(DB,fs,crypto,history,'history'),quota:reservationLlmFingerprint(DB,fs,crypto,quota,'quota')};
+      const db=new SnapshotDB(history,{readonly:true,fileMustExist:true});
+      try { observedVersion=reservationHistorySchema(db); } finally { db.close(); }
+      const expectedVersion = migrateHistory && phase !== 'fenced' ? 5 : historyVersion ?? 5;
+      need(observedVersion === expectedVersion);
+    }
+    verify();const result=Object.freeze({core,llm,historyVersion:observedVersion});
     record('snapshot-'+phase+'.json',result);
     // Only fully checked and recorded phases of this capture instance may supply bytes.
     if(cloneUnchangedSnapshots)for(const [key,sealed]of captured)if(!completed.has(key))completed.set(key,sealed);

@@ -27,14 +27,14 @@ function CveEvidence({ a, b, finding }: EvidenceProps) {
       <h3>Результат проверки CVE</h3>
       <dl className="scan-finding-followup__versions">
         <div>
-          <dt>A: установленная версия по отчёту CVE</dt>
+          <dt>A: установленная версия</dt>
           <dd>
             <code>{finding.installedVersion}</code>
           </dd>
         </div>
         {paired ? (
           <div>
-            <dt>B: установленная версия по отчёту CVE</dt>
+            <dt>B: установленная версия</dt>
             <dd>
               <code>{paired.after.installedVersion}</code>
             </dd>
@@ -46,18 +46,14 @@ function CveEvidence({ a, b, finding }: EvidenceProps) {
           <strong>Несопоставимо.</strong> {reason}
         </p>
       ) : ambiguous ? (
-        <p>
-          <strong>Неоднозначно.</strong> Несколько записей этой CVE для пакета; находку нельзя однозначно
-          сопоставить.
-        </p>
+        <p>Несколько записей CVE для этого пакета.</p>
       ) : paired ? (
         <p>
-          <strong>Сохранилось:</strong> CVE обнаружена у этого пакета в B.
+          <strong>В обоих отчётах.</strong>
         </p>
       ) : notDetected ? (
         <p>
-          <strong>Не обнаружено в B при сопоставимой проверке.</strong> Это не подтверждает устранение
-          уязвимости.
+          <strong>Только в отчёте A.</strong>
         </p>
       ) : (
         <p>Не удалось сопоставить выбранную находку.</p>
@@ -86,19 +82,16 @@ function SbomEvidence({ a, b, finding }: EvidenceProps) {
           <strong>Несопоставимо.</strong> {reason}
         </p>
       ) : ambiguous ? (
-        <p>
-          <strong>Неоднозначно.</strong> В SBOM есть несколько записей этого пакета; сопоставить версии
-          нельзя.
-        </p>
+        <p>Несколько записей SBOM для этого пакета.</p>
       ) : (
         <dl className="scan-finding-followup__versions">
           <div>
             <dt>A: версия по SBOM</dt>
-            <dd>{before ? <code>{before.version}</code> : 'Пакет не найден в проверенном SBOM.'}</dd>
+            <dd>{before ? <code>{before.version}</code> : 'Нет записи в SBOM.'}</dd>
           </div>
           <div>
             <dt>B: версия по SBOM</dt>
-            <dd>{after ? <code>{after.version}</code> : 'Пакет не найден в проверенном SBOM.'}</dd>
+            <dd>{after ? <code>{after.version}</code> : 'Нет записи в SBOM.'}</dd>
           </div>
         </dl>
       )}

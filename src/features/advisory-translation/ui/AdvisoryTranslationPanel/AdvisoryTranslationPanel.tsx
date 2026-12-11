@@ -2,6 +2,7 @@ import { createContext, useContext, useSyncExternalStore, type ReactNode } from 
 import { scanSessionKey, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import { useReportPreferences } from '@/shared/api/preferences/reportPreferences';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import {
   useAdvisoryTranslation,
   type AdvisoryTranslationTarget,
@@ -9,19 +10,21 @@ import {
 } from '../../model/useAdvisoryTranslation';
 import { AdvisoryTranslationPanelView } from '../AdvisoryTranslationPanelView/AdvisoryTranslationPanelView';
 
-const ReportScope = createContext<ScanStatus | null>(null);
+const ReportScope = createContext<{ status: ScanStatus | null; visible: boolean }>({ status: null, visible: true });
 export function AdvisoryTranslationScope({
   status,
+  visible = true,
   children,
 }: {
   status: ScanStatus | null;
+  visible?: boolean;
   children: ReactNode;
 }) {
-  return <ReportScope.Provider value={status}>{children}</ReportScope.Provider>;
+  return <ReportScope.Provider value={{ status, visible }}>{children}</ReportScope.Provider>;
 }
 
 export function AdvisoryTranslationPanel(props: AdvisoryTranslationTarget) {
-  const status = useContext(ReportScope);
+  const { status, visible } = useContext(ReportScope);
   const session = useSyncExternalStore(subscribeScanSession, scanSessionKey, scanSessionKey);
   const preferences = useReportPreferences();
   // Reset before rendering another owner, preference, report, source slot or original text.
@@ -34,11 +37,11 @@ export function AdvisoryTranslationPanel(props: AdvisoryTranslationTarget) {
     props.assessmentIndex,
     props.assessment,
   ]);
-  return <TranslationScope key={scope} {...props} status={status} preferences={preferences} />;
+  return <TranslationScope key={scope} {...props} status={status} preferences={preferences} visible={visible} />;
 }
 
-function TranslationScope(scope: ScopedAdvisoryTranslation) {
-  const { status, vulnerabilityId, assessmentIndex, assessment } = scope;
+function TranslationScope(scope: ScopedAdvisoryTranslation & { visible: boolean }) {
+  const { status, vulnerabilityId, assessmentIndex, assessment, visible } = scope;
   const {
     allowed,
     authorized,
@@ -49,6 +52,7 @@ function TranslationScope(scope: ScopedAdvisoryTranslation) {
     pending,
     operation,
     message,
+    cancelled,
     result,
     showTranslation,
     setShowTranslation,
@@ -57,6 +61,7 @@ function TranslationScope(scope: ScopedAdvisoryTranslation) {
     cancel,
   } = useAdvisoryTranslation(scope);
 
+  useErrorToast(visible && !pending && !cancelled ? message : null);
   if (!allowed || !status || status.state !== 'completed') return null;
   return (
     <section
@@ -64,33 +69,38 @@ function TranslationScope(scope: ScopedAdvisoryTranslation) {
       aria-busy={pending}
     >
       {!authorized ? (
-        <p>Перевод на русский можно включить в <a href="/account">настройках аккаунта</a>.</p>
+        <p>Перевод — в <a href="/account">настройках аккаунта</a>.</p>
       ) : null}
       {ready && context?.disclosure ? (
         <details>
-          <summary>Условия перевода</summary>
-          <p>{context.disclosure.provider} · {context.disclosure.model} · {context.disclosure.providers.join(', ')}.</p>
-          <p>Отправляются только заголовок и описание выбранного источника, не отчёт и не чат.</p>
+          <summary>Условия перевода · $0</summary>
+          <p>{context.disclosure.provider} → {context.disclosure.providers.join(', ')} · {context.disclosure.model}.</p>
+          <p>Отправляются только заголовок и описание выбранного источника.</p>
           <p>
             {context.disclosure.retention === 'no-storage'
-              ? 'Без хранения и обучения'
-              : 'Без обучения (no-training); отсутствие хранения не заявлено, это не ZDR; запросы могут сохраняться'}{' '}
-            — декларация провайдера, не доказательство соблюдения.
+              ? 'Отсутствие хранения и обучения заявлено, но не подтверждено.'
+              : 'Запрет обучения заявлен, хранение возможно.'}
           </p>
+          <p>Новая отправка разрешена только для показанных условий. Автоматического повтора нет.</p>
+          {result ? (
+            <button type="button" className="scan-a1__link" disabled={pending} onClick={refresh}>
+              Обновить условия перевода
+            </button>
+          ) : null}
         </details>
       ) : null}
       <AdvisoryTranslationPanelView
-        refresh={available ? { disabled: pending, onClick: refresh } : null}
+        refresh={available && !ready ? { disabled: pending, onClick: refresh } : null}
         manual={
           ready && !pending && !result
-            ? { label: message ? 'Повторить перевод' : 'Перевести', onClick: translate }
+            ? translate
             : null
         }
         unavailableMessage={
           authorized && !pending && !message && snapshotUnavailable
             ? result
-              ? 'Новый перевод недоступен. Доступен ранее полученный перевод.'
-              : 'Перевод недоступен. Показан оригинал.'
+              ? 'Новый перевод недоступен.'
+              : 'Перевод недоступен.'
             : null
         }
         waiting={
@@ -101,7 +111,7 @@ function TranslationScope(scope: ScopedAdvisoryTranslation) {
               }
             : null
         }
-        alertMessage={!pending && message ? message : null}
+        cancellation={!pending && cancelled ? message ?? null : null}
         result={
           result
             ? {

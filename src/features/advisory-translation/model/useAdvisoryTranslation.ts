@@ -70,7 +70,7 @@ export function useAdvisoryTranslation({
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 
   const [operation, setOperation] = useState<Operation | null>(null);
-  const [notice, setNotice] = useState<{ action: Operation; message: string } | null>(null);
+  const [notice, setNotice] = useState<{ action: Operation; message: string; cancelled?: true } | null>(null);
   const pending = operation !== null;
   const message = notice?.message;
   const [result, setResult] = useState<TranslationReply | null>(null);
@@ -255,7 +255,10 @@ export function useAdvisoryTranslation({
       if (generation.current === version && current()) {
         setSnapshot(latest ?? (action === 'read' ? null : accepted));
         setResult(null);
-        setNotice({ action, message: reportAutomationMessage(error) ?? translationErrorMessage(error) });
+        setNotice({
+          action,
+          message: reportAutomationMessage(error) ?? translationErrorMessage(error, action === 'read' ? 'read' : 'translate'),
+        });
       }
     } finally {
       clearTimeout(timer);
@@ -295,9 +298,10 @@ export function useAdvisoryTranslation({
     clear();
     setNotice({
       action: operation,
+      cancelled: true,
       message:
         operation === 'read'
-          ? 'Ожидание перевода остановлено.'
+          ? 'Проверка условий остановлена. Запрос на перевод не отправлен.'
           : translationErrorMessage(new TranslationError('ABORTED')),
     });
   }
@@ -312,6 +316,7 @@ export function useAdvisoryTranslation({
     pending,
     operation,
     message,
+    cancelled: notice?.cancelled === true,
     result,
     showTranslation,
     setShowTranslation,

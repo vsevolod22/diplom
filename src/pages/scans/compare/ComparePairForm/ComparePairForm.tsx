@@ -65,7 +65,6 @@ type ComparePairFormProps = {
   invalidB: boolean;
   pending: boolean;
   sameSelection: boolean;
-  valid: boolean;
   onSelect: (pair: Pair) => void;
   onSubmit: FormEventHandler<HTMLFormElement>;
   historyAction: ReactNode;
@@ -80,7 +79,6 @@ export function ComparePairForm({
   invalidB,
   pending,
   sameSelection,
-  valid,
   onSelect,
   onSubmit,
   historyAction,
@@ -127,11 +125,7 @@ export function ComparePairForm({
           className="workbench-v2__primary"
           aria-disabled={(pending && sameSelection) || undefined}
         >
-          {pending && sameSelection
-            ? 'Сравниваем…'
-            : sameSelection && valid
-              ? 'Повторить сравнение'
-              : 'Сравнить'}
+          {pending && sameSelection ? 'Сравниваем…' : 'Сравнить'}
         </button>
         <button
           type="button"

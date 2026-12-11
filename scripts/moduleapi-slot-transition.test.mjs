@@ -193,8 +193,27 @@ test('postpublished CVE/status/stop admits only sealed retained OpenAI local ima
   const status = await publicLlmMainOperation('status', { root: f.root, run: f.publicRun, platform: 'darwin', log: line => logs.push(line) });
   assert.equal(status.containers.length, 8); assert.equal(f.locked(), false);
   const beforeStop = current(f), offset = f.publicCalls.length;
-  const stopped = await publicLlmMainOperation('stop', { root: f.root, run: f.publicRun, platform: 'darwin', log: line => logs.push(line) });
+  const docker29 = async (...args) => {
+    const text = await f.publicRun(...args);
+    if (args[0][0] !== 'network' || args[0][1] !== 'inspect') return text;
+    return JSON.stringify(JSON.parse(text).map(row => {
+      const count = Object.keys(row.Containers ?? {}).length;
+      row.IPAM ??= { Driver: 'default', Config: [{ Subnet: '172.20.0.0/24', Gateway: '172.20.0.1' }] };
+      const subnet = row.IPAM.Config[0].Subnet;
+      row.Status = { IPAM: { Subnets: { [subnet]: { IPsInUse: count + 3, DynamicIPsAvailable: 253 - count } } } };
+      return row;
+    }));
+  };
+  const docker29Before = await runtime.inspect(docker29, publicOptions, null);
+  const stopped = await publicLlmMainOperation('stop', { root: f.root, run: docker29, platform: 'darwin', log: line => logs.push(line) });
   assert.equal(stopped.containers.length, 8); assert.ok(stopped.containers.every(c => !c.State.Running));
+  assert.throws(() => runtime.storage(docker29Before, stopped), 'plain comparison still sees allocation counter changes');
+  const changedStorage = structuredClone(stopped);
+  changedStorage.networks[0].IPAM.Config[0].Gateway = '172.20.0.254';
+  assert.throws(() => runtime.storage(docker29Before, changedStorage, { ignoreBridgeAllocationStatus: true }), 'gateway drift remains visible');
+  const unknownStatus = structuredClone(stopped);
+  unknownStatus.networks[0].Status.unrecognized = true;
+  assert.throws(() => runtime.storage(docker29Before, unknownStatus, { ignoreBridgeAllocationStatus: true }), 'only known counters are normalized');
   assert.equal(f.publicCalls.slice(offset).filter(c => c[0] === 'container' && c[1] === 'stop').length, 1);
   assert.equal(f.locked(), false);
   for (const [name, c] of Object.entries(current(f))) { assert.equal(c.Id, beforeStop[name].Id); assert.equal(c.Image, beforeStop[name].Image); assert.deepEqual(c.Config, beforeStop[name].Config); }

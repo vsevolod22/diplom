@@ -37,7 +37,7 @@ const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const chatBindingSchema = z.strictObject({
   scanId: uuid,
   digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-  platform: z.literal('linux/amd64'),
+  platform: z.enum(['linux/amd64', 'source']),
   reportVersion: hash,
 });
 export type ChatBinding = z.infer<typeof chatBindingSchema>;
@@ -89,11 +89,51 @@ export function validChatText(value: string, limit = 2048) {
   );
 }
 const text = (limit: number) => z.string().refine((v) => validChatText(v, limit));
+const githubAdvisoryId = z.string().regex(/^(?:CVE-\d{4}-\d{4,12}|GHSA-[a-z0-9]{4}(?:-[a-z0-9]{4}){2})$/i);
+const githubPackageName = z.string().regex(/^(?:@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*$/i);
+const githubPackageVersion = z.string().regex(/^[0-9][a-z0-9._+-]{0,127}$/i);
+const githubRuleId = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/i);
+const githubLine = z.int().min(1).max(5_000_000).nullable();
+const githubSourceFinding = z.union([
+  z
+    .strictObject({
+      check: z.literal('vuln'),
+      findingId: z.string().regex(/^advisory-[1-9]\d{0,2}$/),
+      severity: z.enum(['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
+      advisoryId: githubAdvisoryId,
+      reportedFix: z.boolean(),
+      packageName: githubPackageName,
+      installedVersion: githubPackageVersion,
+      fixedVersion: githubPackageVersion.nullable(),
+      fixedVersions: z.array(githubPackageVersion).min(2).max(12).optional(),
+      summary: z.string().min(1).max(400).refine(
+        // eslint-disable-next-line no-control-regex -- Intentionally reject control characters.
+        (value) => !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(value) &&
+          !/\b(?:https?:\/\/|www\.)\S+/i.test(value) && !/[<>]/.test(value),
+      ).optional(),
+    })
+    .refine(
+      (finding) =>
+        finding.reportedFix === (finding.fixedVersion !== null || finding.fixedVersions !== undefined) &&
+        (finding.fixedVersions === undefined ||
+          (finding.fixedVersion === null && new Set(finding.fixedVersions).size === finding.fixedVersions.length)),
+    ),
+  z
+    .strictObject({
+      check: z.enum(['secret', 'config']),
+      findingId: z.string().regex(/^(?:secret|config)-[1-9]\d{0,2}$/),
+      severity: z.literal('UNKNOWN'),
+      ruleId: githubRuleId,
+      line: githubLine,
+    })
+    .refine((finding) => finding.findingId.startsWith(finding.check === 'secret' ? 'secret-' : 'config-')),
+]);
 export const chatSourceSchema = z
-  .strictObject({ ...chatBindingSchema.shape, finding: publicSafeFinding })
+  .strictObject({ ...chatBindingSchema.shape, finding: z.union([publicSafeFinding, githubSourceFinding]) })
   .refine(
     ({ finding: f }) =>
       f.check !== 'vuln' ||
+      !('cveId' in f) ||
       (vulnerabilityIdentifierKind(f.cveId) === 'cve'
         ? f.identifierKind === undefined || f.identifierKind === 'cve'
         : f.identifierKind === vulnerabilityIdentifierKind(f.cveId) && f.ecosystem === 'deb'),
@@ -283,7 +323,8 @@ export const chatResultSchema = z.union([
       (v) =>
         v.deliveryMode !== 'completed-response' ||
         !v.reply.sources.some(
-          (source) => source.finding.check === 'vuln' && source.finding.identifierKind !== undefined,
+          (source) => source.finding.check === 'vuln' && 'identifierKind' in source.finding &&
+            source.finding.identifierKind !== undefined,
         ) ||
         v.findingCount !== undefined,
     )

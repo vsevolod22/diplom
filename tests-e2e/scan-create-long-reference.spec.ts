@@ -108,9 +108,8 @@ async function checkGeometry(form: Locator, state: string, testInfo: TestInfo) {
   expect.soft(geometry.textLines.selected, `${state}: selected reference wraps`).toBeGreaterThan(1);
   expect.soft(geometry.textLines.consentLabel, `${state}: consent label is laid out`).toBeGreaterThan(0);
   if (state === 'invalid') {
-    // In the single-column layout the whole error can fit on desktop. Range checks above still
-    // require the full text to fit without clipping; at narrow or zoomed widths, require wrapping.
-    const minimumLines = geometry.unzoomedViewportWidth <= 768 ? 2 : 1;
+    // The short error fits on one line on wider screens; the range checks still verify all its text.
+    const minimumLines = geometry.unzoomedViewportWidth <= 375 ? 2 : 1;
     expect.soft(geometry.textLines.invalidError, `${state}: error fits or wraps for the available width`)
       .toBeGreaterThanOrEqual(minimumLines);
   }
@@ -209,19 +208,19 @@ for (const { width, zoom } of [
       const form = page.getByRole('form', { name: 'Параметры скана' });
       const confirmation = form.getByRole('region', { name: '3 Подтверждение' });
       const submit = confirmation.getByRole('button', { name: 'Запустить проверку' });
-      const consent = confirmation.getByRole('checkbox', { name: 'Подтверждаю выбранную цель и область. Отметка не запускает проверку.' });
+      const consent = confirmation.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' });
       const image = form.getByRole('region', { name: '1 Образ' });
       const manualToggle = image.locator('summary').filter({ hasText: /^Указать адрес вручную$/ });
       const input = image.getByRole('textbox', { name: 'Адрес образа в Docker Hub' });
       const definition = (label: string) => confirmation.getByText(label, { exact: true }).locator('..').getByRole('definition');
       const status = confirmation.locator('#scan-launch-help');
       const waitStatus = confirmation.getByRole('status', { name: 'Ожидание сервера' });
-      const countdown = confirmation.locator('.scan-create-page__wait');
+      const countdown = confirmation.locator('#scan-launch-wait');
       async function launchAnnouncements() {
         // Catalog feedback and the optional history lookup announce different actions.
         const statuses = form.getByRole('status').and(form.locator(':not([aria-label="Состояние поиска Docker Hub"])'))
           .filter({ hasText: /\S/ });
-        const lookup = form.getByRole('button', { name: 'Найти такой же активный запуск', exact: true });
+        const lookup = form.getByRole('button', { name: 'Найти активный запуск', exact: true });
         if (await lookup.count() === 0) return statuses;
         const describedBy = await lookup.getAttribute('aria-describedby');
         expect(describedBy).toMatch(/^\S+$/);
@@ -230,7 +229,6 @@ for (const { width, zoom } of [
         return statuses.and(form.locator(`:not([id=${JSON.stringify(describedBy)}])`));
       }
       const spinner = status.locator('.scan-create-page__spinner');
-      const refresh = confirmation.getByRole('button', { name: 'Проверить доступность снова' });
       const secret = form.getByRole('checkbox', { name: /^Возможные секреты/ });
       const sbom = form.getByRole('checkbox', { name: /^Состав образа/ });
       const expectSelection = async (checks: string) => {
@@ -257,15 +255,13 @@ for (const { width, zoom } of [
         await expect(announcements).toHaveText(message);
         await expect(form.getByText(message).filter({ visible: true })).toHaveCount(1);
         await expect(confirmation.getByRole('alert')).toHaveCount(0);
-        await expect(countdown).toHaveCount(0);
+        await expect(countdown).toHaveClass('sr-only');
         await expect(submit).toHaveAccessibleDescription(message);
       };
-      const checking = 'Проверяем доступность запуска для выбранного образа…';
-      const ready = 'Можно запускать проверку.';
-      const unchecked = 'Выбранные проверки доступны. Перед запуском проверим ещё раз.';
+      const checking = 'Проверяем доступность…';
 
       await expect(form.getByRole('heading', { name: 'Перед запуском' })).toHaveCount(0);
-      await expectLaunchStatus('Сначала выберите образ.');
+      await expect(status).toBeEmpty();
       await expect(submit).toBeDisabled();
       await expect(consent).not.toBeChecked();
       await expect(secret).toBeChecked();
@@ -318,7 +314,7 @@ for (const { width, zoom } of [
         expect(launches).toEqual([]);
 
         initialValidation.release();
-        await expectLaunchStatus(ready);
+        await expect(status).toBeEmpty();
         await expect(submit).toBeEnabled();
         await expect(consent).toBeFocused();
         await expect(spinner).toHaveCount(0);
@@ -336,17 +332,18 @@ for (const { width, zoom } of [
         await expect(submit).toBeDisabled();
         await expectLaunchStatus(checking);
         checkValidation.release();
-        await expectLaunchStatus(ready);
+        await expect(status).toBeEmpty();
         await expect(submit).toBeEnabled();
         await expect(spinner).toHaveCount(0);
         await sbom.uncheck();
         await expect
           .poll(() => eligibilityRequests)
           .toEqual([secretCheck, { ...secretCheck, checks: ['secret', 'sbom'] }, secretCheck]);
-        await expectLaunchStatus(unchecked);
+        await expect(status).toBeEmpty();
+        await expect(consent).not.toBeChecked();
         await consent.check();
         await expect(submit).toBeEnabled();
-        await expectLaunchStatus(ready);
+        await expect(status).toBeEmpty();
         await expect(spinner).toHaveCount(0);
         await page.clock.runFor(300);
         expect(eligibilityRequests).toHaveLength(3);
@@ -372,7 +369,7 @@ for (const { width, zoom } of [
         const sheet = page.getByRole('dialog', { name: 'Ограничения проверки' });
         await expect(sheet).toBeVisible();
         await expect(sheet).toHaveAttribute('data-presentation', 'sheet');
-        await expect(sheet).toContainText('образы Linux amd64 из публичного Docker Hub');
+        await expect(sheet).toContainText('Проверяем публичные образы Docker Hub для Linux (amd64).');
         await page.keyboard.press('Escape');
         await expect(sheet).toHaveCount(0);
         await expect(limits).toBeFocused();
@@ -381,27 +378,27 @@ for (const { width, zoom } of [
         expect(launches).toEqual([]);
       });
 
-      await test.step('refresh eligibility without launching or moving focus', async () => {
-        await refresh.press('Enter');
+      await test.step('refresh eligibility on focus without launching, moving focus or clearing consent', async () => {
+        await consent.focus();
+        await page.clock.fastForward(5_001);
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
         await expect.poll(() => eligibilityRequests).toHaveLength(4);
         await expectLaunchStatus(checking);
         await expect(spinner).toBeVisible();
-        await expect(refresh).toBeDisabled();
-        await expect(refresh).toBeFocused();
-        await expect(consent).not.toBeChecked();
-        await page.keyboard.press('Space');
-        refreshValidation.release();
-        await expect(refresh).toBeEnabled();
-        await expect(refresh).toBeFocused();
         await expect(submit).toBeDisabled();
+        await expect(consent).toBeFocused();
+        await expect(consent).toBeChecked();
+        refreshValidation.release();
+        await expect(submit).toBeEnabled();
+        await expect(consent).toBeFocused();
         await expect(spinner).toHaveCount(0);
         expect(eligibilityRequests).toHaveLength(4);
         expect(launches).toEqual([]);
-        await consent.check();
-        await expect(submit).toBeEnabled();
       });
 
-      await test.step('recheck before a single mocked launch and do not retry automatically', async () => {
+      await test.step('recheck the expired preview before a single mocked launch and wait for a manual retry', async () => {
+        await page.clock.fastForward(30_001);
+        expect(eligibilityRequests).toHaveLength(4);
         expect(launches).toEqual([]);
         await submit.focus();
         await expect(submit).toBeFocused();
@@ -415,7 +412,7 @@ for (const { width, zoom } of [
           secretCheck,
         ];
         await expect.poll(() => eligibilityRequests).toEqual(expectedValidation);
-        await expectLaunchStatus('Повторно проверяем допуск перед запуском…');
+        await expectLaunchStatus(checking);
         await expect(spinner).toBeVisible();
         await expect(form).not.toHaveAttribute('aria-busy', 'true');
         await expect(submit).toBeDisabled();
@@ -431,23 +428,23 @@ for (const { width, zoom } of [
           },
         ];
         await expect.poll(() => launches).toEqual(expectedLaunch);
-        await expectLaunchStatus('Ждём подтверждения запроса на запуск…');
+        await expectLaunchStatus('Ждём подтверждения запуска…');
         await expect(spinner).toBeVisible();
         await expect(submit).toBeDisabled();
         await expect(submit).toBeFocused();
         await page.keyboard.press('Enter');
         admission.release();
-        await expect(waitStatus).toContainText('скан не создан; повтор пока недоступен');
+        await expect(waitStatus).toHaveText('Скан не создан.');
         await expect(await launchAnnouncements()).toHaveCount(1);
         await expect(status).toBeEmpty();
         await expect(countdown).toBeVisible();
-        await expect(countdown).toHaveText(/^Сервер пока не принимает новый запуск\. Скан не создан; повтор не раньше чем через \d+ с\. Это не гарантия доступности; автоматического запуска нет\.$/);
-        await expect(form.getByText('Скан не создан').and(form.locator(':not(.sr-only)')).filter({ visible: true })).toHaveCount(1);
+        await expect(countdown).toHaveText(/^Скан не создан\. Повтор через \d+ с\.$/);
+        await expect(form.getByText('Скан не создан.', { exact: true })).toHaveCount(1);
         await expect(confirmation.getByRole('alert')).toHaveCount(0);
-        const waitId = await waitStatus.getAttribute('id');
+        const waitId = await countdown.getAttribute('id');
         expect(waitId).toBeTruthy();
         await expect(submit).toHaveAttribute('aria-describedby', waitId!);
-        await expect(submit).toHaveAccessibleDescription('Ожидание сервера');
+        await expect(submit).toHaveAccessibleDescription(/Ожидание сервера.*Повтор через/);
         const announcedWait = (await waitStatus.textContent())!;
         const initialCountdown = (await countdown.textContent())!;
         await page.clock.runFor(1_100);
@@ -460,9 +457,9 @@ for (const { width, zoom } of [
         expect(launches).toEqual(expectedLaunch);
         expect(eligibilityRequests).toEqual(expectedValidation);
         await page.clock.fastForward(61_000);
-        await expect(waitStatus).toContainText('можно повторить вручную');
+        await expect(waitStatus).toHaveText('Скан не создан. Можно повторить.');
         await expect(await launchAnnouncements()).toHaveCount(1);
-        await expect(countdown).toHaveText('Скан не создан; можно повторить вручную. Это не гарантия доступности; автоматического запуска нет.');
+        await expect(countdown).toHaveText('Скан не создан. Можно повторить.');
         await expect(submit).toHaveAttribute('aria-describedby', waitId!);
         await expect(submit).toHaveAccessibleDescription('Ожидание сервера');
         await expect(submit).toBeEnabled();
@@ -688,7 +685,7 @@ for (const { motion, width, zoom } of [
     await expect(confirmation).toBeFocused();
     await expect(page.locator('html')).toHaveAttribute('data-step-scroll', `confirmation-title:${motion === 'reduce' ? 'instant' : 'smooth'}`);
     await page.keyboard.press('Tab');
-    const consent = form.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ });
+    const consent = form.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' });
     await expect(consent).toBeFocused();
     await expect(consent).not.toBeChecked();
     await expect(form.getByRole('button', { name: 'Запустить проверку' })).toBeDisabled();

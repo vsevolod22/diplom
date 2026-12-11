@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { pinnedTarget } from '@/features/saved-report';
 import type { CheckedSbom } from '@/features/saved-report';
 import {
@@ -27,7 +28,7 @@ export function SbomExportButton({ status, transport, scope, page }: Props) {
     proof: typeof confirmation;
     page: CheckedSbom;
     transport: ScanTransport;
-    state: 'pending' | 'done' | 'error' | 'denied';
+    state: 'pending' | 'denied';
   } | null>(null);
   useLayoutEffect(
     () => () => {
@@ -67,10 +68,14 @@ export function SbomExportButton({ status, transport, scope, page }: Props) {
       const inventory = await collectSbomExport(transport, status, page, controller.signal);
       if (controller.signal.aborted || read() !== proof) return;
       downloadSbom(inventory);
-      setFeedback({ ...context, state: 'done' });
+      setFeedback(null);
     } catch (error) {
       if (!controller.signal.aborted && read() === proof) {
-        setFeedback({ ...context, state: vulnerabilityReportAccessLost(error) ? 'denied' : 'error' });
+        const denied = vulnerabilityReportAccessLost(error);
+        setFeedback(denied ? { ...context, state: 'denied' } : null);
+        toast.error(denied ? 'Отчёт недоступен. Откройте его заново.' : 'Не удалось скачать SBOM.', {
+          id: 'scan-sbom-export',
+        });
       }
     } finally {
       controller.signal.removeEventListener('abort', unsubscribe);
@@ -87,21 +92,8 @@ export function SbomExportButton({ status, transport, scope, page }: Props) {
         aria-disabled={unavailable || undefined}
         onClick={() => void start()}
       >
-        Скачать полный SBOM (JSON)
+        {state === 'pending' ? 'Готовим SBOM…' : 'Скачать полный SBOM (JSON)'}
       </Button>
-      <p role="status">
-        {confirmation === 'denied' || state === 'denied'
-          ? 'Отчёт недоступен. Проверьте доступ и откройте его заново.'
-          : !confirmation
-            ? 'Для скачивания нужен подтверждённый отчёт.'
-            : state === 'pending'
-              ? 'Собираем все страницы инвентаря…'
-              : state === 'error'
-                ? 'Не удалось скачать полный инвентарь. Повторите скачивание.'
-                : state === 'done'
-                  ? 'Полный инвентарь передан браузеру для скачивания.'
-                  : 'Файл содержит все пакеты этой проверки независимо от выбранных фильтров.'}
-      </p>
     </div>
   );
 }

@@ -50,10 +50,6 @@
   background: var(--wb-raised);
 }
 
-.scan-release-summary__mixed h3 {
-  font-weight: 700;
-}
-
 .scan-release-summary__bulletin {
   border-top: 1px solid var(--wb-line);
 }

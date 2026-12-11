@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
@@ -81,8 +82,7 @@ async function prepare(targetReference = target, config = true) {
   const form = await screen.findByRole('form', { name: 'Параметры скана' });
   fireEvent.change(openManualReference(form), { target: { value: targetReference } });
   if (config) fireEvent.click(within(form).getByRole('checkbox', { name: /^Настройки/ }));
-  await within(form).findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.');
-  fireEvent.click(within(form).getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
+  fireEvent.click(within(form).getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' }));
   const launch = within(form).getByRole('button', { name: 'Запустить проверку' });
   await waitFor(() => expect(launch).toBeEnabled());
   fireEvent.click(launch);
@@ -91,7 +91,7 @@ async function prepare(targetReference = target, config = true) {
 async function outage(client: QueryClient, api: ReturnType<typeof server>) {
   api.setAuth(503);
   await act(async () => { await client.refetchQueries({ queryKey: ['demo-auth', 'me'] }); });
-  expect(await screen.findByText(/Не удалось проверить сессию\. Данные скрыты/)).toHaveAttribute('role', 'alert');
+  expect(await screen.findByRole('main', { name: 'Проверки' })).toBeVisible();
   expect(screen.queryByRole('form', { name: 'Параметры скана' })).not.toBeInTheDocument();
   expect(scanSession().subject).toBeNull();
   expect(readPendingCreateIntent(scanSession())).toBeNull();
@@ -126,13 +126,13 @@ describe('pending create survives a real private form remount, not consent or au
     expect(oldForm).not.toBeInTheDocument();
     const reads = api.reads();
     api.setAuth(owner);
-    await user.click(screen.getByRole('button', { name: 'Повторить проверку сессии' }));
+    await act(async () => { await client.refetchQueries({ queryKey: ['demo-auth', 'me'] }); });
     const restored = await screen.findByRole('form', { name: 'Параметры скана' });
     expect(restored).not.toBe(oldForm);
     expect(openManualReference(restored)).toHaveValue(sent.imageReference);
     expect(within(restored).getByRole('checkbox', { name: /^Возможные секреты/ })).toBeChecked();
     expect(within(restored).getByRole('checkbox', { name: /^Настройки/ })).toBeChecked();
-    const consent = within(restored).getByRole('checkbox', { name: /Подтверждаю выбранную цель/ });
+    const consent = within(restored).getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' });
     expect(consent).not.toBeChecked();
     expect(within(restored).getByRole('button', { name: 'Запустить проверку' })).toBeDisabled();
     fireEvent(window, new Event('focus')); fireEvent(window, new Event('online'));
@@ -148,30 +148,22 @@ describe('pending create survives a real private form remount, not consent or au
       expect(screen.getByLabelText('Route').textContent).toBe('/scans/new');
       expect(retained()?.key).toBe(sent.idempotencyKey);
     }
-    // Restoring consent alone must not authorize a replay before a manual eligibility read.
+    // Neither restoration nor fresh consent sends a request. Launch performs the preflight.
     await user.click(consent);
-    expect(within(restored).getByRole('button', { name: 'Запустить проверку' })).toBeDisabled();
-    fireEvent.submit(restored);
     await pause();
     expect(api.posts).toHaveLength(1);
-    await user.click(consent);
-    await user.click(within(restored).getByRole('button', { name: 'Проверить доступность снова' }));
-    await waitFor(() => expect(api.reads()).toBe(reads + 1));
-    await waitFor(() => expect(within(restored).getByRole('button', { name: 'Проверить доступность снова' })).toBeEnabled());
-    expect(consent).not.toBeChecked();
-    expect(api.posts).toHaveLength(1);
-    await user.click(consent);
+    expect(api.reads()).toBe(reads);
     const launch = within(restored).getByRole('button', { name: 'Запустить проверку' });
     await waitFor(() => expect(launch).toBeEnabled());
     await user.click(launch);
     await waitFor(() => expect(api.posts).toHaveLength(2));
     expect(api.posts[1]).toEqual(sent);
-    expect(api.reads()).toBe(reads + 2); // Manual approval and fresh submit-time preflight.
+    expect(api.reads()).toBe(reads + 1);
     if (lateReceipt === 'during replay') {
       await act(async () => api.first.resolve(response(202, { scanId: oldScanId })));
       expect(screen.getByLabelText('Route').textContent).toBe('/scans/new');
       expect(retained()?.key).toBe(sent.idempotencyKey);
-      expect(within(restored).getByText('Ждём подтверждения запроса на запуск…')).toBeVisible();
+      expect(within(restored).getByText('Ждём подтверждения запуска…')).toBeVisible();
       expect(launch).toHaveFocus();
       expect(launch).toHaveAttribute('aria-disabled', 'true');
     }
@@ -192,7 +184,7 @@ describe('pending create survives a real private form remount, not consent or au
     await outage(client, api);
     if (boundary === 'different owner') {
       api.setAuth(other);
-      await user.click(screen.getByRole('button', { name: 'Повторить проверку сессии' }));
+      await act(async () => { await client.refetchQueries({ queryKey: ['demo-auth', 'me'] }); });
       const foreign = await screen.findByRole('form', { name: 'Параметры скана' });
       expect(openManualReference(foreign)).toHaveValue('');
       expect(readPendingCreateIntent(scanSession())).toBeNull();
@@ -201,12 +193,12 @@ describe('pending create survives a real private form remount, not consent or au
       await waitFor(() => expect(foreign).not.toBeInTheDocument());
     } else if (boundary === 'confirmed 401') {
       api.setAuth(401);
-      await user.click(screen.getByRole('button', { name: 'Повторить проверку сессии' }));
-      await user.click(await screen.findByRole('link', { name: 'войдите' }));
+      await act(async () => { await client.refetchQueries({ queryKey: ['demo-auth', 'me'] }); });
+      expect(await screen.findByRole('heading', { name: 'Вход' })).toBeVisible();
       await loginOwner();
     } else {
       api.setAuth(owner);
-      await user.click(screen.getByRole('button', { name: 'Повторить проверку сессии' }));
+      await act(async () => { await client.refetchQueries({ queryKey: ['demo-auth', 'me'] }); });
       await screen.findByRole('form', { name: 'Параметры скана' });
       await user.click(screen.getByRole('link', { name: 'Test account route' }));
       await user.click(await screen.findByRole('button', { name: 'Выйти из аккаунта' }));
@@ -218,8 +210,7 @@ describe('pending create survives a real private form remount, not consent or au
     expect(scanSession().subject).toBe(owner.id);
     expect(readPendingCreateIntent(scanSession())).toBeNull();
     expect(openManualReference(fresh)).toHaveValue('');
-    expect(within(fresh).getByRole('checkbox', { name: /Подтверждаю выбранную цель/ })).not.toBeChecked();
-    expect(screen.queryByText(/Предыдущий запуск не подтверждён\. Сначала/)).not.toBeInTheDocument();
+    expect(within(fresh).getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' })).not.toBeChecked();
     await act(async () => api.first.resolve(response(202, { scanId: oldScanId })));
     await pause();
     expect(screen.getByLabelText('Route').textContent).toBe('/scans/new');
@@ -229,22 +220,25 @@ describe('pending create survives a real private form remount, not consent or au
   });
 
   it('keeps all eight uncertain UI submissions without eviction and refuses a ninth POST', async () => {
+    const notify = vi.spyOn(toast, 'error');
     const api = server(true);
     const client = mount();
     for (let index = 0; index < 8; index++) {
       await prepare(`registry-1.docker.io/library/alpine:uncertain-${index}`, false);
       await waitFor(() => expect(api.posts).toHaveLength(index + 1));
-      expect(await within(screen.getByRole('form', { name: 'Параметры скана' })).findByRole('alert')).toHaveTextContent('результат запроса неизвестен');
+      await waitFor(() => expect(notify).toHaveBeenNthCalledWith(index + 1, 'Запуск не подтверждён.', { id: 'scan-launch' }));
     }
     const saved = api.posts.map(post => ({ target: post.imageReference, checks: post.checks.join(','), key: post.idempotencyKey }));
     expect(new Set(saved.map(intent => intent.key)).size).toBe(8);
     await prepare('registry-1.docker.io/library/alpine:ninth', false);
-    expect(await within(screen.getByRole('form', { name: 'Параметры скана' })).findByRole('alert')).toHaveTextContent('слишком много неподтверждённых запусков');
+    await waitFor(() => expect(notify).toHaveBeenLastCalledWith(
+      'Не удалось сохранить запрос для повтора. Запуск не отправлен.', { id: 'scan-launch' },
+    ));
     expect(api.posts).toHaveLength(8);
     for (const intent of saved) expect(readPendingCreateIntent(scanSession(), intent)).toEqual(intent);
     await outage(client, api);
     api.setAuth(owner);
-    fireEvent.click(screen.getByRole('button', { name: 'Повторить проверку сессии' }));
+    await act(async () => { await client.refetchQueries({ queryKey: ['demo-auth', 'me'] }); });
     const restored = await screen.findByRole('form', { name: 'Параметры скана' });
     expect(openManualReference(restored)).toHaveValue(saved[7].target);
     for (const intent of saved) expect(readPendingCreateIntent(scanSession(), intent)).toEqual(intent);

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { SITE_AGREEMENT_STORAGE_KEY, SITE_AGREEMENT_VERSION } from '@/app/agreement/acceptance';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { ScanSummaryPanel } from '@/features/report-summary';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -91,6 +92,7 @@ beforeEach(() => {
   login(owner, true);
   window.history.replaceState(null, '', '/');
   localStorage.clear();
+  localStorage.setItem(SITE_AGREEMENT_STORAGE_KEY, SITE_AGREEMENT_VERSION);
   fetchMock.mockReset().mockRejectedValue(new Error('Unmocked request'));
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -449,8 +451,8 @@ it.each([false, true])(
     }
     await act(async () => put.resolve(json(saved)));
     expect(readReportPreferences()).toEqual({ ...granted, revision, authorized: true });
-    const cancel = await screen.findByRole('button', { name: 'Отменить разбор' });
-    await waitFor(() => expect(moved ? outside : cancel).toHaveFocus());
+    const cancelLookup = await screen.findByRole('button', { name: 'Отменить поиск' });
+    await waitFor(() => expect(moved ? outside : cancelLookup).toHaveFocus());
     expect(fetchMock.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'PUT']);
     expect(summary).not.toHaveBeenCalled();
   },

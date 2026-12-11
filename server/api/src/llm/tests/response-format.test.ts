@@ -91,7 +91,7 @@ test('public summary provider round trip keeps cited scores and labels exact, re
     ['Пакет:libc6; версия:1.0. Оценка CVSS 9,9.', false],
     ['Пакет:libc6; версия:1.0. Сканер сообщил 99 баллов.', false],
   ] as const) {
-    const value = { ...reply(report), hypotheses: [{ text, citations: [finding.findingId] }] };
+    const value: ReturnType<typeof reply> = { ...reply(report), hypotheses: [{ text, citations: [finding.findingId] }] };
     let calls = 0, observations = 0;
     const provider = new OpenRouterProvider(fakeKey, (async (_url, init) => {
       calls++; assert.equal(init?.body, request.body);

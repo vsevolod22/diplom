@@ -6,6 +6,7 @@ import {
   compareDemoRevision,
   comparisonFixture,
 } from '../src/shared/api/scans/scanComparisonFixture';
+import { acceptedSiteAgreement } from './acceptedSiteAgreement';
 
 const list = '/api/v1/browser/scans';
 const aId = '00000000-0000-4000-8000-0000000000a1';
@@ -80,6 +81,8 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
       return params.size ? `${url.pathname}?${params}` : url.pathname;
     });
   let failNextHistoryPage = true;
+  let failComparisonHistory = false;
+  let failFirstPairRead = true;
   let missingCode = 404;
   await context.routeWebSocket('**/*', (socket) => socket.close());
   await context.route('**/*', async (route) => {
@@ -104,6 +107,10 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
       });
     if (path === list) {
       const second = url.searchParams.get('cursor') === nextHistoryCursor;
+      if (!second && failComparisonHistory) {
+        failComparisonHistory = false;
+        return route.fulfill({ status: 503, json: { errorCode: 'SCANNER_UNAVAILABLE' } });
+      }
       if (second && failNextHistoryPage) {
         failNextHistoryPage = false;
         return route.fulfill({ status: 503, json: { errorCode: 'SCANNER_UNAVAILABLE' } });
@@ -128,7 +135,13 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
     const [, id, kind] = path.slice(list.length).split('/');
     if (path.startsWith(`${list}/`) && (id === aId || id === bId)) {
       const fixture = liveFixture(id);
-      if (!kind) return route.fulfill({ json: fixture.status });
+      if (!kind) {
+        if (id === aId && failFirstPairRead) {
+          failFirstPairRead = false;
+          return route.fulfill({ status: 503, json: { errorCode: 'SCANNER_UNAVAILABLE' } });
+        }
+        return route.fulfill({ json: fixture.status });
+      }
       const cursor = url.searchParams.get('cursor');
       const limit = Number(url.searchParams.get('limit'));
       if (
@@ -193,14 +206,18 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
   await verify.focus();
   await page.keyboard.press('Enter');
   await expect(batch.getByRole('link', { name: 'Открыть отчёт — строка 1' })).toHaveAttribute('href', `/scans/${aId}`);
-  await expect(batch.getByText('Найден отчёт для другой платформы:')).toBeVisible();
-  await expect(batch.getByText(/Не найден в загруженном списке/)).toBeVisible();
+  await expect(batch.getByText('Отчёт для другой платформы:')).toBeVisible();
+  await expect(batch.getByText('На загруженных страницах отчёта нет.')).toHaveCount(1);
   expect(reads.some((url) => url.searchParams.get('cursor') === nextHistoryCursor)).toBe(false);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 760 });
+  failComparisonHistory = true;
+  const compareHistoryStart = reads.length;
   await page.getByRole('link', { name: 'Сравнить проверки' }).click();
   const more = page.getByRole('button', { name: 'Загрузить ещё проверки' });
   await more.focus();
+  expect(historyCursorsSince(compareHistoryStart)).toEqual([null, null]);
+  await expect(page.getByText('Не удалось загрузить историю.', { exact: true })).toHaveCount(0);
   const originalButton = await more.elementHandle();
   const continuationStart = reads.length;
   const expectUnappliedPair = async () => {
@@ -209,11 +226,10 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
   };
 
   await page.keyboard.press('Enter');
-  const failure = page.getByRole('alert').filter({ hasText: 'Не удалось загрузить историю.' });
+  const failure = page.getByText('Не удалось загрузить историю.', { exact: true });
   await expect(failure).toBeVisible();
-  const retry = page.getByRole('button', { name: 'Повторить загрузку страницы' });
-  await expect(retry).toBeFocused();
-  expect(await retry.evaluate((button, original) => button === original, originalButton)).toBe(true);
+  await expect(more).toBeFocused();
+  expect(await more.evaluate((button, original) => button === original, originalButton)).toBe(true);
   expect(historyCursorsSince(continuationStart)).toEqual([nextHistoryCursor]);
   await expectUnappliedPair();
 
@@ -232,18 +248,20 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
   await page.getByRole('button', { name: 'Сравнить', exact: true }).click();
   await expect(page).toHaveURL(pair(aId, bId));
   await expect(page.getByRole('heading', { name: 'Сборки A → B' })).toBeVisible();
+  expect(reads.filter((url) => url.pathname === `${list}/${aId}`)).toHaveLength(2);
+  await expect(page.getByText('Не удалось загрузить отчёты.', { exact: true })).toHaveCount(0);
   const before = page.getByRole('region', { name: 'Паспорт A' });
   const after = page.getByRole('region', { name: 'Паспорт B' });
   await expect(before.getByText(a.status.digest, { exact: true })).toBeVisible();
   await expect(after.getByText(b.status.digest, { exact: true })).toBeVisible();
   const cve = page.getByRole('region', { name: 'Уязвимости (CVE)' });
-  await cve.getByText('Больше не обнаружено', { exact: true }).click();
+  await cve.getByText('Только в A', { exact: true }).click();
   await expect(cve.getByText('CVE-2099-1001', { exact: true })).toBeVisible();
   expect(reads.filter((url) => url.searchParams.get('cursor') === 'next/opaque')).toHaveLength(2);
-  const note = page.getByRole('textbox', { name: 'Что поменяли' });
+  const note = page.getByRole('textbox', { name: 'Заметка к паре' });
   await note.fill('Обновил example-web');
   await page.getByRole('button', { name: 'Сохранить заметку' }).click();
-  await expect(page.getByText('Заметка сохранена в этом браузере.')).toBeVisible();
+  await expect(page.getByText('Заметка сохранена.', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(pair(aId, bId));
   await page.reload();
   await expect(note).toHaveValue('Обновил example-web');
@@ -259,16 +277,15 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
   await expect(page).toHaveURL(pair(bId, aId));
   await expect(before.getByText(b.status.digest, { exact: true })).toBeVisible();
   await expect(note).toHaveValue('');
-  await cve.getByText('Появилось', { exact: true }).click();
+  await cve.getByText('Только в B', { exact: true }).click();
   await expect(cve.getByText('CVE-2099-1001', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'По пакетам' }).click();
   await page.locator('summary').filter({ hasText: 'npm / example-web' }).click();
-  const change = page.getByRole('region', { name: 'Что изменилось в оценке: CVE-2099-1002' });
+  const change = page.getByRole('region', { name: 'Оценки по источникам: CVE-2099-1002' });
   await expect(change.getByText('Сохранённые источники: ghsa')).toBeVisible();
   await expect(change.getByText('Сохранённые источники: nvd')).toBeVisible();
-  await expect(change.getByText(/Сохранённые наборы источников различаются/)).toBeVisible();
-  await expect(change.getByText(/нельзя установить, почему сканер/)).toBeVisible();
+  await expect(change.getByText(/Наборы источников различаются/)).toBeVisible();
   const vulnEvidence = `/scans/${aId}#scan-evidence?kind=vuln&id=a-CVE-2099-1001`;
   const vulnLink = page.getByRole('link', { name: 'Открыть CVE-2099-1001, example-web 1.0.0 в отчёте B' });
   await expect(vulnLink).toHaveAttribute('href', vulnEvidence);
@@ -349,7 +366,7 @@ const reportLink = (page: Page, id: string) =>
 const sbomSection = (page: Page) => page.getByLabel('Пакеты SBOM', { exact: true });
 const sbomExport = (page: Page) =>
   page.getByRole('button', { name: 'Скачать полный SBOM (JSON)', exact: true });
-const unavailableReport = 'Не удалось получить данные скана. Его существование и доступность не подтверждены.';
+const unavailableReport = 'Не удалось загрузить отчёт.';
 
 async function mockPrivateReports(context: BrowserContext, baseURL: string | undefined) {
   expect(baseURL).toBe('http://127.0.0.1:4179');
@@ -471,7 +488,7 @@ async function expectOwnReportAndDownload(page: Page, id: string, report: typeof
   await expect(page.getByRole('tab', { name: 'Находки и исправления' })).toBeVisible();
   await expect(page.getByText(cve, { exact: true })).toBeVisible();
   const inventory = sbomSection(page);
-  await inventory.getByText(/^Состав образа · найти пакет и его версию/).click();
+  await inventory.getByText('Пакеты образа (SBOM)', { exact: true }).click();
   await expect(inventory.getByText(pkg, { exact: true })).toBeVisible();
   const button = sbomExport(page);
   await expect(button).toBeEnabled();
@@ -496,12 +513,14 @@ test('TM-02/E4: logout and Back hide the owner report and cancel an in-flight SB
   await expect(reportLink(page, bId)).toHaveCount(0);
   await reportLink(page, aId).click();
   await expectOwnReportAndDownload(page, aId, a, 'CVE-2099-1001', 'example-compat');
-  await expect(page.getByText('Полный инвентарь передан браузеру для скачивания.')).toBeVisible();
+  expect(downloads).toEqual([`sbom-${aId}.json`]);
 
   const late = api.holdNext((url) => url.pathname === `${list}/${aId}/sbom` && url.searchParams.get('limit') === '50');
   try {
     await sbomExport(page).click();
-    await expect(page.getByText('Собираем все страницы инвентаря…')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Готовим SBOM…', exact: true })).toHaveAttribute(
+      'aria-disabled', 'true',
+    );
     await expect.poll(() => !!late.pending.request).toBe(true);
     const beforeLogout = api.requests.length;
     await page.getByRole('button', { name: 'Выйти', exact: true }).click();
@@ -510,13 +529,12 @@ test('TM-02/E4: logout and Back hide the owner report and cancel an in-flight SB
     await expectPrivateCardAbsent(page);
 
     await page.goBack();
-    await expect(page).toHaveURL(reportPath(aId));
-    await expect(page.getByRole('status')).toHaveText('Вход не выполнен или сессия истекла.');
+    await expect(page).toHaveURL('/login');
+    await expect(page.getByRole('heading', { name: 'Вход', exact: true })).toBeVisible();
     await expectPrivateCardAbsent(page);
     expect(api.requests.slice(beforeLogout).filter(({ path }) => path.startsWith(list))).toEqual([]);
     await expect.poll(() => late.pending.request?.failure()?.errorText).toBe('net::ERR_ABORTED');
 
-    await page.getByRole('link', { name: 'войдите', exact: true }).click();
     await page.getByLabel('Email', { exact: true }).fill(otherOwner.email);
     await page.getByLabel('Пароль', { exact: true }).fill(e4Password);
     const [foreignStatus] = await Promise.all([
@@ -525,7 +543,7 @@ test('TM-02/E4: logout and Back hide the owner report and cancel an in-flight SB
     ]);
     expect(foreignStatus.status()).toBe(404);
     await expect(page).toHaveURL(reportPath(aId));
-    const denied = page.getByRole('alert').getByText(unavailableReport, { exact: true });
+    const denied = page.getByText(unavailableReport, { exact: true });
     await expect(denied).toBeVisible();
     await expectPrivateCardAbsent(page);
     late.release();
@@ -567,7 +585,7 @@ test('TM-02/E4: an in-place owner change cancels the previous owner’s report r
     api.session.owner = 'second';
     await page.clock.fastForward(30_001);
     await expect(page).toHaveURL(reportPath(aId));
-    const denied = page.getByRole('alert').getByText(unavailableReport, { exact: true });
+    const denied = page.getByText(unavailableReport, { exact: true });
     await expect(denied).toBeVisible();
     await expectPrivateCardAbsent(page);
     await expect.poll(() => late.pending.request?.failure()?.errorText).toBe('net::ERR_ABORTED');
@@ -609,16 +627,21 @@ test('demo is offline, has keyboard-operable detail and keeps independent SBOM a
   await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/demo/scans/compare');
   await expect(choice(page, 'A')).toBeEnabled();
-  const link = page.getByRole('link', { name: 'Демо: обновление пакета' });
+  const link = page.getByRole('link', { name: 'Обновление пакета' });
   await link.focus();
   await page.keyboard.press('Enter');
   const cve = page.getByRole('region', { name: 'Уязвимости (CVE)' });
-  const removed = cve.getByText('Больше не обнаружено', { exact: true }).locator('..');
+  const removed = cve.getByText('Только в A', { exact: true }).locator('..');
   await expect(removed).toBeVisible();
   await removed.focus();
   await page.keyboard.press('Enter');
   await expect(cve.getByText('CVE-2099-1001', { exact: true })).toBeVisible();
-  await expect(page.getByText(compareDemoRevision)).toBeVisible();
+  await expect(page.getByText(compareDemoRevision)).toHaveCount(0);
+  const copyLink = page.getByRole('button', { name: 'Скопировать ссылку', exact: true });
+  await copyLink.press('Enter');
+  const clipboardError = page.getByText('Не удалось скопировать ссылку. Скопируйте её из адресной строки.');
+  await expect(clipboardError).toBeVisible();
+  await expect(copyLink).toBeFocused();
   const byPackage = page.getByRole('button', { name: 'По пакетам' });
   await byPackage.focus();
   await page.keyboard.press('Enter');
@@ -685,7 +708,7 @@ test('demo is offline, has keyboard-operable detail and keeps independent SBOM a
   const layer = page.getByText('Слой пакета', { exact: true }).first();
   await layer.focus();
   await page.keyboard.press('Enter');
-  await expect(layer.locator('..').getByText('Не сохранён в этом отчёте', { exact: true })).toBeVisible();
+  await expect(layer.locator('..').getByText('Не сохранён в этом отчёте.', { exact: true })).toBeVisible();
   await page.keyboard.press('Enter');
   await page.getByText('Сверить образ', { exact: true }).click();
   const verification = page.getByRole('form', { name: 'Сверка образа' });
@@ -711,9 +734,9 @@ test('demo is offline, has keyboard-operable detail and keeps independent SBOM a
   await expect(path.getByRole('listitem')).toHaveText([/Образ/, /example-compat/, /example-web/]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.goBack();
-  await page.getByRole('link', { name: 'Демо: неполная проверка' }).click();
+  await page.getByRole('link', { name: 'Неполная проверка' }).click();
   await expect(cve.getByText(/DB_UNAVAILABLE/)).toBeVisible();
-  await expect(cve.getByText('Появилось', { exact: true })).toHaveCount(0);
+  await expect(cve.getByText('Только в B', { exact: true })).toHaveCount(0);
   const sbom = page.getByRole('region', { name: 'Состав пакетов (SBOM)' });
   await sbom.getByText('Сменилась версия', { exact: true }).click();
   await expect(sbom.getByText('1.0.0 → 2.0.0')).toBeVisible();
@@ -789,24 +812,26 @@ test('follows a selected CVE and navigates from the timeline to same-digest reas
   const followupLink = page.getByRole('link', { name: /Сравнить находку CVE-2099-1001/ });
   await followupLink.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Выберите повторную проверку B для выбранной находки.')).toBeVisible();
+  await expect(page.getByText('Выберите проверку B для этой находки.')).toBeVisible();
   await expect(choice(page, 'A')).toContainText(compareDemoIds.a);
   await chooseScan(page, 'B', compareDemoIds.b);
   await page.getByRole('button', { name: 'Сравнить', exact: true }).click();
   const focus = page.getByRole('region', { name: 'Сравнение выбранной находки' });
   await expect(page).toHaveURL(`${pair(compareDemoIds.a, compareDemoIds.b, true)}&finding=a-CVE-2099-1001`);
   await expect(focus.getByText('CVE-2099-1001', { exact: true })).toBeVisible();
-  await expect(focus.getByText('Не обнаружено в B при сопоставимой проверке.')).toBeVisible();
+  await expect(focus.getByText('Только в отчёте A.', { exact: true })).toBeVisible();
   await expect(focus.getByText('2.0.0', { exact: true })).toBeVisible();
   const config = page.getByRole('region', { name: 'Настройки образа: USER' });
   await expect(config.getByText('DEFAULT_ROOT', { exact: true })).toBeVisible();
-  await expect(config.getByText(/ненулевой числовой UID/)).toBeVisible();
+  await expect(config.getByText(/ненулевой числовой UID/i)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await page.goto('/demo/scans');
   await page.getByRole('link', { name: 'Хронология проверок' }).click();
   await expect(page.getByRole('heading', { name: 'Хронология проверок' })).toBeVisible();
-  await expect(page.getByText(/2 сборок, 4 проверок/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Сохранённые проверки' }).getByRole('status')).toHaveText(
+    'Сборки: 2 · Проверки: 4',
+  );
   for (const [name, value] of [
     ['Репозиторий', 'registry-1.docker.io/example/compare-demo'],
     ['Платформа', 'linux/amd64'],
@@ -828,7 +853,7 @@ test('follows a selected CVE and navigates from the timeline to same-digest reas
     .click();
   const standardCve = page.getByRole('region', { name: 'Уязвимости (CVE)' });
   await expect(standardCve.getByText(/разные релизы базы CVE/)).toBeVisible();
-  await expect(standardCve.getByText('Появилось', { exact: true })).toHaveCount(0);
+  await expect(standardCve.getByText('Только в B', { exact: true })).toHaveCount(0);
   await standardCve.getByRole('link', { name: 'Посмотреть переоценку той же сборки' }).click();
   await expect(page).toHaveURL(`${pair(compareDemoIds.b, compareDemoIds.reassessment, true)}&mode=db`);
   const reassessment = page.getByRole('region', { name: 'Переоценка одной сборки (CVE)' });
@@ -864,7 +889,7 @@ test('swap hover keeps dark contrast and does not style a disabled action', asyn
   await swap.hover();
   await expect(swap).toHaveCSS('background-color', 'rgb(65, 64, 84)');
   await expect(swap).toHaveCSS('color', 'rgb(250, 248, 255)');
-  await page.getByRole('button', { name: 'Повторить сравнение' }).focus();
+  await page.getByRole('button', { name: 'Сравнить', exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(swap).toBeFocused();
   await expect(swap).toHaveCSS('outline-style', 'solid');
@@ -1056,7 +1081,7 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   // This direction changes the synthetic USER from nonzero to default root.
   const appliedPair = pair(compareDemoIds.b, compareDemoIds.a, true);
   await page.goto(appliedPair);
-  const decision = page.getByRole('region', { name: 'Решение по релизу' });
+  const decision = page.getByRole('region', { name: 'Сводка проверки релиза' });
   await expect(decision.getByText('FAIL', { exact: true }).first()).toBeVisible();
   await expect(decision.getByText('oci-release-v1', { exact: true })).toBeVisible();
   const coverageRule = decision.getByRole('listitem').filter({ hasText: 'Обязательный охват' });
@@ -1064,8 +1089,8 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   await decision.getByText('Проверить версию пакета из бюллетеня', { exact: true }).click();
   await fillPackage(decision, '2.0.0');
   await decision.getByRole('button', { name: 'Сверить с SBOM' }).press('Enter');
-  await expect(decision.getByText('Точная версия есть в SBOM A и не найдена в SBOM B.')).toBeVisible();
-  await expect(decision.getByText('При этом USER ухудшился.')).toBeVisible();
+  await expect(decision.getByText(/^Точная версия в SBOM: A — найдена, B — не найдена\./)).toBeVisible();
+  await expect(decision.getByText('USER в B: root.', { exact: true })).toBeVisible();
   const copySummary = decision.getByRole('button', { name: 'Скопировать сводку проверки релиза' });
   await expect(copySummary).toBeVisible();
   expect(await readClipboardWrites()).toEqual([]);
@@ -1113,7 +1138,7 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   await expect(copySummary).toHaveCount(0);
   await expect(exportEvidence).toHaveCount(0);
   await expect(decision.getByText('FAIL', { exact: true }).first()).toBeVisible();
-  await expect(decision.getByText('При этом USER ухудшился.')).toBeVisible();
+  await expect(decision.getByText('USER в B: root.', { exact: true })).toBeVisible();
   expect(await readClipboardWrites()).toEqual(writes);
   expect(await noOverflow()).toBe(true);
 
@@ -1126,8 +1151,10 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
 });
 
 test('measures local fixture replay, not scan duration', async ({ browser, baseURL }) => {
+  if (!baseURL) throw new Error('Expected the comparison fixture origin');
   const context = await browser.newContext({
     baseURL,
+    storageState: acceptedSiteAgreement(baseURL),
     viewport: { width: 1280, height: 760 },
     serviceWorkers: 'block',
     reducedMotion: 'reduce',

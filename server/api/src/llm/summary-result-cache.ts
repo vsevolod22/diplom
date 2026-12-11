@@ -2,7 +2,8 @@ import type { ReportContext } from './report-context.js';
 import type { validateReply } from './response.js';
 
 export type SummaryResponse = ReturnType<typeof validateReply> & Partial<Pick<ReportContext,
-  'findingCount' | 'identifierCounts' | 'findingCounts' | 'coverage' | 'contextSelection'>>;
+  'findingCount' | 'identifierCounts' | 'findingCounts' | 'coverage' | 'contextSelection'>> &
+  { sourceSelection?: 'all' };
 export type SummaryPublication = { value: SummaryResponse; write(action: () => void): void };
 export const SUMMARY_CACHE = Object.freeze({ entries: 64, bytes: 2 * 1024 * 1024, entryBytes: 65536, busyMs: 100 });
 type Binding = Pick<ReportContext, 'scanId' | 'digest' | 'platform' | 'reportVersion'>;

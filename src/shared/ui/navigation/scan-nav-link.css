@@ -1,0 +1,38 @@
+.scan-nav-link:any-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-bottom: 2px solid transparent;
+  border-radius: 8px 8px 0 0;
+  color: #c2bfd1;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+.scan-nav-link[aria-current] {
+  border-bottom-color: #d1ff5e;
+  background: #211f34;
+  color: #faf8ff;
+}
+
+.scan-nav-link:any-link:hover {
+  background: #29263c;
+  color: #faf8ff;
+}
+
+.scan-nav-link:focus-visible {
+  outline: 2px solid #d1ff5e;
+  outline-offset: 3px;
+}
+
+@media (forced-colors: active) {
+  .scan-nav-link[aria-current] {
+    border-bottom-color: Highlight;
+  }
+}

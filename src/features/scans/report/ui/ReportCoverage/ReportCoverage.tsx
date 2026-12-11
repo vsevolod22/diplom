@@ -7,7 +7,6 @@ import {
   scanReasonLabel,
   type scanCheckSnapshot,
 } from '@/features/scans/scanProgressPresentation';
-import { identifierCountLabel } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { ScanCheck, ScanCoverage, ScanStatus } from '@/shared/api/scans/scanTransport';
 import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { CopyReportText } from '@/shared/ui/actions/CopyReportText';
@@ -96,9 +95,6 @@ export function ReportCoverage({
       <h2 id={reportCoverageIds.heading} tabIndex={-1}>
         Границы отчёта
       </h2>
-      <p className="report-v2__coverage-intro">
-        Результаты только по запрошенным и выполненным проверкам этого образа.
-      </p>
       <details
         ref={disclosure}
         className="scan-a1__panel scan-a1__coverage-panel scan-journey-disclosure"
@@ -109,25 +105,16 @@ export function ReportCoverage({
           Исходы и ограничения проверок
         </summary>
         <div className="scan-journey-disclosure__body">
-          <p className="scan-a1__coverage-note">
-            «Выполнено» означает завершение проверки, а не гарантию безопасности.
-          </p>
-          {status.identifierCounts ? (
-            <p>
-              Уязвимости · весь сохранённый отчёт:{' '}
-              {identifierCountLabel(status.identifierCounts)}.
-            </p>
-          ) : null}
           {pendingChecks.length ? (
             <ul aria-label="Проверки без подтверждённого результата">
               {pendingChecks.map((check) => (
                 <li key={check}>
                   {scanCheckLabels[check]}:{' '}
                   {active
-                    ? 'ожидаем подтверждённый результат'
+                    ? 'ожидаем результат'
                     : status.state === 'cancelled'
-                      ? 'завершение не подтверждено; сохранённого результата нет'
-                      : 'результат не предоставлен сервером'}
+                      ? 'результат не сохранён'
+                      : 'результат неизвестен'}
                 </li>
               ))}
             </ul>
@@ -148,11 +135,7 @@ export function ReportCoverage({
                       ? 'Покрытие неизвестно.'
                       : result.outcome === 'checked'
                         ? 'Выполнено.'
-                        : `Не поддерживается — ${scanReasonLabel(result.reason)}.`}
-                    {result?.outcome === 'unsupported' &&
-                    result.reason === 'NODE_INVENTORY_UNKNOWN'
-                      ? ' Отсутствие пакетов Node.js не доказано.'
-                      : null}
+                        : `${scanReasonLabel(result.reason)}.`}
                   </li>
                 ))}
               </ul>
@@ -176,12 +159,12 @@ export function ReportCoverage({
                       </span>
                     </div>
                     {item.pendingPublication ? (
-                      <p>Исход проверки подтверждён; отчёт ещё не опубликован.</p>
+                      <p>Отчёт ещё не опубликован.</p>
                     ) : null}
                     {item.reason ? (
                       <p className="scan-a1__coverage-reason">
                         {scanReasonLabel(item.reason) === item.reason
-                          ? 'Причина не описана сервером; код доступен в подробностях.'
+                          ? 'Причина не указана.'
                           : scanReasonLabel(item.reason)}
                       </p>
                     ) : null}
@@ -217,9 +200,7 @@ export function ReportCoverage({
                 );
               })}
             </ul>
-          ) : (
-            <p>Итоги проверок ещё не подтверждены.</p>
-          )}
+          ) : pendingChecks.length === 0 && !vulnEntry ? <p>Результаты неизвестны.</p> : null}
           {copyKey !== null ? (
             <div key={copyKey} ref={trackCopyRemoval} data-report-coverage-copy="">
               <CopyReportText label="Скопировать охват проверки" getText={getCopyText} />

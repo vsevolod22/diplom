@@ -1,28 +1,42 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Info, X } from 'lucide-react';
 import './scan-info-dialog.css';
 
 type Props = {
   title: string;
+  triggerLabel?: string;
   description: string;
   children: ReactNode;
   presentation?: 'dialog' | 'sheet';
+  onCloseAutoFocus?: ComponentProps<typeof Dialog.Content>['onCloseAutoFocus'];
 };
 
 /** Informational only: opening this dialog never initiates an operation. */
-export function ScanInfoDialog({ title, description, children, presentation = 'dialog' }: Props) {
+export function ScanInfoDialog({
+  title,
+  triggerLabel = title,
+  description,
+  children,
+  presentation = 'dialog',
+  onCloseAutoFocus,
+}: Props) {
   const isSheet = presentation === 'sheet';
   return (
     <Dialog.Root>
       <Dialog.Trigger asChild>
         <button type="button" className="scan-info-trigger">
-          <Info size={16} aria-hidden="true" /> {title}
+          <Info size={16} aria-hidden="true" /> {triggerLabel}
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="scan-info-overlay" />
-        <Dialog.Content className="scan-info-dialog" data-presentation={presentation}>
+        <Dialog.Content
+          className="scan-info-dialog"
+          data-presentation={presentation}
+          aria-modal="true"
+          onCloseAutoFocus={onCloseAutoFocus}
+        >
           <header className="scan-info-dialog__header">
             <Dialog.Title className="scan-info-dialog__title">{title}</Dialog.Title>
             <Dialog.Close asChild>

@@ -1,20 +1,25 @@
 import { Buffer } from 'node:buffer';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request, type Route } from '@playwright/test';
 
 
 // Current actual-route UI with an independent synthetic report-v1 responder.
 // No scanner/backend/provider is started; all non-local requests are blocked.
 const id = '00000000-0000-4000-8000-000000000039';
 const reportPath = `/scans/${id}`;
+const reportApi = `/api/v1/browser/scans/${id}`;
 const reportTabs = (page: Page) => page.getByRole('tablist', { name: 'Разделы отчёта' });
+const notifications = (page: Page) => page.locator('[data-sonner-toast]');
 const digest = `sha256:${'a'.repeat(64)}`;
 const image = `registry-1.docker.io/library/alpine@${digest}`;
 const checkedAt = '2026-10-08T12:00:00.000Z';
-const findings = Array.from({ length: 30 }, (_, index) => ({
-  findingId: `review-${index}`, cveId: `CVE-2026-${1000 + index}`, ecosystem: 'apk',
-  packageName: `package-${index}`, installedVersion: '1.0', fixedVersion: '9.0',
-  severity: index < 10 ? 'CRITICAL' : index < 20 ? 'HIGH' : 'LOW',
-}));
+const severityRank = { LOW: 1, HIGH: 3, CRITICAL: 4 };
+const findings = Array.from({ length: 30 }, (_, index) => {
+  const severity: keyof typeof severityRank = index < 10 ? 'CRITICAL' : index < 20 ? 'HIGH' : 'LOW';
+  return {
+    findingId: `review-${index}`, cveId: `CVE-2026-${1000 + index}`, ecosystem: 'apk',
+    packageName: `package-${index}`, installedVersion: '1.0', fixedVersion: '9.0', severity,
+  };
+});
 const components = Array.from({ length: 30 }, (_, index) => ({ ecosystem: index < 15 ? 'apk' : 'npm', name: `package-${String(index).padStart(2, '0')}`, version: index === 7 ? '2.1-r7' : '1' }));
 const secrets = Array.from({ length: 30 }, (_, index) => ({ findingId: `secret-${index}`, ruleId: index < 15 ? 'RULE_A' : 'RULE_B', line: index % 2 ? index : null, evidenceRef: `redacted:${index}` }));
 const coverage = (check: string) => ({ check, coverage: 'image', outcome: 'checked', scannerVersion: 'synthetic', checkedAt,
@@ -26,6 +31,50 @@ function gate() {
   let release!: () => void;
   const promise = new Promise<void>(resolve => { release = resolve; });
   return { promise, release };
+}
+
+function reportJson(route: Route, json: unknown, status = 200) {
+  return route.fulfill({ json, status });
+}
+
+function fulfillReportPage(route: Route, url: URL) {
+  const kind = url.pathname.slice(reportApi.length + 1);
+  if (!['vuln', 'sbom', 'results'].includes(kind)) return reportJson(route, { errorCode: 'FIXTURE_ROUTE_ONLY' }, 404);
+  const params = url.searchParams;
+  const limit = Number(params.get('limit'));
+  const cursor = params.get('cursor');
+  const cursorFor = (offset: number) =>
+    Buffer.from(JSON.stringify({ v: 1, q: 'a'.repeat(64), r: 'b'.repeat(64), o: offset })).toString('base64url');
+  const offset: number = cursor ? JSON.parse(Buffer.from(cursor, 'base64url').toString()).o : 0;
+  if (cursor && (!Number.isInteger(offset) || offset <= 0 || cursor !== cursorFor(offset)))
+    return reportJson(route, { errorCode: 'INVALID_REPORT_CURSOR' }, 400);
+  if (params.get('view') !== 'report-v1') return reportJson(route, { errorCode: 'INVALID_REPORT_QUERY' }, 400);
+
+  const sort = params.get('sort');
+  const severity = params.get('severity')?.split(',') ?? null;
+  const ecosystem = params.get('ecosystem');
+  const name = params.get('name')?.toLowerCase() ?? null;
+  const ruleId = params.get('ruleId');
+  const linePresence = params.get('linePresence');
+  const matchingFindings = findings.filter(row => !severity || severity.includes(row.severity));
+  if (kind === 'vuln') {
+    const direction = sort === 'severity:desc' ? -1 : 1;
+    matchingFindings.sort((a, b) => direction * (severityRank[a.severity] - severityRank[b.severity]));
+  }
+  const selected =
+    kind === 'vuln' ? matchingFindings :
+    kind === 'sbom' ? components.filter(row => (!ecosystem || row.ecosystem === ecosystem) && (!name || row.name.includes(name))) :
+    secrets.filter(row => (!ruleId || row.ruleId === ruleId) && (!linePresence || (linePresence === 'known') === (row.line !== null)));
+  const rows = selected.slice(offset, offset + limit);
+  const page = { version: 1, limit, offset, returnedCount: rows.length, totalCount: 30, matchedCount: selected.length, sort,
+    filters: kind === 'vuln' ? { severity } : kind === 'sbom' ? { ecosystem, name } : { ruleId, linePresence } };
+  const nextCursor = offset + rows.length < selected.length ? cursorFor(offset + rows.length) : null;
+  if (kind === 'results') return reportJson(route, { findings: rows, nextCursor, coverage: coverage('secret'), page });
+  return reportJson(route, {
+    outcome: 'checked', coverage: 'image', image, platform: 'linux/amd64', scannerVersion: 'synthetic', checkedAt,
+    ...(kind === 'sbom' ? { componentCount: 30, components: rows, os: { name: 'alpine', version: '3.21' } } : { findingCount: 30, findings: rows }),
+    nextCursor, page,
+  });
 }
 
 test('legacy owner capability restores durable summary without stored consent or generation, including reload', async ({ page, baseURL }) => {
@@ -133,8 +182,11 @@ for (const width of [375, 1280]) {
     });
     await page.goto(reportPath);
     const region = page.getByRole('complementary', { name: 'Границы отчёта', exact: true });
-    await expect(region.getByText('«Выполнено» означает завершение проверки, а не гарантию безопасности.', { exact: true })).toBeVisible();
-    await expect(page.getByText(/Неизвестно — не значит ноль/)).toHaveCount(1);
+    await expect(region).toBeVisible();
+    const overview = page.getByRole('region', { name: 'Итоги проверки' });
+    await expect(
+      overview.getByText('Возможные секреты', { exact: true }).locator('..').getByRole('definition'),
+    ).toHaveText('0 находок');
     const navigation = page.getByRole('navigation', { name: 'Разделы отчёта' });
     const coverageLink = navigation.getByRole('link', { name: 'Что проверено', exact: true });
     await expect(coverageLink).toHaveAttribute('href', '#scan-a1-coverage');
@@ -152,7 +204,7 @@ for (const width of [375, 1280]) {
     await expect(outcomes.getByRole('listitem')).toHaveCount(2);
     await expect(coverageTile('Состав пакетов (SBOM)')).toHaveCount(0);
     await expect(region.getByRole('list', { name: 'Проверки без подтверждённого результата', exact: true }))
-      .toHaveText('Состав пакетов (SBOM): результат не предоставлен сервером');
+      .toHaveText('Состав пакетов (SBOM): результат неизвестен');
     await expect(region.getByRole('button', { name: 'Что означает неполный отчёт?', exact: true })).toHaveCount(0);
     const coverageSummary = region.locator('#scan-a1-coverage');
     const technicalData = failed.getByText('checks trivy-0.69.3-archive-v1 · policy не предоставлена', { exact: true });
@@ -182,7 +234,6 @@ for (const width of [320, 375, 1024, 1280, 1440]) {
     const transientFailure = gate();
     let failNext = true;
     let revoked = false;
-    const cursorFor = (offset: number) => Buffer.from(JSON.stringify({ v: 1, q: 'a'.repeat(64), r: 'b'.repeat(64), o: offset })).toString('base64url');
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
@@ -193,39 +244,14 @@ for (const width of [320, 375, 1024, 1280, 1440]) {
       if (route.request().method() !== 'GET') return route.abort();
       if (url.pathname === '/api/v1/auth/me') return json({ id: 'synthetic-review', email: 'review@example.invalid' });
       if (url.pathname.includes('/llm/')) return json({ errorCode: 'SUMMARY_DISABLED' }, 503);
-      if (url.pathname === `/api/v1/browser/scans/${id}`) return json(status);
+      if (url.pathname === reportApi) return json(status);
       if (revoked) return json({ errorCode: 'SCAN_UNAVAILABLE' }, 403);
-      const kind = url.pathname.split('/').at(-1);
-      if (!['vuln', 'sbom', 'results'].includes(kind!)) return json({ errorCode: 'FIXTURE_ROUTE_ONLY' }, 404);
-      const limit = Number(url.searchParams.get('limit'));
-      const cursor = url.searchParams.get('cursor');
-      const offset: number = cursor ? JSON.parse(Buffer.from(cursor, 'base64url').toString()).o : 0;
-      if (cursor && (!Number.isInteger(offset) || offset <= 0 || cursor !== cursorFor(offset)))
-        return json({ errorCode: 'INVALID_REPORT_CURSOR' }, 400);
-      const sort = url.searchParams.get('sort');
-      const severity = url.searchParams.get('severity')?.split(',') ?? null;
-      const ecosystem = url.searchParams.get('ecosystem');
-      const name = url.searchParams.get('name')?.toLowerCase() ?? null;
-      const ruleId = url.searchParams.get('ruleId');
-      const linePresence = url.searchParams.get('linePresence');
-      if (url.searchParams.get('view') !== 'report-v1') return json({ errorCode: 'INVALID_REPORT_QUERY' }, 400);
-      if (kind === 'vuln' && offset > 0 && failNext) {
+      if (url.pathname === `${reportApi}/vuln` && url.searchParams.has('cursor') && failNext) {
         failNext = false;
         await transientFailure.promise;
         return json({ errorCode: 'SCAN_UNAVAILABLE' }, 503);
       }
-      const selected = kind === 'vuln' ? findings.filter(row => !severity || severity.includes(row.severity)) : kind === 'sbom' ? components.filter(row => (!ecosystem || row.ecosystem === ecosystem) && (!name || row.name.includes(name))) : secrets.filter(row => (!ruleId || row.ruleId === ruleId) && (!linePresence || (linePresence === 'known') === (row.line !== null)));
-      if (kind === 'vuln') {
-        const rank = { LOW: 1, HIGH: 3, CRITICAL: 4 };
-        selected.sort((a, b) => ((rank[(a as typeof findings[number]).severity as keyof typeof rank] ?? 0) - (rank[(b as typeof findings[number]).severity as keyof typeof rank] ?? 0)) * (sort === 'severity:desc' ? -1 : 1));
-      }
-      const rows = selected.slice(offset, offset + limit);
-      const pageMeta = { version: 1, limit, offset, returnedCount: rows.length, totalCount: 30, matchedCount: selected.length, sort,
-        filters: kind === 'vuln' ? { severity } : kind === 'sbom' ? { ecosystem, name } : { ruleId, linePresence } };
-      const nextCursor = offset + rows.length < selected.length ? cursorFor(offset + rows.length) : null;
-      if (kind === 'results') return json({ findings: rows, nextCursor, coverage: coverage('secret'), page: pageMeta });
-      return json({ outcome: 'checked', coverage: 'image', image, platform: 'linux/amd64', scannerVersion: 'synthetic', checkedAt,
-        ...(kind === 'sbom' ? { componentCount: 30, components: rows, os: { name: 'alpine', version: '3.21' } } : { findingCount: 30, findings: rows }), nextCursor, page: pageMeta });
+      return fulfillReportPage(route, url);
     });
     await page.goto(reportPath);
     const tabs = reportTabs(page);
@@ -237,7 +263,7 @@ for (const width of [320, 375, 1024, 1280, 1440]) {
     const secret = findingsPanel.getByRole('region', { name: 'Возможные секреты', exact: true });
     await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
     await expect(cve.getByText('CVE-2026-1000', { exact: true })).toBeVisible();
-    await sbom.getByText(/Состав образа · найти пакет и его версию/).click();
+    await sbom.getByText('Пакеты образа (SBOM)', { exact: true }).click();
     await expect(sbom.getByText('package-00', { exact: true })).toBeVisible();
     await expect(secret.getByText(/Действующие ключи отзовите/)).toHaveCount(1);
     const firstSecret = secret.getByRole('listitem').filter({ hasText: '№ 1 на этой странице' });
@@ -254,9 +280,9 @@ for (const width of [320, 375, 1024, 1280, 1440]) {
     } finally {
       transientFailure.release();
     }
-    await expect(cve.getByRole('alert')).toContainText('Показана предыдущая подтверждённая страница');
+    await expect(notifications(page).getByText(/Не удалось загрузить страницу/)).toBeVisible();
     await expect(cve.getByText('Строки 1–7', { exact: true })).toBeVisible();
-    await cve.getByRole('button', { name: 'Повторить загрузку Уязвимости', exact: true }).click();
+    await next.click();
     await expect(cve.getByText('Строки 8–14', { exact: true })).toBeVisible();
     await expect(top.getByRole('button', { name: 'Страница 2', exact: true })).toHaveAttribute('aria-current', 'page');
     await top.getByRole('button', { name: 'Страница 5', exact: true }).click();
@@ -323,7 +349,8 @@ for (const width of [320, 375, 1024, 1280, 1440]) {
     await secret.getByText('Фильтры и сортировка · Возможные секреты', { exact: true }).click();
     await secret.getByLabel('Код правила', { exact: true }).fill('NO_MATCH');
     await secret.getByRole('button', { name: 'Найти по правилу', exact: true }).click();
-    await expect(secret.getByText('По выбранному фильтру находок нет.', { exact: true })).toBeVisible();
+    await expect(secret.getByText('Совпадений во всём отчёте Возможные секреты: 0', { exact: true })).toBeVisible();
+    await expect(secret.getByRole('listitem')).toHaveCount(0);
     await expect(secret.getByText('Полный итог Возможные секреты: 30', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({ path: testInfo.outputPath(`report-${width}.png`), fullPage: true });
@@ -334,14 +361,166 @@ for (const width of [320, 375, 1024, 1280, 1440]) {
     await expect(cve.getByText('CVE-2026-1000', { exact: true })).toBeVisible();
     revoked = true;
     await next.click();
-    await expect(cve.getByRole('alert')).toContainText('Доступ к отчёту утрачен');
+    await expect(notifications(page).getByText(/Доступ к отчёту утрачен/)).toBeVisible();
     await expect(cve.getByText('CVE-2026-1000', { exact: true })).toHaveCount(0);
     await expect(cve.getByRole('navigation')).toHaveCount(0);
+    await expect(secret.getByText('Строки 1–25', { exact: true })).toBeVisible();
+    await expect(sbom.getByText('package-00', { exact: true })).toHaveCount(1);
     expect(errors).toEqual([]);
     expect(requests.every(request => request.method === 'GET')).toBe(true);
     await testInfo.attach('synthetic-requests', { body: JSON.stringify(requests), contentType: 'application/json' });
   });
 }
+
+const reportOwner = { id: 'report-session-fixture', email: 'report-session@example.invalid' };
+const reportPassword = 'Fixture-password-2026';
+const unauthorized = { errorCode: 'UNAUTHORIZED' };
+const cveSection = (page: Page) => page.getByRole('region', { name: 'Результаты Уязвимости', exact: true });
+const sbomSection = (page: Page) => page.getByRole('group', { name: 'Пакеты SBOM', exact: true });
+const nextCvePage = (page: Page) => cveSection(page)
+  .getByRole('navigation', { name: 'Пагинация Уязвимости · сверху', exact: true })
+  .getByRole('button', { name: 'Следующая страница', exact: true });
+const isCveContinuation = (url: URL) => url.pathname === `${reportApi}/vuln` && url.searchParams.has('cursor');
+type ReportReply = (route: Route, url: URL, sessionIsCurrent: () => boolean) => Promise<void> | undefined;
+
+async function mockReportSession(page: Page, baseURL: string | undefined, reply: ReportReply) {
+  let session: symbol | null = Symbol();
+  await page.route('**/*', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (url.origin !== baseURL) return route.abort();
+    if (!path.startsWith('/api/')) return route.continue();
+    if (request.method() === 'POST' && path === '/api/v1/auth/logout') {
+      session = null;
+      return route.fulfill({ status: 204 });
+    }
+    if (request.method() === 'POST' && path === '/api/v1/auth/login') {
+      const { email, password } = request.postDataJSON();
+      if (session || email !== reportOwner.email || password !== reportPassword) return route.abort();
+      session = Symbol();
+      return reportJson(route, reportOwner);
+    }
+    if (request.method() !== 'GET') return route.abort();
+    if (!session) return reportJson(route, unauthorized, 401);
+    if (path === '/api/v1/auth/me') return reportJson(route, reportOwner);
+    if (path === '/api/v1/auth/report-preferences')
+      return reportJson(route, { subject: reportOwner.id, language: 'original', autoSummary: false, revision: null });
+    if (path === reportApi) return reportJson(route, status);
+    if (path.startsWith(`${reportApi}/`) && !path.includes('/llm/')) {
+      const requestSession = session;
+      return reply(route, url, () => session === requestSession) ?? fulfillReportPage(route, url);
+    }
+    return reportJson(route, { errorCode: 'FIXTURE_ROUTE_ONLY' }, 503);
+  });
+  return () => { session = null; };
+}
+
+test('report-page 401 hides sibling data and aborts a pending SBOM export on session expiry', async ({ page, baseURL }) => {
+  const exportResponse = gate();
+  let exportRequest: Request | undefined;
+  let exportResponseSent = false;
+  const downloads: string[] = [];
+  page.on('download', download => downloads.push(download.suggestedFilename()));
+  const expireSession = await mockReportSession(page, baseURL, (route, url) => {
+    if (url.pathname !== `${reportApi}/sbom` || url.searchParams.get('limit') !== '50') return;
+    exportRequest = route.request();
+    // This request was accepted while the session was valid; hold its successful response.
+    return exportResponse.promise.then(async () => {
+      await fulfillReportPage(route, url);
+      exportResponseSent = true;
+    });
+  });
+
+  try {
+    await page.goto(reportPath);
+    await expect(cveSection(page).getByText('CVE-2026-1000', { exact: true })).toBeVisible();
+    const sbom = sbomSection(page);
+    await sbom.getByText('Пакеты образа (SBOM)', { exact: true }).click();
+    await expect(sbom.getByText('package-00', { exact: true })).toBeVisible();
+    const secretRow = page.getByText('ID: secret-0', { exact: true });
+    await expect(secretRow).toHaveCount(1);
+    await sbom.getByRole('button', { name: 'Скачать полный SBOM (JSON)', exact: true }).click();
+    await expect(sbom.getByRole('button', { name: 'Готовим SBOM…', exact: true })).toBeDisabled();
+    await expect.poll(() => !!exportRequest).toBe(true);
+
+    expireSession();
+    const rejectedPage = page.waitForResponse(response => response.status() === 401 && isCveContinuation(new URL(response.url())));
+    await nextCvePage(page).click();
+    await rejectedPage;
+    await expect(page).toHaveURL('/login');
+    expect(await page.evaluate(() => history.state?.usr?.returnTo)).toBe(reportPath);
+    await expect(reportTabs(page)).toHaveCount(0);
+    await expect(secretRow).toHaveCount(0);
+    await expect(page.getByText('package-00', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('CVE-2026-1000', { exact: true })).toHaveCount(0);
+    await expect.poll(() => exportRequest?.failure()?.errorText).toBe('net::ERR_ABORTED');
+  } finally {
+    exportResponse.release();
+  }
+  await expect.poll(() => exportResponseSent).toBe(true);
+  expect(downloads).toEqual([]);
+});
+
+test('a delayed report-page 401 cannot retire a reopened report after signing back in as the same owner', async ({ page, baseURL }) => {
+  const lateDenial = gate();
+  let oldPageRequest: Request | undefined;
+  let denialSent = false;
+  await mockReportSession(page, baseURL, (route, url, sessionIsCurrent) => {
+    if (oldPageRequest || !isCveContinuation(url)) return;
+    oldPageRequest = route.request();
+    return lateDenial.promise.then(async () => {
+      expect(sessionIsCurrent()).toBe(false);
+      await reportJson(route, unauthorized, 401);
+      denialSent = true;
+    });
+  });
+
+  try {
+    await page.goto(reportPath);
+    await nextCvePage(page).click();
+    await expect.poll(() => !!oldPageRequest).toBe(true);
+    await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+    await expect(page).toHaveURL('/login');
+    await expect(page.getByRole('heading', { name: 'Вход', level: 1 })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL('/login');
+    await expect(page.getByRole('heading', { name: 'Вход', level: 1 })).toBeVisible();
+    expect(await page.evaluate(() => history.state?.usr?.returnTo)).toBe(reportPath);
+    await expect(page.getByText('CVE-2026-1000', { exact: true })).toHaveCount(0);
+    await expect.poll(() => oldPageRequest?.failure()?.errorText).toBe('net::ERR_ABORTED');
+
+    await page.getByLabel('Email', { exact: true }).fill(reportOwner.email);
+    await page.getByLabel('Пароль', { exact: true }).fill(reportPassword);
+    await page.getByRole('button', { name: 'Войти', exact: true }).click();
+    await expect(page).toHaveURL(reportPath);
+    await expect(cveSection(page).getByText('CVE-2026-1000', { exact: true })).toBeVisible();
+  } finally {
+    lateDenial.release();
+  }
+  await expect.poll(() => denialSent).toBe(true);
+  await nextCvePage(page).click();
+  await expect(cveSection(page).getByText('Строки 8–14', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('report-page 404 clears only that pager and leaves sibling paging usable', async ({ page, baseURL }) => {
+  await mockReportSession(page, baseURL, (route, url) =>
+    isCveContinuation(url) ? reportJson(route, { errorCode: 'NOT_FOUND' }, 404) : undefined,
+  );
+  await page.goto(reportPath);
+  await nextCvePage(page).click();
+  const cve = cveSection(page);
+  await expect(notifications(page).getByText(/Доступ к отчёту утрачен/)).toBeVisible();
+  await expect(cve.getByText('CVE-2026-1000', { exact: true })).toHaveCount(0);
+  await expect(cve.getByRole('navigation')).toHaveCount(0);
+
+  const sbom = sbomSection(page);
+  await sbom.getByText('Пакеты образа (SBOM)', { exact: true }).click();
+  await sbom.getByRole('button', { name: 'Далее · Пакеты · сверху', exact: true }).click();
+  await expect(sbom.getByText('package-25', { exact: true })).toBeVisible();
+  await expect(page.getByText('ID: secret-0', { exact: true })).toHaveCount(1);
+});
 
 for (const width of [320, 375, 1280]) {
   const capacityFailure = width === 320;
@@ -476,9 +655,10 @@ for (const width of [320, 375, 1280]) {
     await expect(summaryTab).toHaveAttribute('aria-selected', 'true');
     await expect(page).toHaveURL(`${reportPath}#scan-tab-ai`);
     await expect(page.getByRole('tabpanel')).toHaveCount(1);
+    const errorToast = page.locator('[data-sonner-toast][data-type="error"][data-removed="false"] [data-title]');
     const assertPhase = async (phase: string, label: string) => {
       await expect(panel.locator('[data-phase]')).toHaveAttribute('data-phase', phase);
-      await expect(panel.getByRole('status')).toHaveText(`Готовим разбор… ${label}`);
+      await expect(panel.getByRole('status')).toHaveText(label);
       const progress = panel.getByRole('progressbar', { name: 'Подготовка ИИ-отчёта' });
       await expect(progress).toBeVisible();
       await expect(progress).not.toHaveAttribute('value');
@@ -491,7 +671,7 @@ for (const width of [320, 375, 1280]) {
     const summarySkeleton = panel.locator('[data-summary-loading]');
     await expect(summarySkeleton).toBeVisible();
     await expect(summarySkeleton.locator('span').first()).toHaveCSS('height', '16px');
-    await expect(panel.getByRole('alert')).toHaveCount(0);
+    await expect(errorToast).toHaveCount(0);
     expect(posts).toBe(0);
     initial.release();
     await assertPhase('recovery', 'Ищем сохранённый разбор');
@@ -503,20 +683,22 @@ for (const width of [320, 375, 1280]) {
     await coverageTab.click();
     await expect(coverageTab).toHaveAttribute('aria-selected', 'true');
     await expect(panel).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Отменить разбор', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Отменить ожидание', exact: true })).toHaveCount(0);
     await summaryTab.click();
     await assertPhase('generation', 'Модель готовит рекомендации');
     expect(contextReads).toBe(readsDuringGeneration);
     expect(posts).toBe(1);
     await page.screenshot({ path: testInfo.outputPath(`summary-generation-${width}.png`), fullPage: true });
     generation[0].release();
-    await expect(panel.getByRole('alert')).toHaveText(capacityFailure
-      ? 'Хранилище ИИ-разборов заполнено. Находки сканеров доступны.'
-      : 'Ответ ИИ не прошёл проверку достоверности или формата и не показан. Исходные находки сохранены; можно повторить разбор вручную.');
-    await expect(panel).not.toContainText('private-provider-detail');
+    const failure = capacityFailure
+      ? 'Хранилище ИИ-разборов заполнено. Обратитесь к оператору.'
+      : 'Ответ ИИ не прошёл проверку.';
+    await expect(errorToast).toHaveText(failure);
+    await expect(panel).not.toContainText(failure);
+    await expect(page.locator('body')).not.toContainText('private-provider-detail');
     await expect(panel.getByText('ИИ-разбор готов')).toHaveCount(0);
     await expect(panel.getByRole('progressbar')).toHaveCount(0);
-    const retry = page.getByRole('button', { name: 'Повторить разбор', exact: true });
+    const retry = page.getByRole('button', { name: 'Создать ИИ-разбор', exact: true });
     await findingsTab.click();
     await expect(retry).toHaveCount(0);
     const secretResults = page.getByRole('region', { name: 'Возможные секреты', exact: true });
@@ -529,19 +711,22 @@ for (const width of [320, 375, 1280]) {
       const details = panel.locator('details.scan-summary-panel__diagnostics');
       await expect(details).not.toHaveAttribute('open', '');
       await details.locator('summary').click();
-      await expect(retry).toBeVisible();
-      await expect(retry).toHaveAccessibleDescription(/может отправить новый запрос/);
+      await expect(retry).toHaveCount(0);
+      await expect(details).toContainText('Запрос уже мог быть обработан.');
       await details.locator('summary').click();
       await panel.getByRole('button', { name: 'Проверить сохранённый разбор' }).click();
       await expect(summarySkeleton).toBeVisible();
-      await expect(panel.getByRole('alert')).toHaveCount(0);
+      await expect(errorToast).toHaveCount(0);
       await expect.poll(() => summaryReads).toBe(2);
       expect(posts).toBe(1);
       savedCheck.release();
       await expect(panel.getByText(/Сохранённого ИИ-разбора пока нет/)).toBeVisible();
+      await expect(panel.getByRole('button', { name: 'Проверить сохранённый разбор' })).toHaveCount(0);
       await panel.getByRole('button', { name: 'Создать ИИ-разбор', exact: true }).click();
     } else {
       await expect(retry).toBeEnabled();
+      await expect(retry).toHaveAccessibleDescription(/может отправить новый запрос/);
+      await expect(panel.getByRole('button', { name: 'Проверить сохранённый разбор' })).toHaveCount(0);
       expect(posts).toBe(1);
       await page.screenshot({ path: testInfo.outputPath(`summary-failure-${width}.png`), fullPage: true });
       await retry.click();
@@ -549,7 +734,7 @@ for (const width of [320, 375, 1280]) {
     await assertPhase('generation', 'Модель готовит рекомендации');
     expect(posts).toBe(2);
     generation[1].release();
-    await assertPhase('verification', 'Проверяем источники и готовим результат');
+    await assertPhase('verification', 'Проверяем источники');
     await expect.poll(() => sourceReads).toBe(1);
     await page.screenshot({ path: testInfo.outputPath(`summary-verification-${width}.png`), fullPage: true });
     verification.release();
@@ -628,12 +813,12 @@ for (const action of ['keep', 'move', 'terminal'] as const) {
     await expect(repositorySearch).toBeEditable();
     interacting = true;
     await repositorySearch.fill('alpine');
-    const repositoryOption = page.getByRole('option', { name: 'library/alpine Выбрать версию', exact: true });
+    const repositoryOption = page.getByRole('option', { name: 'library/alpine', exact: true });
     await expect(repositoryOption).toBeVisible();
     await expect(repositorySearch).toHaveValue('alpine');
     await repositoryOption.click();
     const search = page.getByRole('combobox', { name: 'Версия образа (тег)', exact: true });
-    const selected = page.getByRole('option', { name: 'proof-1 Проверить доступность этой версии', exact: true });
+    const selected = page.getByRole('option', { name: 'proof-1', exact: true });
     await selected.click();
     await expect(search).toHaveValue('proof-1');
     await expect(search).toBeFocused();
@@ -651,14 +836,14 @@ for (const action of ['keep', 'move', 'terminal'] as const) {
     } finally {
       release();
     }
-    await expect(page.getByRole('option', { name: 'proof-2 Проверить доступность этой версии', exact: true })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'proof-2', exact: true })).toBeVisible();
     await expect(selected).toHaveAttribute('aria-selected', 'true');
     expect(cursors).toEqual(['a'.repeat(48)]);
     if (action === 'keep') await expect(more).toBeFocused();
     else if (action === 'move') await expect(search).toBeFocused();
     else {
       await expect(more).toHaveCount(0);
-      await expect(page.getByRole('status', { name: 'Состояние поиска Docker Hub', exact: true })).toBeFocused();
+      await expect(search).toBeFocused();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
     expect(unexpected).toEqual([]);

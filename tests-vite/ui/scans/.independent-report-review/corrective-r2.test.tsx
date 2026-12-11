@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
 import { parseReportQuery, ReportViewError } from '../../../../server/api/src/scans/report-query';
 import { pageSbom, pageSecrets, pageVuln } from '../../../../server/api/src/scans/report-page';
 import { parseCurrentResults, parseCurrentSbom, parseCurrentVuln, parseCurrentStatus, BROWSER_SCANS_PATH } from '@/shared/api/scans/scanTransport';
@@ -12,10 +13,14 @@ import { fingerprintReportRows } from '@/features/scans/report/model/reportRowFi
 // R2 positive corrective assertions. No import/execution of R1 observed-defect tests.
 // Only pure backend query/page + local frontend schema/UI; never ledger/runtime/env/real HTTP.
 beforeEach(() => {
+  vi.spyOn(toast, 'error');
   vi.stubGlobal('fetch', vi.fn(() => { throw Error('Unexpected network request'); }));
   for (const name of ['XMLHttpRequest', 'WebSocket', 'EventSource']) vi.stubGlobal(name, class { constructor() { throw Error('Network forbidden'); } });
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+async function expectPageToast(message: string) {
+  await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith(message, { closeButton: true }));
+}
 const context = { subject: 'independent-r2', scanId: '10000000-0000-4000-8000-000000000001' };
 const image = `registry-1.docker.io/library/alpine@sha256:${'a'.repeat(64)}`;
 const metadata = { image, platform: 'linux/amd64', scannerVersion: '0.69.3', checkedAt: '2026-01-02T00:00:00.000Z' };
@@ -96,7 +101,7 @@ it('R4 corrected: actual-page overlap strictly clears data/navigation and recove
   });
   await screen.findByText('vuln-000');
   fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE · сверху' }));
-  await screen.findByRole('alert');
+  await expectPageToast('CVE: Не удалось подтвердить страницу отчёта.');
   expect(screen.queryByText('vuln-000')).toBeNull();
   expect(screen.queryAllByRole('navigation')).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку CVE' }));
@@ -131,7 +136,7 @@ it('R5 archive parity: decoded archive-shaped status rejects mismatched supplied
   }));
   const transport = createAuthorizedScanTransport({ subject: context.subject, currentSubject: () => context.subject });
   render(<ScanReportSections status={status} transport={transport} scope={['independent-r2-archive']} demo={false} filter="all" onResetFilter={() => {}} />);
-  await screen.findByRole('alert');
+  await expectPageToast('Возможные секреты: Не удалось подтвердить страницу отчёта.');
   expect(screen.queryByText('ID: secret-0-0')).toBeNull();
   expect(screen.queryAllByRole('navigation')).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку Возможные секреты' }));
@@ -158,14 +163,16 @@ for (const mode of ['403', 'session'] as const) {
     fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE · сверху' }));
     await screen.findByText('vuln-005');
     fireEvent.click(screen.getByRole('button', { name: 'Назад · CVE · сверху' }));
-    await screen.findByText(/Сохранён прежний подтверждённый снимок/);
+    await expectPageToast('CVE: Содержимое отчёта изменилось. Начните с первой страницы.');
+    expect(screen.getByText('Показана предыдущая страница')).toBeTruthy();
     expect(screen.queryByText('vuln-005')).not.toBeNull();
     expect((screen.getByRole('button', { name: 'Далее · CVE · сверху' }) as HTMLButtonElement).disabled).toBe(true);
     if (mode === 'session') subject = 'other-synthetic';
     fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку CVE' }));
-    await waitFor(() => expect(screen.queryByText('vuln-005')).toBeNull());
+    await expectPageToast('CVE: Доступ к отчёту утрачен.');
+    expect(screen.queryByText('vuln-005')).toBeNull();
     expect(screen.queryAllByRole('navigation')).toHaveLength(0);
-    expect(screen.queryByText(/Сохранён прежний подтверждённый снимок/)).toBeNull();
+    expect(screen.queryByText('Показана предыдущая страница')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Повторить загрузку CVE' })).toBeNull();
     expect(calls).toBe(mode === 'session' ? 3 : 4);
   });

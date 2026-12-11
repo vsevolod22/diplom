@@ -34,14 +34,13 @@ export function CveDelta({
       ) : null}
       {result.delta ? (
         <>
-          <p>
-            {reevaluating
-              ? 'Digest сборки один и тот же, релизы базы различаются. Ниже — различия между отчётами, а не изменения образа.'
-              : 'Сравниваются записи «CVE × пакет», а не число уникальных CVE.'}
-          </p>
+          <details className="scan-compare__group">
+            <summary>Как сравниваются CVE</summary>
+            <p>Запись — пара «CVE × пакет».{reevaluating ? ' Релизы базы CVE различаются.' : ''}</p>
+          </details>
           <div>
             <DeltaGroup
-              label={reevaluating ? 'Только в B' : 'Появилось'}
+              label="Только в B"
               rows={result.delta.added}
               render={({ row }) => (
                 <>
@@ -51,7 +50,7 @@ export function CveDelta({
               )}
             />
             <DeltaGroup
-              label={reevaluating ? 'Только в A' : 'Больше не обнаружено'}
+              label="Только в A"
               rows={result.delta.removed}
               render={({ row }) => (
                 <>
@@ -61,7 +60,7 @@ export function CveDelta({
               )}
             />
             <DeltaGroup
-              label={reevaluating ? 'В обоих отчётах' : 'Сохранилось'}
+              label="В обоих отчётах"
               rows={[...result.delta.changed, ...result.delta.unchanged]}
               render={({ before, after }) => (
                 <>
@@ -92,10 +91,9 @@ export function CveDelta({
           </div>
           {result.excluded.some(Boolean) ? (
             <p>
-              Другие advisory ID не входят в дельту CVE: A — {result.excluded[0]}, B — {result.excluded[1]}.
+              Исключены записи без CVE: A — {result.excluded[0]}, B — {result.excluded[1]}.
             </p>
           ) : null}
-          {!reevaluating ? <p>«Больше не обнаружено» не означает «исправлено».</p> : null}
         </>
       ) : (
         <p>

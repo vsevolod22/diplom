@@ -1,20 +1,11 @@
-import type { RefCallback } from 'react';
-import type { PaidDisclosure } from '@/shared/api/scans/llmPublicContract';
 import type { SummaryError, SummaryFailureDiagnostic } from '@/shared/api/scans/llmSummaryClient';
-import { Button } from '@/shared/ui/actions/Button';
-import { PaidProviderDisclosure } from '../PaidProviderDisclosure/PaidProviderDisclosure';
 
 type Props = {
   postFailure: SummaryFailureDiagnostic | null;
-  capacityError: { code: SummaryError['code']; message: string } | null;
-  capacityRetry: {
-    paidDisclosure: PaidDisclosure | null;
-    buttonRef: RefCallback<HTMLButtonElement>;
-    onRetry: () => void;
-  } | null;
+  capacityError: SummaryError | null;
 };
 
-export function SummaryDiagnostics({ postFailure, capacityError, capacityRetry }: Props) {
+export function SummaryDiagnostics({ postFailure, capacityError }: Props) {
   return (
     <details className="scan-summary-panel__diagnostics">
       <summary>Технические сведения запроса summary</summary>
@@ -22,7 +13,6 @@ export function SummaryDiagnostics({ postFailure, capacityError, capacityRetry }
       {postFailure?.errorCode || capacityError ? (
         <p>Код сервера: {postFailure?.errorCode ?? capacityError?.code}</p>
       ) : null}
-      {capacityError ? <p>{capacityError.message}</p> : null}
       {postFailure?.providerStatus !== undefined ? (
         <p>HTTP провайдера: {postFailure.providerStatus}</p>
       ) : null}
@@ -33,31 +23,10 @@ export function SummaryDiagnostics({ postFailure, capacityError, capacityRetry }
           Этап и причина: {postFailure.phase} / {postFailure.reason}
         </p>
       ) : null}
-      {postFailure ? <p>
-        Проверенный результат не получен. Запрос уже мог быть обработан. Браузер не повторяет POST
-        автоматически. Для ModuleAPI сервер может выполнить одну автоматическую попытку исправления
-        формата только при content / invalid_json, но не при HTTP-ошибках (включая 429), сетевых или
-        других сбоях. Эти сведения не подтверждают, была ли такая попытка. Проверка сохранённого разбора
-        через GET не восстанавливает причину этой ошибки.
-      </p> : null}
-      {capacityRetry ? (
-        <div className="scan-summary-panel__capacity-retry">
-          <p id="scan-summary-capacity-retry-help">
-            Кнопка «Повторить разбор» может отправить новый запрос. Предыдущий запрос уже мог быть обработан.
-          </p>
-          {capacityRetry.paidDisclosure ? (
-            <div id="scan-summary-provider-terms"><PaidProviderDisclosure disclosure={capacityRetry.paidDisclosure} /></div>
-          ) : null}
-          <Button
-            ref={capacityRetry.buttonRef}
-            variant="secondary"
-            type="button"
-            aria-describedby={capacityRetry.paidDisclosure ? 'scan-summary-capacity-retry-help scan-summary-provider-terms' : 'scan-summary-capacity-retry-help'}
-            onClick={capacityRetry.onRetry}
-          >
-            Повторить разбор
-          </Button>
-        </div>
+      <p>Запрос уже мог быть обработан. Браузер не повторяет отправку автоматически.</p>
+      {capacityError ? <p>Сохранённые данные не удалены.</p> : null}
+      {postFailure?.phase === 'content' && postFailure.reason === 'invalid_json' ? (
+        <p>Эта ошибка не показывает, была ли попытка исправить формат ответа.</p>
       ) : null}
     </details>
   );

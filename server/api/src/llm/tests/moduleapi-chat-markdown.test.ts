@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MODULEAPI_MODEL, MODULEAPI_PROMPTS, createModuleApiPolicy } from '../moduleapi-policy.js';
-import { moduleApiChatNarrative, moduleApiResponseFormat } from '../moduleapi-chat-format.js';
+import {
+  MODULEAPI_CHAT_PATTERN, MODULEAPI_SOURCE_CHAT_PATTERN, moduleApiChatNarrative, moduleApiResponseFormat,
+} from '../moduleapi-chat-format.js';
 import { openAiResponseFormat } from '../openai-response-contract.js';
 import { OPENAI_PROMPTS } from '../openai-prompts.js';
 import { prepareModuleApiChat, validateModuleApiPreparedReply } from '../moduleapi-prepared-request.js';
@@ -41,6 +43,18 @@ test('Markdown layout never bypasses technical alphabet, safety, source or lengt
     assert.throws(() => validateModuleApiPreparedReply(request, policy, value));
   }
 });
+test('source chat permits cited CVE/package/version text while image chat keeps its strict alphabet', () => {
+  const concrete = 'CVE-2025-0001 в пакете example-package 1.0.0; обновите до 1.0.1 и проверьте повторно.';
+  assert.equal(moduleApiChatNarrative(concrete), false);
+  assert.equal(moduleApiChatNarrative(concrete, true), true);
+  assert.notEqual(MODULEAPI_SOURCE_CHAT_PATTERN, MODULEAPI_CHAT_PATTERN);
+  const source = moduleApiResponseFormat('chat', true);
+  const image = moduleApiResponseFormat('chat');
+  assert.equal((source.json_schema.schema.properties.text as { pattern: string }).pattern, MODULEAPI_SOURCE_CHAT_PATTERN);
+  assert.equal((image.json_schema.schema.properties.text as { pattern: string }).pattern, MODULEAPI_CHAT_PATTERN);
+  assert.notDeepEqual(source, image);
+});
+
 test('ModuleAPI policy hash covers the Markdown schema and independent chat prompt', () => {
   const { policy } = prepared();
   const legacy = createModuleApiPolicy({ ...openAiSettings, model: MODULEAPI_MODEL, retention: 'unknown',

@@ -5,11 +5,12 @@ import { validChatText } from '@/shared/api/scans/llmChatContract';
 import { utf8Bytes } from '@/shared/api/scans/vulnAdvisory';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
 import { identifierCountsTotal } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
-import { REMEDIATION_SCANNER_DISCLOSURE } from '@/shared/api/scans/llmPublicContract';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { Alert } from '@/shared/ui/feedback/Alert';
 import { Button } from '@/shared/ui/actions/Button';
 import { ScanInfoDialog } from '@/shared/ui/dialogs/ScanInfoDialog';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
+import { AgreementLink } from '@/shared/ui/navigation/AgreementLink';
 
 import type { ReportSourceNavigate } from '@/features/report-sources/navigation';
 import { SafeMarkdown } from '@/shared/ui/safe-markdown';
@@ -19,22 +20,21 @@ import { SCAN_CHAT_INPUT_BYTE_LIMIT } from '../../model/scanChatInputFeedback';
 import {
   coverageLabel,
   coverageReason,
-  formatChatProviderCost,
-  formatChatProviderRetention,
   readinessMessages,
 } from '../../model/chatPresentation';
-import { ChatConsentDetails, ChatConsentPrompt } from '../ChatConsentPrompt/ChatConsentPrompt';
+import { ChatConsentDetails, ChatConsentPrompt, ChatSendTerms } from '../ChatConsentPrompt/ChatConsentPrompt';
 import { ChatSourceList } from '../ChatSourceList/ChatSourceList';
 import type { useScanChat } from '../../model/useScanChat';
 
 const ChatMarkdownComposer = lazy(() => import('../ChatMarkdownComposer/ChatMarkdownComposer').then(module => ({ default: module.ChatMarkdownComposer })));
 
 type ChatViewProps = ReturnType<typeof useScanChat> & {
+  visible: boolean;
   onNavigateSource?: ReportSourceNavigate;
 };
 
-export function ChatView({ status, snapshot, readiness, question, outgoingQuestion, pending,
-  message, operation, available, current, refresh, mutate, setQuestion,
+export function ChatView({ status, snapshot, readiness, question, outgoingQuestion, pending, visible,
+  feedback, operation, available, current, refresh, mutate, setQuestion,
   questionInput, chatContent, followLatest, onNavigateSource,
   context, questionFeedback, questionInvalid, needsReadiness,
   generationAllowed, connection, consentKey, consentStatus, acceptConsent, recheckConsent, legacyBlocked }: ChatViewProps) {
@@ -51,6 +51,12 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
     .filter((label) => label !== connectionText) ?? [];
   const feedbackIds = `scan-chat-input-help scan-chat-input-count${questionInvalid ? ' scan-chat-input-error' : ''}`;
   const composerDescription = showComposerNotice ? `${feedbackIds} ${noticeId}` : feedbackIds;
+  const consentError = consentStatus === 'save-error'
+    ? 'Не удалось сохранить согласие. Вопрос не отправлен.'
+    : consentStatus === 'read-error' ? 'Не удалось проверить согласие.' : null;
+  useErrorToast(visible && current() && !pending
+    ? consentError ?? (feedback?.tone === 'error' ? feedback.message : null)
+    : null);
   return (
     <section
       id="scan-report-chat"
@@ -67,7 +73,7 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
 
       {['partial', 'failed', 'cancelled'].includes(status.state) ? (
         <p className="scan-chat-report-note">
-          Проверка {status.state === 'partial' ? 'частичная' : status.state === 'failed' ? 'с ошибкой' : 'отменена'}: чат использует только сохранённые результаты. Непроверенное — не отсутствие проблем.
+          ИИ может ошибаться. Проверяйте ответы по источникам и отчёту.
         </p>
       ) : null}
 
@@ -81,18 +87,15 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
       ) : null}
       {snapshot && pending && operation === 'read' ? (
         <Alert tone="warning">
-          Показана предыдущая подтверждённая история. Данные могут быть устаревшими: обновление ещё не
-          завершено. Отправка вопроса и подготовка повтора недоступны до проверки.
+          До конца проверки показана предыдущая история. Отправка приостановлена.
         </Alert>
       ) : null}
-      {message ? (
+      {feedback?.tone === 'status' ? <p role="status">{feedback.message}</p> : null}
+      {feedback?.tone === 'error' && !snapshot && !pending ? (
         <div className="scan-chat-feedback">
-          <Alert role="alert" tone="warning">{message}</Alert>
-          {!snapshot && !pending ? (
-            <Button type="button" variant="secondary" disabled={!current()} onClick={refresh}>
-              Повторить загрузку
-            </Button>
-          ) : null}
+          <Button type="button" variant="secondary" disabled={!current()} onClick={refresh}>
+            Повторить загрузку
+          </Button>
         </div>
       ) : null}
       {snapshot && context ? (
@@ -132,11 +135,12 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
                 <div className="scan-chat-turn-status" role="status">
                   <p>{turn.state === 'pending'
                     ? 'Запрос ещё выполняется. Обновите историю позже.'
-                    : 'Ответ не подтверждён. Проверьте историю перед повторной отправкой.'}</p>
-                  {turn.state !== 'pending' ? (
+                    : 'Ответ не подтверждён.'}</p>
+                  {turn.state !== 'pending' && question !== turn.question ? (
                     <Button
                       type="button"
                       variant="secondary"
+                      aria-describedby={`chat-draft-${turn.id}`}
                       disabled={!available || !generationAllowed}
                       onClick={() => {
                         setQuestion(turn.question);
@@ -146,7 +150,9 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
                       Подготовить повтор вопроса
                     </Button>
                   ) : null}
-                  {turn.state !== 'pending' ? <small>Только черновик. Повторная отправка — отдельным действием.</small> : null}
+                  {turn.state !== 'pending' && question !== turn.question ? (
+                    <small id={`chat-draft-${turn.id}`} className="scan-chat-sr-only">Вернуть черновик без отправки.</small>
+                  ) : null}
                 </div>
               )}
             </article>
@@ -174,14 +180,14 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
       >
         {!showComposerNotice ? null : legacyBlocked ? (
           <p id="scan-chat-send-help" className="scan-chat-paid-notice" role="status">
-            Сервер не поддерживает проверку сохранённого согласия. История доступна; отправка недоступна.
+            Чат доступен только для чтения: сервер не поддерживает проверку согласия.
           </p>
         ) : disclosure && requiresSavedConsent ? (
           consentStatus === 'checking' || consentStatus === 'read-error' ? (
             <div className="mb-2 text-sm">
               <p id="scan-chat-send-help" role="status">
                 {consentStatus === 'checking' ? 'Проверяем сохранённое согласие…'
-                  : 'Не удалось проверить согласие. Отправка недоступна.'}
+                  : 'Отправка недоступна без согласия.'}
               </p>
               {consentStatus === 'read-error' ? (
                 <Button type="button" variant="secondary" disabled={!available} onClick={recheckConsent}>
@@ -191,25 +197,14 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
             </div>
           ) : (
             <ChatConsentPrompt key={consentKey} disclosure={disclosure}
-              saving={consentStatus === 'saving'} saveFailed={consentStatus === 'save-error'}
+              saving={consentStatus === 'saving'}
               disabled={!available} onAccept={() => {
                 acceptConsent();
                 questionInput.current?.focus();
               }} />
           )
         ) : disclosure ? (
-          <p id="scan-chat-send-help" className="scan-chat-paid-notice">
-            Отправка кнопкой или Enter — согласие на передачу провайдеру {disclosure.provider}
-            {disclosure.provider === 'OpenRouter' ? ` (${disclosure.providers.join(', ')})` : ''}:
-            очищенный вопрос, история сообщений пользователя и принятые решения, выбранные находки и полное покрытие проверок
-            {disclosure.data === REMEDIATION_SCANNER_DISCLOSURE ? ', имена пакетов, установленные и сообщённые исправленные версии' : ''}.
-            Без исходных свидетельств и ключей.{' '}
-            <strong className="scan-chat-paid-notice__cost">
-              {formatChatProviderCost(disclosure.provider)}
-            </strong>{' '}
-            {formatChatProviderRetention(disclosure.retention)}{' '}
-            <span>Не вводите секреты</span>.
-          </p>
+          <ChatSendTerms disclosure={disclosure} />
         ) : (
           <p id="scan-chat-compose-safety" className="scan-chat-paid-notice">Не вводите секреты</p>
         )}
@@ -239,7 +234,7 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
       </form>
       <div className="scan-chat-utilities">
       <div className="scan-chat-info-action">
-      <ScanInfoDialog title="Данные и использование" description="Открытие окна ничего не отправляет.">
+      <ScanInfoDialog title="Данные и использование" description="Покрытие отчёта, история и условия чата.">
         {needsReadiness ? (
           <section aria-label="Готовность генерации">
             <h4>Готовность генерации</h4>
@@ -282,7 +277,7 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
                   {status.perCheck?.vuln?.node?.outcome === 'unsupported'
                     ? ` · ${coverageReason(status.perCheck.vuln.node.reason)}`
                     : ''}
-                  . Непроверенное не означает ноль; выполненная проверка не гарантирует безопасность.
+                  . Непроверенное покрытие не означает отсутствие находок.
                 </p>
               </div>
             ) : null}
@@ -301,8 +296,8 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
               </div>
             </dl>
             <p>
-              История хранится на сервере до отдельно разрешённой операции оператора, без автоматического
-              срока удаления. Кэш содержит контекст, не ответы; экономия вызовов провайдера не заявлена.
+              История хранится на сервере без автоматического срока удаления. Удаление выполняет оператор.
+              Кэш хранит контекст, не ответы.
             </p>
             {disclosure ? (
               <>
@@ -310,20 +305,18 @@ export function ChatView({ status, snapshot, readiness, question, outgoingQuesti
                   {disclosure.provider} · {disclosure.model}
                   {disclosure.provider === 'OpenRouter' ? ' · регион не ограничен' : ''}.
                 </p>
-                {requiresSavedConsent ? (
+                {hasSavedConsent ? (
                   <>
                     <ChatConsentDetails disclosure={disclosure} />
                     <p>
-                      Сохранённое согласие относится к вашему аккаунту и этой версии условий чата.
-                      {hasSavedConsent ? (
-                        <>
-                          {' '}
-                          <a href="/account#account-chat-consent" className="underline">Согласие в аккаунте</a>
-                        </>
-                      ) : null}
+                      Согласие действует для этой версии условий.{' '}
+                      <a href="/account#account-chat-consent" className="underline">Согласие в аккаунте</a>
                     </p>
+                    <AgreementLink />
                   </>
-                ) : !legacyBlocked ? <p>Согласие действует для указанного провайдера и версии условий.</p> : null}
+                ) : !requiresSavedConsent && !legacyBlocked ? (
+                  <p>Согласие действует для указанного провайдера и версии условий.</p>
+                ) : null}
                 <small>Политика чата {context.policyVersion}</small>
                 <p><a href="/account#account-ai-limits">Лимиты ИИ — в аккаунте</a></p>
               </>

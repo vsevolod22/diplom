@@ -109,6 +109,11 @@ test('real clean Alpine shape requires verified positive OS package inventory', 
     ({ Name: `alpine-package-${i}`, Version: '1.36.1-r2', Description: canary })), Vulnerabilities: undefined };
   assert.deepEqual(parse({ ...base, Results: [clean] }), []);
   assert.ok(!JSON.stringify(parse({ ...base, Results: [clean] })).includes(canary));
+  const withEosl = (EOSL: unknown) => ({
+    ...base, Metadata: { ...base.Metadata, OS: { ...base.Metadata.OS, EOSL } }, Results: [clean],
+  });
+  assert.deepEqual(parse(withEosl(false)), []);
+  for (const eosl of [true, 'false', null, 0]) assert.throws(() => parse(withEosl(eosl)));
   assert.throws(() => parse({ ...base, Results: [{ ...clean, Packages: [] }] }));
   assert.throws(() => parse({ ...base, Results: [{ ...clean, Packages: undefined }] }));
   assert.throws(() => parse({ ...base, Results: [{ ...clean, Packages: [{ Name: `https://${canary}`, Version: '1' }] }] }));

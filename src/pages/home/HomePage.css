@@ -84,6 +84,7 @@ html:has(.home) {
   display: inline-flex;
   align-items: center;
   gap: 11px;
+  min-height: 44px;
   font-size: 17px;
   font-weight: 900;
   letter-spacing: -0.06em;
@@ -363,7 +364,7 @@ html:has(.home) {
   font-size: 17px;
 }
 .home__preview-heading {
-  margin: 20px 0 9px;
+  margin: 20px 0 26px;
   font-size: clamp(31px, 3.3vw, 49px);
   font-weight: 800;
   line-height: 1.06;
@@ -372,11 +373,6 @@ html:has(.home) {
 .home__preview-heading em {
   font-style: normal;
   color: var(--home-violet);
-}
-.home__preview-note {
-  margin: 0 0 26px;
-  font-size: 11px;
-  color: #bcb4c8;
 }
 .home__preview-stack {
   display: grid;
@@ -473,6 +469,8 @@ html:has(.home) {
   display: inline-flex;
   align-items: center;
   gap: 12px;
+  min-height: 44px;
+  scroll-margin-block: 8px;
   color: #aaaab7 !important;
   font-size: 12px;
   font-weight: 700;
@@ -831,16 +829,9 @@ html:has(.home) {
   color: var(--home-acid);
   font-style: normal;
 }
-.home__outro-copy {
-  position: relative;
-  max-width: 580px;
-  margin: 35px 0 28px;
-  color: #bcb6c7;
-  font-size: 18px;
-  line-height: 1.65;
-}
 .home__actions--outro {
   position: relative;
+  margin-top: 35px;
 }
 .home__back-top {
   margin-top: 64px;
@@ -1276,9 +1267,6 @@ html:has(.home) {
   }
   .home__outro h2 {
     font-size: clamp(69px, 14.8vw, 110px);
-  }
-  .home__outro-copy {
-    font-size: 16px;
   }
   .home__footer {
     margin-top: 85px;

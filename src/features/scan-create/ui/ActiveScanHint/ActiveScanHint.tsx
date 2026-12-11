@@ -5,7 +5,7 @@ import type { ScanCheck, ScanTransport } from '@/shared/api/scans/scanTransport'
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { Button } from '@/shared/ui/actions/Button';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
-import { ACTIVE_SCAN_STATUS_LIMIT, activeScanTarget, findActiveScan } from '../../findActiveScan';
+import { activeScanTarget, findActiveScan } from '../../findActiveScan';
 import type { ImageEligibility } from '../../scanCreateSchema';
 
 const LOOKUP_TIMEOUT_MS = 10_000;
@@ -71,16 +71,15 @@ function Lookup({ target, transport, busy }: {
     <div className="grid min-w-0 gap-2">
       <Button type="button" variant="secondary" className="scan-create-page__refresh max-w-full justify-self-start text-sm"
         disabled={busy} aria-disabled={result === 'loading' || undefined} aria-describedby={statusId} onClick={check}>
-        Найти такой же активный запуск
+        Найти активный запуск
       </Button>
       <InlineStatus id={statusId} className="workbench-v2__help">
-        {busy ? 'Поиск доступен после завершения запроса на запуск.'
-          : result === 'idle' ? `На первой странице истории проверим до ${ACTIVE_SCAN_STATUS_LIMIT} подходящих запусков. Новый скан не создаётся.`
-          : result === 'loading' ? 'Ищем совпадение среди ваших запусков…'
-          : result === 'error' ? 'Не удалось проверить историю. Попробуйте ещё раз или откройте список проверок.'
-          : result === 'timeout' ? 'Не удалось проверить историю за отведённое время. Попробуйте ещё раз или откройте список проверок.'
-          : result === 'unconfirmed' ? 'Среди проверенных запусков точное активное совпадение не подтверждено.'
-          : `У вас уже есть такая проверка: ${result.state === 'queued' ? 'в очереди' : 'выполняется'}. Поиск не блокирует новый запуск.`}
+        {busy || result === 'idle' ? ''
+          : result === 'loading' ? 'Ищем в истории…'
+          : result === 'error' ? 'Не удалось загрузить историю.'
+          : result === 'timeout' ? 'Время поиска истекло.'
+          : result === 'unconfirmed' ? 'На первой странице совпадение не подтверждено.'
+          : `Такая проверка ${result.state === 'queued' ? 'в очереди' : 'выполняется'}.`}
       </InlineStatus>
       {typeof result === 'object' && <WorkbenchLink to={`/scans/${encodeURIComponent(result.scanId)}`}>Открыть найденную проверку</WorkbenchLink>}
       {showHistoryLink && <WorkbenchLink to="/scans">Открыть список проверок</WorkbenchLink>}

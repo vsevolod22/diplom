@@ -27,12 +27,16 @@ import {
   status,
   turnId,
 } from './llmChatFixtures';
+import { findErrorToast, getErrorToast, mountAiToasts, queryErrorToast } from './aiToasts';
 
 const { encodeDelivery } = await import(
   /* @vite-ignore */ '../../../server/api/src/llm/' + 'history-delivery.ts'
 );
 
-beforeEach(() => transitionScanSession('alice', new QueryClient(), true));
+beforeEach(() => {
+  mountAiToasts();
+  transitionScanSession('alice', new QueryClient(), true);
+});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -91,7 +95,7 @@ it('recovers a committed answer after an HTML 502 through GETs without repeating
     return response;
   });
   mount(api, fetcher); await open(); send();
-  await screen.findByText(/Ответ сохранён. Соединение прервалось/);
+  await screen.findByText('Ответ восстановлен из истории без повторной отправки.');
   expect(screen.getByText(/исходную находку/)).toBeVisible();
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('');
   expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(1);
@@ -109,7 +113,7 @@ it('does not recover another mutation after uncertain delivery and never resends
   });
   mount(api, fetcher); await open(); send();
   await open();
-  expect(screen.queryByText(/Ответ сохранён. Соединение прервалось/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Ответ восстановлен из истории/)).not.toBeInTheDocument();
   expect(screen.queryByText(/исходную находку/)).not.toBeInTheDocument();
   expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(1);
 });
@@ -144,24 +148,23 @@ it('shows an honest thinking indicator while the explicit chat request is pendin
   expect(screen.getAllByText('Что проверить?')).toHaveLength(1);
 });
 
-it.each(['partial', 'failed', 'cancelled'] as const)('B2 %s explains saved-result scope without claiming unchecked results are safe', async state => {
+it.each(['partial', 'failed', 'cancelled'] as const)('B2 %s keeps the non-safe AI warning without claiming unchecked results are safe', async state => {
   const api = chatApi();
   render(<ScanChatPanel status={{ ...status, state }} transport={sourceTransport()} client={createChatClient(scanSession(), api.fetcher)} />);
   await open();
-  const stateText = { partial: 'частичная', failed: 'с ошибкой', cancelled: 'отменена' };
-  expect(screen.getByText(`Проверка ${stateText[state]}: чат использует только сохранённые результаты. Непроверенное — не отсутствие проблем.`)).toBeVisible();
+  expect(screen.getByText('ИИ может ошибаться. Проверяйте ответы по источникам и отчёту.')).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toBeVisible();
   expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(0);
 });
 
 it.each([
-  ['я'.repeat(1025), 'Текст слишком длинный: 2050 из 2048 байт UTF-8'],
+  ['я'.repeat(1025), 'Текст слишком длинный. Сократите его минимум на 2 байта.'],
   ['Ссылка https://example.test', 'Уберите ссылки'],
   ['<script>пример</script>', 'Уберите угловые скобки'],
   ['token=synthetic', 'Уберите конструкции с паролями'],
   ['A'.repeat(40), 'Уберите длинные непрерывные последовательности'],
   ['CANARY', 'Уберите служебный маркер'],
-  ['Вопрос\u202e', 'Уберите управляющие символы'],
+  ['Вопрос\u202e', 'Уберите управляющие или повреждённые символы'],
 ])('B2 invalid question explains rejection, keeps draft and sends no POST: %s', async (draft, message) => {
   const { api } = mount(); await open();
   const input = screen.getByLabelText('Вопрос чату');
@@ -208,9 +211,35 @@ it('cross-tab preference replacement aborts an explicit POST preflight synchrono
   await waitFor(() => expect(abortedImmediately).toBeDefined());
   expect(abortedImmediately).toBe(true);
   expect(observedRevision).toBe(accepted.revision);
-  expect(api.requests).toHaveLength(reads);
-  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeEnabled());
+  expect(api.requests.slice(reads).map(request => request.init.method)).toEqual(['GET', 'GET', 'GET', 'GET']);
+  expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Что проверить?');
+});
+
+it('after a dispatched question, a preference change rereads the committed turn without putting it back in the composer', async () => {
+  const { client, api } = mount();
+  await open();
+  const sendQuestion = client.chat;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const sendOnce = vi.spyOn(client, 'chat').mockImplementation(async (...args) => {
+    const result = await sendQuestion(...args);
+    await held;
+    return result;
+  });
+  send();
+  await waitFor(() => expect(api.head.turns).toHaveLength(1));
+  const signal = sendOnce.mock.calls[0][3];
+  const before = api.requests.length;
+  act(() => saveReportPreferences({ language: 'ru', autoSummary: false }));
+  expect(signal.aborted).toBe(true);
+  expect(await screen.findByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeVisible();
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('');
+  expect(screen.queryByText('Вопрос уже мог быть отправлен.')).not.toBeInTheDocument();
+  expect(api.requests.slice(before).every(request => request.init.method === 'GET')).toBe(true);
+  await act(async () => release());
+  expect(sendOnce).toHaveBeenCalledTimes(1);
+  expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(1);
 });
 
 it('opens history and composer automatically, exposes disclosure and never dispatches a question on mount or focus', async () => {
@@ -229,12 +258,13 @@ it('opens history and composer automatically, exposes disclosure and never dispa
   expect(screen.queryByText(new RegExp(binding.scanId))).toBeNull();
   expect(document.getElementById('scan-chat-input-count')).not.toBeVisible();
   const notice = document.getElementById('scan-chat-send-help');
-  expect(notice).toBeVisible();
+  expect(notice?.querySelector('summary')).toBeVisible();
+  expect(notice).not.toHaveAttribute('open');
   expect(notice).toHaveTextContent('Отправка кнопкой или Enter — согласие на передачу провайдеру OpenRouter (novita/bf16)');
   expect(notice).toHaveTextContent('история сообщений пользователя и принятые решения');
   expect(notice).toHaveTextContent('Отсутствие хранения и обучения заявлено, но не подтверждено.');
   expect(notice).toHaveTextContent('Тариф провайдера — $0.');
-  expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toHaveAccessibleDescription(/OpenRouter \(novita\/bf16\)/);
+  expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toHaveAccessibleDescription(/Отправка в OpenRouter · \$0/);
   inspectData(dialog => {
     expect(within(dialog).getByText(/apodex\/apodex-1.1-mini:free/)).toBeVisible();
     expect(dialog).not.toHaveTextContent('novita/bf16');
@@ -322,7 +352,7 @@ it('does not resend after an error or refreshed context; a new send builds fresh
   mount(api, fetcher);
   await open();
   send('Что подтверждено отчётом?');
-  const alert = await screen.findByRole('alert');
+  const alert = await findErrorToast();
   expect(alert.textContent).toContain('Сервис ответов недоступен');
   expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
   const postBodies = () =>
@@ -337,11 +367,11 @@ it('does not resend after an error or refreshed context; a new send builds fresh
   expect(postBodies()).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
   await open();
-  expect(screen.queryByRole('alert')).toBeNull();
+  await waitFor(() => expect(queryErrorToast()).toBeNull());
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Что подтверждено отчётом?');
   expect(postBodies()).toHaveLength(1);
   const sendButton = screen.getByRole('button', { name: 'Отправить вопрос' });
-  expect(sendButton).toHaveAccessibleDescription(/кнопкой или Enter.*OpenRouter.*очищенный вопрос.*хранения и обучения/);
+  expect(sendButton).toHaveAccessibleDescription(/Отправка в OpenRouter · \$0/);
   for (const id of sendButton.getAttribute('aria-describedby')!.split(/\s+/)) {
     expect(document.getElementById(id)).toBeInTheDocument();
   }
@@ -426,7 +456,7 @@ for (const change of ['revision', 'epoch', 'report', 'policy', 'disabled'] as co
     else if (change === 'policy') api.policy = { ...api.policy, policyVersion: 'd'.repeat(64) };
     else api.policy = { ...context, enabled: false, policyVersion: null, disclosure: null };
     send();
-    await screen.findByRole('alert');
+    await findErrorToast();
     expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(0);
     expect(screen.getByText(/Исходный отчёт/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(
@@ -456,7 +486,7 @@ for (const code of [
     mount(api, fetcher);
     await open();
     send();
-    const alert = await screen.findByRole('alert');
+    const alert = await findErrorToast();
     expect(alert.textContent).not.toContain('PRIVATE_CANARY');
     expect(screen.getByText('Исходный отчёт · UNKNOWN coverage · findings сохранны')).toBeTruthy();
     expect(api.head.turns).toHaveLength(0);
@@ -514,7 +544,7 @@ it.each([429, 503, 401])(
     const { reconnect } = mount(api, fetcher);
     await open();
     send();
-    const alert = await screen.findByRole('alert');
+    const alert = await findErrorToast();
     expect(alert.textContent).toContain(auth ? 'Чат временно недоступен' : 'Сервис ответов занят');
     expect(alert.textContent).not.toMatch(/HTTP|LLM_|квот|receipt|0 с/);
     expect(screen.queryByText('Ответ · проверьте по источникам')).toBeNull();
@@ -591,7 +621,7 @@ it('discard invalid current-report citation; historical sources are marked unres
     ],
   };
   render(<ScanChatPanel status={status} transport={transport} client={client} onNavigateSource={onNavigateSource} />);
-  await screen.findByRole('alert');
+  await findErrorToast();
   expect(screen.queryByText('Исторический вопрос')).toBeNull();
   expect(onNavigateSource).not.toHaveBeenCalled();
 });
@@ -643,15 +673,16 @@ it('whole chat operation is bounded at 120 seconds even when an injected client 
   vi.useFakeTimers();
   send();
   await act(async () => vi.advanceTimersByTimeAsync(45_001));
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(queryErrorToast()).toBeNull();
   expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(true);
   await act(async () => vi.advanceTimersByTimeAsync(74_998));
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(queryErrorToast()).toBeNull();
   expect(chat.mock.calls[0][3].aborted).toBe(false);
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(chat.mock.calls[0][3].aborted).toBe(true);
   expect(chat).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('alert').textContent).toContain('Ожидание остановлено');
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+  expect(getErrorToast().textContent).toContain('Ожидание остановлено');
   expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText(/Исходный отчёт/)).toBeTruthy();
 });
@@ -679,12 +710,13 @@ it('preflight and postflight reads share the same 120-second generation budget',
   await act(async () => vi.advanceTimersByTimeAsync(110_001));
   expect(chat).toHaveBeenCalledTimes(1);
   expect(reads).toBe(2);
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(queryErrorToast()).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(9_998));
   expect(chat.mock.calls[0][3].aborted).toBe(false);
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(chat.mock.calls[0][3].aborted).toBe(true);
-  expect(screen.getByRole('alert').textContent).toContain('обновите историю перед повтором');
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+  expect(getErrorToast().textContent).toContain('обновите историю перед повтором');
   await act(async () => finish({ ...context, revision: 2 }));
   expect(screen.queryByText('**Проверьте** исходную находку')).toBeNull();
   expect(chat).toHaveBeenCalledTimes(1);
@@ -704,7 +736,8 @@ it('passive dependency reconnect still stops at 45 seconds without losing its pe
   expect(read.mock.calls[0][1].aborted).toBe(false);
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(read.mock.calls[0][1].aborted).toBe(true);
-  expect(screen.getByRole('alert')).toHaveTextContent('Это было только чтение: новый вопрос не отправлялся');
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+  expect(getErrorToast()).toHaveTextContent('Новый вопрос не отправлялся');
   expect(input).toHaveValue('Не отправлять черновик');
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(0);
@@ -820,7 +853,7 @@ it('policy change after completion withholds publication but recovers committed 
   mount(api, fetcher);
   await open();
   send();
-  await screen.findByRole('alert');
+  await findErrorToast();
   expect(api.head.turns).toHaveLength(1);
   expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
@@ -920,7 +953,7 @@ it.each(['reply', 'source', 'question', 'revision'])(
     mount(api, fetcher);
     await open();
     send();
-    await screen.findByRole('alert');
+    await findErrorToast();
     expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
     noReceipt();
     expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(1);

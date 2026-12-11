@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 import type { ChatConsent } from '../src/shared/api/auth/chatConsent';
 import type { ChatContext, ChatHistory, ChatReadiness } from '../src/shared/api/scans/llmChatContract';
-import { MODULEAPI_COST_BASIS, MODULEAPI_MODEL } from '../src/shared/api/scans/llmPublicContract';
+import { MODULEAPI_COST_BASIS, MODULEAPI_LUNA_MODEL, MODULEAPI_MODEL } from '../src/shared/api/scans/llmPublicContract';
 import { meta, scanId, status, vulnRows, vulnWire } from '../tests-vite/ui/scans/reportViewSynthetic';
 
 const reportPath = `/scans/${scanId}`;
@@ -9,7 +9,7 @@ const reportApi = `/api/v1/browser${reportPath}`;
 const consentApi = '/api/v1/auth/chat-consent';
 const chatApi = `${reportApi}/llm/chat`;
 const owner = { id: 'chat-consent-fixture', email: 'chat-consent@example.invalid' };
-const policyVersion = 'c'.repeat(64);
+const originalPolicyVersion = 'c'.repeat(64);
 const firstRevision = 'a'.repeat(32);
 const currentRevision = 'b'.repeat(32);
 const question = 'Что проверить дальше?';
@@ -36,7 +36,7 @@ const chatContext = {
   epoch: history.epoch,
   revision: history.revision,
   enabled: true,
-  policyVersion,
+  policyVersion: originalPolicyVersion,
   requiresSavedConsent: true,
   pending: false,
   deliveryMode: 'completed-response',
@@ -101,7 +101,7 @@ const moduleApiDisclosure: ChatContext['disclosure'] = {
   sentData: chatContext.disclosure.sentData,
   localRetention: chatContext.disclosure.localRetention,
 };
-const moduleApiReadiness: ChatReadiness = {
+const moduleApiReadiness = {
   ...readiness,
   credential: 'environment-valid',
   accounting: 'configured',
@@ -117,7 +117,7 @@ const moduleApiReadiness: ChatReadiness = {
     tariffVerified: false,
   },
   setupAction: 'operator-server-environment-configuration',
-};
+} satisfies ChatReadiness;
 
 async function expectComposerWithoutNotice(form: Locator, draft: Locator, send: Locator) {
   await expect(form).not.toContainText(
@@ -143,16 +143,17 @@ const scan = {
   perCheck: { vuln: { ...status.perCheck?.vuln, findingCount: findings.length } },
 };
 
-for (const provider of ['OpenRouter', 'ModuleAPI'] as const) {
-  test(`ordinary report chat (${provider}) keeps consent separate from send and fences the grant revision`, async ({
+for (const paidModel of [null, MODULEAPI_MODEL, MODULEAPI_LUNA_MODEL] as const) {
+  test(`ordinary report chat (${paidModel ? `ModuleAPI ${paidModel}` : 'OpenRouter'}) keeps consent separate from send and fences the grant revision`, async ({
     baseURL,
     context,
     page,
   }) => {
     const origin = new URL(baseURL ?? '').origin;
     expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    const paid = provider === 'ModuleAPI';
-    const costAndRetention = paid
+    const luna = paidModel === MODULEAPI_LUNA_MODEL;
+    const policyVersion = luna ? 'e'.repeat(64) : originalPolicyVersion;
+    const costAndRetention = paidModel
       ? /Запрос платный; тариф провайдера не подтверждён\. Условия хранения и обучения неизвестны\./
       : /Тариф провайдера — \$0\. Запрет обучения заявлен, но хранение возможно\./;
     const blocked: string[] = [];
@@ -162,8 +163,14 @@ for (const provider of ['OpenRouter', 'ModuleAPI'] as const) {
     let holdPost: Promise<void> | undefined;
     const grants: unknown[] = [];
     const chatPosts: unknown[] = [];
-    let saved: ChatConsent = { subject: owner.id, policyVersion: null, revision: null };
+    const oldGrantRevision = luna ? 'f'.repeat(32) : null;
+    let saved: ChatConsent = {
+      subject: owner.id,
+      policyVersion: luna ? originalPolicyVersion : null,
+      revision: oldGrantRevision,
+    };
 
+    if (luna) await page.setViewportSize({ width: 375, height: 900 });
     await context.routeWebSocket('**/*', (socket) => socket.close());
     await context.route('**/*', async (route) => {
       const request = route.request();
@@ -220,14 +227,18 @@ for (const provider of ['OpenRouter', 'ModuleAPI'] as const) {
       }
       if (url.search) return deny();
       if (path === `${chatApi}/context`)
-        return json(paid ? { ...chatContext, disclosure: moduleApiDisclosure } : chatContext);
+        return json(paidModel ? {
+          ...chatContext, policyVersion, disclosure: { ...moduleApiDisclosure, model: paidModel },
+        } : chatContext);
       if (path === `${reportApi}/llm/history`) {
         historyReads++;
         return json(history);
       }
       if (path === `${reportApi}/llm/readiness`) {
         await holdReadiness;
-        return json(paid ? moduleApiReadiness : readiness);
+        return json(paidModel ? {
+          ...moduleApiReadiness, provider: { ...moduleApiReadiness.provider, model: paidModel },
+        } : readiness);
       }
       if (path === `${chatApi}/usage`)
         return json({ ...binding, available: false, admission: { status: 'unavailable' } });
@@ -256,12 +267,53 @@ for (const provider of ['OpenRouter', 'ModuleAPI'] as const) {
     await expect(chatLink).toHaveAttribute('href', '#scan-report-chat');
     await chatLink.click();
     await expect(checkbox).toBeVisible();
+    if (paidModel) {
+      for (const control of [checkbox, draft, send]) {
+        await expect(control).toHaveAccessibleDescription(/Платный запрос в ModuleAPI/);
+      }
+      const termsToggle = chat.getByRole('button', { name: 'Условия запроса' });
+      await termsToggle.focus();
+      await page.keyboard.press('Enter');
+      const terms = page.getByRole('dialog', { name: 'Условия чата · ModuleAPI' });
+      const close = terms.getByRole('button', { name: 'Закрыть' });
+      const agreement = terms.getByRole('link', { name: 'Полные правила сервиса' });
+      await expect(terms).toHaveAttribute('aria-modal', 'true');
+      await expect(close).toBeFocused();
+      await expect(terms.getByText(`Модель: ${paidModel}.`)).toBeVisible();
+      await expect(terms.getByText(costAndRetention)).toBeVisible();
+      await expect(terms.getByText(/процитированные источники, в том числе из прошлых отчётов/)).toBeVisible();
+      await expect(agreement).toHaveAttribute('href', '/agreement');
+      await page.keyboard.press('Tab');
+      await expect(agreement).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(close).toBeFocused();
+      if (luna) {
+        expect(await terms.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+        })).toBe(true);
+      }
+      await page.keyboard.press('Escape');
+      await expect(terms).toHaveCount(0);
+      await expect(termsToggle).toBeFocused();
+    } else {
+      const terms = chat.locator('#scan-chat-send-help');
+      const termsToggle = terms.locator('summary');
+      await expect(termsToggle).toContainText('$0');
+      await expect(terms).not.toHaveAttribute('open', '');
+      await termsToggle.focus();
+      await page.keyboard.press('Enter');
+      await expect(terms.getByText(costAndRetention)).toBeVisible();
+      await expect(terms.getByText(/процитированные источники, в том числе из прошлых отчётов/)).toBeVisible();
+      for (const control of [checkbox, draft, send]) {
+        await expect(control).toHaveAccessibleDescription(costAndRetention);
+      }
+      await termsToggle.click();
+      await expect(terms).not.toHaveAttribute('open', '');
+    }
     await expect(coverageTab).toHaveAttribute('aria-selected', 'true');
     await expect(page).toHaveURL(`${reportPath}#scan-tab-coverage`);
     await expect(checkbox).not.toBeChecked();
-    for (const control of [checkbox, draft, send]) {
-      await expect(control).toHaveAccessibleDescription(costAndRetention);
-    }
     await expect(grant).toBeDisabled();
     await draft.fill(question);
     await expect(send).toBeDisabled();
@@ -287,12 +339,15 @@ for (const provider of ['OpenRouter', 'ModuleAPI'] as const) {
     const details = page.getByRole('dialog', { name: 'Данные и использование', exact: true });
     await expect(details.getByText(costAndRetention)).toBeVisible();
     await expect(details.getByText(/Исходные свидетельства и ключи не отправляются/)).toBeVisible();
+    if (paidModel) {
+      await expect(details.getByRole('link', { name: 'Полные правила сервиса' })).toHaveAttribute('href', '/agreement');
+    }
     await expect(details.getByRole('link', { name: 'Согласие в аккаунте', exact: true })).toHaveAttribute(
       'href',
       '/account#account-chat-consent',
     );
     await details.getByRole('button', { name: 'Закрыть', exact: true }).click();
-    const expectedGrant = { subject: owner.id, policyVersion, revision: null };
+    const expectedGrant = { subject: owner.id, policyVersion, revision: oldGrantRevision };
     expect(grants).toEqual([expectedGrant]);
     expect(chatPosts).toEqual([]);
 
@@ -352,9 +407,11 @@ for (const provider of ['OpenRouter', 'ModuleAPI'] as const) {
       holdReadiness = undefined;
       preflight.resolve();
     }
-    await expect(chat.getByRole('alert')).toHaveText(
+    const errorToast = page.locator('[data-sonner-toast][data-type="error"][data-removed="false"] [data-title]');
+    await expect(errorToast).toHaveText(
       'Согласие изменилось. Отправьте сохранённый черновик заново.',
     );
+    await expect(chat).not.toContainText('Согласие изменилось.');
     await expect(outgoing).toHaveCount(0);
     await expect(draft).toHaveText(question);
     await expect(send).toBeEnabled();
@@ -384,9 +441,10 @@ for (const provider of ['OpenRouter', 'ModuleAPI'] as const) {
       holdPost = undefined;
       dispatched.resolve();
     }
-    await expect(chat.getByRole('alert')).toHaveText(
-      'Отправка не разрешена. Повторите загрузку, чтобы проверить доступ и согласие.',
+    await expect(errorToast).toHaveText(
+      'Отправка не разрешена. Не удалось подтвердить доступ или согласие.',
     );
+    await expect(chat.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
     await expect(outgoing).toHaveCount(0);
     await expect(draft).toHaveText(question);
     expect(chatPosts).toEqual([

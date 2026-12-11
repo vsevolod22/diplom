@@ -203,9 +203,10 @@ describe('stable interactive scan surfaces', () => {
     mount(<ScanCreatePage demo />);
     const form = screen.getByRole('form', { name: 'Параметры скана' });
     expect(form.closest('.workbench-v2--create')).toBeInTheDocument();
-    expect(within(form).getByText('Демо: запуск реальной проверки отключён.')).toHaveAttribute('role', 'status');
     expect(form.querySelector('.scan-create-page__spinner')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Запуск недоступен' })).toBeDisabled();
+    const launch = within(form).getByRole('button', { name: 'Запуск недоступен' });
+    expect(launch).toBeDisabled();
+    expect(launch).not.toHaveAccessibleDescription();
     const summary = screen.getByText('Указать адрес вручную', { selector: 'summary' });
     // jsdom does not implement native summary's Enter default action; the browser check does.
     await user.click(summary);
@@ -263,7 +264,7 @@ describe('stable interactive scan surfaces', () => {
     );
     await waitFor(() => expect(sbom).toHaveBeenCalledTimes(1));
     const details = container.querySelector<HTMLDetailsElement>('.report-v2__sbom')!;
-    const summary = within(details).getByText(/Состав образа · найти пакет/, { selector: 'summary' });
+    const summary = within(details).getByText('Пакеты образа (SBOM)', { selector: 'summary' });
     fireEvent.click(summary);
     const pager = details.querySelector('.scan-report-pages');
     expect(pager).not.toBeNull();

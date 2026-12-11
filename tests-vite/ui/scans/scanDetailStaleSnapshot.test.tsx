@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
@@ -15,6 +16,7 @@ import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport
 const id = '00000000-0000-4000-8000-000000000057';
 const digest = `sha256:${'a'.repeat(64)}`;
 const image = `registry-1.docker.io/library/alpine@${digest}`;
+const staleLabel = 'Последние подтверждённые данные';
 const scope: LiveContext['scope'] = ['live-scans', 54, 'stale-owner'];
 const clients: QueryClient[] = [];
 const completed: ScanStatus = { scanId:id, state:'completed', digest, imageReference:image, platform:'linux/amd64', checks:['secret'],
@@ -52,6 +54,7 @@ function expectNoStaleMutationActions() {
   for(const button of screen.queryAllByRole('button',{name:names})) expect(button).toBeDisabled();
 }
 beforeEach(()=>{
+  vi.spyOn(toast, 'error');
   vi.stubGlobal('IntersectionObserver',class{observe(){}unobserve(){}disconnect(){}});
   // AI metadata is unavailable; no live request or provider/mutation is permitted.
   vi.stubGlobal('fetch',vi.fn(async(_input:RequestInfo|URL,init?:RequestInit)=>{
@@ -76,7 +79,8 @@ it('background503 retains verified completed snapshot/findings with visible stal
   expect(screen.getByText('Строка 7')).toBeVisible();
   expect(screen.getByRole('list', { name: 'Исходы проверок' })).toBeVisible();
   expect(document.querySelector('.scan-report-overview')).not.toBeNull();
-  expect(screen.getAllByRole('alert').some(alert=>/последн|устар|не удалось обнов|актуальност/i.test(alert.textContent??''))).toBe(true);
+  expect(screen.getByText(staleLabel)).toBeVisible();
+  expect(toast.error).toHaveBeenCalledWith('Не удалось обновить статус.', { closeButton: true });
   expect(view.client.getQueryData([...scope,'scan',id])).toEqual(completed);expectNoStaleMutationActions();
   const filter = screen.getByRole('combobox', { name: 'Показать находки' });
   expect(filter).toBeVisible();
@@ -91,11 +95,13 @@ it('background network failure retains active verified progress but cannot autho
   await act(async()=>{await view.client.invalidateQueries({queryKey:[...scope,'scan',id]});});
   await waitFor(()=>expect(view.client.getQueryState([...scope,'scan',id])?.status).toBe('error'));
   expect(screen.getByRole('group',{name:`Ход сканирования ${id}`})).toBeVisible();expect(screen.getByRole('progressbar')).toHaveAttribute('value','23');
-  expect(screen.getAllByRole('alert').some(alert=>/последн|устар|не удалось обнов|актуальност/i.test(alert.textContent??''))).toBe(true);
+  expect(screen.getByText(staleLabel)).toBeVisible();
+  expect(toast.error).toHaveBeenCalledWith('Не удалось обновить статус.', { closeButton: true });
   expectNoStaleMutationActions();expect(transport.cancel).not.toHaveBeenCalled();
 });
 it('fatal coded503 AUTH_UNAVAILABLE or unknown hides verified snapshot instead of stale fallback',async()=>{
   for(const code of ['AUTH_UNAVAILABLE','UNEXPECTED_BACKEND_FAILURE']) {
+  vi.mocked(toast.error).mockClear();
   const transport=transportFor(completed);const view=mount(transport);
   await screen.findByText('Строка 7');
   expect(view.client.getQueryState([...scope,'scan',id])?.status).toBe('success');
@@ -103,9 +109,10 @@ it('fatal coded503 AUTH_UNAVAILABLE or unknown hides verified snapshot instead o
   await act(async()=>{await view.client.invalidateQueries({queryKey:[...scope,'scan',id]});});
   await waitFor(()=>expect(view.client.getQueryState([...scope,'scan',id])?.status).toBe('error'));
   expectNoPrivateData();expectNoStaleMutationActions();
-  expect(document.querySelector('.scan-a1__reference')).not.toHaveTextContent('registry-1.docker.io/library/alpine');
+  expect(document.querySelector('.scan-a1__reference')).not.toBeInTheDocument();
   expect(view.client.getQueryData([...scope,'scan',id])).toEqual(completed);
-  expect(screen.getAllByRole('alert').some(alert=>/последний подтверждённый снимок/.test(alert.textContent??''))).toBe(false);
+  expect(screen.queryByText(staleLabel)).not.toBeInTheDocument();
+  expect(toast.error).toHaveBeenCalledWith('Не удалось загрузить отчёт.', { closeButton: true });
   // Each code starts from independently verified data; a prior fatal latch cannot mask misclassification.
   // A later transient failure must not re-authorize data retired by either fatal response.
   vi.mocked(transport.get).mockRejectedValueOnce(new TypeError('Failed to fetch'));
@@ -114,13 +121,14 @@ it('fatal coded503 AUTH_UNAVAILABLE or unknown hides verified snapshot instead o
   expect(view.client.getQueryState([...scope,'scan',id])?.status).toBe('error');
   expect(view.client.getQueryData([...scope,'scan',id])).toEqual(completed);
   expectNoPrivateData();expectNoStaleMutationActions();
-  expect(document.querySelector('.scan-a1__reference')).not.toHaveTextContent('registry-1.docker.io/library/alpine');
+  expect(document.querySelector('.scan-a1__reference')).not.toBeInTheDocument();
   expect(transport.cancel).not.toHaveBeenCalled();expect(transport.create).not.toHaveBeenCalled();
   view.unmount();
   }
 });
 it('same-session cache remount retains verified snapshot on first background503/network but disables stale actions',async()=>{
   for(const failure of [new ScanHttpError(503,'SCANNER_UNAVAILABLE'),new TypeError('Failed to fetch')]) {
+    vi.mocked(toast.error).mockClear();
     const running:ScanStatus={...completed,state:'running',percent:23,perCheck:{secret:null}};
     // Keep real QueryClient cache across unmount; do not seed data or force a new session.
     const transport=transportFor(running);const view=mount(transport,Infinity);
@@ -138,7 +146,8 @@ it('same-session cache remount retains verified snapshot on first background503/
     expect(view.client.getQueryData(key)).toEqual(running);
     expect(screen.getByRole('group',{name:`Ход сканирования ${id}`})).toBeVisible();
     expect(screen.getByRole('progressbar')).toHaveAttribute('value','23');
-    expect(screen.getAllByRole('alert').some(alert=>/последн|устар|не удалось обнов|актуальност/i.test(alert.textContent??''))).toBe(true);
+    expect(screen.getByText(staleLabel)).toBeVisible();
+    expect(toast.error).toHaveBeenCalledWith('Не удалось обновить статус.', { closeButton: true });
     expectNoStaleMutationActions();expect(transport.cancel).not.toHaveBeenCalled();expect(transport.create).not.toHaveBeenCalled();
     remounted.unmount();
   }

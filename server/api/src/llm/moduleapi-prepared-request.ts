@@ -13,6 +13,10 @@ import { openAiNarrative as moduleApiNarrative, type OpenAiOperation as ModuleAp
 import { moduleApiChatNarrative, moduleApiResponseFormat } from './moduleapi-chat-format.js';
 import { moduleApiHistoryWire } from './moduleapi-history-wire.js';
 import { MODULEAPI_SUMMARY_CORRECTION } from './moduleapi-prompts.js';
+import {
+  GITHUB_FULL_CHAT_INSTRUCTION, GITHUB_FULL_SUMMARY_INSTRUCTION, GITHUB_SUMMARY_INSTRUCTION, validGitHubSummaryInput,
+} from './github-summary-context.js';
+import { GITHUB_SCAN_SCOPE } from '../github/github-report.js';
 
 export type { OpenAiOperation as ModuleApiOperation } from './openai-response-contract.js';
 export type ModuleApiPrepared = Readonly<{
@@ -62,6 +66,9 @@ function snapshot<T>(value: T, limit: number): T {
 function binding(value: unknown): boolean {
   return object(value) && isId(value.scanId) && digest(value.digest) && value.platform === 'linux/amd64' && hash(value.reportVersion);
 }
+function historyBinding(value: unknown, platform: unknown): boolean {
+  return object(value) && isId(value.scanId) && digest(value.digest) && value.platform === platform && hash(value.reportVersion);
+}
 function checkReport(report: ReportContext, policy: ModuleApiPolicy): void {
   const keys = ['scanId', 'digest', 'platform', 'reportVersion', 'state', 'attempt', 'requestedChecks',
     'coverage', 'findings', 'findingCount', 'checkedIsNotSafe', 'omittedEvidence'];
@@ -86,6 +93,8 @@ function checkReport(report: ReportContext, policy: ModuleApiPolicy): void {
 
 function checkHistory(context: HistoryContext): void {
   const h = context.history, omission = context.omission;
+  const platform = context.report.platform;
+  if (!['linux/amd64', 'source'].includes(platform)) return fail();
   if (!exact(context, ['version', 'report', 'history', 'question', 'omission']) || context.version !== HISTORY.version ||
       !exact(h, ['epoch', 'revision', 'userTurns', 'decisions', 'optionalExplanations']) || !isId(h.epoch) ||
       !count(h.revision, Number.MAX_SAFE_INTEGER) || !Array.isArray(h.userTurns) || h.userTurns.length > HISTORY.turns ||
@@ -97,12 +106,13 @@ function checkHistory(context: HistoryContext): void {
       omission.findings !== context.report.findingCount - context.report.findings.length) return fail();
   cleanText(context.question);
   const sources = (value: unknown) => Array.isArray(value) && chatSourcesWithinBudget(value) && value.every(source =>
-    exact(source, ['scanId', 'digest', 'platform', 'reportVersion', 'finding']) && binding(source) && safeHistoryFinding(source.finding));
+    exact(source, ['scanId', 'digest', 'platform', 'reportVersion', 'finding']) && historyBinding(source, platform) &&
+    safeHistoryFinding(source.finding));
   for (const entry of [...h.userTurns, ...h.decisions]) {
     const decision = h.decisions.includes(entry);
     if (!exact(entry, decision ? ['id', 'mutationId', 'kind', 'text', 'report', 'sources', 'sourceState'] :
       ['id', 'text', 'report', 'sources', 'sourceState']) || !isId(entry.id) ||
-        !exact(entry.report, ['scanId', 'digest', 'platform', 'reportVersion']) || !binding(entry.report) || !sources(entry.sources) ||
+        !exact(entry.report, ['scanId', 'digest', 'platform', 'reportVersion']) || !historyBinding(entry.report, platform) || !sources(entry.sources) ||
         !['same-report', 'historical-unresolved'].includes(String(entry.sourceState)) ||
         decision && (!isId(entry.mutationId) || entry.kind !== 'user-decision')) return fail();
     cleanText(entry.text);
@@ -131,16 +141,31 @@ function prepare(operation: ModuleApiOperation, input: ReportContext | HistoryCo
   try {
     const content = snapshot(input, policy.requestBytes);
     const report = operation === 'summary' ? content as ReportContext : (content as HistoryContext).report;
-    checkReport(report, policy);
+    const sourceChat = operation === 'chat' && report.scope === GITHUB_SCAN_SCOPE &&
+      report.sourceSelection === 'all';
+    if (report.scope === GITHUB_SCAN_SCOPE) {
+      if (operation === 'chat') {
+        if (report.sourceSelection !== 'all' || !validGitHubSummaryInput(report)) return fail();
+      } else if (summaryCorrection || policy.model !== 'gpt-6-luna' || !validGitHubSummaryInput(report)) return fail();
+    } else if (report.scope !== undefined) {
+      return fail();
+    } else {
+      checkReport(report, policy);
+    }
     if (operation === 'chat') {
           if (!chatReportSourcesFit(report, 3)) return fail();
           checkHistory(content as HistoryContext);
         }
-    else if (report.profile === undefined && report.findings.length !== report.findingCount) return fail();
-    const system = summaryCorrection ? `${prompts.summary}\n\n${MODULEAPI_SUMMARY_CORRECTION.instruction}` : prompts[operation];
+    else if (report.profile === undefined && report.sourceSelection !== 'all' && report.findings.length !== report.findingCount) return fail();
+    // Source chat must not inherit the image-chat "identifiers only in cards"
+    // instruction; it has its own concrete, cited-finding prompt.
+    let system = sourceChat ? GITHUB_FULL_CHAT_INSTRUCTION : prompts[operation];
+    if (summaryCorrection) system += `\n\n${MODULEAPI_SUMMARY_CORRECTION.instruction}`;
+    if (report.scope !== undefined && !sourceChat) system += `\n\n${report.sourceSelection === 'all'
+      ? GITHUB_FULL_SUMMARY_INSTRUCTION : GITHUB_SUMMARY_INSTRUCTION}`;
     const body = JSON.stringify({ model: policy.model, max_completion_tokens: policy.outputTokens,
       reasoning_effort: 'none', n: 1, stream: false, store: false, service_tier: 'default',
-      response_format: moduleApiResponseFormat(operation),
+      response_format: moduleApiResponseFormat(operation, sourceChat),
       messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(operation === 'chat' ? moduleApiHistoryWire(content as HistoryContext) : content) }] });
     const bytes = Buffer.byteLength(body);
     if (bytes > policy.requestBytes) return fail();
@@ -171,7 +196,8 @@ export function validateModuleApiPreparedReply(request: ModuleApiPrepared, polic
       return invalidChatReply('chat_citation_type');
     if (value.citations.length < 1 || value.citations.length > 3) return invalidChatReply('chat_citation_count');
     const reply = validateChatReply(value, report, true);
-    if (!moduleApiChatNarrative(reply.text)) return invalidChatReply('chat_narrative');
+    const sourceChat = report.scope === GITHUB_SCAN_SCOPE && report.sourceSelection === 'all';
+    if (!moduleApiChatNarrative(reply.text, sourceChat)) return invalidChatReply('chat_narrative');
     return { operation: 'chat' as const, value: reply };
   }
   const paragraph = (item: unknown, maxText: number, maxCitations: number) => object(item) &&

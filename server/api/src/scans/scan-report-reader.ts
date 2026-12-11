@@ -233,44 +233,46 @@ export class ScanReportReader {
     )
       throw new BadRequestException({ errorCode: 'INVALID_PAGINATION' });
     const ledger = this.getLedger();
-    const archive = ledger.archiveResult(scanId, identity.subject);
-    if (archive?.secret) {
-      const result = archive.secret;
-      if (result.outcome !== 'checked')
+    return ledger.readReportSnapshot(() => {
+      const archive = ledger.archiveResult(scanId, identity.subject);
+      if (archive?.secret) {
+        const result = archive.secret;
+        if (result.outcome !== 'checked')
+          return {
+            findings: [],
+            nextCursor: null,
+            coverage: {
+              check: 'secret',
+              coverage: 'image',
+              outcome: result.outcome,
+              reason: result.reason,
+              ...persistedFailureDetail(result),
+              findingCount: null,
+              errorCode: result.reason === 'SCAN_TIMEOUT' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED',
+              scannerVersion: archive.scannerVersion,
+            },
+          };
+        const start = Number(cursor ?? 0),
+          end = Math.min(start + Number(limit ?? 50), result.findings.length);
+        if (start > result.findings.length) throw new BadRequestException({ errorCode: 'INVALID_PAGINATION' });
         return {
-          findings: [],
-          nextCursor: null,
+          findings: result.findings.slice(start, end),
+          nextCursor: end < result.findings.length ? end : null,
           coverage: {
             check: 'secret',
+            outcome: 'checked',
             coverage: 'image',
-            outcome: result.outcome,
-            reason: result.reason,
-            ...persistedFailureDetail(result),
-            findingCount: null,
-            errorCode: result.reason === 'SCAN_TIMEOUT' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED',
+            findingCount: result.findings.length,
+            errorCode: null,
             scannerVersion: archive.scannerVersion,
+            checkedAt: new Date(archive.checkedAt).toISOString(),
           },
         };
-      const start = Number(cursor ?? 0),
-        end = Math.min(start + Number(limit ?? 50), result.findings.length);
-      if (start > result.findings.length) throw new BadRequestException({ errorCode: 'INVALID_PAGINATION' });
-      return {
-        findings: result.findings.slice(start, end),
-        nextCursor: end < result.findings.length ? end : null,
-        coverage: {
-          check: 'secret',
-          outcome: 'checked',
-          coverage: 'image',
-          findingCount: result.findings.length,
-          errorCode: null,
-          scannerVersion: archive.scannerVersion,
-          checkedAt: new Date(archive.checkedAt).toISOString(),
-        },
-      };
-    }
-    const result = ledger?.findings(scanId, identity.subject, Number(cursor ?? 0), Number(limit ?? 50));
-    if (!result) throw new NotFoundException();
-    return { ...result, coverage: ledger?.result(scanId, identity.subject) ?? null };
+      }
+      const result = ledger.findings(scanId, identity.subject, Number(cursor ?? 0), Number(limit ?? 50));
+      if (!result) throw new NotFoundException();
+      return { ...result, coverage: ledger.result(scanId, identity.subject) ?? null };
+    });
   }
 
   sbomDependencies(identity: Identity, scanId: string) {

@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { SbomExportButton } from '@/features/scans/report/ui/SbomExportButton/SbomExportButton';
@@ -100,7 +101,7 @@ it('exports every cursor from the start despite an applied name filter, without 
       />
     </QueryClientProvider>,
   );
-  await user.click(screen.getByText(/Состав образа · найти/));
+  await user.click(screen.getByText('Пакеты образа (SBOM)', { selector: 'summary' }));
   await user.click(screen.getByText('Фильтры и сортировка · Пакеты'));
   await user.type(screen.getByRole('combobox', { name: 'Название пакета' }), 'pkg-100{Enter}');
   await screen.findByText('Применённое название пакета: pkg-100');
@@ -151,6 +152,7 @@ it('does not download a partial file and restarts at page one on explicit retry'
     .mockResolvedValueOnce(page(50))
     .mockResolvedValueOnce(page(100));
   const download = vi.spyOn(exporter, 'downloadSbom').mockImplementation(() => {});
+  const notify = vi.spyOn(toast, 'error');
   render(
     <QueryClientProvider client={client}>
       <SbomExportButton scope={scope} status={status} transport={live(read)} page={displayed} />
@@ -158,7 +160,7 @@ it('does not download a partial file and restarts at page one on explicit retry'
   );
   const button = screen.getByRole('button', { name: buttonName });
   await userEvent.click(button);
-  await screen.findByText(/Не удалось скачать полный инвентарь/);
+  await waitFor(() => expect(notify).toHaveBeenCalledWith('Не удалось скачать SBOM.', { id: 'scan-sbom-export' }));
   expect(download).not.toHaveBeenCalled();
   expect(button).toHaveFocus();
   await userEvent.click(button);
@@ -208,15 +210,13 @@ it.each(Object.keys(faults))('rejects the entire inventory on %s', async (fault)
   expect(read).toHaveBeenCalledTimes(2);
 });
 
-it('rejects a consistent full read that disagrees with the displayed OS', async () => {
+it.each([
+  ['OS', { ...displayed, os: { ...displayed.os, version: '4' } }],
+  ['package version', { ...displayed, components: displayed.components.map((row) => ({ ...row, version: '2' })) }],
+] as const)('rejects a consistent full read that disagrees with the displayed %s', async (_label, visiblePage) => {
   const read = live(async (_id, cursor) => page(cursor ? Number(cursor.split(':')[1]) : 0));
   await expect(
-    exporter.collectSbomExport(
-      read,
-      status,
-      { ...displayed, os: { ...displayed.os, version: '4' } },
-      new AbortController().signal,
-    ),
+    exporter.collectSbomExport(read, status, visiblePage, new AbortController().signal),
   ).rejects.toThrow();
 });
 
@@ -276,7 +276,7 @@ it.each([
       />
     </QueryClientProvider>,
   );
-  await userEvent.click(screen.getByText(/Состав образа · найти/));
+  await userEvent.click(screen.getByText('Пакеты образа (SBOM)', { selector: 'summary' }));
   await screen.findByText('pkg-100');
   expect(screen.queryByRole('button', { name: buttonName })).toBeNull();
   expect(read.mock.calls.every((call) => !call[3])).toBe(true);

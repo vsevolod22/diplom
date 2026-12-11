@@ -264,11 +264,6 @@
   color: var(--wb-muted);
   font-size: 13px;
 }
-.workbench-v2 .workbench-v2__loading-label {
-  padding: 12px 20px;
-  color: var(--wb-muted);
-  font-size: 13px;
-}
 .workbench-v2 .workbench-v2__skeleton {
   display: flex;
   align-items: center;
@@ -709,9 +704,6 @@
   }
   .workbench-v2 .workbench-v2__skeleton-badge {
     width: 48px;
-  }
-  .workbench-v2 .workbench-v2__loading-label {
-    padding: 0;
   }
   .workbench-v2 .workbench-v2__section,
   .workbench-v2 .workbench-v2__selection-summary {

@@ -30,6 +30,18 @@ test('server environment is explicit, strict, immutable and does not read creden
   }
 });
 
+test('model selection is exact and explicit for both mini and Luna', () => {
+  const mini = readModuleApiEnvironment(moduleApiPrompts, environment());
+  const luna = readModuleApiEnvironment(moduleApiPrompts, { ...environment(), MODULEAPI_MODEL: 'gpt-6-luna' });
+  assert.ok(mini && luna);
+  assert.equal(mini.policy.model, 'gpt-5.4-mini');
+  assert.equal(luna.policy.model, 'gpt-6-luna');
+  assert.notEqual(mini.policy.version, luna.policy.version);
+  for (const model of [undefined, 'GPT-6-LUNA', 'gpt-6-luna ', 'gpt-6-luna-2026-12-10', 'openai/gpt-6-luna', '__proto__']) {
+    assert.equal(readModuleApiEnvironment(moduleApiPrompts, { ...environment(), MODULEAPI_MODEL: model }), null);
+  }
+});
+
 test('key never falls back to files, alternate variables, cached values or sensitive errors', () => {
   const fallback = { MODULEAPI_KEY_FILE: '/synthetic/must-not-read', MODULE_API_KEY_FILE: '/synthetic/must-not-read',
     OPENROUTER_API_KEY: syntheticModuleApiKey, API_KEY: syntheticModuleApiKey };

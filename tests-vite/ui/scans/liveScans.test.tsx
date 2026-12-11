@@ -1,6 +1,7 @@
 import { chooseScanSelect } from './scanSelectTestUtils';
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -130,7 +131,7 @@ function pinnedButton() {
 async function tagSearch() {
   const search = await screen.findByRole('combobox', { name: 'Репозиторий Docker Hub' });
   fireEvent.change(search, { target: { value: 'fixture-catalog' } });
-  fireEvent.click(await screen.findByRole('option', { name: /library\/alpine.*Выбрать версию/ }));
+  fireEvent.click(await screen.findByRole('option', { name: 'library/alpine' }));
   return screen.getByRole('combobox', { name: 'Версия образа (тег)' });
 }
 async function selectAlpine() {
@@ -138,8 +139,8 @@ async function selectAlpine() {
   const toggle = screen.getByText('Указать адрес вручную');
   if (!toggle.closest('details')!.open) fireEvent.click(toggle);
   fireEvent.change(screen.getByLabelText('Адрес образа в Docker Hub'), { target: { value: 'registry-1.docker.io/library/alpine:3.21' } });
-  await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.');
 }
+const consentCheckbox = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Подтверждаю выбранный образ и проверки' });
 async function launchScan() {
   const launch = screen.getByRole('button', { name: 'Запустить проверку' });
   await waitFor(() => expect(launch.hasAttribute('disabled')).toBe(false));
@@ -166,16 +167,35 @@ function LoginReturnDestination() {
 
 describe('scan login return destinations', () => {
   const destinations = ['/scans/new', '/scans', `/scans/${id}`];
-  const cases = destinations.flatMap(destination => [
-    { path: `${destination}/`, destination },
-    { path: `${destination}/?next=https://example.invalid/#private-fragment`, destination },
-  ]);
+  const imageTools = '/scans?view=image-tools';
+  const compare = '/scans/github/compare';
+  const baselineId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const baseline = `baseline=${baselineId}`;
+  const candidate = 'candidate=bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb';
+  const pair = `${compare}?${baseline}&${candidate}`;
+  const cases = [
+    ...destinations.flatMap(destination => [
+      { path: `${destination}/`, destination, githubEnabled: false },
+      { path: `${destination}/?next=https://example.invalid/#private-fragment`, destination, githubEnabled: false },
+    ]),
+    { path: imageTools, destination: imageTools, githubEnabled: true },
+    { path: imageTools, destination: '/scans', githubEnabled: false },
+    { path: `${imageTools}&other=1`, destination: '/scans', githubEnabled: true },
+    { path: `${imageTools}#private-fragment`, destination: '/scans', githubEnabled: true },
+    { path: pair, destination: pair, githubEnabled: true },
+    { path: `${compare}?${baseline}&${baseline}`, destination: compare, githubEnabled: true },
+    { path: `${pair}#private-fragment`, destination: compare, githubEnabled: true },
+  ];
 
-  describe.each(['anonymous', 'session error'] as const)('%s', sessionState => {
-    it.each(cases)('passes the canonical route through login state and the safe helper: $path', async ({ path, destination }) => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  describe.each(['anonymous', 'transient session error'] as const)('%s', sessionState => {
+    it.each(cases)('redirects with the safe destination for $path (GitHub: $githubEnabled)', async ({ path, destination, githubEnabled }) => {
+      vi.stubEnv('VITE_GITHUB_SCAN_ENABLED', githubEnabled ? 'true' : 'false');
       const fetcher = vi.fn(async (input: string) => {
         if (input !== '/api/v1/auth/me') throw new Error(`Unexpected request: ${input}`);
-        return { ...json(null), ok: false, status: sessionState === 'anonymous' ? 401 : 503 };
+        const status = sessionState === 'transient session error' && fetcher.mock.calls.length === 1 ? 503 : 401;
+        return { ...json(null), ok: false, status };
       });
       vi.stubGlobal('fetch', fetcher);
       const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -183,20 +203,14 @@ describe('scan login return destinations', () => {
         <Route path="/scans/new" element={<LiveScanSession><p>Private create page</p></LiveScanSession>} />
         <Route path="/scans" element={<LiveScanSession><p>Private history page</p></LiveScanSession>} />
         <Route path="/scans/:scanId" element={<LiveScanSession><p>Private report page</p></LiveScanSession>} />
+        <Route path={compare} element={<LiveScanSession><p>Private comparison page</p></LiveScanSession>} />
         <Route path="/login" element={<LoginReturnDestination />} />
       </Routes></MemoryRouter></QueryClientProvider>);
 
-      const guestHistory = sessionState === 'anonymous' && destination === '/scans';
-      if (guestHistory) {
-        expect(await screen.findByRole('heading', { name: 'Мои проверки', level: 1 })).toBeVisible();
-        expect(screen.getByRole('link', { name: 'Создать аккаунт' })).toHaveAttribute('href', '/register');
-        expect(screen.queryByText('Private history page')).not.toBeInTheDocument();
-      }
-      const loginLabel = sessionState === 'session error' ? 'Перейти ко входу' : guestHistory ? 'Войти' : 'войдите';
-      fireEvent.click(await screen.findByRole('link', { name: loginLabel }));
       const forwarded = await screen.findByLabelText('Login return destination');
       expect(JSON.parse(forwarded.textContent!)).toEqual({ returnTo: destination, safeReturnTo: destination });
-      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/Private (create|history|report|comparison) page/)).not.toBeInTheDocument();
+      expect(fetcher).toHaveBeenCalledTimes(sessionState === 'anonymous' ? 1 : 2);
     });
   });
 
@@ -210,6 +224,36 @@ describe('scan login return destinations', () => {
     for (const path of ['//example.invalid/scans', 'https://example.invalid/scans', '/scans/%2e%2e/account', '/scans/not-a-uuid', null, undefined]) {
       expect(safeAuthReturnTo(path)).toBe('/account');
     }
+  });
+
+  it('only accepts exact image-tools and canonical compare queries when opted in', () => {
+    const allowed = [imageTools, `${compare}?${baseline}`, `${compare}?${candidate}`, pair, `${compare}?${candidate}&${baseline}`];
+    vi.stubEnv('VITE_GITHUB_SCAN_ENABLED', 'true');
+    for (const path of allowed) expect(safeAuthReturnTo(path)).toBe(path);
+    for (const path of [
+      '/scans/?view=image-tools',
+      '/scans?view=image%2Dtools',
+      `${imageTools}&view=image-tools`,
+      '/scans/new?view=image-tools',
+      `${compare}?`,
+      `${compare}?${baseline}&${baseline}`,
+      `${compare}?${candidate}&${candidate}`,
+      `${pair}&other=1`,
+      `${pair}&`,
+      `${pair}#private-fragment`,
+      `${pair}\n`,
+      `${compare}?${baseline}%26${candidate}`,
+      `${compare}?%62aseline=${baselineId}`,
+      `${compare}?baseline=${baselineId.replace('-', '%2D')}`,
+      `${compare}?baseline=${baselineId.toUpperCase()}`,
+      `${compare}?baseline=${baselineId.replace('-4aaa', '-7aaa')}`,
+      `${compare}?baseline=${baselineId.replace('-8aaa', '-7aaa')}`,
+    ]) {
+      expect(safeAuthReturnTo(path)).toBe('/account');
+    }
+
+    vi.stubEnv('VITE_GITHUB_SCAN_ENABLED', 'false');
+    for (const path of allowed) expect(safeAuthReturnTo(path)).toBe('/account');
   });
 });
 
@@ -244,12 +288,11 @@ describe('LOCAL server-authoritative saved target', () => {
     await act(async () => finish(json(eligibility())));
     const card = pinnedButton();
     fireEvent.click(card);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
+    fireEvent.click(consentCheckbox());
     fireEvent(window, new Event('focus')); await pause();
     expect(reads).toBe(1);
     now += 5001;
     fireEvent(window, new Event('focus')); await pause();
-    await screen.findByText('Можно запускать проверку.');
     expect(screen.getByRole('button', { name: 'Запустить проверку' })).toBeEnabled();
     expect(reads).toBe(2);
   });
@@ -304,11 +347,10 @@ describe('LOCAL server-authoritative saved target', () => {
     await screen.findByRole('radio', { name: 'Поиск секретов + Состав пакетов (SBOM) + Уязвимости' });
     expect(screen.getByRole('button', { name: 'Запустить проверку' }).hasAttribute('disabled')).toBe(true);
     expect((screen.getByLabelText('Адрес образа в Docker Hub') as HTMLInputElement).value).toBe(reference);
-    expect(screen.getByText(/Совместимость с прежним профилем тоже требует актуального допуска сервера/)).toBeTruthy();
-    expect(screen.queryByRole('checkbox', { name: /^НастройкиОт какого пользователя запускается образ$/ })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /^Настройки.*Пользователь образа/ })).toBeNull();
     expect(requests.some(path => path.includes('/images?'))).toBe(false);
     ready = true; now += 5001; fireEvent(window, new Event('focus'));
-    await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.');
+    await waitFor(() => expect(requests.filter(path => path.endsWith('/images/eligibility'))).toHaveLength(2));
     fireEvent.click(screen.getByRole('radio', { name: 'Поиск секретов + Состав пакетов (SBOM) + Уязвимости' }));
     await waitFor(() => expect((screen.getByRole('radio', { name: 'Поиск секретов + Состав пакетов (SBOM) + Уязвимости' }) as HTMLInputElement).checked).toBe(true));
     expect(screen.getAllByRole('radio')).toHaveLength(4);
@@ -318,7 +360,8 @@ describe('LOCAL server-authoritative saved target', () => {
     expect(sessionStorage.getItem('scan-target-v1:alice')).toBe(reference);
   });
 
-  it('rechecks before new POST but preserves exact ambiguous replay key when eligibility closes', async () => {
+  it('rechecks a replay after lost receipt, blocks it while ineligible, and preserves the exact key', async () => {
+    const notify = vi.spyOn(toast, 'error');
     const posts: Array<{ imageReference: string; checks: string[]; idempotencyKey: string }> = [];
     let ready = true, eligibilityRequests = 0, now = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => now);
@@ -330,23 +373,28 @@ describe('LOCAL server-authoritative saved target', () => {
     }));
     mount('/scans/new', true);
     const card = await waitFor(pinnedButton);
-    await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.'); fireEvent.click(card);
     await screen.findByRole('radio', { name: 'Поиск секретов' });
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Запустить проверку' }));
+    fireEvent.click(card);
+    fireEvent.click(consentCheckbox());
+    await launchScan();
     await waitFor(() => expect(posts).toHaveLength(1));
-    await screen.findByText(/результат запроса неизвестен/);
-    expect(eligibilityRequests).toBe(2);
+    await waitFor(() => expect(notify).toHaveBeenLastCalledWith('Запуск не подтверждён.', { id: 'scan-launch' }));
+    expect(eligibilityRequests).toBe(1);
     ready = false; now += 5001; fireEvent(window, new Event('focus'));
-    await waitFor(() => expect(eligibilityRequests).toBe(3));
-    const retry = screen.getByRole('button', { name: 'Запустить проверку' });
-    expect(retry).toHaveAccessibleDescription(/результат запроса неизвестен/);
-    expect(screen.queryByText(/Запуск недоступен: сканер недоступен/)).not.toBeInTheDocument();
-    expect(retry.hasAttribute('disabled')).toBe(false);
-    const reads = eligibilityRequests;
-    fireEvent.click(screen.getByRole('button', { name: 'Запустить проверку' }));
+    await waitFor(() => expect(eligibilityRequests).toBe(2));
+    expect(consentCheckbox()).not.toBeChecked();
+    fireEvent.click(consentCheckbox());
+    await launchScan();
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(
+      'Выбранные проверки недоступны. Запрос запуска не отправлен.', { id: 'scan-launch' },
+    ));
+    expect(posts).toHaveLength(1);
+    expect(eligibilityRequests).toBe(3);
+    ready = true;
+    fireEvent.click(consentCheckbox());
+    await launchScan();
     await waitFor(() => expect(posts).toHaveLength(2));
-    expect(posts[1]).toEqual(posts[0]); expect(eligibilityRequests).toBe(reads);
+    expect(posts[1]).toEqual(posts[0]); expect(eligibilityRequests).toBe(4);
     expect(posts[0]).toMatchObject({ imageReference: reference, checks: ['secret'] });
   });
 
@@ -355,6 +403,8 @@ describe('LOCAL server-authoritative saved target', () => {
       : `cancels pending submit after stale ${change}, even if eligibility later succeeds`, async () => {
     const posts: Array<{ imageReference: string; checks: string[]; idempotencyKey: string }> = [];
     let holdNext = false;
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
     let finish!: (value: ReturnType<typeof json>) => void;
     vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
       if (path === '/api/v1/auth/me') return json({ id: 'alice', email: 'alice@example.com' });
@@ -374,11 +424,12 @@ describe('LOCAL server-authoritative saved target', () => {
     }));
     const client = mount('/scans/new', true);
     const card = await waitFor(pinnedButton);
-    await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.');
+    await screen.findByRole('radio', { name: 'Поиск секретов' });
     fireEvent.click(card);
-    const consent = screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }) as HTMLInputElement;
+    const consent = consentCheckbox();
     fireEvent.click(consent);
     if (change.startsWith('target')) fireEvent.click(screen.getByText('Тестовые образы', { selector: 'summary' }));
+    now += 30_001;
     holdNext = true;
     fireEvent.click(screen.getByRole('button', { name: 'Запустить проверку' }));
     await waitFor(() => expect(finish).toBeTypeOf('function'));
@@ -434,11 +485,12 @@ describe('LOCAL server-authoritative saved target', () => {
     }));
     const client = mount('/scans/new', true);
     const card = await waitFor(pinnedButton);
-    await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.'); fireEvent.click(card);
-    const consent = screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }) as HTMLInputElement;
+    await screen.findByRole('radio', { name: 'Поиск секретов' }); fireEvent.click(card);
+    const consent = consentCheckbox();
     fireEvent.click(consent);
+    now += 30_001;
     fireEvent.click(screen.getByRole('button', { name: 'Запустить проверку' }));
-    await screen.findByRole('status', { name: 'Ожидание сервера' });
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Ожидание сервера' })).toHaveTextContent('Слишком много запросов.'));
     expect(consent.checked).toBe(true); expect(posts).toBe(0); expect(reads).toBe(2);
     expect((screen.getByLabelText('Адрес образа в Docker Hub') as HTMLInputElement).value).toBe(reference); expect(screen.getAllByRole('radio')).toHaveLength(4);
     fireEvent.click(screen.getByRole('radio', { name: 'Состав пакетов (SBOM)' }));
@@ -448,9 +500,9 @@ describe('LOCAL server-authoritative saved target', () => {
     now += 5001;
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 1050)); });
     expect(reads).toBe(2); // Expiry is not an automatic request.
-    fireEvent.click(screen.getByRole('button', { name: 'Проверить доступность снова' }));
+    fireEvent(window, new Event('focus'));
     await waitFor(() => expect(reads).toBe(3));
-    await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.');
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Ожидание сервера' })).toBeEmptyDOMElement());
     expect((screen.getByRole('radio', { name: 'Состав пакетов (SBOM)' }) as HTMLInputElement).checked).toBe(true);
     expect(posts).toBe(0);
     now += 5001; fireEvent(window, new Event('focus'));
@@ -463,23 +515,43 @@ describe('LOCAL server-authoritative saved target', () => {
     expect(screen.queryByText(/Выбранная цель \(сохраняется отдельно/)).toBeNull();
   });
 
-  for (const status of [401, 403]) it(`TASK35 auth ${status} never schedules eligibility retry`, async () => {
-    let reads = 0, now = Date.now();
+  for (const status of [401, 403]) it(`TASK35 auth ${status} requires explicit launch with a new eligibility check`, async () => {
+    const user = userEvent.setup();
+    const notify = vi.spyOn(toast, 'error');
+    const posts: unknown[] = [];
+    let reads = 0, authReads = 0, now = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => now);
-    vi.stubGlobal('fetch', vi.fn(async (path: string) => {
-      if (path === '/api/v1/auth/me') return json({ id: 'alice', email: 'alice@example.com' });
-      reads++;
-      return { ok: false, status };
+    vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === '/api/v1/auth/me') { authReads++; return json({ id: 'alice', email: 'alice@example.com' }); }
+      if (path.endsWith('/images/eligibility')) return ++reads === 1 ? { ok: false, status } : json(eligibility());
+      if (path === '/api/v1/browser/scans' && init?.method === 'POST') {
+        posts.push(JSON.parse(String(init.body)));
+        return json({ scanId: id });
+      }
+      return json({ scanId: id, state: 'queued', result: null });
     }));
     mount('/scans/new', true);
-    const message = status === 401 ? /Сессия недействительна/ : /Аккаунту не выдан доступ/;
-    const form = await screen.findByRole('form', { name: 'Параметры скана' });
-    expect(await within(form).findByRole('alert')).toHaveTextContent(message);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(
+      status === 401 ? 'Не удалось подтвердить доступ к сканированию.' : 'Нет доступа к сканированию.',
+      expect.any(Object),
+    ));
+    expect(authReads).toBe(status === 401 ? 2 : 1);
     now += 60_001; fireEvent(window, new Event('focus'));
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 180)); });
     expect(reads).toBe(1);
+    expect(posts).toHaveLength(0);
     expect(screen.getByRole('status', { name: 'Ожидание сервера' })).toBeEmptyDOMElement();
     expect(screen.queryByText(/можно повторить вручную|повтор пока недоступен/)).toBeNull();
+    await user.click(consentCheckbox());
+    const launch = screen.getByRole('button', { name: 'Запустить проверку' });
+    expect(launch).toBeEnabled();
+    expect(reads).toBe(1);
+    launch.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(posts).toEqual([
+      { imageReference: reference, checks: ['secret'], scope: 'image', idempotencyKey: expect.any(String) },
+    ]));
+    expect(reads).toBe(2);
   });
 
   it('TASK35 admission wait blocks repeat POST until manual retry, without eligibility polling', async () => {
@@ -497,25 +569,28 @@ describe('LOCAL server-authoritative saved target', () => {
     }));
     mount('/scans/new', true);
     const card = await waitFor(pinnedButton);
-    await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.'); fireEvent.click(card);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
-    const submit = screen.getByRole('button', { name: 'Запустить проверку' }); fireEvent.click(submit);
-    expect(await screen.findByText(/Сервер пока не принимает новый запуск/)).toHaveTextContent(/Скан не создан; повтор не раньше чем через \d+ с\./);
+    await screen.findByRole('radio', { name: 'Поиск секретов' }); fireEvent.click(card);
+    fireEvent.click(consentCheckbox());
+    const submit = screen.getByRole('button', { name: 'Запустить проверку' });
+    await launchScan();
+    expect(await screen.findByText(/Повтор через \d+ с\./)).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('status', { name: 'Ожидание сервера' }).textContent).toContain('Ожидание допуска запуска');
+    expect(screen.getByRole('status', { name: 'Ожидание сервера' })).toHaveTextContent('Скан не создан.');
     expect(submit.hasAttribute('disabled')).toBe(true); fireEvent.click(submit);
-    expect(posts).toHaveLength(1); expect(reads).toBe(2);
+    expect(posts).toHaveLength(1); expect(reads).toBe(1);
     now += 60_001;
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 1050)); });
-    expect(posts).toHaveLength(1); expect(reads).toBe(2);
+    expect(posts).toHaveLength(1); expect(reads).toBe(1);
     await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
-    expect(screen.getByText(/^Скан не создан; можно повторить вручную/)).toBeVisible();
+    expect(screen.getByText('Скан не создан. Можно повторить.')).toBeVisible();
     fireEvent.click(submit); await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1]).toEqual(posts[0]); expect(reads).toBe(2);
   });
 
-  it('new POST never enqueues when the fresh eligibility probe closes', async () => {
-    let reads = 0, posts = 0;
+  it('an expired preview is checked again and a negative result blocks the create request', async () => {
+    const notify = vi.spyOn(toast, 'error');
+    let reads = 0, posts = 0, now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
     vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
       if (path === '/api/v1/auth/me') return json({ id: 'alice', email: 'alice@example.com' });
       if (path.endsWith('/images/eligibility')) return json(eligibility(++reads === 1));
@@ -524,10 +599,14 @@ describe('LOCAL server-authoritative saved target', () => {
     }));
     mount('/scans/new', true);
     const card = await waitFor(pinnedButton);
-    await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.'); fireEvent.click(card);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Запустить проверку' }));
-    await screen.findByText(/Сервер пока не разрешает запуск. Новый запрос запуска не отправлен/);
+    await screen.findByRole('radio', { name: 'Поиск секретов' }); fireEvent.click(card);
+    fireEvent.click(consentCheckbox());
+    now += 30_001;
+    await launchScan();
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(
+      'Выбранные проверки недоступны. Запрос запуска не отправлен.', { id: 'scan-launch' },
+    ));
+    expect(reads).toBe(2);
     expect(posts).toBe(0);
   });
 
@@ -571,9 +650,9 @@ describe('cookie-session live scans', () => {
     }));
     mount('/scans/new'); const search = await tagSearch();
     fireEvent.change(search, { target: { value: 'focused' } });
-    const target = await screen.findByRole('option', { name: /focused.*Проверить доступность этой версии/ });
+    const target = await screen.findByRole('option', { name: 'focused' });
     fireEvent.click(target);
-    const confirmation = screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }); fireEvent.click(confirmation);
+    const confirmation = consentCheckbox(); fireEvent.click(confirmation);
     const more = screen.getByRole('button', { name: 'Показать ещё' });
     if (action === 'unowned') { search.focus(); fireEvent.click(more); }
     else if (action === 'pointer') await user.click(more);
@@ -631,16 +710,16 @@ describe('cookie-session live scans', () => {
     }));
     mount('/scans/new');
     fireEvent.change(await tagSearch(), { target: { value: 'retained' } });
-    fireEvent.click(await screen.findByRole('option', { name: /retained.*Проверить доступность этой версии/ }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'retained' }));
+    fireEvent.click(consentCheckbox());
     const more = screen.getByRole('button', { name: 'Показать ещё' }); more.focus();
     await user.keyboard('{Enter}');
     const retry = await screen.findByRole('button', { name: 'Начать новый поиск' });
-    expect(screen.getByRole('status', { name: 'Состояние поиска Docker Hub' }).textContent).toContain(status === 410 ? 'Поиск истёк' : 'Каталог недоступен');
+    expect(screen.getByRole('status', { name: 'Состояние поиска Docker Hub' }).textContent).toContain(status === 410 ? 'Срок поиска истёк' : 'Каталог недоступен');
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull();
     expect(document.activeElement).toBe(retry);
-    expect(screen.getByRole('option', { name: /retained.*Проверить доступность этой версии/ }).getAttribute('aria-selected')).toBe('true');
-    expect((screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole('option', { name: 'retained' }).getAttribute('aria-selected')).toBe('true');
+    expect(consentCheckbox().checked).toBe(true);
     await user.keyboard('{Enter}');
     await waitFor(() => expect(requests).toHaveLength(3));
     expect(retry).toHaveAttribute('aria-disabled', 'true');
@@ -648,10 +727,10 @@ describe('cookie-session live scans', () => {
     const firstUrl = new URL(requests[0], 'http://localhost'); const restartUrl = new URL(requests[2], 'http://localhost');
     expect(restartUrl.searchParams.has('cursor')).toBe(false);
     expect(restartUrl.searchParams.get('generation')).not.toBe(firstUrl.searchParams.get('generation'));
-    expect(screen.getByRole('option', { name: /retained.*Проверить доступность этой версии/ })).toBeTruthy();
-    expect(screen.getByText(/Предыдущие результаты неполные/)).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'retained' })).toBeTruthy();
+    expect(screen.getByText('Загружаем теги…')).toBeTruthy();
     await act(async () => finishRestart(json(imagePage([]))));
-    expect(screen.queryByRole('option', { name: /retained.*Проверить доступность этой версии/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'retained' })).toBeNull();
     expect(screen.getByText('registry-1.docker.io/library/alpine:retained')).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('status', { name: 'Состояние поиска Docker Hub' }));
   });
@@ -671,7 +750,7 @@ describe('cookie-session live scans', () => {
     mount('/scans/new');
     const search = await tagSearch();
     fireEvent.change(search, { target: { value: 'focus' } });
-    await screen.findByRole('option', { name: /focus.*Проверить доступность этой версии/ });
+    await screen.findByRole('option', { name: 'focus' });
     if (quota) for (let page = 2; page <= 4; page++) {
       const more = screen.getByRole('button', { name: 'Показать ещё' }); more.focus(); await user.keyboard('{Enter}');
       await waitFor(() => expect(pageCalls).toBe(page));
@@ -683,7 +762,7 @@ describe('cookie-session live scans', () => {
     await waitFor(() => expect(pageCalls).toBe(quota ? 5 : 2));
     if (movedFocus) search.focus();
     await act(async () => finish(json({ ...imagePage([], null, quota ? 5 : 2), loaded: 1, state: quota ? 'quota-exhausted' : 'terminal' })));
-    expect(document.activeElement).toBe(movedFocus ? search : screen.getByRole('status', { name: 'Состояние поиска Docker Hub' }));
+    expect(document.activeElement).toBe(movedFocus || !quota ? search : screen.getByRole('status', { name: 'Состояние поиска Docker Hub' }));
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull();
   });
 
@@ -703,9 +782,9 @@ describe('cookie-session live scans', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Начать новый поиск' }));
     await waitFor(() => expect(calls).toBe(2));
     fireEvent.change(search, { target: { value: 'new' } });
-    expect(await screen.findByRole('option', { name: /new-result.*Проверить доступность/ })).toBeTruthy(); search.focus();
+    expect(await screen.findByRole('option', { name: 'new-result' })).toBeTruthy(); search.focus();
     await act(async () => { if (lateFailure) rejectRestart(Error('late restart')); else resolveRestart(json(imagePage([]))); });
-    expect(screen.getByRole('option', { name: /new-result.*Проверить доступность/ })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'new-result' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Показать ещё' }).hasAttribute('disabled')).toBe(false);
     expect(screen.queryByRole('button', { name: 'Начать новый поиск' })).toBeNull();
     expect(document.activeElement).toBe(search);
@@ -720,7 +799,7 @@ describe('cookie-session live scans', () => {
     }));
     mount('/scans/new'); fireEvent.change(await tagSearch(), { target: { value: 'nginx' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Начать новый поиск' }));
-    expect(await screen.findByText('Тегов по этому фильтру нет. Измените фильтр или вернитесь к репозиториям.')).toBeTruthy();
+    expect(await screen.findByText('Теги не найдены.')).toBeTruthy();
     expect(new URL(requests[0], 'http://localhost').searchParams.get('generation')).not.toBe(new URL(requests[1], 'http://localhost').searchParams.get('generation'));
   });
   for (const lateFailure of [false, true]) it(`ignores stale ${lateFailure ? 'failure' : 'success'} when abort is ignored`, async () => {
@@ -737,13 +816,13 @@ describe('cookie-session live scans', () => {
     fireEvent.change(search, { target: { value: 'old' } });
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([path]) => String(path).includes('q=old'))).toBe(true));
     fireEvent.change(search, { target: { value: 'new' } });
-    expect(await screen.findByRole('option', { name: /new-result.*Проверить доступность/ })).toBeTruthy();
+    expect(await screen.findByRole('option', { name: 'new-result' })).toBeTruthy();
     await act(async () => { if (lateFailure) rejectOld(Error('late')); else resolveOld(json(imagePage([{ label: 'old-result', reference: 'registry-1.docker.io/library/alpine:old', scannable: true }]))); });
-    expect(screen.queryByRole('option', { name: /old.*Проверить доступность/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'old' })).toBeNull();
     expect(screen.queryByText(/Каталог недоступен/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Показать ещё' }).hasAttribute('disabled')).toBe(false);
     fireEvent.change(search, { target: { value: '' } });
-    expect(screen.queryByRole('option', { name: /new-result.*Проверить доступность/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'new-result' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull();
   });
 
@@ -759,7 +838,7 @@ describe('cookie-session live scans', () => {
       else if (change === 'unmount') cleanup();
       else transitionScanSession(change === 'sign-out' ? null : 'bob', client);
       await act(async () => resolveOld(json(imagePage([{ label: 'stale-result', reference: 'registry-1.docker.io/library/alpine:stale', scannable: true }], 'a'.repeat(48)))));
-      expect(screen.queryByRole('option', { name: /stale.*Проверить доступность/ })).toBeNull();
+      expect(screen.queryByRole('option', { name: 'stale' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull();
     });
 
@@ -777,11 +856,11 @@ describe('cookie-session live scans', () => {
       mount('/scans/new');
       const search = await tagSearch();
       fireEvent.change(search, { target: { value: 'custom' } });
-      const selected = await screen.findByRole('option', { name: /custom-one.*Проверить доступность этой версии/ });
+      const selected = await screen.findByRole('option', { name: 'custom-one' });
       fireEvent.click(selected);
       fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
-      expect(await screen.findByRole('option', { name: /custom-two.*Проверить доступность этой версии/ })).toBeTruthy();
-      expect(screen.getAllByRole('option', { name: /custom-one.*Проверить доступность этой версии/ })).toHaveLength(1);
+      expect(await screen.findByRole('option', { name: 'custom-two' })).toBeTruthy();
+      expect(screen.getAllByRole('option', { name: 'custom-one' })).toHaveLength(1);
       expect(document.activeElement).toBe(search);
       fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull());
@@ -800,16 +879,16 @@ describe('cookie-session live scans', () => {
     vi.stubGlobal('fetch', fetchMock); mount('/scans/new');
     const search = await tagSearch();
     fireEvent.change(search, { target: { value: 'unique' } });
-    fireEvent.click(await screen.findByRole('option', { name: /unique-tag.*Проверить доступность этой версии/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'unique-tag' }));
     expect(fetchMock.mock.calls.filter(([path]) => path.includes('/images')).length).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
     expect(await screen.findByText(/Каталог недоступен/)).toBeTruthy();
-    expect(screen.getByRole('option', { name: /unique-tag.*Проверить доступность этой версии/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('option', { name: 'unique-tag' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('registry-1.docker.io/library/alpine:unique-tag')).toBeTruthy();
     fireEvent.change(search, { target: { value: 'unknown' } });
     fetchMock.mockImplementation(async (path: string) => path === '/api/v1/auth/me' ? json({ id: 'alice', email: 'alice@example.com' }) : json({ ...imagePage([first]), items: [{ ...first, eligibility: 'unknown' }] }));
     await waitFor(() => expect(screen.getByText(/Каталог недоступен/)).toBeTruthy());
-    expect(screen.queryByRole('option', { name: /unique-tag.*Проверить доступность этой версии/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'unique-tag' })).toBeNull();
   });
   it('TASK35 GET access fence stops disconnected polling after session rejection', async () => {
     let reads = 0;
@@ -821,7 +900,7 @@ describe('cookie-session live scans', () => {
     }));
     mount(`/scans/${id}`);
     await screen.findByText('Процент выполнения пока неизвестен.');
-    await screen.findByText(/Не удалось получить данные скана/, {}, { timeout: 3000 });
+    await waitFor(() => expect(screen.queryByText('Процент выполнения пока неизвестен.')).not.toBeInTheDocument(), { timeout: 3000 });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 2100)); });
     expect(reads).toBe(2);
   });
@@ -856,16 +935,16 @@ describe('cookie-session live scans', () => {
     await waitFor(() => expect(emit).toBeTypeOf('function'));
     fireEvent.click(screen.getByRole('button', { name: 'Данные проверки' }));
     const facts = screen.getByRole('dialog', { name: 'Данные проверки' });
-    expect(within(facts).getByText('Этап: не предоставлен')).toBeVisible();
+    expect(within(facts).getByText('Не указан', { selector: 'dd' })).toBeVisible();
     fireEvent.click(within(facts).getByRole('button', { name: 'Закрыть' }));
     expect(screen.getByText('Процент выполнения пока неизвестен.')).toBeVisible();
     const pending = screen.getByRole('list', { name: 'Проверки без подтверждённого результата' });
     expect(pending.textContent).not.toContain('Пропущено');
-    expect(pending.textContent).toContain('Поиск секретов: ожидаем подтверждённый результат');
-    expect(pending.textContent).toContain('Состав пакетов (SBOM): ожидаем подтверждённый результат');
+    expect(pending.textContent).toContain('Поиск секретов: ожидаем результат');
+    expect(pending.textContent).toContain('Состав пакетов (SBOM): ожидаем результат');
     expect(pending.textContent).not.toContain('текущий этап указан сервером выше');
     act(() => { emit('open'); for (let index = 0; index < 20; index++) emit('scan', { scanId: id, state: 'completed', percent: null }); });
-    expect(screen.getByRole('status', { name: 'Состояние realtime' }).textContent).toContain('подключён');
+    expect(screen.queryByRole('status', { name: 'Состояние realtime' })).toBeNull();
     await waitFor(() => expect(finish).toBeTypeOf('function'), { timeout: 2000 });
     act(() => { for (let index = 0; index < 20; index++) emit('scan', { scanId: id, state: 'completed', percent: null }); });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 180)); });
@@ -874,7 +953,7 @@ describe('cookie-session live scans', () => {
     expect(fetchMock.mock.calls.filter(([path]) => path === contextUrl)).toHaveLength(0);
     expect(fetchMock.mock.calls.filter(([path, init]) => path === `${statusUrl}/llm/summary` && init?.method === 'POST')).toHaveLength(0);
     act(() => emit('error'));
-    expect(screen.getByRole('status', { name: 'Состояние realtime' }).textContent).toContain('переподключение');
+    expect(screen.queryByRole('status', { name: 'Состояние realtime' })).toBeNull();
     act(() => emit('open'));
     await act(async () => finish(json(snapshot())));
     await waitFor(() => expect(close).toHaveBeenCalled(), { timeout: 2000 });
@@ -883,11 +962,11 @@ describe('cookie-session live scans', () => {
     // Confirmed completion permits one passive availability read, never generation intent.
     await waitFor(() => expect(fetchMock.mock.calls.filter(([path]) => path === contextUrl)).toHaveLength(1));
     expect(fetchMock.mock.calls.filter(([path, init]) => path === `${statusUrl}/llm/summary` && init?.method === 'POST')).toHaveLength(0);
-    const terminal = screen.getByText('Подробности · ход завершённой проверки', { selector: 'summary' });
+    const terminal = screen.getByText('Ход проверки', { selector: 'summary' });
     expect(terminal.closest('details')).not.toHaveAttribute('open');
     fireEvent.click(terminal);
     expect(terminal.closest('details')).toHaveAttribute('open');
-    expect(screen.getByRole('status', { name: 'Состояние realtime' }).textContent).toContain('realtime остановлен');
+    expect(screen.queryByRole('status', { name: 'Состояние realtime' })).toBeNull();
     expect(fetchMock.mock.calls.some(([path]) => path.includes('eligibility'))).toBe(false);
   });
 
@@ -925,18 +1004,19 @@ describe('cookie-session live scans', () => {
     const fetchMock = vi.fn(async (path: string, options?: RequestInit) => { void path; void options; return { status: 401, ok: false }; });
     vi.stubGlobal('fetch', fetchMock);
     mount('/scans');
-    expect(await screen.findByRole('link', { name: 'Войти' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Вход', level: 1 })).toBeVisible();
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(['/api/v1/auth/me']);
     expect(screen.queryByText(/library\/alpine:latest \(демо\)/)).toBeNull();
   });
 
   it('explains a 403 scan permission separately from a valid login', async () => {
+    const reportError = vi.spyOn(toast, 'error');
     vi.stubGlobal('fetch', vi.fn(async (path: string) => path === '/api/v1/auth/me'
       ? json({ id: 'alice', email: 'alice@example.com' })
       : { ok: false, status: 403 }));
     mount('/scans');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Проверки пока недоступны этому аккаунту. Вход выполнен, но запуск и история закрыты.');
-    expect(screen.getByRole('link', { name: 'Открыть аккаунт' }).getAttribute('href')).toBe('/account');
+    await waitFor(() => expect(reportError).toHaveBeenCalledWith('Нет доступа к проверкам', expect.anything()));
+    expect(screen.queryByRole('heading', { name: 'Вход', level: 1 })).not.toBeInTheDocument();
   });
 
   it('loads authorized list, detail and results without a token or SSE/cancel', async () => {
@@ -957,7 +1037,7 @@ describe('cookie-session live scans', () => {
     cleanup();
     client.clear();
     mount(`/scans/${id}`);
-    expect(await screen.findByText(/В выполненной проверке секретов находок нет/)).toBeTruthy();
+    expect(await screen.findByText('Совпадений во всём отчёте Возможные секреты: 0')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Отменить скан' })).toBeNull();
     expect(screen.queryByText('Отмена недоступна в текущем состоянии.')).toBeNull();
     expect(fetchMock.mock.calls.some(([path]) => path === `/api/v1/browser/scans/${id}/results?view=report-v1&limit=25&sort=ruleId%3Aasc`)).toBe(true);
@@ -979,12 +1059,12 @@ describe('cookie-session live scans', () => {
     vi.stubGlobal('fetch', fetchMock);
     mount('/scans/new', true);
     fireEvent.change(await screen.findByRole('combobox', { name: 'Репозиторий Docker Hub' }), { target: { value: 'nginx' } });
-    fireEvent.click(await screen.findByRole('option', { name: /library\/nginx.*Выбрать версию/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'library/nginx' }));
     expect(fetchMock.mock.calls.some(([path]) => path.endsWith('/images/eligibility'))).toBe(false);
-    fireEvent.click(await screen.findByRole('option', { name: /latest.*Проверить доступность/ }));
-    await screen.findByText(/Запуск недоступен: образ или набор проверок не поддерживается/);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
-    expect(screen.getByRole('button', { name: 'Запустить проверку' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(await screen.findByRole('option', { name: 'latest' }));
+    fireEvent.click(consentCheckbox());
+    await launchScan();
+    await waitFor(() => expect(consentCheckbox()).not.toBeChecked());
     expect(screen.getByText(reference)).toBeTruthy();
     expect(fetchMock.mock.calls.some(([path]) => path === '/api/v1/browser/scans')).toBe(false);
   });
@@ -1010,7 +1090,7 @@ describe('cookie-session live scans', () => {
     fireEvent.click(await screen.findByRole('option', { name: new RegExp(`${tag.replaceAll('.', '\\.')}`) }));
     fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
     await screen.findByText(/Каталог недоступен/);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
+    fireEvent.click(consentCheckbox());
     await launchScan();
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toEqual({
@@ -1034,10 +1114,9 @@ describe('cookie-session live scans', () => {
     await screen.findByRole('form', { name: 'Параметры скана' });
     fireEvent.click(screen.getByText('Тестовые образы', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: /Alpine 3.16 · точная сборка/ }));
-    await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.');
     expect(document.body.textContent).not.toContain('нашла 4 CVE');
-    fireEvent.click(screen.getByRole('checkbox', { name: /^УязвимостиСравнение пакетов с базой известных проблем$/ }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Уязвимости.*Проверка по базе CVE$/ }));
+    fireEvent.click(consentCheckbox());
     await launchScan();
     await waitFor(() => expect(fetchMock.mock.calls.some(([path, options]) => path === '/api/v1/browser/scans' && options?.method === 'POST')).toBe(true));
     const request = fetchMock.mock.calls.find(([path, options]) => path === '/api/v1/browser/scans' && options?.method === 'POST');
@@ -1057,7 +1136,7 @@ describe('cookie-session live scans', () => {
     expect(screen.getByLabelText('Адрес образа в Docker Hub')).toHaveProperty('value', '');
     await selectAlpine();
     expect(button.hasAttribute('disabled')).toBe(true);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
+    fireEvent.click(consentCheckbox());
     await launchScan();
     await waitFor(() => expect(fetchMock.mock.calls.some(([path, options]) => path === '/api/v1/browser/scans' && options?.method === 'POST')).toBe(true));
     const post = fetchMock.mock.calls.find(([path]) => path === '/api/v1/browser/scans');
@@ -1078,18 +1157,19 @@ describe('cookie-session live scans', () => {
     await selectAlpine();
     fireEvent.click(screen.getByRole('checkbox', { name: /^Возможные секретыПоиск ключей и паролей$/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /^Состав образаСписок пакетов и версий$/ }));
-    expect(screen.getByRole('checkbox', { name: /^УязвимостиСравнение пакетов с базой известных проблем$/ }).hasAttribute('disabled')).toBe(false);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
+    expect(screen.getByRole('checkbox', { name: /^Уязвимости.*Проверка по базе CVE$/ }).hasAttribute('disabled')).toBe(false);
+    fireEvent.click(consentCheckbox());
     await launchScan();
     await waitFor(() => expect(fetchMock.mock.calls.some(([path, options]) => path === '/api/v1/browser/scans' && options?.method === 'POST')).toBe(true));
     const body = JSON.parse(String(fetchMock.mock.calls.find(([path]) => path === '/api/v1/browser/scans')?.[1]?.body));
     expect(body).toMatchObject({ checks: ['sbom'], scope: 'image' });
     expect(typeof body.idempotencyKey).toBe('string');
     expect(await screen.findByRole('heading', { level: 1, name: 'Ход проверки' })).toBeTruthy();
-    expect(await screen.findAllByText('Неизвестно, запрашивалось ли')).toHaveLength(4);
+    expect(await screen.findAllByText('Неизвестно', { selector: 'dd' })).toHaveLength(4);
     expect(fetchMock.mock.calls.some(([path]) => path.includes('/sbom?') || path.includes('/results?'))).toBe(false);
   });
   it('submits all checks canonically and reports missing CVE DB as unavailable', async () => {
+    const notify = vi.spyOn(toast, 'error');
     const posts: string[][] = [];
     vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
       if (path === '/api/v1/auth/me') return json({ id: 'alice', email: 'alice@example.com' });
@@ -1101,13 +1181,13 @@ describe('cookie-session live scans', () => {
     }));
     mount('/scans/new');
     await selectAlpine();
-    fireEvent.click(screen.getByRole('checkbox', { name: /^УязвимостиСравнение пакетов с базой известных проблем$/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Уязвимости.*Проверка по базе CVE$/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /^Состав образаСписок пакетов и версий$/ }));
     expect(screen.queryByRole('checkbox', { name: /Host|хост/i })).toBeNull();
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
+    fireEvent.click(consentCheckbox());
     await launchScan();
     await waitFor(() => expect(posts).toEqual([['secret', 'sbom', 'vuln']]));
-    expect((await within(screen.getByRole('form', { name: 'Параметры скана' })).findByRole('alert')).textContent).toMatch(/Сервис проверки или хранилище образов сейчас недоступны/);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Запуск не подтверждён.', { id: 'scan-launch' }));
     expect(screen.queryByText(/0 CVE/)).toBeNull();
   });
   it('renders independent partial outcomes and paginates subject-scoped CVE findings', async () => {
@@ -1128,10 +1208,10 @@ describe('cookie-session live scans', () => {
     expect(screen.queryByRole('tablist', { name: 'Разделы отчёта' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Исходы проверок' })).toBeVisible();
-    const sbom = screen.getByText('Состав образа · найти пакет и его версию', { selector: 'summary' });
+    const sbom = screen.getByText('Пакеты образа (SBOM)', { selector: 'summary' });
     expect(sbom).toBeVisible();
     fireEvent.click(sbom);
-    expect(await within(sbom.closest('details')!).findByText('Состав образа не проверен. Число пакетов неизвестно.')).toBeVisible();
+    expect(await within(sbom.closest('details')!).findByText('Итог неизвестен')).toBeVisible();
     expect(screen.getByText('Совпадений во всём отчёте Уязвимости: 8')).toBeVisible();
     expect(await within(screen.getByRole('region', { name: 'Результаты Уязвимости' })).findByText('Строки 1–7')).toBeVisible();
     expect(screen.queryByLabelText('Строк на странице · Уязвимости')).toBeNull();
@@ -1157,13 +1237,15 @@ describe('cookie-session live scans', () => {
     }));
     for (let visit = 0; visit < 2; visit++) {
       mount(`/scans/${id}`);
-      expect(await screen.findByText('Не удалось проверить уязвимости')).toBeTruthy();
-      expect(screen.getByText(/Число уязвимостей неизвестно/)).toBeTruthy();
+      const vuln = within(await screen.findByRole('region', { name: 'Результаты Уязвимости' }));
+      expect(await vuln.findByText(/База уязвимостей недоступна/)).toBeTruthy();
+      expect(vuln.getByText('Итог неизвестен')).toBeTruthy();
       expect(screen.queryByText(/Находок в проверенной области:/)).toBeNull();
       cleanup();
     }
   });
   it('does not attribute CVE counts to a different pinned image', async () => {
+    const notify = vi.spyOn(toast, 'error');
     const checkedVuln = { check: 'vuln', coverage: 'image', outcome: 'checked', findingCount: 0, scannerVersion: '0.69.3', checkedAt: 'today' };
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {
       if (path === '/api/v1/auth/me') return json({ id: 'alice', email: 'alice@example.com' });
@@ -1171,12 +1253,13 @@ describe('cookie-session live scans', () => {
       return json({ scanId: id, state: 'completed', digest, platform: 'linux/amd64', checks: ['vuln'], perCheck: { vuln: checkedVuln }, result: checkedVuln });
     }));
     mount(`/scans/${id}`);
-    expect(await screen.findByText(/Прежние данные скрыты/)).toBeTruthy();
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Уязвимости: Не удалось подтвердить страницу отчёта.', expect.any(Object)));
         expect(screen.queryByText(/Полный итог Уязвимости/)).toBeNull();
         expect(screen.queryByRole('navigation', { name: /Пагинация Уязвимости/ })).toBeNull();
     expect(screen.queryByText(/Находок в проверенной области:/)).toBeNull();
   });
   it('does not call a 503 CVE response a clean result', async () => {
+    const notify = vi.spyOn(toast, 'error');
     const fetchMock = vi.fn(async (path: string) => {
       if (path === '/api/v1/auth/me') return json({ id: 'alice', email: 'alice@example.com' });
       if (path.includes('/vuln?')) return { ok: false, status: 503, json: async () => ({ errorCode: 'SCAN_UNAVAILABLE' }) };
@@ -1184,8 +1267,8 @@ describe('cookie-session live scans', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     mount(`/scans/${id}`);
-    expect(await screen.findByText(/Не удалось подтвердить страницу Уязвимости/)).toBeTruthy();
-        expect(screen.getByText('Число Уязвимости неизвестно до подтверждения выполненной проверки.')).toBeTruthy();
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Уязвимости: Не удалось загрузить страницу.', expect.any(Object)));
+    expect(screen.getByText('Итог неизвестен')).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Повторить загрузку Уязвимости' })).toBeTruthy();
     expect(screen.queryByText(/Находок в проверенной области:/)).toBeNull();
   });
@@ -1201,12 +1284,12 @@ describe('cookie-session live scans', () => {
     }));
     mount('/scans/new');
     await selectAlpine();
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
+    fireEvent.click(consentCheckbox());
     await launchScan();
     await waitFor(() => expect(posts).toHaveLength(1));
     fireEvent.click(screen.getByRole('checkbox', { name: /^Состав образаСписок пакетов и версий$/ }));
-    expect(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }).hasAttribute('checked')).toBe(false);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
+    expect(consentCheckbox()).not.toBeChecked();
+    fireEvent.click(consentCheckbox());
     await launchScan();
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts.map(post => post.checks)).toEqual([['secret'], ['secret', 'sbom']]);
@@ -1232,12 +1315,13 @@ describe('cookie-session live scans', () => {
     expect(fetchMock.mock.calls.some(([path]) => path.includes('/results?'))).toBe(false);
     failed = true;
     await client.invalidateQueries({ queryKey: ['live-scans'] });
-    expect(await screen.findByText(/Состав образа не проверен/)).toBeTruthy();
+    expect(await screen.findByText('Итог неизвестен')).toBeTruthy();
     expect(screen.queryByText('musl')).toBeNull();
     expect(document.body.textContent).not.toContain('0 CVE');
   });
 
   it('shows a confirmed validation error rather than unknown outcome for a rejected target', async () => {
+    const notify = vi.spyOn(toast, 'error');
     const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
       if (path === '/api/v1/auth/me') return json({ id: 'alice', email: 'alice@example.com' });
       if (path === '/api/v1/browser/scans' && options?.method === 'POST') return { ok: false, status: 400, json: async () => ({ errorCode: 'INVALID_SCAN_REQUEST' }) };
@@ -1246,11 +1330,10 @@ describe('cookie-session live scans', () => {
     vi.stubGlobal('fetch', fetchMock);
     mount('/scans/new');
     await selectAlpine();
-    fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
+    fireEvent.click(consentCheckbox());
     await launchScan();
-    const error = await within(screen.getByRole('form', { name: 'Параметры скана' })).findByRole('alert');
-    expect(error.querySelector('p')?.textContent).toBe('Сервер отклонил цель или параметры сканирования. Скан не создан.');
-    expect(within(error).getByRole('link', { name: 'Проверить список перед повтором' }).getAttribute('href')).toBe('/scans');
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Скан не создан. Проверьте адрес образа и набор проверок.', { id: 'scan-launch' }));
+    expect(notify).not.toHaveBeenCalledWith('Запуск не подтверждён.', expect.any(Object));
   });
 
   it('does not redirect away from another page when a previous scan logout finishes late', async () => {
@@ -1306,12 +1389,13 @@ describe('cookie-session live scans', () => {
     const privateKey = retainPrivateCache(client);
     valid = false;
     await client.invalidateQueries({ queryKey: ['demo-auth', 'me'] });
-    expect(await screen.findByRole('link', { name: 'Войти' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Вход', level: 1 })).toBeVisible();
     expect(screen.queryByText('private/alpine')).toBeNull();
     expect(client.getQueryData(privateKey)).toBeUndefined();
   });
 
-  it('closes the scan view after transient session verification failure without logout and restores it on manual retry', async () => {
+  it('hides private scans after a failed session check and restores them on the next verified read', async () => {
+    const reportError = vi.spyOn(toast, 'error');
     let fail = false;
     const fetchMock = vi.fn(async (path: string) => {
       if (path === '/api/v1/auth/me') {
@@ -1326,12 +1410,13 @@ describe('cookie-session live scans', () => {
     expect(await screen.findByText('private/alpine')).toBeTruthy();
     fail = true;
     await client.invalidateQueries({ queryKey: ['demo-auth', 'me'] });
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Не удалось проверить сессию. Данные скрыты до успешной проверки; выход из аккаунта не выполнялся.');
+    await waitFor(() => expect(reportError).toHaveBeenCalledWith('Не удалось проверить сессию', expect.anything()));
     expect(screen.queryByText('private/alpine')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Вход', level: 1 })).not.toBeInTheDocument();
     expect(client.getQueryCache().findAll({ queryKey: ['live-scans'] })).toHaveLength(0);
     expect(fetchMock.mock.calls.some(([path]) => path === '/api/v1/auth/logout')).toBe(false);
     fail = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Повторить проверку сессии' }));
+    await client.invalidateQueries({ queryKey: ['demo-auth', 'me'] });
     expect(await screen.findByText('private/alpine')).toBeTruthy();
     expect(fetchMock.mock.calls.some(([path]) => path === '/api/v1/auth/logout')).toBe(false);
   });
@@ -1424,15 +1509,15 @@ describe('durable cancellation detail', () => {
       act(() => emit({ scanId: id, state: 'cancelled', percent: null }));
     }
     await screen.findByText('ID: saved-secret', {}, { timeout: 3000 });
-    expect(screen.getByText(/Сканирование отменено\. Сохранены результаты завершённых проверок/)).toBeTruthy();
-    expect(screen.getByText('Скан отменён; realtime остановлен')).toBeTruthy();
+    expect(screen.getByText('Отменён', { exact: true })).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Состояние realtime' })).toBeNull();
     const missing = screen.getByRole('list', { name: 'Проверки без подтверждённого результата', hidden: true });
     expect(within(missing).getAllByRole('listitem', { hidden: true }).map(item => item.textContent)).toEqual([
-      'Состав пакетов (SBOM): завершение не подтверждено; сохранённого результата нет',
-      'Уязвимости: завершение не подтверждено; сохранённого результата нет',
+      'Состав пакетов (SBOM): результат не сохранён',
+      'Уязвимости: результат не сохранён',
     ]);
-    expect(screen.getByText('Состав пакетов не сохранён до отмены. Число пакетов неизвестно.')).toBeTruthy();
-    expect(screen.getByText('Уязвимости: завершённый результат не сохранён. Число уязвимостей неизвестно.')).toBeTruthy();
+    expect(screen.getByText('Состав пакетов не сохранён.')).toBeTruthy();
+    expect(screen.getByText('Результат проверки уязвимостей не сохранён.')).toBeTruthy();
     expect(screen.queryByText(/без публикации промежуточных результатов/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Отменить скан' })).toBeNull();
     await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
@@ -1441,7 +1526,7 @@ describe('durable cancellation detail', () => {
     cleanup(); client.clear();
     client = mount(`/scans/${id}`);
     await screen.findByText('ID: saved-secret');
-    expect(screen.getByText(/Сканирование отменено\. Сохранены результаты/)).toBeTruthy();
+    expect(screen.getByText('Отменён', { exact: true })).toBeTruthy();
     cleanup(); client.clear();
   });
   it('states honestly that cancellation without checkpoints saved no completed results', async () => {
@@ -1452,12 +1537,12 @@ describe('durable cancellation detail', () => {
       return new Response('{}', { status: 404 });
     }));
     const client = mount(`/scans/${id}`);
-    await screen.findByText(/Сканирование отменено\. Сохранённых результатов завершённых проверок нет/);
+    await screen.findByText('Отменён', { exact: true });
     const missing = screen.getByRole('list', { name: 'Проверки без подтверждённого результата', hidden: true });
     expect(within(missing).getAllByRole('listitem', { hidden: true })).toHaveLength(3);
-    expect(missing.textContent).toContain('Поиск секретов: завершение не подтверждено; сохранённого результата нет');
-    expect(missing.textContent).toContain('Состав пакетов (SBOM): завершение не подтверждено; сохранённого результата нет');
-    expect(missing.textContent).toContain('Уязвимости: завершение не подтверждено; сохранённого результата нет');
+    expect(missing.textContent).toContain('Поиск секретов: результат не сохранён');
+    expect(missing.textContent).toContain('Состав пакетов (SBOM): результат не сохранён');
+    expect(missing.textContent).toContain('Уязвимости: результат не сохранён');
     expect(screen.queryByText(/Полный итог|0 CVE|0 находок/)).toBeNull();
     cleanup(); client.clear();
   });
@@ -1509,12 +1594,10 @@ describe('Stage2 unified Findings detail', () => {
     const findings = screen.getByRole('region', { name: 'Находки и исправления' });
     expect(screen.getAllByRole('heading', { name: 'Находки и исправления' })).toHaveLength(1);
     expect(within(findings).getAllByText(/Bounds 1 < 2 & comparison/)).toHaveLength(2);
-    expect(within(findings).getAllByText(/Язык источника: не указан/)).toHaveLength(2);
-    expect(within(findings).getByText(/Поля с расхождениями: severity/)).toBeTruthy();
+    expect(within(findings).queryByText(/Язык источника:/)).toBeNull();
+    expect(within(findings).getByText('Расхождения источников: оценка опасности.')).toBeTruthy();
     expect(within(findings).getAllByText(/оценка источника: 0/)).toHaveLength(2);
     expect(within(findings).getAllByText(/Текст сокращён/)).toHaveLength(2);
-    expect(within(findings).getByText(/наличие записи и её содержимое не проверены/)).toBeTruthy();
-    expect(within(findings).getByText(/Проверенный русский источник/)).toBeTruthy();
     const followup = within(findings).getByRole('link', { name: `Сравнить находку ${f.cveId}: ${f.ecosystem} / ${f.packageName}` });
     expect(followup).toHaveAttribute('href', `/scans/compare?a=${id}&finding=${f.findingId}`);
     expect(followup).not.toHaveAttribute('target');
@@ -1598,12 +1681,14 @@ describe('Stage2 unified Findings detail', () => {
     mount(`/scans/${id}`);
     await expectCve('CVE-2026-0001');
     await screen.findByText('Совпадений во всём отчёте Возможные секреты: 0');
-    expect(screen.getByText(/В выполненной проверке секретов находок нет/)).toBeTruthy();
-    expect(screen.getByText(/исторический отчёт без advisory/)).toBeTruthy();
+    const secrets = within(screen.getByRole('region', { name: 'Возможные секреты' }));
+    expect(secrets.queryByText('Итог неизвестен')).toBeNull();
+    expect(screen.getByText('Описание не сохранено в отчёте.')).toBeTruthy();
     expect(screen.queryByRole('link', { name: /FIRST/ })).toBeNull();
   });
 
   it('retains confirmed totals on independent later-page failures, without hiding the other dataset', async () => {
+    const notify = vi.spyOn(toast, 'error');
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {
       if (path === '/api/v1/auth/me') return json({ id: 'alice', email: 'alice@example.com' });
       if (new URL(path, window.location.origin).searchParams.has('cursor')) return { ok: false, status: 503, json: async () => ({}) };
@@ -1614,11 +1699,14 @@ describe('Stage2 unified Findings detail', () => {
     mount(`/scans/${id}`);
     await expectCve('CVE-2026-0001');
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Пагинация Уязвимости · сверху' })).getByRole('button', { name: 'Следующая страница' }));
-    await within(screen.getByRole('region', { name: 'Результаты Уязвимости' })).findByText(/Показана предыдущая подтверждённая страница/);
+    await within(screen.getByRole('region', { name: 'Результаты Уязвимости' })).findByText('Показана предыдущая страница');
+    expect(notify).toHaveBeenCalledWith('Уязвимости: Не удалось загрузить страницу.', expect.any(Object));
     expect(screen.getByText('Совпадений во всём отчёте Уязвимости: 51')).toBeTruthy();
     expect(screen.getByText('secret-rule-1', { selector: '.report-v2__secret-location code' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Далее · Возможные секреты · сверху' }));
-    await within(screen.getByRole('region', { name: 'Возможные секреты' })).findByText(/Показана предыдущая подтверждённая страница/);
+    await within(screen.getByRole('region', { name: 'Возможные секреты' })).findByText('Показана предыдущая страница');
+    expect(notify).toHaveBeenCalledWith('Возможные секреты: Не удалось загрузить страницу.', expect.any(Object));
+    expect(screen.queryByRole('button', { name: /^Повторить загрузку/ })).toBeNull();
     expect(screen.getByText('Совпадений во всём отчёте Возможные секреты: 52')).toBeTruthy();
   });
 
@@ -1632,8 +1720,8 @@ describe('Stage2 unified Findings detail', () => {
             return json({ ...snapshot, perCheck: { ...snapshot.perCheck, secret: failed } });
     }));
     mount(`/scans/${id}`);
-    await within(await screen.findByRole('region', { name: 'Результаты Уязвимости' })).findByText(/Прежние данные скрыты/);
-    expect(screen.getByText('Число Возможные секреты неизвестно до подтверждения выполненной проверки.')).toBeTruthy();
+    await within(await screen.findByRole('region', { name: 'Результаты Уязвимости' })).findByText('Итог неизвестен');
+    expect(within(screen.getByRole('region', { name: 'Возможные секреты' })).getByText('Итог неизвестен')).toBeTruthy();
     expect(document.body.textContent).not.toContain('DO_NOT_RENDER_RAW');
     expect(screen.queryByText(/Совпадений во всём отчёте Уязвимости:|Совпадений во всём отчёте Возможные секреты:/)).toBeNull();
     expect(screen.queryByText(/0 находок/)).toBeNull();

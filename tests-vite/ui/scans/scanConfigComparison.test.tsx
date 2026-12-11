@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { ScanConfigComparison } from '@/features/scans/comparison/presentation';
 import type { ScanSnapshot } from '@/features/scans/comparison/analysis';
@@ -82,12 +82,12 @@ function patchReport(snapshot: ScanSnapshot, changes: Record<string, unknown>): 
 }
 
 function row(region: HTMLElement, side: 'A' | 'B') {
-  const marker = within(region).getByText(side, { selector: 'dt strong' });
+  const marker = within(region).getByText(side, { selector: 'dt' });
   return within(marker.closest('dt')!.parentElement!).getByRole('definition');
 }
 
 const title = 'Настройки образа: USER';
-const changed = 'Классификация метаданных USER изменилась.';
+const changed = 'Классификация USER различается.';
 afterEach(cleanup);
 
 it('compares saved USER classifications in A/B order and limits the scope to image metadata', () => {
@@ -99,9 +99,10 @@ it('compares saved USER classifications in A/B order and limits the scope to ima
   expect(row(region, 'A')).toHaveTextContent('DEFAULT_ROOT');
   expect(row(region, 'B')).toHaveTextContent('NUMERIC_ROOT');
   expect(within(region).getByText(changed)).toBeVisible();
-  expect(
-    within(region).getByText(/только метаданные USER образа.*запущенного контейнера не проверялись/),
-  ).toBeVisible();
+  const scope = within(region).getByText(/Метаданные образа.*запущенного контейнера не проверялись/);
+  expect(scope).not.toBeVisible();
+  fireEvent.click(within(region).getByText('Что проверялось'));
+  expect(scope).toBeVisible();
 
   view.rerender(<ScanConfigComparison a={b} b={a} />);
   region = screen.getByRole('region', { name: title });
@@ -113,11 +114,11 @@ it('labels a checked empty report only as nonzero numeric UID, including a saved
   const b = patchStatus(snapshot('b'), { state: 'cancelled' });
   const view = render(<ScanConfigComparison a={snapshot('a', 'NUMERIC_ROOT')} b={b} />);
   expect(row(screen.getByRole('region', { name: title }), 'B')).toHaveTextContent(
-    'Проверено: в USER указан ненулевой числовой UID',
+    'Ненулевой числовой UID',
   );
   expect(screen.getByText(changed)).toBeVisible();
   view.rerender(<ScanConfigComparison a={snapshot('a')} b={b} />);
-  expect(screen.getByText('Классификация метаданных USER не изменилась.')).toBeVisible();
+  expect(screen.getByText('Классификация USER совпадает.')).toBeVisible();
 });
 
 it('omits explicit no-request pairs but keeps unknown, requested-without-report and one-sided states visible', () => {

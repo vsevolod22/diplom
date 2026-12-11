@@ -96,18 +96,22 @@ function FindingRecords({ rows, side, report }: { rows: readonly VulnRow[]; side
 }
 
 function FindingGroup({ title, children }: { title: string; children: ReactNode[] }) {
+  if (!children.length) return null;
   return (
     <div className="scan-compare-packages__findings">
       <h4>{title}</h4>
-      {children.length ? <ul role="list">{children}</ul> : <p>Нет записей в этой группе</p>}
+      <ul role="list">{children}</ul>
     </div>
   );
 }
 
 function PackageFindings({ item, reports }: { item: ComparedPackage; reports: ReportLinks }) {
+  if (!item.added.length && !item.retained.length && !item.removed.length && !item.ambiguous.length) {
+    return <p>Нет записей CVE в A и B.</p>;
+  }
   return (
     <div className="scan-compare-packages__groups">
-      <FindingGroup title="Появились">
+      <FindingGroup title="Только в B">
         {item.added.map(({ key, row }) => (
           <li key={key}>
             <strong>
@@ -119,13 +123,12 @@ function PackageFindings({ item, reports }: { item: ComparedPackage; reports: Re
           </li>
         ))}
       </FindingGroup>
-      <FindingGroup title="Сохранились">
+      <FindingGroup title="В обоих отчётах">
         {item.retained.map(({ key, before, after, changed }) => (
           <li key={key}>
             <strong>
               <code>{before.cveId}</code>
             </strong>
-            {changed ? <p>Изменилась версия или уровень опасности в отчёте.</p> : null}
             <EvidenceSides
               before={<FindingDetails row={before} side="A" report={reports.A} />}
               after={<FindingDetails row={after} side="B" report={reports.B} />}
@@ -136,7 +139,7 @@ function PackageFindings({ item, reports }: { item: ComparedPackage; reports: Re
           </li>
         ))}
       </FindingGroup>
-      <FindingGroup title="Больше не обнаружены">
+      <FindingGroup title="Только в A">
         {item.removed.map(({ key, row }) => (
           <li key={key}>
             <strong>
@@ -201,26 +204,22 @@ function PackageDisclosure({
       </summary>
       {open ? (
         <div className="scan-compare-packages__body">
-          <div>
-            <h3>Версии пакета (SBOM)</h3>
-            {inventoryCompared ? (
-              <>
-                {item.inventory?.state === 'ambiguous' ? (
-                  <p>Версии не сопоставлены: несколько записей SBOM.</p>
-                ) : null}
-                <EvidenceSides
-                  before={<Versions rows={item.inventory?.before} side="A" report={reports.A} />}
-                  after={<Versions rows={item.inventory?.after} side="B" report={reports.B} />}
-                />
-              </>
-            ) : (
-              <p>SBOM не сопоставим.</p>
-            )}
-          </div>
-          <div>
-            <h3>Уязвимости (CVE)</h3>
-            {cveCompared ? <PackageFindings item={item} reports={reports} /> : <p>CVE не сопоставимы.</p>}
-          </div>
+          {inventoryCompared ? (
+            <div>
+              <h3>Версии пакета (SBOM)</h3>
+              {item.inventory?.state === 'ambiguous' ? <p>Несколько записей SBOM.</p> : null}
+              <EvidenceSides
+                before={<Versions rows={item.inventory?.before} side="A" report={reports.A} />}
+                after={<Versions rows={item.inventory?.after} side="B" report={reports.B} />}
+              />
+            </div>
+          ) : null}
+          {cveCompared ? (
+            <div>
+              <h3>Уязвимости (CVE)</h3>
+              <PackageFindings item={item} reports={reports} />
+            </div>
+          ) : null}
         </div>
       ) : null}
     </details>
@@ -252,10 +251,9 @@ export function ScanPackageComparison({
           <strong>CVE не сопоставимы.</strong> {cve.reason}
         </p>
       ) : null}
-      {cveCompared ? <p>Статусы CVE описывают только различия между сохранёнными отчётами.</p> : null}
       {cve.excluded?.some(Boolean) ? (
         <p>
-          Другие advisory ID не входят в дельту CVE: A — {cve.excluded[0]}, B — {cve.excluded[1]}.
+          Исключены записи без CVE: A — {cve.excluded[0]}, B — {cve.excluded[1]}.
         </p>
       ) : null}
       {packages.length ? (

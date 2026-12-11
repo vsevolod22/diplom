@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
@@ -13,6 +14,9 @@ let client: QueryClient;
 afterEach(() => { cleanup(); client?.clear(); transitionScanSession(null,new QueryClient(),true); vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); });
 it.each(['negative','ready-detail','malformed','fresh-negative'] as const)('B1/B4 strict eligibility failureDetail: %s never permits scan or raw text', async kind => {
   const calls: string[] = []; let eligibilityReads = 0;
+  const notify = vi.spyOn(toast, 'error');
+  let now = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('fetch',vi.fn(async (path: string) => {
     calls.push(path);
@@ -29,39 +33,36 @@ it.each(['negative','ready-detail','malformed','fresh-negative'] as const)('B1/B
   expect(await screen.findByRole('heading', { level: 1, name: 'Новая проверка' })).toBeVisible();
   const examples = screen.getByText('Тестовые образы', { selector: 'summary' });
   expect(examples.closest('details')).not.toHaveAttribute('open');
-  const preset = screen.getByRole('button', { name: 'Node 18-alpineВыбрать и проверить доступность' });
+  const preset = screen.getByRole('button', { name: 'Node 18-alpine' });
   expect(preset).not.toBeVisible();
   fireEvent.click(examples);
   expect(preset).toBeVisible();
   fireEvent.click(preset);
   expect(screen.getByRole('checkbox', { name: 'Возможные секретыПоиск ключей и паролей' })).toBeChecked();
   const consent = screen.getByRole('checkbox', {
-    name: 'Подтверждаю выбранную цель и область. Отметка не запускает проверку.',
+    name: 'Подтверждаю выбранный образ и проверки',
   });
   expect(consent).toHaveAccessibleDescription(`Выбранный образ ${target} Выбранные проверки Поиск секретов`);
   expect(consent).not.toBeChecked();
-  if (kind === 'negative') {
-    expect(await screen.findByText(/Образ превысил ограничения проверки\./)).toBeVisible();
-    expect(screen.getByText(/Образ превысил ограничения проверки\./)).toHaveTextContent('Содержимое образа после распаковки слишком велико.');
-    expect(screen.getByText(/Образ превысил ограничения проверки\./)).toHaveTextContent('Выберите меньшую сборку');
-  } else if (kind === 'fresh-negative') {
-    expect(await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.')).toBeVisible();
-    const launch = screen.getByRole('button', { name: 'Запустить проверку' });
-    expect(launch).toBeDisabled();
-    fireEvent.click(consent);
-    expect(launch).toBeEnabled();
-    fireEvent.click(launch);
-    expect(await screen.findByText(/Новый запрос запуска не отправлен/)).toHaveTextContent('Содержимое образа после распаковки слишком велико.');
-    expect(eligibilityReads).toBe(2);
-    expect(consent).not.toBeChecked();
-    expect(launch).toBeDisabled();
-    expect(document.body.textContent).not.toContain('PRIVATE_UPSTREAM_MARKER');
-    expect(calls.filter(path => path === '/api/v1/browser/scans')).toHaveLength(0);
-    return;
-  } else expect(await screen.findByText('Не удалось проверить доступность. Повторите проверку вручную.')).toBeVisible();
+  const resourceMessage = 'Содержимое образа после распаковки слишком велико. Выберите меньшую сборку.';
+  if (kind !== 'fresh-negative') {
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(
+      kind === 'negative' ? resourceMessage : 'Не удалось проверить доступность.',
+      expect.any(Object),
+    ));
+  }
+  const launch = screen.getByRole('button', { name: 'Запустить проверку' });
+  expect(launch).toBeDisabled();
   fireEvent.click(consent);
-  expect(screen.getByRole('button',{name:'Запустить проверку'})).toBeDisabled();
-  expect(document.body.textContent).not.toContain('PRIVATE_UPSTREAM_MARKER');
-  expect(screen.queryByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.')).toBeNull();
+  await waitFor(() => expect(launch).toBeEnabled());
+  if (kind === 'fresh-negative') now += 30_001;
+  fireEvent.click(launch);
+  await waitFor(() => expect(notify).toHaveBeenCalledWith(
+    kind === 'negative' || kind === 'fresh-negative'
+      ? resourceMessage : 'Не удалось проверить доступность. Запрос запуска не отправлен.',
+    { id: 'scan-launch' },
+  ));
+  if (kind === 'fresh-negative') expect(eligibilityReads).toBe(2);
+  expect(notify.mock.calls.flat().join(' ')).not.toContain('PRIVATE_UPSTREAM_MARKER');
   expect(calls.filter(path => path === '/api/v1/browser/scans')).toHaveLength(0);
 });

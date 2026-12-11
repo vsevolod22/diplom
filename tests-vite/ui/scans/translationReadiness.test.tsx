@@ -16,6 +16,7 @@ import { createSummaryClient, type SummaryContext } from '@/shared/api/scans/llm
 import { OPENAI_MODEL, OPENAI_COST_BASIS } from '@/shared/api/scans/llmPublicContract';
 import { finding, status, translationApi, translationReadinessWire } from './advisoryTranslationFixtures';
 import { binding, json, sourceTransport } from './llmChatFixtures';
+import { findErrorToast, mountAiToasts } from './aiToasts';
 import { readinessWire } from './publicLlmFixtures';
 
 const root = `/api/v1/browser/scans/${binding.scanId}/llm`;
@@ -70,6 +71,7 @@ function panel(client: ReturnType<typeof createAdvisoryTranslationClient>) {
   );
 }
 beforeEach(() => {
+  mountAiToasts();
   vi.stubGlobal('crypto', webcrypto);
   localStorage.clear();
   sessionStorage.clear();
@@ -158,9 +160,7 @@ it.each(['OpenAI summary', 'legacy OpenRouter summary'] as const)(
       code: 'INVALID',
     });
     render(panel(client));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Оригинал не изменён; автоматического повтора нет',
-    );
+    expect(await findErrorToast()).toHaveTextContent('Не удалось проверить условия перевода.');
     expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
     expect(calls.every((call) => call.method === 'GET')).toBe(true);
     expect(calls.some((call) => call.path === `${root}/readiness`)).toBe(false);
@@ -180,8 +180,8 @@ it('a previously deployed incompatible-quota response shows one fallback and sen
     provider: { name: 'OpenRouter' },
   });
   render(panel(createAdvisoryTranslationClient(scanSession(), api.fetcher)));
-  expect(await screen.findByText('Перевод недоступен. Показан оригинал.')).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Повторить перевод' })).toBeNull();
+  expect(await screen.findByText('Перевод недоступен.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /^Перевести$/ })).toBeNull();
   fireEvent.focus(window);
   fireEvent(window, new Event('online'));
   await act(async () => {});
@@ -202,16 +202,16 @@ it.each([
     const requestCount = api.requests.length;
 
     api.ready = readiness;
-    fireEvent.click(screen.getByText('Условия перевода'));
+    fireEvent.click(screen.getByText('Условия перевода · $0', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: 'Обновить условия перевода' }));
 
-    expect(await screen.findByText('Новый перевод недоступен. Доступен ранее полученный перевод.')).toBeVisible();
-    expect(screen.queryByText('Перевод недоступен. Показан оригинал.')).not.toBeInTheDocument();
+    expect(await screen.findByText('Новый перевод недоступен.')).toBeVisible();
+    expect(screen.queryByText('Перевод недоступен.', { exact: true })).not.toBeInTheDocument();
     expect(screen.getByText('Пакет содержит уязвимость.')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Повторить перевод' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Перевести$/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Оригинал' }));
-    expect(screen.getByText('Показан оригинальный текст источника выше.')).toBeVisible();
+    expect(screen.queryByText('Пакет содержит уязвимость.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Перевод' }));
     expect(screen.getByText('Пакет содержит уязвимость.')).toBeVisible();
     expect(api.requests.slice(requestCount).map(({ init }) => init.method)).toEqual(['GET', 'GET']);
@@ -232,16 +232,16 @@ it.each(['changed policy', 'unverified profile'] as const)(
     } else {
       api.ready = translationReadinessWire('metadata-valid', true, true, null);
     }
-    fireEvent.click(screen.getByText('Условия перевода'));
+    fireEvent.click(screen.getByText('Условия перевода · $0', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: 'Обновить условия перевода' }));
 
     if (change === 'changed policy') {
-      expect(await screen.findByText('Перевод недоступен. Показан оригинал.')).toBeVisible();
+      expect(await screen.findByText('Перевод недоступен.')).toBeVisible();
     } else {
-      expect(await screen.findByRole('alert')).toHaveTextContent('Отчёт, источник или политика изменились.');
+      expect(await findErrorToast()).toHaveTextContent('Отчёт, источник или условия изменились.');
     }
     expect(screen.queryByText('Пакет содержит уязвимость.')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Доступен ранее полученный перевод/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Новый перевод недоступен.')).not.toBeInTheDocument();
     expect(api.requests.filter(({ init }) => init.method === 'POST')).toHaveLength(1);
   },
 );

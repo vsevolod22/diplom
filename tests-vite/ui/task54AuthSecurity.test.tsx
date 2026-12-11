@@ -1,10 +1,10 @@
 import '@testing-library/jest-dom/vitest';
 import { StrictMode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { BrowserRouter, Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
 import { PasswordResetPage } from '@/pages/auth/PasswordResetPage';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -115,8 +115,8 @@ function fillAccount(change = true) {
   }
   const confirmation = within(form).getByRole('checkbox', {
     name: change
-      ? 'Подтверждаю смену пароля и выход на всех устройствах, включая это.'
-      : 'Подтверждаю выход на всех устройствах, включая это.',
+      ? 'Подтверждаю смену пароля'
+      : 'Подтверждаю выход со всех устройств',
   });
   expect(confirmation).not.toBeChecked();
   fireEvent.click(confirmation);
@@ -130,6 +130,7 @@ afterEach(() => {
     client.clear();
   }
   vi.restoreAllMocks();
+  focusManager.setFocused(undefined);
   vi.unstubAllGlobals();
   localStorage.clear();
   sessionStorage.clear();
@@ -231,6 +232,11 @@ it.each(['change-password', 'revoke-all'] as const)(
     anonymous = true;
     await act(async () => pending.resolve(new Response(null, { status: 204 })));
     await waitFor(() => expect(screen.getByLabelText('location')).toHaveTextContent('/login'));
+    expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent(
+      change
+        ? 'Пароль изменён. Все сессии завершены — войдите с новым паролем.'
+        : 'Все сессии завершены. Войдите заново.',
+    );
     expect(scanSession().subject).toBeNull();
     expect(scanSession().generation).toBeGreaterThan(generation);
     expect(client.getQueryData(privateKey)).toBeUndefined();
@@ -239,13 +245,16 @@ it.each(['change-password', 'revoke-all'] as const)(
   },
 );
 it('TASK54 wrong current password keeps verified account/drafts and does not revalidate or logout', async () => {
+  const showError = vi.spyOn(toast, 'error');
   const calls = api(async () => json({ errorCode: 'INVALID_CREDENTIALS' }, 401));
   mount();
   await screen.findByText(owner.email);
   fillAccount();
   const before = calls.filter((call) => call.path.endsWith('/me')).length;
   fireEvent.click(screen.getByRole('button', { name: 'Сменить пароль и выйти везде' }));
-  await screen.findByText('Текущий пароль не подошёл. Проверьте его и попробуйте снова.');
+  await waitFor(() =>
+    expect(showError.mock.calls.map(([text]) => text)).toEqual(['Неверный текущий пароль.']),
+  );
   expect(scanSession().subject).toBe(owner.id);
   expect(screen.getByText(owner.email)).toBeVisible();
   expect(screen.getByLabelText('Новый пароль', { exact: true })).toHaveValue(newPassword);
@@ -253,6 +262,7 @@ it('TASK54 wrong current password keeps verified account/drafts and does not rev
   expect(posts(calls)).toHaveLength(1);
 });
 it('TASK54 uncertain POST hides private UI during fresh/me, restores same-owner draft without duplicate mutation', async () => {
+  const showError = vi.spyOn(toast, 'error');
   const pending = deferred();
   let recheck = false;
   const calls = api(
@@ -271,7 +281,9 @@ it('TASK54 uncertain POST hides private UI during fresh/me, restores same-owner 
   expect(screen.queryByLabelText('Текущий пароль')).toBeNull();
   expect(posts(calls)).toHaveLength(1);
   await act(async () => pending.resolve(json(owner)));
-  await screen.findByText(/Не удалось подтвердить результат запроса/);
+  expect(showError.mock.calls.map(([text]) => text)).toEqual([
+    'Не удалось подтвердить результат запроса. Он мог выполниться.',
+  ]);
   expect(screen.getByLabelText('Текущий пароль')).toHaveValue(oldPassword);
   expect(screen.getByLabelText('Новый пароль', { exact: true })).toHaveValue(newPassword);
   expect(posts(calls)).toHaveLength(1);
@@ -329,7 +341,7 @@ it.each(['https://evil.invalid', '//evil.invalid', '/scans?token=not-allowed', '
     const calls = api(async () => { throw Error('POST forbidden'); }, () => json({ errorCode: 'AUTH_REQUIRED' }, 401), false);
     mount('/forgot-password', false, { returnTo });
     await screen.findByRole('heading', { name: 'Восстановить доступ' });
-    fireEvent.click(screen.getByRole('link', { name: 'Ко входу' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Вернуться ко входу' }));
     await screen.findByRole('heading', { name: 'Вход' });
     expect(screen.getByLabelText('return destination')).toHaveTextContent('/account');
     expect(posts(calls)).toHaveLength(0);
@@ -342,13 +354,15 @@ it('retains only a safe return destination while scrubbing a reset token', async
   await waitFor(() => expect(window.location.hash).toBe(''));
   expect(window.history.state.usr).toEqual({ returnTo: '/scans/new' });
   expect(JSON.stringify(window.history.state)).not.toContain(token);
-  fireEvent.click(screen.getByRole('link', { name: 'Ко входу' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Вернуться ко входу' }));
   await screen.findByRole('heading', { name: 'Вход' });
   expect(screen.getByLabelText('return destination')).toHaveTextContent('/scans/new');
   expect(posts(calls)).toHaveLength(0);
 });
 
-it('TASK54 unavailable recovery is truthful, disabled, GET-only manual retry and never claims mail delivery', async () => {
+it('TASK54 unavailable recovery uses a GET-only focus recheck and never claims mail delivery', async () => {
+  const showError = vi.spyOn(toast, 'error');
+  focusManager.setFocused(false);
   const calls = api(
     async () => {
       throw Error('POST forbidden');
@@ -357,14 +371,19 @@ it('TASK54 unavailable recovery is truthful, disabled, GET-only manual retry and
     false,
   );
   mount('/forgot-password');
-  await screen.findByText(/Оператору сайта нужно настроить и проверить доставку/);
+  await waitFor(() =>
+    expect(showError.mock.calls.map(([text]) => text)).toEqual([
+      'Отправка писем для восстановления недоступна. Письмо не отправлено.',
+    ]),
+  );
   expect(screen.getByRole('button', { name: 'Запросить восстановление' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Повторить проверку доступности' }));
+  act(() => focusManager.setFocused(true));
   await waitFor(() => expect(calls.filter((call) => call.path.endsWith('/status'))).toHaveLength(2));
   expect(posts(calls)).toHaveLength(0);
 });
-it('keeps keyboard focus on the availability retry through a failed check without duplicate requests', async () => {
-  const user = userEvent.setup();
+it('keeps keyboard focus during the automatic availability check without duplicate requests', async () => {
+  const showError = vi.spyOn(toast, 'error');
+  focusManager.setFocused(false);
   const pending = deferred();
   const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected request'));
   fetchMock.mockResolvedValueOnce(json({
@@ -375,23 +394,20 @@ it('keeps keyboard focus on the availability retry through a failed check withou
   vi.stubGlobal('fetch', fetchMock);
   mount('/forgot-password');
 
-  await screen.findByText(/Оператору сайта нужно настроить и проверить доставку/);
-  const retry = screen.getByRole('button', { name: 'Повторить проверку доступности' });
+  await waitFor(() => expect(showError).toHaveBeenCalled());
   const submit = screen.getByRole('button', { name: 'Запросить восстановление' });
-  screen.getByRole('link', { name: 'Ко входу' }).focus();
-  await user.tab();
-  expect(retry).toHaveFocus();
-  await user.keyboard('{Enter}');
-  await waitFor(() => expect(retry).toHaveAttribute('aria-disabled', 'true'));
-  expect(retry).toBeEnabled(); // Native disabled would blur this control in browsers.
-  expect(retry).toHaveFocus();
+  const signIn = screen.getByRole('link', { name: 'Вернуться ко входу' });
+  signIn.focus();
+  act(() => focusManager.setFocused(true));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  expect(signIn).toHaveFocus();
   expect(submit).toBeDisabled();
 
-  await user.keyboard('{Enter}');
   await act(async () => pending.resolve(json({}, 503)));
-  await screen.findByText(/Не удалось проверить доступность восстановления/);
-  expect(retry).not.toHaveAttribute('aria-disabled', 'true');
-  expect(retry).toHaveFocus();
+  await waitFor(() =>
+    expect(showError.mock.lastCall?.[0]).toBe('Не удалось проверить доступность восстановления.'),
+  );
+  expect(signIn).toHaveFocus();
   expect(submit).toBeDisabled();
   expect(fetchMock.mock.calls.map(([path, init]) => [path, init?.method ?? 'GET'])).toEqual([
     ['/api/v1/auth/password-reset/status', 'GET'],
@@ -403,6 +419,7 @@ it.each([
   { available: false, reason: 'UNKNOWN', action: 'CONTACT_OPERATOR' },
   { available: false, reason: 'DELIVERY_NOT_CONFIGURED', action: 'CONTACT_OPERATOR', delivered: true },
 ])('TASK54 malformed readiness keeps reset disabled and does not retry: %j', async (body) => {
+  const showError = vi.spyOn(toast, 'error');
   const calls: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -412,13 +429,16 @@ it.each([
     }),
   );
   mount('/forgot-password');
-  await screen.findByText(
-    'Не удалось проверить доступность восстановления. Запрос на смену пароля не отправлен.',
+  await waitFor(() =>
+    expect(showError.mock.calls.map(([text]) => text)).toEqual([
+      'Не удалось проверить доступность восстановления.',
+    ]),
   );
   expect(screen.getByRole('button', { name: 'Запросить восстановление' })).toBeDisabled();
   expect(calls).toEqual(['/api/v1/auth/password-reset/status']);
 });
 it('TASK54 ambiguous reset confirmation rechecks/me and retains transient draft with no duplicate POST', async () => {
+  const showError = vi.spyOn(toast, 'error');
   const pending = deferred();
   const calls = api(
     async () => {
@@ -438,7 +458,9 @@ it('TASK54 ambiguous reset confirmation rechecks/me and retains transient draft 
   expect(posts(calls)).toHaveLength(1);
   expect(screen.getByLabelText('Новый пароль', { exact: true })).toHaveValue(newPassword);
   await act(async () => pending.resolve(json(owner)));
-  await screen.findByText(/Не удалось подтвердить результат запроса/);
+  expect(showError.mock.calls.map(([text]) => text)).toEqual([
+    'Не удалось подтвердить результат запроса. Он мог выполниться.',
+  ]);
   expect(screen.getByLabelText('Новый пароль', { exact: true })).toHaveValue(newPassword);
   expect(posts(calls)).toHaveLength(1);
   expect(window.location.hash).toBe('');
@@ -451,7 +473,10 @@ it('TASK54 configured mock202 acknowledges only acceptance, normalized email, no
   await waitFor(() => expect(button).toBeEnabled());
   fireEvent.change(screen.getByLabelText('Email аккаунта'), { target: { value: 'Known54@Example.Test' } });
   fireEvent.click(button);
-  await screen.findByText(/Это не подтверждение отправки или доставки письма/);
+  expect(await screen.findByText('Запрос принят. Проверьте входящие и папку «Спам».')).toHaveAttribute(
+    'role',
+    'status',
+  );
   expect(JSON.parse(String(posts(calls)[0].init.body))).toEqual({ email: 'known54@example.test' });
   expect(posts(calls)).toHaveLength(1);
 });
@@ -500,9 +525,9 @@ it.each([`?token=${token}`, `#token=${token}&extra=1`, '#token=bad'])(
       throw Error('POST forbidden');
     });
     mount(`/reset-password${suffix}`);
-    await screen.findByText(/Действительная ссылка не найдена/);
+    await screen.findByRole('link', { name: 'Запросить новую ссылку' });
     expect(window.location.pathname + window.location.search + window.location.hash).toBe('/reset-password');
-    expect(screen.getByRole('button', { name: 'Сохранить новый пароль' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Сохранить новый пароль' })).not.toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain(token);
     expect(posts(calls)).toHaveLength(0);
   },

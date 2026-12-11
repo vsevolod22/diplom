@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigationType } from 'react-router-dom';
 import { SiteFooter } from './ui/SiteFooter/SiteFooter';
 import './site-layout.css';
 
@@ -7,6 +7,7 @@ function pageTitle(pathname: string): string | undefined {
   const titles: Record<string, string> = {
     '/': 'Проверка контейнерных образов',
     '/login': 'Вход',
+    '/agreement': 'Пользовательское соглашение',
     '/forgot-password': 'Восстановление доступа',
     '/reset-password': 'Новый пароль',
     '/register': 'Регистрация',
@@ -15,31 +16,44 @@ function pageTitle(pathname: string): string | undefined {
     '/scans/new': 'Новая проверка',
     '/scans/compare': 'Сравнение проверок',
     '/scans/timeline': 'Хронология проверок',
+    '/demo': 'Примеры проверок',
     '/demo/scans/compare': 'Демо сравнения проверок',
     '/demo/scans/timeline': 'Демо хронологии проверок',
-    '/demo/scans': 'Демонстрация проверок',
+    '/demo/scans': 'Примеры проверок',
     '/demo/scans/new': 'Демонстрация создания проверки',
   };
   if (titles[pathname]) return titles[pathname];
+  if (/^\/scans\/github(?:\/[^/]+)?$/.test(pathname)) {
+    if (import.meta.env.VITE_GITHUB_SCAN_ENABLED !== 'true') return undefined;
+    if (pathname === '/scans/github/compare') return 'Сравнение коммитов GitHub';
+    return pathname === '/scans/github' ? 'Проверки GitHub' : 'Отчёт по коммиту GitHub';
+  }
   if (/^\/demo\/scans\/[^/]+$/.test(pathname)) return 'Демонстрационный отчёт';
   if (/^\/scans\/[^/]+$/.test(pathname)) return 'Отчёт по образу';
   return undefined;
 }
 
-export function SiteLayout({ children }: { children: ReactNode }) {
-  const { pathname } = useLocation();
+export function SiteLayout({ children, focusKey }: { children: ReactNode; focusKey?: string }) {
+  const { pathname, hash } = useLocation();
+  const navigationType = useNavigationType();
   const content = useRef<HTMLDivElement>(null);
-  const previousPath = useRef(pathname);
-  const normalizedPathname = pathname.replace(/\/+$/, '') || '/';
+  const route = focusKey ?? pathname;
+  const previousRoute = useRef(route);
+  const normalizedPathname = pathname.replace(/\/+$/, '').toLowerCase() || '/';
   const matchedTitle = pageTitle(normalizedPathname);
   const title = matchedTitle ?? 'Страница не найдена';
 
   useEffect(() => {
     document.title = `${title} — OCI / VISION`;
-    // Route changes only: loading, session checks, query filters and streamed results must not steal focus.
-    if (previousPath.current !== pathname) content.current?.focus();
-    previousPath.current = pathname;
-  }, [pathname, title]);
+    // Focus stays put for navigation inside one workspace, query changes and streamed results.
+    if (previousRoute.current === route) return;
+    previousRoute.current = route;
+    content.current?.focus();
+    // Start new home visits at the top; history traversal and fragment links keep their own scroll behavior.
+    if (pathname === '/' && !hash && navigationType === 'PUSH') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, [pathname, hash, navigationType, title, route]);
 
   return (
     <>

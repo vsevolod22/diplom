@@ -257,8 +257,7 @@
 .workbench-v2--create
   .workbench-v2__form[aria-busy='true']
   .workbench-v2__confirmation
-  > button[type='submit']::before,
-.scan-journey-list .workbench-v2__history[aria-busy='true'] > .workbench-v2__loading-label::before {
+  > button[type='submit']::before {
   content: '';
   display: inline-block;
   flex: none;
@@ -298,8 +297,7 @@
   .workbench-v2--create
     .workbench-v2__form[aria-busy='true']
     .workbench-v2__confirmation
-    > button[type='submit']::before,
-  .scan-journey-list .workbench-v2__loading-label::before {
+    > button[type='submit']::before {
     animation: none !important;
     transition: none !important;
     /* Do not reset progress scaleX: its value is genuine, not decorative movement. */

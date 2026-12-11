@@ -15,9 +15,9 @@ import {
 } from '@/shared/api/scans/scanComparisonFixture';
 
 const unavailable = 'Сравнение находки недоступно.';
-const absentSbom = 'Пакет не найден в проверенном SBOM.';
-const notDetected = 'Не обнаружено в B при сопоставимой проверке.';
-const cveAfter = 'B: установленная версия по отчёту CVE';
+const absentSbom = 'Нет записи в SBOM.';
+const notDetected = 'Только в отчёте A.';
+const cveAfter = 'B: установленная версия';
 const sbomAfter = 'B: версия по SBOM';
 
 function snapshot(id: string) {
@@ -130,7 +130,7 @@ describe('focused finding comparison', () => {
     render(<ScanFindingFollowup a={a} b={b} findingId={finding.findingId} />);
     expect(screen.getByText(finding.cveId)).toBeVisible();
     expect(screen.queryByText(a.vuln.rows[0].cveId)).not.toBeInTheDocument();
-    expect(evidence('CVE').getByText('Сохранилось:')).toBeVisible();
+    expect(evidence('CVE').getByText('В обоих отчётах.')).toBeVisible();
     expect(evidence('CVE').getByText('1.0.0')).toBeVisible();
     expect(evidence('CVE').getByText('2.1.0')).toBeVisible();
     expect(evidence('SBOM').getByText('2.0.0')).toBeVisible();
@@ -140,10 +140,9 @@ describe('focused finding comparison', () => {
     const a = checkedSnapshot(ids.a);
     render(<ScanFindingFollowup a={a} b={snapshot(ids.b)} findingId={a.vuln.rows[0].findingId} />);
     expect(evidence('CVE').getByText(notDetected)).toBeVisible();
-    expect(evidence('CVE').getByText(/Это не подтверждает устранение уязвимости/)).toBeVisible();
     expect(evidence('CVE').queryByText(cveAfter)).not.toBeInTheDocument();
     expect(evidence('SBOM').getByText('2.0.0')).toBeVisible();
-    expect(screen.queryByText(/исправлено/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/исправлено|устранение уязвимости/i)).not.toBeInTheDocument();
   });
 
   it.each(['missing', 'duplicate', 'non-CVE', 'invalid report'] as const)(
@@ -188,7 +187,7 @@ describe('focused finding comparison', () => {
       ];
       syncCveCounts(item);
       render(<ScanFindingFollowup a={a} b={b} findingId={finding.findingId} />);
-      expect(evidence('CVE').getByText(/Несколько записей этой CVE/)).toBeVisible();
+      expect(evidence('CVE').getByText('Несколько записей CVE для этого пакета.')).toBeVisible();
       expect(evidence('CVE').queryByText(cveAfter)).not.toBeInTheDocument();
       expect(evidence('SBOM').getByText('2.0.0')).toBeVisible();
     },
@@ -201,7 +200,7 @@ describe('focused finding comparison', () => {
     syncSbomCounts(b);
     render(<ScanFindingFollowup a={a} b={b} findingId={a.vuln.rows[0].findingId} />);
     expect(evidence('CVE').getByText(notDetected)).toBeVisible();
-    expect(evidence('SBOM').getByText(/В SBOM есть несколько записей/)).toBeVisible();
+    expect(evidence('SBOM').getByText('Несколько записей SBOM для этого пакета.')).toBeVisible();
     expect(evidence('SBOM').queryByText(sbomAfter)).not.toBeInTheDocument();
     expect(evidence('SBOM').queryByText(absentSbom)).not.toBeInTheDocument();
   });

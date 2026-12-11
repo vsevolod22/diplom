@@ -135,6 +135,10 @@ describe('copy for a task from the advisory card', () => {
     expect(screen.queryByRole('textbox', { name: previewName })).not.toBeInTheDocument();
 
     await user.tab();
+    expect(screen.getByRole('link', { name: 'CVE.org · открыть запись' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('link', { name: 'NVD · открыть запись' })).toHaveFocus();
+    await user.tab();
     expect(trigger).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(trigger).toHaveAttribute('aria-expanded', 'true');

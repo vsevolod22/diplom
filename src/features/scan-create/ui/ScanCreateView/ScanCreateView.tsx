@@ -1,8 +1,7 @@
-import { useRef, useState } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
 
 import { scanWorkspacePaths } from '@/features/scans/navigation';
-import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 
 import { focusScanCreateStep } from '../../focusScanCreateStep';
@@ -12,29 +11,28 @@ import { ScanCreateConfirmationSection } from '../ScanCreateConfirmationSection/
 import { ScanCreateImageSection } from '../ScanCreateImageSection/ScanCreateImageSection';
 
 export function ScanCreateView({
-  demo, live, busy, restoredAttempt, imageReference, errors, manualReference, checkRegistrations,
+  sourceNavigation,
+  demo, live, busy, imageReference, errors, manualReference, checkRegistrations,
   localSelected, localCheckSets, canonicalSelected, checks, eligibilityAccessError, eligibilityBusy,
-  eligibilityPending, submissionPhase, admissionWaiting, eligibilityWaiting, recoveryEligible, selectionEligible, localEligibility,
-  eligibilityError, confirmed, wait, waitLabel, waitSeconds, samePendingAttempt, error, onSubmit,
+  eligibilityPending, submissionPhase, admissionWaiting, eligibilityWaiting, localEligibility,
+  eligibilityError, confirmed, wait, waitLabel, waitSeconds, onSubmit, onLaunch,
   selectTarget, normalizeManualReference, onManualKeyDown, onCheckSetChange, onConsentChange,
-  onRefreshEligibility, ...discovery
-}: ScanCreateViewProps) {
+  ...discovery
+}: ScanCreateViewProps & { sourceNavigation?: ReactNode }) {
   const confirmationTitle = useRef<HTMLHeadingElement>(null);
   const composingInput = useRef<HTMLInputElement | null>(null);
-  // A new attempt replaces the outcome associated with an expired cooldown.
-  const [waitAtSubmit, setWaitAtSubmit] = useState<ScanWait | null>(null);
-  const launchWaiting = admissionWaiting || (eligibilityWaiting && !samePendingAttempt);
-  const submitBlocked = demo || !live || !confirmed || !checks.length || busy || eligibilityAccessError !== null || !recoveryEligible ||
-    launchWaiting || (!samePendingAttempt && !selectionEligible);
+  const launchWaiting = admissionWaiting || eligibilityWaiting;
+  const submitBlocked = demo || !live || !confirmed || !imageReference || !checks.length || busy ||
+    eligibilityBusy || eligibilityAccessError === 401 || launchWaiting;
 
   return (
     <section className="workbench-v2 workbench-v2--create scan-create-page" aria-labelledby="new-scan">
       <header className="workbench-v2__heading">
         <div>
           <h1 id="new-scan">Новая проверка</h1>
-          <p>Выберите публичный образ Docker Hub и нужные проверки.</p>
         </div>
       </header>
+      {sourceNavigation}
 
       <div className="workbench-v2__create-layout">
         <form
@@ -51,7 +49,6 @@ export function ScanCreateView({
               event.preventDefault();
               return;
             }
-            if (!submitBlocked) setWaitAtSubmit(wait);
             onSubmit(event);
           }}
         >
@@ -80,31 +77,21 @@ export function ScanCreateView({
             demo={demo}
             live={live}
             busy={busy}
-            restoredAttempt={restoredAttempt}
             imageReference={imageReference}
             errors={errors}
             canonicalSelected={canonicalSelected}
-            checks={checks}
             eligibilityAccessError={eligibilityAccessError}
-            eligibilityBusy={eligibilityBusy}
             eligibilityPending={eligibilityPending}
             submissionPhase={submissionPhase}
-            admissionWaiting={admissionWaiting}
-            eligibilityWaiting={eligibilityWaiting}
-            recoveryEligible={recoveryEligible}
-            selectionEligible={selectionEligible}
             localEligibility={localEligibility}
             eligibilityError={eligibilityError}
             confirmed={confirmed}
             wait={wait}
             waitLabel={waitLabel}
             waitSeconds={waitSeconds}
-            samePendingAttempt={samePendingAttempt}
-            error={error}
             onConsentChange={onConsentChange}
-            onRefreshEligibility={onRefreshEligibility}
+            onLaunch={onLaunch}
             confirmationTitle={confirmationTitle}
-            waitAtSubmit={waitAtSubmit}
             launchWaiting={launchWaiting}
             submitBlocked={submitBlocked}
           />

@@ -4,6 +4,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 
@@ -15,9 +16,11 @@ afterEach(() => {
   transitionScanSession(null, client, true);
   client.clear();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 async function setupLogin() {
+  const showError = vi.spyOn(toast, 'error');
   let respond!: (response: Response) => void;
   const pending = new Promise<Response>((resolve) => {
     respond = resolve;
@@ -51,6 +54,7 @@ async function setupLogin() {
     password,
     submit,
     post,
+    showError,
     finish: (status: number) => act(async () => respond(new Response(null, { status }))),
   };
 }
@@ -59,9 +63,13 @@ it.each(['email', 'password', 'submit'] as const)(
   'keeps keyboard focus on %s through a rejected login so Enter can retry',
   async (control) => {
     const login = await setupLogin();
-    const { user, email, password, submit, post, finish } = login;
+    const { user, email, password, submit, post, finish, showError } = login;
     if (control === 'email') await user.tab({ shift: true });
-    if (control === 'submit') await user.tab();
+    if (control === 'submit') {
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Показать пароль' })).toHaveFocus();
+      await user.tab();
+    }
     const focused = login[control];
 
     expect(focused).toHaveFocus();
@@ -74,14 +82,14 @@ it.each(['email', 'password', 'submit'] as const)(
     expect(post).toHaveBeenCalledTimes(1);
 
     await finish(401);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Неверный email или пароль.');
+    expect(showError.mock.lastCall?.[0]).toBe('Неверный email или пароль.');
     expect(focused).toHaveFocus();
     expect(email).toHaveValue(credentials.email);
     expect(password).toHaveValue(credentials.password);
     expect(post).toHaveBeenCalledTimes(1);
 
     await user.keyboard('{Enter}');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Неверный email или пароль.');
+    expect(showError).toHaveBeenCalledTimes(2);
     expect(post.mock.calls.map(([, init]) => init?.body)).toEqual([
       JSON.stringify(credentials),
       JSON.stringify(credentials),
@@ -92,18 +100,18 @@ it.each(['email', 'password', 'submit'] as const)(
 it.each([
   [401, 'Неверный email или пароль.'],
   [429, 'Слишком много попыток. Попробуйте позже.'],
-  [503, 'Регистрация и вход сейчас недоступны. Демо доступно без аккаунта.'],
+  [503, 'Не удалось войти. Попробуйте позже.'],
 ] as const)(
   'leaves focus on the password reset link if the user tabs there before a %i',
   async (status, message) => {
-    const { user, post, finish } = await setupLogin();
+    const { user, post, finish, showError } = await setupLogin();
     const reset = screen.getByRole('link', { name: 'Забыли пароль?' });
     await user.keyboard('{Enter}');
     await user.tab();
     expect(reset).toHaveFocus();
 
     await finish(status);
-    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(showError.mock.calls.map(([text]) => text)).toEqual([message]);
     expect(reset).toHaveFocus();
     expect(reset).toHaveAttribute('href', '/forgot-password');
     expect(post).toHaveBeenCalledTimes(1);

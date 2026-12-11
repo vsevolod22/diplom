@@ -15,9 +15,10 @@ const routes = [
     heading: 'Восстановить доступ',
     control: 'Запросить восстановление',
   },
-  { path: '/account', title: 'Аккаунт', heading: 'Аккаунт', control: 'Войти' },
-  { path: '/scans', title: 'Мои проверки', heading: 'Мои проверки', control: 'Войти' },
+  { path: '/account', title: 'Вход', heading: 'Вход', control: 'Войти', redirectsToLogin: true },
+  { path: '/scans', title: 'Вход', heading: 'Вход', control: 'Войти', redirectsToLogin: true },
 ];
+const staticTypes = new Set(['script', 'stylesheet', 'image', 'font', 'manifest']);
 
 const test = base.extend<{ apiReads: Array<{ path: string; status: number }> }>({
   apiReads: async ({ context, page }, run) => {
@@ -34,11 +35,14 @@ const test = base.extend<{ apiReads: Array<{ path: string; status: number }> }>(
       const request = route.request();
       const url = new URL(request.url());
       const api = url.pathname.startsWith('/api/');
+      const navigation = request.isNavigationRequest();
       if (
         request.method() !== 'GET' ||
+        request.postData() !== null ||
         url.origin !== origin ||
         (api && (!allowedApi.has(url.pathname) || url.search)) ||
-        (request.isNavigationRequest() && !routes.some(({ path }) => url.pathname === path && !url.search))
+        (navigation && !routes.some(({ path }) => url.pathname === path && !url.search)) ||
+        (!api && !navigation && !staticTypes.has(request.resourceType()))
       ) {
         blocked.push(`${request.method()} ${url.origin === origin ? url.pathname : 'off-origin'}`);
         return route.abort();
@@ -91,20 +95,24 @@ for (const width of [320, 375, 768, 1024, 1280, 1440]) {
     for (const route of routes) {
       test(route.path, async ({ page, apiReads }) => {
         const forgot = route.path === '/forgot-password';
-        const entry = route.path === '/login' || route.path === '/register';
         const apiPath = forgot ? readiness : me;
         const api = waitForApi(page, apiPath);
         expect((await page.goto(`${origin}${route.path}`))?.status()).toBe(200);
-        await expect(page).toHaveURL(`${origin}${route.path}`);
+        await expect(page).toHaveURL(`${origin}${route.redirectsToLogin ? '/login' : route.path}`);
         await expect(page).toHaveTitle(`${route.title} — OCI / VISION`);
         const main = page.getByRole('main');
         const heading = main.getByRole('heading', { level: 1, name: route.heading, exact: true });
         await expect(heading).toBeVisible();
-        await page.keyboard.press('Tab');
+        if (route.redirectsToLogin) {
+          await expect(page.locator('#site-content')).toBeFocused();
+          await page.keyboard.press('Shift+Tab');
+        } else {
+          await page.keyboard.press('Tab');
+        }
         await expect(page.getByRole('link', { name: 'Перейти к содержимому', exact: true })).toBeFocused();
         await page.keyboard.press('Enter');
         await expect(heading).toBeFocused();
-        const control = main.getByRole(entry || forgot ? 'button' : 'link', {
+        const control = main.getByRole('button', {
           name: route.control,
           exact: true,
         });
@@ -123,25 +131,28 @@ for (const width of [320, 375, 768, 1024, 1280, 1440]) {
               ),
               action: 'CONTACT_OPERATOR',
             });
-            await expect(main.getByRole('status')).toHaveText(
-              status.reason === 'AUTH_UNAVAILABLE'
-                ? 'Восстановление сейчас недоступно. Сервис аккаунтов недоступен; оператору сайта нужно проверить его работу. Письмо не отправлено.'
-                : 'Восстановление сейчас недоступно. Оператору сайта нужно настроить и проверить доставку ссылок восстановления. Письмо не отправлено.',
-            );
+            const message = status.reason === 'AUTH_UNAVAILABLE'
+              ? 'Сервис аккаунтов временно недоступен. Письмо не отправлено.'
+              : 'Отправка писем для восстановления недоступна. Письмо не отправлено.';
+            await expect(
+              page.locator('[data-sonner-toast][data-type="error"]').getByText(message, { exact: true }),
+            ).toBeVisible();
             await expect(control).toBeDisabled();
             await expect(
-              main.getByRole('button', { name: 'Повторить проверку доступности', exact: true }),
-            ).toBeEnabled();
+              main.getByRole('link', { name: 'Вернуться ко входу', exact: true }),
+            ).toHaveAttribute('href', '/login');
           }
         } else {
           expect(result.status()).toBe(401);
-          if (entry) {
-            await expect(main.getByLabel('Email', { exact: true })).toBeEditable();
-            await expect(main.getByLabel('Пароль', { exact: true })).toBeEditable();
-            await expect(control).toBeEnabled();
-          } else {
-            await expect(main.getByText(/Вход не выполнен или сессия истекла/)).toBeVisible();
-            await expect(control).toHaveAttribute('href', '/login');
+          await expect(main.getByLabel('Email', { exact: true })).toBeEditable();
+          await expect(main.getByLabel('Пароль', { exact: true })).toBeEditable();
+          await expect(control).toBeEnabled();
+          await expect(main.getByRole('link', { name: 'Посмотреть пример без входа' })).toHaveAttribute(
+            'href',
+            '/demo/scans',
+          );
+          if (route.redirectsToLogin) {
+            expect(await page.evaluate(() => history.state.usr)).toEqual({ returnTo: route.path });
             await expect(main.getByRole('heading', { name: 'Безопасность' })).toHaveCount(0);
             await expect(main.getByRole('link', { name: /^Открыть отчёт:/ })).toHaveCount(0);
           }

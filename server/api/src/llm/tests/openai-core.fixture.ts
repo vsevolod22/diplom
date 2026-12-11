@@ -18,7 +18,7 @@ export const makeOpenAiPolicy = (overrides: Partial<OpenAiSettings> = {}) => {
   return policy;
 };
 export const syntheticOpenAiKey = 'synthetic_openai_not_a_real_key_12345';
-export const openAiReport: ReportContext = { ...fixtureReport, requestedChecks: ['secret'],
+export const openAiReport: Extract<ReportContext, { attempt: number }> = { ...fixtureReport, requestedChecks: ['secret'],
   coverage: { secret: { outcome: 'checked', findingCount: 1 }, sbom: { outcome: 'unknown', reason: 'CHECK_NOT_REQUESTED' },
     config: { outcome: 'unknown', reason: 'CHECK_NOT_REQUESTED' }, vuln: { outcome: 'unknown', reason: 'CHECK_NOT_REQUESTED' } },
   findings: [{ check: 'secret', findingId: 'secret-0-1', severity: 'UNKNOWN', ruleId: 'rule-0123456789abcdef', line: 1, evidenceRef: 'result-0-secret-1' }] };

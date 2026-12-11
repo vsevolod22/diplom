@@ -38,7 +38,7 @@ export const context: ChatContext = {
       'Durable owner+scan history until separately authorized operator lifecycle; capacity can refuse; context cache only, not output cache.',
   },
 };
-export const source: ChatSource = {
+export const source = {
   ...binding,
   finding: {
     check: 'secret',
@@ -48,7 +48,7 @@ export const source: ChatSource = {
     line: 1,
     evidenceRef: 'result-0-secret-1',
   },
-};
+} satisfies ChatSource;
 export const reply: ChatReply = {
   ...binding,
   kind: 'hypothesis',

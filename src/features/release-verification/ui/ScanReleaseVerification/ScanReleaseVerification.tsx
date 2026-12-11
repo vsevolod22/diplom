@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
+import { stateLabels } from '@/features/scans/scanStateLabels';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { Button } from '@/shared/ui/actions/Button';
 import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from '../../images';
@@ -11,8 +13,8 @@ import './scan-release-verification.css';
 
 const inputErrors = {
   empty: 'Вставьте хотя бы одну строку с образом и платформой.',
-  'too-long': `Сократите ввод до ${MAX_RELEASE_INPUT_LENGTH} символов. Список не сверялся.`,
-  'too-many-lines': `Оставьте не больше ${MAX_RELEASE_LINES} непустых строк. Список не сверялся.`,
+  'too-long': `Сократите ввод до ${MAX_RELEASE_INPUT_LENGTH} символов.`,
+  'too-many-lines': `Оставьте не больше ${MAX_RELEASE_LINES} непустых строк.`,
 };
 const lineErrors = {
   format: 'Укажите ссылку и платформу через пробел, по одной паре на строку.',
@@ -22,7 +24,7 @@ const lineErrors = {
 };
 
 function CopyRecheckList({ text }: { text: string }) {
-  const [status, setStatus] = useState<'idle' | 'pending' | 'copied' | 'failed'>('idle');
+  const [status, setStatus] = useState<'idle' | 'pending' | 'copied'>('idle');
   const request = useRef<symbol | null>(null);
 
   useLayoutEffect(() => {
@@ -41,7 +43,10 @@ function CopyRecheckList({ text }: { text: string }) {
       await navigator.clipboard.writeText(text);
       if (request.current === attempt) setStatus('copied');
     } catch {
-      if (request.current === attempt) setStatus('failed');
+      if (request.current === attempt) {
+        setStatus('idle');
+        toast.error('Не удалось скопировать. Скопируйте список вручную.', { id: 'scan-release-copy-list' });
+      }
     } finally {
       if (request.current === attempt) request.current = null;
     }
@@ -55,9 +60,6 @@ function CopyRecheckList({ text }: { text: string }) {
       <InlineStatus className="scan-release-verification__status">
         {status === 'pending' ? 'Копирование…' : null}
         {status === 'copied' ? 'Список скопирован.' : null}
-        {status === 'failed'
-          ? 'Не удалось скопировать. Выделите список в поле выше и скопируйте вручную.'
-          : null}
       </InlineStatus>
     </>
   );
@@ -105,16 +107,15 @@ function ReleaseImageLookup({ scans, complete }: HistoryProps) {
     <details className="scan-release-verification">
       <summary>Сверить образы релиза</summary>
       <form aria-label="Сверка образов релиза" autoComplete="off" noValidate onSubmit={verify}>
-        <p>
-          Сверяются идентификаторы манифестов для указанных платформ, а не теги или качество анализа. Сверка
-          использует только загруженную историю и не обращается к реестру.
-        </p>
         <label htmlFor={`${id}-images`}>Образы и платформы</label>
-        <p id={`${id}-hint`} className="scan-release-verification__hint">
-          По одной паре на строку: <code>registry-1.docker.io/namespace/image@sha256:… linux/amd64</code>{' '}
-          (вместо многоточия — 64 символа SHA-256). До {MAX_RELEASE_LINES} непустых строк и{' '}
-          {MAX_RELEASE_INPUT_LENGTH} символов.
-        </p>
+        <details>
+          <summary>Формат и правила сверки</summary>
+          <p id={`${id}-hint`} className="scan-release-verification__hint">
+            По одной паре на строку: <code>registry-1.docker.io/namespace/image@sha256:… linux/amd64</code>.
+            Вместо многоточия — 64 символа SHA-256. До {MAX_RELEASE_LINES} строк и {MAX_RELEASE_INPUT_LENGTH}{' '}
+            символов. Поиск по digest и платформе в загруженной истории.
+          </p>
+        </details>
         <textarea
           id={`${id}-images`}
           ref={input}
@@ -138,21 +139,13 @@ function ReleaseImageLookup({ scans, complete }: HistoryProps) {
           aria-atomic="true"
         >
           {submission?.kind === 'lines'
-            ? `Точных отчётов: ${counts.exact}. Для другой платформы: ${counts['other-platform']}. Без совпадения: ${counts.missing}. Невалидных строк: ${counts.invalid}.`
+            ? `Точных отчётов: ${counts.exact} · Другая платформа: ${counts['other-platform']} · Без совпадения: ${counts.missing} · Ошибки ввода: ${counts.invalid}`
             : submission
               ? inputErrors[submission.kind]
               : null}
         </p>
         {results ? (
           <>
-            <p className="scan-release-verification__hint">
-              Совпадение означает, что есть сохранённый отчёт, а не что анализ успешен. Записи без
-              закреплённой ссылки, согласованной с сохранённым digest, не учитываются: тег не подтверждает
-              репозиторий.
-              {complete
-                ? null
-                : ' Для сверки использованы только видимые сейчас записи. Остальные страницы не загружаются автоматически.'}
-            </p>
             <ol aria-label="Результаты сверки образов" className="scan-release-verification__results">
               {results.map((result) => (
                 <li key={result.line}>
@@ -162,7 +155,7 @@ function ReleaseImageLookup({ scans, complete }: HistoryProps) {
                   {result.kind === 'exact' ? (
                     <>
                       <p>
-                        <strong>Найден точный отчёт.</strong>
+                        <strong>Точный отчёт найден.</strong> Статус проверки: {stateLabels[result.state]}.
                       </p>
                       <WorkbenchLink
                         to={`/scans/${encodeURIComponent(result.scanId)}`}
@@ -172,25 +165,13 @@ function ReleaseImageLookup({ scans, complete }: HistoryProps) {
                       </WorkbenchLink>
                     </>
                   ) : result.kind === 'invalid' ? (
+                    <p>{lineErrors[result.reason]}</p>
+                  ) : result.kind === 'other-platform' ? (
                     <p>
-                      <strong>Невалидный ввод.</strong> {lineErrors[result.reason]}
+                      <strong>Отчёт для другой платформы:</strong> <code>{result.platforms.join(', ')}</code>.
                     </p>
                   ) : (
-                    <>
-                      {result.kind === 'other-platform' ? (
-                        <p>
-                          <strong>Найден отчёт для другой платформы:</strong>{' '}
-                          <code>{result.platforms.join(', ')}</code>.
-                        </p>
-                      ) : null}
-                      <p>
-                        {complete
-                          ? 'Точного отчёта не найдено в полной истории.'
-                          : result.kind === 'other-platform'
-                            ? 'Точного не видно в загруженной истории.'
-                            : 'Не найден в загруженном списке. Точного не видно в загруженной истории.'}
-                      </p>
-                    </>
+                    <p>{complete ? 'В полной истории отчёта нет.' : 'На загруженных страницах отчёта нет.'}</p>
                   )}
                 </li>
               ))}
@@ -198,14 +179,9 @@ function ReleaseImageLookup({ scans, complete }: HistoryProps) {
             {recheckPairs.size > 0 ? (
               <details className="scan-release-verification__recheck">
                 <summary>Ссылки для повторной проверки ({recheckPairs.size})</summary>
-                <p id={`${id}-recheck-hint`} className="scan-release-verification__hint">
-                  Для этих пар в загруженной истории не найден точный отчёт. Список можно вставить обратно в
-                  поле «Образы и платформы»: одна ссылка и платформа на строку, без повторов.
-                </p>
                 <label htmlFor={`${id}-recheck`}>Образы и платформы для повторной проверки</label>
                 <textarea
                   id={`${id}-recheck`}
-                  aria-describedby={`${id}-recheck-hint`}
                   rows={Math.min(recheckPairs.size, 4)}
                   readOnly
                   spellCheck={false}

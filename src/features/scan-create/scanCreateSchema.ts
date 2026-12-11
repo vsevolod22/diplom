@@ -5,6 +5,7 @@ import { imageFailureDetailSchema, presentImageFailure, type ImageFailureDetail 
 import { repositoryFromReference } from './model/imageSelection';
 
 export const pinnedExample = { label: 'nginx · закреплённый пример с большим числом находок', reference: 'registry-1.docker.io/library/nginx@sha256:0dcc88822d45581e65ae329f8be769762bf628d3b2bb7d2a077d4aa5c98b30e3', scannable: false };
+export const imageReferenceError = 'Укажите публичный образ Docker Hub с тегом или SHA-256.';
 export type ImageSuggestion = { label: string; reference: string; scannable: boolean; reason?: string; kind?: 'tag' | 'repository'; tagConfirmed?: boolean;
   eligibility?: 'alpine-only' | 'isolated-exact-profile' | 'qualified-exact-profile' | 'public-hub-profile' | 'unsupported'; allowedCheckSets?: readonly (readonly string[])[]; qualificationId?: string };
 const checkSetSchema = z.array(z.enum(scanChecks)).min(1).max(4).refine(set =>
@@ -39,7 +40,10 @@ export type ImageEligibility = z.infer<typeof eligibilitySchema>;
 
 export function failureDetailMessage(value: ImageFailureDetail): string {
   const detail = presentImageFailure(value);
-  return `${detail.title}. ${detail.description} ${detail.nextStep}`;
+  if (value.reason === 'RESOURCE_LIMIT' && value.resource) {
+    return `${detail.description} Выберите меньшую сборку.`;
+  }
+  return `${detail.title}. ${detail.nextStep}`;
 }
 
 export function discoveryRepositories(suggestions: readonly ImageSuggestion[]): string[] {
@@ -50,24 +54,13 @@ export function discoveryRepositories(suggestions: readonly ImageSuggestion[]): 
 }
 
 export function deriveScanCreateSelection({
-  localEligibility, imageReference, eligibilityBusy, checkIdentity, restoredAttempt, recoveryApproval, epoch,
+  localEligibility, imageReference,
 }: {
   localEligibility: ImageEligibility | null;
   imageReference: string;
-  eligibilityBusy: boolean;
-  checkIdentity: string;
-  restoredAttempt: boolean;
-  recoveryApproval: string;
-  epoch: number;
 }) {
   const localSelected = localEligibility?.imageReference === imageReference && localEligibility.eligibility === 'qualified-exact-profile';
   const localCheckSets = localSelected ? localEligibility.allowedCheckSets : [];
-  const selectionEligible = !eligibilityBusy && localEligibility?.imageReference === imageReference && localEligibility.eligible &&
-    localEligibility.allowedCheckSets.some(set => set.join(',') === checkIdentity);
 
-  const recoveryEligible = !restoredAttempt || (
-    selectionEligible && recoveryApproval === JSON.stringify([epoch, imageReference, checkIdentity])
-  );
-
-  return { localSelected, localCheckSets, selectionEligible, recoveryEligible };
+  return { localSelected, localCheckSets };
 }

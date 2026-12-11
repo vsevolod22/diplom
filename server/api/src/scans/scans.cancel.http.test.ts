@@ -7,14 +7,19 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module.js';
+import { AuthStore } from '../auth/auth.store.js';
 import { LedgerStore } from '../ledger/ledger-store.js';
 
 const origin = 'http://127.0.0.1:8080';
-test('browser cancel requires enrolled live session, origin and empty JSON; JWT requires cancel scope', async () => {
+test('browser cancel requires enrolled live session, origin and empty JSON; JWT requires cancel scope', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'cancel-http-'));
   const keys = ['AUTH_DB_PATH', 'AUTH_ORIGIN', 'AUTH_ALLOW_INSECURE_LOCAL_HTTP', 'SCAN_LEDGER_PATH',
     'SCAN_BROWSER_ALLOWED_USER_IDS', 'SCAN_JWT_SECRET', 'SCAN_JWT_ISSUER', 'SCAN_JWT_AUDIENCE'];
   const previous = keys.map(key => process.env[key]);
+  t.after(() => {
+    keys.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; });
+    rmSync(dir, { recursive: true, force: true });
+  });
   process.env.AUTH_DB_PATH = join(dir, 'accounts.sqlite');
   process.env.SCAN_LEDGER_PATH = join(dir, 'ledger.sqlite');
   process.env.AUTH_ORIGIN = origin;
@@ -22,19 +27,29 @@ test('browser cancel requires enrolled live session, origin and empty JSON; JWT 
   process.env.SCAN_JWT_SECRET = 'dedicated-test-secret-not-for-production-12345';
   process.env.SCAN_JWT_ISSUER = 'issuer.example';
   process.env.SCAN_JWT_AUDIENCE = 'scan-api';
+  const aliceEmail = 'alice-cancel@example.com';
+  const bobEmail = 'bob-cancel@example.com';
+  const password = 'long-secret-1234';
+  // Enrollment is captured when the serving AuthStore opens the DB.
+  const seed = new AuthStore();
+  try {
+    const alice = await seed.register(aliceEmail, password);
+    const bob = await seed.register(bobEmail, password);
+    assert.ok(alice && bob);
+    process.env.SCAN_BROWSER_ALLOWED_USER_IDS = `${alice.id},${bob.id}`;
+  } finally { seed.onModuleDestroy(); }
   const app = await NestFactory.create(AppModule, { logger: false });
   try {
     await app.listen(0, '127.0.0.1');
     const base = `http://127.0.0.1:${(app.getHttpServer().address() as { port: number }).port}/api/v1`;
-    const register = async (email: string) => {
-      const response = await fetch(`${base}/auth/register`, { method: 'POST', headers: { origin, 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password: 'long-secret-1234' }) });
-      assert.equal(response.status, 201);
+    const login = async (email: string) => {
+      const response = await fetch(`${base}/auth/login`, { method: 'POST', headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password }) });
+      assert.equal(response.status, 200);
       return { cookie: (response.headers.get('set-cookie') ?? '').split(';')[0], id: (await response.json() as { id: string }).id };
     };
-    const alice = await register('alice-cancel@example.com');
-    const bob = await register('bob-cancel@example.com');
-    process.env.SCAN_BROWSER_ALLOWED_USER_IDS = `${alice.id},${bob.id}`;
+    const alice = await login(aliceEmail);
+    const bob = await login(bobEmail);
     const ledger = app.get(LedgerStore).ledger!;
     const enqueue = (subject: string, key: string) => ledger.enqueue({ subject, idempotencyKey: key,
       registry: 'registry-1.docker.io', repository: 'library/alpine', digest: `sha256:${'a'.repeat(64)}`,
@@ -75,7 +90,5 @@ test('browser cancel requires enrolled live session, origin and empty JSON; JWT 
     assert.equal((await bearer('internal', 'scan:create scan:cancel')).status, 200);
   } finally {
     await app.close();
-    keys.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; });
-    rmSync(dir, { recursive: true, force: true });
   }
 });

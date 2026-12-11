@@ -5,16 +5,21 @@ import type { GetPasswordResetStatusQueryResponse } from '@/shared/api/generated
 
 const AUTH_PATH = '/api/v1/auth';
 const utf8 = new TextEncoder();
-export const PASSWORD_HINT = 'От 12 до 128 байт UTF-8: латинская буква обычно занимает 1 байт, кириллица — 2. Пробелы учитываются.';
+export const EMAIL_HINT = 'Введите корректный email (до 254 байт UTF-8).';
+export const PASSWORD_HINT = 'От 12 до 128 байт UTF-8. Латиница — обычно 1 байт на букву, кириллица — 2. Пробелы учитываются.';
 
 export function validAuthPassword(value: string): boolean {
   const bytes = utf8.encode(value).length;
   return bytes >= 12 && bytes <= 128;
 }
 
+export function validAuthEmail(email: string): boolean {
+  return utf8.encode(email).length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
 export function normalizeAuthEmail(value: string): string | null {
   const email = value.trim().toLowerCase();
-  return utf8.encode(email).length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+  return validAuthEmail(email) ? email : null;
 }
 
 export function validResetToken(value: string): boolean {
@@ -33,15 +38,15 @@ export type PasswordResetStatus = z.infer<typeof passwordResetStatusSchema>;
 
 const errorContracts = {
   INVALID_INPUT: { status: 400, message: 'Проверьте заполненные поля и длину пароля.' },
-  INVALID_RESET_TOKEN: { status: 400, message: 'Ссылка недействительна или уже использована. Запросите новую ссылку.' },
-  UNAUTHORIZED: { status: 401, message: 'Сессия больше не подтверждена. Проверьте вход в аккаунт.' },
-  INVALID_CREDENTIALS: { status: 401, message: 'Текущий пароль не подошёл. Проверьте его и попробуйте снова.' },
-  INVALID_ORIGIN: { status: 403, message: 'Сервер не разрешил запрос с этого адреса сайта. Требуется проверка настройки сайта оператором.' },
-  INVALID_CONTENT_TYPE: { status: 415, message: 'Сервер отклонил формат запроса. Требуется проверка настройки сайта оператором.' },
+  INVALID_RESET_TOKEN: { status: 400, message: 'Ссылка недействительна или уже использована.' },
+  UNAUTHORIZED: { status: 401, message: 'Войдите в аккаунт заново.' },
+  INVALID_CREDENTIALS: { status: 401, message: 'Неверный текущий пароль.' },
+  INVALID_ORIGIN: { status: 403, message: 'Сервер отклонил запрос с этого адреса сайта.' },
+  INVALID_CONTENT_TYPE: { status: 415, message: 'Сервер отклонил формат запроса.' },
   RATE_LIMITED: { status: 429, message: 'Слишком много попыток. Попробуйте позже.' },
   AUTH_UNAVAILABLE: { status: 503, message: 'Сервис аккаунтов временно недоступен.' },
   AUTH_BUSY: { status: 503, message: 'Сервис аккаунтов занят. Попробуйте позже.' },
-  PASSWORD_RESET_UNAVAILABLE: { status: 503, message: 'Восстановление недоступно. Оператору сайта нужно проверить настройку восстановления.' },
+  PASSWORD_RESET_UNAVAILABLE: { status: 503, message: 'Восстановление пароля сейчас недоступно.' },
   PASSWORD_RESET_BUSY: { status: 503, message: 'Сервис восстановления занят. Попробуйте позже.' },
 } as const;
 type SecurityErrorCode = keyof typeof errorContracts | 'UNKNOWN';
@@ -60,7 +65,7 @@ export class AuthSecurityError extends Error {
 }
 
 function uncertainResponse(): AuthSecurityError {
-  return new AuthSecurityError('Не удалось подтвердить результат запроса. Он мог выполниться; автоматического повтора не будет.');
+  return new AuthSecurityError('Не удалось подтвердить результат запроса. Он мог выполниться.');
 }
 
 async function requestAuthUrl(url: string, options: RequestInit = {}): Promise<Response> {
@@ -145,7 +150,7 @@ export function revokeAllSessions(currentPassword: string): Promise<void> {
 
 export async function requestPasswordReset(value: string): Promise<void> {
   const email = normalizeAuthEmail(value);
-  if (!email) throw new AuthSecurityError('Введите корректный email длиной не более 254 байт UTF-8.', 'INVALID_INPUT', false);
+  if (!email) throw new AuthSecurityError(EMAIL_HINT, 'INVALID_INPUT', false);
   const response = await request('password-reset/request', { method: 'POST', body: JSON.stringify({ email }) });
   if (response.status !== 202) return rejectResponse(response);
   if (!acceptedEnvelope.safeParse(await response.json().catch(() => null)).success) throw uncertainResponse();

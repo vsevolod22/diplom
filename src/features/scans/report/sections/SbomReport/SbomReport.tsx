@@ -1,9 +1,8 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
 import { sbomRowKey } from '@/features/saved-report/sbom-row';
 import { isTerminalScanState } from '@/features/scan-status/state';
-import { SbomReportControls, UnsupportedReportControls } from '../../controls';
+import { SbomReportControls } from '../../controls';
 import { CursorReportPager, ReportIdentityError, type PageDescription } from '../../pagination';
-import { ReportCount } from '../../ui/ReportCount/ReportCount';
 import { ScanCheckFailure } from '@/features/scans/ui/ScanCheckFailure/ScanCheckFailure';
 import {
   normalizeReportQuery,
@@ -95,19 +94,8 @@ export function SbomReport({ status, transport, reportKey, demo, scope, dependen
       className="scan-report-section report-v2__sbom"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>
-        Состав образа · найти пакет и его версию
-        {status.perCheck?.sbom?.outcome === 'checked' && status.perCheck.sbom.componentCount != null ? (
-          <>
-            {' '}
-            · <ReportCount value={status.perCheck.sbom.componentCount} unit="package" />
-          </>
-        ) : null}
-      </summary>
-      <p className="scan-report-section__intro">Инвентарь пакетов (SBOM), без оценки уязвимостей.</p>
-      {!supported ? (
-        <UnsupportedReportControls />
-      ) : canFilter ? (
+      <summary>Пакеты образа (SBOM)</summary>
+      {supported && canFilter ? (
         <SbomReportControls query={query} onChange={setQuery} disabled={pending} currentPage={currentPage} />
       ) : null}
       <CursorReportPager
@@ -126,36 +114,27 @@ export function SbomReport({ status, transport, reportKey, demo, scope, dependen
         enabled={enabled}
         waiting={
           status.state === 'cancelled'
-            ? 'Состав пакетов не сохранён до отмены. Число пакетов неизвестно.'
-            : 'Состав образа ещё не подтверждён; число пакетов неизвестно.'
+            ? 'Состав пакетов не сохранён.'
+            : 'Состав пакетов пока недоступен.'
         }
       >
         {(page) =>
           page.outcome === 'failed' ? (
-            <>
-              <p>Состав образа не проверен. Число пакетов неизвестно.</p>
-              <ScanCheckFailure detail={page.failureDetail} reason={page.reason ?? page.errorCode} />
-            </>
+            <ScanCheckFailure detail={page.failureDetail} reason={page.reason ?? page.errorCode} />
           ) : (
             <>
               {supported ? <SbomCurrentPage components={page.components} onPage={setCurrentPage} /> : null}
               {open && supported && transport.capabilities.list && scope[0] === 'live-scans' ? (
                 <SbomExportButton status={status} scope={scope} transport={transport} page={page} />
               ) : null}
-              <p>
-                <ReportCount value={page.componentCount} unit="package" /> · ОС {page.os.name}{' '}
-                {page.os.version} · {page.platform}
-              </p>
               <details className="scan-report-section__metadata">
                 <summary>Сведения о составе пакетов</summary>
+                <p>ОС {page.os.name} {page.os.version} · {page.platform}</p>
                 <p>Образ: {page.image}</p>
                 <p>
                   scanner {page.scannerVersion} · проверено {page.checkedAt}
                 </p>
               </details>
-              {page.page?.matchedCount === 0 ? (
-                <p>Пакетов с такими параметрами нет. Измените фильтр.</p>
-              ) : null}
               <ul className="scan-report-inventory">
                 {page.components.map((component) => (
                   <li key={JSON.stringify(component)}>

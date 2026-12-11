@@ -86,7 +86,7 @@ function manual() {
   fireEvent.click(screen.getByText('Указать адрес вручную', { selector: 'summary' }));
   return screen.getByRole('textbox', { name: 'Адрес образа в Docker Hub' });
 }
-function consent() { return screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }); }
+function consent() { return screen.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' }); }
 
 // Hash the complete DOM (including portals), live form properties and focus. Only generated Radix IDs
 // are mapped: literal IDs, relationships, text, classes, attributes and node order remain evidence.
@@ -124,7 +124,7 @@ afterEach(() => {
   vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
-it('characterizes wrapperless DOM, disclosures/dialog, pagination, consent and fresh-before-create ordered requests', async () => {
+it('characterizes wrapperless DOM, disclosures/dialog, pagination, consent and the ordered preview and create requests', async () => {
   const server = api(); mount(); await tick();
   const states = [capture('initial', server.trace)];
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'acme/widget' } });
@@ -164,35 +164,35 @@ it('characterizes wrapperless DOM, disclosures/dialog, pagination, consent and f
     [
       [
         "initial",
-        "3bc602f6d47862c9e0c8ace327cac5af2bc9ec18b8b9b90be2e2164ebf4e4176",
+        "504a8360f2c86db0d82a62ac4b8648fef5272f1f2e2934c743d45d6b6b888bc2",
       ],
       [
         "repositories",
-        "b00b292f44dc499a89064777849d39ec0da87583cad7e8a05f758d40042318d0",
+        "6174a6a4c1951c59f5de33729fc7e992ffb7dc853e7c4e134b77825a09d9e532",
       ],
       [
         "second-page",
-        "b2056a0fd319c5f5f3be20ebe0b9bcc324a77f7f99b8d3b9d0efd76993b381f7",
+        "f77a301f94ba9b6b71c82dd3291d8a744b16cf0c9f1b723b2c8c16e382656d44",
       ],
       [
         "tags",
-        "dae325bf56d04bf325733f3e474cb31944c4f1d545e6e8756ec7df2c3fd1c68e",
+        "28bdc1fdc11b33c4929a5acbca87e7b17cce49d2098de4484563c70c47781769",
       ],
       [
         "ready",
-        "ea18b04636f359bd46de9538ab5f36650fd90d0bd4e23de815e71bd29578a4bd",
+        "5c701e945eb4418a36b6fc4272b1f7dfe5a882f9761f6f519b1082df1ab4f56c",
       ],
       [
         "submitting",
-        "42d0f4c498d69212e7806f12d0d895c1b9a49174fe473186ce3ce7af2240738c",
+        "8510383550a078ee8b3b8156d4dcd32d10330b0ff6f184864f6ff37e2c887fcd",
       ],
       [
         "dialog",
-        "cbbd52bb2acdaf068982d46d5af8ec7644a0cdd7abf6e71a73a6d6f666363ecd",
+        "5bab96484737e4cbdb8a643048b2699a6c8329dcd02019f62baa27a8cc555cf5",
       ],
       [
         "uncertain",
-        "9e90f6faaed189abedc9a210eb10965c26a1e279ea13b1a6ac0de6557743943c",
+        "4bed969568e406f76056fde4d2248e006db3c44686441d7c58c0fb58d833b92f",
       ],
     ]
   `);
@@ -251,23 +251,6 @@ it('characterizes wrapperless DOM, disclosures/dialog, pagination, consent and f
         "body": {
           "checks": [
             "secret",
-          ],
-          "imageReference": "registry-1.docker.io/acme/widget:ReleaseCandidate",
-        },
-        "cache": "no-store",
-        "credentials": "same-origin",
-        "headers": {
-          "content-type": "application/json",
-        },
-        "method": "POST",
-        "path": "/api/v1/browser/scans/images/eligibility",
-        "redirect": "error",
-      },
-      {
-        "body": {
-          "checks": [
-            "secret",
-            "config",
           ],
           "imageReference": "registry-1.docker.io/acme/widget:ReleaseCandidate",
         },
@@ -364,7 +347,7 @@ it('remounts the picker for repository tags without replacing the open manual di
   expect(server.posts).toHaveLength(0);
 });
 
-it('characterizes StrictMode remount recovery: no automatic preflight/replay, manual approval and original idempotency key', async () => {
+it('characterizes StrictMode remount recovery: fresh preflight on launch and the original idempotency key', async () => {
   const server = api(); const view = mount(true); await tick();
   fireEvent.change(manual(), { target: { value: target } }); await tick(150);
   fireEvent.click(consent()); fireEvent.click(screen.getByRole('button', { name: 'Запустить проверку' })); await tick();
@@ -376,48 +359,33 @@ it('characterizes StrictMode remount recovery: no automatic preflight/replay, ma
   expect(consent()).not.toBeChecked();
   fireEvent(window, new Event('focus')); fireEvent(window, new Event('online')); await tick(500);
   expect(server.trace).toHaveLength(beforeManual);
-  fireEvent.click(consent()); fireEvent.submit(screen.getByRole('form', { name: 'Параметры скана' })); await tick();
+  fireEvent.click(consent());
+  fireEvent.submit(screen.getByRole('form', { name: 'Параметры скана' }));
+  await tick();
   expect(server.posts).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Проверить доступность снова' })); await tick(150);
-  expect(consent()).not.toBeChecked();
-  states.push(capture('manually-approved', server.trace));
-  fireEvent.click(consent()); fireEvent.click(screen.getByRole('button', { name: 'Запустить проверку' })); await tick();
+  expect(server.trace).toHaveLength(beforeManual);
+  states.push(capture('consent', server.trace));
+  fireEvent.click(screen.getByRole('button', { name: 'Запустить проверку' })); await tick();
   expect(server.posts).toHaveLength(2); expect(server.posts[1]).toEqual(original);
   states.push(capture('replayed', server.trace));
   expect(states).toMatchInlineSnapshot(`
     [
       [
         "restored",
-        "b0184704394fe58a2a174d8b9978928f75aaa25028c36705cefde60744029670",
+        "e75288e44d9cc3b4fa04486731e62c28ae779871de597c189e8000156f71fe16",
       ],
       [
-        "manually-approved",
-        "43208547dd6f6a09e95d96568b7d852c12c2adf8b4798e9d272a4dacfc58fe01",
+        "consent",
+        "2f3540c613d4c72241bba35466cabd3f60b8b2b71eb1b2c1aa049fe1df487ed3",
       ],
       [
         "replayed",
-        "78c99b3901f013e92e7d4f4b05bd5797ec3fa3901fab7c1a204ffe43ddc1d1c1",
+        "e75288e44d9cc3b4fa04486731e62c28ae779871de597c189e8000156f71fe16",
       ],
     ]
   `);
   expect(server.trace).toMatchInlineSnapshot(`
     [
-      {
-        "body": {
-          "checks": [
-            "secret",
-          ],
-          "imageReference": "registry-1.docker.io/acme/widget:ReleaseCandidate",
-        },
-        "cache": "no-store",
-        "credentials": "same-origin",
-        "headers": {
-          "content-type": "application/json",
-        },
-        "method": "POST",
-        "path": "/api/v1/browser/scans/images/eligibility",
-        "redirect": "error",
-      },
       {
         "body": {
           "checks": [
@@ -450,22 +418,6 @@ it('characterizes StrictMode remount recovery: no automatic preflight/replay, ma
         },
         "method": "POST",
         "path": "/api/v1/browser/scans",
-        "redirect": "error",
-      },
-      {
-        "body": {
-          "checks": [
-            "secret",
-          ],
-          "imageReference": "registry-1.docker.io/acme/widget:ReleaseCandidate",
-        },
-        "cache": "no-store",
-        "credentials": "same-origin",
-        "headers": {
-          "content-type": "application/json",
-        },
-        "method": "POST",
-        "path": "/api/v1/browser/scans/images/eligibility",
         "redirect": "error",
       },
       {
@@ -567,11 +519,11 @@ it('characterizes stale discovery and owner-key remount with abort-ignoring resp
     [
       [
         "cleared",
-        "c90e5bb4e01e43f7d044eb0743bc547cbd874ce5ffc9f7613e87ce816e63f150",
+        "7466c345ec429122e97af4f3844a1e70a60fee88d1d272062f9e81d737c4b0c8",
       ],
       [
         "new-owner",
-        "c90e5bb4e01e43f7d044eb0743bc547cbd874ce5ffc9f7613e87ce816e63f150",
+        "7466c345ec429122e97af4f3844a1e70a60fee88d1d272062f9e81d737c4b0c8",
       ],
     ]
   `);
@@ -664,11 +616,11 @@ it('characterizes demo DOM and manual validation without any request', async () 
     [
       [
         "demo",
-        "b4a7af341540508870c438494a26c05dbb69abebef21cd26434b8d6c6db72cb1",
+        "28220ae5f0c9275e8b978f5ec08f90edad6763cdc2e33b71626c8fcbe71e8180",
       ],
       [
         "demo-invalid",
-        "2b1711828402942bcb89ffe2211210e07cbf18b33152d9ef7a7b476301e21719",
+        "41ccacf51ce9d0cfdecbf519481dd87df0ec7fbc288fa9507333790bd9ace2db",
       ],
     ]
   `);
@@ -708,17 +660,17 @@ it('serializes eligibility previews and keeps launch blocked after an old select
   expect(previewRequests()).toEqual([oldRequest, currentRequest]);
   expect(consent()).toBeChecked();
   expect(consent()).toHaveAccessibleDescription(new RegExp(currentTarget.replaceAll('.', '\\.')));
-  expect(launch).toHaveAccessibleDescription('Проверяем доступность запуска для выбранного образа…');
+  expect(launch).toHaveAccessibleDescription('Проверяем доступность…');
   expect(launch).toBeDisabled();
 
   await act(async () => currentPreview.resolve(eligibleResponse(currentTarget))); await tick();
-  expect(launch).toHaveAccessibleDescription('Можно запускать проверку.');
+  expect(launch).not.toHaveAccessibleDescription();
   expect(launch).toBeEnabled();
   expect(previewRequests()).toEqual([oldRequest, currentRequest]);
   expect(server.posts).toHaveLength(0);
 });
 
-it('keeps eligibility Retry focused and blocks duplicate activation while its request is pending', async () => {
+it('keeps Launch focused and blocks duplicate activation during its preflight', async () => {
   const server = api(); mount(); await tick();
   fireEvent.change(manual(), { target: { value: target } }); await tick(150);
   expect(server.eligibility).toHaveBeenCalledTimes(1);
@@ -728,25 +680,24 @@ it('keeps eligibility Retry focused and blocks duplicate activation while its re
 
   const pending = deferred<Response>();
   server.eligibility.mockImplementationOnce(() => pending.promise);
-  const retry = screen.getByRole('button', { name: 'Проверить доступность снова' });
-  retry.focus();
-  fireEvent.click(retry);
+  vi.setSystemTime(Date.now() + 30_001);
+  launch.focus();
+  fireEvent.click(launch);
   await tick(150);
   expect(server.eligibility).toHaveBeenCalledTimes(2);
-  expect(retry).toHaveAttribute('aria-disabled', 'true');
-  expect(retry).not.toHaveAttribute('disabled');
-  expect(retry).toHaveFocus();
-  expect(consent()).not.toBeChecked();
-  expect(launch).toBeDisabled();
+  expect(launch).toHaveAttribute('aria-disabled', 'true');
+  expect(launch).not.toHaveAttribute('disabled');
+  expect(launch).toHaveFocus();
+  expect(consent()).toBeChecked();
+  expect(server.posts).toHaveLength(0);
 
-  fireEvent.click(retry);
+  fireEvent.click(launch);
   await tick(150);
   expect(server.eligibility).toHaveBeenCalledTimes(2);
 
   await act(async () => pending.resolve(eligibleResponse(target))); await tick();
-  expect(retry).not.toHaveAttribute('aria-disabled');
-  expect(retry).toBeEnabled();
-  expect(retry).toHaveFocus();
-  expect(launch).toBeDisabled();
-  expect(server.posts).toHaveLength(0);
+  expect(launch).toHaveAttribute('aria-disabled', 'true');
+  expect(launch).toHaveFocus();
+  expect(consent()).not.toBeChecked();
+  expect(server.posts).toHaveLength(1);
 });

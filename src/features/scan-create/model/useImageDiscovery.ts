@@ -23,6 +23,12 @@ type ImageDiscoveryView = Pick<ScanImageDiscoveryProps,
   'changeDiscovery' | 'onMore' | 'onRestart'
 >;
 
+function newDiscoveryGeneration() {
+  // The catalog accepts an opaque token. getRandomValues is also available on HTTP origins.
+  return crypto.randomUUID?.()
+    ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export function useImageDiscovery({
   demo, subject, epoch, sessionIdentity, busy, isSubmitting, onOwnerChange, onNavigateStep,
 }: ImageDiscoveryOptions): ImageDiscoveryView {
@@ -57,7 +63,7 @@ export function useImageDiscovery({
     const restart = restarting.current && sameSearch;
     restarting.current = false;
     if (!append) {
-      discovery.current = { generation: restart ? discovery.current.generation : crypto.randomUUID(), cursor: null, identity, query, repository, pages: 0 };
+      discovery.current = { generation: restart ? discovery.current.generation : newDiscoveryGeneration(), cursor: null, identity, query, repository, pages: 0 };
       loadedSuggestions.current = [];
       if (!restart) { setSuggestions([]); setRetainedResults(false); }
       setNextCursor(null); setPageState(null);
@@ -126,7 +132,7 @@ export function useImageDiscovery({
   }, [repository]);
   function restartSearch() {
     ++searchGeneration.current;
-    discovery.current = { ...discovery.current, generation: crypto.randomUUID(), cursor: null, pages: 0 };
+    discovery.current = { ...discovery.current, generation: newDiscoveryGeneration(), cursor: null, pages: 0 };
     loadedSuggestions.current = [];
     restarting.current = true;
     setRetainedResults(true); setNextCursor(null); setPageState(null);

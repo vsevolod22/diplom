@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { HomePage } from '@/pages/home/HomePage';
+import { SiteLayout } from '@/widgets/layout/SiteLayout';
 
 describe('HomePage', () => {
   afterEach(() => {
@@ -23,7 +24,9 @@ describe('HomePage', () => {
   function renderHome() {
     return render(
       <MemoryRouter>
-        <HomePage />
+        <SiteLayout>
+          <HomePage />
+        </SiteLayout>
       </MemoryRouter>,
     );
   }
@@ -39,6 +42,12 @@ describe('HomePage', () => {
     expect(scan.closest('.home__hero-bottom')).not.toHaveAttribute('style');
     expect(hero.getByRole('link', { name: 'Пример отчёта' })).toHaveAttribute('href', '/demo/scans/partial-demo');
     expect(hero.queryByText(/Запуск — после/)).not.toBeInTheDocument();
+
+    const footer = screen.getByRole('contentinfo');
+    expect(footer).toHaveTextContent('OCI / VISION');
+    expect(within(footer).queryByRole('paragraph')).not.toBeInTheDocument();
+    expect(within(footer).getByRole('link', { name: 'Главная' })).toHaveAttribute('aria-current', 'page');
+    expect(within(footer).getByRole('link', { name: 'Примеры проверок' })).toHaveAttribute('href', '/demo/scans');
   });
 
   it('keeps the same ordered destinations in the hero and closing actions', () => {
@@ -133,7 +142,8 @@ describe('HomePage', () => {
     expect(finding).toHaveAttribute('aria-expanded', 'true');
     expect(coverage).toHaveAttribute('aria-expanded', 'false');
     expect(target).toHaveAttribute('aria-expanded', 'false');
-    expect(guide.getByText(/частичный результат на вымышленных данных/)).toBeInTheDocument();
+    expect(guide.getByText('alpine:latest')).toBeVisible();
+    expect(guide.getByRole('link', { name: 'Открыть отчёт' })).toHaveAttribute('href', '/demo/scans/partial-demo');
     expect(guide.getByRole('link', { name: 'К находке' })).toHaveAttribute(
       'href', '/demo/scans/partial-demo#scan-report-secrets',
     );

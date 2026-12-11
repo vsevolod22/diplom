@@ -57,13 +57,13 @@ import {
 } from '@/shared/api/scans/llmSummaryClient';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
-import { Alert } from '@/shared/ui/feedback/Alert';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import { Button } from '@/shared/ui/actions/Button';
 
 import { summaryFragmentId } from '../../model/summaryFragment';
 import { collectSavedSummarySources, type SavedSummaryEvidence } from '../../model/summarySourceEvidence';
 import { useSummarySourceCheck } from '../../model/useSummarySourceCheck';
-import { PaidProviderDisclosure } from '../PaidProviderDisclosure/PaidProviderDisclosure';
+import { PaidSummaryTerms } from '../PaidProviderDisclosure/PaidProviderDisclosure';
 import { SummaryConsent } from '../SummaryConsent/SummaryConsent';
 import { SummaryDiagnostics } from '../SummaryDiagnostics/SummaryDiagnostics';
 import { SummaryProgress, type SummaryPhase } from '../SummaryProgress/SummaryProgress';
@@ -77,6 +77,7 @@ type Props = {
   client?: SummaryClient;
   reportLocation?: { hash: string };
   onNavigateSource?: ReportSourceNavigate;
+  visible?: boolean;
 };
 
 function summaryFailure(error: unknown): SummaryError | string {
@@ -175,6 +176,7 @@ function SummaryScope({
   client: providedClient,
   reportLocation,
   onNavigateSource,
+  visible = true,
   preferences,
   onEnableAutomation,
   takeOptInFocus,
@@ -203,10 +205,11 @@ function SummaryScope({
   const pending = operation !== null;
   const [phase, setPhase] = useState<SummaryPhase>('context');
   const [message, setMessage] = useState<string | SummaryError>('');
-  const [postFailure, setPostFailure] = useState<SummaryFailureDiagnostic | null>(null);
+  const [postFailure, setPostFailure] = useState<{ diagnostic?: SummaryFailureDiagnostic } | null>(null);
   const [quotaBlock, setQuotaBlock] = useState<Extract<LlmUsage, { available: true }> | null>(null);
   const [unsupportedReport, setUnsupportedReport] = useState(false);
-  const [missingResult, setMissingResult] = useState(false);
+  const [missingResultContext, setMissingResultContext] = useState<SummaryContext | null>(null);
+  const missingResult = missingResultContext !== null && missingResultContext === context;
   const [result, setResult] = useState<({ sources: SummarySource[] } & (
     | ({ kind: 'saved' } & SavedSummaryEvidence)
     | { kind: 'generated'; reply: SummaryReply }
@@ -262,6 +265,7 @@ function SummaryScope({
   });
 
   const authorized = !!context && allowSummaryAutomation(preferences, context);
+  const usageUnknown = message instanceof SummaryError && message.code === 'LLM_QUOTA_UNAVAILABLE';
 
   function invalidateRequest() {
     generation.current++;
@@ -315,22 +319,22 @@ function SummaryScope({
     return !!next && status.state === 'completed' &&
       (next.summaryResultRead ?? status.profile === PUBLIC_IMAGE_PROFILE);
   }
-  async function refresh(intent?: SummaryIntent) {
+  async function refresh(intent?: SummaryIntent, recoveringFailure = false) {
     if (request.current || !current()) return;
     const controller = new AbortController();
     request.current = controller;
     const version = ++generation.current;
     setOperation('lookup');
     setPhase('context');
-    setMissingResult(false);
-    setMessage('');
+    setMissingResultContext(null);
+    if (!recoveringFailure) setMessage('');
     setQuotaBlock(null);
     setUnsupportedReport(false);
     let timedOut = false;
     const deadline = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, 45_000);
+    }, recoveringFailure ? 10_000 : 45_000);
     const stopped = new Promise<never>((_, reject) =>
       controller.signal.addEventListener(
         'abort',
@@ -384,15 +388,16 @@ function SummaryScope({
           stopped,
         ]);
         if (!live()) return;
-        setMissingResult(value === null);
-        if (value) {
+        if (value === null) {
+          setMissingResultContext(next);
+        } else {
           setResult({ ...value, kind: 'saved' });
           setQuotaBlock(null);
           setMessage('');
           recovered = true;
         }
       }
-      if (!intent && !recovered && quotaBlock) {
+      if (!intent && !recovered && (quotaBlock || usageUnknown)) {
         const usage = await Promise.race([
           runReportMetadata(
             JSON.stringify(['summary-usage', status, contextFence(next)]),
@@ -411,8 +416,12 @@ function SummaryScope({
       contextRef.current = null;
       setContext(null);
       setResult(null);
-      setPostFailure(null);
-      setMessage(summaryFailure(error));
+      if (!recoveringFailure) {
+        setPostFailure(null);
+        setMessage(error instanceof SummaryError && error.code === 'TIMEOUT'
+          ? 'Проверка условий не завершилась. Запрос провайдеру не отправлен.'
+          : summaryFailure(error));
+      }
     } finally {
       clearTimeout(deadline);
       controller.abort();
@@ -431,8 +440,8 @@ function SummaryScope({
     ) {
       setMessage(
         isPaidDisclosure(accepted.disclosure)
-          ? `Для ${accepted.disclosure.provider} требуется новое согласие на показанные условия. Прежний opt-in не применяется.`
-          : 'Условия ИИ-разбора изменились. Проверьте настройки аккаунта.',
+          ? `Для ${accepted.disclosure.provider} требуется новое согласие.`
+          : summaryErrorMessage(new SummaryError('LLM_STALE_POLICY')),
       );
     }
     if (
@@ -484,16 +493,11 @@ function SummaryScope({
       !automationCurrent(accepted)
     )
       return;
-    if (!allowSummaryAutomation(preferences, accepted)) {
-      setMessage('Условия ИИ-разбора изменились. Проверьте настройки аккаунта.');
-      return;
-    }
     const controller = new AbortController();
     const version = ++generation.current;
     request.current = controller;
 
     setOperation('generation');
-    setMissingResult(false);
     setPhase('waiting');
     setResult(null);
     setPostFailure(null);
@@ -514,6 +518,8 @@ function SummaryScope({
     const updatePhase = (next: SummaryPhase) => {
       if (generation.current === version && !controller.signal.aborted && current()) setPhase(next);
     };
+    let postStarted = false;
+    let recoverAfterFailure = false;
     const operation = async () => {
       updatePhase('context');
       const before = await client.context(status.scanId, controller.signal);
@@ -535,6 +541,9 @@ function SummaryScope({
       if (controller.signal.aborted || !automationCurrent() || generation.current !== version)
         throw new SummaryError('STALE');
       updatePhase('generation');
+      // The submission may save a result even if its response is lost.
+      setMissingResultContext(null);
+      postStarted = true;
       const reply = await client.summary(before, controller.signal, intent);
       if (controller.signal.aborted || !current() || generation.current !== version)
         throw new SummaryError('STALE');
@@ -590,14 +599,18 @@ function SummaryScope({
     } catch (error) {
       if (generation.current === version && current()) {
         setUnsupportedReport(isUnsupportedSummaryReport(error));
-        setPostFailure(error instanceof SummaryError ? (error.diagnostic ?? null) : null);
+        const diagnostic = error instanceof SummaryError ? error.diagnostic : undefined;
+        setPostFailure(postStarted || diagnostic ? { diagnostic } : null);
         setMessage(
           error instanceof ReportAutomationError
             ? error.code === 'DISCLOSURE'
-              ? 'Условия ИИ-разбора изменились. Проверьте настройки аккаунта.'
-              : 'Не удалось подготовить разбор. Отчёт сканеров доступен; можно повторить вручную.'
+              ? summaryErrorMessage(new SummaryError('LLM_STALE_POLICY'))
+              : 'Не удалось подготовить разбор.'
             : summaryFailure(error),
         );
+        recoverAfterFailure = postStarted && !!client.existing && canReadSummary(accepted) &&
+          (error instanceof TypeError || (error instanceof SummaryError &&
+            ['TIMEOUT', 'LLM_REQUEST_ABORTED', 'LLM_PROVIDER_TIMEOUT', 'LLM_HISTORY_CONFLICT'].includes(error.code)));
       }
     } finally {
       clearTimeout(deadline);
@@ -607,6 +620,8 @@ function SummaryScope({
         setOperation(null);
       }
     }
+    // A lost response can leave a completed result. This check never carries generation intent.
+    if (recoverAfterFailure) void refresh(undefined, true);
   }
   function enableAutomation({ currentTarget: button }: MouseEvent<HTMLButtonElement>) {
     const accepted = contextRef.current;
@@ -630,21 +645,25 @@ function SummaryScope({
     : null;
   const showConsent = !authorized && !result && !unsupportedReport && status.state === 'completed' &&
     !!context?.enabled && !!(paidDisclosure || freeDisclosure);
-  const showSavedCheck = !!client.existing && canReadSummary(context);
+  const canCheckSaved = !missingResult && !!client.existing && canReadSummary(context);
+  const canRetryGeneration = status.state === 'completed' && authorized && !usageUnknown &&
+    !(message instanceof SummaryError &&
+      ['STALE', 'LLM_STALE_POLICY', 'LLM_STALE_REPORT', 'LLM_CONFIGURATION_UNAVAILABLE', 'SESSION'].includes(message.code));
   const capacityFailure = message instanceof SummaryError && message.code === 'LLM_HISTORY_CAPACITY' ? message : null;
-  const failureMessage = capacityFailure
-    ? 'Хранилище ИИ-разборов заполнено. Находки сканеров доступны.'
-    : typeof message === 'string' ? message : summaryErrorMessage(message);
-  const failure = unsupportedReport
-    ? 'ИИ-разбор недоступен для этого формата отчёта. Исходные результаты доступны в разделе «Находки и исправления».'
-    : optInFailed
-      ? 'Не удалось сохранить настройку. Авторазбор не включён.'
-      : failureMessage ||
-        (status.state !== 'completed'
-          ? 'ИИ-разбор доступен только для полностью завершённой проверки. Сохранённые находки доступны в отчёте.'
-          : context && !context.enabled
-            ? 'ИИ-разбор сейчас недоступен. Отчёт сканеров доступен.'
-            : '');
+  const cancellation = message instanceof SummaryError && message.code === 'LOOKUP_CANCELLED'
+    ? 'Поиск остановлен. Проверка не отправила запрос провайдеру.'
+    : message instanceof SummaryError && message.code === 'WAIT_CANCELLED'
+      ? 'Ожидание остановлено. Запрос уже мог быть отправлен.'
+      : '';
+  const failureMessage = typeof message === 'string' ? message : summaryErrorMessage(message);
+  const unavailable = unsupportedReport
+    ? summaryErrorMessage(new SummaryError('LLM_SUMMARY_UNSUPPORTED_REPORT'))
+    : status.state !== 'completed'
+      ? 'Для ИИ-разбора нужна полностью завершённая проверка.'
+      : context && !context.enabled ? 'ИИ-разбор сейчас недоступен.' : '';
+  const errorMessage = optInFailed ? 'Не удалось сохранить настройку авторазбора.' : failureMessage;
+  const failure = cancellation || unavailable || errorMessage;
+  useErrorToast(visible && !pending && !result && current() && !cancellation && !unavailable ? errorMessage : null);
   const paragraphs = result ? buildSummaryParagraphs(result.reply.hypotheses, result.sources) : [];
   const navigateResultSource: ReportSourceNavigate | undefined = onNavigateSource
     ? (category) => current() && !pending && onNavigateSource(category)
@@ -670,9 +689,6 @@ function SummaryScope({
             </div>
           ) : null}
         </div>
-        <p className="scan-summary-panel__lead">
-          Разбор ИИ — не заключение о безопасности. Сверяйте выводы с отчётом сканеров.
-        </p>
       </header>
       {result ? (
         <SummaryContents
@@ -682,30 +698,16 @@ function SummaryScope({
         />
       ) : null}
       {paidDisclosure && operation !== 'lookup' && !capacityFailure ? (
-        <div className="scan-summary-panel__terms" id="scan-summary-provider-terms">
-          <PaidProviderDisclosure disclosure={paidDisclosure} />
-          <p className="scan-summary-panel__limits">
-            Запросы к провайдеру платные; расчёт расходов — оценка, не счёт.
-            {paidDisclosure.provider === 'ModuleAPI' ? ' Тариф провайдера не подтверждён.' : null}
-          </p>
-        </div>
+        <PaidSummaryTerms disclosure={paidDisclosure} showConsent={showConsent} />
       ) : null}
 
-      {missingResult && !pending && !result && !failure ? (
+      {(missingResult || authorized) && !pending && !result && !failure ? (
         <div className="scan-summary-panel__empty">
-          <p role="status">Сохранённого ИИ-разбора пока нет. Смотрите «Находки и исправления».</p>
-          <div className="scan-summary-panel__actions">
-            <Button
-              ref={trackAction}
-              variant="secondary"
-              type="button"
-              disabled={!current()}
-              onClick={() => void refresh()}
-            >
-              Проверить сохранённый разбор
-            </Button>
-            {authorized ? (
+          {missingResult ? <p role="status">Сохранённого ИИ-разбора пока нет.</p> : null}
+          {authorized ? (
+            <div className="scan-summary-panel__actions">
               <Button
+                ref={trackAction}
                 type="button"
                 disabled={!current() || !context?.enabled}
                 aria-describedby={paidDisclosure ? 'scan-summary-provider-terms' : undefined}
@@ -713,8 +715,8 @@ function SummaryScope({
               >
                 Создать ИИ-разбор
               </Button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </div>
       ) : null}
       {showConsent && !pending ? (
@@ -735,30 +737,19 @@ function SummaryScope({
             type="button"
             onClick={() => {
               stop();
-              setMessage('Разбор отменён. Передача данных уже могла начаться.');
+              setMessage(new SummaryError(operation === 'lookup' ? 'LOOKUP_CANCELLED' : 'WAIT_CANCELLED'));
             }}
           >
-            Отменить разбор
+            {operation === 'lookup' ? 'Отменить поиск' : 'Отменить ожидание'}
           </Button>
         </div>
       ) : null}
 
-      {failure && !pending && !result ? (
+      {failure && !pending && !result && (!capacityFailure || canCheckSaved || unavailable) ? (
         <div className="scan-summary-panel__failure" data-capacity={!!capacityFailure || undefined}>
-          <Alert role="alert" tone="warning">
-            {failure}
-          </Alert>
-          {!capacityFailure && !quotaBlock && !unsupportedReport && (showSavedCheck || postFailure) ? (
-            <p id="scan-summary-retry-help">
-              {showSavedCheck ? 'Сначала проверьте сохранённый разбор: эта проверка не отправляет запрос провайдеру. ' : null}
-              Кнопка «Повторить разбор» может отправить новый запрос.{' '}
-              {postFailure?.providerStatus === 429
-                ? 'Отсутствие сохранённого разбора не объясняет отказ провайдера на POST.'
-                : postFailure ? 'Предыдущий запрос уже мог быть обработан.' : null}
-            </p>
-          ) : null}
+          {cancellation || unavailable ? <p role="status">{failure}</p> : null}
           {capacityFailure ? (
-            client.existing ? (
+            canCheckSaved ? (
               <div className="scan-summary-panel__actions">
                 <Button ref={trackAction} variant="secondary" type="button" disabled={!current()} onClick={() => void refresh()}>
                   Проверить сохранённый разбор
@@ -776,31 +767,33 @@ function SummaryScope({
                 disabled={!current()}
                 onClick={() => void refresh()}
               >
-                Проверить доступность и сохранённый разбор
+                Проверить доступность разбора
               </Button>
             </>
-          ) : !unsupportedReport ? (
+          ) : status.state === 'completed' && !unsupportedReport && !showConsent ? (
             <div className="scan-summary-panel__actions">
-              {showSavedCheck ? (
-                <Button
-                  ref={trackSavedCheck}
-                  variant="secondary"
-                  type="button"
-                  disabled={!current()}
-                  onClick={() => void refresh()}
-                >
-                  Проверить сохранённый разбор
+              {canRetryGeneration ? (
+                <>
+                  <p id="scan-summary-retry-help" className="sr-only">
+                    Если сохранённого разбора нет, действие может отправить новый запрос.
+                  </p>
+                  <Button
+                    ref={trackAction}
+                    type="button"
+                    disabled={!current()}
+                    aria-describedby={paidDisclosure
+                      ? 'scan-summary-retry-help scan-summary-provider-terms'
+                      : 'scan-summary-retry-help'}
+                    onClick={() => void refresh('explicit')}
+                  >
+                    Создать ИИ-разбор
+                  </Button>
+                </>
+              ) : (
+                <Button ref={trackAction} type="button" disabled={!current()} onClick={() => void refresh()}>
+                  {canCheckSaved ? 'Проверить сохранённый разбор' : 'Проверить доступность разбора'}
                 </Button>
-              ) : null}
-              <Button
-                ref={trackAction}
-                type="button"
-                disabled={!current()}
-                aria-describedby={showSavedCheck || postFailure ? 'scan-summary-retry-help' : undefined}
-                onClick={() => void refresh('explicit')}
-              >
-                Повторить разбор
-              </Button>
+              )}
             </div>
           ) : null}
         </div>
@@ -808,15 +801,8 @@ function SummaryScope({
 
       {(postFailure || capacityFailure) && !pending && !result && current() ? (
         <SummaryDiagnostics
-          postFailure={postFailure}
-          capacityError={
-            capacityFailure ? { code: capacityFailure.code, message: summaryErrorMessage(capacityFailure) } : null
-          }
-          capacityRetry={
-            capacityFailure && authorized && context?.enabled
-              ? { paidDisclosure, buttonRef: trackSavedCheck, onRetry: () => void refresh('explicit') }
-              : null
-          }
+          postFailure={postFailure?.diagnostic ?? null}
+          capacityError={capacityFailure}
         />
       ) : null}
 
@@ -844,6 +830,7 @@ function SummaryScope({
                   paragraph={number}
                   verification={verification}
                   buttonRef={trackSavedCheck}
+                  visible={visible}
                 />
               ) : null
             }

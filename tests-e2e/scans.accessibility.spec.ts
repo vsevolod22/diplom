@@ -2,8 +2,6 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const demoReportPath = '/demo/scans/partial-demo';
 const sessionPath = '/api/v1/auth/me';
-const sessionUnavailable =
-  'Не удалось проверить сессию. Данные скрыты до успешной проверки; выход из аккаунта не выполнялся.';
 const browserActivity = new WeakMap<Page, { pageErrors: string[]; unexpectedRequests: string[] }>();
 
 // Only the local frontend and an explicitly mocked session read are allowed. Even
@@ -165,9 +163,7 @@ async function dismissInfoDialog(page: Page, dialog: Locator, trigger: Locator) 
 }
 
 async function expectDemoNote(page: Page) {
-  await expect(page.getByRole('note')).toHaveText(
-    'Демо: вымышленные данные, не результат проверки вашего образа',
-  );
+  await expect(page.getByRole('note')).toHaveText('Демо');
 }
 
 for (const width of [320, 375, 768, 1280]) {
@@ -193,7 +189,7 @@ for (const width of [320, 375, 768, 1280]) {
           const preview = hero.locator('.home__preview');
           await expect(preview.getByText('IMAGE / EXPLORER', { exact: true })).toBeVisible();
           await expect(preview.getByText(/Что внутри\s*образа\?/)).toBeVisible();
-          await expect(preview.getByText('Иллюстрация, не результат проверки')).toBeVisible();
+          await expect(preview.getByText('СХЕМА ИССЛЕДОВАНИЯ')).toBeVisible();
           const stages = preview.getByRole('list', { name: 'Этапы исследования: образ, слои, пакеты, находки' });
           await expect(stages.getByRole('listitem')).toHaveText([/Образ/, /Слои/, /Пакеты/, /Находки/]);
           await expect(preview.getByRole('button').or(preview.getByRole('link'))).toHaveCount(0);
@@ -259,11 +255,11 @@ for (const width of [320, 375, 768, 1280]) {
           const coverage = tabs.getByRole('tab', { name: 'Покрытие', exact: true });
           await expect(coverage).toBeFocused();
           await expect(coverage).toHaveAttribute('aria-selected', 'true');
-          await expect(panel).toContainText(/Проверки уязвимостей и состава пакетов не дали результата/);
+          await expect(panel).toContainText('Уязвимости и состав пакетов проверить не удалось.');
           await expect(panel).toHaveAccessibleDescription('Покрытие · схема');
           await expect(panel).toHaveCSS('transition-duration', '0s');
           await expect(panel).toHaveCSS('opacity', '1');
-          await expectTextFits(panel.getByText(/поиск секретов выполнен/), panel);
+          await expectTextFits(panel.getByText(/По секретам есть результат/), panel);
           const diagram = page.locator('.home__explore-diagram');
           await expect(diagram).toHaveAttribute('aria-hidden', 'true');
           await expect(diagram).toHaveAttribute('data-mode', 'coverage');
@@ -292,9 +288,9 @@ for (const width of [320, 375, 768, 1280]) {
         }, testInfo) => {
           await page.goto('/demo/scans');
           await expectDemoNote(page);
-          await expect(page.getByRole('heading', { name: 'Мои проверки', level: 1 })).toBeVisible();
+          await expect(page.getByRole('heading', { name: 'Примеры проверок', level: 1 })).toBeVisible();
           const nav = scanNav(page);
-          const listLink = nav.getByRole('link', { name: 'Мои проверки', exact: true });
+          const listLink = nav.getByRole('link', { name: 'Примеры проверок', exact: true });
           const createLink = nav.getByRole('link', { name: 'Новая проверка', exact: true });
           await expect(listLink).toHaveAttribute('href', '/demo/scans');
           await expect(listLink).toHaveAttribute('aria-current', 'page');
@@ -346,7 +342,7 @@ for (const width of [320, 375, 768, 1280]) {
           const search = form.getByRole('combobox', { name: 'Репозиторий Docker Hub' });
           await expect(search).toBeVisible();
           await expect(search).toBeDisabled();
-          await expect(search).toHaveAccessibleDescription(/В демо поиск отключён.*без запросов и запуска/);
+          await expect(search).toHaveAccessibleDescription('');
           await expect(search).toHaveAttribute('placeholder', 'nginx, node, owner/name…');
           const { leftGap, rightGap } = await search.evaluate((input) => {
             const [icon, chevron] = input.parentElement?.querySelectorAll(':scope > svg') ?? [];
@@ -368,9 +364,8 @@ for (const width of [320, 375, 768, 1280]) {
           await expect(checks.getByRole('checkbox', { name: /Возможные секреты/ })).toBeChecked();
           await expect(checks.getByText(/не работающий контейнер и не сервер/)).toHaveCount(0);
           await expect(form.getByRole('complementary', { name: 'Перед запуском' })).toHaveCount(0);
-          await expect(form.getByText(/Пустой результат не гарантирует безопасность/)).toBeVisible();
+          await expect(form.getByText(/Пустой результат не гарантирует безопасность/)).toHaveCount(0);
           await expect(submit(page)).toBeDisabled();
-          await expect(submit(page)).toHaveAccessibleDescription('Демо: запуск реальной проверки отключён.');
 
           const manual = form.getByText('Указать адрес вручную', { exact: true });
           await manual.focus();
@@ -381,13 +376,13 @@ for (const width of [320, 375, 768, 1280]) {
           await page.keyboard.press('Tab');
           await expectFocusRing(reference);
           await reference.fill('nginx:1.24');
-          await expect(reference).toHaveAccessibleDescription(/nginx:1.24.*Не вводите пароли, токены/);
+          await expect(reference).toHaveAccessibleDescription(/nginx:1\.24/);
           await page.keyboard.press('Tab');
           await expectFocusRing(form.getByRole('button', { name: 'Использовать адрес' }));
           await page.keyboard.press('Enter');
           const confirmation = form.getByRole('region', { name: '3 Подтверждение' });
           await expect(confirmation.getByRole('definition').filter({ hasText: 'library/nginx:1.24' })).toHaveCount(1);
-          const confirm = confirmation.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ });
+          const confirm = confirmation.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' });
           await expect(confirm).toHaveAccessibleDescription(/library\/nginx:1\.24.*Поиск секретов/);
           await confirm.focus();
           await page.keyboard.press('Space');
@@ -402,8 +397,8 @@ for (const width of [320, 375, 768, 1280]) {
             .toHaveCSS('outline-style', 'solid');
           const { dialog, trigger, close } = await openInfoDialog(page, 'Ограничения проверки');
           await expect(dialog).toHaveAttribute('data-presentation', 'sheet');
-          await expect(dialog.getByText(/Linux amd64 из публичного Docker Hub/)).toBeVisible();
-          await expect(dialog.getByText(/не исследует Dockerfile, права работающего контейнера или сервер/)).toBeVisible();
+          await expect(dialog.getByText(/публичные образы Docker Hub для Linux \(amd64\)/)).toBeVisible();
+          await expect(dialog.getByText(/Работающий контейнер и сервер вне проверки/)).toBeVisible();
           await expect(
             dialog.getByText(/Перед передачей данных внешнему провайдеру запросим согласие/),
           ).toBeVisible();
@@ -425,11 +420,8 @@ for (const width of [320, 375, 768, 1280]) {
           await page.goto(demoReportPath);
           await expectDemoNote(page);
           await expect(page.getByRole('heading', { name: 'Отчёт по образу', level: 1 })).toBeVisible();
-          const overview = page.getByRole('region', { name: 'Есть находки для проверки' });
-          await expect(overview.getByText('Результаты неполны.')).toBeVisible();
-          await expect(
-            overview.getByText(/Неизвестно — не значит ноль; отсутствие находок не гарантирует безопасность/),
-          ).toBeVisible();
+          const overview = page.getByRole('region', { name: 'Итоги проверки' });
+          await expect(overview.getByRole('link', { name: 'Что осталось непроверенным' })).toBeVisible();
           await expect(
             overview.getByText('Возможные секреты', { exact: true }).locator('..').getByRole('definition'),
           ).toHaveText('1 находка');
@@ -501,10 +493,8 @@ for (const width of [320, 375, 768, 1280]) {
 
           const coverage = page.getByRole('complementary', { name: 'Границы отчёта' });
           const outcomes = coverage.getByText('Исходы и ограничения проверок', { exact: true });
-          const caution = coverage.getByText(
-            /«Выполнено» означает завершение проверки, а не гарантию безопасности/,
-          );
-          await expect(caution).toBeVisible();
+          const scanFailure = coverage.getByText('Сканер недоступен', { exact: true });
+          await expect(scanFailure).toBeVisible();
           // Let the native toggle event synchronize the controlled disclosure before testing its anchor.
           await outcomes.locator('..').evaluate((element) => {
             element.addEventListener('toggle', () => {
@@ -514,14 +504,13 @@ for (const width of [320, 375, 768, 1280]) {
           await outcomes.focus();
           await page.keyboard.press('Enter');
           await expect(outcomes.locator('..')).toHaveAttribute('data-test-closed', '');
-          await expect(caution).toBeHidden();
+          await expect(scanFailure).toBeHidden();
           const coverageLink = reportNav(page).getByRole('link', { name: 'Что проверено' });
           await expect(coverageLink).toHaveAttribute('href', '#scan-a1-coverage');
           await coverageLink.focus();
           await page.keyboard.press('Enter');
           await expect(page).toHaveURL(`${demoReportPath}#scan-a1-coverage`);
-          await expect(caution).toBeVisible();
-          await expect(coverage.getByText('Сканер недоступен', { exact: true })).toBeVisible();
+          await expect(scanFailure).toBeVisible();
           const technical = coverage.getByText('Технические данные · Secrets', { exact: true });
           const version = coverage.getByText('scanner демо-версия', { exact: true });
           await expect(version).toBeHidden();
@@ -531,9 +520,8 @@ for (const width of [320, 375, 768, 1280]) {
           await expect(version).toBeVisible();
           await expect(technical).toBeFocused();
 
-          const progressDisclosure = page.getByText('Подробности · ход завершённой проверки', {
-            exact: true,
-          });
+          const progressDisclosure = page.locator('.scan-a1__terminal-progress > summary');
+          await expect(progressDisclosure).toHaveText('Ход проверки');
           const progress = page.getByRole('group', { name: 'Ход сканирования partial-demo', exact: true });
           await expect(progress).toBeHidden();
           await progressDisclosure.focus();
@@ -547,10 +535,11 @@ for (const width of [320, 375, 768, 1280]) {
           await expect(progressDisclosure).toBeFocused();
 
           const { dialog, trigger, close } = await openInfoDialog(page, 'Данные проверки');
-          await expect(dialog.getByText('Этап: не предоставлен', { exact: true })).toBeVisible();
+          const stage = dialog.getByText('Этап', { exact: true }).locator('..').getByRole('definition');
+          await expect(stage).toHaveText('Не указан');
           await expect(
-            dialog.getByText('Закреплённая цель: Ещё не подтверждено', { exact: true }),
-          ).toBeVisible();
+            dialog.getByText('Закреплённая цель', { exact: true }).locator('..').getByRole('definition'),
+          ).toHaveText('Ещё не подтверждено');
           await expect(dialog.getByText('Частичный результат', { exact: true })).toBeVisible();
           await expect(dialog).toHaveAttribute('data-presentation', 'sheet');
           await page.keyboard.press('Shift+Tab');
@@ -559,7 +548,7 @@ for (const width of [320, 375, 768, 1280]) {
           await expect(close).toBeFocused();
           await dismissInfoDialog(page, dialog, trigger);
           await expectFocusRing(trigger);
-          await expect(page.getByText('Этап: не предоставлен', { exact: true })).toBeHidden();
+          await expect(stage).toHaveCount(0);
           await expectNoOverflow(page, width);
           if (motion === 'reduce') {
             await expectStill(page.getByRole('main'));
@@ -575,12 +564,13 @@ for (const width of [320, 375, 768, 1280, 1440]) {
   test.describe(`protected routes at ${width}px`, () => {
     test.use({ viewport: { width, height: 800 }, isMobile: width < 1280, hasTouch: width < 1280 });
 
-    test('fail closed with accessible headings when the session service is unavailable or signed out', async ({
+    test('session errors stay on the page and confirmed sign-out opens the accessible login form', async ({
       baseURL,
       context,
       page,
     }) => {
       let signedOut = false;
+      await page.clock.install();
       await context.route(new URL(sessionPath, baseURL).href, (route) =>
         signedOut && route.request().method() === 'GET'
           ? route.fulfill({ status: 401, json: {} })
@@ -596,17 +586,8 @@ for (const width of [320, 375, 768, 1280, 1440]) {
       await expect(page).toHaveURL('/scans');
 
       const main = page.getByRole('main');
-      async function expectProtectedShell(title: string) {
-        const heading = main.getByRole('heading', { name: title, level: 1, exact: true });
+      async function expectPrivateContentHidden() {
         await expect(main).toHaveCount(1);
-        await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-        await expect(heading).toBeVisible();
-        await expect(page).toHaveTitle(`${title} — OCI / VISION`);
-        const skip = page.getByRole('link', { name: 'Перейти к содержимому' });
-        await skip.focus();
-        await expectFocusRing(skip);
-        await page.keyboard.press('Enter');
-        await expectFocusRing(heading);
         await expect(page.getByRole('link', { name: /^Открыть отчёт:/ })).toHaveCount(0);
         await expect(page.getByRole('heading', { name: 'Проверок пока нет' })).toHaveCount(0);
         await expect(page.getByRole('form', { name: 'Параметры скана' })).toHaveCount(0);
@@ -614,45 +595,31 @@ for (const width of [320, 375, 768, 1280, 1440]) {
         await expectNoOverflow(page, width);
       }
 
-      for (const { path, title } of [
-        { path: '/scans', title: 'Мои проверки' },
-        { path: '/scans/new', title: 'Новая проверка' },
-        { path: '/scans/00000000-0000-4000-8000-000000000038', title: 'Отчёт по образу' },
-      ]) {
-        const isHistory = path === '/scans';
-        signedOut = false;
-        if (!isHistory) await page.goto(path);
-        await expect(main.getByRole('alert')).toHaveText(sessionUnavailable);
-        await expectProtectedShell(title);
-        await expect(main.getByRole('link', { name: 'Перейти ко входу' })).toHaveAttribute('href', '/login');
-        const retry = main.getByRole('button', { name: 'Повторить проверку сессии' });
-        await expect(retry).toBeEnabled();
+      const toast = page.locator('[data-sonner-toast]').getByText('Не удалось проверить сессию', { exact: true });
+      await expect(toast).toBeVisible();
+      await expect(page).toHaveURL('/scans');
+      await expectPrivateContentHidden();
+      await expect(main.getByRole('button', { name: 'Проверить сессию снова' })).toBeVisible();
+      await expect(main.getByRole('link', { name: 'Открыть демо' })).toHaveAttribute('href', '/demo/scans');
+      await expect(main.getByRole('link', { name: /вход|войти/i })).toHaveCount(0);
+      signedOut = true;
+      await page.clock.fastForward(30_500);
 
-        signedOut = true;
-        await retry.focus();
-        await expectFocusRing(retry);
-        if (isHistory) {
-          await page.keyboard.press('Enter');
-        } else {
-          await page.reload();
-        }
-        await expect(main.getByRole('status')).toHaveText('Вход не выполнен или сессия истекла.');
-        await expectProtectedShell(title);
-        const login = main.getByRole('link', { name: isHistory ? 'Войти' : 'войдите', exact: true });
-        await expect(login).toHaveAttribute('href', '/login');
-        if (isHistory) {
-          await expect(main.getByRole('link', { name: 'Создать аккаунт' })).toHaveAttribute('href', '/register');
-        } else {
-          await expect(main.getByRole('link', { name: 'Демо без входа' })).toHaveAttribute('href', '/demo/scans');
-        }
-        await page.keyboard.press('Tab');
-        await expectFocusRing(login);
-        if (width >= 1280) {
-          await login.hover();
-          await expectContrast(login, 4.5);
-        }
-        await page.keyboard.press('Enter');
+      for (const path of ['/scans', '/scans/new', '/scans/00000000-0000-4000-8000-000000000038']) {
+        if (path !== '/scans') await page.goto(path);
         await expect(page).toHaveURL('/login');
+        await expect(page).toHaveTitle('Вход — OCI / VISION');
+        const heading = main.getByRole('heading', { name: 'Вход', exact: true, level: 1 });
+        await expect(heading).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+        const skip = page.getByRole('link', { name: 'Перейти к содержимому' });
+        await skip.focus();
+        await expectFocusRing(skip);
+        await page.keyboard.press('Enter');
+        await expect(heading.and(page.locator(':focus-visible'))).toBeFocused();
+        await expect(main.getByRole('button', { name: 'Войти', exact: true })).toBeEnabled();
+        await expect(main.locator('a[href="/demo/scans"]')).toBeVisible();
+        await expectPrivateContentHidden();
         expect(await page.evaluate(() => window.history.state?.usr?.returnTo)).toBe(path);
       }
     });
@@ -914,7 +881,7 @@ for (const width of [320, 1280]) {
       await expect(selected).toHaveText(/Секреты/);
       await to(explorer, 0.82);
       await expect(selected).toHaveText(/Покрытие/);
-      await expect(panel).toContainText(/поэтому отчёт частичный/);
+      await expect(panel).toContainText('Уязвимости и состав пакетов проверить не удалось.');
       expect(await stageTop(explorer)).toBeCloseTo(pinnedTop, 0);
       await to(explorer, 0.48);
       await expect(selected).toHaveText(/Покрытие/);
@@ -1201,12 +1168,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.goto(demoReportPath);
     await expectDemoNote(page);
     await expectContrast(page.getByRole('heading', { level: 1 }), 4.5);
-    const listLink = scanNav(page).getByRole('link', { name: 'Мои проверки' });
+    const listLink = scanNav(page).getByRole('link', { name: 'Примеры проверок' });
     await tabTo(page, listLink);
     await expectFocusRing(listLink);
     await expectContrast(listLink, 4.5);
     await expectContrast(listLink, 3, 'outlineColor');
-    await expectContrast(page.getByRole('note').getByText(/Демо:/), 4.5);
+    await expectContrast(page.getByRole('note'), 4.5);
     const { dialog, trigger, close } = await openInfoDialog(page, 'Данные проверки');
     await expectContrast(dialog, 4.5);
     await expectContrast(close, 3, 'outlineColor');
@@ -1304,8 +1271,8 @@ for (const width of [320, 1280]) {
 test('unknown long route ID does not overflow or render a confirmed report at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto(`/demo/scans/sha256:${'a'.repeat(128)}`);
-  await expect(page.getByRole('alert')).toHaveText(/Его существование и доступность не подтверждены/);
-  await expect(page.getByText('Образ не подтверждён', { exact: true })).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]').getByText('Не удалось загрузить отчёт.')).toBeVisible();
+  await expect(page.getByRole('main')).not.toContainText(`sha256:${'a'.repeat(128)}`);
   await expect(reportNav(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Данные проверки' })).toHaveCount(0);
   await expectNoOverflow(page, 320);
@@ -1363,7 +1330,7 @@ test('a synthetic database failure is distinct from scanner unavailability and z
   const coverage = page.getByRole('complementary', { name: 'Границы отчёта' });
   await expect(coverage.getByText('База уязвимостей недоступна', { exact: true })).toBeVisible();
   await expect(coverage.getByText('Сканер недоступен', { exact: true })).toHaveCount(0);
-  const overview = page.getByRole('region', { name: 'Есть находки для проверки' });
+  const overview = page.getByRole('region', { name: 'Итоги проверки' });
   await expect(
     overview.getByText('Уязвимости пакетов', { exact: true }).locator('..').getByRole('definition'),
   ).toHaveText('Не удалось проверить');

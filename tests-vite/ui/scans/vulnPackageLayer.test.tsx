@@ -15,7 +15,7 @@ import {
 } from '../../../server/api/src/worker/public-image-test-fixtures';
 import { parseVulnFindings } from '../../../server/api/src/worker/vuln-findings';
 
-const unavailable = 'Не сохранён в этом отчёте';
+const unavailable = 'Не сохранён в этом отчёте.';
 const historicalFinding: VulnFinding = {
   findingId: 'historical-finding',
   cveId: 'CVE-2026-1234',
@@ -47,7 +47,7 @@ it('discloses the missing layer on a historical finding without requesting data'
   expect(status).not.toBeVisible();
   await user.click(summary);
   expect(status).toBeVisible();
-  expect(within(details).getByText(/ни сведения о зависимостях в SBOM/)).toBeVisible();
+  expect(details).toHaveTextContent(unavailable);
   await user.click(summary);
   expect(status).not.toBeVisible();
   expect(fetch).not.toHaveBeenCalled();

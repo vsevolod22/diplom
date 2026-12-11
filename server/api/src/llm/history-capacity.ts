@@ -1,5 +1,5 @@
-import { HISTORY, bytes, hashValue, historyCapacity, validateHead, type HistoryHead } from './history-contract.js';
-import { SUMMARY_STORAGE } from './summary-record.js';
+import { HISTORY, SOURCE_HISTORY_NAMESPACE, bytes, hashValue, historyCapacity, validateHead, type HistoryHead } from './history-contract.js';
+import { SUMMARY_STORAGE, summaryStorageScope } from './summary-record.js';
 
 // Admission-only shares, not new storage maxima or a promise of reserved tenant
 // space. Existing over-share data remains readable; no migration or eviction.
@@ -9,7 +9,7 @@ export const HISTORY_OWNER_CAPACITY = Object.freeze({ version: 'history-owner-ca
   // Each owner slot must accommodate the full durable generation reservation.
   summaryBytes: (SUMMARY_STORAGE.entries / 8) * SUMMARY_STORAGE.entryBytes });
 
-export type OwnerOccupancy = { scope: string; scanId?: string; bytes: number };
+export type OwnerOccupancy = { scope: string; scanId?: string; sourceFindingId?: string; bytes: number };
 
 // Only validated, immutable history occupancies can carry this admission exemption.
 // It is not serialized or accepted from a caller-supplied flag (including summaries).
@@ -35,10 +35,14 @@ export function assertOwnerCapacity(owner: string, scope: string, nextBytes: num
   let entries = 1, size = nextBytes;
   for (const row of rows) {
     if (row.scope === scope || emptyHistoryOccupancies.has(row)) continue;
-    // The existing key is SHA256(JSON([owner, scanId])). No auth-store enumeration
-    // or new ownership index is needed. Other unknown occupancy is charged to EVERY
+    // Reconstruct the existing key or the selected source finding's key without
+    // auth-store enumeration. Other unknown occupancy is charged to EVERY
     // owner, not treated as free space or silently reassigned/deleted.
-    if (row.scanId && hashValue([owner, row.scanId]) !== row.scope) continue;
+    if (row.scanId && ![
+      summaryStorageScope(owner, row.scanId, row.sourceFindingId),
+      hashValue([owner, row.scanId]),
+      hashValue([owner, row.scanId, SOURCE_HISTORY_NAMESPACE]),
+    ].includes(row.scope)) continue;
     entries++; size += row.bytes;
   }
   if (entries > limits.entries || size > limits.bytes) return historyCapacity();

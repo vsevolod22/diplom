@@ -3,7 +3,8 @@ RUN corepack enable && corepack prepare pnpm@10.10.0 --activate
 WORKDIR /app
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY server/api/package.json server/api/package.json
-RUN pnpm install --frozen-lockfile --filter diplom...
+# The root TypeScript check includes UI tests that import API modules.
+RUN pnpm install --frozen-lockfile --filter diplom... --filter @diplom/scan-api...
 COPY . .
 RUN pnpm build
 

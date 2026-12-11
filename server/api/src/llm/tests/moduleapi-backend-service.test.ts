@@ -20,6 +20,7 @@ import { encodeDelivery } from '../history-delivery.js';
 import { QuotaLedger } from '../quota-ledger.js';
 import type { ReportContext, ReportReader } from '../report-context.js';
 import { MODULEAPI_COST_BASIS } from '../moduleapi-accounting.js';
+import { MODULEAPI_LUNA_MODEL, MODULEAPI_MODEL, type ModuleApiModel } from '../moduleapi-policy.js';
 import { createOpenAiRuntime } from '../provider-runtime.js';
 import { makeOpenAiPolicy, syntheticOpenAiKey, openAiResponse } from './openai-core.fixture.js';
 import { OpenAiProvider } from '../openai-provider.js';
@@ -48,7 +49,7 @@ async function fixture() {
   const ownerToken = auth.createSession(owner.id);
   const cookie = `demo_session=${ownerToken}`;
   const foreignCookie = `demo_session=${auth.createSession(foreign.id)}`;
-  let current = configuration(), currentReport = report;
+  let current = configuration(), currentReport: ReportContext = report;
   let sends = 0, credentialReads = 0, legacyLookups = 0;
   let mode: 'valid' | 'unknown' | 'invalid' = 'valid';
   let beforeGuard: (() => void) | undefined, afterSend: (() => void | Promise<void>) | undefined;
@@ -60,13 +61,15 @@ async function fixture() {
   const runtime = new LlmRuntime(true, { environment: () => ({ LLM_PROVIDER: 'moduleapi', MODULEAPI_MONETARY_LIMIT: 'uncapped' }),
     moduleApiConfiguration: () => current, quotaPolicy: () => quota,
     moduleApiCredentialReady: () => true, moduleApiCredential: () => { credentialReads++; return key; },
-    moduleApiTransport: () => ({ async sendGuarded(_endpoint, init, guard) {
+    moduleApiTransport: policy => ({ async sendGuarded(_endpoint, init, guard) {
       assert.equal(rows().at(-1)!.state, 'reserved');
       beforeGuard?.();
       guard(() => { assert.equal(rows().at(-1)!.state, 'dispatched'); sends++; events.push('send'); return undefined; });
       await afterSend?.();
-      const input = JSON.parse(JSON.parse(String(init.body)).messages[1].content);
-      return response(input.report ? 'chat' : 'summary', mode);
+      const wire = JSON.parse(String(init.body));
+      assert.equal(wire.model, policy.model);
+      const input = JSON.parse(wire.messages[1].content);
+      return response(input.report ? 'chat' : 'summary', mode, policy.model);
     } }),
   });
   runtime.provider = () => { legacyLookups++; assert.fail('ModuleAPI never uses OpenRouter/direct fallback'); };
@@ -111,6 +114,7 @@ async function fixture() {
     get sends() { return sends; }, get credentialReads() { return credentialReads; }, get legacyLookups() { return legacyLookups; },
     setMode(value: typeof mode) { mode = value; }, setBeforeGuard(action?: () => void) { beforeGuard = action; },
     setAfterSend(action?: () => void | Promise<void>) { afterSend = action; },
+    selectModel(model: ModuleApiModel) { current = configuration(current.policy.revision, current.maxConcurrent, model); },
     rotate() { current = configuration('moduleapi-backend-new-policy'); }, setReport(value: ReportContext) { currentReport = value; },
     reopen() { service.onModuleDestroy(); service = new LlmService(reports, runtime, quotas, auth, origin, historyRuntime); },
     close() { service.onModuleDestroy(); auth.onModuleDestroy(); db.close(); quotaDb.close(); ledger.close();
@@ -237,13 +241,55 @@ for (const mode of ['unknown', 'invalid'] as const) {
   });
 }
 
-test('ModuleAPI postdispatch report/policy rotation suppresses publication but preserves old bound receipt', { timeout: 20000 }, async () => {
+test('switching from mini to Luna requires current consent and preserves mini history, summary and receipts', { timeout: 20000 }, async () => {
+  const f = await fixture();
+  try {
+    const miniSummaryBody = f.summaryBody();
+    const miniSummary = await f.summary(miniSummaryBody);
+    miniSummary.write(() => {});
+    const miniGrant = f.grantChat(), miniBody = f.chatBody(miniGrant), miniRequest = f.chatRequest(miniBody);
+    const miniChat = await f.service.history().generate(miniRequest, report.scanId, miniBody, new AbortController().signal);
+    assert.equal(miniChat.delivery?.outcome, 'completed');
+    miniChat.write(() => {}); miniChat.release?.();
+    const miniHistory = f.service.history().read(miniRequest, report.scanId).value;
+    const oldRows = f.rows(), oldSummary = f.stored();
+    for (const row of oldRows) assert.equal(JSON.parse(row.quota_policy).paidAccounting.model, MODULEAPI_MODEL);
+
+    f.selectModel(MODULEAPI_LUNA_MODEL);
+    assert.notEqual(f.summaryBody().consent.policyVersion, miniSummaryBody.consent.policyVersion);
+    assert.notEqual(f.chatBody().consent.policyVersion, miniBody.consent.policyVersion);
+    assert.equal(f.service.context(f.identity, report.scanId).disclosure?.model, MODULEAPI_LUNA_MODEL);
+    await assert.rejects(f.summary(miniSummaryBody), error('LLM_STALE_POLICY'));
+    await assert.rejects(f.service.history().generate(f.chatRequest(miniBody), report.scanId, miniBody, new AbortController().signal),
+      error('LLM_STALE_POLICY'));
+    const staleGrant = f.chatBody(miniGrant);
+    await assert.rejects(f.service.history().generate(f.chatRequest(staleGrant), report.scanId, staleGrant, new AbortController().signal),
+      error('LLM_CONSENT_REQUIRED'));
+    assert.equal(f.sends, 2); assert.equal(f.credentialReads, 2);
+    assert.deepEqual(f.rows(), oldRows);
+    assert.deepEqual(f.service.history().read(miniRequest, report.scanId).value, miniHistory);
+    assert.throws(() => f.service.readSummary(f.summaryRequest(), report.scanId), error('LLM_SUMMARY_MISSING'));
+    assert.deepEqual(f.stored(), oldSummary);
+
+    const lunaBody = f.chatBody(f.grantChat());
+    const lunaChat = await f.service.history().generate(f.chatRequest(lunaBody), report.scanId, lunaBody, new AbortController().signal);
+    assert.equal(lunaChat.delivery?.outcome, 'completed');
+    lunaChat.write(() => {}); lunaChat.release?.();
+    assert.deepEqual(f.rows().slice(0, 2), oldRows);
+    assert.equal(f.rows()[2].state, 'settled');
+    assert.equal(JSON.parse(f.rows()[2].quota_policy).paidAccounting.model, MODULEAPI_LUNA_MODEL);
+    assert.equal(f.ledger.snapshot(f.owner.id, report.scanId).lifetimeBudget!.usedMicros, 120);
+  } finally { f.close(); }
+});
+
+test('ModuleAPI postdispatch model rotation suppresses publication but preserves old bound receipt', { timeout: 20000 }, async () => {
   const f = await fixture(), sent = deferred(), barrier = deferred();
   try {
     f.setAfterSend(async () => { sent.resolve(); await barrier.promise; });
     const completion = f.summary(), refused = assert.rejects(completion, error('LLM_STALE_POLICY'));
-    await sent.promise; f.rotate(); barrier.resolve(); await refused;
+    await sent.promise; f.selectModel(MODULEAPI_LUNA_MODEL); barrier.resolve(); await refused;
     assert.equal(f.sends, 1); assert.equal(f.rows()[0].state, 'settled'); assert.equal(f.rows()[0].cost, 40);
+    assert.equal(JSON.parse(f.rows()[0].quota_policy).paidAccounting.model, MODULEAPI_MODEL);
     assert.equal(f.ledger.snapshot(f.owner.id, report.scanId).lifetimeBudget!.usedMicros, 40);
     assert.equal(f.legacyLookups, 0);
   } finally { barrier.resolve(); f.close(); }

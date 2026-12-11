@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { VulnAdvisoryCard } from '@/features/scans/report/advisory';
 import { vulnerabilityTriage } from '@/features/scans/report/model/vulnerabilityTriage';
@@ -52,15 +52,13 @@ it('does not attribute the scanner verdict to known vendor names when the source
       <VulnAdvisoryCard finding={row} />
     </ul>,
   );
-  const priority = screen.getByText(/^Приоритет разбора:/);
-  expect(priority).toHaveTextContent('Высокая или критическая оценка, версия сообщена');
-  const explanation = priority.closest('p');
-  expect(explanation).toHaveTextContent('Оценка сканера: HIGH. Источники сохранённых оценок опасности: nvd.');
-  expect(explanation).toHaveTextContent('Источник основной оценки не указан отдельно.');
-  expect(explanation).not.toHaveTextContent(/ghsa|unknown/);
-  expect(explanation).toHaveTextContent(
-    'Эту версию сообщают сохранённые оценки. Известные источники этих оценок: alpine, osv.',
-  );
+  const headline = screen.getByText('Высокая оценка').closest('.scan-vuln-row__headline');
+  expect(headline).not.toHaveTextContent(/ghsa|nvd|unknown/);
+  fireEvent.click(screen.getByText('Подробности · описание уязвимости и источники'));
+  expect(screen.getByText('Источники оценки: ghsa, nvd, не указан.')).toBeVisible();
+  for (const source of ['alpine', 'osv']) {
+    expect(within(screen.getByLabelText(`Источник ${source}`)).getByText(/Версия исправления: 2\.0/)).toBeVisible();
+  }
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -70,7 +68,7 @@ it('recognizes a matching version assessment even when its source is unknown', (
       ...finding(1),
       advisory: { ...advisory, assessments: [{ ...alpine, source: 'unknown' }] },
     }),
-  ).toMatchObject({ fixedVersion: '2.0', hasMatchingFixAssessment: true, fixSources: [] });
+  ).toMatchObject({ fixedVersion: '2.0', hasMatchingFixAssessment: true });
 });
 
 it('keeps explicit conflicts ahead of a reported version, even when further conflicts are unknown', () => {
@@ -88,16 +86,13 @@ it('keeps explicit conflicts ahead of a reported version, even when further conf
       <VulnAdvisoryCard finding={row} />
     </ul>,
   );
-  const priority = screen.getByText('Приоритет разбора: Сверить источники.');
+  expect(vulnerabilityTriage(row).queue).toBe('conflict');
+  const priority = screen.getByText('Расхождения источников: версия исправления.');
   expect(priority).toBeVisible();
   const card = within(priority.closest('li')!);
-  expect(card.getByText(/Расхождения: версия исправления/)).toHaveTextContent(
-    'сохранённых оценках: alpine, nvd',
-  );
-  expect(card.getByText(/Расхождения: версия исправления/)).toHaveTextContent(
-    'Данных недостаточно, чтобы исключить другие расхождения.',
-  );
-  expect(card.getByText('Версия исправления · источники расходятся')).toBeVisible();
+  fireEvent.click(card.getByText('Подробности · описание уязвимости и источники'));
+  expect(card.getByText('Согласованность источников неизвестна.')).toBeVisible();
+  expect(card.getByText(/Версия исправления: 2\.1/)).toBeVisible();
   expect(card.getByText('2.0', { selector: 'dd' })).toBeVisible();
 });
 
@@ -110,9 +105,9 @@ it.each([null, '', '  '])(
         <VulnAdvisoryCard finding={row} />
       </ul>,
     );
-    expect(screen.getByText('Приоритет разбора: Уточнить версию или оценку.')).toBeVisible();
-    expect(screen.getByText(/В сохранённой строке версия исправления не указана/)).toBeVisible();
-    expect(screen.getByText('источник не указал', { selector: 'dd' })).toBeVisible();
+    expect(vulnerabilityTriage(row).queue).toBe('needsData');
+    expect(screen.getByText('Критическая оценка')).toBeVisible();
+    expect(screen.getByText('Не указана', { selector: 'dd' })).toBeVisible();
   },
 );
 
@@ -145,9 +140,7 @@ it('keeps source attribution and agreement unknown for legacy or omitted advisor
     ).toMatchObject({
       queue: 'highWithFix',
       fixedVersion: '2.0',
-      fixSources: [],
       hasMatchingFixAssessment: false,
-      severityAssessmentSources: [],
       agreementUnknown: true,
     });
   }

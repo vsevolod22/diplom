@@ -4,7 +4,7 @@ import type { ScanResults, ScanStatus, ScanSummary, ScanTransport } from './scan
 export const demoScans: ScanSummary[] = [
   {
     scanId: 'partial-demo', state: 'partial', percent: null,
-    targetLabel: 'library/alpine:latest (демо)', imageReference: 'library/alpine:latest',
+    targetLabel: 'library/alpine:latest', imageReference: 'library/alpine:latest',
     checks: ['secret', 'sbom', 'vuln'],
     perCheck: {
       secret: { check: 'secret', coverage: 'image', outcome: 'checked', findingCount: 1, scannerVersion: 'демо-версия' },
@@ -13,19 +13,19 @@ export const demoScans: ScanSummary[] = [
     },
   },
   {
-    scanId: 'empty-demo', state: 'completed', percent: null, targetLabel: 'library/alpine:3.21 (демо)',
+    scanId: 'empty-demo', state: 'completed', percent: null, targetLabel: 'library/alpine:3.21',
     checks: ['secret'],
     perCheck: { secret: { check: 'secret', coverage: 'image', outcome: 'checked', findingCount: 0 } },
   },
   {
-    scanId: 'unsupported-demo', state: 'partial', percent: null, targetLabel: 'library/alpine:edge (демо)',
+    scanId: 'unsupported-demo', state: 'partial', percent: null, targetLabel: 'library/alpine:edge',
     checks: ['secret', 'vuln'],
     perCheck: {
       secret: { check: 'secret', coverage: 'image', outcome: 'skipped', reason: 'CHECK_DISABLED' },
       vuln: { check: 'vuln', coverage: 'image', outcome: 'unsupported', reason: 'OS_UNKNOWN' },
     },
   },
-  { scanId: 'running-demo', state: 'running', stage: 'secret', percent: null, targetLabel: 'library/alpine:3 (демо)', checks: ['secret'] },
+  { scanId: 'running-demo', state: 'running', stage: 'secret', percent: null, targetLabel: 'library/alpine:3', checks: ['secret'] },
 ];
 const baseCoverage: ScanResults['coverage'] = [
   { check: 'CVE', status: 'failed', reason: 'SCAN_UNAVAILABLE' },

@@ -93,13 +93,10 @@ export class PublicImageScansService extends ScansService {
     return ledger ? ledger.readReportSnapshot(read) : read();
   }
   override status(identity: Identity, scanId: string) {
-    const ledger = this.publicLedger.ledger;
-    if (!ledger) throw new ServiceUnavailableException({ errorCode: 'SCANNER_UNAVAILABLE' });
-    return ledger.readReportSnapshot(() => {
-      const status = super.status(identity, scanId);
+    if (!this.publicLedger.ledger) throw new ServiceUnavailableException({ errorCode: 'SCANNER_UNAVAILABLE' });
+    return this.withStatusSnapshot(identity, scanId, (status, archive, ledger) => {
       const target = ledger.pinnedTarget(scanId, identity.subject);
       if (!target) throw new ServiceUnavailableException({ errorCode: 'SCANNER_UNAVAILABLE' });
-      const archive = ledger.archiveResult(scanId, identity.subject);
       const legacyTarget = target.repository === 'library/alpine' || NGINX_ARCHIVE_CANDIDATES.some(candidate =>
         candidate.registry === target.registry && candidate.repository === target.repository &&
         candidate.digest === target.digest && candidate.platform === target.platform);

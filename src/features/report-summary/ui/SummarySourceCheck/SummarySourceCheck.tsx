@@ -2,6 +2,7 @@ import { useId, type RefCallback } from 'react';
 import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
 import type { VulnFinding } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/actions/Button';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import type { useSummarySourceCheck } from '../../model/useSummarySourceCheck';
 
 const conflictLabels = {
@@ -63,8 +64,8 @@ function FindingEvidence({ row }: { row: VulnFinding }) {
         <p>В сохранённых оценках расхождения не отмечены.</p>
       ) : null}
       <p>
-        Это версии пакета, а не теги образа. Если версия не указана, это не означает, что исправления нет.
-        Цитата связывает находку с абзацем, но не подтверждает каждое утверждение ИИ.
+        Указаны версии пакета. Если версия исправления неизвестна, исправление всё равно может быть.
+        Цитата подтверждает связь с находкой, а не вывод ИИ.
       </p>
     </div>
   );
@@ -75,16 +76,20 @@ export function SummarySourceCheck({
   paragraph,
   verification,
   buttonRef,
+  visible,
 }: {
   source: SummarySource;
   paragraph: number;
   verification: ReturnType<typeof useSummarySourceCheck>;
   buttonRef: RefCallback<HTMLButtonElement>;
+  visible: boolean;
 }) {
   const id = useId();
   const { active, available, check, close } = verification;
   const result =
     active?.paragraph === paragraph && active.findingId === source.findingId ? active.result : null;
+  const expanded = !!result && result.kind !== 'unavailable';
+  useErrorToast(visible && result?.kind === 'unavailable' ? 'Не удалось подтвердить источник.' : null);
   return (
     <div className="mt-2 grid min-w-0 justify-items-start gap-2 [overflow-wrap:anywhere]">
       {available ? (
@@ -92,33 +97,28 @@ export function SummarySourceCheck({
           ref={buttonRef}
           type="button"
           variant="secondary"
-          aria-expanded={result !== null}
+          aria-expanded={expanded}
           aria-controls={id}
           onClick={(event) => {
             if (event.currentTarget.closest('[hidden], [inert], details:not([open])')) return;
-            if (result) close();
+            if (expanded) close();
             else void check(paragraph, source);
           }}
         >
-          {result ? 'Скрыть сверку' : 'Сверить с источниками'}
+          {expanded ? 'Скрыть сверку' : 'Сверить с источниками'}
           <span className="sr-only">
             : {source.label}, абзац {paragraph}
           </span>
         </Button>
       ) : (
-        <p>Сверка недоступна: нужен подтверждённый снимок отчёта этой проверки.</p>
+        <p>Сверка недоступна без подтверждённой версии отчёта.</p>
       )}
       <div id={id} className="min-w-0">
         <div role="status">
           {result?.kind === 'loading' ? <p>Проверяем находку в сохранённом отчёте…</p> : null}
-          {result?.kind === 'unavailable' ? (
-            <p>
-              Не удалось подтвердить источник этой версии. Закройте сверку и откройте снова, чтобы повторить.
-            </p>
-          ) : null}
           {result?.kind === 'ready' ? (
             <p>
-              Найдена запись сканера для этой цитаты: <strong>{result.row.cveId}</strong>.
+              Запись сканера: <strong>{result.row.cveId}</strong>.
             </p>
           ) : null}
         </div>

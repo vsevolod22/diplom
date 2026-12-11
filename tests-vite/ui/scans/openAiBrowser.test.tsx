@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanSummaryPanel } from '@/features/report-summary';
 import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel/ScanChatPanel';
+import type { ChatConsent } from '@/shared/api/auth/chatConsent';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import {
   REPORT_AUTOMATION_REVISION,
@@ -23,6 +24,7 @@ import {
   chatContextSchema,
   chatResultSchema,
   chatReceiptMatchesProvider,
+  PUBLIC_CHAT_SENT_DATA,
   type ChatContext,
 } from '@/shared/api/scans/llmChatContract';
 import {
@@ -46,11 +48,13 @@ import {
   turnId,
   usage,
 } from './llmChatFixtures';
+import { findErrorToast, getErrorToast, mountAiToasts } from './aiToasts';
 
 // Pure producer projection only: no controller, stores, environment, credentials or provider transport.
 const { openAiDisclosure } = await import(
   /* @vite-ignore */ '../../../server/api/src/llm/' + 'provider-browser-contract.ts'
 );
+const subject = 'openai-browser-owner';
 const data =
   'Sanitized scanner findings, package names, installed and reported fixed versions, and coverage; no raw evidence or credentials.' as const;
 const commonDisclosure = {
@@ -178,10 +182,11 @@ function grant(value: SummaryContext) {
 }
 
 beforeEach(() => {
+  mountAiToasts();
   vi.stubGlobal('crypto', webcrypto);
   localStorage.clear();
   sessionStorage.clear();
-  transitionScanSession('openai-browser-owner', new QueryClient(), true);
+  transitionScanSession(subject, new QueryClient(), true);
 });
 afterEach(() => {
   cleanup();
@@ -226,7 +231,7 @@ it.each(['save', 'parsed-storage'] as const)(
     expect(allowSummaryAutomation(accepted, target)).toBe(false);
     const api = summaryApi(target);
     mountSummary();
-    expect(await screen.findByRole('alert')).toHaveTextContent('требуется новое согласие');
+    expect(await findErrorToast('Для OpenAI требуется новое согласие.')).toBeVisible();
     fireEvent.focus(window);
     fireEvent(window, new Event('online'));
     await act(async () => {});
@@ -274,7 +279,7 @@ it.each(['capped', 'uncapped'] as const)(
     grant(context);
     const api = summaryApi(context, false, () => json(summaryReply), 'unavailable');
     mountSummary();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Генерация остановлена; остаток неизвестен');
+    expect(await findErrorToast('Не удалось проверить учёт ИИ. Остаток неизвестен.')).toBeVisible();
     fireEvent.focus(window);
     fireEvent(window, new Event('online'));
     await act(async () => {});
@@ -291,13 +296,20 @@ it.each(['capped', 'uncapped'] as const)(
       api = summaryApi(value);
     mountSummary();
     const enable = await screen.findByRole('button', { name: 'Включить авторазбор OpenAI' });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Прежний opt-in не применяется');
+    expect(await findErrorToast('Для OpenAI требуется новое согласие.')).toBeVisible();
+    const termsToggle = screen.getByRole('button', { name: 'Условия запроса' });
+    const dialogName = 'Условия платного запроса · OpenAI';
+    expect(screen.queryByRole('dialog', { name: dialogName })).not.toBeInTheDocument();
+    fireEvent.click(termsToggle);
+    const terms = screen.getByRole('dialog', { name: dialogName });
+    const sentData = within(terms).getByText(/Передаются очищенные находки и покрытие проверок/);
     expect(api.posts()).toHaveLength(0);
-    expect(screen.getByText(/Внешнему провайдеру передаются очищенные находки/)).toBeVisible();
-    expect(screen.getByText(/ZDR не подтверждён/)).toBeVisible();
+    expect(sentData).toBeVisible();
+    expect(within(terms).getByText(/ZDR не подтверждён/)).toBeVisible();
     expect(document.body).not.toHaveTextContent(
       /Платный ИИ|Стоимость рассчитывается|Денежные лимиты|За миллион токенов/,
     );
+    fireEvent.click(within(terms).getByRole('button', { name: 'Закрыть' }));
     fireEvent.click(enable);
     await screen.findByText('Проверьте исходную находку');
     expect(api.posts()).toHaveLength(1);
@@ -335,7 +347,7 @@ it.each(['policy', 'price', 'money-mode'] as const)(
             };
     const api = summaryApi(current);
     mountSummary();
-    expect(await screen.findByRole('alert')).toHaveTextContent('требуется новое согласие');
+    expect(await findErrorToast('Для OpenAI требуется новое согласие.')).toBeVisible();
     fireEvent.focus(window);
     fireEvent(window, new Event('online'));
     await act(async () => {});
@@ -388,7 +400,7 @@ it.each([
     createSummaryClient(scanSession(), fetcher).context(binding.scanId, new AbortController().signal),
   ).rejects.toMatchObject({ name: 'ZodError' });
   mountSummary();
-  expect(await screen.findByRole('alert')).toHaveTextContent('Отчёт сканеров доступен');
+  expect(await findErrorToast('Не удалось получить разбор ИИ.')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Включить авторазбор OpenAI' })).toBeNull();
   expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
 });
@@ -446,16 +458,26 @@ it.each(['LLM_PROVIDER_UNAVAILABLE', 'LLM_PROVIDER_TIMEOUT'] as const)(
     grant(context);
     const api = summaryApi(context, false, () => json({ errorCode }, 502));
     mountSummary();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    const message =
       errorCode === 'LLM_PROVIDER_TIMEOUT'
-        ? 'Не дождались ответа ИИ. Можно повторить разбор вручную.'
-        : 'Не удалось получить разбор ИИ. Отчёт сканеров доступен; можно повторить вручную.',
-    );
+        ? 'Ответ ИИ не пришёл вовремя.'
+        : 'Не удалось получить разбор ИИ.';
+    expect(await findErrorToast(message)).toBeVisible();
+    expect(api.posts()).toHaveLength(1);
+    const afterPost = api.calls.slice(api.calls.indexOf(api.posts()[0]) + 1);
+    expect(afterPost.every(({ method }) => method === 'GET')).toBe(true);
+    if (errorCode === 'LLM_PROVIDER_TIMEOUT') {
+      expect(afterPost).toContainEqual({
+        path: `/api/v1/browser/scans/${binding.scanId}/llm/summary`,
+        method: 'GET',
+      });
+    }
     expect(document.body).not.toHaveTextContent(/без локального денежного лимита|бесплатный режим|Стоимость/);
     fireEvent.focus(window);
     fireEvent(window, new Event('online'));
     await act(async () => {});
     expect(api.posts()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Создать ИИ-разбор' })).toBeEnabled();
   },
 );
 
@@ -471,19 +493,34 @@ it('paid summary ignored-abort generation times out visibly without automatic re
   await act(async () => {
     await vi.advanceTimersByTimeAsync(120001);
   });
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'Не дождались ответа ИИ. Можно повторить разбор вручную.',
-  );
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+  expect(getErrorToast().textContent).toBe('Ответ ИИ не пришёл вовремя.');
   expect(document.body).not.toHaveTextContent(/без локального денежного лимита|бесплатный режим|Стоимость/);
   expect(api.posts()).toHaveLength(1);
+  const afterPost = api.calls.slice(api.calls.indexOf(api.posts()[0]) + 1);
+  expect(afterPost.every(({ method }) => method === 'GET')).toBe(true);
+  expect(afterPost).toContainEqual({
+    path: `/api/v1/browser/scans/${binding.scanId}/llm/summary`,
+    method: 'GET',
+  });
+  expect(screen.getByRole('button', { name: 'Создать ИИ-разбор' })).toBeEnabled();
 });
 
 it.each(['ndjson', 'json', 'timeout'] as const)(
   'paid uncapped chat shows separate Russian consent and fails closed for %s',
   async (format) => {
-    const context = chatContext('uncapped');
+    const paidContext = chatContext('uncapped');
+    const { disclosure, policyVersion } = paidContext;
+    if (!disclosure || !policyVersion) throw new Error('Expected paid chat terms');
+    const context: ChatContext = {
+      ...paidContext,
+      requiresSavedConsent: true,
+      disclosure: { ...disclosure, sentData: PUBLIC_CHAT_SENT_DATA },
+    };
     expect(saveReportPreferences({ language: 'original', autoSummary: true })).toBe(true);
-    const calls: string[] = [];
+    const consentPath = '/api/v1/auth/chat-consent';
+    const grantRevision = 'a'.repeat(32);
+    let consent: ChatConsent = { subject, policyVersion: null, revision: null };
     const ready = {
       ...binding,
       status: 'locally-configured',
@@ -501,7 +538,12 @@ it.each(['ndjson', 'json', 'timeout'] as const)(
     };
     const fetcher = vi.fn<typeof fetch>(async (input, init) => {
       const path = String(input);
-      calls.push(init?.method ?? 'GET');
+      const method = init?.method ?? 'GET';
+      if (path === consentPath && method === 'GET') return json(consent);
+      if (path === consentPath && method === 'PUT') {
+        consent = { ...JSON.parse(String(init?.body)), revision: grantRevision };
+        return json(consent);
+      }
       if (path.endsWith('/chat/context')) return json(context);
       if (path.endsWith('/readiness')) return json(ready);
       if (path.endsWith('/chat/usage')) return json(paidUsage('uncapped'));
@@ -521,6 +563,8 @@ it.each(['ndjson', 'json', 'timeout'] as const)(
           : ndjson(frameLines(JSON.parse(String(init?.body)).mutationId));
       throw new Error(`Unexpected controlled route: ${path}`);
     });
+    const requestsByMethod = (method: string) => fetcher.mock.calls.filter(([, init]) => init?.method === method);
+    vi.stubGlobal('fetch', fetcher);
     render(
       <ScanChatPanel
         status={status}
@@ -533,50 +577,85 @@ it.each(['ndjson', 'json', 'timeout'] as const)(
     );
     expect(screen.queryByRole('button', { name: 'Обновить историю' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Отменить обновление|Остановить/ })).toBeNull();
-    const notice = document.querySelector('.scan-chat-paid-notice');
-    expect(notice).toBeVisible();
-    expect(notice).toHaveTextContent('провайдеру OpenAI: очищенный вопрос');
-    expect(notice).toHaveTextContent('выбранные находки и полное покрытие проверок');
-    expect(notice).toHaveTextContent('Запрет обучения заявлен, но хранение возможно.');
-    expect(notice).toHaveTextContent('Запрос платный; расчёт расходов — оценка, не счёт.');
-    expect(screen.queryByLabelText('Условия OpenAI')).toBeNull();
+    const toggle = await screen.findByRole('button', { name: 'Условия запроса' });
+    const dialogName = 'Условия чата · OpenAI';
+    expect(screen.queryByRole('dialog', { name: dialogName })).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    const terms = screen.getByRole('dialog', { name: dialogName });
+    const sentData = within(terms).getByText(/Передаются очищенный вопрос/);
+    expect(sentData).toBeVisible();
+    expect(sentData).toHaveTextContent('выбранные находки, покрытие проверок');
+    expect(within(terms).getByText(`Модель: ${OPENAI_MODEL}.`)).toBeVisible();
+    expect(within(terms).getByText(/Запрет обучения заявлен, но хранение возможно\./)).toBeVisible();
+    expect(within(terms).getByText(/Запрос платный; расчёт расходов — оценка, не счёт\./)).toBeVisible();
+    expect(within(terms).getByText(
+      'Согласие действует для этой версии условий. Сохранение согласия не отправляет вопрос.',
+    )).toBeVisible();
+    fireEvent.click(within(terms).getByRole('button', { name: 'Закрыть' }));
     fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
     const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
     expect(dialog).not.toHaveTextContent(/платно|бесплат|денежн|стоим|\$/i);
     expect(within(dialog).getByText(`OpenAI · ${OPENAI_MODEL}.`)).toBeVisible();
-    expect(dialog).not.toHaveTextContent('выбранные находки и полное покрытие проверок');
-    if (!context.policyVersion) throw new Error('Expected OpenAI chat policy');
-    expect(dialog).toHaveTextContent(context.policyVersion);
-    expect(dialog).toHaveTextContent('Согласие действует для указанного провайдера и версии условий.');
+    expect(dialog).not.toHaveTextContent('выбранные находки, покрытие проверок');
+    expect(dialog).toHaveTextContent(policyVersion);
     expect(readReportPreferences().openAiSummaryConsent).toBeUndefined();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
-    expect(calls.filter((m) => m === 'POST')).toHaveLength(0);
-    fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: 'Что проверить?' } });
-    expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeEnabled();
-    expect(calls.filter((m) => m === 'POST')).toHaveLength(0);
+    const editor = screen.getByRole('textbox', { name: 'Вопрос чату' });
+    const send = screen.getByRole('button', { name: 'Отправить вопрос' });
+    const save = screen.getByRole('button', { name: 'Сохранить согласие' });
+    const checkbox = screen.getByRole('checkbox', { name: 'Согласен на передачу данных для ответов чата' });
+    fireEvent.change(editor, { target: { value: 'Что проверить?' } });
+    expect(checkbox).not.toBeChecked();
+    expect(save).toBeDisabled();
+    expect(send).toBeDisabled();
+    fireEvent.submit(screen.getByRole('form', { name: 'Отправка вопроса по отчёту' }));
+    fireEvent.click(checkbox);
+    expect(save).toBeEnabled();
+    expect(send).toBeDisabled();
+    expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
+    fireEvent.click(save);
+    await waitFor(() => expect(send).toBeEnabled());
+    const writes = requestsByMethod('PUT');
+    expect(writes).toHaveLength(1);
+    expect(writes[0][0]).toBe(consentPath);
+    expect(JSON.parse(String(writes[0][1]?.body))).toEqual({ subject, policyVersion, revision: null });
+    expect(toggle).not.toBeInTheDocument();
+    expect(editor).toHaveValue('Что проверить?');
+    expect(requestsByMethod('POST')).toHaveLength(0);
     if (format === 'timeout') vi.useFakeTimers();
-    fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
+    fireEvent.click(send);
     if (format === 'timeout') {
       await act(async () => {
-        await vi.waitFor(() => expect(calls.filter((m) => m === 'POST')).toHaveLength(1));
+        await vi.waitFor(() => expect(requestsByMethod('POST')).toHaveLength(1));
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(120001);
       });
-      expect(screen.getByRole('alert')).toHaveTextContent(
+      await act(async () => vi.advanceTimersByTimeAsync(10));
+      expect(getErrorToast().textContent).toBe(
         'Ожидание остановлено. Ответ ещё может сохраниться — обновите историю перед повтором.',
       );
-    } else expect(await screen.findByRole('alert')).toHaveTextContent(/Ответ|ответ|провер/);
+    } else {
+      expect(await findErrorToast('Не удалось проверить ответ. Обновите историю перед повтором.')).toBeVisible();
+    }
     expect(screen.queryByText('**Проверьте** исходную находку')).toBeNull();
-    expect(calls.filter((m) => m === 'POST')).toHaveLength(1);
-    const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST');
-    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+    expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBe(send);
+    const posts = requestsByMethod('POST');
+    expect(posts).toHaveLength(1);
+    const [post] = posts;
+    expect(JSON.parse(String(post[1]?.body))).toMatchObject({
       epoch,
       revision: 0,
       reportVersion: binding.reportVersion,
       question: 'Что проверить?',
-      consent: { accepted: true, policyVersion: context.policyVersion },
+      consent: { accepted: true, policyVersion, grantRevision },
     });
+    const afterPost = fetcher.mock.calls.slice(fetcher.mock.calls.indexOf(post) + 1);
+    expect(afterPost.every(([, init]) => init?.method === 'GET')).toBe(true);
+    if (format === 'timeout') {
+      expect(afterPost.filter(([path]) => path === `/api/v1/browser/scans/${binding.scanId}/llm/history`))
+        .toHaveLength(1);
+    }
     expect(readReportPreferences().openAiSummaryConsent).toBeUndefined();
   },
 );

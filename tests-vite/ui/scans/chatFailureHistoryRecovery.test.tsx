@@ -18,6 +18,7 @@ import {
   status,
   turnId,
 } from './llmChatFixtures';
+import { findErrorToast, mountAiToasts } from './aiToasts';
 
 const { encodeDelivery } = await import(
   /* @vite-ignore */ '../../../server/api/src/llm/' + 'history-delivery.ts'
@@ -27,12 +28,13 @@ const previousQuestion = 'Что проверить в сохранённом о
 const previousAnswer = 'Сохранённый ответ до ошибки провайдера';
 const question = 'Как дела?';
 const unexpectedAnswer = 'Неожиданный ответ после явной ошибки';
-const originalError = 'Сервис ответов недоступен. Обновите историю перед повтором.';
+const originalError = 'Сервис ответов недоступен.';
 const beforeRevision = 2;
 type FailureCode = 'LLM_UNAVAILABLE' | 'LLM_PROVIDER_UNAVAILABLE';
 type Contradiction = 'epoch' | 'policy' | 'unrelated revision' | 'pending' | 'question' | 'mutation' | 'report' | 'completed';
 
 beforeEach(() => {
+  mountAiToasts();
   vi.stubGlobal('crypto', webcrypto);
   localStorage.clear();
   sessionStorage.clear();
@@ -181,8 +183,8 @@ it.each([
   expect(screen.getByText(previousAnswer)).toBeVisible();
   expect(screen.getByText(question, { selector: ':not(textarea)' })).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Вопрос · ошибка' })).toBeVisible();
-  expect(screen.getByRole('alert')).toHaveTextContent(originalError);
-  expect(screen.queryByText(/Ответ сохранён\. Соединение прервалось/)).not.toBeInTheDocument();
+  expect(await findErrorToast()).toHaveTextContent(originalError);
+  expect(screen.queryByText(/Ответ восстановлен из истории/)).not.toBeInTheDocument();
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue(question);
   expect(screen.getAllByRole('heading', { name: 'Ответ · проверьте по источникам' })).toHaveLength(1);
   expectOneReadOnlyRecovery(calls);
@@ -193,7 +195,7 @@ it.each<Contradiction>([
 ])('keeps contradictory %s recovery hidden and preserves the original typed failure', async contradiction => {
   const { calls } = mountFailure('LLM_PROVIDER_UNAVAILABLE', contradiction);
   await sendFailure();
-  expect(screen.getByRole('alert')).toHaveTextContent(originalError);
+  expect(await findErrorToast()).toHaveTextContent(originalError);
   expect(screen.queryByText(previousQuestion)).not.toBeInTheDocument();
   expect(screen.queryByText(previousAnswer)).not.toBeInTheDocument();
   expect(screen.queryByText(question, { selector: ':not(textarea)' })).not.toBeInTheDocument();
@@ -236,7 +238,7 @@ it("a context rejection preserves verified history without a second POST", async
   fireEvent.change(screen.getByLabelText("Вопрос чату"), { target: { value: question } });
   fireEvent.click(screen.getByRole("button", { name: "Отправить вопрос" }));
   await settled();
-  expect(screen.getByRole("alert")).toHaveTextContent("Обязательный контекст");
+  expect(await findErrorToast()).toHaveTextContent('Обязательный контекст');
   expect(screen.getByRole("button", { name: "Отправить вопрос" })).toBeEnabled();
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
 });

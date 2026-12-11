@@ -1,5 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ScansService } from './scans.service.js';
@@ -7,7 +10,7 @@ import { ScansController } from './scans.controller.js';
 import { BrowserScansController } from './browser-scans.controller.js';
 import type { LedgerStore } from '../ledger/ledger-store.js';
 import type { OciResolver } from '../oci/oci-resolver.js';
-import type { ScanLedger } from '../ledger/ledger.js';
+import { ScanLedger } from '../ledger/ledger.js';
 import type { AuthStore } from '../auth/auth.store.js';
 import type { BrowserRequest } from '../llm/browser-identity.js';
 import type { ArchiveScanReport } from '../worker/archive-scan-worker.js';
@@ -86,6 +89,39 @@ test('source-only legacy dispatcher preserves scalar cursor/limit and never opts
   };
   assert.equal(api.report(owner, scanId, 'secret', { cursor: '2', limit: '1', oldIgnoredKey: 'value' }), result);
   code(() => api.report(owner, scanId, 'secret', { sort: 'ruleId:asc' }), 'INVALID_REPORT_QUERY', BadRequestException);
+});
+
+test('legacy Secrets reads findings and coverage from the same SQLite snapshot', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'report-service-snapshot-'));
+  const path = join(directory, 'ledger.sqlite');
+  const reader = new ScanLedger(path);
+  const writer = new ScanLedger(path);
+  t.after(() => {
+    writer.close();
+    reader.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const { scanId: id } = writer.enqueue({
+    subject: owner.subject, idempotencyKey: 'legacy-secrets-snapshot',
+    registry: 'registry-1.docker.io', repository: 'library/alpine',
+    digest: `sha256:${'a'.repeat(64)}`, platform: 'linux/amd64', checks: '["secret"]',
+  });
+  const job = writer.claim();
+  assert.ok(job);
+  const finding = { findingId: 'secret-0-0', ruleId: 'rule-synthetic', line: 12, evidenceRef: 'result-0-secret-0' };
+  const findings = reader.findings.bind(reader);
+  const reads = t.mock.method(reader, 'findings', (...args: Parameters<ScanLedger['findings']>) => {
+    const page = findings(...args);
+    assert.equal(writer.finishWithResult(id, job.attempts, [finding], '0.69.3', job.leaseToken), true);
+    return page;
+  });
+  const api = new ScansService({ ledger: reader } as LedgerStore, {} as OciResolver);
+
+  assert.deepEqual(api.results(owner, id, undefined, undefined), { findings: [], nextCursor: null, coverage: null });
+  reads.mock.restore();
+  const completed = api.results(owner, id, undefined, undefined);
+  assert.deepEqual(completed.findings, [finding]);
+  assert.equal(completed.coverage?.findingCount, 1);
 });
 
 test('source-only archive service pages persisted arrays without scanner or relational fallback', () => {

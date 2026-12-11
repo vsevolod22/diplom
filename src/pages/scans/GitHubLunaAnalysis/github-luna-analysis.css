@@ -1,0 +1,93 @@
+.github-luna-analysis__selection {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 28rem);
+}
+
+.github-luna-analysis__explanation h3:focus-visible,
+.github-luna-analysis p[tabindex]:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 3px;
+}
+
+.github-luna-analysis .scan-button[aria-disabled='true'] {
+  border-color: var(--wb-control);
+  background: var(--wb-raised);
+  color: var(--wb-muted);
+  cursor: wait;
+}
+
+.github-luna-analysis__budget dt {
+  color: var(--wb-muted);
+  font-size: 14px;
+}
+
+.github-luna-analysis__budget {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.github-luna-analysis__budget > div {
+  padding: 10px 12px;
+  border: 1px solid var(--wb-line);
+  border-radius: 8px;
+  background: var(--wb-canvas);
+}
+
+.github-luna-analysis__budget dd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.github-luna-analysis__explanation {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--wb-line);
+  border-radius: 10px;
+  background: var(--wb-canvas);
+  overflow-wrap: anywhere;
+}
+
+.github-luna-analysis__explanation-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.github-luna-analysis__explanation ol {
+  margin: 0;
+  padding-inline-start: 22px;
+  list-style: decimal;
+}
+
+.github-luna-analysis__selection-count {
+  margin: 0;
+  color: var(--wb-muted);
+  font-size: 14px;
+}
+
+.github-luna-analysis__explanation li + li {
+  margin-top: 6px;
+}
+
+.github-luna-analysis__explanation li > p {
+  margin: 0;
+}
+
+.github-luna-analysis__citations {
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+  color: var(--wb-muted);
+  font-size: 14px;
+  list-style: square;
+}
+
+.github-luna-analysis__citations li + li {
+  margin-top: 2px;
+}

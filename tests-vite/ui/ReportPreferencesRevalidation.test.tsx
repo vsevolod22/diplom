@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -76,7 +76,10 @@ async function mountDraft(logout?: Promise<Response>) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/account']}>
-        <DemoAuthPage mode="account" />
+        <Routes>
+          <Route path="/account" element={<DemoAuthPage mode="account" />} />
+          <Route path="/login" element={<Link to="/account">Проверить аккаунт заново</Link>} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -203,11 +206,11 @@ it.each(['denied', 'new generation', 'new owner'] as const)(
     const confirmation = await h.poll();
     if (change === 'denied') {
       await confirmation(new Response(null, { status: 401 }));
-      expect(screen.getByRole('link', { name: 'Войти' })).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Проверить аккаунт заново' })).toBeVisible();
       expect(h.preferences).toHaveBeenCalledTimes(1);
-      await (
-        await h.poll()
-      )();
+      fireEvent.click(screen.getByRole('link', { name: 'Проверить аккаунт заново' }));
+      await tick();
+      await tick();
     } else if (change === 'new owner') {
       const replacement = { id: 'other-owner', email: 'other@example.invalid' };
       h.preferences.mockResolvedValueOnce(json({ ...baseline, subject: replacement.id }));

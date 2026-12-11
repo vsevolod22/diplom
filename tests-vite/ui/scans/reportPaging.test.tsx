@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render as renderUi, screen, waitFor, within } 
 import type { ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CursorReportPager } from '@/features/scans/report/pagination';
 import { fingerprintReportRows } from '@/features/scans/report/model/reportRowFingerprint';
@@ -35,7 +36,13 @@ class Observer {
   disconnect() {}
 }
 let queryClient: QueryClient;
+let errors: string[];
 beforeEach(() => {
+  errors = [];
+  vi.spyOn(toast, 'error').mockImplementation((message) => {
+    errors.push(String(message));
+    return 'report-error';
+  });
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal('IntersectionObserver', Observer);
 });
@@ -44,8 +51,16 @@ function render(ui: ReactNode) {
   // Integration scenarios inspect the inventory: take the same explicit disclosure action as a user.
   const inventory = screen.queryByLabelText('Пакеты SBOM');
   if (inventory instanceof HTMLDetailsElement && !inventory.open)
-    fireEvent.click(within(inventory).getByText(/^Состав образа · найти пакет и его версию/, { selector: 'summary' }));
+    fireEvent.click(within(inventory).getByText('Пакеты образа (SBOM)', { selector: 'summary' }));
   return view;
+}
+async function expectToast(message: RegExp) {
+  const index = await waitFor(() => {
+    const match = errors.findIndex((error) => message.test(error));
+    expect(match, errors.join('\n')).toBeGreaterThanOrEqual(0);
+    return match;
+  });
+  errors.splice(index, 1);
 }
 afterEach(() => {
   cleanup();
@@ -150,7 +165,7 @@ it('uses the existing client but never reuses even freshly primed pages or retri
   fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE' }));
   await screen.findByText('second');
   fireEvent.click(screen.getByRole('button', { name: 'Назад · CVE' }));
-  await screen.findByText(/Прежние данные скрыты; повторите загрузку с первой страницы/);
+  await expectToast(/Не удалось подтвердить страницу отчёта/);
   expect(fetchQuery.mock.calls.map(([options]) => options.queryKey)).toEqual([
     [...key, null], [...key, 'next'], [...key, null],
   ]);
@@ -182,7 +197,7 @@ it.each(['unmount', 'auth'] as const)('cancels the QueryClient request on %s, ig
   expect(queryClient.getQueryCache().getAll()).toEqual([]);
   await act(async () => { slow.resolve({ rows: ['late-private'], next: null, total: 1 }); });
   expect(screen.queryByText('late-private')).toBeNull();
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(errors).toEqual([]);
   expect(queryClient.getQueryCache().getAll()).toEqual([]);
   expect(load).toHaveBeenCalledTimes(1);
 });
@@ -202,7 +217,7 @@ it('cancels a changed normalized query even with the same report key and ignores
   await screen.findByText('filtered-first');
   await act(async () => { slow.reject(new Error('ignored aborted transport')); });
   expect(screen.getByText('filtered-first')).toBeTruthy();
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(errors).toEqual([]);
   expect(load.mock.calls.map(call => call[0])).toEqual([undefined, undefined]);
   expect(queryClient.getQueryCache().getAll()).toEqual([]);
 });
@@ -211,20 +226,83 @@ it('a failed query does not inherit client retries or refetch on invalidation', 
   queryClient.setQueryDefaults(['live-scans'], { retry: 3, retryDelay: 0 });
   const load = vi.fn().mockRejectedValue(new Error('offline'));
   render(pager(load));
-  await screen.findByRole('alert');
+  await expectToast(/^CVE: Не удалось загрузить страницу\.$/);
   await act(async () => { await queryClient.invalidateQueries(); });
   expect(load).toHaveBeenCalledTimes(1);
   expect(queryClient.getQueryCache().getAll()).toEqual([]);
 });
 
-it('keeps confirmed rows/range during pending and errors; duplicate click cannot double request; retry targets failed cursor', async () => {
+it.each(['retry', 'another control', 'document body'] as const)(
+  'keeps one first-page retry through failure and respects focus before recovery: %s',
+  async (focus) => {
+    const user = userEvent.setup();
+    const failedRetry = deferred<TestPage>();
+    const successfulRetry = deferred<TestPage>();
+    const load = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('private first-page failure'))
+      .mockReturnValueOnce(failedRetry.promise)
+      .mockReturnValueOnce(successfulRetry.promise);
+    render(
+      <>
+        {pager(load)}
+        <button type="button">Другое действие</button>
+      </>,
+    );
+    const getRetry = () => screen.getByRole('button', { name: 'Повторить загрузку CVE' });
+    const getStatus = () => screen.getByRole('status');
+    await expectToast(/^CVE: Не удалось загрузить страницу\.$/);
+    const retry = getRetry();
+    retry.focus();
+    await user.keyboard('{Enter}');
+    expect(getRetry()).toBe(retry);
+    expect(retry).toHaveFocus();
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    expect(retry).not.toBeDisabled();
+    expect(getStatus()).toHaveTextContent('Загружаем страницу…');
+    await user.keyboard('{Enter} ');
+    expect(load).toHaveBeenCalledTimes(2);
+
+    await act(async () => failedRetry.reject(new Error('private retry failure')));
+    await expectToast(/^CVE: Не удалось загрузить страницу\.$/);
+    expect(getRetry()).toBe(retry);
+    expect(retry).toHaveFocus();
+    expect(retry).not.toHaveAttribute('aria-disabled');
+    expect(screen.queryByText(/private .* failure/)).not.toBeInTheDocument();
+    expect(errors).toEqual([]);
+
+    await user.keyboard('{Enter}');
+    expect(getRetry()).toBe(retry);
+    expect(retry).toHaveFocus();
+    const other = screen.getByRole('button', { name: 'Другое действие' });
+    if (focus === 'another control') {
+      await user.tab();
+      expect(other).toHaveFocus();
+    } else if (focus === 'document body') {
+      retry.blur();
+      expect(document.body).toHaveFocus();
+    }
+
+    await act(async () => successfulRetry.resolve({ rows: ['recovered'], next: null, total: 1 }));
+    expect(await screen.findByText('recovered')).toBeVisible();
+    expect(retry).not.toBeInTheDocument();
+    expect(getStatus()).toHaveTextContent('Строки 1–1');
+    const expectedFocus = focus === 'retry' ? getStatus() : focus === 'another control' ? other : document.body;
+    expect(expectedFocus).toHaveFocus();
+    expect(load.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, undefined, undefined]);
+  },
+);
+
+it('keeps confirmed rows/range and reuses the focused Next or Back action at its verified cursor', async () => {
   const slow = deferred<TestPage>();
   const load = vi
     .fn()
     .mockResolvedValueOnce({ rows: ['first'], next: 'next' })
     .mockImplementationOnce(() => slow.promise)
     .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce({ rows: ['third'], next: null });
+    .mockResolvedValueOnce({ rows: ['third'], next: null })
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ rows: ['second'], next: 'third' });
   render(pager(load));
   await screen.findByText('first');
   const next = screen.getByRole('button', { name: 'Далее · CVE' });
@@ -241,13 +319,29 @@ it('keeps confirmed rows/range during pending and errors; duplicate click cannot
   expect(next).not.toHaveAttribute('aria-disabled');
   expect(next).toHaveFocus();
   fireEvent.click(next);
-  await screen.findByRole('alert');
+  await expectToast(/Не удалось загрузить страницу/);
   expect(screen.getByText('second')).toBeTruthy();
   expect(screen.getByText('Строки 2–2')).toBeTruthy();
   expect(screen.queryByText('Страница 3')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку CVE' }));
+  expect(screen.queryByRole('button', { name: 'Повторить загрузку CVE' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Далее · CVE' })).toBe(next);
+  expect(next).toHaveFocus();
+  fireEvent.click(next);
   await screen.findByText('third');
-  expect(load.mock.calls.map((call) => call[0])).toEqual([undefined, 'next', 'third', 'third']);
+
+  const back = screen.getByRole('button', { name: 'Назад · CVE' });
+  back.focus();
+  fireEvent.click(back);
+  await expectToast(/Не удалось загрузить страницу/);
+  expect(screen.getByText('Строки 3–3')).toBeVisible();
+  expect(screen.queryByText('second')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Повторить загрузку CVE' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Назад · CVE' })).toBe(back);
+  expect(back).toHaveFocus();
+  fireEvent.click(back);
+  await screen.findByText('second');
+  expect(back).toHaveFocus();
+  expect(load.mock.calls.map((call) => call[0])).toEqual([undefined, 'next', 'third', 'third', 'next', 'next']);
 });
 it.each(['version', 'total'])(
   'clears confirmed rows and cursor stack on %s drift, retry starts first page',
@@ -264,7 +358,7 @@ it.each(['version', 'total'])(
     render(pager(load));
     await screen.findByText('private-old');
     fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE' }));
-    await screen.findByText(/Прежние данные скрыты; повторите загрузку с первой страницы/);
+    await expectToast(/Не удалось подтвердить страницу отчёта/);
     expect(screen.queryByText('private-old')).toBeNull();
     expect(screen.queryByText('untrusted-new')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку CVE' }));
@@ -283,7 +377,7 @@ it.each([401, 403] as const)(
     render(pager(load));
     await screen.findByText('private');
     fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE' }));
-    await screen.findByText(/Доступ к отчёту утрачен/);
+    await expectToast(/Доступ к отчёту утрачен/);
     expect(screen.queryByText('private')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Повторить загрузку CVE' })).toBeNull();
   },
@@ -301,7 +395,7 @@ it.each([
   render(pager(load));
   await screen.findByText('first');
   fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE' }));
-  await screen.findByRole('alert');
+  await expectToast(/Не удалось загрузить страницу/);
   expect(screen.getByText('Строки 1–1')).toBeTruthy();
   expect(screen.queryByText('Страница 2')).toBeNull();
 });
@@ -493,7 +587,7 @@ async function openBatch4Controls(user: ReturnType<typeof userEvent.setup>, labe
   const region = label === 'SBOM' ? screen.getByLabelText('Пакеты SBOM')
     : screen.getByRole('region', { name: label === 'CVE' ? 'Результаты Уязвимости' : 'Возможные секреты' });
   if (region instanceof HTMLDetailsElement && !region.open)
-    await user.click(within(region).getByText(/^Состав образа · найти пакет и его версию/, { selector: 'summary' }));
+    await user.click(within(region).getByText('Пакеты образа (SBOM)', { selector: 'summary' }));
   const summary = within(region).getByText(`Фильтры и сортировка · ${pageLabel}`, { selector: 'summary' });
   if (!summary.closest('details')?.open) await user.click(summary);
   return { region, pageLabel };
@@ -658,7 +752,8 @@ it.each(['image', 'platform', 'checkedAt', 'findingCount'])(
     };
     render(sections(transport));
     const cve = within(screen.getByRole('region', { name: 'Результаты Уязвимости' }));
-    await cve.findByText(/Не удалось подтвердить, что ответ относится к текущему отчёту/);
+    await expectToast(/^Уязвимости: Не удалось подтвердить страницу отчёта\.$/);
+    expect(cve.getByText('Итог неизвестен')).toBeVisible();
     expect(cve.queryByText('CVE-2026-1234')).toBeNull();
     expect(cve.queryByText(`Полный итог Уязвимости: ${reportTotal}`)).toBeNull();
     expect(cve.queryByRole('navigation')).toBeNull();
@@ -683,11 +778,12 @@ it('failed/unsupported/unknown counts stay unknown, checked zero is distinct', a
     page: reportPage('sbom', 0, 0, null),
   });
   render(sections(transport));
-  await screen.findByText('Проверка уязвимостей не поддерживается');
-  await screen.findByText(/Состав образа не проверен/);
+  await screen.findByText('Операционная система не определена.');
+  await screen.findByText(/Не удалось выполнить проверку/);
   expect(screen.queryByText(/(Совпадений во всём отчёте|Полный итог) (CVE|SBOM): 0/)).toBeNull();
-  expect(screen.getByText('Число Уязвимости неизвестно до подтверждения выполненной проверки.')).toBeTruthy();
-  expect(screen.getByText('Число Пакеты неизвестно до подтверждения выполненной проверки.')).toBeTruthy();
+  for (const section of [screen.getByRole('region', { name: 'Результаты Уязвимости' }), screen.getByLabelText('Пакеты SBOM')]) {
+    expect(within(section).getByText('Итог неизвестен')).toBeTruthy();
+  }
   cleanup();
   const zero = fixtureTransport();
   zero.vuln = async () => ({
@@ -710,7 +806,7 @@ it('failed/unsupported/unknown counts stay unknown, checked zero is distinct', a
   );
   await screen.findByText('Совпадений во всём отчёте Уязвимости: 0');
   expect(screen.getByText('Совпадений во всём отчёте Уязвимости: 0')).toBeTruthy();
-  expect(screen.getByText(/0 находок в выполненной проверенной области/)).toBeTruthy();
+  expect(within(screen.getByRole('region', { name: 'Результаты Уязвимости' })).queryByText('Итог неизвестен')).toBeNull();
 });
 it('ScanDetail scope remount aborts a late private page and never stores report rows in QueryCache', async () => {
   const transport = fixtureTransport();
@@ -771,7 +867,7 @@ it.each(['Скан недоступен', 'Сессия изменилась: о
     render(pager(load));
     await screen.findByText('private');
     fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE' }));
-    await screen.findByText(/Доступ к отчёту утрачен/);
+    await expectToast(/Доступ к отчёту утрачен/);
     expect(screen.queryByText('private')).toBeNull();
   },
 );
@@ -786,7 +882,7 @@ it('rejects changed row identity on a freshly reloaded previous page', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE' }));
   await screen.findByText('second');
   fireEvent.click(screen.getByRole('button', { name: 'Назад · CVE' }));
-  await screen.findByText(/Прежние данные скрыты; повторите загрузку с первой страницы/);
+  await expectToast(/Не удалось подтвердить страницу отчёта/);
   expect(screen.queryByText('second')).toBeNull();
   expect(screen.queryByText('changed-first')).toBeNull();
 });
@@ -813,7 +909,7 @@ it.each(['row IDs', 'continuation'] as const)(
     fireEvent.click(screen.getByRole('button', { name: 'Назад · CVE' }));
     await screen.findByText('first');
     fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE' }));
-    await screen.findByText(/Прежние данные скрыты; повторите загрузку с первой страницы/);
+    await expectToast(/Не удалось подтвердить страницу отчёта/);
     expect(screen.queryByText('first')).toBeNull();
     expect(screen.queryByText('second')).toBeNull();
     expect(screen.queryByText('changed-second')).toBeNull();
@@ -840,7 +936,7 @@ it('accepts unchanged forward replay after Back without counting future fingerpr
   await screen.findByText('second');
   fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE' }));
   await screen.findByText('Строки 3–3');
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(errors).toEqual([]);
 });
 it.each([
   { name: 'premature terminal', rows: ['missing-third'], next: null },
@@ -854,17 +950,19 @@ it.each([
     .mockResolvedValueOnce({ rows: ['second', 'third'], next: null });
   render(pager(load));
   await screen.findByText('first');
-  fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE' }));
-  await screen.findByRole('alert');
+  const next = screen.getByRole('button', { name: 'Далее · CVE' });
+  fireEvent.click(next);
+  await expectToast(/Не удалось загрузить страницу/);
   expect(screen.getByText('first')).toBeTruthy();
   expect(screen.getByText('Строки 1–1')).toBeTruthy();
   expect(screen.getByText('Подтверждённый итог CVE: 3')).toBeTruthy();
   expect(screen.queryByText('Страница 2')).toBeNull();
   expect(screen.queryByText('missing-third')).toBeNull();
   expect(screen.queryByText('second')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку CVE' }));
+  expect(screen.queryByRole('button', { name: 'Повторить загрузку CVE' })).toBeNull();
+  fireEvent.click(next);
   await screen.findByText('Строки 2–3');
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(errors).toEqual([]);
   expect(screen.getByRole('button', { name: 'Далее · CVE' }).hasAttribute('disabled')).toBe(true);
   expect(load.mock.calls.map((call) => call[0])).toEqual([undefined, 'next', 'next']);
 });
@@ -880,16 +978,16 @@ it.each([{ rows: ['last'] }, { rows: [] }])(
     fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE' }));
     await screen.findByText('Страница 2');
     expect(screen.getByText('Итог CVE неизвестен')).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(errors).toEqual([]);
     expect(screen.queryByText('Подтверждённый итог CVE: 0')).toBeNull();
   },
 );
 it('does not impose checked-count completion on nonchecked coverage', async () => {
   const load = vi.fn(async () => ({ rows: [], next: null, checked: false, total: 3 }));
   render(pager(load));
-  await waitFor(() => expect(screen.queryByText(/Загружаем CVE/)).toBeNull());
-  expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.getByText('Число CVE неизвестно до подтверждения выполненной проверки.')).toBeTruthy();
+  await screen.findByText('Итог неизвестен');
+  expect(errors).toEqual([]);
+  expect(screen.queryByText('Подтверждённый итог CVE: 3')).toBeNull();
 });
 function secretPage(scannerVersion: string): ScanResults {
   return {
@@ -921,7 +1019,7 @@ it('rejects initial Secrets scanner mismatch against confirmed status, retry sta
     .mockResolvedValueOnce(secretPage('0.69.2'))
     .mockResolvedValueOnce(secretPage('0.69.3'));
   render(sections(transport, secretStatus('0.69.3')));
-  await screen.findByText(/Прежние данные скрыты; повторите загрузку с первой страницы/);
+  await expectToast(/^Возможные секреты: Не удалось подтвердить страницу отчёта\.$/);
   expect(screen.queryByText('ID: scanner-0.69.2')).toBeNull();
   expect(screen.queryByText('Полный итог Возможные секреты: 1')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку Возможные секреты' }));
@@ -939,7 +1037,7 @@ it('rejects stale Secrets scanner after status-key reset and never republishes o
   await screen.findByText('ID: scanner-0.69.2');
   view.rerender(sections(transport, secretStatus('0.69.3')));
   expect(screen.queryByText('ID: scanner-0.69.2')).toBeNull();
-  await screen.findByText(/Прежние данные скрыты; повторите загрузку с первой страницы/);
+  await expectToast(/^Возможные секреты: Не удалось подтвердить страницу отчёта\.$/);
   expect(screen.queryByText('ID: scanner-0.69.2')).toBeNull();
   expect(screen.queryByText('Полный итог Возможные секреты: 1')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку Возможные секреты' }));
@@ -955,7 +1053,7 @@ it('does not invent a status scanner version when metadata is absent', async () 
   transport.results = vi.fn(async () => secretPage('0.69.2'));
   render(sections(transport, secretStatus()));
   await screen.findByText('ID: scanner-0.69.2');
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(errors).toEqual([]);
 });
 it.each([undefined, null, 0])(
   'demo empty Secrets count %s is zero only when explicitly confirmed',
@@ -982,12 +1080,9 @@ it.each([undefined, null, 0])(
     );
     if (findingCount === 0) {
       await screen.findByText('Подтверждённый итог Возможные секреты: 0');
-      expect(screen.getByText(/В выполненной проверке секретов находок нет/)).toBeTruthy();
       expect(screen.queryByText('Итог Возможные секреты неизвестен')).toBeNull();
-      expect(screen.queryByText(/это не значит, что их нет во всём отчёте/)).toBeNull();
     } else {
       await screen.findByText('Итог Возможные секреты неизвестен');
-      expect(screen.getByText(/это не значит, что их нет во всём отчёте/)).toBeTruthy();
       expect(screen.queryByText(/0 находок в выполненной проверенной области/)).toBeNull();
       expect(screen.queryByText('Подтверждённый итог Возможные секреты: 0')).toBeNull();
     }
@@ -1150,22 +1245,22 @@ it.each(
     fireEvent.click(
       cvePageButton(direction === 'Back' ? 'back' : 'next'),
     );
-    await screen.findByText(/Содержимое отчёта изменилось/);
+    await expectToast(/Содержимое отчёта изменилось/);
     expect(screen.getByRole('list', { name: 'Находки Уязвимости' }).textContent, field).toBe(before);
     expect(screen.getByText(retainedRow.packageName), field).toBeTruthy();
     expect(screen.getByText(retainedIndex === 0 ? 'Строки 1–7' : 'Строки 8–8'), field).toBeTruthy();
     expect(screen.getByText(`Страница ${retainedIndex + 1}`), field).toBeTruthy();
-    expect(screen.getByText(/Сохранён прежний подтверждённый снимок/), field).toBeTruthy();
+    expect(screen.getByText('Показана предыдущая страница'), field).toBeTruthy();
     expect(screen.queryByText('LOW', { exact: true }), field).toBeNull();
     expect(screen.queryByText('1.1', { exact: true }), field).toBeNull();
     expectCveNavigationDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку Уязвимости' }));
-    await screen.findByText(/Не удалось подтвердить страницу Уязвимости/);
-    expect(screen.getByText(/Показана предыдущая подтверждённая страница/)).toBeTruthy();
+    await expectToast(/Уязвимости: Не удалось загрузить страницу/);
+    expect(screen.getByText('Показана предыдущая страница')).toBeTruthy();
     expect(screen.getByRole('list', { name: 'Находки Уязвимости' }).textContent).toBe(before);
     fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку Уязвимости' }));
     await screen.findByText('Страница 1');
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(errors).toEqual([]);
     expect(
       vi
         .mocked(transport.vuln)
@@ -1200,7 +1295,7 @@ it('C4 accepts benign stable normalized content on Back and forward replay with 
   await screen.findByText('Строки 1–7');
   fireEvent.click(cvePageButton('next'));
   await screen.findByText('Строки 8–8');
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(errors).toEqual([]);
   expect(screen.getByText('Критическая оценка', { exact: true })).toBeTruthy();
   expect(screen.getByText('9.0', { exact: true })).toBeTruthy();
   expect(vi.mocked(transport.vuln).mock.calls.map((call) => call[1])).toEqual([
@@ -1277,7 +1372,7 @@ it.each(['Back', 'forward'] as const)(
       fireEvent.click(
         screen.getByRole('button', { name: direction === 'Back' ? 'Назад · Возможные секреты' : 'Далее · Возможные секреты' }),
       );
-      await screen.findByText(/Содержимое отчёта изменилось/);
+      await expectToast(/Содержимое отчёта изменилось/);
       expect(screen.queryByText(/changed-content/), field).toBeNull();
       expect(screen.queryByText('Строка 123'), field).toBeNull();
       expect(
@@ -1286,7 +1381,7 @@ it.each(['Back', 'forward'] as const)(
       ).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку Возможные секреты' }));
       await screen.findByText('Страница 1');
-      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(errors).toEqual([]);
       expect(vi.mocked(transport.results).mock.calls.at(-1)?.[1]).toBeUndefined();
       view.unmount();
     }
@@ -1310,12 +1405,12 @@ it.each(['access loss', 'scope reset'] as const)(
     fireEvent.click(cvePageButton('next'));
     await screen.findByText('c4-package-1');
     fireEvent.click(cvePageButton('back'));
-    await screen.findByText(/Содержимое отчёта изменилось/);
+    await expectToast(/Содержимое отчёта изменилось/);
     expect(screen.getByText('c4-package-1')).toBeTruthy();
     if (boundary === 'access loss') {
       vi.mocked(transport.vuln).mockRejectedValueOnce(new ScanAccessError(403));
       fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку Уязвимости' }));
-      await screen.findByText(/Доступ к отчёту утрачен/);
+      await expectToast(/Доступ к отчёту утрачен/);
       expect(screen.queryByRole('button', { name: 'Повторить загрузку Уязвимости' })).toBeNull();
     } else {
       vi.mocked(transport.vuln).mockImplementationOnce(() => deferred<ScanVuln>().promise);
@@ -1341,11 +1436,16 @@ it.each(['sbom', 'results'] as const)(
     const region = kind === 'sbom' ? screen.getByLabelText('Пакеты SBOM')
       : screen.getByRole('region', { name: 'Возможные секреты' });
     await within(region).findByText('Строки 1–25');
-    fireEvent.click(within(region).getByRole('button', { name: 'Далее · ' + label }));
-    await within(region).findByRole('alert');
+    const advance = within(region).getByRole('button', { name: 'Далее · ' + label });
+    advance.focus();
+    fireEvent.click(advance);
+    await expectToast(new RegExp(`${label}: Не удалось загрузить страницу`));
     expect(within(region).getByText('Строки 1–25')).toBeTruthy();
     expect(within(region).getByText(kind === 'sbom' ? 'sbom-first' : 'ID: secret-first')).toBeTruthy();
-    fireEvent.click(within(region).getByRole('button', { name: 'Повторить загрузку ' + label }));
+    expect(within(region).queryByRole('button', { name: 'Повторить загрузку ' + label })).toBeNull();
+    expect(within(region).getByRole('button', { name: 'Далее · ' + label })).toBe(advance);
+    expect(advance).toHaveFocus();
+    fireEvent.click(advance);
     await within(region).findByText('Строки 26–26');
     expect(vi.mocked(transport[kind]).mock.calls.map((call) => call[1])).toEqual([undefined, 'paging:25/+==', 'paging:25/+==']);
   },

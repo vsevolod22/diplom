@@ -1,5 +1,6 @@
 import { loadSavedSbomReport } from '@/features/saved-report';
 import type { CheckedSbom, SbomMetadata } from '@/features/saved-report';
+import { sbomRowKey } from '@/features/saved-report/sbom-row';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { downloadJsonFile } from '@/shared/utils/downloadJsonFile';
 
@@ -29,6 +30,12 @@ export async function collectSbomExport(
   signal.throwIfAborted();
   if (!saved || !status.digest || metadataKey(saved.metadata) !== metadataKey(displayed)) {
     throw new Error('Не удалось подтвердить состав образа');
+  }
+  // The displayed page may be filtered or sorted differently. Its package
+  // coordinates must still belong to the full inventory being downloaded.
+  const savedPackages = new Set(saved.rows.map(sbomRowKey));
+  if (displayed.components.some((row) => !savedPackages.has(sbomRowKey(row)))) {
+    throw new Error('Сохранённый состав не совпадает с открытой страницей');
   }
   const { image, platform, os, checkedAt, scannerVersion, componentCount } = saved.metadata;
   return {

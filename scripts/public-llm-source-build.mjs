@@ -153,6 +153,7 @@ export function assertNoOpenAiDockerSecret(config) {
 // v7 replaces the historical OpenAI infrastructure slot, not its identity or custody.
 // These constants describe public source only; importing this module never loads settings.
 export const MODULEAPI_SLOT_DEPLOYMENT = Object.freeze({
+  // The slot's original model remains available for legacy callers. Descriptors select explicitly.
   version: 7, provider: 'ModuleAPI', model: 'gpt-5.4-mini', configName: 'moduleapi-deployment.json',
   bootstrap: 'server/deploy/moduleapi-secret-bootstrap.mjs',
   entrypoint: Object.freeze(['/usr/local/bin/node', '--disable-warning=ExperimentalWarning', '/app/server/deploy/moduleapi-secret-bootstrap.mjs']),
@@ -161,8 +162,9 @@ export const MODULEAPI_SLOT_DEPLOYMENT = Object.freeze({
   gatewayCommand: Object.freeze(['python', '-I', 'moduleapi.py', '--serve']),
   networks: Object.freeze(['openai_internal', 'openai_uplink']),
 });
+export const MODULEAPI_MODELS = Object.freeze([MODULEAPI_SLOT_DEPLOYMENT.model, 'gpt-6-luna']);
 const moduleApiSafe = ok => { if (!ok) throw Error('PUBLIC ModuleAPI v7 refused/HOLD; details withheld.'); };
-const moduleApiFixed = Object.freeze({ LLM_PROVIDER: 'moduleapi', MODULEAPI_MODEL: MODULEAPI_SLOT_DEPLOYMENT.model,
+const moduleApiFixed = Object.freeze({ LLM_PROVIDER: 'moduleapi',
   MODULEAPI_ROUTING_APPROVED: 'true', MODULEAPI_RETENTION: 'unknown', LLM_QUOTA_ENABLED: 'true', LLM_QUOTA_WINDOW: 'utc-day' });
 const moduleApiNumeric = Object.freeze(Object.fromEntries(Object.entries(numeric).map(([key, range]) => [key.replace(/^OPENAI_/, 'MODULEAPI_'), range])));
 const moduleApiBudgets = budgetNames.map(key => key.replace(/^OPENAI_/, 'MODULEAPI_'));
@@ -176,10 +178,11 @@ export function validateModuleApiDeployment(value) {
   moduleApiSafe(openai.operations === PUBLIC_IMAGE_OPERATIONS && equal(openrouter, openai.openrouter) && value.keyVolume === openai.keyVolume &&
     (value.credentialVolume === null || value.credentialVolume === MODULEAPI_SLOT_DEPLOYMENT.volumeKey));
   const e = value.environment, mode = value.monetaryLimit;
-  keys(e, [...Object.keys(moduleApiFixed), ...Object.keys(moduleApiNumeric), 'MODULEAPI_ENABLED', 'MODULEAPI_POLICY_REVISION',
+  keys(e, [...Object.keys(moduleApiFixed), ...Object.keys(moduleApiNumeric), 'MODULEAPI_MODEL', 'MODULEAPI_ENABLED', 'MODULEAPI_POLICY_REVISION',
     'MODULEAPI_ACCOUNTING_REVISION', 'MODULEAPI_MONETARY_LIMIT', 'LLM_QUOTA_REVISION', 'LLM_QUOTA_MONETARY_LIMIT', lifetimeCostName,
     ...(mode === 'capped' ? [...moduleApiBudgets, ...costNames] : [])]);
-  moduleApiSafe(Object.entries(moduleApiFixed).every(([key, text]) => e[key] === text) && ['true', 'false'].includes(e.MODULEAPI_ENABLED) &&
+  moduleApiSafe(Object.entries(moduleApiFixed).every(([key, text]) => e[key] === text) &&
+    MODULEAPI_MODELS.includes(e.MODULEAPI_MODEL) && ['true', 'false'].includes(e.MODULEAPI_ENABLED) &&
     (e.MODULEAPI_ENABLED !== 'true' || value.credentialVolume !== null));
   moduleApiSafe(['MODULEAPI_POLICY_REVISION', 'MODULEAPI_ACCOUNTING_REVISION', 'LLM_QUOTA_REVISION'].every(key => revision(e[key])) &&
     e.MODULEAPI_MONETARY_LIMIT === mode && e.LLM_QUOTA_MONETARY_LIMIT === mode && ['5000000', '10000000'].includes(e[lifetimeCostName]) &&
@@ -198,6 +201,15 @@ export function validateModuleApiDeployment(value) {
   return Object.freeze({ version: 7, provider: 'ModuleAPI', keyVolume: openai.keyVolume, openrouter, openai, monetaryLimit: mode,
     environment: Object.freeze(Object.fromEntries(Object.keys(e).sort().map(key => [key, e[key]]))),
     credentialVolume: value.credentialVolume, operations: value.operations });
+}
+export function validateModuleApiFirstPublication(value) {
+  const selection = validateModuleApiDeployment(value);
+  moduleApiSafe(selection.keyVolume === null && selection.openai.credentialVolume === null &&
+    selection.openai.environment.OPENAI_ENABLED === 'false' &&
+    selection.credentialVolume === MODULEAPI_SLOT_DEPLOYMENT.volumeKey &&
+    selection.environment.MODULEAPI_ENABLED === 'true' && selection.environment.MODULEAPI_MODEL === 'gpt-6-luna' &&
+    selection.environment[lifetimeCostName] === '5000000');
+  return selection;
 }
 export function validateModuleApiBuildDeployment(value) {
   keys(value, ['prior', 'next']);
@@ -403,7 +415,7 @@ export function moduleApiSourceConfigurationProgram(selection) {
     const quota=quotaPolicyFromEnvironment(env);
     const runtime=config&&quota&&createModuleApiRuntime(config,quota,()=>{throw Error('offline-provider-forbidden');});
     if(!runtime||runtime.provider!=='ModuleAPI'||config.policy.provider!=='ModuleAPI'||
-      config.policy.model!==expected.model||config.policy.retention!=='unknown'||
+      config.policy.model!==selected.MODULEAPI_MODEL||config.policy.retention!=='unknown'||
       MODULEAPI_ENDPOINT!=='https://moduleapi.pro/v1/chat/completions'||!checkedModuleApiPolicy(config.policy)||
       quota.lifetimeUserCostMicros!==${Number(s.environment[lifetimeCostName])}||config.policy.monetaryLimit!==${JSON.stringify(s.monetaryLimit)}||
       config.policy.inputPriceMicrosPerMillion!==Number(env.MODULEAPI_INPUT_PRICE_MICROS_PER_MILLION)||
@@ -448,11 +460,11 @@ export function checkPublicLlmSourceBuild(root, { openai = null, moduleapi = nul
     const require = createRequire(join(root, 'package.json'));
     fs.symlinkSync(join(root, 'node_modules'), join(temp, 'node_modules'), 'dir');
     fs.writeFileSync(join(temp, 'tsconfig.public.json'), JSON.stringify({ extends: './tsconfig.json', include: ['src', 'vite.config.ts'] }));
-    const run = args => spawnSync(process.execPath, args, { cwd: temp, env: { PATH: process.env.PATH },
+    const run = (args, env = {}) => spawnSync(process.execPath, args, { cwd: temp, env: { PATH: process.env.PATH, ...env },
       encoding: 'utf8', timeout: 90000, maxBuffer: 2 * 1024 ** 2 });
     if (run([require.resolve('typescript/bin/tsc'), '--project', 'tsconfig.public.json']).status !== 0) refuse('PUBLIC_SOURCE_TYPESCRIPT_REJECTED');
     const code = "import {build} from 'vite';try{await build({configLoader:'runner',envFile:false,logLevel:'silent',build:{outDir:'dist',emptyOutDir:true}});}catch{process.exitCode=1;}";
-    if (run(['--input-type=module', '-e', code]).status !== 0) refuse('PUBLIC_SOURCE_BUNDLE_REJECTED');
+    if (run(['--input-type=module', '-e', code], { VITE_GITHUB_SCAN_ENABLED: 'true' }).status !== 0) refuse('PUBLIC_SOURCE_BUNDLE_REJECTED');
     if (selection) {
       // Match the v6 API COPY closure, not repository-wide tests or an ambient .env.
       for (const path of ['server/api/src', 'server/api/tsconfig.json', 'server/runtime/src', OPENAI_DEPLOYMENT.bootstrap,

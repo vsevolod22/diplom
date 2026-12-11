@@ -349,6 +349,101 @@ const coverageTab = (page: Page) => tab(page, 'Что проверено');
 const summaryTab = (page: Page) => tab(page, 'Объяснение ИИ');
 const chatDialog = (page: Page) => page.getByRole('dialog', { name: 'Ассистент отчёта' });
 
+test('downloads the saved image report with visible recommendations and sources at 320px', async ({
+  page, reportReads,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(reportPath);
+  const findings = page.getByRole('region', { name: 'Результаты Уязвимости' });
+  const first = findings.getByRole('listitem').filter({ has: page.getByText('CVE-2026-1000', { exact: true }) });
+  await expect(first.getByText('Что сделать', { exact: true })).toBeVisible();
+  await expect(first.getByText(/Сканер указал 2\.0 для package-0/)).toBeVisible();
+  const source = first.getByRole('link', { name: 'CVE.org · открыть запись' });
+  await expect(source).toHaveAttribute('href', 'https://www.cve.org/CVERecord?id=CVE-2026-1000');
+  await expect(first.locator('details[open]')).toHaveCount(0);
+  await expect(page.getByText('Строка 1', { exact: true })).toBeVisible();
+  await expectNoOverflow(page.locator('html'));
+
+  const before = reportReads.length;
+  const opened = page.waitForEvent('download');
+  const button = page.getByRole('button', { name: 'Скачать PDF', exact: true });
+  await button.press('Enter');
+  const saved = await opened;
+  expect(saved.suggestedFilename()).toBe(`oci-report-${scanId}.pdf`);
+  const path = testInfo.outputPath('image-report.pdf');
+  await saved.saveAs(path);
+  const content = await readFile(path, 'latin1');
+  expect(content).toMatch(/^%PDF-/);
+  expect(content).toContain('/URI (https://www.cve.org/CVERecord?id=CVE-2026-1029)');
+  expect(content).not.toContain('result-0-secret-1');
+  await expect(button).toBeFocused();
+  const reads = reportReads.slice(before);
+  expect(reads.filter((url) => url.pathname === apiPath)).toHaveLength(1);
+  expect(reads.some((url) =>
+    url.pathname === `${apiPath}/vuln` && url.searchParams.get('limit') === '50' && !url.searchParams.has('severity'),
+  )).toBe(true);
+  expect(reads.some((url) => url.pathname.includes('/llm/'))).toBe(false);
+});
+
+test.describe('PDF of a partially completed scan', () => {
+  test.use({ failedCheck: true });
+
+  test('exports the confirmed findings without inventing CVE sources', async ({ page, reportReads }, testInfo) => {
+    await page.goto(reportPath);
+    await expect(page.getByText('Строка 1', { exact: true })).toBeVisible();
+    const before = reportReads.length;
+    const opened = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Скачать PDF', exact: true }).click();
+    const saved = await opened;
+    const path = testInfo.outputPath('partial-image-report.pdf');
+    await saved.saveAs(path);
+    const content = await readFile(path, 'latin1');
+    expect(content).toMatch(/^%PDF-/);
+    expect(content).not.toContain('CVERecord');
+    expect(reportReads.slice(before).some((url) => url.pathname === `${apiPath}/vuln`)).toBe(false);
+  });
+});
+
+test('does not deliver the PDF if the final saved-report read denies access', async ({ page, reportReads }) => {
+  await page.goto(reportPath);
+  await expect(page.getByText('CVE-2026-1000', { exact: true })).toBeVisible();
+  const button = page.getByRole('button', { name: 'Скачать PDF', exact: true });
+  await expect(button).toBeEnabled();
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await page.route((url) => url.pathname === apiPath && !url.search, (route) => {
+    expect(route.request().method()).toBe('GET');
+    return route.fulfill({ json: {}, status: 403 });
+  });
+  await button.click();
+  await expect(page.getByText('Доступ к отчёту утрачен.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Отчёт по образу', level: 1 })).toBeFocused();
+  await expect(button).toHaveCount(0);
+  expect(downloads).toBe(0);
+  expect(reportReads.some((url) => url.pathname === `${apiPath}/vuln` && url.searchParams.get('limit') === '50')).toBe(true);
+});
+
+for (const width of [320, 1280]) {
+  test(`vulnerability coverage stays visible when grouping by package at ${width}px`, async ({ page, reportReads }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(reportPath);
+
+    const coverage = page.getByRole('group', { name: 'Охват проверки уязвимостей' });
+    const expectCoverage = async () => {
+      await expect(coverage).toBeVisible();
+      await expect(coverage).toContainText('Системные пакеты: проверены');
+      await expect(coverage).toContainText('Состав пакетов Node.js не определён');
+    };
+
+    await expectCoverage();
+    await page.getByRole('button', { name: 'По пакетам', exact: true }).click();
+    await expectCoverage();
+    await page.getByRole('button', { name: 'Список', exact: true }).click();
+    await expectCoverage();
+    expect(reportReads.some((url) => url.pathname === `${apiPath}/vuln`)).toBe(true);
+  });
+}
+
 for (const width of [320, 1280]) {
   test(`accessible tabs keep pagination, summary, and chat mounted at ${width}px`, async ({
     page,
@@ -381,7 +476,7 @@ for (const width of [320, 1280]) {
     await expect(coverage).toHaveCSS('text-decoration-line', 'underline');
     await page.emulateMedia({ forcedColors: 'none' });
     await expect(coverage).toBeFocused();
-    await expect(page.getByRole('tabpanel', { name: 'Что проверено' })).toContainText('Не поддерживается');
+    await expect(page.getByRole('tabpanel', { name: 'Что проверено' })).toContainText('Состав пакетов Node.js не определён');
     await expect(page.getByRole('tabpanel')).toHaveCount(1);
     await page.goBack();
     await expect(findings).toHaveAttribute('aria-selected', 'true');
@@ -429,12 +524,12 @@ test.describe('CVE, SBOM, and analyst review on a synthetic report', () => {
     await page.setViewportSize({ width: 320, height: 800 });
     await page.goto(reportPath);
     const sbom = page.getByLabel('Пакеты SBOM');
-    await sbom.getByText(/Состав образа · найти пакет и его версию/).click();
+    await sbom.getByText('Пакеты образа (SBOM)', { exact: true }).click();
     const sbomPager = sbom.getByRole('navigation', { name: 'Пагинация Пакеты · сверху' });
     const sbomNext = sbomPager.getByRole('button', { name: 'Далее · Пакеты · сверху' });
     await expect(sbomNext).toBeEnabled();
     await sbomNext.press('Enter');
-    await expect(sbom.getByText(/Загружаем Пакеты/)).toBeVisible();
+    await expect(sbom.getByText('Загружаем страницу…', { exact: true })).toBeVisible();
     await expect(sbom.getByText(longPackage, { exact: true })).toBeVisible();
     await expect(sbomNext).toBeDisabled();
     await expect(sbomNext, 'pending SBOM').toBeFocused();
@@ -483,7 +578,7 @@ test.describe('CVE, SBOM, and analyst review on a synthetic report', () => {
       await expectNoOverflow(advisory);
 
       const sbom = page.getByLabel('Пакеты SBOM');
-      await sbom.getByText(/Состав образа · найти пакет и его версию/).click();
+      await sbom.getByText('Пакеты образа (SBOM)', { exact: true }).click();
       await expect(sbom.getByRole('listitem').filter({ hasText: longPackage })).toContainText(longInstalled);
       await sbom.getByText('Сведения о составе пакетов').click();
       await sbom.getByText('Фильтры и сортировка · Пакеты', { exact: true }).click();
@@ -604,7 +699,7 @@ test('CVE triage counts only the displayed page of the active filter', async ({ 
 
   await expect(triage).toContainText('Высокая или критическая оценка, версия сообщена: 7');
   await expect(triage).toContainText('Уточнить версию или оценку: 0');
-  await expect(triage).toContainText('Только показанные строки с учётом фильтров');
+  await expect(triage).toBeVisible();
   await expect(rows.first()).toContainText(vulnRows[0].cveId);
   const vulnReads = () => reportReads.filter((url) => url.pathname === `${apiPath}/vuln`);
   const otherReads = () => vulnReads().filter((url) => url.searchParams.get('view') !== 'report-v1').map(String);
@@ -613,7 +708,7 @@ test('CVE triage counts only the displayed page of the active filter', async ({ 
   await expect(triage).toContainText('Высокая или критическая оценка, версия сообщена: 6');
   await expect(triage).toContainText('Уточнить версию или оценку: 1');
   await expect(rows.first()).toContainText(vulnRows[7].cveId);
-  await expect(rows.first()).toContainText('Приоритет разбора: Уточнить версию или оценку.');
+  await expect(rows.first().getByText('Версия исправления по отчёту').locator('..')).toContainText('Не указана');
 
   await vuln.getByText('Фильтры и сортировка · Уязвимости').click();
   await vuln.getByRole('combobox', { name: 'Уровень опасности · Уязвимости' }).click();
@@ -625,7 +720,8 @@ test('CVE triage counts only the displayed page of the active filter', async ({ 
   await expect(triage).toContainText('Уточнить версию или оценку: 1');
 
   await vuln.getByRole('button', { name: 'Опасность неизвестна', exact: true }).click();
-  await expect(vuln.getByText('По выбранному фильтру находок нет.', { exact: false })).toBeVisible();
+  await expect(vuln.getByText('Совпадений во всём отчёте Уязвимости: 0', { exact: true })).toBeVisible();
+  await expect(rows).toHaveCount(0);
   await expect(triage).toHaveCount(0);
   expect(otherReads()).toEqual(initialOtherReads);
   const pageReads = vulnReads().filter((url) => url.searchParams.get('view') === 'report-v1');
@@ -792,13 +888,14 @@ test.describe('advisory translation denied', () => {
     await page.goto(`${reportPath}#scan-report-vulnerabilities`);
     const advisory = page.getByText('Подробности · описание уязвимости и источники', { exact: true }).first();
     const panel = page.getByRole('region', { name: `Перевод ${translationFinding.cveId}, источник nvd, оценка 1` });
-    const denied = panel.getByRole('alert');
+    const denied = page.locator('[data-sonner-toast][data-type="error"][data-removed="false"] [data-title]');
     const refresh = panel.getByRole('button', { name: 'Обновить условия перевода' });
     await expect(advisory).toBeVisible();
     expect(contextReads()).toHaveLength(0);
     await advisory.focus();
     await page.keyboard.press('Enter');
-    await expect(denied).toContainText('Доступ к переводу этого отчёта не подтверждён');
+    await expect(denied).toHaveText('Доступ к переводу не подтверждён. Проверьте права на отчёт.');
+    await expect(panel).not.toContainText('Доступ к переводу не подтверждён');
     await expect(page.getByText(originalAdvisory, { exact: false })).toBeVisible();
     expect(contextReads()).toHaveLength(1);
     expect(Object.fromEntries(contextReads()[0].searchParams)).toEqual({
@@ -808,7 +905,7 @@ test.describe('advisory translation denied', () => {
     await refresh.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => contextReads().length).toBe(2);
-    await expect(denied).toContainText('Оригинал не изменён');
+    await expect(denied).toContainText('Проверьте права на отчёт');
     await expect(panel.getByRole('button', { name: 'Перевести', exact: true })).toHaveCount(0);
     await expect(page.getByText(originalAdvisory, { exact: false })).toBeVisible();
   });
@@ -821,7 +918,8 @@ test.describe('partial report', () => {
     await expect(page.locator('#scan-a1-coverage')).toBeFocused();
     await expect(page.getByRole('tablist')).toHaveCount(0);
     await expect(page.getByRole('tabpanel')).toHaveCount(0);
-    await expect(page.getByText('Не удалось проверить уязвимости', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Результаты Уязвимости' }))
+      .toContainText('База уязвимостей недоступна');
     await expect(page.getByRole('region', { name: 'Приоритет разбора · текущая страница' })).toHaveCount(0);
     await expect(page.getByRole('list', { name: 'Исходы проверок' })).toContainText('Сбой · не проверено');
     expect(reportReads.some((url) => url.pathname === `${apiPath}/llm/summary`)).toBe(false);

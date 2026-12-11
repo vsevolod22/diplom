@@ -15,9 +15,9 @@ import type { AdvisoryV1 } from '@/shared/api/scans/vulnAdvisory';
 const cveId = 'CVE-2099-1002';
 const vector = 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N';
 const largerImpact = 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N';
-const resultName = `Что изменилось в оценке: ${cveId}`;
-const differentValues = 'Есть различия в сохранённых значениях по одному и тому же источнику.';
-const valuesUnconfirmed = 'Изменение значений по одному и тому же источнику не подтверждено.';
+const resultName = `Оценки по источникам: ${cveId}`;
+const differentValues = 'У одного источника значения различаются.';
+const valuesUnconfirmed = 'Различия в значениях одного источника не подтверждены.';
 type Assessment = AdvisoryV1['assessments'][number];
 type SeverityFields = Partial<Pick<VulnFinding, 'severity' | 'severitySources' | 'advisory'>>;
 
@@ -97,7 +97,7 @@ async function renderPackages(snapshots: readonly [ScanSnapshot, ScanSnapshot], 
   await user.click(screen.getByRole('button', { name: 'По пакетам' }));
   if (changesOnly) await user.click(screen.getByRole('checkbox', { name: 'Только изменения' }));
   await user.click(screen.getByText('npm / example-web', { selector: 'summary strong' }));
-  await screen.findByRole('heading', { name: 'Уязвимости (CVE)' });
+  await screen.findByRole('heading', { name: 'Версии пакета (SBOM)' });
 }
 
 afterEach(cleanup);
@@ -135,10 +135,9 @@ it('shows saved A/B sources and values separately and keeps evidence links under
   expect(right).toHaveTextContent('osv: LOW');
   expect(right).toHaveTextContent('CVSS 3.1: 8.1');
   expect(within(right).getByText(largerImpact)).toBeVisible();
-  expect(explanation.getByText(/Сохранённые наборы источников различаются/)).toHaveTextContent(
+  expect(explanation.getByText(/Наборы источников различаются/)).toHaveTextContent(
     differentValues,
   );
-  expect(explanation.getByText(/нельзя установить, почему сканер выбрал/)).toBeVisible();
   expect(explanation.queryByText('Синтетический заголовок')).not.toBeInTheDocument();
   expect(explanation.queryByRole('link')).not.toBeInTheDocument();
   for (const [side, id] of [
@@ -164,7 +163,7 @@ it('can report different saved vectors for the same source even when both scores
   );
   await renderPackages(await snapshots);
   const explanation = within(screen.getByRole('region', { name: resultName }));
-  expect(explanation.getByText(/набор источников совпадает/)).toHaveTextContent(differentValues);
+  expect(explanation.getByText(/Наборы источников совпадают/)).toHaveTextContent(differentValues);
   expect(explanation.getAllByText(/балл недоступен/)).toHaveLength(2);
 });
 
@@ -172,10 +171,10 @@ it('can confirm a change in the saved source set without advisory data', async (
   const { snapshots } = pair({ severitySources: ['nvd'] }, { severity: 'HIGH', severitySources: ['ghsa'] });
   await renderPackages(await snapshots);
   const explanation = within(screen.getByRole('region', { name: resultName }));
-  expect(explanation.getByText(/Сохранённые наборы источников различаются/)).toHaveTextContent(
+  expect(explanation.getByText(/Наборы источников различаются/)).toHaveTextContent(
     valuesUnconfirmed,
   );
-  expect(explanation.getAllByText('Нет доступных оценок или векторов по источникам.')).toHaveLength(2);
+  expect(explanation.getAllByText('Нет оценок или векторов по источникам.')).toHaveLength(2);
 });
 
 it('does not infer a different source set or values from unknown, absent or omitted fields', async () => {
@@ -193,8 +192,8 @@ it('does not infer a different source set or values from unknown, absent or omit
   const explanation = within(screen.getByRole('region', { name: resultName }));
   expect(explanation.getByText('Сохранённые источники: nvd, неизвестный источник')).toBeVisible();
   expect(explanation.getByText('Сохранённые источники: не указаны')).toBeVisible();
-  expect(explanation.getByText(/Оценки по источникам не включены/)).toBeVisible();
-  expect(explanation.getByText(/Нет подтверждённых данных для сравнения наборов/)).toHaveTextContent(
+  expect(explanation.getByText(/Оценки по источникам опущены/)).toBeVisible();
+  expect(explanation.getByText(/Недостаточно данных для сравнения источников/)).toHaveTextContent(
     valuesUnconfirmed,
   );
 });
@@ -229,7 +228,7 @@ it.each(['version only', 'duplicate', 'incomplete', 'different check settings'] 
     if (scenario === 'duplicate')
       expect(screen.getByText('CVE не сопоставлены: несколько записей')).toBeVisible();
     if (scenario === 'incomplete' || scenario === 'different check settings') {
-      expect(screen.getAllByText('CVE не сопоставимы.')).toHaveLength(2);
+      expect(screen.getAllByText('CVE не сопоставимы.')).toHaveLength(1);
     }
   },
 );

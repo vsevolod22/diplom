@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { CopyText, SafeMarkdown } from '@/shared/ui/safe-markdown';
 import SafeMarkdownRenderer from '@/shared/ui/safe-markdown/SafeMarkdownRenderer';
 import { safeMarkdownUrl, unfinishedFence } from '@/shared/ui/safe-markdown/safeMarkdownPolicy';
@@ -26,6 +27,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 it('R4 copy feedback is separated from the button label without changing copied text', async () => {
+  const notify = vi.spyOn(toast, 'error');
   const text = '- ```js\n  Exact unfinished text',
     writeText = vi.fn(async () => {});
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -44,8 +46,10 @@ it('R4 copy feedback is separated from the button label without changing copied 
   writeText.mockRejectedValueOnce(new Error('denied'));
   fireEvent.click(screen.getByRole('button', { name: 'Скопировать текст' }));
   await act(async () => {});
-  expect(screen.getByRole('status').textContent).toBe('Копирование недоступно; выделите текст вручную.');
-  expect(screen.getByRole('status').className).toBe('scan-markdown__copy-status');
+  expect(notify).toHaveBeenCalledWith(
+    'Не удалось скопировать. Выделите текст и скопируйте вручную.', expect.any(Object),
+  );
+  expect(screen.getByRole('status').textContent).toBe('');
   expect(button.getAttribute('aria-label')).toBe('Скопировать текст');
   expect(button.querySelector('svg.lucide-copy')).not.toBeNull();
   expectOnlyCopyIcons(container);
@@ -211,6 +215,7 @@ it('only explicit HTTPS without credentials/controls is active; unsafe and refer
     expect(safeMarkdownUrl(href)).toBeNull();
 });
 it('lazy Markdown still renders completed prose and copy failure remains usable plain text', async () => {
+  const notify = vi.spyOn(toast, 'error');
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: {
@@ -223,5 +228,7 @@ it('lazy Markdown still renders completed prose and copy failure remains usable 
   await screen.findByText('Hypothesis');
   expect(container.querySelector('strong, [data-streamdown="strong"]')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Скопировать текст' }));
-  await screen.findByText(/Копирование недоступно/);
+  await act(async () => {});
+  expect(notify).toHaveBeenCalledWith(expect.stringContaining('Не удалось скопировать'), expect.any(Object));
+  expect(container.textContent).not.toContain('Не удалось скопировать');
 });

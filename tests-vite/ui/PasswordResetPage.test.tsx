@@ -4,6 +4,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { PasswordResetPage } from '@/pages/auth/PasswordResetPage';
 import type { PasswordResetStatus } from '@/shared/api/auth/accountSecurity';
 
@@ -48,18 +49,20 @@ afterEach(() => {
 });
 
 it('explains what to do without mailbox access without promising delivery or adding a help link', async () => {
+  const showError = vi.spyOn(toast, 'error');
   const fetchMock = stubRecovery({
     status: { available: false, reason: 'DELIVERY_NOT_CONFIGURED', action: 'CONTACT_OPERATOR' },
   });
   mount('/forgot-password');
 
-  const status = await screen.findByText(/Письмо не отправлено\./);
-  expect(status).toHaveAttribute('role', 'status');
+  await waitFor(() =>
+    expect(showError.mock.calls.map(([text]) => text)).toEqual([
+      'Отправка писем для восстановления недоступна. Письмо не отправлено.',
+    ]),
+  );
   const hint = screen.getByText(mailboxHint);
   expect(hint).toBeVisible();
-  expect(hint).toHaveTextContent('Для сброса пароля нужна ссылка из письма.');
   expect(screen.getByLabelText('Email аккаунта')).toHaveAccessibleDescription(mailboxHint);
-  expect(hint).toHaveTextContent('Ответ не раскрывает, зарегистрирован ли этот адрес.');
   expect(within(hint).queryByRole('link')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Запросить восстановление' })).toBeDisabled();
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${resetApi}/status`]);
@@ -121,6 +124,7 @@ it('describes the mismatch on the confirmation field and focuses it without send
 it.each(['kept', 'body fallback', 'moved', 'moved then blurred'] as const)(
   'handles an invalid reset token when submission focus was %s',
   async (focus) => {
+    const showError = vi.spyOn(toast, 'error');
     let resolveConfirmation!: (response: Response) => void;
     const confirmationResponse = new Promise<Response>((resolve) => {
       resolveConfirmation = resolve;
@@ -152,13 +156,14 @@ it.each(['kept', 'body fallback', 'moved', 'moved then blurred'] as const)(
     await act(async () => {
       resolveConfirmation(Response.json({ errorCode: 'INVALID_RESET_TOKEN' }, { status: 400 }));
     });
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(showError.mock.calls.map(([text]) => text)).toEqual([
       'Ссылка недействительна или уже использована.',
-    );
-    const requestNew = screen.getByRole('link', { name: 'запросите новую' });
+    ]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    const requestNew = screen.getByRole('link', { name: 'Запросить новую ссылку' });
     expect(requestNew).toHaveAttribute('href', '/forgot-password');
     expect(screen.getByText(mailboxHint)).toBeVisible();
-    expect(submit).toBeDisabled();
+    expect(submit).not.toBeInTheDocument();
     if (focus === 'kept' || focus === 'body fallback') expect(requestNew).toHaveFocus();
     else if (focus === 'moved') expect(signIn).toHaveFocus();
     else expect(document.body).toHaveFocus();

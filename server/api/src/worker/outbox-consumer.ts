@@ -11,6 +11,8 @@ import { NGINX_ARCHIVE_CANDIDATES } from '../oci/bounded-image-archive.js';
 import { runImageConfig } from './image-config-runner.js';
 import type { ConfigLoader } from '../oci/pinned-image-config.js';
 import { exactLocalTarget, localChecksAllowed, validLocalBinding } from '../oci/nginx-local-policy.js';
+import { GITHUB_SCAN_SCOPE } from '../github/github-report.js';
+import { consumeGitHubScan } from '../github/github-source-worker.js';
 
 type Options = { timeoutMs: number; dbDir: string; signal?: AbortSignal; configLoader?: ConfigLoader; archivePolicy?: 'local' | 'proof'; publicImagePolicy?: boolean;
   vuln?: Omit<VulnScanOptions, 'timeoutMs' | 'signal'> };
@@ -41,6 +43,10 @@ export async function consumeOne(ledger: ScanLedger, options: Options,
   if (options.signal?.aborted) return false;
   const job = ledger.claim(now, 3 * options.timeoutMs + 27_000, 627_000);
   if (!job) return false;
+  if (job.scope === GITHUB_SCAN_SCOPE) {
+    await consumeGitHubScan(ledger, job, { enabled: options.publicImagePolicy === true, signal: options.signal, vuln: options.vuln });
+    return true;
+  }
   const canonical = checks(job.checks);
   // Only this process's explicit composition can opt generic jobs into archives.
   // A stored executionProfile is never public-image authority; Alpine stays legacy.

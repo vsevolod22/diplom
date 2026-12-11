@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { ScanProgressPanel } from '@/features/scans/ui/ScanProgressPanel/ScanProgressPanel';
 import { ScanStatusAnnouncement } from '@/features/scans/ui/ScanStatusAnnouncement/ScanStatusAnnouncement';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
@@ -482,7 +483,7 @@ it('keeps compact unknown progress readable without interactive descendants in a
 it('keeps terminal progress after the overview collapsed and toggleable without changing its confirmed content', async () => {
   const user = userEvent.setup();
   mount(transportFor(snapshot({ state: 'completed' })));
-  const summary = await screen.findByText('Подробности · ход завершённой проверки', { selector: 'summary' });
+  const summary = await screen.findByText('Ход проверки', { selector: 'summary' });
   expect(summary.closest('details')).not.toHaveAttribute('open');
   expect(group()).not.toBeVisible();
   await user.click(summary);
@@ -563,7 +564,7 @@ it('shows the same durable outcomes in the detail checks and progress, without u
   expect(outcomes[0]).toHaveAttribute('data-outcome', 'checked');
   expect(outcomes[1]).toHaveTextContent('Состав пакетов (SBOM)');
   expect(outcomes[1]).toHaveAttribute('data-outcome', 'failed');
-  expect(within(coverage).getAllByText('Исход проверки подтверждён; отчёт ещё не опубликован.')).toHaveLength(
+  expect(within(coverage).getAllByText('Отчёт ещё не опубликован.')).toHaveLength(
     2,
   );
   expect(coverage.querySelector('details')).toBeNull();
@@ -652,6 +653,7 @@ it.each(['retry', 'navigation', 'body'] as const)(
   'recovers a completed report after a stale status retry (focus left on %s)',
   async (focus) => {
     const user = userEvent.setup();
+    const showError = vi.spyOn(toast, 'error');
     const recovery = deferStatus();
     const transport = transportFor();
     const { client } = mount(transport);
@@ -664,7 +666,8 @@ it.each(['retry', 'navigation', 'body'] as const)(
     });
 
     const retry = await screen.findByRole('button', { name: 'Обновить статус' });
-    expect(screen.getByRole('alert')).toHaveTextContent('Показан последний подтверждённый снимок');
+    expect(showError).toHaveBeenCalledWith('Не удалось обновить статус.', { closeButton: true });
+    expect(screen.getByText('Последние подтверждённые данные')).toBeVisible();
     expect(heading).toHaveAccessibleName('Отчёт по образу');
     retry.focus();
     await user.keyboard('{Enter}');
@@ -682,6 +685,7 @@ it.each(['retry', 'navigation', 'body'] as const)(
     expect(await screen.findByRole('tablist', { name: 'Разделы отчёта' })).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: 'Отчёт по образу' })).toBe(heading);
     expect(retry).not.toBeInTheDocument();
+    expect(screen.queryByText('Последние подтверждённые данные')).not.toBeInTheDocument();
     expect(focus === 'retry' ? heading : focus === 'navigation' ? navigation : document.body).toHaveFocus();
     expect(get).toHaveBeenCalledTimes(3);
   },
@@ -691,6 +695,7 @@ it.each([401, 403] as const)(
   'hides the status retry and scan data when retry returns HTTP %i',
   async (status) => {
     const user = userEvent.setup();
+    const showError = vi.spyOn(toast, 'error');
     const pending = deferStatus();
     const transport = transportFor();
     const get = vi.mocked(transport.get)
@@ -701,11 +706,10 @@ it.each([401, 403] as const)(
     retry.focus();
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('button', { name: 'Получаем статус…' })).toBe(retry);
+    showError.mockClear();
     await act(async () => pending.reject(new ScanAccessError(status)));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Его существование и доступность не подтверждены.',
-    );
+    await waitFor(() => expect(showError).toHaveBeenCalledWith('Не удалось загрузить отчёт.', { closeButton: true }));
     expect(retry).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Обновить статус|Получаем статус/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
@@ -766,10 +770,9 @@ it('keeps configuration findings visible while only diagnostic versions and sour
   });
   mount(transportFor(value));
   const section = await screen.findByRole('region', { name: 'Настройки образа' });
-  expect(within(section).getByText('Не задан пользователь без прав администратора')).toBeVisible();
-  const guidance = within(section).getByText(/Запуск с правами администратора усиливает последствия ошибок/);
-  expect(guidance).toBeVisible();
-  expect(guidance).toHaveTextContent(/ненулевой числовой ID пользователя и проверьте права при запуске/);
+  expect(within(section).getByText('Пользователь не задан: используется root')).toBeVisible();
+  expect(within(section).getByText(/Укажите в Dockerfile ненулевой числовой UID через USER/)).toBeVisible();
+  expect(within(section).getByText(/Поле USER в метаданных образа \(\/config\/User\)/)).toBeVisible();
   const versions = within(section).getByText(/checks image-config-user-v1/);
   expect(versions.closest('details')).not.toHaveAttribute('open');
   expect(versions).not.toBeVisible();
@@ -777,10 +780,11 @@ it('keeps configuration findings visible while only diagnostic versions and sour
   fireEvent.click(within(section).getByText('Подробности проверки настроек', { selector: 'summary' }));
   expect(versions).toBeVisible();
   expect(within(section).getByText(/Правила: выполнено 1/)).toBeVisible();
+  expect(within(section).getByText(/Права работающего контейнера не проверялись/)).toBeVisible();
   fireEvent.click(within(section).getByText('Подробности · данные сканера', { selector: 'summary' }));
   expect(within(section).getByText(config.findings[0].message)).toBeVisible();
   expect(within(section).getByText(config.findings[0].recommendation)).toBeVisible();
-  expect(within(section).getByText(/Место: \/config\/User/)).toHaveTextContent(digest);
+  expect(within(section).getByText(`ID: ${digest}`)).toBeVisible();
 });
 
 function transportFor(initial = snapshot()): ScanTransport {
@@ -916,7 +920,8 @@ it('polls durable checkpoints with connected SSE and fences a late active GET be
     await vi.advanceTimersByTimeAsync(1001);
   });
   expect(transport.get).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole('status', { name: 'Состояние realtime' })).toHaveTextContent('подключён');
+  expect(close).not.toHaveBeenCalled();
+  expect(screen.queryByRole('status', { name: 'Состояние realtime' })).not.toBeInTheDocument();
   expect(group()).toHaveTextContent('Получены результаты: 0 из 4');
   // Checkpoint persistence emits no SSE event: the existing bounded GET interval must still run.
   await act(async () => {
@@ -1074,6 +1079,7 @@ it('SSE/reconnect hints cannot confirm completion; terminal stops activity and c
 it.each([401, 403] as const)(
   'a GET %s refetch removes stale progress even while query cache retains its last snapshot',
   async (status) => {
+    const showError = vi.spyOn(toast, 'error');
     const transport = transportFor();
     const view = mount(transport);
     await screen.findByRole('progressbar');
@@ -1084,7 +1090,7 @@ it.each([401, 403] as const)(
     expect(view.client.getQueryData([...scope, 'scan', id])).toBeDefined();
     await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
     expect(screen.queryByRole('group', { name: `Ход сканирования ${id}` })).toBeNull();
-    expect(screen.getByRole('alert')).toHaveTextContent('Не удалось получить данные скана');
+    expect(showError).toHaveBeenCalledWith('Не удалось загрузить отчёт.', { closeButton: true });
     expect(screen.queryByRole('button', { name: 'Обновить статус' })).toBeNull();
   },
 );
@@ -1092,6 +1098,7 @@ it.each([401, 403] as const)(
 it.each([401, 403] as const)(
   'list GET %s hides all prior progress and does not request individual scan details',
   async (status) => {
+    const showError = vi.spyOn(toast, 'error');
     const transport = transportFor();
     mount(transport, '/scans');
     const name = `Ход проверки: Synthetic scan, ID ${id}`;
@@ -1103,7 +1110,9 @@ it.each([401, 403] as const)(
     expect(screen.queryByRole('progressbar')).toBeNull();
     expect(transport.list).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('group', { name: `Ход сканирования ${id}` })).toBeNull();
-    expect(screen.getByRole('alert')).toHaveTextContent(status === 401 ? 'Сессия больше не действует' : 'Проверки пока недоступны этому аккаунту');
+    expect(showError.mock.calls.map(([message]) => message)).toEqual([
+      status === 401 ? 'Не удалось загрузить проверки' : 'Нет доступа к проверкам',
+    ]);
     expect(transport.get).not.toHaveBeenCalled();
   },
 );
@@ -1135,6 +1144,7 @@ it('a late old-route GET cannot replace a different scan terminal snapshot', asy
 });
 
 it('same-owner new session denying access cannot reveal a late prior-session GET', async () => {
+  const showError = vi.spyOn(toast, 'error');
   let finish!: (value: ScanStatus) => void;
   let oldSignal!: AbortSignal;
   const transport = transportFor();
@@ -1149,7 +1159,7 @@ it('same-owner new session denying access cannot reveal a late prior-session GET
   const view = mount(transport);
   await waitFor(() => expect(finish).toBeTypeOf('function'));
   view.rerender(view.content(['live-scans', 2, 'alice']));
-  await screen.findByRole('alert');
+  await waitFor(() => expect(showError).toHaveBeenCalledWith('Не удалось загрузить отчёт.', { closeButton: true }));
   expect(oldSignal.aborted).toBe(true);
   await act(async () => finish(snapshot({ percent: 99, stage: 'OLD-OWNER-PROGRESS' })));
   expect(screen.queryByRole('group', { name: `Ход сканирования ${id}` })).toBeNull();

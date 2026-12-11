@@ -17,7 +17,7 @@ const invalidReadinessError = {
 const unknownResponseError = {
   code: 'UNKNOWN',
   recheckSession: true,
-  message: 'Не удалось подтвердить результат запроса. Он мог выполниться; автоматического повтора не будет.',
+  message: 'Не удалось подтвердить результат запроса. Он мог выполниться.',
 };
 
 function mountReadiness(respond: () => Response | Promise<Response>) {
@@ -26,7 +26,11 @@ function mountReadiness(respond: () => Response | Promise<Response>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: 0 } } });
   const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 
-  return { ...renderHook(usePasswordResetReadiness, { wrapper }), client, fetchMock };
+  return {
+    ...renderHook(() => usePasswordResetReadiness({ active: true, busy: false }), { wrapper }),
+    client,
+    fetchMock,
+  };
 }
 
 afterEach(() => {

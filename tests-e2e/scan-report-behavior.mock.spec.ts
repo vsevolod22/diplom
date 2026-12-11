@@ -247,7 +247,7 @@ test('shows one translation fallback for a finding with two eligible sources', a
   const findings = page.getByRole('tabpanel', { name: 'Находки и исправления', exact: true });
   const row = findings.getByRole('listitem').filter({ hasText: finding.packageName });
   const translation = row.getByRole('region', { name: /^Перевод / });
-  const fallback = page.getByRole('status').filter({ hasText: /^Перевод недоступен\. Показан оригинал\.$/ });
+  const fallback = page.getByRole('status').filter({ hasText: /^Перевод недоступен\.$/ });
   await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
   await expect(row).toBeVisible();
   await expect(fallback).toHaveCount(0);
@@ -256,7 +256,7 @@ test('shows one translation fallback for a finding with two eligible sources', a
   for (const item of assessments) {
     const source = row.getByLabel(`Источник ${item.source}`, { exact: true });
     await expect(source).toContainText(item.description.value);
-    await expect(source.getByText('Язык источника: en · оригинальный текст источника')).toBeVisible();
+    await expect(source.getByText('Язык источника: en', { exact: true })).toBeVisible();
   }
   await expect(translation).toHaveCount(1);
   await expect(fallback).toHaveCount(1);

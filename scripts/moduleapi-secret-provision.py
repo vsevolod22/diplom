@@ -82,7 +82,7 @@ def commands(image, claim):
         'image': DOCKER + ['image', 'inspect', '--format',
                           '[{{json .Id}},{{json .Os}},{{json .Config.Entrypoint}},'
                           '{{json .Config.Cmd}},{{json .Config.User}},{{json .Config.WorkingDir}},'
-                          '{{json .Config.Volumes}},{{json .Config.OnBuild}},'
+                          '{{json (index .Config "Volumes")}},{{json (index .Config "OnBuild")}},'
                           '{{json (index .Config.Labels "org.diplom.moduleapi-secret.initializer")}}]', image],
         # Not started, no volume/secret mount. Container name creation is atomic.
         'lock': DOCKER + ['create', '--name', LOCK_NAME, '--label', CLAIM_LABEL + '=' + claim]

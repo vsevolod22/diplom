@@ -66,6 +66,10 @@ export function parseVulnFindings(value: unknown, image: string, platform: strin
         value.Metadata.OS.Family !== 'alpine' || !validVersion(value.Metadata.OS.Name)) || !Array.isArray(value.Results) ||
       value.Results.length > MAX_VULN_FINDINGS) throw new Error('Invalid or unbound vulnerability report');
 
+  // Archive workers project OS_EOL separately. Standalone Trivy may omit false EOSL.
+  const eosl = value.Metadata.OS.EOSL;
+  if (!binding && eosl !== undefined && eosl !== false) throw new Error('Unsupported or invalid vulnerability OS evidence');
+
   const findings: VulnFinding[] = [];
 
   let count = 0;

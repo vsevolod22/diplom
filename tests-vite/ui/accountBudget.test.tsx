@@ -60,7 +60,7 @@ it('starts unknown and reads only the cookie-auth account endpoint, never inferr
   expect(screen.queryByRole('definition')).not.toBeInTheDocument();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(screen.queryByText(/1\s500/)).not.toBeInTheDocument();
-  const refresh = screen.getByRole('button', { name: 'Обновляем…' });
+  const refresh = screen.getByRole('button', { name: 'Обновить лимиты' });
   expect(refresh).toHaveAttribute('aria-disabled', 'true');
   refresh.focus();
   fireEvent.click(refresh);
@@ -98,15 +98,15 @@ it.each([
     expect(totals()).toEqual([remaining, '≈ 150 ₽', '≈ 75 ₽']);
     expect(progress).toHaveAttribute('aria-valuenow', percent);
     expect(progress.getAttribute('aria-valuetext')?.replace(/\s/g, ' ')).toBe(`${remaining} из ${rub}`);
-    expect(screen.getByText('Условная оценка, не баланс')).toBeVisible();
+    expect(screen.getByText('Оценка, не баланс')).toBeVisible();
     expect(screen.getByText(usd, { exact: true })).not.toBeVisible();
-    expect(screen.getByText(/не текущий валютный курс/)).not.toBeVisible();
+    expect(screen.getByText(/условный курс/)).not.toBeVisible();
     fireEvent.click(screen.getByText('Подробности лимита'));
     expect(screen.getByText(usd, { exact: true })).toBeVisible();
-    expect(screen.getByText(/Это не подтверждённое списание/)).toBeVisible();
+    expect(screen.getByText(/неподтверждённый расход/)).toBeVisible();
     expect(
       screen.getByText(/резерв|Резерв/, { selector: '.demo-auth__budget-details p:last-child' }),
-    ).toHaveTextContent('уже исключённый из доступного остатка');
+    ).toHaveTextContent('Резерв уже вычтен из остатка');
   },
 );
 
@@ -154,12 +154,12 @@ it('hides the previous balance during refresh and on error, then retries with GE
   expect(screen.queryByRole('definition')).not.toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('Загружаем лимиты');
   await act(async () => fail(new Error('PRIVATE-provider-detail')));
-  expect(screen.getByRole('status')).toHaveTextContent('Остаток неизвестен');
+  expect(screen.getByRole('status')).toHaveTextContent('Лимиты временно недоступны.');
   expect(document.body).not.toHaveTextContent(/PRIVATE|1\s500|1\s275|\$0/);
   fireEvent.focus(window);
   fireEvent(window, new Event('online'));
   expect(fetcher).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+  fireEvent.click(refresh);
   await screen.findByRole('progressbar');
   expect(totals()[0]).toBe('≈ 525 ₽');
   expect(fetcher.mock.calls.every(([path, init]) => path === endpoint && init?.method === 'GET')).toBe(true);
@@ -175,8 +175,8 @@ it.each([401, 404, 503, 'unavailable'] as const)(
     );
     vi.stubGlobal('fetch', fetcher);
     render(<AccountBudgetPanel subject="budget-owner" />);
-    expect(await screen.findByRole('button', { name: 'Повторить' })).toBeEnabled();
-    expect(screen.getByRole('status')).toHaveTextContent('Остаток неизвестен');
+    expect(await screen.findByText('Лимиты временно недоступны.')).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('button', { name: 'Обновить лимиты' })).toHaveAttribute('aria-disabled', 'false');
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     expect(screen.queryByRole('definition')).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/PRIVATE|1\s500|\$/);
@@ -286,8 +286,7 @@ it.each([
     vi.fn<typeof fetch>(async () => json(data)),
   );
   render(<AccountBudgetPanel subject="budget-owner" />);
-  await screen.findByRole('button', { name: 'Повторить' });
-  expect(screen.getByRole('status')).toHaveTextContent('Остаток неизвестен');
+  expect(await screen.findByText('Лимиты временно недоступны.')).toHaveAttribute('role', 'status');
   expect(screen.queryByRole('definition')).not.toBeInTheDocument();
 });
 

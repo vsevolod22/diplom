@@ -1,6 +1,7 @@
 import { PUBLIC_ECOSYSTEMS, publicVulnerabilityId, publicVulnerabilityKind, type PackageEcosystem } from '../worker/public-image-evidence.js';
 import { ADVISORY_SOURCES } from '../worker/vuln-advisory.js';
 import { PUBLIC_VULN_SOURCES } from '../worker/vuln-findings.js';
+import { githubAdvisorySummary, githubLine, githubPackageName, githubPackageVersion, githubRuleId } from '../github/github-report.js';
 import { exact, object } from './response.js';
 import { safeRemediationFields } from './remediation-identifiers.js';
 
@@ -10,12 +11,48 @@ const severity = ['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 const states = ['available', 'missing', 'invalid', 'redacted', 'truncated', 'unsupported', 'omitted'];
 const list = (v: unknown, values: readonly unknown[], max: number) => Array.isArray(v) && v.length <= max &&
   new Set(v).size === v.length && v.every(x => member(x, values));
+const advisoryId = /^(?:CVE-\d{4}-\d{4,12}|GHSA-[a-z0-9]{4}(?:-[a-z0-9]{4}){2})$/i;
+
+export function isGitHubSourceFindingId(value: unknown): value is string {
+  return typeof value === 'string' && /^(?:advisory-[1-9]\d{0,2}|secret-[1-9]\d{0,2}|config-[1-9]\d{0,2})$/.test(value);
+}
+
+// Source-report citations share the immutable data-only projection rules with
+// image findings, but never inherit image free text or raw evidence fields.
+export function safeGitHubSourceFinding(value: unknown): boolean {
+  if (!object(value)) return false;
+  const f = value;
+  if (f.check === 'vuln') {
+    const fixedVersions = Object.hasOwn(f, 'fixedVersions');
+    const summary = Object.hasOwn(f, 'summary');
+    return exact(f, ['check', 'findingId', 'severity', 'advisoryId', 'reportedFix', 'packageName',
+      'installedVersion', 'fixedVersion', ...(fixedVersions ? ['fixedVersions'] : []),
+      ...(summary ? ['summary'] : [])]) &&
+      (!summary || githubAdvisorySummary(f.summary)) &&
+      member(f.severity, severity) && typeof f.findingId === 'string' && /^advisory-[1-9]\d{0,2}$/.test(f.findingId) &&
+      typeof f.advisoryId === 'string' && advisoryId.test(f.advisoryId) &&
+      typeof f.reportedFix === 'boolean' && githubPackageName(f.packageName) && githubPackageVersion(f.installedVersion) &&
+      (f.fixedVersion === null || githubPackageVersion(f.fixedVersion)) &&
+      f.reportedFix === (f.fixedVersion !== null || fixedVersions) &&
+      (!fixedVersions || f.fixedVersion === null && Array.isArray(f.fixedVersions) && f.fixedVersions.length >= 2 &&
+        f.fixedVersions.length <= 12 && f.fixedVersions.every(version => githubPackageVersion(version)) &&
+        new Set(f.fixedVersions).size === f.fixedVersions.length);
+  }
+  if (f.check !== 'secret' && f.check !== 'config') return false;
+  const prefix = f.check === 'secret' ? 'secret-' : 'config-';
+  return exact(f, ['check', 'findingId', 'severity', 'ruleId', 'line']) && f.severity === 'UNKNOWN' &&
+    typeof f.findingId === 'string' && f.findingId.startsWith(prefix) &&
+    /^[1-9]\d{0,2}$/.test(f.findingId.slice(prefix.length)) && githubRuleId(f.ruleId) &&
+    (f.line === null || githubLine(f.line));
+}
 
 // Reopened historical citations must satisfy the same data-only projection shape.
 // A valid SQLite/content hash alone does not authorize extra free text or raw evidence.
 export function safeHistoryFinding(value: unknown): boolean {
   if (!object(value) || !member(value.severity, severity)) return false;
   const f = value;
+  // Source finding ids are structurally distinct from image finding ids.
+  if (isGitHubSourceFindingId(f.findingId)) return safeGitHubSourceFinding(f);
   if (f.check === 'secret') return exact(f, ['check', 'findingId', 'severity', 'ruleId', 'line', 'evidenceRef']) &&
     f.severity === 'UNKNOWN' && matches(f.findingId, /^secret-\d{1,6}-\d{1,6}$/) &&
     matches(f.ruleId, /^rule-[a-f0-9]{16}$/) && matches(f.evidenceRef, /^result-\d{1,6}-secret-\d{1,6}$/) &&

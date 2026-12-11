@@ -32,7 +32,7 @@ function visibleText(element: HTMLElement) {
 }
 
 describe('friendly report: actionable before technical disclosure', () => {
-  it('high-risk finding explains significance and a next action without opening raw technical details', () => {
+  it('shows the reported version and severity once before the technical disclosure', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(() => {
@@ -49,8 +49,8 @@ describe('friendly report: actionable before technical disclosure', () => {
     expect(text).toContain(finding.packageName);
     expect(text).toContain(finding.cveId);
     expect(text).toContain('Высокая оценка');
-    expect(text).toContain('Следующий шаг.');
-    expect(text).toContain('Сверьте исправление с поставщиком: данные источников неполны или расходятся.');
+    expect(text).toContain('Версия исправления по отчёту');
+    expect(within(row).getAllByText(finding.fixedVersion!, { selector: 'dd' })).toHaveLength(1);
     expect(text).not.toContain(finding.findingId);
     expect(row.querySelectorAll('details[open]')).toHaveLength(0);
     expect(fetch).not.toHaveBeenCalled();
@@ -108,14 +108,13 @@ describe('friendly whole-report overview: published evidence, not loaded-page co
     expect(countCell('Возможные секреты')).toHaveTextContent('2 находки');
     expect(countCell('Состав образа')).toHaveTextContent('500 пакетов');
     expect(countCell('Настройки образа')).toHaveTextContent('Не запрашивалось');
-    expect(screen.getByText(/Итоги по всему отчёту/)).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Что осталось непроверенным' })).not.toBeInTheDocument();
     const actions = screen.getByRole('region', { name: 'Что требует внимания' });
     const items = within(actions).getAllByRole('listitem');
     expect(items).toHaveLength(2);
     expect(within(items[0]).getByRole('link', { name: 'Посмотреть возможные секреты' })).toBeVisible();
     expect(within(items[1]).getByRole('link', { name: 'Открыть пакеты и исправления' })).toBeVisible();
-    expect(items[0]).toHaveTextContent('Действующий ключ может дать посторонним доступ.');
-    expect(items[1]).toHaveTextContent('Начните с высоких и критических оценок.');
+    expect(items.every((item) => item.children.length === 1)).toBe(true);
     expect(actions).not.toHaveTextContent('срочно');
     expect(document.body).not.toHaveTextContent(published.scanId);
   });
@@ -148,7 +147,7 @@ describe('friendly whole-report overview: published evidence, not loaded-page co
     ).toEqual([coverageLink]);
     fireEvent.click(coverageLink);
     expect(onShowCoverage).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/Результаты неполны\./)).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Итоги проверки' })).toBeVisible();
   });
 
   it.each(['failed', 'unsupported', 'skipped', 'not_authorized'] as const)(
@@ -165,9 +164,8 @@ describe('friendly whole-report overview: published evidence, not loaded-page co
       expect(countCell('Уязвимости пакетов')).not.toHaveTextContent('0 находок');
       expect(countCell('Возможные секреты')).toHaveTextContent('Не запрашивалось');
       expect(screen.queryByRole('link', { name: 'Открыть пакеты и исправления' })).not.toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: 'Результаты неполны.' })).toBeVisible();
-      expect(screen.getAllByText('Результаты неполны.')).toHaveLength(1);
-      expect(screen.getByText(/отсутствие находок не гарантирует безопасность/)).toBeVisible();
+      expect(screen.getByRole('heading', { name: 'Итоги проверки' })).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Что осталось непроверенным' })).toBeVisible();
     },
   );
 
@@ -179,8 +177,8 @@ describe('friendly whole-report overview: published evidence, not loaded-page co
         secret: { check: 'secret', coverage: 'image', outcome: 'checked' },
       },
     });
-    expect(countCell('Возможные секреты')).toHaveTextContent('Количество пока неизвестно');
-    expect(screen.getByText(/Результаты неполны\./)).toBeVisible();
+    expect(countCell('Возможные секреты')).toHaveTextContent('Количество неизвестно');
+    expect(screen.getByRole('link', { name: 'Что осталось непроверенным' })).toBeVisible();
     rerender(
       <ScanReportOverview
         status={{
@@ -195,8 +193,8 @@ describe('friendly whole-report overview: published evidence, not loaded-page co
       />,
     );
     expect(countCell('Возможные секреты')).toHaveTextContent('0 находок');
-    expect(screen.getByRole('heading', { name: 'В выполненных проверках находок нет' })).toBeVisible();
-    expect(screen.getByText(/отсутствие находок не гарантирует безопасность/)).toBeVisible();
+    expect(countCell('Возможные секреты')).toHaveAttribute('data-result', 'zero');
+    expect(screen.queryByRole('link', { name: 'Что осталось непроверенным' })).not.toBeInTheDocument();
   });
 
   it('active durable outcomes never publish counts or static terminal recommendations before report publication', () => {
@@ -212,8 +210,8 @@ describe('friendly whole-report overview: published evidence, not loaded-page co
         checkedChecks: 1,
       },
     });
-    expect(countCell('Возможные секреты')).toHaveTextContent('Количество пока неизвестно');
+    expect(countCell('Возможные секреты')).toHaveTextContent('Количество неизвестно');
     expect(screen.queryByRole('region', { name: 'Что требует внимания' })).not.toBeInTheDocument();
-    expect(screen.getByText(/Итоговые количества пока неизвестны/)).toBeVisible();
+    expect(countCell('Возможные секреты')).toHaveAttribute('data-result', 'unknown');
   });
 });

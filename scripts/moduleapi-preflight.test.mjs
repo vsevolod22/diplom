@@ -11,7 +11,9 @@ import { moduleApiPreflightForTest as preflight } from './moduleapi-preflight.mj
 const KEY = 'synthetic_moduleapi_key_0123456789';
 const payload = key => Buffer.from(`MODULEAPI_ENABLED=false\nMODULE_API_KEY=${key}\n`);
 const bodyFor = id => Buffer.from(JSON.stringify({ object: 'list', data: [{ id }] }));
-const listedBody = bodyFor('gpt-5.4-mini');
+const MINI = 'gpt-5.4-mini';
+const LUNA = 'gpt-6-luna';
+const listedBody = bodyFor(MINI);
 const expectedSummary = { provider: 'ModuleAPI', httpStatus: null, modelListed: false,
   generationVerified: false, activated: false };
 const script = fileURLToPath(new URL('./moduleapi-preflight.mjs', import.meta.url));
@@ -97,9 +99,9 @@ function mockHttps({ body = listedBody, chunks = [body], status = 200, headers,
     state: () => ({ calls, ended, destroyed, cleared, options: captured }) };
 }
 
-async function probe(options) {
+async function probe(options, model = MINI) {
   const mock = mockHttps(options);
-  const result = await preflight.probeModels(Buffer.from(KEY), mock.dependencies);
+  const result = await preflight.probeModels(Buffer.from(KEY), model, mock.dependencies);
   assert.equal(mock.state().calls, 1);
   assert.equal(mock.state().cleared, 1);
   assert.ok(mock.state().destroyed >= 1);
@@ -111,6 +113,7 @@ test('import and default executable are inert, with a finite summary only', () =
     ['--input-type=module', '-e', `await import(${JSON.stringify(new URL('./moduleapi-preflight.mjs', import.meta.url).href)})`],
     [script],
     [script, '--check-model-access', '--url=https://untrusted.invalid'],
+    [script, '--check-model-access', '--model=gpt-6-luna-preview'],
     [script, '--help'],
   ]) {
     const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 5000,
@@ -269,7 +272,7 @@ test('runtime guards run before any credential access; arbitrary CLI grants neve
     'NODE_TLS_REJECT_UNAUTHORIZED', 'NODE_EXTRA_CA_CERTS', 'SSLKEYLOGFILE', 'SSL_CERT_FILE', 'SSL_CERT_DIR']) {
     for (const value of ['', KEY]) {
       let reads = 0;
-      const out = await preflight.run(['--check-model-access'], { env: { [name]: value }, execArgv: [],
+      const out = await preflight.run(['--check-model-access', `--model=${LUNA}`], { env: { [name]: value }, execArgv: [],
         credentials() { reads++; throw new Error(KEY); }, probe() { assert.fail('no HTTPS'); } });
       assert.equal(reads, 0);
       assert.deepEqual(out, { code: 1, result: expectedSummary });
@@ -278,11 +281,18 @@ test('runtime guards run before any credential access; arbitrary CLI grants neve
   for (const [argv, execArgv] of [
     [[], []], [['--check-model-access', '--file=elsewhere'], []],
     [['--check-model-access', '--grant={"approved":true}'], []],
+    [['--check-model-access', '--model='], []],
+    [['--check-model-access', '--model=gpt-6-luna-preview'], []],
+    [['--check-model-access', '--model=gpt-6-luna\n'], []],
+    [['--check-model-access', `--model=${LUNA}`, `--model=${MINI}`], []],
+    [[`--model=${LUNA}`], []],
     [['--check-model-access=true'], []], [['--check-model-access'], ['--inspect']],
     [['--check-model-access'], ['--tls-keylog=elsewhere']],
   ]) {
+    let reads = 0;
     const out = await preflight.run(argv, { env: {}, execArgv,
-      credentials() { assert.fail('no credential access'); }, probe() { assert.fail('no HTTPS'); } });
+      credentials() { reads++; throw new Error(KEY); }, probe() { assert.fail('no HTTPS'); } });
+    assert.equal(reads, 0);
     assert.deepEqual(out.result, expectedSummary);
     assert.equal(out.code, argv.length === 0 ? 0 : 1);
   }
@@ -323,7 +333,7 @@ for (const [name, options] of [
 
 test('one absolute 15s deadline covers a stalled connection/body and is fail closed on late success', async () => {
   const mock = mockHttps({ stall: true });
-  const pending = preflight.probeModels(Buffer.from(KEY), mock.dependencies);
+  const pending = preflight.probeModels(Buffer.from(KEY), MINI, mock.dependencies);
   mock.timeout();
   assert.deepEqual(await pending, { ok: false, httpStatus: null, modelListed: false });
   await new Promise(resolve => queueMicrotask(resolve));
@@ -345,7 +355,7 @@ test('monotonic clock rejects overdue TLS, response and end even before timer di
 test('body stalls, request-close, upgrades and CONNECT are terminal, without retry', async () => {
   for (const event of ['timeout', 'close', 'upgrade', 'connect']) {
     const mock = mockHttps({ stall: true });
-    const pending = preflight.probeModels(Buffer.from(KEY), mock.dependencies);
+    const pending = preflight.probeModels(Buffer.from(KEY), MINI, mock.dependencies);
     await new Promise(resolve => queueMicrotask(resolve));
     assert.equal(mock.state().ended, 1);
     if (event === 'timeout') mock.timeout();
@@ -355,7 +365,7 @@ test('body stalls, request-close, upgrades and CONNECT are terminal, without ret
     assert.equal(mock.state().calls, 1);
   }
   const mock = mockHttps({ responseEvent: 'stalled' });
-  const pending = preflight.probeModels(Buffer.from(KEY), mock.dependencies);
+  const pending = preflight.probeModels(Buffer.from(KEY), MINI, mock.dependencies);
   await new Promise(resolve => setImmediate(resolve));
   mock.timeout();
   assert.deepEqual(await pending, { ok: false, httpStatus: 200, modelListed: false });
@@ -444,18 +454,38 @@ test('512 models accepted; 513 rejected; candidate is exact, not a versioned ali
   assert.deepEqual(alias.result, { ok: true, httpStatus: 200, modelListed: false });
 });
 
+test('explicit Luna checks only the exact selected model from the fixed metadata endpoint', async () => {
+  for (const id of [LUNA, MINI, 'gpt-6-luna-preview']) {
+    const key = Buffer.from(KEY);
+    const out = await preflight.run(['--check-model-access', `--model=${LUNA}`], {
+      env: { MODULEAPI_MODEL: MINI }, execArgv: [], credentials: () => key,
+      async probe(receivedKey, model) {
+        assert.equal(receivedKey, key);
+        assert.equal(model, LUNA);
+        const { result, mock } = await probe({ body: bodyFor(id) }, model);
+        assert.equal(mock.state().options.path, '/v1/models');
+        return result;
+      },
+    });
+    const modelListed = id === LUNA;
+    assert.deepEqual(out, { code: modelListed ? 0 : 1, result: { ...expectedSummary, httpStatus: 200, modelListed } });
+    assert.ok(key.every(byte => byte === 0));
+  }
+});
+
 test('full run prints no provider strings, status errors or credential material; memory cleared best effort', async () => {
   for (const mode of ['listed', 'unlisted', 'unauthorized', 'provider-error', 'read-error', 'probe-error']) {
     let key;
     const out = await preflight.run(['--check-model-access'], {
-      env: { MODULE_API_KEY: 'ignored-ambient-value', MODULEAPI_ENABLED: 'true', HOME: '/ignored' }, execArgv: [],
+      env: { MODULE_API_KEY: 'ignored-ambient-value', MODULEAPI_ENABLED: 'true', MODULEAPI_MODEL: LUNA, HOME: '/ignored' }, execArgv: [],
       credentials() {
         if (mode === 'read-error') throw new Error(KEY);
         key = Buffer.from(KEY);
         return key;
       },
-      async probe(receivedKey) {
+      async probe(receivedKey, model) {
         assert.equal(receivedKey, key);
+        assert.equal(model, MINI);
         if (mode === 'probe-error') throw new Error(KEY);
         const options = mode === 'unlisted' ? { body: bodyFor(KEY) } :
           mode === 'unauthorized' ? { authorized: false } :

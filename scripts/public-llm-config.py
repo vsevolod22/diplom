@@ -18,6 +18,7 @@ KEY_NAME = "openrouter.key"
 CONFIG_NAME = "llm.env"
 OPENAI_CONFIG_NAME = "openai-deployment.json"
 MODULEAPI_CONFIG_NAME = "moduleapi-deployment.json"
+NODE_VALIDATOR_PATH = "/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]{16,512}", re.ASCII)
 # Explicit operator-selected Dots replacement: no-training is NOT no-storage/ZDR.
 # Reported metadata: NVIDIA training=true conflicts with API data_collection=deny;
@@ -395,7 +396,7 @@ def prepare_openai():
     try:
         result = subprocess.run(['node', str(root / 'scripts/public-openai-config.mjs')],
                                 input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                cwd=root, env={'PATH': '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'},
+                                 cwd=root, env={'PATH': NODE_VALIDATOR_PATH},
                                 timeout=10, check=False)
         if result.returncode != 0 or not result.stdout or len(result.stdout) > 16384:
             raise Refusal('OpenAI descriptor refused; no values printed.')
@@ -409,7 +410,7 @@ def prepare_openai():
 
 
 def prepare_moduleapi():
-    """Explicit protected nonsecret v7 descriptor; no secret or installed config reads."""
+    """Install a v7 descriptor with an explicit supported model and rates, without replacing an existing file."""
     payload = sys.stdin.buffer.read(16385)
     if not payload or len(payload) > 16384:
         raise Refusal('ModuleAPI descriptor refused; no values printed.')
@@ -420,7 +421,7 @@ def prepare_moduleapi():
     try:
         result = subprocess.run(['node', str(root / 'scripts/moduleapi-deployment-descriptor.mjs'), '--normalize'],
                                 input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                cwd=root, env={'PATH': '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'},
+                                 cwd=root, env={'PATH': NODE_VALIDATOR_PATH},
                                 timeout=10, check=False)
         if result.returncode != 0 or not result.stdout or len(result.stdout) > 16384:
             raise Refusal('ModuleAPI descriptor refused; no values printed.')

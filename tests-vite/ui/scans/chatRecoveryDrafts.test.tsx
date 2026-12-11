@@ -21,6 +21,7 @@ import {
   turnId,
 } from './llmChatFixtures';
 import { publicChatApi, unknownPublicMetadata } from './publicLlmFixtures';
+import { findErrorToast, getErrorToast, mountAiToasts, queryErrorToast } from './aiToasts';
 
 // Legacy decision-state regressions exercise the real keyed controller through an
 // explicit test-only probe, not a claim that these removed controls exist in ChatView.
@@ -55,6 +56,7 @@ const paidDisclosure = {
 } as const;
 
 beforeEach(() => {
+  mountAiToasts();
   vi.stubGlobal('crypto', webcrypto);
   localStorage.clear();
   sessionStorage.clear();
@@ -137,7 +139,7 @@ it.each(['public', 'legacy'] as const)(
     expect(read).toHaveBeenCalledTimes(1);
     expect(screen.getByText(savedQuestion)).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Вопрос · ошибка' })).toBeVisible();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(queryErrorToast()).not.toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Состояние подключения чата' })).toHaveTextContent(
       'Не удалось проверить готовность чата',
     );
@@ -206,7 +208,7 @@ it.each(['public', 'legacy'] as const)(
       vi.spyOn(client, 'readiness').mockRejectedValue(new ChatError(code));
       const view = mount();
       await settled();
-      expect(screen.getByRole('alert')).toBeVisible();
+      expect(await findErrorToast()).toBeInTheDocument();
       expect(screen.queryByText(savedQuestion)).not.toBeInTheDocument();
       expect(screen.queryByLabelText('Текст решения')).not.toBeInTheDocument();
       question();
@@ -240,7 +242,8 @@ it.each(['public', 'legacy'] as const)(
     expect(screen.queryByText(savedQuestion)).not.toBeInTheDocument();
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(readinessSignal.aborted).toBe(true);
-    expect(screen.getByRole('alert')).toHaveTextContent('Обновление истории остановлено');
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    expect(getErrorToast()).toHaveTextContent('Обновление истории остановлено');
     expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false');
     expect(screen.getByRole('button', { name: 'Повторить загрузку' })).toBeEnabled();
     await act(async () => rejectReadiness(new ChatError('TIMEOUT')));
@@ -265,7 +268,7 @@ it.each(['refresh', 'chat'] as const)(
       fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
     }
     await settled();
-    expect(screen.getByRole('alert')).toBeVisible();
+    expect(await findErrorToast()).toBeVisible();
     expect(screen.queryByRole('checkbox', { name: sourceName })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Текст решения')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
@@ -291,7 +294,7 @@ it.each(['epoch', 'policy'] as const)(
     else api.policy = { ...api.policy, policyVersion: 'd'.repeat(64) };
     reconnect();
     await settled();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(queryErrorToast()).not.toBeInTheDocument();
     expect(screen.getByLabelText('Текст решения')).toHaveValue(decisionDraft);
     expect(selectedSource()).not.toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить решение' }));
@@ -315,7 +318,7 @@ it('same-policy refresh drops a selected finding absent from the newly verified 
   });
   reconnect();
   await settled();
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(queryErrorToast()).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: sourceName })).not.toBeInTheDocument();
   expect(
     screen.getByRole('checkbox', { name: 'rule-0000000000000000 · Секреты · secret-0-2' }),
@@ -366,7 +369,7 @@ it('public readiness timeout on refresh preserves a decision selection after unc
   await settled();
   expect(readiness).toHaveBeenCalledTimes(1);
   expect(api.requests.filter((request) => request.path.endsWith('/readiness'))).toHaveLength(1);
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(queryErrorToast()).not.toBeInTheDocument();
   question();
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeEnabled();
   details();
@@ -383,7 +386,7 @@ it('public readiness timeout on refresh preserves a decision selection after unc
   expect(readiness).toHaveBeenCalledTimes(2);
   expect(read).toHaveBeenCalledTimes(2);
   expect(transport.results).toHaveBeenCalledTimes(4);
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(queryErrorToast()).not.toBeInTheDocument();
   expect(screen.getByLabelText('Текст решения')).toHaveValue(decisionDraft);
   expect(selectedSource()).toBeChecked();
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
@@ -422,7 +425,7 @@ it('same-ID source content change revokes the selected finding without losing th
   });
   reconnect();
   await settled();
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(queryErrorToast()).not.toBeInTheDocument();
   expect(screen.getByLabelText('Текст решения')).toHaveValue(decisionDraft);
   const changedSource = screen.getByRole('checkbox', {
     name: 'rule-1111111111111111 · Секреты · secret-0-1',

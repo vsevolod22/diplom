@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
 import { ReportSourceLink } from '@/features/report-sources';
@@ -500,6 +501,7 @@ it('query error retaining identical data after tab and category reveal fences th
 });
 
 it('recoverable stale status removes AI navigation and leaves retained scanner controls disabled', async () => {
+  const notify = vi.spyOn(toast, 'error');
   const view = mount();
   const ai = await explanation();
   const sources = within(ai).getByLabelText('Источники абзаца 1');
@@ -519,10 +521,6 @@ it('recoverable stale status removes AI navigation and leaves retained scanner c
   const select = screen.getByRole('combobox', { name: filterName });
   expect(select).toBeVisible();
   expect(select).toBeDisabled();
-  expect(
-    screen
-      .getAllByRole('alert')
-      .some((alert) => /последн|устар|не удалось обнов|актуальност/i.test(alert.textContent ?? '')),
-  ).toBe(true);
+  expect(notify).toHaveBeenCalledWith('Не удалось обновить статус.', expect.any(Object));
   assertNoDispatch();
 });

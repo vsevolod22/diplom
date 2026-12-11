@@ -1,4 +1,4 @@
-import { createModuleApiPolicy, MODULEAPI_MODEL, type ModuleApiPolicy, type ModuleApiPrompts } from './moduleapi-policy.js';
+import { createModuleApiPolicy, isModuleApiModel, type ModuleApiPolicy, type ModuleApiPrompts } from './moduleapi-policy.js';
 import { moduleApiKeyEnvironmentReady, type ModuleApiEnvironment } from './moduleapi-key-environment.js';
 
 export type ModuleApiServerConfiguration = Readonly<{
@@ -24,7 +24,9 @@ function positive(env: ModuleApiEnvironment, name: string, max = Number.MAX_SAFE
 // This parses server config only: it never reads the key, creates a provider or dials.
 export function readModuleApiEnvironment(prompts: ModuleApiPrompts, env: ModuleApiEnvironment = process.env): ModuleApiServerConfiguration | null {
   try {
-    if (env.MODULEAPI_ENABLED !== 'true' || env.MODULEAPI_MODEL !== MODULEAPI_MODEL ||
+    if (env.MODULEAPI_ENABLED !== 'true') return null;
+    const model = env.MODULEAPI_MODEL;
+    if (!isModuleApiModel(model) ||
         env.MODULEAPI_ROUTING_APPROVED !== 'true' || env.MODULEAPI_RETENTION !== 'unknown') return null;
     const monetaryLimit = env.MODULEAPI_MONETARY_LIMIT;
     if (monetaryLimit !== 'capped' && monetaryLimit !== 'uncapped') return null;
@@ -40,7 +42,7 @@ export function readModuleApiEnvironment(prompts: ModuleApiPrompts, env: ModuleA
     if (requestBudgetMicros !== null && (userBudgetMicros === null || scanBudgetMicros === null ||
         Math.min(userBudgetMicros, scanBudgetMicros) < requestBudgetMicros)) return null;
     const policy = createModuleApiPolicy({
-      enabled: true, model: MODULEAPI_MODEL, revision: env.MODULEAPI_POLICY_REVISION,
+      enabled: true, model, revision: env.MODULEAPI_POLICY_REVISION,
       routingApproved: true, retention: 'unknown',
       inputPriceMicrosPerMillion: positive(env, 'MODULEAPI_INPUT_PRICE_MICROS_PER_MILLION'),
       outputPriceMicrosPerMillion: positive(env, 'MODULEAPI_OUTPUT_PRICE_MICROS_PER_MILLION'),

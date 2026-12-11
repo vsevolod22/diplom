@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { ScanChatWidget } from '@/features/report-chat';
+import { ImageReportPdfButton } from '@/features/report-pdf';
 import { ScanSummaryPanel } from '@/features/report-summary';
 import {
   getStatusSnapshotGuard,
@@ -17,6 +18,7 @@ import {
 import { isActiveScanState } from '@/features/scan-status/state';
 import { ReportCoverage, ReportImageConfiguration } from '@/features/scans/report';
 import { reportCoverageIds, reportTabs } from '@/features/scans/report/navigation';
+import { ReportPageSessionExpiryContext } from '@/features/scans/report/pageSession';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { AdvisoryTranslationScope } from '@/features/advisory-translation';
 import { ScanShell } from '@/widgets/scan-shell';
@@ -27,12 +29,14 @@ import { ScanStatusAnnouncement } from '@/features/scans/ui/ScanStatusAnnounceme
 import { ScanProgressPanel } from '@/features/scans/ui/ScanProgressPanel/ScanProgressPanel';
 import { scanCheckLabels, scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 
+import { scanSession } from '@/shared/api/auth/scanSession';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
-import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
+import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanCoverage } from '@/shared/api/scans/scanTransport';
 import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { Alert } from '@/shared/ui/feedback/Alert';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import { TextLoadingSkeleton } from '@/shared/ui/loading/TextLoadingSkeleton';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { ScanReportOverview } from './detail/ScanReportOverview/ScanReportOverview';
@@ -42,11 +46,11 @@ import { ReportPanel } from './detail/ReportPanel/ReportPanel';
 import { ScanCancellationControls } from './detail/ScanCancellationControls/ScanCancellationControls';
 import { ScanDetailHeader, ScanDetailStatus } from './detail/ScanDetailHeader/ScanDetailHeader';
 import { ScanFindingsSection } from './detail/ScanFindingsSection/ScanFindingsSection';
-import { ScanCancelledNotice, ScanTechnicalDetails } from './detail/ScanTechnicalDetails/ScanTechnicalDetails';
+import { ScanTechnicalDetails } from './detail/ScanTechnicalDetails/ScanTechnicalDetails';
 import { useReportNavigation } from './detail/useReportNavigation';
 import { canCancelScanState, useScanCancellation } from './detail/useScanCancellation';
 import { parseScanReportEvidence } from '@/features/saved-report/evidence';
-import { pinnedTarget } from '@/features/saved-report/target';
+import { isSavedScan, pinnedTarget } from '@/features/saved-report/target';
 import './scan-detail-a1.css';
 import '@/features/scans/scan-journey-motion.css';
 
@@ -91,6 +95,28 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   const scan = useQuery(
     statusQueryOptions({ queryClient, scanQueryKey, scanId, transport, snapshotGuard, demo, enabled }),
   );
+  const [reportSessionExpired, setReportSessionExpired] = useState(false);
+  const snapshot = scan.data;
+  const onReportSessionExpired = useCallback(
+    (error: ScanAccessError) => {
+      if (demo || live?.transport.kind !== 'live' || !snapshot || snapshotGuard.accessFailure) return;
+      const { generation, subject } = scanSession();
+      if (generation !== live.scope[1] || subject !== live.scope[2]) return;
+
+      const key = scanStatusQueryKey(false, live.scope, scanId);
+      const query = queryClient.getQueryCache().find({ queryKey: key, exact: true });
+      if (!query || query.meta?.statusSnapshotGuard !== snapshotGuard || query.state.data !== snapshot) return;
+
+      snapshotGuard.accessFailure = error;
+      snapshotGuard.retainable = false;
+      void queryClient.cancelQueries({ queryKey: key, exact: true });
+      // Revoke the status proof synchronously, including for a pending full SBOM read.
+      void queryClient.invalidateQueries({ queryKey: key, exact: true, refetchType: 'none' });
+      setReportSessionExpired(true);
+    },
+    [demo, live, queryClient, scanId, snapshot, snapshotGuard],
+  );
+  const showStatusError = scan.isError || reportSessionExpired;
   const statusRequestPending = scan.fetchStatus !== 'idle';
   const loadingReport = scan.isPending && enabled;
   // With no data, a retry clears isError until it settles, but the query remembers the last failure.
@@ -105,9 +131,10 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     (button: HTMLButtonElement | null) => trackRemoval(button, () => statusHeading.current),
     [trackRemoval],
   );
-  useLayoutEffect(() => {
-    restoreFocus(enabled && !showStatusRetry);
-  }, [enabled, showStatusRetry, restoreFocus]);
+  const trackPdfButton = useCallback(
+    (button: HTMLButtonElement | null) => trackRemoval(button, () => statusHeading.current),
+    [trackRemoval],
+  );
 
   const staleSnapshot =
     scan.isRefetchError &&
@@ -119,6 +146,23 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
     !snapshotGuard.accessFailure &&
     scan.data?.scanId === scanId &&
     (scan.isSuccess || staleSnapshot);
+  useLayoutEffect(() => {
+    // Consume a focus handoff when the report (and its PDF action) is replaced by a denial.
+    restoreFocus(enabled && !showStatusRetry);
+  }, [enabled, showStatusRetry, restoreFocus, showSnapshot]);
+  useErrorToast(showStatusError
+    ? reportSessionExpired ? 'Доступ к отчёту утрачен.'
+      : staleSnapshot ? 'Не удалось обновить статус.'
+        : 'Не удалось загрузить отчёт.'
+    : null);
+  const cancelError = cancellation.error;
+  const showCancelError = showSnapshot && cancellation.isError &&
+    scan.data?.state !== 'cancelling' && scan.data?.state !== 'cancelled';
+  useErrorToast(!showCancelError ? null : cancelError instanceof ScanAccessError
+    ? cancelError.status === 401 ? 'Сессия недействительна. Войдите заново.' : 'Нет доступа к отмене.'
+    : cancelError instanceof ScanHttpError && [400, 409].includes(cancelError.status)
+      ? 'Отмена отклонена.'
+      : 'Отмена не подтверждена.');
   const checkSnapshot = showSnapshot && scan.data ? scanCheckSnapshot(scan.data) : undefined;
   const vulnEntry = checkSnapshot?.entries.find((entry) => entry.check === 'vuln');
   const report = useQuery({
@@ -132,7 +176,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   const showSummary = tabbedReport && !demo && !!live;
   const showChat = !demo && !!live && showSnapshot && !staleSnapshot && !active;
 
-  const realtime = useScanStatusHints({ demo, active, transport, queryClient, scanId, scope });
+  useScanStatusHints({ demo, active, transport, queryClient, scanId, scope });
 
   const reportData = demo && scan.isSuccess && report.isSuccess ? report.data : undefined;
   const pendingChecks = demo
@@ -196,28 +240,19 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
         scanId={scanId}
         terminalProgress={!active ? (
           <details className="scan-a1__technical scan-a1__terminal-progress">
-            <summary>Подробности · ход завершённой проверки</summary>
+            <summary>Ход проверки</summary>
             <ScanProgressPanel scan={scan.data} />
           </details>
         ) : null}
         cancellation={
           <ScanCancellationControls
             canCancel={!demo && transport.capabilities.cancel && canCancelScanState(scan.data.state)}
-            state={scan.data.state}
             staleSnapshot={staleSnapshot}
             pending={cancellation.isPending}
-            failed={cancellation.isError}
-            error={cancellation.error}
-            statusFetching={scan.isFetching}
             onCancel={() => cancellation.mutate(scanId)}
-            onCheckStatus={() => void scan.refetch({ cancelRefetch: false })}
           />
         }
-      >
-        {!demo && scan.data.state === 'cancelled' ? (
-          <ScanCancelledNotice hasSavedResults={!!statusCoverage?.length} />
-        ) : null}
-      </ScanTechnicalDetails>
+      />
     ) : null;
 
   const chatLink = showChat ? (
@@ -240,25 +275,21 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
           headingRef={statusHeading}
           snapshot={showSnapshot ? scan.data : undefined}
           loadingReport={loadingReport}
+          actions={showSnapshot && scan.data && isSavedScan(scan.data) ? (
+            <ImageReportPdfButton
+              status={scan.data}
+              transport={transport}
+              demo={demo}
+              scope={scope}
+              onAccessLost={onReportSessionExpired}
+              buttonRef={trackPdfButton}
+            />
+          ) : null}
         >
           {showSnapshot && scan.data ? (
             <ScanDetailStatus
               state={scan.data.state}
               active={active}
-              realtimeLabel={
-                !demo
-                  ? active
-                    ? {
-                        connecting: 'SSE: подключаемся; статус обновляется через GET',
-                        connected: 'SSE: подключён; этап подтверждается GET',
-                        reconnecting: 'SSE: переподключение; статус обновляется через GET',
-                        polling: 'SSE: недоступен; статус обновляется через GET',
-                      }[realtime]
-                    : scan.data.state === 'cancelled'
-                      ? 'Скан отменён; realtime остановлен'
-                      : 'Скан завершён; realtime остановлен'
-                  : undefined
-              }
             >
               {active ? <ScanProgressPanel scan={scan.data} /> : null}
             </ScanDetailStatus>
@@ -271,7 +302,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
         {!enabled ? (
           <Alert tone="neutral">
             <Link to="/login" className="font-bold underline">
-              Войдите, чтобы открыть доступный вам отчёт
+              Войдите, чтобы открыть отчёт
             </Link>
             .
           </Alert>
@@ -284,15 +315,9 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
             </div>
           </>
         ) : null}
-        {scan.isError || showStatusRetry ? (
-          <Alert role={scan.isError ? 'alert' : undefined} tone={scan.isError ? 'danger' : 'neutral'}>
-            {scan.isError ? (
-              <p>
-                {staleSnapshot && showSnapshot
-                  ? 'Не удалось обновить статус. Показан последний подтверждённый снимок. Отмена и действия с отчётом недоступны до успешного обновления.'
-                  : 'Не удалось получить данные скана. Его существование и доступность не подтверждены.'}
-              </p>
-            ) : null}
+        {staleSnapshot || showStatusRetry ? (
+          <div className="scan-a1__status-recovery">
+            {staleSnapshot ? <p className="scan-a1__muted">Последние подтверждённые данные</p> : null}
             {showStatusRetry ? (
               <GuardedButton
                 ref={trackStatusRetry}
@@ -304,7 +329,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                 {statusRequestPending ? 'Получаем статус…' : 'Обновить статус'}
               </GuardedButton>
             ) : null}
-          </Alert>
+          </div>
         ) : null}
         {!demo &&
         live?.scope[2] &&
@@ -367,16 +392,19 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                 >
                   <AdvisoryTranslationScope
                     status={!demo && live && !staleSnapshot && !active ? scan.data : null}
+                    visible={!tabbedReport || activeTab === 'findings'}
                   >
-                    <ScanReportSections
-                      status={scan.data}
-                      transport={transport}
-                      scope={scope}
-                      demo={demo}
-                      filter={filter}
-                      findingsVisible={!tabbedReport || activeTab === 'findings'}
-                      onResetFilter={() => changeFilter('all')}
-                    />
+                    <ReportPageSessionExpiryContext.Provider value={onReportSessionExpired}>
+                      <ScanReportSections
+                        status={scan.data}
+                        transport={transport}
+                        scope={scope}
+                        demo={demo}
+                        filter={filter}
+                        findingsVisible={!tabbedReport || activeTab === 'findings'}
+                        onResetFilter={() => changeFilter('all')}
+                      />
+                    </ReportPageSessionExpiryContext.Provider>
                   </AdvisoryTranslationScope>
                 </ScanFindingsSection>
               </ReportPanel>
@@ -403,6 +431,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                     transport={transport}
                     reportLocation={location}
                     onNavigateSource={navigateSource}
+                    visible={!tabbedReport || activeTab === 'ai'}
                   />
                 </ReportPanel>
               ) : null}

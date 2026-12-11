@@ -1,4 +1,5 @@
 import type { LlmFinding } from '@/shared/api/scans/llmFindingContract';
+type CitedNameFinding = Pick<LlmFinding, 'check'> & { packageName?: string };
 
 const perlPackages = new Set(['perl', 'perl-base']);
 const zlibPackages = new Set(['zlib', 'zlib1g']);
@@ -10,7 +11,7 @@ function uniquePackage(names: Set<string>, family: Set<string>) {
 }
 
 /** Display repair for known aliases; never substitute a name not present in this text's citations. */
-export function clarifyCitedPackageNames(text: string, findings: readonly (LlmFinding | undefined)[]) {
+export function clarifyCitedPackageNames(text: string, findings: readonly (CitedNameFinding | undefined)[]) {
   if (!/[пз]/i.test(text) || /`{3,}|~{3,}/.test(text)) return text;
   const names = new Set<string>();
   for (const finding of findings) {

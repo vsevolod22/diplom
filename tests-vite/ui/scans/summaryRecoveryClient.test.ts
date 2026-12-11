@@ -357,11 +357,11 @@ describe('summary POST failure diagnostics', () => {
   });
 
   it.each([
-    ['LLM_HISTORY_CONFLICT', 'Конфликт сохранения'],
-    ['LLM_HISTORY_CAPACITY', 'Хранилище ИИ-отчётов и истории заполнено'],
+    ['LLM_HISTORY_CONFLICT', 'Разбор не сохранён'],
+    ['LLM_HISTORY_CAPACITY', 'Хранилище ИИ-разборов заполнено'],
     ['LLM_STALE_POLICY', 'Условия ИИ-разбора изменились'],
     ['LLM_STALE_REPORT', 'Версия отчёта изменилась'],
-    ['LLM_CONTEXT_LIMIT', 'не помещаются в допустимый контекст модели'],
+    ['LLM_CONTEXT_LIMIT', 'не помещаются в контекст модели'],
     ['LLM_NO_EVIDENCE', 'недостаточно находок'],
   ])('explains the specific server rejection %s rather than guessing from HTTP 409', (code, explanation) => {
     const message = summaryErrorMessage(new SummaryError(code, 409));
@@ -371,7 +371,7 @@ describe('summary POST failure diagnostics', () => {
 
   it('does not invent a precise cause for an unrecognized HTTP 409', () => {
     const message = summaryErrorMessage(new SummaryError('PRIVATE_SERVER_TEXT', 409));
-    expect(message).toContain('Точная причина не подтверждена');
+    expect(message).toContain('Точная причина неизвестна');
     expect(message).not.toMatch(/PRIVATE_SERVER_TEXT|Хранилище.*заполнено/);
   });
 
@@ -429,14 +429,9 @@ describe('summary POST failure diagnostics', () => {
       expect(error).toMatchObject({ code: 'LLM_PROVIDER_UNAVAILABLE', httpStatus: 502,
         diagnostic: { providerStatus: 429, phase: 'headers', reason: 'http_error' } });
       const message = summaryErrorMessage(error);
-      expect(message).toContain('Провайдер ИИ ограничил запрос (HTTP 429)');
-      expect(message).toContain('точная причина не подтверждена');
-      expect(message).toContain('не означает, что локальный бюджет вашего аккаунта исчерпан');
-      expect(message).toContain('Автоматического повтора нет');
-      expect(message).toContain('Отчёт сканеров доступен');
-      if (providerErrorCode && providerErrorCode !== 'private-provider-code')
-        expect(message).toContain(`Код провайдера: ${providerErrorCode}.`);
-      else expect(message).not.toContain('Код провайдера:');
+      expect(message).toContain('Провайдер ИИ ограничил запрос.');
+      expect(message).toContain('не означает, что бюджет аккаунта исчерпан');
+      expect(message).not.toMatch(/HTTP 429|Код провайдера:/);
       expect(message).not.toMatch(/private-provider-code|LLM_SUMMARY_MISSING/);
       expect(fetcher).toHaveBeenCalledTimes(1);
     },
@@ -676,8 +671,8 @@ describe('legacy owner summary capabilities and unsupported report contract', ()
     await expect(createSummaryClient(scanSession(), fetcher).summary({ ...disabled, unavailableReason: 'LLM_SUMMARY_UNSUPPORTED_REPORT' }, signal(), 'explicit'))
       .rejects.toMatchObject({ code: 'LLM_SUMMARY_UNSUPPORTED_REPORT' });
     expect(fetcher).not.toHaveBeenCalled();
-    expect(summaryErrorMessage(new SummaryError('LLM_SUMMARY_UNSUPPORTED_REPORT'))).toBe('ИИ-разбор недоступен для этого формата отчёта. Исходные результаты сканирования доступны ниже.');
-    expect(summaryErrorMessage(new SummaryError('LLM_CONFIGURATION_UNAVAILABLE'))).toBe('ИИ-разбор сейчас недоступен. Отчёт сканеров доступен.');
+    expect(summaryErrorMessage(new SummaryError('LLM_SUMMARY_UNSUPPORTED_REPORT'))).toBe('ИИ-разбор недоступен для этого формата. Откройте «Находки и исправления».');
+    expect(summaryErrorMessage(new SummaryError('LLM_CONFIGURATION_UNAVAILABLE'))).toBe('ИИ-разбор не настроен. Обратитесь к оператору.');
   });
 });
 

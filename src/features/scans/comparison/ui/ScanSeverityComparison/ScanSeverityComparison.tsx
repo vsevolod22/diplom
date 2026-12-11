@@ -3,9 +3,9 @@ import { compareSeverityEvidence, type VulnRow } from '../../analysis';
 
 const sourceLabel = (source: string) => (source === 'unknown' ? 'неизвестный источник' : source);
 const sourceObservations = {
-  changed: 'Сохранённые наборы источников различаются.',
-  same: 'Сохранённый набор источников совпадает.',
-  unknown: 'Нет подтверждённых данных для сравнения наборов источников.',
+  changed: 'Наборы источников различаются.',
+  same: 'Наборы источников совпадают.',
+  unknown: 'Недостаточно данных для сравнения источников.',
 };
 
 function SeveritySide({ side, row }: { side: 'A' | 'B'; row: VulnRow }) {
@@ -39,12 +39,12 @@ function SeveritySide({ side, row }: { side: 'A' | 'B'; row: VulnRow }) {
         ) : (
           <p>
             {evidence?.advisoryState === 'omitted'
-              ? 'Оценки по источникам не включены из-за ограничения объёма отчёта.'
-              : 'Нет доступных оценок или векторов по источникам.'}
+              ? 'Оценки по источникам опущены из-за лимита отчёта.'
+              : 'Нет оценок или векторов по источникам.'}
           </p>
         )}
         {evidence?.advisoryState === 'available' && evidence.limited ? (
-          <p>Отчёт отмечает ограничения данных по источникам.</p>
+          <p>Данные по источникам неполные.</p>
         ) : null}
       </dd>
     </div>
@@ -57,7 +57,7 @@ export function ScanSeverityComparison({ before, after }: { before: VulnRow; aft
 
   return (
     <section className="scan-compare-severity" aria-labelledby={headingId}>
-      <h5 id={headingId}>Что изменилось в оценке: {before.cveId}</h5>
+      <h5 id={headingId}>Оценки по источникам: {before.cveId}</h5>
       <dl className="scan-compare-severity__sides">
         <SeveritySide side="A" row={before} />
         <SeveritySide side="B" row={after} />
@@ -65,10 +65,9 @@ export function ScanSeverityComparison({ before, after }: { before: VulnRow; aft
       <p>
         {sourceObservations[observation.sources]}{' '}
         {observation.valuesDiffer
-          ? 'Есть различия в сохранённых значениях по одному и тому же источнику.'
-          : 'Изменение значений по одному и тому же источнику не подтверждено.'}
+          ? 'У одного источника значения различаются.'
+          : 'Различия в значениях одного источника не подтверждены.'}
       </p>
-      <p>По сохранённым данным нельзя установить, почему сканер выбрал итоговую оценку.</p>
     </section>
   );
 }

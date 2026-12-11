@@ -18,7 +18,7 @@ try {
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(`http://127.0.0.1:${port}/demo/scans`);
-      await page.getByText('library/alpine:latest (демо)', { exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'library/alpine:latest', exact: true }).waitFor();
       await assertNoOverflow(page, 'demo/list');
       await page
         .getByRole('link', { name: /Новый скан/ })
@@ -42,7 +42,7 @@ try {
         await page.getByRole('button', { name: 'Сбросить фильтр' }).click();
       }
       await page.getByRole('link', { name: 'К списку' }).click();
-      await page.getByText('library/alpine:latest (демо)', { exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'library/alpine:latest', exact: true }).waitFor();
       await page.goto(`http://127.0.0.1:${port}/scans`);
       await page.getByText(/Список недоступен: GET/).waitFor();
       await assertNoOverflow(page, 'live/list');

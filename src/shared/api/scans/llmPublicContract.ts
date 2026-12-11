@@ -150,7 +150,11 @@ export const LEGACY_SCANNER_DISCLOSURE =
   'Sanitized scanner findings and coverage; no raw evidence or credentials.';
 export const REMEDIATION_SCANNER_DISCLOSURE =
   'Sanitized scanner findings, package names, installed and reported fixed versions, and coverage; no raw evidence or credentials.';
-export const scannerDisclosureData = z.enum([LEGACY_SCANNER_DISCLOSURE, REMEDIATION_SCANNER_DISCLOSURE]);
+export const SOURCE_SCANNER_DISCLOSURE =
+  'Sanitized GitHub source findings, package names, installed and reported fixed versions, scanner-provided impact summaries, and coverage; no raw evidence or credentials.';
+export const scannerDisclosureData = z.enum([
+  LEGACY_SCANNER_DISCLOSURE, REMEDIATION_SCANNER_DISCLOSURE, SOURCE_SCANNER_DISCLOSURE,
+]);
 /** New egress is supported only by the exact public remediation profile; legacy DTOs stay readable. */
 export function validScannerDisclosure(value: {
   data: string;
@@ -216,11 +220,14 @@ export const openAiDisclosureSchema = z.discriminatedUnion('monetaryLimit', [
 export type OpenAiDisclosure = z.infer<typeof openAiDisclosureSchema>;
 
 export const MODULEAPI_MODEL = 'gpt-5.4-mini';
+export const MODULEAPI_LUNA_MODEL = 'gpt-6-luna';
 export const MODULEAPI_COST_BASIS = 'moduleapi-server-estimated-configured-rates-not-invoice';
+// These are configured browser policy IDs, not aliases from raw provider responses.
+const moduleApiModelSchema = z.enum([MODULEAPI_MODEL, MODULEAPI_LUNA_MODEL]);
 const moduleApiDisclosureShape = {
   ...openAiDisclosureShape,
   provider: z.literal('ModuleAPI'),
-  model: z.literal(MODULEAPI_MODEL),
+  model: moduleApiModelSchema,
   retention: z.literal('unknown'),
   tariffVerified: z.literal(false),
   costBasis: z.literal(MODULEAPI_COST_BASIS),
@@ -361,7 +368,7 @@ export const moduleApiReadinessShape = {
   costBasis: z.literal(MODULEAPI_COST_BASIS),
   provider: z.strictObject({
     name: z.literal('ModuleAPI'),
-    model: z.literal(MODULEAPI_MODEL).nullable(),
+    model: moduleApiModelSchema.nullable(),
     status: z.enum(['configured-unprobed', 'configuration-unavailable']),
     liveVerified: z.literal(false),
     retention: z.literal('unknown'),
@@ -372,7 +379,7 @@ export const moduleApiReadinessShape = {
 };
 export function validModuleApiReadiness(value: z.infer<z.ZodObject<typeof moduleApiReadinessShape>>) {
   const configured = value.provider.status === 'configured-unprobed';
-  if (configured !== (value.provider.model === MODULEAPI_MODEL)) return false;
+  if (configured !== (value.provider.model !== null)) return false;
   const expected: typeof value.blockers = [];
   if (!configured) expected.push('configuration-required');
   if (value.credential !== 'environment-valid') expected.push('environment-key-required');

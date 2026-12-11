@@ -8,9 +8,9 @@
   min-width: 0;
   min-height: 48px;
   padding: 10px 12px;
-  border: 1px solid var(--report-control-line, #696078);
+  border: 1px solid var(--report-control-line, var(--wb-control, #696078));
   border-radius: 10px;
-  background: var(--a1-surface, #211f34);
+  background: var(--a1-surface, var(--wb-canvas, #211f34));
   color: var(--a1-ink, #faf8ff);
   font: inherit;
   text-align: left;

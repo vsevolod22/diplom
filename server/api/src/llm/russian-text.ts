@@ -40,10 +40,28 @@ export function russianHumanTextFailure(text: string, reference: string,
   return Object.freeze({ reason: latin && otherScript ? 'mixed' : latin ? 'residual_latin' : 'residual_other_script',
     tokenClass: first && classify ? classify(prose, first.index) : 'indeterminate' });
 }
-export const advisoryIdentifiers = (text: string): string[] => [...new Set(text.match(/\b(?:CVE|TEMP|DLA)-[A-Za-z0-9-]+/gi) ?? [])].sort();
+export const advisoryIdentifiers = (text: string): string[] =>
+  [...new Set(text.match(/\b(?:CVE|GHSA|TEMP|DLA)-[A-Za-z0-9-]+/gi) ?? [])].sort();
 export function groundedIdentifiers(text: string, reference: unknown): boolean {
   return advisoryGroundingWitness(text, reference) === undefined;
 }
+export function sourceReportHumanText(text: string,
+  findings: readonly { advisoryId?: unknown; packageName?: unknown; installedVersion?: unknown;
+    fixedVersion?: unknown; fixedVersions?: unknown }[]): boolean {
+  const tokens = new Set<string>();
+  for (const finding of findings) {
+    for (const value of [finding.advisoryId, finding.packageName, finding.installedVersion,
+      finding.fixedVersion, ...(Array.isArray(finding.fixedVersions) ? finding.fixedVersions : [])])
+      if (typeof value === 'string' && value) tokens.add(value);
+  }
+  let prose = text;
+  for (const token of [...tokens].sort((a, b) => b.length - a.length)) {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    prose = prose.replace(new RegExp(`(?<![\\p{L}\\p{N}_./@:+-])${escaped}(?=$|[\\s.,;:!?«»—–\\-)])`, 'gu'), ' ');
+  }
+  return russianHumanText(prose, JSON.stringify(findings));
+}
+
 export function advisoryGroundingWitness(text: string, reference: unknown): GroundingWitness | undefined {
   const allowed = new Set(advisoryIdentifiers(JSON.stringify(reference)));
   // Preserve the existing sorted-unique check order, not textual occurrence order.

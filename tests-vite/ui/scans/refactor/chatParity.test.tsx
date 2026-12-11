@@ -5,6 +5,7 @@ import { StrictMode } from 'react';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel/ScanChatPanel';
 import { ScanChatWidget } from '@/features/report-chat';
@@ -14,9 +15,11 @@ import { createChatClient, type ChatClient } from '@/shared/api/scans/llmChatCli
 import { usageSchema } from '@/shared/api/scans/llmUsageClient';
 import { MODULEAPI_COST_BASIS, MODULEAPI_MODEL, moduleApiDisclosureSchema } from '@/shared/api/scans/llmPublicContract';
 import { binding, chatApi, context, history, json, reply, source, sourceTransport, status, turnId, usage } from '../llmChatFixtures';
+import { findErrorToast, mountAiToasts, queryErrorToast } from '../aiToasts';
 import { lifetimeContext, lifetimeUsage } from '../lifetimeBudgetFixtures';
 
 beforeEach(() => {
+  mountAiToasts();
   localStorage.clear();
   sessionStorage.clear();
   transitionScanSession('parity-owner', new QueryClient(), true);
@@ -58,7 +61,11 @@ function setup(options: { widget?: boolean; intercept?: typeof fetch; historical
   const client = createChatClient(scanSession(), fetcher);
   const navigate = vi.fn(() => true);
   const Component = options.widget ? ScanChatWidget : ScanChatPanel;
-  const view = render(<Component status={status} transport={transport} client={client} onNavigateSource={navigate} />);
+  const view = render(
+    <MemoryRouter>
+      <Component status={status} transport={transport} client={client} onNavigateSource={navigate} />
+    </MemoryRouter>,
+  );
   return { api, trace, transport, client, navigate, view };
 }
 
@@ -132,7 +139,7 @@ it('characterizes UTF-8, one explicit send, source navigation and privacy-only d
   expect(count).toBeVisible();
   expect(count).toHaveTextContent('2049 / 2048 байт UTF-8');
   expect(feedback).toHaveAttribute('aria-live', 'polite');
-  expect(feedback).toHaveTextContent(/2048/);
+  expect(feedback).toHaveTextContent(/Сократите его минимум на 1 байт/);
   expect(editor).toHaveAccessibleDescription(/2049 \/ 2048 байт UTF-8.*Текст слишком длинный/);
   expect(send).toHaveAccessibleDescription(/Текст слишком длинный/);
 
@@ -142,7 +149,7 @@ it('characterizes UTF-8, one explicit send, source navigation and privacy-only d
   expect(feedback).toBeEmptyDOMElement();
   expect(count).toHaveAttribute('hidden');
   expect(send).toBeEnabled();
-  expect(editor).toHaveAccessibleDescription(/Shift\+Enter — новая строка.*Enter — согласие.*Без исходных свидетельств и ключей/);
+  expect(editor).toHaveAccessibleDescription(/Shift\+Enter — новая строка.*Отправка в OpenRouter · \$0/);
   expect(fixture.api.requests.every(request => request.init.method === 'GET')).toBe(true);
   fireEvent.click(send);
   await settled();
@@ -171,7 +178,7 @@ it('characterizes UTF-8, one explicit send, source navigation and privacy-only d
   trigger.focus();
   await user.keyboard('{Enter}');
   const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
-  expect(dialog).toHaveAccessibleDescription('Открытие окна ничего не отправляет.');
+  expect(dialog).toHaveAccessibleDescription('Покрытие отчёта, история и условия чата.');
   expect(dialog).toHaveTextContent(context.policyVersion!);
   expect(dialog).toHaveTextContent(binding.reportVersion);
   expect(dialog).toHaveTextContent(/История хранится на сервере.*без автоматического срока удаления/);
@@ -238,7 +245,7 @@ it('characterizes failed initial read and explicit GET-only retry without discar
   const editor = screen.getByRole('textbox', { name: 'Вопрос чату' });
   const send = screen.getByRole('button', { name: 'Отправить вопрос' });
   fireEvent.change(editor, { target: { value: 'Сохранить черновик' } });
-  expect(screen.getByRole('alert')).toHaveTextContent('Новый вопрос не отправлялся');
+  expect(await findErrorToast()).toHaveTextContent('Новый вопрос не отправлялся');
   expect(send).toBeDisabled();
   expect(editor).toHaveAccessibleDescription(/Не вводите секреты/);
   const retry = screen.getByRole('button', { name: 'Повторить загрузку' });
@@ -246,7 +253,7 @@ it('characterizes failed initial read and explicit GET-only retry without discar
   fireEvent.click(retry);
   await settled();
   expect(retry).not.toBeInTheDocument();
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await waitFor(() => expect(queryErrorToast()).not.toBeInTheDocument());
   expect(screen.getByRole('heading', { name: 'Напишите первое сообщение' })).toBeVisible();
   expect(editor).toHaveValue('Сохранить черновик');
   expect(send).toBeEnabled();
@@ -284,7 +291,7 @@ it('keeps retry draft-only and focus stable, preserves scroll opt-out and follow
   const reads = [...fixture.trace];
   const retry = screen.getByRole('button', { name: 'Подготовить повтор вопроса' });
   const send = screen.getByRole('button', { name: 'Отправить вопрос' });
-  expect(within(retry.closest('[role="status"]') as HTMLElement).getByText(/Только черновик/)).toBeVisible();
+  expect(retry).toHaveAccessibleDescription('Вернуть черновик без отправки.');
   fireEvent.click(retry);
   expect(editor).toHaveValue('Что проверить?');
   expect(editor).toHaveFocus();
@@ -296,14 +303,14 @@ it('keeps retry draft-only and focus stable, preserves scroll opt-out and follow
   expect(content.scrollTop).toBe(1000);
   expect(editor).toBeDisabled();
   expect(send).toBeDisabled();
-  expect(retry).toBeDisabled();
+  expect(retry).not.toBeInTheDocument();
   content.scrollTop = 150;
   fireEvent.scroll(content);
   await act(async () => gate.resolve());
   await settled();
   expect(thinking).not.toBeInTheDocument();
   expect(await screen.findByText(/исходную находку/)).toBeVisible();
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(queryErrorToast()).not.toBeInTheDocument();
   expect(editor).toBeEnabled();
   expect(editor).toHaveValue('');
   expect(content.scrollTop).toBe(150);
@@ -408,10 +415,11 @@ it('keeps historical source disclosures readable without navigation and checks l
   expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toBe(editor);
   expect(editor).toHaveValue('Что проверить?');
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
-  expect(current.trace).toEqual(beforePreferences);
-  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+  expect(screen.queryByRole('button', { name: 'Повторить загрузку' })).not.toBeInTheDocument();
   await settled();
-  expect(screen.getByRole('button', { name: 'Подготовить повтор вопроса' })).toBeEnabled();
+  expect(current.trace.slice(beforePreferences.length)).toContainEqual(expect.stringMatching(/GET .*\/llm\/history$/));
+  expect(screen.queryByRole('button', { name: 'Подготовить повтор вопроса' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeEnabled();
   expect(current.trace.every(line => !line.startsWith('POST'))).toBe(true);
   current.view.unmount();
   const last = setup();
@@ -444,12 +452,13 @@ it('characterizes unknown readiness and paid consent without lifetime counters o
   fireEvent.change(editor, { target: { value: 'Что проверить?' } });
   expect(editor).toHaveAttribute('aria-invalid', 'false');
   expect(send).toBeDisabled();
-  expect(editor).toHaveAccessibleDescription(/согласие на передачу провайдеру ModuleAPI.*Без исходных свидетельств и ключей/);
-  const notice = document.getElementById('scan-chat-send-help');
-  expect(notice).toBeVisible();
-  expect(notice).toHaveTextContent('Запрос платный; тариф провайдера не подтверждён.');
-  expect(notice).toHaveTextContent('Условия хранения и обучения неизвестны.');
-  expect(notice).not.toHaveTextContent(/бюджет|счётчики/i);
+  expect(editor).toHaveAccessibleDescription(/Отправка кнопкой или Enter — согласие на платный запрос в ModuleAPI/);
+  fireEvent.click(screen.getByRole('button', { name: 'Условия запроса' }));
+  const terms = screen.getByRole('dialog', { name: 'Условия чата · ModuleAPI' });
+  expect(terms).toHaveTextContent('Запрос платный; тариф провайдера не подтверждён.');
+  expect(terms).toHaveTextContent('Условия хранения и обучения неизвестны.');
+  expect(terms).not.toHaveTextContent(/бюджет|счётчики/i);
+  fireEvent.click(within(terms).getByRole('button', { name: 'Закрыть' }));
   expect(screen.getByRole('heading', { name: 'Сообщений пока нет' })).toBeVisible();
   fireEvent.submit(screen.getByRole('form', { name: 'Отправка вопроса по отчёту' }));
   expect(editor).toHaveValue('Что проверить?');

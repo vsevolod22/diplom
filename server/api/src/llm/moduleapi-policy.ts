@@ -6,14 +6,29 @@ import { MODULEAPI_SUMMARY_CORRECTION } from './moduleapi-prompts.js';
 export { MODULEAPI_PROMPTS } from './moduleapi-prompts.js';
 import { CHAT_SOURCE_BUDGET } from './chat-source-budget.js';
 
-// Explicit alias contract only: these returned identifiers do not prove model equivalence.
-// Routing approval is neither live qualification nor a privacy/tariff guarantee.
 export const MODULEAPI_MODEL = 'gpt-5.4-mini';
+export const MODULEAPI_LUNA_MODEL = 'gpt-6-luna';
+// Preserve the existing mini response aliases. Returned identifiers do not prove model
+// equivalence, and routing approval is neither live qualification nor a privacy/tariff guarantee.
 export const MODULEAPI_RETURNED_MODELS = Object.freeze([MODULEAPI_MODEL, 'gpt-5.4-mini-2026-03-17'] as const);
+const returnedModelsByModel = Object.freeze({
+  [MODULEAPI_MODEL]: MODULEAPI_RETURNED_MODELS,
+  [MODULEAPI_LUNA_MODEL]: Object.freeze([MODULEAPI_LUNA_MODEL] as const),
+});
+export type ModuleApiModel = keyof typeof returnedModelsByModel;
+
+export function isModuleApiModel(value: unknown): value is ModuleApiModel {
+  return typeof value === 'string' && Object.hasOwn(returnedModelsByModel, value);
+}
+
+export function moduleApiReturnedModels(model: ModuleApiModel): readonly string[] {
+  return returnedModelsByModel[model];
+}
+
 export const MODULEAPI_ENDPOINT = 'https://moduleapi.pro/v1/chat/completions';
 export type ModuleApiPrompts = Readonly<{ summary: string; chat: string }>;
 export type ModuleApiSettings = Readonly<{
-  enabled: true; model: typeof MODULEAPI_MODEL; revision: string;
+  enabled: true; model: ModuleApiModel; revision: string;
   routingApproved: true; retention: 'unknown';
   inputPriceMicrosPerMillion: number; outputPriceMicrosPerMillion: number;
   timeoutMs: number; requestBytes: number; responseBytes: number;
@@ -38,9 +53,10 @@ export function createModuleApiPolicy(config: unknown, prompts: ModuleApiPrompts
     const keys = ['enabled', 'model', 'revision', 'routingApproved', 'retention',
       'inputPriceMicrosPerMillion', 'outputPriceMicrosPerMillion', 'requestBudgetMicros', 'monetaryLimit',
       'timeoutMs', 'requestBytes', 'responseBytes', 'inputTokens', 'outputTokens', 'findings'];
-    if (!exact(config, keys) ||
-        config.monetaryLimit !== 'capped' && config.monetaryLimit !== 'uncapped' ||
-        config.enabled !== true || config.model !== MODULEAPI_MODEL || config.routingApproved !== true || config.retention !== 'unknown' ||
+    if (!exact(config, keys)) return null;
+    const model = config.model;
+    if (config.monetaryLimit !== 'capped' && config.monetaryLimit !== 'uncapped' ||
+        config.enabled !== true || !isModuleApiModel(model) || config.routingApproved !== true || config.retention !== 'unknown' ||
         typeof config.revision !== 'string' || config.revision === 'undecided' || !/^[A-Za-z0-9._-]{1,80}$/.test(config.revision) ||
         !positive(config.inputPriceMicrosPerMillion, 1_000_000_000) || !positive(config.outputPriceMicrosPerMillion, 1_000_000_000) ||
         (config.monetaryLimit === 'uncapped' ? config.requestBudgetMicros !== null : !positive(config.requestBudgetMicros, 1_000_000)) ||
@@ -58,7 +74,7 @@ export function createModuleApiPolicy(config: unknown, prompts: ModuleApiPrompts
       ? { monetaryLimit: 'uncapped' as const, requestBudgetMicros: null }
       : { monetaryLimit: 'capped' as const, requestBudgetMicros: config.requestBudgetMicros as number };
     const settings: ModuleApiSettings = {
-      enabled: true, model: MODULEAPI_MODEL, revision: config.revision, routingApproved: true, retention: 'unknown',
+      enabled: true, model, revision: config.revision, routingApproved: true, retention: 'unknown',
       inputPriceMicrosPerMillion: config.inputPriceMicrosPerMillion as number,
       outputPriceMicrosPerMillion: config.outputPriceMicrosPerMillion as number, ...money,
       timeoutMs: config.timeoutMs as number, requestBytes: config.requestBytes as number, responseBytes: config.responseBytes as number,
@@ -66,7 +82,7 @@ export function createModuleApiPolicy(config: unknown, prompts: ModuleApiPrompts
     };
     const frozenPrompts = Object.freeze({ summary: prompts.summary, chat: prompts.chat });
     const version = hash(JSON.stringify({ contract: 'moduleapi-offline-core-v2', accounting: 'configured-rates-ceil-micros-v1',
-      provider: 'ModuleAPI', endpoint: MODULEAPI_ENDPOINT, returnedModels: MODULEAPI_RETURNED_MODELS,
+      provider: 'ModuleAPI', endpoint: MODULEAPI_ENDPOINT, returnedModels: moduleApiReturnedModels(settings.model),
       privacy: 'retention-and-training-unknown', tariff: 'effective-tariff-not-verified', ...settings, chatSources: CHAT_SOURCE_BUDGET,
             historyWire: 'exact-source-catalog-v1',
       prompts: { summary: hash(frozenPrompts.summary), chat: hash(frozenPrompts.chat) },

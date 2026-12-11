@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { reportSourceFocusId, reportSourceTargets } from '@/features/report-sources/navigation';
 import { isTerminalScanState } from '@/features/scan-status/state';
-import { SecretReportControls, UnsupportedReportControls } from '../../controls';
+import { SecretReportControls } from '../../controls';
 import { coverageLabels } from '../../coverageLabels';
 import { ScanCheckFailure } from '@/features/scans/ui/ScanCheckFailure/ScanCheckFailure';
 import { CursorReportPager, ReportIdentityError, type PageDescription } from '../../pagination';
@@ -10,6 +10,7 @@ import { normalizeReportQuery, ReportViewContractError, reportViewIdentity } fro
 import type { SecretReportQuery } from '@/shared/api/scans/reportView';
 import type { ScanResults } from '@/shared/api/scans/scanTransport';
 
+import { imageSecretHiddenPath, imageSecretRule, reviewSecret } from '../../model/findingAdvice';
 import { usePendingReportLoad, useReportSelection, viewRowFingerprint, type SectionProps } from '../../model/reportSectionModel';
 
 export function SecretReport({ status, transport, reportKey, demo, scope, filter, onResetFilter }: SectionProps) {
@@ -69,10 +70,7 @@ export function SecretReport({ status, transport, reportKey, demo, scope, filter
       <h3 id={reportSourceFocusId('secret')} tabIndex={-1}>
         Возможные ключи и пароли
       </h3>
-      <p className="scan-report-section__intro">Совпадение не доказывает утечку. Значения не отображаются.</p>
-      {!supported ? (
-        <UnsupportedReportControls />
-      ) : canFilter ? (
+      {supported && canFilter ? (
         <SecretReportControls query={query} onChange={setQuery} disabled={pending} />
       ) : null}
       <CursorReportPager
@@ -91,8 +89,8 @@ export function SecretReport({ status, transport, reportKey, demo, scope, filter
         enabled={demo || !!status.perCheck?.secret}
         waiting={
           status.state === 'cancelled'
-            ? 'Результат поиска секретов не сохранён до отмены. Число находок неизвестно.'
-            : 'Результат поиска секретов не подтверждён; число находок неизвестно.'
+            ? 'Результат поиска секретов не сохранён.'
+            : 'Результат поиска секретов пока недоступен.'
         }
       >
         {(page) => {
@@ -103,16 +101,14 @@ export function SecretReport({ status, transport, reportKey, demo, scope, filter
               : [];
           return (
             <>
-              {coverage ? (
+              {coverage && coverage.status !== 'checked' && coverage.status !== 'failed' ? (
                 <p>
-                  Поиск секретов: {coverageLabels[coverage.status]}
-                  {coverage.status !== 'failed' && coverage.reason
+                  {coverageLabels[coverage.status]}
+                  {coverage.reason
                     ? ` · ${scanReasonLabel(coverage.reason) === coverage.reason ? 'причина не описана' : scanReasonLabel(coverage.reason)}`
                     : ''}
                 </p>
-              ) : (
-                <p>Неизвестно, выполнен ли поиск секретов.</p>
-              )}
+              ) : null}
               {coverage?.status === 'failed' ? (
                 <ScanCheckFailure detail={coverage.failureDetail} reason={coverage.reason} />
               ) : coverage?.reason ? (
@@ -123,58 +119,44 @@ export function SecretReport({ status, transport, reportKey, demo, scope, filter
               ) : null}
               {findings.some((finding) => finding.category === 'secret') ? (
                 <p className="report-v2__secret-guidance">
-                  Проверьте совпадения в своей системе, не раскрывая значения. Действующие ключи отзовите,
-                  пароли смените; затем удалите секреты из сборки и пересоберите образ.
+                  Сканер указал совпадение по правилу поиска; действительность секрета не проверялась.{' '}
+                  {reviewSecret} Пересоберите образ без него.
                 </p>
               ) : null}
               {findings.length ? (
                 <ul className="scan-report-inventory report-v2__secret-findings">
-                  {findings.map((finding, index) => (
-                    <li key={finding.findingId}>
-                      <strong>
-                        {finding.category === 'secret' ? 'Возможный секрет' : 'Демонстрационная находка'} · №{' '}
-                        {index + 1} на этой странице
-                      </strong>
-                      <div className="report-v2__secret-location">
-                        <span>
-                          {finding.line == null ? 'Номер строки неизвестен' : `Строка ${finding.line}`}
-                        </span>
-                        <span>
-                          Тип совпадения: <code>{finding.ruleId}</code>
-                        </span>
-                      </div>
-                      {finding.location ? (
-                        <p className="report-v2__secret-path">Место: {finding.location}</p>
-                      ) : null}
-                      <details>
-                        <summary>Подробности · правило и место находки</summary>
-                        <p>
-                          Правило: {finding.ruleId} · категория: {finding.category}
-                        </p>
-                        {finding.evidenceRef ? <p>Ссылка на свидетельство: {finding.evidenceRef}</p> : null}
-                        <p>ID: {finding.findingId}</p>
-                      </details>
-                    </li>
-                  ))}
+                  {findings.map((finding, index) => {
+                    const rule = imageSecretRule(finding.ruleId);
+                    return (
+                      <li key={finding.findingId}>
+                        <strong>
+                          {finding.category === 'secret' ? 'Возможный секрет' : 'Уязвимость'} · №{' '}
+                          {index + 1} на этой странице
+                        </strong>
+                        <div className="report-v2__secret-location">
+                          <span>
+                            {finding.line == null ? 'Номер строки неизвестен' : `Строка ${finding.line}`}
+                          </span>
+                          <span>{rule.label}: <code>{rule.value}</code></span>
+                        </div>
+                        <p className="report-v2__secret-path">{imageSecretHiddenPath}</p>
+                        <details>
+                          <summary>Подробности · правило и место находки</summary>
+                          <p>Правило: {rule.value} · категория: {finding.category}</p>
+                          <p>ID: {finding.findingId}</p>
+                        </details>
+                      </li>
+                    );
+                  })}
                 </ul>
-              ) : coverage?.status === 'checked' &&
-                page.page?.matchedCount === 0 &&
-                coverage.findingCount !== 0 ? (
-                <p>По выбранному фильтру находок нет.</p>
-              ) : demo && filter !== 'all' ? (
+              ) : coverage?.status === 'checked' && demo && filter !== 'all' ? (
                 <p>
                   Нет совпадений фильтра на загруженной странице.{' '}
                   <button type="button" className="scan-a1__link" onClick={onResetFilter}>
                     Сбросить фильтр
                   </button>
                 </p>
-              ) : coverage?.status === 'checked' && coverage.findingCount === 0 ? (
-                <p>В выполненной проверке секретов находок нет.</p>
-              ) : coverage?.status === 'checked' ? (
-                <p>На текущей странице находок нет; это не значит, что их нет во всём отчёте.</p>
-              ) : (
-                <p>Нет подтверждённых находок: область не проверена полностью.</p>
-              )}
+              ) : null}
             </>
           );
         }}

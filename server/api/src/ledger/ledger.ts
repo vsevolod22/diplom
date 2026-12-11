@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { scans } from './schema.js';
 import { appendFindingReview, FindingReviewError, findingReviewBasis, initFindingReviews, isReviewableFinding,
@@ -21,6 +21,11 @@ import type { ImageConfigResult } from '../image-config/contract.js';
 import { validateConfigReport } from '../image-config/report-contract.js';
 import { admittedConfigTarget, CONFIG_LOAD_MS } from '../oci/pinned-image-config.js';
 import { exactLocalTarget, localChecksAllowed, localReceiptMatches, validLocalBinding, type LocalExecutionBinding } from '../oci/nginx-local-policy.js';
+import { parseGitHubCommitUrl, type GitHubCommitReference } from '../github/github-commit-reference.js';
+import {
+  GITHUB_REPORT_BYTES, GITHUB_SCAN_SCOPE, GITHUB_SCAN_STAGES, parseGitHubScanOutcome,
+  type GitHubScan, type GitHubScanOutcome, type GitHubScanStage, type GitHubScanSummary,
+} from '../github/github-report.js';
 
 export type PinnedTarget = {
   subject: string;
@@ -41,6 +46,11 @@ export class AdmissionLimited extends Error {}
 const SUBJECT_ACTIVE_LIMIT = 3;
 const GLOBAL_ACTIVE_LIMIT = 30;
 const SUBJECT_MINUTE_LIMIT = 6;
+const GITHUB_SUBJECT_ACTIVE_LIMIT = 1;
+const GITHUB_GLOBAL_ACTIVE_LIMIT = 2;
+const GITHUB_REGISTRY = 'github.com';
+const GITHUB_PLATFORM = 'source';
+const GITHUB_CHECKS = '[]';
 const MAX_SBOM_COMPONENTS = 1000;
 const vulnSources = new Set(['unknown', 'alpine', 'nvd', 'ghsa', 'npm', 'nodejs-security-wg', 'osv', 'cve',
   'redhat', 'ubuntu', 'photon', 'amazon', 'oracle-oval', 'julia', 'alma', 'azure', 'rocky',
@@ -62,6 +72,13 @@ export type ScanProgress = {
   outcomes: Partial<Record<CheckName, ProgressOutcome | null>>;
   resolvedChecks: number;
   checkedChecks: number;
+};
+export type ScanStatusSnapshot = {
+  scan: NonNullable<ReturnType<ScanLedger['snapshot']>>;
+  checks: readonly CheckName[];
+  progress: ScanProgress | undefined;
+  config: ImageConfigResult | undefined;
+  archive: ArchiveScanReport | undefined;
 };
 type CheckedPayload =
   | { check: 'secret'; outcome: 'checked'; findings: SecretFinding[]; scannerVersion: '0.69.3' }
@@ -207,9 +224,44 @@ export type VulnDataset = {
   scannerVersion: string; checkedAt: string; findings: VulnFinding[]; dbEvidence?: CveDbEvidence;
 } | { coverage: 'image'; outcome: 'failed'; errorCode: FailureCode; findings: [] };
 
-type ScanRow = { id: string; registry: string; repository: string; digest: string; platform: string; fingerprint: string | null };
+type ScanIdentity = Pick<Job, 'registry' | 'repository' | 'digest' | 'platform'>;
+type ScanRow = ScanIdentity & { id: string; fingerprint: string | null; scope: string; checks: string };
+type ScanSummaryRow = ScanIdentity & Pick<GitHubScanSummary, 'scanId' | 'state'> & {
+  checks: string;
+  createdAt: string | null;
+};
+type CancelResult = 'cancelled' | 'already_cancelled' | 'conflict' | 'not_found';
 type CheckpointRow = { check: CheckName; kind: 'combined' | 'archive' | 'config'; identity: string; body: string; hash: string; committedAt: number };
 type ClaimRow = { scanId: string; registry: string; repository: string; digest: string; platform: string; checks: string; scope: string; attempts: number };
+
+function storedGitHubCommitUrl(target: ScanIdentity & { checks: string }): string {
+  const url = `https://${target.registry}/${target.repository}/commit/${target.digest}`;
+  if (target.registry !== GITHUB_REGISTRY || target.platform !== GITHUB_PLATFORM ||
+      target.checks !== GITHUB_CHECKS || parseGitHubCommitUrl(url)?.url !== url)
+    throw new TypeError('Invalid stored GitHub scan target');
+  return url;
+}
+
+function githubScanSummary(row: ScanSummaryRow): GitHubScanSummary {
+  if (row.createdAt === null) throw new TypeError('Invalid GitHub scan creation date');
+  return { scanId: row.scanId, commitUrl: storedGitHubCommitUrl(row), state: row.state, createdAt: row.createdAt };
+}
+
+function decodeGitHubScanOutcome(body: string, commitUrl: string): GitHubScanOutcome {
+  if (Buffer.byteLength(body) > GITHUB_REPORT_BYTES) throw new TypeError('Invalid GitHub scan result size');
+  let value: unknown;
+  try { value = JSON.parse(body); }
+  catch { throw new TypeError('Invalid GitHub scan result'); }
+  return parseGitHubScanOutcome(value, commitUrl);
+}
+
+function githubTerminalState(outcome: GitHubScanOutcome): 'completed' | 'partial' | 'failed' {
+  if ('failureCode' in outcome) return 'failed';
+  const { omittedFiles, dependencies, vulnerabilities, secrets, configuration } = outcome.report;
+  return omittedFiles === 0 &&
+    [dependencies, vulnerabilities, secrets, configuration].every(check => check.outcome === 'checked')
+    ? 'completed' : 'partial';
+}
 
 export class ScanLedger {
   private readonly db: Database.Database;
@@ -463,7 +515,7 @@ export class ScanLedger {
 
   findByKey(subject: string, idempotencyKey: string): { scanId: string; digest: string; platform: string; fingerprint: string | null } | undefined {
     const [row] = this.orm.select({ id: scans.id, digest: scans.digest, platform: scans.platform, fingerprint: scans.fingerprint })
-      .from(scans).where(and(eq(scans.subject, subject), eq(scans.idempotencyKey, idempotencyKey))).all();
+      .from(scans).where(and(eq(scans.subject, subject), eq(scans.idempotencyKey, idempotencyKey), ne(scans.scope, GITHUB_SCAN_SCOPE))).all();
     if (row) this.cvePolicy(row.id);
     return row ? { scanId: row.id, digest: row.digest, platform: row.platform, fingerprint: row.fingerprint } : undefined;
   }
@@ -479,18 +531,21 @@ export class ScanLedger {
 
   reserveAttempt(subject: string, now = Date.now()): void {
     if (!/^[A-Za-z0-9:_-]{1,128}$/.test(subject)) throw new TypeError('Invalid subject');
-    this.immediate(() => {
-      const minute = Math.floor(now / 60000);
-      const used = (this.db.prepare('SELECT count AS n FROM admission_windows WHERE subject = ? AND minute = ?')
-        .get(subject, minute) as { n: number } | undefined)?.n ?? 0;
-      if (used >= SUBJECT_MINUTE_LIMIT) throw new AdmissionLimited();
-      this.db.prepare(`INSERT INTO admission_windows (subject,minute,count) VALUES (?,?,1)
-        ON CONFLICT(subject,minute) DO UPDATE SET count = count + 1`).run(subject, minute);
-    });
+    this.immediate(() => this.chargeAttempt(subject, now));
+  }
+
+  private chargeAttempt(subject: string, now: number): void {
+    const minute = Math.floor(now / 60000);
+    const used = (this.db.prepare('SELECT count AS n FROM admission_windows WHERE subject = ? AND minute = ?')
+      .get(subject, minute) as { n: number } | undefined)?.n ?? 0;
+    if (used >= SUBJECT_MINUTE_LIMIT) throw new AdmissionLimited();
+    this.db.prepare(`INSERT INTO admission_windows (subject,minute,count) VALUES (?,?,1)
+      ON CONFLICT(subject,minute) DO UPDATE SET count = count + 1`).run(subject, minute);
   }
 
   enqueue(target: PinnedTarget): { scanId: string; created: boolean } {
     if (!target.subject || !target.idempotencyKey || !target.registry || !target.repository ||
+        target.scope === GITHUB_SCAN_SCOPE ||
         !/^sha256:[a-f0-9]{64}$/.test(target.digest) ||
         !/^linux\/[a-z0-9]+(?:\/[a-z0-9]+)?$/.test(target.platform) ||
         (target.fingerprint !== undefined && !/^[a-f0-9]{64}$/.test(target.fingerprint))) throw new TypeError('Invalid pinned target');
@@ -500,7 +555,8 @@ export class ScanLedger {
       const existing = this.db.prepare('SELECT * FROM scans WHERE subject = ? AND idempotency_key = ?')
         .get(target.subject, target.idempotencyKey) as ScanRow | undefined;
       if (existing) {
-        if (target.fingerprint !== undefined && existing.fingerprint !== target.fingerprint ||
+        if (existing.scope === GITHUB_SCAN_SCOPE ||
+            target.fingerprint !== undefined && existing.fingerprint !== target.fingerprint ||
             target.fingerprint === undefined && (existing.registry !== target.registry || existing.repository !== target.repository ||
               existing.digest !== target.digest || existing.platform !== target.platform)) {
           throw new IdempotencyConflict('Idempotency key used for another request');
@@ -522,13 +578,54 @@ export class ScanLedger {
       } else if (target.cvePolicy !== undefined) throw new DbPolicyContractError();
       if (target.executionProfile) this.db.prepare('INSERT INTO scan_execution_profiles(scan_id,binding) VALUES (?,?)')
         .run(scanId, JSON.stringify(target.executionProfile));
-      this.db.prepare('INSERT INTO outbox (scan_id) VALUES (?)').run(scanId);
-      this.event(scanId, 'queued');
+      this.queueScan(scanId);
       // Classify only the resolved canonical identity; keep all other targets opaque.
       const auditTarget = target.registry === 'registry-1.docker.io' && target.repository === 'library/alpine' ? 'alpine' : 'unknown';
       this.audit(target.subject, auditTarget, 'image', 'accepted', 'CREATED', scanId);
       return { scanId, created: true };
     });
+  }
+
+  enqueueGitHubScan(subject: string, idempotencyKey: string, reference: GitHubCommitReference): { scanId: string; created: boolean } {
+    if (typeof subject !== 'string' || !/^[A-Za-z0-9:_-]{1,128}$/.test(subject) ||
+        typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(idempotencyKey))
+      throw new TypeError('Invalid GitHub scan identity');
+    const target = parseGitHubCommitUrl(reference.url);
+    if (!target || target.url !== reference.url || target.owner !== reference.owner ||
+        target.repository !== reference.repository || target.commitSha !== reference.commitSha)
+      throw new TypeError('Invalid GitHub scan target');
+    // A colon keeps this key outside the legacy image request grammar.
+    const key = `${GITHUB_SCAN_SCOPE}:${idempotencyKey}`;
+    const repository = `${target.owner}/${target.repository}`;
+
+    return this.immediate(() => {
+      const existing = this.db.prepare('SELECT * FROM scans WHERE subject = ? AND idempotency_key = ?')
+        .get(subject, key) as ScanRow | undefined;
+      if (existing) {
+        if (existing.scope !== GITHUB_SCAN_SCOPE || storedGitHubCommitUrl(existing) !== target.url)
+          throw new IdempotencyConflict('Idempotency key used for another request');
+        return { scanId: existing.id, created: false };
+      }
+
+      this.checkAdmission(subject);
+      const active = this.db.prepare(`SELECT count(*) AS total, count(*) FILTER (WHERE subject = ?) AS own
+        FROM scans WHERE scope = ? AND state IN ('queued','running')`)
+        .get(subject, GITHUB_SCAN_SCOPE) as { total: number; own: number };
+      if (active.own >= GITHUB_SUBJECT_ACTIVE_LIMIT || active.total >= GITHUB_GLOBAL_ACTIVE_LIMIT) throw new AdmissionLimited();
+      this.chargeAttempt(subject, this.clock());
+
+      const scanId = randomUUID();
+      this.db.prepare(`INSERT INTO scans (id,subject,idempotency_key,registry,repository,digest,platform,state,checks,scope)
+        VALUES (?,?,?,?,?,?,?,'queued',?,?)`).run(scanId, subject, key, GITHUB_REGISTRY, repository, target.commitSha,
+        GITHUB_PLATFORM, GITHUB_CHECKS, GITHUB_SCAN_SCOPE);
+      this.queueScan(scanId);
+      return { scanId, created: true };
+    });
+  }
+
+  private queueScan(scanId: string): void {
+    this.db.prepare('INSERT INTO outbox (scan_id) VALUES (?)').run(scanId);
+    this.event(scanId, 'queued');
   }
 
   pending(): Array<{ scanId: string; digest: string; platform: string }> {
@@ -763,9 +860,11 @@ export class ScanLedger {
       const previous = accepted.vuln, final = report.vuln;
       // A failed label alone is not expiry evidence. Independently reevaluate the
       // accepted DB, never a replacement supplied by the returned report.
-      if (policy === CURRENT_DB_POLICY && previous && previous.outcome !== 'failed' && previous.db &&
+      if (previous && previous.outcome !== 'failed' && previous.db &&
           final?.outcome === 'failed' && final.reason === 'DB_UNAVAILABLE') {
-        try { finalizeDbEvidence({ db: previous.db, checkedAt: accepted.checkedAt, dbPolicy: previous.dbPolicy! }, evaluatedAt); }
+        // A backward clock jump can make an otherwise valid DB appear future-dated.
+        if (accepted.checkedAt > evaluatedAt) throw new DbPolicyContractError();
+        try { assertArchiveDbFreshness(accepted, evaluatedAt, policy); }
         catch (error) {
           if (!(error instanceof DbUsabilityError)) throw error;
           continue;
@@ -814,21 +913,31 @@ export class ScanLedger {
     }
   }
 
-  cancel(scanId: string, subject: string): 'cancelled' | 'already_cancelled' | 'conflict' | 'not_found' {
+  cancel(scanId: string, subject: string): CancelResult {
+    return this.cancelOwnedScan(scanId, subject, false);
+  }
+
+  cancelGitHubScan(scanId: string, subject: string): CancelResult {
+    return this.cancelOwnedScan(scanId, subject, true);
+  }
+
+  private cancelOwnedScan(scanId: string, subject: string, githubOnly: boolean): CancelResult {
     return this.immediate(() => {
-      const owner = this.db.prepare(`SELECT 1 FROM scans WHERE id=? AND subject=? AND state IN ('queued','running')`).get(scanId, subject);
-      if (owner) this.publishCheckpoints(scanId);
-      const changed = this.db.prepare(`UPDATE scans SET state = 'cancelled', terminal_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND subject = ? AND state IN ('queued','running')`).run(scanId, subject);
-      if (changed.changes === 1) {
-        this.db.prepare(`UPDATE outbox SET delivered_at = CURRENT_TIMESTAMP, lease_until = NULL, lease_token = NULL
-          WHERE scan_id = ? AND delivered_at IS NULL`).run(scanId);
-        this.event(scanId, 'cancelled');
-        return 'cancelled';
-      }
-      const row = this.db.prepare('SELECT state FROM scans WHERE id = ? AND subject = ?')
-        .get(scanId, subject) as { state: string } | undefined;
-      return !row ? 'not_found' : row.state === 'cancelled' ? 'already_cancelled' : 'conflict';
+      const ownerScope = `id=? AND subject=? AND scope ${githubOnly ? '=' : '<>'} ?`;
+      const row = this.db.prepare(`SELECT state FROM scans WHERE ${ownerScope}`)
+        .get(scanId, subject, GITHUB_SCAN_SCOPE) as { state: string } | undefined;
+      if (!row) return 'not_found';
+      if (row.state === 'cancelled') return 'already_cancelled';
+      if (row.state !== 'queued' && row.state !== 'running') return 'conflict';
+
+      if (!githubOnly) this.publishCheckpoints(scanId);
+      const changed = this.db.prepare(`UPDATE scans SET state='cancelled',terminal_at=CURRENT_TIMESTAMP
+        WHERE ${ownerScope} AND state IN ('queued','running')`).run(scanId, subject, GITHUB_SCAN_SCOPE);
+      if (changed.changes !== 1) throw new Error('Cancel state mismatch');
+      this.db.prepare(`UPDATE outbox SET delivered_at=CURRENT_TIMESTAMP,lease_until=NULL,lease_token=NULL
+        WHERE scan_id=? AND delivered_at IS NULL`).run(scanId);
+      this.event(scanId, 'cancelled');
+      return 'cancelled';
     });
   }
 
@@ -852,7 +961,7 @@ export class ScanLedger {
 
   configResult(scanId: string, subject: string): ImageConfigResult | undefined {
     const row = this.db.prepare(`SELECT r.report,s.digest,s.platform,s.checks FROM scan_check_results r JOIN scans s ON s.id=r.scan_id
-      WHERE s.id=? AND s.subject=? AND r.check_name='config'`).get(scanId, subject) as
+      WHERE s.id=? AND s.subject=? AND s.scope<>? AND r.check_name='config'`).get(scanId, subject, GITHUB_SCAN_SCOPE) as
       { report: string; digest: string; platform: string; checks: string } | undefined;
     return row ? validateConfigReport(JSON.parse(row.report), row, canonicalChecks(row.checks)?.includes('config') === true) : undefined;
   }
@@ -861,6 +970,38 @@ export class ScanLedger {
     this.db.prepare(`INSERT INTO scan_check_results(scan_id,check_name,attempt,outcome,checks_version,resource_policy_version,report)
       VALUES (?,'config',?,?,?,?,?)`).run(scanId, attempts, report.config.outcome, report.checksVersion,
         report.resourcePolicyVersion, JSON.stringify(report));
+  }
+
+  setGitHubScanStage(job: Job, stage: GitHubScanStage): boolean {
+    if (job.scope !== GITHUB_SCAN_SCOPE) return false;
+    if (!GITHUB_SCAN_STAGES.includes(stage)) throw new TypeError('Invalid GitHub scan stage');
+    return this.immediate(() => {
+      if (!this.checkpointActive(job)) return false;
+      this.event(job.scanId, `github:${stage}`);
+      return true;
+    });
+  }
+
+  finishGitHubScan(job: Job, outcome: GitHubScanOutcome): boolean {
+    if (job.scope !== GITHUB_SCAN_SCOPE) return false;
+    return this.immediate(() => {
+      if (!this.checkpointActive(job)) return false;
+      const { scanId, attempts, leaseToken } = job;
+      const commitUrl = storedGitHubCommitUrl(job);
+      const body = JSON.stringify(parseGitHubScanOutcome(outcome, commitUrl));
+      // Validate the bytes that will be read back and derive state from that outcome.
+      const terminal = githubTerminalState(decodeGitHubScanOutcome(body, commitUrl));
+
+      const delivered = this.db.prepare(`UPDATE outbox SET delivered_at=CURRENT_TIMESTAMP,lease_until=NULL,lease_token=NULL
+        WHERE scan_id=? AND attempts=? AND lease_token=? AND delivered_at IS NULL`).run(scanId, attempts, leaseToken);
+      if (delivered.changes !== 1) throw new Error('GitHub scan attempt mismatch');
+      this.db.prepare('INSERT INTO scan_archive_results(scan_id,attempt,report) VALUES (?,?,?)').run(scanId, attempts, body);
+      const changed = this.db.prepare(`UPDATE scans SET state=?,terminal_at=CURRENT_TIMESTAMP
+        WHERE id=? AND state='running' AND scope=?`).run(terminal, scanId, GITHUB_SCAN_SCOPE);
+      if (changed.changes !== 1) throw new Error('GitHub scan state mismatch');
+      this.event(scanId, terminal);
+      return true;
+    });
   }
 
   finish(scanId: string, attempts: number, state: 'failed', errorCode: FailureCode = 'SCAN_FAILED', leaseToken: string | undefined): boolean {
@@ -1051,7 +1192,7 @@ export class ScanLedger {
   archiveResult(scanId: string, subject: string): ArchiveScanReport | undefined {
     if (!this.snapshot(scanId, subject)) return undefined;
     const row = this.db.prepare(`SELECT r.report, s.registry, s.repository, s.digest, s.platform, s.checks, s.scope, s.state FROM scan_archive_results r JOIN scans s ON s.id=r.scan_id
-      WHERE s.id=? AND s.subject=?`).get(scanId, subject) as { report: string; registry: string; repository: string; digest: string; platform: string; checks: string; scope: string; state: string } | undefined;
+      WHERE s.id=? AND s.subject=? AND s.scope<>?`).get(scanId, subject, GITHUB_SCAN_SCOPE) as { report: string; registry: string; repository: string; digest: string; platform: string; checks: string; scope: string; state: string } | undefined;
     if (!row) return undefined;
     if (Buffer.byteLength(row.report) > 2_000_000) throw new TypeError('Invalid stored archive size');
     const report: ArchiveScanReport = JSON.parse(row.report);
@@ -1240,7 +1381,7 @@ export class ScanLedger {
     if (!this.supportsFindingReviews) throw new FindingReviewError('unavailable');
     if (!validReviewIds(scanId, findingId)) throw new FindingReviewError('not_found');
     const pinned = this.db.prepare(`SELECT registry, repository, digest, platform FROM scans
-      WHERE id = ? AND subject = ? AND state = 'completed'`).get(scanId, subject) as ReviewPinned | undefined;
+      WHERE id = ? AND subject = ? AND scope <> ? AND state = 'completed'`).get(scanId, subject, GITHUB_SCAN_SCOPE) as ReviewPinned | undefined;
     if (!pinned) throw new FindingReviewError('not_found');
 
     const archive = this.archiveResult(scanId, subject);
@@ -1280,8 +1421,8 @@ export class ScanLedger {
     if (!this.snapshot(scanId, subject)) return undefined;
     const row = this.db.prepare(`SELECT r.image,r.platform,r.finding_count AS findingCount,
       r.outcome, r.scanner_version AS scannerVersion, r.checked_at AS checkedAt, r.error_code AS errorCode
-      FROM scan_vuln_results r JOIN scans s ON s.id = r.scan_id WHERE s.id = ? AND s.subject = ?`)
-      .get(scanId, subject) as { image: string | null; platform: 'linux/amd64' | null;
+      FROM scan_vuln_results r JOIN scans s ON s.id = r.scan_id WHERE s.id = ? AND s.subject = ? AND s.scope <> ?`)
+      .get(scanId, subject, GITHUB_SCAN_SCOPE) as { image: string | null; platform: 'linux/amd64' | null;
         findingCount: number | null; coverage: 'image'; outcome: 'checked' | 'failed';
         scannerVersion: string | null; checkedAt: string | null;
         errorCode: 'SCAN_FAILED' | 'SCAN_TIMEOUT' | 'SCAN_UNAVAILABLE' | null } | undefined;
@@ -1334,7 +1475,7 @@ export class ScanLedger {
     const row = this.db.prepare(`SELECT r.image, r.platform, r.os_name AS osName, r.os_version AS osVersion,
       r.component_count AS componentCount, r.coverage, r.outcome, r.scanner_version AS scannerVersion,
       r.checked_at AS checkedAt, r.error_code AS errorCode FROM scan_sbom_results r JOIN scans s ON s.id = r.scan_id
-      WHERE s.id = ? AND s.subject = ?`).get(scanId, subject) as {
+      WHERE s.id = ? AND s.subject = ? AND s.scope <> ?`).get(scanId, subject, GITHUB_SCAN_SCOPE) as {
       image: string | null; platform: 'linux/amd64' | null; osName: string | null; osVersion: string | null;
       componentCount: number | null; coverage: 'image'; outcome: 'checked' | 'failed';
       scannerVersion: string | null; checkedAt: string | null;
@@ -1387,16 +1528,16 @@ export class ScanLedger {
     return this.db.prepare(`SELECT r.finding_count AS findingCount, r.check_name AS 'check', r.coverage,
       r.outcome, r.error_code AS errorCode, r.scanner_version AS scannerVersion
       FROM scan_results r JOIN scans s ON s.id = r.scan_id
-      WHERE s.id = ? AND s.subject = ?`)
-      .get(scanId, subject) as ReturnType<ScanLedger['result']>;
+      WHERE s.id = ? AND s.subject = ? AND s.scope <> ?`)
+      .get(scanId, subject, GITHUB_SCAN_SCOPE) as ReturnType<ScanLedger['result']>;
   }
 
   findings(scanId: string, subject: string, cursor = 0, limit = 50): { findings: SecretFinding[]; nextCursor: number | null } | undefined {
     if (!Number.isSafeInteger(cursor) || cursor < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new TypeError('Invalid pagination');
     if (!this.state(scanId, subject)) return undefined;
     const rows = this.db.prepare(`SELECT f.finding_id AS findingId, f.rule_id AS ruleId, f.line, f.evidence_ref AS evidenceRef
-      FROM scan_findings f JOIN scans s ON s.id = f.scan_id WHERE s.id = ? AND s.subject = ?
-      ORDER BY f.finding_id LIMIT ? OFFSET ?`).all(scanId, subject, limit + 1, cursor) as SecretFinding[];
+      FROM scan_findings f JOIN scans s ON s.id = f.scan_id WHERE s.id = ? AND s.subject = ? AND s.scope <> ?
+      ORDER BY f.finding_id LIMIT ? OFFSET ?`).all(scanId, subject, GITHUB_SCAN_SCOPE, limit + 1, cursor) as SecretFinding[];
     return { findings: rows.slice(0, limit), nextCursor: rows.length > limit ? cursor + limit : null };
   }
 
@@ -1425,8 +1566,9 @@ export class ScanLedger {
   events(scanId: string, subject: string, after: number | null): Array<{ id: number; state: string }> | undefined {
     if (!this.state(scanId, subject)) return undefined;
     if (after !== null && (!Number.isSafeInteger(after) || after < 0)) throw new TypeError('Invalid event ID');
-    const rows = this.db.prepare(`SELECT seq AS id,state FROM scan_events WHERE scan_id = ? AND seq > ? ORDER BY seq LIMIT 100`)
-      .all(scanId, after ?? 0) as Array<{ id: number; state: string }>;
+    const rows = this.db.prepare(`SELECT e.seq AS id,e.state FROM scan_events e JOIN scans s ON s.id=e.scan_id
+      WHERE s.id=? AND s.subject=? AND s.scope<>? AND e.seq>? ORDER BY e.seq LIMIT 100`)
+      .all(scanId, subject, GITHUB_SCAN_SCOPE, after ?? 0) as Array<{ id: number; state: string }>;
     // Last-Event-ID is exclusive. An exhausted stream stays empty: clients fetch GET status
     // for a snapshot instead of receiving the same terminal event again.
     return rows;
@@ -1444,92 +1586,212 @@ export class ScanLedger {
   }
 
   requestedCheck(scanId: string, subject: string): 'secret' | 'sbom' | null {
-    const row = this.db.prepare('SELECT checks FROM scans WHERE id = ? AND subject = ?')
-      .get(scanId, subject) as { checks: string } | undefined;
+    const row = this.db.prepare('SELECT checks FROM scans WHERE id = ? AND subject = ? AND scope <> ?')
+      .get(scanId, subject, GITHUB_SCAN_SCOPE) as { checks: string } | undefined;
     return row?.checks === '["secret"]' ? 'secret' : row?.checks === '["sbom"]' ? 'sbom' : null;
   }
 
   requestedChecks(scanId: string, subject: string): readonly CheckName[] {
-    const row = this.db.prepare('SELECT checks FROM scans WHERE id = ? AND subject = ?')
-      .get(scanId, subject) as { checks: string } | undefined;
+    const row = this.db.prepare('SELECT checks FROM scans WHERE id = ? AND subject = ? AND scope <> ?')
+      .get(scanId, subject, GITHUB_SCAN_SCOPE) as { checks: string } | undefined;
     if (row) this.cvePolicy(scanId);
     return row ? canonicalChecks(row.checks) ?? [] : [];
+  }
+
+  readStatusSnapshot<T>(scanId: string, subject: string, read: (source: ScanStatusSnapshot) => T): T | undefined {
+    return this.readReportSnapshot(() => {
+      const scan = this.snapshot(scanId, subject);
+      if (!scan) return undefined;
+      const checks = this.requestedChecks(scanId, subject);
+      // Share the validated archive (or a missing row) within this status read.
+      let archiveRead: { report: ArchiveScanReport | undefined } | undefined;
+      const readArchive = () => {
+        archiveRead ??= { report: this.archiveResult(scanId, subject) };
+        return archiveRead.report;
+      };
+      const progress = this.progressSnapshot(scanId, subject, scan.state, checks, readArchive);
+      const config = this.configResult(scanId, subject);
+      return read({ scan, checks, progress, config, archive: readArchive() });
+    });
   }
 
   /** Metadata only: never publish checkpoint reports or acquire a writer lock on GET. */
   progress(scanId: string, subject: string): ScanProgress | undefined {
     return this.readReportSnapshot(() => {
       // Deny foreign/missing IDs before touching checkpoints or their payloads.
-      const snapshot = this.snapshot(scanId, subject);
-      if (!snapshot) return undefined;
-      const requestedChecks = [...this.requestedChecks(scanId, subject)];
-      if (!requestedChecks.length) return undefined; // Legacy scans without a declared check set.
-      const outcomes: ScanProgress['outcomes'] = Object.fromEntries(requestedChecks.map(check => [check, null]));
-      const accept = (check: CheckName, outcome: unknown) => {
-        if (!requestedChecks.includes(check) || !['checked', 'failed', 'unsupported', 'skipped', 'not_authorized'].includes(outcome as string))
-          throw new TypeError('Invalid progress outcome');
-        outcomes[check] = outcome as ProgressOutcome;
-      };
-      if (snapshot.state === 'running') {
-        for (const row of this.checkpointRows(scanId)) {
-          const { payload } = this.validatedCheckpoint(scanId, row);
-          const outcome = row.kind === 'config' ? (payload as ImageConfigResult).config.outcome
-            : row.kind === 'combined' ? (payload as CombinedOutcome).outcome
-              : (payload as ArchiveScanReport)[row.check as LegacyCheck]?.outcome;
-          accept(row.check, outcome);
-        }
-      } else if (['completed', 'partial', 'failed', 'cancelled'].includes(snapshot.state)) {
-        // Terminal metadata comes from published results, never abandoned checkpoints.
-        const archive = this.archiveResult(scanId, subject);
-        for (const check of requestedChecks) {
-          const outcome = check === 'config' ? this.configResult(scanId, subject)?.config.outcome
-            : archive ? archive[check]?.outcome
-              : check === 'secret' ? this.result(scanId, subject)?.outcome
-                : check === 'sbom' ? this.sbom(scanId, subject)?.outcome
-                  : this.vuln(scanId, subject, 0, 1)?.outcome;
-          if (outcome !== undefined) accept(check, outcome);
-        }
-      }
-      const values = Object.values(outcomes);
-      return { basis: 'durable-outcomes-v1', requestedChecks, outcomes,
-        resolvedChecks: values.filter(value => value !== null).length,
-        checkedChecks: values.filter(value => value === 'checked').length };
+      const scan = this.snapshot(scanId, subject);
+      if (!scan) return undefined;
+      return this.progressSnapshot(scanId, subject, scan.state, this.requestedChecks(scanId, subject),
+        () => this.archiveResult(scanId, subject));
     });
+  }
+
+  private progressSnapshot(scanId: string, subject: string, state: string, requestedChecks: readonly CheckName[],
+    readArchive: () => ArchiveScanReport | undefined): ScanProgress | undefined {
+    if (!requestedChecks.length) return undefined; // Legacy scans without a declared check set.
+    const outcomes: ScanProgress['outcomes'] = Object.fromEntries(requestedChecks.map(check => [check, null]));
+    const accept = (check: CheckName, outcome: unknown) => {
+      if (!requestedChecks.includes(check) || !['checked', 'failed', 'unsupported', 'skipped', 'not_authorized'].includes(outcome as string))
+        throw new TypeError('Invalid progress outcome');
+      outcomes[check] = outcome as ProgressOutcome;
+    };
+    if (state === 'running') {
+      for (const row of this.checkpointRows(scanId)) {
+        const { payload } = this.validatedCheckpoint(scanId, row);
+        const outcome = row.kind === 'config' ? (payload as ImageConfigResult).config.outcome
+          : row.kind === 'combined' ? (payload as CombinedOutcome).outcome
+            : (payload as ArchiveScanReport)[row.check as LegacyCheck]?.outcome;
+        accept(row.check, outcome);
+      }
+    } else if (['completed', 'partial', 'failed', 'cancelled'].includes(state)) {
+      // Terminal metadata comes from published results, never abandoned checkpoints.
+      const archive = readArchive();
+      for (const check of requestedChecks) {
+        const outcome = check === 'config' ? this.configResult(scanId, subject)?.config.outcome
+          : archive ? archive[check]?.outcome
+            : check === 'secret' ? this.result(scanId, subject)?.outcome
+              : check === 'sbom' ? this.sbom(scanId, subject)?.outcome
+                : this.vuln(scanId, subject, 0, 1)?.outcome;
+        if (outcome !== undefined) accept(check, outcome);
+      }
+    }
+    const values = Object.values(outcomes);
+    return { basis: 'durable-outcomes-v1', requestedChecks: [...requestedChecks], outcomes,
+      resolvedChecks: values.filter(value => value !== null).length,
+      checkedChecks: values.filter(value => value === 'checked').length };
   }
 
   /** Direct pinned identity lookup; ownership is part of the query, including queued/config-only scans. */
   pinnedTarget(scanId: string, subject: string): Pick<Job, 'registry' | 'repository' | 'digest' | 'platform'> | undefined {
-    return this.db.prepare('SELECT registry,repository,digest,platform FROM scans WHERE id=? AND subject=?')
-      .get(scanId, subject) as ReturnType<ScanLedger['pinnedTarget']>;
+    return this.db.prepare('SELECT registry,repository,digest,platform FROM scans WHERE id=? AND subject=? AND scope<>?')
+      .get(scanId, subject, GITHUB_SCAN_SCOPE) as ReturnType<ScanLedger['pinnedTarget']>;
   }
 
   snapshot(scanId: string, subject: string): { state: string; digest: string; platform: string } | undefined {
     const [row] = this.orm.select({ state: scans.state, digest: scans.digest, platform: scans.platform }).from(scans)
-      .where(and(eq(scans.id, scanId), eq(scans.subject, subject))).all();
+      .where(and(eq(scans.id, scanId), eq(scans.subject, subject), ne(scans.scope, GITHUB_SCAN_SCOPE))).all();
     if (row) this.cvePolicy(scanId);
     return row;
   }
 
   list(subject: string, cursor: string | undefined = undefined, limit = 50): { scans: Array<{ scanId: string; state: string; digest: string; platform: string; targetLabel: string; createdAt?: string }>; nextCursor: string | null } {
+    const { rows, nextCursor } = this.scanPage(subject, cursor, limit, false);
+    for (const row of rows) this.cvePolicy(row.scanId);
+    return { scans: rows.map(row => ({ scanId: row.scanId, state: row.state, digest: row.digest,
+      platform: row.platform, targetLabel: `${row.registry}/${row.repository}@${row.digest}`,
+      ...(row.createdAt === null ? {} : { createdAt: row.createdAt }) })), nextCursor };
+  }
+
+  listGitHubScans(subject: string, cursor?: string, limit = 50): { scans: GitHubScanSummary[]; nextCursor: string | null } {
+    const { rows, nextCursor } = this.scanPage(subject, cursor, limit, true);
+    return { scans: rows.map(githubScanSummary), nextCursor };
+  }
+
+  listScanHistory(subject: string, { source = 'all', state, q = '', cursor }: {
+    source?: 'all' | 'image' | 'github'; state?: GitHubScanSummary['state']; q?: string; cursor?: string;
+  } = {}): {
+    scans: Array<Pick<ScanSummaryRow, 'scanId' | 'state' | 'createdAt'> & { source: 'image' | 'github'; target: string }>;
+    nextCursor: string | null;
+  } {
+    const pageSize = 25;
+    const search = q.toLowerCase();
+    const cursorHash = (bound: number, before: number) => createHash('sha256')
+      .update(JSON.stringify([subject, source, state ?? null, search, bound, before])).digest('base64url');
+    let bound: number | null = null;
+    let before: number | null = null;
+    if (cursor !== undefined) {
+      if (!/^[A-Za-z0-9_-]{1,106}$/.test(cursor)) throw new TypeError('Invalid scan history cursor');
+      const decoded = Buffer.from(cursor, 'base64url');
+      const position = /^1:([1-9]\d{0,15}):([1-9]\d{0,15}):([A-Za-z0-9_-]{43})$/.exec(decoded.toString('utf8'));
+      if (!position || decoded.toString('base64url') !== cursor)
+        throw new TypeError('Invalid scan history cursor');
+      bound = Number(position[1]);
+      before = Number(position[2]);
+      if (!Number.isSafeInteger(bound) || !Number.isSafeInteger(before) || before >= bound ||
+          position[3] !== cursorHash(bound, before))
+        throw new TypeError('Invalid scan history cursor');
+    }
+
+    // Order by the first event so a state change never moves an existing scan to a different position.
+    // The pinned references are ASCII. instr treats '%' and '_' as ordinary search characters.
+    const rows = this.db.prepare(`
+      WITH history AS (
+        SELECT e.seq AS createdSeq, s.id AS scanId, s.state,
+          CASE WHEN s.scope=@githubScope THEN 'github' ELSE 'image' END AS source,
+          CASE WHEN s.scope=@githubScope
+            THEN 'https://' || s.registry || '/' || s.repository || '/commit/' || s.digest
+            ELSE s.registry || '/' || s.repository || '@' || s.digest END AS target,
+          strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at) AS createdAt
+        FROM scans s JOIN scan_events e ON e.seq = (SELECT min(seq) FROM scan_events WHERE scan_id=s.id)
+        WHERE s.subject=@subject AND (@state IS NULL OR s.state=@state)
+          AND (@bound IS NULL OR e.seq<=@bound) AND (@before IS NULL OR e.seq<@before)
+      )
+      SELECT scanId, source, target, state, createdAt, createdSeq FROM history
+      WHERE (@source='all' OR source=@source) AND (@search='' OR instr(lower(target), @search)>0)
+      ORDER BY createdSeq DESC LIMIT @fetchLimit
+    `).all({ subject, source, state: state ?? null, search, bound, before, githubScope: GITHUB_SCAN_SCOPE,
+      fetchLimit: pageSize + 1 }) as Array<ReturnType<ScanLedger['listScanHistory']>['scans'][number] & { createdSeq: number }>;
+
+    const scans = rows.slice(0, pageSize).map(({ scanId, source, target, state, createdAt }) =>
+      ({ scanId, source, target, state, createdAt }));
+    if (rows.length <= pageSize) return { scans, nextCursor: null };
+    const newest = bound ?? rows[0].createdSeq;
+    const last = rows[pageSize - 1].createdSeq;
+    const nextCursor = Buffer.from(`1:${newest}:${last}:${cursorHash(newest, last)}`).toString('base64url');
+    return { scans, nextCursor };
+  }
+
+  private scanPage(subject: string, cursor: string | undefined, limit: number, githubOnly: boolean) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
         cursor !== undefined && !/^[1-9]\d{0,14}:[1-9]\d{0,14}$/.test(cursor)) throw new TypeError('Invalid pagination');
+    const scopeOperator = githubOnly ? '=' : '<>';
     const bound = cursor ? Number(cursor.split(':')[0]) :
-      (this.db.prepare('SELECT max(seq) AS bound FROM scan_events').get() as { bound: number | null }).bound ?? 0;
+      (this.db.prepare(`SELECT max(e.seq) AS bound FROM scan_events e JOIN scans s ON s.id=e.scan_id
+        WHERE s.scope ${scopeOperator} ?`).get(GITHUB_SCAN_SCOPE) as { bound: number | null }).bound ?? 0;
     const last = cursor ? Number(cursor.split(':')[1]) : bound + 1;
     if (!Number.isSafeInteger(bound) || !Number.isSafeInteger(last) || last > bound + 1) throw new TypeError('Invalid pagination');
     // The first event is an AUTOINCREMENT sequence, unlike SQLite's reusable rowid.
     // A scan accepted during pagination cannot enter a prior snapshot, even after prune.
-    const rows = this.db.prepare(`SELECT e.seq AS createdSeq, s.id AS scanId, s.state, s.digest, s.platform,
-      strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at) AS createdAt,
-      s.registry || '/' || s.repository || '@' || s.digest AS targetLabel
+    const rows = this.db.prepare(`SELECT e.seq AS createdSeq,s.id AS scanId,s.registry,s.repository,s.state,s.digest,s.platform,s.checks,
+      strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at) AS createdAt
       FROM scans s JOIN scan_events e ON e.seq =
         (SELECT min(seq) FROM scan_events WHERE scan_id = s.id)
-      WHERE s.subject = ? AND e.seq <= ? AND e.seq < ? ORDER BY e.seq DESC LIMIT ?`)
-      .all(subject, bound, last, limit + 1) as Array<{ createdSeq: number; scanId: string; state: string; digest: string; platform: string; targetLabel: string; createdAt: string | null }>;
-    for (const row of rows.slice(0, limit)) this.cvePolicy(row.scanId);
-    return { scans: rows.slice(0, limit).map(row => ({ scanId: row.scanId, state: row.state, digest: row.digest,
-          platform: row.platform, targetLabel: row.targetLabel, ...(row.createdAt === null ? {} : { createdAt: row.createdAt }) })),
-      nextCursor: rows.length > limit ? `${bound}:${rows[limit - 1].createdSeq}` : null };
+      WHERE s.subject=? AND s.scope ${scopeOperator} ? AND e.seq<=? AND e.seq<? ORDER BY e.seq DESC LIMIT ?`)
+      .all(subject, GITHUB_SCAN_SCOPE, bound, last, limit + 1) as Array<ScanSummaryRow & { createdSeq: number }>;
+    return { rows: rows.slice(0, limit), nextCursor: rows.length > limit ? `${bound}:${rows[limit - 1].createdSeq}` : null };
+  }
+
+  readGitHubScan(scanId: string, subject: string): GitHubScan | undefined {
+    const row = this.db.prepare(`SELECT s.id AS scanId,s.registry,s.repository,s.digest,s.platform,s.checks,s.state,
+      strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at) AS createdAt,
+      r.report,r.attempt AS reportAttempt,o.attempts,o.delivered_at AS deliveredAt,
+      e.state AS latestEvent,strftime('%Y-%m-%dT%H:%M:%fZ', e.created_at) AS latestEventAt
+      FROM scans s LEFT JOIN scan_archive_results r ON r.scan_id=s.id LEFT JOIN outbox o ON o.scan_id=s.id
+      LEFT JOIN scan_events e ON s.state='running' AND o.delivered_at IS NULL
+        AND o.lease_token IS NOT NULL AND o.lease_until>?
+        AND e.seq=(SELECT seq FROM scan_events WHERE scan_id=s.id ORDER BY seq DESC LIMIT 1)
+      WHERE s.id=? AND s.subject=? AND s.scope=?`).get(this.clock(), scanId, subject, GITHUB_SCAN_SCOPE) as (ScanSummaryRow & {
+        report: string | null; reportAttempt: number | null; attempts: number | null; deliveredAt: string | null;
+        latestEvent: string | null; latestEventAt: string | null;
+      }) | undefined;
+    if (!row) return undefined;
+    const summary = githubScanSummary(row);
+    if (row.state === 'queued' || row.state === 'running' || row.state === 'cancelled') {
+      if (row.report !== null) throw new TypeError('Unexpected stored GitHub scan result');
+      if (row.state === 'running') {
+        // A claim's plain 'running' event resets the previous attempt's stage.
+        const stage = GITHUB_SCAN_STAGES.find(stage => row.latestEvent === `github:${stage}`);
+        if (stage !== undefined) {
+          return { ...summary, stage, ...(row.latestEventAt === null ? {} : { stageUpdatedAt: row.latestEventAt }) };
+        }
+      }
+      return summary;
+    }
+    if (row.report === null || row.reportAttempt !== row.attempts || row.deliveredAt === null)
+      throw new TypeError('Invalid stored GitHub scan attempt');
+    const outcome = decodeGitHubScanOutcome(row.report, summary.commitUrl);
+    if (githubTerminalState(outcome) !== row.state) throw new TypeError('Invalid stored GitHub scan state');
+    return { ...summary, ...outcome };
   }
 
   state(scanId: string, subject: string): string | undefined {

@@ -16,6 +16,9 @@ import { PUBLIC_ECOSYSTEMS, publicVulnerabilityId, publicVulnerabilityKind, type
 
 import type { PublicIdentifierCounts } from '../scans/public-vulnerability-identifiers.js';
 import { selectedTranslation, translationSelection, TRANSLATION, type TranslationSnapshot } from './translation-contract.js';
+import { LedgerStore } from '../ledger/ledger-store.js';
+import type { GITHUB_SCAN_SCOPE } from '../github/github-report.js';
+import { githubSummaryReport } from './github-summary-context.js';
 
 export const PUBLIC_LLM_REPORTS = Symbol('PUBLIC_LLM_REPORTS');
 
@@ -27,11 +30,15 @@ const reasons = ['SCAN_FAILED', 'SCAN_TIMEOUT', 'SCAN_UNAVAILABLE', 'DB_UNAVAILA
   'CONFIG_LIMIT_EXCEEDED', 'INVALID_CONFIG', 'USER_NOT_RESOLVABLE', 'RULE_NOT_IMPLEMENTED', 'SOURCE_NOT_PROVIDED', 'SOURCE_ANALYZER_UNSUPPORTED'];
 export type SafeFinding = { findingId: string; check: Check; severity: string; [key: string]: unknown } & Partial<RemediationFields>;
 export type ReportContext = { scanId: string; digest: string; platform: string; reportVersion: string;
-  state: string; attempt: number; requestedChecks: Check[]; coverage: Record<Check, unknown>; findings: SafeFinding[];
+  state: string; requestedChecks: Check[]; coverage: Record<Check, unknown>; findings: SafeFinding[];
   findingCount: number; findingCounts?: { byCheck: Record<string, number | null>; bySeverity: Record<string, number> }; profile?: typeof PUBLIC_IMAGE_PROFILE; identifierCounts?: PublicIdentifierCounts;
+    sourceSelection?: 'all';
     contextSelection?: { totalFindings: number; selectedFindings: number; omittedFindings: number; strategy: string; selectedFindingIds: string[] };
     checkedIsNotSafe: true; omittedEvidence: 'All free text, URLs, credentials, env, package strings and raw output excluded' |
-          'All free text, URLs, credentials, env and raw output excluded; package identities and versions are sanitized scanner facts' };
+          'All free text, URLs, credentials, env and raw output excluded; package identities and versions are sanitized scanner facts' |
+          'All free text, URLs, repository paths, credentials, env and raw output excluded; package names and versions are sanitized scanner facts' |
+          'All free text, URLs, repository paths, credentials, env and raw output excluded; package identities, versions and scanner-provided advisory summaries are sanitized scanner facts' } &
+  ({ scope?: undefined; attempt: number } | { scope: typeof GITHUB_SCAN_SCOPE; sourceSelection?: 'all'; attempt?: never });
 const invalid = (): never => { throw new ConflictException({ errorCode: 'LLM_REPORT_UNAVAILABLE' }); };
 const overflow = (): never => { throw new ConflictException({ errorCode: 'LLM_CONTEXT_LIMIT' }); };
 const record = (v: unknown): Record<string, unknown> => object(v) ? v : invalid();
@@ -141,7 +148,15 @@ function finding(v: unknown, check: 'secret' | 'vuln', publicProfile = false): S
 @Injectable()
 export class ReportReader {
   constructor(@Inject(ScansService) private readonly scans: ScansService,
-      @Optional() @Inject(PUBLIC_LLM_REPORTS) private readonly publicReports = false) {}
+      @Optional() @Inject(PUBLIC_LLM_REPORTS) private readonly publicReports = false,
+      @Optional() @Inject(LedgerStore) private readonly store?: LedgerStore) {}
+  readGitHubSummary(identity: Identity, scanId: string, findingId: string): ReportContext {
+    if (!this.publicReports) throw new NotFoundException({ errorCode: 'SCAN_NOT_FOUND' });
+    if (!identity.scope.includes('scan:read')) throw new ForbiddenException({ errorCode: 'SCAN_ACCESS_DENIED' });
+    const ledger = this.store?.ledger;
+    if (!ledger) throw new ServiceUnavailableException({ errorCode: 'LLM_REPORT_UNAVAILABLE' });
+    return githubSummaryReport(ledger.readGitHubScan(scanId, identity.subject), findingId);
+  }
   read(identity: Identity, scanId: string, busyMs = 1000): ReportContext {
     if (!identity.scope.includes('scan:read')) throw new ForbiddenException({ errorCode: 'SCAN_ACCESS_DENIED' });
     if (!/^[a-f0-9-]{36}$/.test(scanId)) throw new NotFoundException({ errorCode: 'SCAN_NOT_FOUND' });
@@ -163,7 +178,8 @@ export class ReportReader {
       throw new ServiceUnavailableException({ errorCode: 'LLM_REPORT_UNAVAILABLE' });
     } finally { db?.close(); }
   }
-  withSummaryReport<T>(identity: Identity, scanId: string, action: (report: ReportContext) => T): T {
+  withSummaryReport<T>(identity: Identity, scanId: string, action: (report: ReportContext) => T,
+    sourceFindingId?: string): T {
     if (!this.publicReports) throw new NotFoundException({ errorCode: 'SCAN_NOT_FOUND' });
     if (!identity.scope.includes('scan:read')) throw new ForbiddenException({ errorCode: 'SCAN_ACCESS_DENIED' });
     if (!/^[a-f0-9-]{36}$/.test(scanId)) throw new NotFoundException({ errorCode: 'SCAN_NOT_FOUND' });
@@ -179,7 +195,8 @@ export class ReportReader {
         connection.pragma('query_only = ON');
         if (!connection.prepare('SELECT id FROM scans WHERE id=? AND subject=?').get(scanId, identity.subject))
           throw new NotFoundException({ errorCode: 'SCAN_NOT_FOUND' });
-        const report = this.collect(identity, scanId, connection);
+        const report = sourceFindingId === undefined ? this.collect(identity, scanId, connection)
+          : this.readGitHubSummary(identity, scanId, sourceFindingId);
         requirePublicSummaryReport(report);
         const result = action(report);
         if (result && typeof result === 'object' && 'then' in result) return invalid();

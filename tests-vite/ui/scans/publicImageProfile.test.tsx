@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -122,15 +123,15 @@ it('manual canonical entry works without discovery, needs current server eligibi
   expect(document.querySelector('.scan-create-page__advanced')).toBeNull();
   fireEvent.change(input, { target: { value: reference } });
   await waitFor(() => expect(preflights).toContain(reference));
-  fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
-  expect(screen.getByRole('button', { name: 'Запустить проверку' }).hasAttribute('disabled')).toBe(true); expect(posts).toHaveLength(0);
-  available = true;
-  fireEvent.click(screen.getByRole('button', { name: 'Проверить доступность снова' }));
-  const consent = screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }) as HTMLInputElement;
-  expect(consent.checked).toBe(false);
+  const consent = screen.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' }) as HTMLInputElement;
   fireEvent.click(consent);
   const submit = screen.getByRole('button', { name: 'Запустить проверку' });
   await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(submit);
+  await waitFor(() => expect(consent.checked).toBe(false));
+  expect(posts).toHaveLength(0);
+  available = true;
+  fireEvent.click(consent);
   const before = preflights.length;
   fireEvent.click(submit);
   await screen.findByText('created public scan');
@@ -140,8 +141,11 @@ it('manual canonical entry works without discovery, needs current server eligibi
   client.clear();
 });
 
-it('revoked fresh public preflight does not POST even after an earlier eligible response and consent', async () => {
+it('revoked public preflight does not POST after the earlier eligible response expires', async () => {
+  const notify = vi.spyOn(toast, 'error');
   let targetReads = 0;
+  let now = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
   const posts: unknown[] = [];
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     if (path === '/api/v1/auth/me') return json({ id: 'alice', email: 'alice@example.com' });
@@ -158,14 +162,17 @@ it('revoked fresh public preflight does not POST even after an earlier eligible 
   fireEvent.click(screen.getByText('Указать адрес вручную'));
   fireEvent.change(screen.getByRole('textbox', { name: 'Адрес образа в Docker Hub' }), { target: { value: reference } });
   await waitFor(() => expect(targetReads).toBe(1));
-  fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' }));
   const submit = screen.getByRole('button', { name: 'Запустить проверку' });
-  await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false)); fireEvent.click(submit);
-  await screen.findByText('Сервер пока не разрешает запуск. Новый запрос запуска не отправлен.');
+  await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
+  now += 30_001;
+  fireEvent.click(submit);
+  await waitFor(() => expect(notify).toHaveBeenLastCalledWith('Выбранные проверки недоступны. Запрос запуска не отправлен.', { id: 'scan-launch' }));
   expect(posts).toHaveLength(0); expect(targetReads).toBe(2); client.clear();
 });
 
 it('public search candidates are selectable but never claim scannability or authorize a launch without inspection', async () => {
+  const notify = vi.spyOn(toast, 'error');
   let inspected = false;
   const posts: unknown[] = [];
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
@@ -184,19 +191,25 @@ it('public search candidates are selectable but never claim scannability or auth
   const client = mount();
   await screen.findByRole('button', { name: 'Запустить проверку' });
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'example' } });
-  const repository = await screen.findByRole('option', { name: /example\/application.*Выбрать версию/ });
+  const repository = await screen.findByRole('option', { name: 'example/application' });
   expect(repository.hasAttribute('disabled')).toBe(false); expect(inspected).toBe(false);
   fireEvent.click(repository);
-  const candidate = await screen.findByRole('option', { name: /stable.*Проверить доступность этой версии/ });
+  const candidate = await screen.findByRole('option', { name: 'stable' });
   expect(inspected).toBe(false);
   fireEvent.click(candidate);
   await waitFor(() => expect(inspected).toBe(true));
-  fireEvent.click(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ }));
-  expect(screen.getByRole('button', { name: 'Запустить проверку' }).hasAttribute('disabled')).toBe(true);
-  expect(screen.getByText(/Запуск недоступен: сканер недоступен/)).toBeTruthy();
+  await waitFor(() => expect(notify).toHaveBeenCalledWith('Сканер недоступен.', expect.any(Object)));
+  const consent = screen.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' }) as HTMLInputElement;
+  fireEvent.click(consent);
+  fireEvent.click(screen.getByRole('button', { name: 'Запустить проверку' }));
+  await waitFor(() => expect(consent.checked).toBe(false));
+  expect(notify.mock.calls.map(([message]) => message)).toEqual([
+    'Сканер недоступен.',
+    'Выбранные проверки недоступны. Запрос запуска не отправлен.',
+  ]);
   fireEvent.click(screen.getByRole('button', { name: 'Ограничения проверки' }));
   const limits = screen.getByRole('dialog', { name: 'Ограничения проверки' });
-  expect(within(limits).getByText(/Ограничены размер образа и файлов, число слоёв/)).toBeVisible();
+  expect(within(limits).getByText(/лимиты на размер образа, число слоёв/)).toBeVisible();
   fireEvent.click(within(limits).getByRole('button', { name: 'Закрыть' }));
   expect(screen.queryByRole('dialog', { name: 'Ограничения проверки' })).toBeNull();
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 180)); });

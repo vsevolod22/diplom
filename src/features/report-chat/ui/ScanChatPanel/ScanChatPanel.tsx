@@ -7,7 +7,14 @@ import type { ReportSourceNavigate } from '@/features/report-sources/navigation'
 import { ChatView } from '../ChatView/ChatView';
 import { useScanChat } from '../../model/useScanChat';
 
-type Props = { status: ScanStatus; transport: ScanTransport; client?: ChatClient; onNavigateSource?: ReportSourceNavigate };
+type Props = {
+  status: ScanStatus;
+  transport?: ScanTransport;
+  client?: ChatClient;
+  loadSources?: (signal: AbortSignal) => Promise<import('@/shared/api/scans/llmSummaryClient').SummarySource[]>;
+  onNavigateSource?: ReportSourceNavigate;
+  visible?: boolean;
+};
 
 export function ScanChatPanel(props: Props) {
   const session = useSyncExternalStore(subscribeScanSession, scanSessionKey, scanSessionKey);
@@ -21,7 +28,7 @@ export function ScanChatPanel(props: Props) {
   );
 }
 
-function ChatScope({ onNavigateSource, ...props }: Props) {
-  const chat = useScanChat(props);
-  return <ChatView {...chat} onNavigateSource={onNavigateSource} />;
+function ChatScope({ onNavigateSource, visible = true, ...props }: Props) {
+  const chat = useScanChat({ ...props, visible });
+  return <ChatView {...chat} onNavigateSource={onNavigateSource} visible={visible} />;
 }

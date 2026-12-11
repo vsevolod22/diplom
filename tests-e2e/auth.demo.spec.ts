@@ -178,6 +178,10 @@ const heading = (page: Page, name: string, level = 1) =>
   main(page).getByRole('heading', { name, level, exact: true });
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true });
 const link = (scope: Page | Locator, name: string) => scope.getByRole('link', { name, exact: true });
+const errorToast = (page: Page, message: string) =>
+  page.locator('[data-sonner-toast][data-type="error"]').getByText(message, { exact: true });
+const recheckOnFocus = (page: Page) =>
+  page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
 const field = (scope: Page | Locator, name: string) => scope.getByLabel(name, { exact: true });
 const email = (page: Page) => field(main(page), 'Email');
 const password = (page: Page) => field(main(page), 'Пароль');
@@ -217,6 +221,9 @@ async function fillCredentials(page: Page, secret = credentials.password) {
   await password(page).fill(secret);
 }
 
+const agreementCheckbox = (page: Page) =>
+  main(page).getByRole('checkbox', { name: 'Принимаю пользовательское соглашение', exact: true });
+
 function holdReply(reply: Reply) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -242,24 +249,54 @@ test('optional registration outage and clearly labelled guest demo at 320px, wit
   const demo = link(main(page), 'Посмотреть пример без входа');
   await expect(demo).toHaveAttribute('href', '/demo/scans');
   await fillCredentials(page);
+  await agreementCheckbox(page).check();
   await button(main(page), 'Создать аккаунт').click();
-  await expect(main(page).getByRole('alert')).toHaveText(
-    'Регистрация и вход сейчас недоступны. Демо доступно без аккаунта.',
-  );
+  await expect(errorToast(page, 'Не удалось создать аккаунт. Попробуйте позже.')).toBeVisible();
+  await expect(main(page).getByRole('alert')).toHaveCount(0);
   await fits(page, [demo]);
   await demo.click();
   await expect(page).toHaveURL('/demo/scans');
-  await expect(main(page).getByRole('note')).toHaveText(
-    'Демо: вымышленные данные, не результат проверки вашего образа',
-  );
+  await expect(main(page).getByRole('note')).toHaveText('Демо');
   await expect(
     main(page)
       .getByRole('link', { name: /^Открыть отчёт:/ })
       .first(),
   ).toBeVisible();
-  await fits(page, [heading(page, 'Мои проверки')]);
+  await fits(page, [heading(page, 'Примеры проверок')]);
   expect(api.writes()).toEqual([submitted('register', credentials)]);
   expect(api.requests.filter(({ key }) => /\/api\/v1\/(?:browser\/)?scans/.test(key))).toEqual([]);
+});
+
+test('registration requires the agreement and opens it as a normal linked page', async ({ page, api }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/register');
+  await fillCredentials(page);
+  const guide = main(page).locator('#auth-password-guide');
+  await expect(guide).toBeVisible();
+  await expect(guide.getByRole('status')).toHaveText('Слабый пароль');
+  await expect(password(page)).toHaveAttribute('type', 'password');
+  await button(main(page), 'Показать пароль').click();
+  await expect(password(page)).toHaveAttribute('type', 'text');
+  await expect(button(main(page), 'Скрыть пароль')).toHaveAttribute('aria-pressed', 'true');
+  await button(main(page), 'Скрыть пароль').click();
+  await expect(password(page)).toHaveAttribute('type', 'password');
+  await fits(page, [guide]);
+  await button(main(page), 'Создать аккаунт').click();
+  const alert = main(page).getByRole('alert');
+  await expect(alert).toHaveText('Примите пользовательское соглашение, чтобы создать аккаунт.');
+  await expect(agreementCheckbox(page)).toBeFocused();
+  await expect(agreementCheckbox(page)).not.toBeChecked();
+  expect(api.writes()).toEqual([]);
+  await fits(page, [alert, agreementCheckbox(page)]);
+  await link(main(page), 'Открыть текст соглашения').click();
+  await expect(page).toHaveURL('/agreement');
+  await expect(page.getByRole('heading', { name: 'Пользовательское соглашение', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Принять и продолжить' })).toHaveCount(0);
+  await fits(page, [page.getByRole('heading', { name: 'Пользовательское соглашение', level: 1 })]);
+  await page.getByRole('link', { name: 'Вернуться' }).click();
+  await expect(page).toHaveURL('/register');
+  await expect(heading(page, 'Создать аккаунт')).toBeVisible();
+  expect(api.writes()).toEqual([]);
 });
 
 for (const width of widths) {
@@ -267,9 +304,10 @@ for (const width of widths) {
     test.use({ viewport: { width, height: 900 } });
 
     for (const entry of [
-      { path: '/login', name: 'Вход', title: 'Вход', submit: 'Войти', autocomplete: 'current-password' },
+      { path: '/login', action: 'login', name: 'Вход', title: 'Вход', submit: 'Войти', autocomplete: 'current-password' },
       {
         path: '/register',
+        action: 'register',
         name: 'Создать аккаунт',
         title: 'Регистрация',
         submit: 'Создать аккаунт',
@@ -290,22 +328,33 @@ for (const width of widths) {
         await expect(password(page)).toBeFocused();
         await expect(password(page)).toHaveAttribute('autocomplete', entry.autocomplete);
         await page.keyboard.press('Tab');
+        const reveal = button(main(page), 'Показать пароль');
+        await expect(reveal).toBeFocused();
+        await page.keyboard.press('Tab');
+        if (entry.action === 'register') {
+          await expect(agreementCheckbox(page)).toBeFocused();
+          await page.keyboard.press('Space');
+          await expect(agreementCheckbox(page)).toBeChecked();
+        }
         const submit = button(main(page), entry.submit);
+        await tabTo(page, submit);
         await expect(submit).toBeFocused();
         await fits(page, [
           title,
           email(page),
           password(page),
+          reveal,
+          ...(entry.action === 'register' ? [agreementCheckbox(page)] : []),
           submit,
           link(main(page), 'Посмотреть пример без входа'),
         ]);
         await fillCredentials(page, 'short');
         await submit.press('Enter');
         const validation = main(page).getByRole('alert');
-        await expect(validation).toContainText('От 12 до 128 байт UTF-8');
+        await expect(validation).toContainText('Пароль должен быть от 12 до 128 байт.');
         await expect(password(page)).toBeFocused();
         await expect(password(page)).toHaveAttribute('aria-invalid', 'true');
-        await expect(password(page)).toHaveAccessibleDescription(/От 12 до 128 байт UTF-8/);
+        await expect(password(page)).toHaveAccessibleDescription(/Пароль должен быть от 12 до 128 байт/);
         await fits(page, [validation, submit]);
         await email(page).fill('another@example.test');
         await password(page).fill('still short');
@@ -333,12 +382,12 @@ for (const width of widths) {
       await fits(page, [heading(page, 'Восстановить доступ'), input, recoverySubmit(page)]);
       api.replies.set(readiness, unconfigured);
       await page.reload();
-      const unavailable = main(page).getByRole('status');
-      await expect(unavailable).toContainText('Письмо не отправлено.');
-      const retry = button(main(page), 'Повторить проверку доступности');
-      await tabTo(page, retry);
+      const unavailable = errorToast(page, 'Отправка писем для восстановления недоступна. Письмо не отправлено.');
+      await expect(unavailable).toBeVisible();
+      const signIn = link(main(page), 'Вернуться ко входу');
+      await tabTo(page, signIn);
       await expect(recoverySubmit(page)).toBeDisabled();
-      await fits(page, [unavailable, retry, input, recoverySubmit(page)]);
+      await fits(page, [unavailable, signIn, input, recoverySubmit(page)]);
       expect(api.writes()).toEqual([]);
     });
 
@@ -357,13 +406,14 @@ for (const width of widths) {
       expect(api.writes()).toEqual([]);
     });
 
-    test('/account guest gate', async ({ page, api }) => {
+    test('/account replaces a confirmed guest route with login', async ({ page, api }) => {
       await page.goto('/account');
-      await expect(heading(page, 'Войдите в свой аккаунт', 2)).toBeVisible();
-      const signIn = link(main(page), 'Войти');
+      await expect(page).toHaveURL('/login');
+      expect(await page.evaluate(() => history.state.usr)).toEqual({ returnTo: '/account' });
+      const signIn = button(main(page), 'Войти');
       await tabTo(page, signIn);
-      const demo = link(main(page), 'Демо доступно без входа');
-      await fits(page, [heading(page, 'Аккаунт'), signIn, link(main(page), 'Создать аккаунт'), demo]);
+      const demo = link(main(page), 'Посмотреть пример без входа');
+      await fits(page, [heading(page, 'Вход'), signIn, link(main(page), 'Зарегистрироваться'), demo]);
       expect((await demo.boundingBox())?.height).toBeGreaterThanOrEqual(24);
       await expect(heading(page, 'Безопасность', 2)).toHaveCount(0);
       expect(api.writes()).toEqual([]);
@@ -374,7 +424,7 @@ for (const width of widths) {
       await page.goto('/account');
       await expect(main(page).getByText(owner.email, { exact: true })).toBeVisible();
       await expect(
-        main(page).getByText('Лимиты временно недоступны. Остаток неизвестен.', { exact: true }),
+        main(page).getByText('Лимиты временно недоступны.', { exact: true }),
       ).toBeVisible();
       await tabTo(page, changeDisclosure(page));
       await page.keyboard.press('Enter');
@@ -400,12 +450,13 @@ for (const width of widths) {
       expect(api.writes()).toEqual([]);
     });
 
-    test('/scans guest gate', async ({ page, api }) => {
+    test('/scans replaces a confirmed guest route with login', async ({ page, api }) => {
       await page.goto('/scans');
-      await expect(main(page).getByRole('status')).toHaveText('Вход не выполнен или сессия истекла.');
-      const signIn = link(main(page), 'Войти');
+      await expect(page).toHaveURL('/login');
+      expect(await page.evaluate(() => history.state.usr)).toEqual({ returnTo: '/scans' });
+      const signIn = button(main(page), 'Войти');
       await tabTo(page, signIn);
-      await fits(page, [heading(page, 'Мои проверки'), signIn, link(main(page), 'Создать аккаунт')]);
+      await fits(page, [heading(page, 'Вход'), signIn, link(main(page), 'Зарегистрироваться')]);
       await expect(main(page).getByRole('link', { name: /^Открыть отчёт:/ })).toHaveCount(0);
       expect(api.requests.map(({ key }) => key)).toEqual([me]);
     });
@@ -458,7 +509,7 @@ for (const entry of [
     for (const invalid of ['я'.repeat(5), 'я'.repeat(65)]) {
       await fillCredentials(page, invalid);
       await password(page).press('Enter');
-      await expect(main(page).getByRole('alert')).toContainText('От 12 до 128 байт UTF-8');
+      await expect(main(page).getByRole('alert')).toContainText('Пароль должен быть от 12 до 128 байт.');
     }
     expect(api.writes()).toEqual([]);
   });
@@ -472,15 +523,20 @@ for (const entry of [
     });
     api.replies.set(post(entry.action), response.reply);
     await page.goto('/scans');
-    const entryLink = link(main(page), entry.name);
-    await tabTo(page, entryLink);
-    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL('/login');
+    if (entry.action === 'register') {
+      const register = link(main(page), 'Зарегистрироваться');
+      await tabTo(page, register);
+      await page.keyboard.press('Enter');
+    }
     await expect(page).toHaveURL(entry.path);
+    expect(await page.evaluate(() => history.state.usr)).toEqual({ returnTo: '/scans' });
     await expect(page.locator('#site-content')).toBeFocused();
     await fillCredentials(page);
+    if (entry.action === 'register') await agreementCheckbox(page).check();
     await password(page).press('Enter');
     try {
-      await expect(button(main(page), 'Подождите…')).toBeDisabled();
+      await expect(button(main(page), entry.name)).toBeDisabled();
       await expect(email(page)).toBeDisabled();
       await expect(password(page)).toBeFocused();
       await expect(main(page).locator('[aria-live="polite"]')).toHaveText(
@@ -517,13 +573,13 @@ for (const failure of [
   {
     action: 'login',
     status: 503,
-    text: 'Регистрация и вход сейчас недоступны. Демо доступно без аккаунта.',
+    text: 'Не удалось войти. Попробуйте позже.',
     name: 'Войти',
   },
   {
     action: 'register',
     status: 409,
-    text: 'Этот адрес уже зарегистрирован. Войдите в аккаунт.',
+    text: 'Не удалось создать аккаунт. Попробуйте войти.',
     name: 'Создать аккаунт',
   },
 ]) {
@@ -534,8 +590,10 @@ for (const failure of [
     api.replies.set(post(failure.action), (route) => json(route, failure.status, {}));
     await page.goto(`/${failure.action}`);
     await fillCredentials(page);
+    if (failure.action === 'register') await agreementCheckbox(page).check();
     await password(page).press('Enter');
-    await expect(main(page).getByRole('alert')).toHaveText(failure.text);
+    await expect(errorToast(page, failure.text)).toBeVisible();
+    await expect(main(page).getByRole('alert')).toHaveCount(0);
     await expect(button(main(page), failure.name)).toBeEnabled();
     await expect(page).toHaveURL(`/${failure.action}`);
     expect(api.writes()).toEqual([submitted(failure.action, credentials)]);
@@ -547,15 +605,13 @@ test('/login: successful POST without verified session must not redirect', async
   await page.goto('/login');
   await fillCredentials(page);
   await password(page).press('Enter');
-  await expect(main(page).getByRole('alert')).toHaveText(
-    'Сессия изменилась. Проверьте текущий аккаунт; автоматический переход отменён.',
-  );
+  await expect(errorToast(page, 'Не удалось подтвердить вход.')).toBeVisible();
   await expect(page).toHaveURL('/login');
   expect(api.writes()).toEqual([submitted('login', credentials)]);
   expect(api.requests.at(-1)?.key).toBe(me);
 });
 
-test('/forgot-password: pending → unactionable status → manual retry → generic 202 receipt', async ({
+test('/forgot-password: pending → unavailable → focus recheck → generic 202 receipt', async ({
   page,
   api,
 }) => {
@@ -567,29 +623,26 @@ test('/forgot-password: pending → unactionable status → manual retry → gen
   await tabTo(page, forgot);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL('/forgot-password');
-  const retry = button(main(page), 'Повторить проверку доступности');
   try {
-    await expect(main(page).getByRole('status')).toHaveText('Проверяем доступность восстановления…');
-    await expect(retry).toBeDisabled();
+    await expect(main(page).getByRole('status')).toHaveText('Проверяем восстановление…');
     await expect(recoverySubmit(page)).toBeDisabled();
   } finally {
     pending.release();
   }
-  await expect(main(page).getByRole('status')).toHaveText(
-    'Восстановление сейчас недоступно. Оператору сайта нужно настроить и проверить доставку ссылок восстановления. Письмо не отправлено.',
-  );
+  await expect(
+    errorToast(page, 'Отправка писем для восстановления недоступна. Письмо не отправлено.'),
+  ).toBeVisible();
   await expect(recoverySubmit(page)).toBeDisabled();
   expect(api.writes()).toEqual([]);
   api.replies.set(readiness, ready);
-  await tabTo(page, retry);
-  await page.keyboard.press('Enter');
+  await recheckOnFocus(page);
   const input = field(main(page), 'Email аккаунта');
   await expect(input).toBeEnabled();
-  await expect(input).toBeFocused();
+  await tabTo(page, input);
   await input.fill(owner.email.toUpperCase());
   await input.press('Enter');
   const receipt = main(page).getByRole('status');
-  await expect(receipt).toHaveText(/Запрос принят\..*не подтверждение отправки или доставки письма\./);
+  await expect(receipt).toHaveText('Запрос принят. Проверьте входящие и папку «Спам».');
   await expect(receipt).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(link(main(page), 'Вернуться ко входу')).toBeFocused();
@@ -629,11 +682,8 @@ test('/forgot-password: probe failure, unavailable service, invalid email and su
 }) => {
   api.replies.set(readiness, (route) => route.abort('failed'));
   await page.goto('/forgot-password');
-  await expect(main(page).getByRole('alert')).toHaveText(
-    'Не удалось проверить доступность восстановления. Запрос на смену пароля не отправлен.',
-  );
+  await expect(errorToast(page, 'Не удалось проверить доступность восстановления.')).toBeVisible();
   await expect(recoverySubmit(page)).toBeDisabled();
-  const retry = button(main(page), 'Повторить проверку доступности');
   api.replies.set(readiness, (route) =>
     json(route, 200, {
       available: false,
@@ -641,33 +691,33 @@ test('/forgot-password: probe failure, unavailable service, invalid email and su
       action: 'CONTACT_OPERATOR',
     }),
   );
-  await retry.click();
-  await expect(main(page).getByRole('status')).toHaveText(
-    'Восстановление сейчас недоступно. Сервис аккаунтов недоступен; оператору сайта нужно проверить его работу. Письмо не отправлено.',
-  );
+  await recheckOnFocus(page);
+  await expect(errorToast(page, 'Сервис аккаунтов временно недоступен. Письмо не отправлено.')).toBeVisible();
   await expect(recoverySubmit(page)).toBeDisabled();
   api.replies.set(readiness, ready);
-  await retry.click();
+  await recheckOnFocus(page);
   const input = field(main(page), 'Email аккаунта');
   await input.fill('local@intranet'); // HTML accepts this; the product requires a dotted domain.
   await input.press('Enter');
   await expect(main(page).getByRole('alert')).toHaveText(
-    'Введите корректный email длиной не более 254 байт UTF-8.',
+    'Введите корректный email (до 254 байт UTF-8).',
   );
   await input.fill('still-invalid');
   await expect(input).toHaveAttribute('aria-invalid', 'true');
   expect(api.writes()).toEqual([]);
-  api.replies.set(post('password-reset/request'), (route) =>
-    json(route, 503, { errorCode: 'PASSWORD_RESET_UNAVAILABLE' }),
-  );
+  api.replies.set(post('password-reset/request'), (route) => {
+    api.replies.set(readiness, unconfigured);
+    return json(route, 503, { errorCode: 'PASSWORD_RESET_UNAVAILABLE' });
+  });
   await input.fill(owner.email);
   await input.press('Enter');
-  await expect(main(page).getByRole('alert')).toHaveText(
-    'Восстановление недоступно. Оператору сайта нужно проверить настройку восстановления.',
-  );
+  await expect(errorToast(page, 'Восстановление пароля сейчас недоступно.')).toBeVisible();
   await expect(recoverySubmit(page)).toBeDisabled();
-  await expect(retry).toBeEnabled();
-  await expect(retry).toBeFocused();
+  await expect(main(page).getByRole('alert')).toHaveCount(0);
+  await expect(link(main(page), 'Вернуться ко входу')).toBeFocused();
+  api.replies.set(readiness, ready);
+  await recheckOnFocus(page);
+  await expect(recoverySubmit(page)).toBeEnabled();
   expect(api.writes()).toEqual([submitted('password-reset/request', { email: owner.email })]);
 });
 
@@ -680,8 +730,8 @@ for (const sample of [
   test(`/reset-password: ${sample.label} is scrubbed and cannot submit`, async ({ page, api }) => {
     await page.goto(`/reset-password${sample.suffix}`);
     await expect(page).toHaveURL('/reset-password');
-    await expect(resetSubmit(page)).toBeDisabled();
-    const requestNew = link(main(page), 'запросите новую');
+    await expect(resetSubmit(page)).toHaveCount(0);
+    const requestNew = link(main(page), 'Запросить новую ссылку');
     await tabTo(page, requestNew);
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/forgot-password');
@@ -720,7 +770,7 @@ test('/reset-password: field errors persist until corrected, and a pending failu
   } finally {
     pending.release();
   }
-  await expect(main(page).getByRole('alert')).toHaveText('Слишком много попыток. Попробуйте позже.');
+  await expect(errorToast(page, 'Слишком много попыток. Попробуйте позже.')).toBeVisible();
   await expect(confirmation).toBeFocused();
   await expect(confirmation).toHaveValue(newPassword);
   expect(api.writes()).toEqual([submitted('password-reset/confirm', { token: validToken, newPassword })]);
@@ -744,17 +794,17 @@ test('/reset-password: expired response retires token; mismatch and reload canno
   expect(api.writes()).toEqual([]);
   await confirmation.fill(newPassword);
   await confirmation.press('Enter');
-  await expect(main(page).getByRole('alert')).toHaveText(
-    'Ссылка недействительна или уже использована. Запросите новую ссылку.',
-  );
-  await expect(resetSubmit(page)).toBeDisabled();
+  await expect(errorToast(page, 'Ссылка недействительна или уже использована.')).toBeVisible();
+  await expect(page.locator('[data-sonner-toast][data-type="error"][data-removed="false"]')).toHaveCount(1);
+  await expect(main(page).getByText('Откройте ссылку из письма.', { exact: true })).toHaveCount(0);
+  await expect(resetSubmit(page)).toHaveCount(0);
   expect(await page.content()).not.toContain(resetToken);
   expect(
     await page.evaluate(() => JSON.stringify([history.state, { ...localStorage }, { ...sessionStorage }])),
   ).not.toContain(resetToken);
   await page.reload();
-  await expect(link(main(page), 'запросите новую')).toBeVisible();
-  await expect(resetSubmit(page)).toBeDisabled();
+  await expect(link(main(page), 'Запросить новую ссылку')).toBeVisible();
+  await expect(resetSubmit(page)).toHaveCount(0);
   expect(api.writes()).toEqual([submitted('password-reset/confirm', { token: resetToken, newPassword })]);
 });
 
@@ -778,12 +828,12 @@ test('/reset-password: successful confirmation clears the session and redirects 
     'Пароль изменён, прежние сессии этого аккаунта завершены. Войдите с новым паролем.',
   );
   await page.goto('/account');
-  await expect(heading(page, 'Войдите в свой аккаунт', 2)).toBeVisible();
+  await expect(page).toHaveURL('/login');
   expect(api.writes()).toEqual([submitted('password-reset/confirm', { token: validToken, newPassword })]);
 });
 
 for (const path of ['/account', '/scans']) {
-  test(`${path}: pending session hides private UI; unavailable status retries to expired gate`, async ({
+  test(`${path}: pending session hides private UI; rechecks after failure and redirects on 401`, async ({
     page,
     api,
   }) => {
@@ -791,19 +841,24 @@ for (const path of ['/account', '/scans']) {
     api.replies.set(me, pending.reply);
     await page.goto(path);
     try {
-      await expect(page.getByText('Проверяем сессию…', { exact: true })).toBeVisible();
+      if (path === '/account') {
+        await expect(page.getByText('Проверяем вход…', { exact: true })).toBeVisible();
+      } else {
+        await expect(page.getByRole('main', { name: 'Загрузка страницы' })).toBeVisible();
+      }
       await expect(page.getByRole('heading', { name: 'Безопасность' })).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'Проверок пока нет' })).toHaveCount(0);
     } finally {
       pending.release();
     }
-    await expect(page.getByRole('alert')).toContainText('Данные скрыты до успешной проверки');
+    await expect(errorToast(page, path === '/account' ? 'Не удалось проверить вход.' : 'Не удалось проверить сессию'))
+      .toBeVisible();
+    await expect(page).toHaveURL(path);
     api.replies.set(me, (route) => route.fulfill({ status: 401 }));
-    const retry = button(page, 'Повторить проверку сессии');
-    await tabTo(page, retry);
-    await page.keyboard.press('Enter');
-    await expect(main(page).getByText(/Вход не выполнен или сессия истекла/)).toBeVisible();
-    expect(api.requests.map(({ key }) => key)).toEqual([me, me]);
+    await recheckOnFocus(page);
+    await expect(page).toHaveURL('/login');
+    expect(await page.evaluate(() => history.state.usr)).toEqual({ returnTo: path });
+    expect(api.requests.map(({ key }) => key)).toEqual(path === '/account' ? [me, me] : [me, me, me]);
   });
 }
 
@@ -823,7 +878,7 @@ for (const width of [320, 1280]) {
     const language = field(panel, 'Язык исходных описаний уязвимостей');
     const summary = field(panel, 'ИИ-разбор');
     const save = button(panel, 'Сохранить настройки отчётов');
-    const retry = button(panel, 'Загрузить снова');
+    const retry = button(panel, 'Загрузить настройки');
     await tabTo(page, reportDisclosure(page));
     await page.keyboard.press('Enter');
     try {
@@ -833,7 +888,7 @@ for (const width of [320, 1280]) {
     } finally {
       loadFailure.release();
     }
-    await expect(panel.getByRole('alert')).toContainText('Не удалось загрузить настройки.');
+    await expect(errorToast(page, 'Не удалось загрузить настройки.')).toBeVisible();
     api.replies.set(read, (route) => json(route, 200, original));
     await tabTo(page, retry);
     await page.keyboard.press('Enter');
@@ -858,7 +913,7 @@ for (const width of [320, 1280]) {
     } finally {
       failedSave.release();
     }
-    await expect(panel.getByRole('alert')).toContainText('Не удалось подтвердить сохранение.');
+    await expect(errorToast(page, 'Не удалось подтвердить сохранение.')).toBeVisible();
     await expect(retry).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(language).toBeFocused();
@@ -993,7 +1048,7 @@ test('/account: private draft and keyboard focus survive a same-owner check, but
   api.replies.set(me, sameOwner.reply);
   try {
     await page.clock.fastForward(30_001);
-    await expect(checking).toHaveText('Проверяем сессию…');
+    await expect(checking).toHaveText('Проверяем вход…');
     await expect(main(page).getByText(owner.email, { exact: true })).toHaveCount(0);
     await expect(current).toHaveCount(0);
   } finally {
@@ -1003,17 +1058,23 @@ test('/account: private draft and keyboard focus survive a same-owner check, but
   await expect(current).toBeFocused();
   api.replies.set(me, (route) => route.fulfill({ status: 401 }));
   await page.clock.fastForward(30_001);
-  await expect(heading(page, 'Войдите в свой аккаунт', 2)).toBeVisible();
+  await expect(page).toHaveURL('/login');
   await expect(current).toHaveCount(0);
   await expect(main(page).getByText(owner.email, { exact: true })).toHaveCount(0);
   // A later confirmed /me for the same owner must not resurrect the expired draft.
-  api.replies.set(me, (route) => json(route, 200, owner));
-  await page.clock.fastForward(30_001);
+  api.replies.set(post('login'), (route) => {
+    api.signedIn = true;
+    api.replies.set(me, (checkRoute) => json(checkRoute, 200, owner));
+    return json(route, 200, owner);
+  });
+  await fillCredentials(page);
+  await button(main(page), 'Войти').click();
+  await expect(page).toHaveURL('/account');
   await expect(changeDisclosure(page).locator('..')).not.toHaveAttribute('open', '');
   await tabTo(page, changeDisclosure(page));
   await page.keyboard.press('Enter');
   await expect(current).toHaveValue('');
-  expect(api.writes()).toEqual([]);
+  expect(api.writes()).toEqual([submitted('login', credentials)]);
 });
 
 test('/scans: ScanShell logout returns to login and blocks private history on Back', async ({ page, api }) => {
@@ -1043,8 +1104,7 @@ test('/scans: ScanShell logout returns to login and blocks private history on Ba
   await expect(reports).toHaveCount(0);
 
   await page.goBack();
-  await expect(page).toHaveURL('/scans');
-  await expect(main(page).getByRole('status')).toHaveText('Вход не выполнен или сессия истекла.');
+  await expect(page).toHaveURL('/login');
   await expect(reports).toHaveCount(0);
   expect(api.requests.filter(({ key }) => key === scans)).toEqual(scansBeforeLogout);
   expect(api.writes()).toEqual([submitted('logout', {})]);
@@ -1059,8 +1119,7 @@ test('/scans: confirmed history is removed after session expiry', async ({ page,
   await expect(report).toBeVisible();
   api.signedIn = false;
   await page.clock.fastForward(30_001);
-  const expired = 'Вход не выполнен или сессия истекла.';
-  await expect(main(page).getByRole('status').filter({ hasText: expired })).toHaveText(expired);
+  await expect(page).toHaveURL('/login');
   await expect(report).toHaveCount(0);
   await expect(main(page).getByRole('link', { name: 'Новая проверка', exact: true })).toHaveCount(0);
   expect(api.writes()).toEqual([]);
@@ -1073,9 +1132,8 @@ test('/scans: confirmed login without scan permission is not presented as an emp
   api.signedIn = true;
   api.replies.set(scans, (route) => route.fulfill({ status: 403 }));
   await page.goto('/scans');
-  const alert = main(page).getByRole('alert');
-  await expect(alert).toContainText('Вход выполнен, но запуск и история закрыты.');
-  await expect(link(alert, 'Открыть аккаунт')).toHaveAttribute('href', '/account');
+  await expect(errorToast(page, 'Нет доступа к проверкам')).toBeVisible();
+  await expect(link(main(page), 'Аккаунт')).toHaveAttribute('href', '/account');
   await expect(heading(page, 'Проверок пока нет', 2)).toHaveCount(0);
   expect(api.writes()).toEqual([]);
 });
@@ -1204,14 +1262,12 @@ test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET'
   await page.goto(`/scans/${scanId}`);
   const running = main(page).getByText('Выполняется', { exact: true });
   const trigger = button(main(page), 'Отменить скан');
-  const notice = main(page).getByText(/Сканирование отменено\. Сохранённых результатов завершённых проверок нет/);
-  const realtime = main(page).getByRole('status', { name: 'Состояние realtime' });
+  const cancelledState = main(page).getByText('Отменён', { exact: true });
   const openStream = [{ url: `${path}/events`, closeCalls: 0 }];
   await expect(running).toBeVisible();
   await expect.poll(streams).toEqual(openStream);
   expect(statusReads()).toBe(1);
   await emit('open');
-  await expect(realtime).toHaveText('SSE: подключён; этап подтверждается GET');
   await expect.poll(statusReads).toBe(2);
 
   api.replies.set(read, hinted.reply);
@@ -1220,7 +1276,7 @@ test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET'
     await expect.poll(statusReads).toBe(3);
     await expect(running).toBeVisible();
     await expect(trigger).toBeEnabled();
-    await expect(notice).toBeHidden();
+    await expect(cancelledState).toBeHidden();
     expect(await streams()).toEqual(openStream);
   } finally {
     hinted.release();
@@ -1243,15 +1299,14 @@ test('/scans/:uuid detail lifecycle: SSE hints and cancel receipts defer to GET'
       read, read, read, cancel, read,
     ]);
     await expect(running).toBeVisible();
-    await expect(notice).toBeHidden();
+    await expect(cancelledState).toBeHidden();
     expect(await streams()).toEqual(openStream);
   } finally {
     cancelled.release();
   }
 
-  await expect(notice).toBeVisible();
+  await expect(cancelledState).toBeVisible();
   await expect(trigger).toHaveCount(0);
-  await expect(realtime).toHaveText('Скан отменён; realtime остановлен');
   await expect.poll(streams).toEqual([{ url: `${path}/events`, closeCalls: 1 }]);
   expect(api.writes()).toEqual(expectedWrite);
 });
@@ -1362,8 +1417,8 @@ test('/account: keyboard confirmation is required per password attempt; wrong pa
   } finally {
     rejected.release();
   }
-  const alert = form.getByRole('alert');
-  await expect(alert).toHaveText('Текущий пароль не подошёл. Проверьте его и попробуйте снова.');
+  const alert = errorToast(page, 'Неверный текущий пароль.');
+  await expect(alert).toBeVisible();
   await expect(alert).toBeInViewport();
   await expect(submit).toBeFocused();
   await expect(main(page).getByText(owner.email, { exact: true })).toBeVisible();
@@ -1413,7 +1468,7 @@ for (const action of ['logout', 'revoke-all']) {
     if (action === 'revoke-all')
       await expect(main(page).getByRole('status')).toHaveText('Все сессии завершены. Войдите заново.');
     await page.goto('/scans');
-    await expect(main(page).getByRole('status')).toHaveText('Вход не выполнен или сессия истекла.');
+    await expect(page).toHaveURL('/login');
     expect(api.writes()).toEqual([
       submitted(action, action === 'logout' ? {} : { currentPassword: credentials.password }),
     ]);

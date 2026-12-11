@@ -150,7 +150,7 @@ describe('on-demand report dependencies', () => {
     expect(cveToggle).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByText('Загружаем граф зависимостей…')).toBeVisible();
     expect(dependencies).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByText(/^Состав образа · найти пакет/));
+    await user.click(screen.getByText('Пакеты образа (SBOM)', { selector: 'summary' }));
     const sbomToggle = await screen.findByRole('button', {
       name: 'Путь зависимости: npm / example-web / 1.0.0',
     });

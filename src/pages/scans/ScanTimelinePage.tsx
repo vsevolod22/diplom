@@ -1,5 +1,4 @@
-import { useId, useMemo, useState } from 'react';
-import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { pairSearch } from '@/features/scans/comparison/navigation';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
@@ -8,13 +7,14 @@ import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/sca
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
 import { ScanListIdentityError, type ScanTransport } from '@/shared/api/scans/scanTransport';
+import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
-import { Alert } from '@/shared/ui/feedback/Alert';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import { TimelineBuilds, TimelineFilters } from './timeline/ScanTimelineSections/ScanTimelineSections';
 import { ScanPackageHistory } from '@/features/scan-history/package-history';
 import { groupTimeline, timelineEntries } from '@/features/scan-history/timeline';
-import { useHistoryContinuation, useScanListPages } from '@/features/scan-history';
+import { useScanListPages } from '@/features/scan-history';
 import './scan-workbench-v2.css';
 import './scan-timeline.css';
 
@@ -29,13 +29,13 @@ const demoTransport: ScanTransport = {
   },
 };
 
-export function ScanTimelinePage({ demo = false }: { demo?: boolean }) {
+export function ScanTimelinePage({ demo = false, embedded = false }: { demo?: boolean; embedded?: boolean }) {
   const live = useLiveScanSession();
   const scope = demo ? demoScope : (live?.scope ?? ['live-scans', 'unavailable']);
   const transport = demo ? demoTransport : (live?.transport ?? unavailableScanTransport);
   return (
-    <ScanShell demo={demo} compact>
-      <TimelineSession key={JSON.stringify(scope)} transport={transport} scope={scope} demo={demo} />
+    <ScanShell demo={demo} compact embedded={embedded}>
+      <TimelineSession key={JSON.stringify(scope)} transport={transport} scope={scope} demo={demo} embedded={embedded} />
     </ScanShell>
   );
 }
@@ -44,10 +44,12 @@ function TimelineSession({
   transport,
   scope,
   demo,
+  embedded,
 }: {
   transport: ScanTransport;
   scope: readonly unknown[];
   demo: boolean;
+  embedded: boolean;
 }) {
   const filterId = useId();
   const list = useScanListPages(transport, scope, demo, false);
@@ -57,9 +59,17 @@ function TimelineSession({
   const canRead = transport.capabilities.list && !denied;
   const snapshot = canRead ? list.snapshot : null;
   const hasOlder = Boolean(snapshot?.nextCursor);
-  const { showContinuation, requestNextPage } = useHistoryContinuation(hasOlder, list.next);
   const loading = canRead && (list.pending || (!snapshot && !list.error));
   const canPage = hasOlder && !list.firstPageFailed && !(list.error instanceof ScanListIdentityError);
+  const reload = useRef<HTMLButtonElement>(null);
+  const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
+  const continuationRef = useCallback(
+    (button: HTMLButtonElement | null) => trackRemoval(button, () => reload.current),
+    [trackRemoval],
+  );
+  useLayoutEffect(() => {
+    restoreFocus(canRead);
+  });
   const scans = snapshot?.scans;
   const { repositories, unverified } = useMemo(() => groupTimeline(scans ?? [], demo), [scans, demo]);
   const repository = repositories.has(selection.repository)
@@ -71,67 +81,34 @@ function TimelineSession({
     : (platforms?.keys().next().value ?? '');
   const checks = platforms?.get(platform);
   const { entries, builds } = useMemo(() => timelineEntries(checks ?? [], demo), [checks, demo]);
-  const { timeline: timelinePath, compare: comparePath } = scanWorkspacePaths(demo);
+  const { compare: comparePath } = scanWorkspacePaths(demo);
+  useErrorToast(
+    list.error instanceof ScanAccessError && list.error.status === 403
+      ? 'Нет доступа к истории'
+      : list.error ? 'Не удалось загрузить историю' : null,
+  );
 
+  const Heading = embedded ? 'h2' : 'h1';
   return (
     <section className="workbench-v2 scan-timeline" aria-labelledby="scan-timeline-title">
       <header className="workbench-v2__heading">
         <div>
-          <h1 id="scan-timeline-title">Хронология проверок</h1>
-          <p>
-            Сборки различаются по точному digest, а каждая сохранённая проверка остаётся отдельной записью.
-          </p>
+          <Heading id="scan-timeline-title">Хронология проверок</Heading>
         </div>
       </header>
-      {!transport.capabilities.list ? (
-        <Alert role="status" tone="neutral">
-          История доступна только в подтверждённой сессии.{' '}
-          <WorkbenchLink to={scanWorkspacePaths(true).timeline}>
-            Посмотреть демо
-          </WorkbenchLink>
-        </Alert>
-      ) : list.error instanceof ScanAccessError ? (
-        <Alert role="alert" tone="danger">
-          {list.error.status === 401 ? (
-            <>
-              Сессия больше не действует.{' '}
-              <WorkbenchLink to="/login" state={{ returnTo: timelinePath }}>
-                Войдите заново
-              </WorkbenchLink>
-            </>
-          ) : (
-            <>
-              История недоступна этому аккаунту.{' '}
-              <WorkbenchLink to="/account">
-                Открыть аккаунт
-              </WorkbenchLink>
-            </>
-          )}
-        </Alert>
-      ) : list.error ? (
-        <Alert role="alert" tone="warning">
-          {!snapshot
-            ? 'Не удалось загрузить историю. Пока неизвестно, есть ли сохранённые проверки.'
-            : list.firstPageFailed || !canPage
-              ? 'Не удалось обновить историю. Показаны последние загруженные записи. Обновите историю, чтобы продолжить.'
-              : 'Не удалось загрузить более ранние записи. Показаны только успешно загруженные страницы.'}
-        </Alert>
-      ) : null}
+      {!transport.capabilities.list ? <p>История недоступна</p> : null}
       {canRead ? (
         <InlineStatus className="scan-timeline__status">
-          {snapshot ? `Загружено записей: ${snapshot.scans.length}. ` : ''}
           {loading
             ? 'Загружаем историю…'
             : hasOlder
-              ? 'Есть более ранние страницы. Сравнения построены только по загруженным записям.'
-              : snapshot && !list.error
-                ? 'Все страницы истории загружены.'
-                : ''}
+              ? `Загружено: ${snapshot?.scans.length ?? 0}.`
+              : ''}
         </InlineStatus>
       ) : null}
       {unverified > 0 ? (
         <p className="scan-timeline__status">
-          Не удалось подтвердить точную сборку у записей: {unverified}. Эти записи не участвуют в хронологии.
+          Проверки без подтверждённой сборки: {unverified}
         </p>
       ) : null}
       {entries.length ? (
@@ -164,33 +141,26 @@ function TimelineSession({
       ) : snapshot && !loading && (hasOlder || !list.error) ? (
         <p>
           {hasOlder
-            ? 'На загруженных страницах нет сохранённых проверок с подтверждённым digest.'
+            ? 'В загруженной истории нет проверок с подтверждённой сборкой'
             : unverified
-              ? 'Нет сохранённых проверок с подтверждённым digest.'
-              : 'В истории пока нет сохранённых проверок.'}
+              ? 'Нет проверок с подтверждённой сборкой'
+              : 'Проверок пока нет'}
         </p>
       ) : null}
       {canRead && (!demo || list.error || hasOlder) ? (
         <div className="scan-timeline__actions">
-          {showContinuation ? (
+          {canPage ? (
             <GuardedButton
+              ref={continuationRef}
               variant="secondary"
-              aria-disabled={loading || !canPage || undefined}
-              onClick={requestNextPage}
+              aria-disabled={loading || undefined}
+              onClick={list.next}
             >
-              {loading
-                ? 'Загружаем…'
-                : !hasOlder
-                  ? 'Более ранних страниц нет'
-                  : !canPage
-                    ? 'Сначала обновите историю'
-                    : list.error
-                      ? 'Повторить загрузку страницы'
-                      : 'Загрузить более ранние записи'}
+              Показать ещё
             </GuardedButton>
           ) : null}
-          <GuardedButton variant="secondary" aria-disabled={loading || undefined} onClick={list.reload}>
-            {list.firstPageFailed ? 'Повторить загрузку истории' : 'Обновить историю'}
+          <GuardedButton ref={reload} variant="secondary" aria-disabled={loading || undefined} onClick={list.reload}>
+            Обновить историю
           </GuardedButton>
         </div>
       ) : null}

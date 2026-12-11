@@ -2,7 +2,7 @@ import { BadGatewayException } from '@nestjs/common';
 import { object } from './response.js';
 import { carryDiagnostic, diagnose, diagnostic, abortDiagnostic, stoppedDiagnostic, rejectedFinishReason,
   type FailurePhase, type FailureReason } from './provider-diagnostic.js';
-import { MODULEAPI_ENDPOINT, MODULEAPI_RETURNED_MODELS, checkedModuleApiPolicy, moduleApiConfigurationError, type ModuleApiPolicy } from './moduleapi-policy.js';
+import { MODULEAPI_ENDPOINT, checkedModuleApiPolicy, moduleApiConfigurationError, moduleApiReturnedModels, type ModuleApiPolicy } from './moduleapi-policy.js';
 import { checkedModuleApiPrepared, validateModuleApiPreparedReply, type ModuleApiPrepared, type ModuleApiOperation } from './moduleapi-prepared-request.js';
 import { observeModuleApiUsage, type ModuleApiReserve, type ModuleApiUsage } from './moduleapi-usage.js';
 // Finite HTTP status/code/parameter diagnostics contain no provider identity or cost authority.
@@ -156,7 +156,7 @@ export class ModuleApiProvider {
         try { envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))); }
         catch { throw failed('json', 'invalid_json'); }
         if (!object(envelope)) throw failed('envelope', 'invalid_shape');
-        if (!MODULEAPI_RETURNED_MODELS.some(model => envelope.model === model)) throw failed('model', 'mismatch');
+        if (!moduleApiReturnedModels(policy.model).some(model => envelope.model === model)) throw failed('model', 'mismatch');
         if (envelope.service_tier !== undefined && envelope.service_tier !== null && envelope.service_tier !== 'default') throw failed('envelope', 'invalid_shape');
         phase = 'usage';
         const usage = observeModuleApiUsage(envelope.usage, request.reserve, policy);

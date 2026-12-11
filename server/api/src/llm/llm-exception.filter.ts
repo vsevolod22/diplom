@@ -22,7 +22,10 @@ export class LlmExceptionFilter extends BaseExceptionFilter {
     const request = http.getRequest<{ originalUrl?: string; url?: string }>();
     // Match Express's case-insensitive, optional-trailing-slash literal routes.
     // Do not decode static segments: Express does not route their encoded aliases.
-    if (!/^\/api\/v1\/browser\/scans\/[^/?]+\/llm\/(?:context|summary|usage|readiness|translation(?:\/context)?|history(?:\/decision)?|chat(?:\/(?:context|usage))?)\/?(?:\?|$)/i.test(request.originalUrl ?? request.url ?? ''))
+    const url = request.originalUrl ?? request.url ?? '';
+    const githubLuna = /^\/api\/v1\/browser\/github-scans\/[^/?]+\/luna\/[^/?]+\/?(?:\?|$)/i.test(url);
+    const githubChat = /^\/api\/v1\/browser\/github-scans\/[^/?]+\/llm\/(?:readiness|history(?:\/decision)?|chat(?:\/(?:context|usage))?)\/?(?:\?|$)/i.test(url);
+    if (!githubLuna && !githubChat && !/^\/api\/v1\/browser\/scans\/[^/?]+\/llm\/(?:context|summary|usage|readiness|translation(?:\/context)?|history(?:\/decision)?|chat(?:\/(?:context|usage))?)\/?(?:\?|$)/i.test(url))
       return super.catch(exception, host);
     const response = http.getResponse<ServerResponse>();
     const adapter = this.adapters.httpAdapter;
@@ -35,7 +38,8 @@ export class LlmExceptionFilter extends BaseExceptionFilter {
     let errorCode = status === 400 || status === 413 ? 'LLM_INVALID_REQUEST' : 'LLM_UNAVAILABLE';
     if (exception instanceof HttpException) {
       const body = exception.getResponse();
-      if (body && typeof body === 'object' && 'errorCode' in body && typeof body.errorCode === 'string' && safeCodes.has(body.errorCode))
+      if (body && typeof body === 'object' && 'errorCode' in body && typeof body.errorCode === 'string' &&
+          (safeCodes.has(body.errorCode) || githubLuna && status === 409 && body.errorCode === 'LLM_SOURCE_ALREADY_SENT'))
         errorCode = body.errorCode;
     }
     response.setHeader('Cache-Control', 'no-store');

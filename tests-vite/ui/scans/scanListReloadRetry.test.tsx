@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { LiveScanContext } from '@/features/scans/liveScanContext';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
@@ -29,6 +30,7 @@ function deferPage() {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 function mountList(listPage: NonNullable<ScanTransport['listPage']>, get = vi.fn<ScanTransport['get']>()) {
@@ -52,6 +54,7 @@ function mountList(listPage: NonNullable<ScanTransport['listPage']>, get = vi.fn
 }
 
 it('retries a failed first-page reload without using the retained cursor', async () => {
+  const notify = vi.spyOn(toast, 'error');
   const user = userEvent.setup();
   const previous: ScanSummary = { scanId: 'previous', state: 'completed', targetLabel: 'Previous image' };
   const fresh: ScanSummary = { scanId: 'fresh', state: 'completed', targetLabel: 'Fresh image' };
@@ -68,13 +71,13 @@ it('retries a failed first-page reload without using the retained cursor', async
   const reload = screen.getByRole('button', { name: 'Обновить список' });
   reload.focus();
   await user.keyboard('{Enter}');
-  expect(await screen.findByRole('alert')).toHaveTextContent('Показаны последние полученные проверки.');
+  await waitFor(() => expect(notify).toHaveBeenCalledWith('Не удалось обновить список', expect.any(Object)));
   expect(previousRow).toBeVisible();
   expect(listPage.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, undefined]);
 
   expect(screen.queryByRole('button', { name: 'Повторить загрузку страницы' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Повторить загрузку списка' })).toBe(reload);
+  expect(screen.getByRole('button', { name: 'Обновить список' })).toBe(reload);
   expect(reload).toHaveFocus();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(listPage).toHaveBeenCalledTimes(3));
@@ -93,7 +96,8 @@ it('retries a failed first-page reload without using the retained cursor', async
   ]);
 });
 
-it('keeps the initial retry during loading and another failure, then focuses the history heading on success', async () => {
+it('keeps one refresh action and its focus through an initial failure, another failure, and success', async () => {
+  const notify = vi.spyOn(toast, 'error');
   const user = userEvent.setup();
   const failedRetry = deferPage();
   const successfulRetry = deferPage();
@@ -104,10 +108,11 @@ it('keeps the initial retry during loading and another failure, then focuses the
     .mockReturnValueOnce(successfulRetry.promise);
   mountList(listPage);
 
-  const retry = await screen.findByRole('button', { name: 'Повторить загрузку' });
+  await waitFor(() => expect(notify).toHaveBeenCalledWith('Не удалось загрузить проверки', expect.any(Object)));
+  const retry = screen.getByRole('button', { name: 'Обновить список' });
   retry.focus();
   await user.keyboard('{Enter}');
-  expect(screen.getByRole('button', { name: 'Загружаем список…' })).toBe(retry);
+  expect(screen.getByRole('button', { name: 'Обновить список' })).toBe(retry);
   expect(retry).toHaveFocus();
   expect(retry).toHaveAttribute('aria-disabled', 'true');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -117,18 +122,18 @@ it('keeps the initial retry during loading and another failure, then focuses the
   expect(listPage).toHaveBeenCalledTimes(2);
 
   await act(async () => failedRetry.reject(new Error('Still unavailable')));
-  expect(screen.getByRole('button', { name: 'Повторить загрузку' })).toBe(retry);
+  expect(screen.getByRole('button', { name: 'Обновить список' })).toBe(retry);
   expect(retry).toHaveFocus();
   expect(retry).not.toHaveAttribute('aria-disabled');
   await user.keyboard('{Enter}');
   await act(async () => successfulRetry.resolve({ scans: [], nextCursor: null }));
   expect(screen.getByRole('heading', { name: 'Проверок пока нет' })).toBeVisible();
-  expect(retry).not.toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'Мои проверки' })).toHaveFocus();
+  expect(retry).toHaveFocus();
   expect(listPage.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, undefined, undefined]);
 });
 
 it('does not pull focus back from navigation after the initial retry succeeds', async () => {
+  const notify = vi.spyOn(toast, 'error');
   const user = userEvent.setup();
   const pending = deferPage();
   const listPage = vi
@@ -137,7 +142,8 @@ it('does not pull focus back from navigation after the initial retry succeeds', 
     .mockReturnValueOnce(pending.promise);
   mountList(listPage);
 
-  const retry = await screen.findByRole('button', { name: 'Повторить загрузку' });
+  await waitFor(() => expect(notify).toHaveBeenCalled());
+  const retry = screen.getByRole('button', { name: 'Обновить список' });
   retry.focus();
   await user.keyboard('{Enter}');
   await user.tab({ shift: true });
@@ -178,7 +184,7 @@ it('keeps pagination focused through failure and append, then hands off when the
   expect(listPage).toHaveBeenCalledTimes(2);
 
   await act(async () => failedPage.reject(new Error('Next page unavailable')));
-  expect(screen.getByRole('button', { name: 'Повторить загрузку страницы' })).toBe(more);
+  expect(screen.getByRole('button', { name: 'Показать ещё' })).toBe(more);
   expect(more).toHaveFocus();
   await user.keyboard('{Enter}');
   await act(async () => retryPage.resolve({ scans: [row('second')], nextCursor: 'second-cursor' }));
@@ -226,6 +232,7 @@ it.each(['row', 'body'] as const)(
 it.each([401, 403] as const)(
   'does not restore a history action or retain rows on HTTP %s',
   async (status) => {
+    const notify = vi.spyOn(toast, 'error');
     const user = userEvent.setup();
     const pending = deferPage();
     const listPage = vi
@@ -238,9 +245,9 @@ it.each([401, 403] as const)(
     more.focus();
     await user.keyboard('{Enter}');
     await act(async () => pending.reject(new ScanAccessError(status)));
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent(
-      status === 401 ? /Сессия больше не действует/ : /Проверки пока недоступны/,
+    expect(notify).toHaveBeenCalledWith(
+      status === 401 ? 'Не удалось загрузить проверки' : 'Нет доступа к проверкам',
+      expect.any(Object),
     );
     expect(screen.queryByRole('link', { name: /image\/first/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Обновить список' })).not.toBeInTheDocument();
@@ -250,26 +257,31 @@ it.each([401, 403] as const)(
   },
 );
 
-it('hands focus off when the active-refresh retry disappears, without reading a page', async () => {
+it('backs off and refreshes active rows automatically without reading another page or moving focus', async () => {
+  const notify = vi.spyOn(toast, 'error');
   vi.useFakeTimers();
   const active = row('active', 'running');
+  const failure = new Error('Refresh unavailable');
   const get = vi
     .fn<ScanTransport['get']>()
-    .mockRejectedValueOnce(new Error('Refresh unavailable'))
+    .mockRejectedValueOnce(failure)
+    .mockRejectedValueOnce(failure)
     .mockResolvedValueOnce({ ...active, state: 'completed' });
   const listPage = vi.fn(async () => ({ scans: [active], nextCursor: null }));
   mountList(listPage, get);
 
   await act(async () => vi.advanceTimersByTimeAsync(1));
+  const reload = screen.getByRole('button', { name: 'Обновить список' });
+  reload.focus();
   await act(async () => vi.advanceTimersByTimeAsync(2000));
-  const retry = screen.getByRole('button', { name: 'Повторить обновление активных проверок' });
-  retry.focus();
-  fireEvent.click(retry);
-  expect(retry).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Обновить список' })).toHaveFocus();
-  expect(listPage).toHaveBeenCalledTimes(1);
-  expect(get).toHaveBeenCalledTimes(1);
+  expect(notify).toHaveBeenCalledWith('Не удалось обновить активные проверки', expect.any(Object));
+  expect(screen.queryByRole('button', { name: /Повторить/ })).not.toBeInTheDocument();
   await act(async () => vi.advanceTimersByTimeAsync(2001));
+  expect(get).toHaveBeenCalledTimes(1);
+  await act(async () => vi.advanceTimersByTimeAsync(8000));
   expect(get).toHaveBeenCalledTimes(2);
+  await act(async () => vi.advanceTimersByTimeAsync(10_001));
+  expect(get).toHaveBeenCalledTimes(3);
+  expect(reload).toHaveFocus();
   expect(listPage).toHaveBeenCalledTimes(1);
 });

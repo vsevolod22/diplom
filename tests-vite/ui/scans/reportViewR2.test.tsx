@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as renderUi, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import type { ReactNode } from 'react';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { CursorReportPager } from '@/features/scans/report/pagination';
@@ -28,7 +29,7 @@ const json = (body: unknown, code = 200) => new Response(JSON.stringify(body), {
 let queryClient: QueryClient;
 function render(ui: ReactNode) {
   const view = renderUi(ui, { wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider> });
-  for (const summary of screen.queryAllByText(/^(Состав образа · найти пакет и его версию|Фильтры и сортировка ·)/, { selector: 'summary' })) {
+  for (const summary of screen.queryAllByText(/^(Пакеты образа \(SBOM\)$|Фильтры и сортировка ·)/, { selector: 'summary' })) {
     if (!summary.closest('details')!.open) fireEvent.click(summary);
   }
   return view;
@@ -37,10 +38,11 @@ let requests: URL[];
 beforeEach(() => {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   requests = [];
+  vi.spyOn(toast, 'error');
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unexpected network request'); }));
   for (const name of ['XMLHttpRequest', 'WebSocket', 'EventSource']) vi.stubGlobal(name, class { constructor() { throw new Error('Network forbidden'); } });
 });
-afterEach(() => { cleanup(); queryClient.clear(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); queryClient.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const transport = () => createAuthorizedScanTransport({ subject: 'r2-synthetic', currentSubject: () => 'r2-synthetic' });
 function responses(kind: ReportKind, replies: Response[]) {
   vi.stubGlobal('fetch', vi.fn(async (path: string, options: RequestInit) => {
@@ -86,11 +88,20 @@ const nextButton = (kind: ReportKind, direction: 'Назад' | 'Далее') =>
   : section(kind).getByRole('button', { name: `${direction} · ${labels[kind]} · сверху` });
 const navigate = (kind: ReportKind, direction: 'Назад' | 'Далее') => fireEvent.click(nextButton(kind, direction));
 const retry = (kind: ReportKind) => fireEvent.click(section(kind).getByRole('button', { name: `Повторить загрузку ${labels[kind]}` }));
+const previousPage = 'Показана предыдущая страница';
+const confirmationError = 'Не удалось подтвердить страницу отчёта.';
+const loadError = 'Не удалось загрузить страницу.';
+const replayError = 'Содержимое отчёта изменилось. Начните с первой страницы.';
+async function expectPageToast(label: string, message: string) {
+  const notify = vi.mocked(toast.error);
+  await waitFor(() => expect(notify).toHaveBeenLastCalledWith(`${label}: ${message}`, { closeButton: true }));
+  notify.mockClear();
+}
 const expectCleared = (kind: ReportKind) => {
   expect(section(kind).queryByText(firstText[kind])).not.toBeInTheDocument();
   expect(section(kind).queryByText(tailText[kind])).not.toBeInTheDocument();
   expect(section(kind).queryAllByRole('navigation')).toHaveLength(0);
-  expect(section(kind).queryByText(/Сохранён прежний подтверждённый снимок/)).not.toBeInTheDocument();
+  expect(section(kind).queryByText(previousPage)).not.toBeInTheDocument();
 };
 const errors = ['INVALID_PAGINATION', 'INVALID_REPORT_QUERY'] as const;
 
@@ -123,7 +134,7 @@ describe('R2 canonical query seam with explicit backend-normalized echoes', () =
     fireEvent.submit(section('sbom').getByLabelText('Название пакета').closest('form')!);
     await section('sbom').findByText('Совпадений во всём отчёте Пакеты: 10');
     expect(requests.at(-1)?.searchParams.get('name')).toBe('package-2');
-    expect(section('sbom').queryByRole('alert')).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
   });
   it.each(['rule/path', 'rule:bad', 'rule bad', 'a'.repeat(81), 'é'])('rejects noncontract ruleId %s before sending', ruleId => {
     expect(() => reportViewSearch('secret', { view: 'report-v1', ruleId })).toThrow(ReportViewContractError);
@@ -181,7 +192,7 @@ describe('R2 deterministic HTTP errors and corrupt pagination strictly reset rep
   it('CVE7 rejects a mismatched echoed page limit rather than accepting or relabelling 25 rows', async () => {
     responses('vuln', [json(wire('vuln', 0, 25)), json(wire('vuln'))]);
     mount('vuln');
-    await section('vuln').findByRole('alert');
+    await expectPageToast(labels.vuln, confirmationError);
     expectCleared('vuln');
     retry('vuln');
     await section('vuln').findByText(firstText.vuln);
@@ -193,16 +204,16 @@ describe('R2 deterministic HTTP errors and corrupt pagination strictly reset rep
   for (const kind of ['vuln', 'sbom', 'secret'] as const) {
     it(`${kind}: duplicate first page cannot establish confirmation and recovery omits cursor`, async () => {
       responses(kind, [json(corruptRows(kind, wire(kind), 'duplicate')), json(wire(kind))]);
-      mount(kind); await section(kind).findByRole('alert'); expectCleared(kind);
+      mount(kind); await expectPageToast(labels[kind], confirmationError); expectCleared(kind);
       retry(kind); await section(kind).findByText(firstText[kind]);
       expect(requests.every(url => !url.searchParams.has('cursor'))).toBe(true);
     });
     it.each(errors)(`${kind}: exact400 %s clears confirmation and recovers FIRST`, async errorCode => {
       responses(kind, [json(wire(kind)), json({ errorCode }, 400), json(wire(kind))]);
       mount(kind); await section(kind).findByText(firstText[kind]);
-      navigate(kind, 'Далее'); await section(kind).findByRole('alert');
+      navigate(kind, 'Далее');
+      await expectPageToast(labels[kind], errorCode === 'INVALID_REPORT_QUERY' ? 'Измените фильтры отчёта.' : confirmationError);
       expectCleared(kind);
-      if (errorCode === 'INVALID_REPORT_QUERY') expect(section(kind).getByRole('alert')).toHaveTextContent(/Исправьте/);
       retry(kind); await section(kind).findByText(firstText[kind]);
       expect(requests[1].searchParams.has('cursor')).toBe(true);
       expect(requests[2].searchParams.has('cursor')).toBe(false);
@@ -210,7 +221,7 @@ describe('R2 deterministic HTTP errors and corrupt pagination strictly reset rep
     it.each(['duplicate', 'overlap'] as const)(`${kind}: %s on unseen next page clears and first-resets`, async mode => {
       responses(kind, [json(wire(kind)), json(corruptRows(kind, wire(kind, pageSize(kind)), mode)), json(wire(kind))]);
       mount(kind); await section(kind).findByText(firstText[kind]);
-      navigate(kind, 'Далее'); await section(kind).findByRole('alert');
+      navigate(kind, 'Далее'); await expectPageToast(labels[kind], confirmationError);
       expectCleared(kind);
       retry(kind); await section(kind).findByText(firstText[kind]);
       expect(requests[2].searchParams.has('cursor')).toBe(false);
@@ -222,10 +233,11 @@ describe('R2 deterministic HTTP errors and corrupt pagination strictly reset rep
       responses(kind, [json(wire(kind)), json(wire(kind, pageSize(kind))), json(corruptRows(kind, wire(kind), 'content')), failure, json(wire(kind))]);
       mount(kind); await section(kind).findByText(firstText[kind]);
       navigate(kind, 'Далее'); await section(kind).findByText(tailText[kind]);
-      navigate(kind, 'Назад'); await section(kind).findByText(/Сохранён прежний подтверждённый снимок/);
+      navigate(kind, 'Назад'); await expectPageToast(labels[kind], replayError);
       const retained = section(kind).getByText(tailText[kind]);
       if (kind === 'secret') fireEvent.click(within(retained.closest('li')!).getByText('Подробности · правило и место находки', { selector: 'summary' }));
       expect(retained).toBeVisible();
+      expect(section(kind).getByText(previousPage)).toBeVisible();
       retry(kind); await waitFor(() => expect(section(kind).queryByText(tailText[kind])).not.toBeInTheDocument());
       expectCleared(kind);
       retry(kind); await section(kind).findByText(firstText[kind]);
@@ -244,13 +256,18 @@ describe('R2 deterministic HTTP errors and corrupt pagination strictly reset rep
   it('ordinary503 and C4 failed recovery still retain their permitted snapshots', async () => {
     responses('vuln', [json(wire('vuln')), json({}, 503), json(wire('vuln', 7)), json(corruptRows('vuln', wire('vuln'), 'content')), json({}, 503), json(wire('vuln'))]);
     mount('vuln'); await section('vuln').findByText(firstText.vuln);
-    navigate('vuln', 'Далее'); await section('vuln').findByRole('alert');
+    const advance = nextButton('vuln', 'Далее');
+    fireEvent.click(advance);
+    await expectPageToast(labels.vuln, loadError);
     expect(section('vuln').getByText(firstText.vuln)).toBeVisible();
-    retry('vuln'); await section('vuln').findByText(tailText.vuln);
+    expect(section('vuln').queryByRole('button', { name: 'Повторить загрузку Уязвимости' })).toBeNull();
+    fireEvent.click(advance);
+    await section('vuln').findByText(tailText.vuln);
     expect(requests[1].searchParams.get('cursor')).toBe(requests[2].searchParams.get('cursor'));
-    navigate('vuln', 'Назад'); await section('vuln').findByText(/Сохранён прежний подтверждённый снимок/);
-    retry('vuln'); await section('vuln').findByRole('alert');
+    navigate('vuln', 'Назад'); await expectPageToast(labels.vuln, replayError);
+    retry('vuln'); await expectPageToast(labels.vuln, loadError);
     expect(section('vuln').getByText(tailText.vuln)).toBeVisible();
+    expect(section('vuln').getByText(previousPage)).toBeVisible();
     expect(nextButton('vuln', 'Далее')).toBeDisabled();
     retry('vuln'); await section('vuln').findByText(firstText.vuln);
     expect(requests[4].searchParams.has('cursor')).toBe(false);
@@ -270,7 +287,7 @@ describe('R2 deterministic HTTP errors and corrupt pagination strictly reset rep
     fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE · сверху' }));
     await screen.findByText('b');
     fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE · сверху' }));
-    await screen.findByRole('alert');
+    await expectPageToast('CVE', confirmationError);
     expect(screen.queryByText('b')).not.toBeInTheDocument();
     expect(screen.queryByText('c')).not.toBeInTheDocument();
     expect(screen.queryAllByRole('navigation')).toHaveLength(0);
@@ -288,11 +305,13 @@ describe('R2 deterministic HTTP errors and corrupt pagination strictly reset rep
       {page => <p>{page.ids.join(',')}</p>}
     </CursorReportPager>);
     await screen.findByText('a');
-    fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE · сверху' }));
-    await screen.findByRole('alert');
+    const advance = screen.getByRole('button', { name: 'Далее · CVE · сверху' });
+    fireEvent.click(advance);
+    await expectPageToast('CVE', loadError);
     expect(screen.getByText('a')).toBeVisible();
     expect(screen.getAllByRole('navigation')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку CVE' }));
+    expect(screen.queryByRole('button', { name: 'Повторить загрузку CVE' })).toBeNull();
+    fireEvent.click(advance);
     await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
     expect(load.mock.calls[2][0]).toBe('5');
   });
@@ -324,14 +343,14 @@ describe('R2 supplied Secrets checkedAt metadata fences, no invented stamps', ()
     responses('secret', [json(stamped(changedAt)), json(stamped(checkedAt))]);
     const authorized = { ...status, perCheck: { secret: { ...status.perCheck!.secret!, checkedAt } } };
     mount('secret', authorized);
-    await section('secret').findByRole('alert'); expectCleared('secret');
+    await expectPageToast(labels.secret, confirmationError); expectCleared('secret');
     retry('secret'); await section('secret').findByText(firstText.secret);
     expect(requests[1].searchParams.has('cursor')).toBe(false);
   });
   it('changed supplied stamp on continuation is metadata drift, not content-only C4', async () => {
     responses('secret', [json(stamped(checkedAt)), json(stamped(changedAt, 25)), json(stamped(changedAt))]);
     mount('secret'); await section('secret').findByText(firstText.secret);
-    navigate('secret', 'Далее'); await section('secret').findByRole('alert'); expectCleared('secret');
+    navigate('secret', 'Далее'); await expectPageToast(labels.secret, confirmationError); expectCleared('secret');
     retry('secret'); await section('secret').findByText(firstText.secret);
     expect(requests[2].searchParams.has('cursor')).toBe(false);
   });
@@ -340,7 +359,8 @@ describe('R2 supplied Secrets checkedAt metadata fences, no invented stamps', ()
     mount('secret', { ...status, perCheck: { secret: { ...status.perCheck!.secret!, checkedAt } } });
     await section('secret').findByText(firstText.secret);
     navigate('secret', 'Далее'); await section('secret').findByText(tailText.secret);
-    navigate('secret', 'Назад'); await section('secret').findByText(/Сохранён прежний подтверждённый снимок/);
+    navigate('secret', 'Назад'); await expectPageToast(labels.secret, replayError);
+    expect(section('secret').getByText(previousPage)).toBeVisible();
     retry('secret'); await waitFor(() => expect(section('secret').queryByText(tailText.secret)).not.toBeInTheDocument());
     expectCleared('secret');
   });

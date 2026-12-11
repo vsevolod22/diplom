@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { defineConfig } from '@playwright/test';
+import { acceptedSiteAgreement } from './acceptedSiteAgreement';
+
+const baseURL = 'http://127.0.0.1:4197';
 
 export default defineConfig({
   testDir: '.',
@@ -10,11 +13,12 @@ export default defineConfig({
   retries: 0,
   timeout: 30000,
   use: {
-    baseURL: 'http://127.0.0.1:4197', browserName: 'chromium', reducedMotion: 'reduce',
+    baseURL, browserName: 'chromium', reducedMotion: 'reduce',
     serviceWorkers: 'block', screenshot: 'off', trace: 'off', video: 'off',
+    storageState: acceptedSiteAgreement(baseURL),
   },
   webServer: {
     command: 'pnpm exec vite --config tests-e2e/report-task-39.vite.config.ts --host 127.0.0.1 --port 4197 --strictPort',
-    url: 'http://127.0.0.1:4197', reuseExistingServer: false, timeout: 30000,
+    url: baseURL, reuseExistingServer: false, timeout: 30000,
   },
 });

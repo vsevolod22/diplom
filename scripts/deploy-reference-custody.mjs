@@ -7,6 +7,8 @@ export const REFERENCE_CUSTODY_VERSION = 1;
 export const REFERENCE_COMPLETION_VERSION = 3;
 export const CANDIDATE_CUSTODY_VERSION = 2;
 export const CANDIDATE_COMPLETION_VERSION = 4;
+export const BOOTSTRAP_CUSTODY_VERSION = 3;
+export const BOOTSTRAP_COMPLETION_VERSION = 5;
 export const DEPLOY_RECORD_LIMIT = 262144;
 export const RECOVERY_AUTHORITY_RECORD_LIMIT = 8 * 1024 ** 2;
 // Existing store/proof/evidence records are individually bounded at256KiB.
@@ -33,6 +35,7 @@ export function assertAdapterHistoryCapacity(count,{reserve=0}={}) {
     count + reserve <= ADAPTER_HISTORY_LIMIT,'ADAPTER_HISTORY_CAPACITY');
 }
 const ROLES = ['api','worker','web','egress','llm-egress','openai-egress'];
+const BOOTSTRAP_ADDITIONS = ['llm-egress', 'openai-egress'];
 const plain = v => v !== null && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype;
 const keys = (v, expected) => plain(v) && equal(Object.keys(v).sort(), [...expected].sort());
 const nonceValid = v => typeof v === 'string' && /^[a-f0-9]{32}$/.test(v);
@@ -67,7 +70,7 @@ export function referenceUnion(references) {
 }
 
 export function completionReferences(record, nonce) {
-  need(plain(record) && [2,REFERENCE_COMPLETION_VERSION,CANDIDATE_COMPLETION_VERSION].includes(record.version) && record.nonce === nonce && nonceValid(nonce) &&
+  need(plain(record) && [2,REFERENCE_COMPLETION_VERSION,CANDIDATE_COMPLETION_VERSION,BOOTSTRAP_COMPLETION_VERSION].includes(record.version) && record.nonce === nonce && nonceValid(nonce) &&
     Array.isArray(record.references) && record.references.length <= ROLES.length * 2, 'COMPLETION_REFERENCE_SCOPE');
   for (const r of record.references) need((record.version===2 || keys(r,['name','tag','image'])) && refValid(r) &&
     ['old','candidate'].some(kind => r.tag === ownTag(r.name,kind,nonce)), 'OWNED_REFERENCE_INVALID');
@@ -76,10 +79,11 @@ export function completionReferences(record, nonce) {
   need(Array.isArray(record.borrowedReferences) && record.borrowedReferences.length <= ROLES.length * (record.version===4?2:1),'BORROWED_REFERENCE_SCOPE');
   for (const r of record.borrowedReferences) need(keys(r,['name','tag','image','origin']) && refValid(r) && originValid(r.origin),'BORROWED_REFERENCE_INVALID');
   need(new Set(record.borrowedReferences.map(r=>r.tag)).size === record.borrowedReferences.length,'BORROWED_REFERENCE_DUPLICATE');
-  if (record.referenceCustody === null) need(record.references.length === 0 && record.borrowedReferences.length === 0,'EMPTY_CUSTODY_REQUIRED');
+  if (record.referenceCustody === null) need(record.version !== BOOTSTRAP_COMPLETION_VERSION &&
+    record.references.length === 0 && record.borrowedReferences.length === 0,'EMPTY_CUSTODY_REQUIRED');
   else {
     const custody = validateReferenceCustody(record.referenceCustody,nonce);
-    need(record.version===(custody.version===2?4:3),'COMPLETION_CUSTODY_VERSION');
+    need(record.version === custody.version + 2,'COMPLETION_CUSTODY_VERSION');
         const borrowed = [...custody.old,...(custody.version===2?custody.candidates:[])].filter(r=>r.ownership==='borrowed').map(r=>({...base(r),origin:r.origin}));
     need(equal(record.borrowedReferences,borrowed),'COMPLETION_BORROWED_MISMATCH');
     const expected = [...custody.old.filter(r=>r.ownership==='owned').map(base),
@@ -110,11 +114,13 @@ export function retainedReferenceHistory({legacy=[],completions=[]}={}) {
   return union;
 }
 
-export function createReferenceCustody({nonce,targets,published,runtime,references,candidateReferences=null}) {
+export function createReferenceCustody({nonce,targets,published,runtime,references,candidateReferences=null,bootstrap=false}) {
   need(nonceValid(nonce) && Array.isArray(targets) && targets.length > 0 && targets.length <= ROLES.length &&
-    new Set(targets).size===targets.length && targets.every(n=>ROLES.includes(n)), 'CUSTODY_TARGETS');
+    new Set(targets).size===targets.length && targets.every(n=>ROLES.includes(n)) && typeof bootstrap === 'boolean', 'CUSTODY_TARGETS');
+  if (bootstrap) need(targets.length === ROLES.length && !candidateReferences &&
+    BOOTSTRAP_ADDITIONS.every(name => !Object.hasOwn(published, name) && !Object.hasOwn(runtime, name)), 'CUSTODY_BOOTSTRAP_SCOPE');
   const union = referenceUnion(references);
-  const old = targets.map(name=>{
+  const old = targets.filter(name => !bootstrap || !BOOTSTRAP_ADDITIONS.includes(name)).map(name=>{
     need(imageValid(published[name]) && runtime[name]===published[name],'CUSTODY_OLD_IMAGE_MISMATCH');
     const match = union.find(r=>r.name===name && r.image===published[name]);
     if (match) need(originValid(match.origin),'CUSTODY_ORIGIN_REQUIRED');
@@ -127,12 +133,14 @@ export function createReferenceCustody({nonce,targets,published,runtime,referenc
         return {...base(row),ownership:'borrowed',origin:row.origin};});
       return validateReferenceCustody({version:CANDIDATE_CUSTODY_VERSION,old,candidates},nonce,references);
     }
-    return validateReferenceCustody({version:REFERENCE_CUSTODY_VERSION,old,candidates:targets.map(name=>({name,tag:ownTag(name,'candidate',nonce)}))},nonce);
+  return validateReferenceCustody({version:bootstrap ? BOOTSTRAP_CUSTODY_VERSION : REFERENCE_CUSTODY_VERSION,
+    old,candidates:targets.map(name=>({name,tag:ownTag(name,'candidate',nonce)}))},nonce);
 }
 export function validateReferenceCustody(custody,nonce,references=null) {
-  need(nonceValid(nonce) && keys(custody,['version','old','candidates']) && [REFERENCE_CUSTODY_VERSION,CANDIDATE_CUSTODY_VERSION].includes(custody.version) &&
+  need(nonceValid(nonce) && keys(custody,['version','old','candidates']) &&
+    [REFERENCE_CUSTODY_VERSION,CANDIDATE_CUSTODY_VERSION,BOOTSTRAP_CUSTODY_VERSION].includes(custody.version) &&
     Array.isArray(custody.old) && custody.old.length>0 && custody.old.length<=ROLES.length && Array.isArray(custody.candidates) &&
-    custody.candidates.length===custody.old.length,'CUSTODY_INVALID');
+    custody.candidates.length<=ROLES.length,'CUSTODY_INVALID');
   const names = new Set();
   for (const r of custody.old) {
     need(refValid(r) && !names.has(r.name) && ['owned','borrowed'].includes(r.ownership) &&
@@ -144,15 +152,20 @@ export function validateReferenceCustody(custody,nonce,references=null) {
       if (references) need(references.some(v=>v.name===r.name&&v.tag===r.tag&&v.image===r.image&&equal(v.origin,r.origin)),'BORROWED_ORIGIN_MISMATCH');
     }
   }
-  need(custody.candidates.every((r,i)=>r.name===custody.old[i].name && (custody.version===1 ? keys(r,['name','tag'])&&r.tag===ownTag(r.name,'candidate',nonce) :
-      keys(r,['name','tag','image','ownership','origin'])&&refValid(r)&&r.ownership==='borrowed'&&originValid(r.origin)&&r.origin.kind==='adapter-completion'&&
-      r.origin.nonce!==nonce&&r.tag===ownTag(r.name,'candidate',r.origin.nonce)&&(!references||references.some(v=>v.name===r.name&&v.tag===r.tag&&v.image===r.image&&equal(v.origin,r.origin))))),'CUSTODY_CANDIDATE_INVALID');
-  need(new Set([...custody.old,...custody.candidates].map(r=>r.tag)).size===custody.old.length*2,'CUSTODY_TAG_DUPLICATE');
+  if (custody.version === BOOTSTRAP_CUSTODY_VERSION) {
+    need(equal([...names].sort(), ROLES.filter(name => !BOOTSTRAP_ADDITIONS.includes(name)).sort()) &&
+      equal(custody.candidates.map(row => row?.name).sort(), [...ROLES].sort()), 'CUSTODY_BOOTSTRAP_SCOPE');
+  } else need(equal(custody.candidates.map(row => row?.name), custody.old.map(row => row.name)), 'CUSTODY_CANDIDATE_INVALID');
+  need(custody.candidates.every(r => custody.version !== CANDIDATE_CUSTODY_VERSION ?
+    keys(r,['name','tag']) && r.tag === ownTag(r.name,'candidate',nonce) :
+    keys(r,['name','tag','image','ownership','origin'])&&refValid(r)&&r.ownership==='borrowed'&&originValid(r.origin)&&r.origin.kind==='adapter-completion'&&
+      r.origin.nonce!==nonce&&r.tag===ownTag(r.name,'candidate',r.origin.nonce)&&(!references||references.some(v=>v.name===r.name&&v.tag===r.tag&&v.image===r.image&&equal(v.origin,r.origin)))),'CUSTODY_CANDIDATE_INVALID');
+  need(new Set([...custody.old,...custody.candidates].map(r=>r.tag)).size===custody.old.length+custody.candidates.length,'CUSTODY_TAG_DUPLICATE');
   return structuredClone(custody);
 }
 export function custodyCompletionReferences(custody,nonce,candidates) {
   validateReferenceCustody(custody,nonce);
-  need(plain(candidates) && equal(Object.keys(candidates).sort(),custody.old.map(r=>r.name).sort()),'CUSTODY_BUILD_SCOPE');
+  need(plain(candidates) && equal(Object.keys(candidates).sort(),custody.candidates.map(r=>r.name).sort()),'CUSTODY_BUILD_SCOPE');
   const references = [], borrowedReferences = [];
   for (const old of custody.old) {
     const row = candidates[old.name], expected = custody.candidates.find(r=>r.name===old.name);
@@ -162,6 +175,12 @@ export function custodyCompletionReferences(custody,nonce,candidates) {
         }else references.push({name:old.name,tag:row.tag,image:row.image});
     if (old.ownership==='owned') references.push(base(old));
     else borrowedReferences.push({...base(old),origin:old.origin});
+  }
+  if (custody.version === BOOTSTRAP_CUSTODY_VERSION) for (const name of BOOTSTRAP_ADDITIONS) {
+    const row = candidates[name], expected = custody.candidates.find(candidate => candidate.name === name);
+    need(plain(row) && imageValid(row.image) && row.tag === expected.tag &&
+      row.oldTag === null && row.oldImage === null, 'CUSTODY_BOOTSTRAP_BUILD_BINDING');
+    references.push({name, tag: row.tag, image: row.image});
   }
   const order=[...custody.old,...(custody.version===2?custody.candidates:[])].map(r=>r.tag);
   borrowedReferences.sort((a,b)=>order.indexOf(a.tag)-order.indexOf(b.tag));

@@ -140,7 +140,8 @@ export class BrowserScansController {
   @Header('Cache-Control', 'no-store')
   @HttpCode(200)
   cancel(@Req() req: BrowserRequest, @Param('scanId') id: string, @Body() body: unknown) {
-    return this.scans.cancel(this.identity(req, true), id, body);
+    const { identity, guard } = browserScanSession(this.store, req, true, this.localOrigin);
+    return this.scans.cancel(identity, id, body, guard);
   }
 
   @Get(':scanId')

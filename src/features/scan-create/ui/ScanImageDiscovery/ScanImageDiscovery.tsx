@@ -25,24 +25,28 @@ export function ScanImageDiscovery({
   const more = useRef<HTMLButtonElement>(null);
   const restart = useRef<HTMLButtonElement>(null);
   const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
+  const searchFocusTarget = useCallback(
+    () => status.current?.textContent?.trim() ? status.current : pickerInput.current,
+    [pickerInput],
+  );
   const moreRef = useCallback((button: HTMLButtonElement | null) => {
     more.current = button;
     if (!button) return;
-    const onRemoval = trackRemoval(button, () => restart.current ?? status.current);
+    const onRemoval = trackRemoval(button, () => restart.current ?? searchFocusTarget());
     return () => {
       more.current = null;
       onRemoval?.();
     };
-  }, [trackRemoval]);
+  }, [searchFocusTarget, trackRemoval]);
   const restartRef = useCallback((button: HTMLButtonElement | null) => {
     restart.current = button;
     if (!button) return;
-    const onRemoval = trackRemoval(button, () => more.current ?? status.current);
+    const onRemoval = trackRemoval(button, () => more.current ?? searchFocusTarget());
     return () => {
       restart.current = null;
       onRemoval?.();
     };
-  }, [trackRemoval]);
+  }, [searchFocusTarget, trackRemoval]);
 
   const disabled = busy || demo;
   const loading = searchState === 'loading';
@@ -146,7 +150,7 @@ export function ScanImageDiscovery({
           aria-controls={expanded ? listId : undefined}
           aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
           aria-invalid={invalid}
-          aria-describedby="image-search-help"
+          aria-describedby={demo ? undefined : 'image-search-help'}
           disabled={disabled}
           value={displayedValue}
           onFocus={() => setOpen(true)}
@@ -158,7 +162,7 @@ export function ScanImageDiscovery({
             changeDiscovery(repository, event.target.value);
           }}
           onKeyDown={handleKey}
-          placeholder={repository ? 'Например, 1.24 или Alpine' : 'nginx, node, owner/name…'}
+          placeholder={repository ? '1.24 или alpine' : 'nginx, node, owner/name…'}
           maxLength={64}
           spellCheck={false}
           autoComplete="off"
@@ -174,24 +178,23 @@ export function ScanImageDiscovery({
             onMouseDown={event => event.preventDefault()}
             onClick={() => choose(option)}>
             <strong>{option.label}</strong>
-            <span>{repository ? 'Проверить доступность этой версии' : 'Выбрать версию'}</span>
             {selected ? <Check size={18} aria-hidden="true" /> : null}
           </li>;
         })}
       </ul> : null}
-      <p id="image-search-help">{demo
-        ? 'В демо поиск отключён. Выберите тестовый образ или укажите адрес вручную ниже — без запросов и запуска.'
-        : !repository ? 'Введите минимум два символа. Каталог содержит только публичные репозитории.'
-          : invalid ? 'В фильтре допустимы латинские буквы, цифры, точка, дефис и подчёркивание, без пробелов; до 64 символов.'
-            : 'Введите тег для поиска; регистр важен. Наличие тега не подтверждает возможность сканирования.'}</p>
+      {!demo ? <p id="image-search-help">{!repository ? 'От двух символов.'
+        : invalid ? 'До 64 символов: латиница, цифры, точка, дефис и подчёркивание.'
+          : 'Регистр тега важен.'}</p> : null}
       <p ref={status} role="status" tabIndex={-1} aria-label="Состояние поиска Docker Hub">
-        {searchState === 'expired' ? 'Поиск истёк. Повторите вручную; выбранная версия сохранена.' :
+        {searchState === 'expired' ? 'Срок поиска истёк.' :
           searchState === 'error' ? hasRetainedOptions
-            ? 'Каталог недоступен. Загруженные результаты могут быть неполными; повторите вручную.'
-            : 'Каталог недоступен. Повторите поиск вручную.' :
-          loading ? `Загружаем ${repository ? 'теги' : 'репозитории'}…${hasRetainedOptions ? ' Предыдущие результаты неполные.' : ''}` :
-          pageState === 'quota-exhausted' ? 'Достигнут предел поиска: до 5 страниц / 60 записей. Уточните запрос; список неполный.' :
-          searchState === 'ready' && pageState === 'terminal' ? suggestions.length ? 'Список загружен.' : repository ? 'Тегов по этому фильтру нет. Измените фильтр или вернитесь к репозиториям.' : 'Репозитории не найдены. Попробуйте другое название.' : ''}
+            ? 'Каталог недоступен. Показаны загруженные результаты.'
+            : 'Каталог недоступен.' :
+          loading ? `Загружаем ${repository ? 'теги' : 'репозитории'}…` :
+          pageState === 'quota-exhausted' ? 'Достигнут лимит поиска. Уточните запрос.' :
+          searchState === 'ready' && pageState === 'terminal' && options.length === 0
+            ? repository ? 'Теги не найдены.' : 'Репозитории не найдены.'
+            : ''}
       </p>
       {nextCursor ? <GuardedButton ref={moreRef} disabled={disabled} aria-disabled={loading || undefined}
         className="aria-disabled:opacity-75" onClick={() => {

@@ -1,0 +1,100 @@
+.scan-history-workspace {
+  padding-bottom: 0;
+}
+
+.scan-history-workspace #scan-workspace-title:focus-visible,
+.scan-history-workspace .scan-guide-tabs__content:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 3px;
+}
+
+.scan-history-workspace .scan-guide-tabs__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 24px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--wb-line);
+}
+
+.scan-history-workspace .scan-guide-tabs__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--wb-control);
+  border-radius: 10px;
+  color: var(--wb-text);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  text-wrap: balance;
+  cursor: pointer;
+}
+
+.scan-history-workspace .scan-guide-tabs__trigger svg {
+  flex: none;
+}
+
+.scan-history-workspace .scan-guide-tabs__trigger:hover {
+  background: var(--wb-raised);
+}
+
+.scan-history-workspace .scan-guide-tabs__trigger[data-state='active'] {
+  border-color: var(--wb-accent);
+  background: var(--wb-accent);
+  color: var(--wb-canvas);
+}
+
+.scan-history-workspace .scan-guide-tabs__content {
+  min-width: 0;
+}
+
+.scan-history-workspace .scan-guide-tabs__content[hidden] {
+  display: none;
+}
+
+.scan-history-workspace .scan-guide-tabs__content .workbench-v2__heading h2 {
+  font-size: 24px;
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+.scan-history-workspace__placeholder {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--wb-line);
+  border-radius: 16px;
+  background: var(--wb-surface);
+  color: var(--wb-muted);
+}
+
+@media (max-width: 639px) {
+  .scan-history-workspace .scan-guide-tabs__list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 20px;
+  }
+
+  .scan-history-workspace .scan-guide-tabs__trigger {
+    padding-inline: 8px;
+  }
+
+  .scan-history-workspace .scan-guide-tabs__trigger svg {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .scan-history-workspace .scan-guide-tabs__trigger[data-state='active'] {
+    border-color: Highlight;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}

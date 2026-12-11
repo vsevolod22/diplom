@@ -204,6 +204,22 @@ test('incomplete, malformed or invalid UTF-8 JSON never means zero findings', as
   }
 });
 
+test('standalone CVE scan fails when otherwise valid clean inventory reports an EOL OS', async t => {
+  const { options } = await fixture(t);
+  const output = JSON.parse(report());
+  output.Metadata.OS.EOSL = true;
+  output.Results[0].Packages = [{ Name: 'busybox', Version: '1.36.1-r2' }];
+  delete output.Results[0].Vulnerabilities;
+
+  const fake = scanner();
+  const pending = scanVulnPinned({ ...job, cvePolicy: CURRENT_DB_POLICY }, options, fake.lifecycle);
+  for (let i = 0; i < 100 && !fake.calls.length; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(fake.calls.length, 1);
+  fake.child.stdout.write(JSON.stringify(output));
+  fake.child.emit('close', 0);
+  assert.deepEqual(await pending, failure);
+});
+
 test('stdout byte cap and subprocess errors fail without raw logs or early resolution', async t => {
   const { options } = await fixture(t);
   const fake = scanner();

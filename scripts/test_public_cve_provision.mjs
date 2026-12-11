@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { bridgeFixture } from './public-cve-bridge-fixtures.mjs';
+import { bridgeFixture, currentBridgeTransport } from './public-cve-bridge-fixtures.mjs';
 import { publicImageCveConfig } from './public-image-stand-profile.mjs';
 import { cveOverlay, readProfile, publicImageStand } from './public-image-stand.mjs';
 import { preparePublicCve, publicCveProvision, loadMigrationPlan, stream } from './public-cve-provision.mjs';
@@ -82,7 +82,8 @@ test('explicit prepared migration uses DEFAULT bridge and same signed bytes, the
     source = join(f.root, '.local-stand', f.current.release);
   const digest = hash(fs.readFileSync(join(source, 'descriptor.sig')));
   const prepared = await preparePublicCve({ root: f.root, run: f.run, log: () => {} });
-  const options = { ...f.options, integration: undefined, docker: f.bridgeDocker };
+  const docker = currentBridgeTransport(f, f.bridgeDocker);
+  const options = { ...f.options, integration: undefined, docker };
   const result = await publicCveProvision(['migrate', '--prepared', prepared.id], options);
   assert.equal(result.outcome, 'activated');
   assert.equal(readProfile(f.root).version, 2);
@@ -97,7 +98,7 @@ test('explicit prepared migration uses DEFAULT bridge and same signed bytes, the
     false,
   );
   assert.equal(
-    (await f.refresh([], { integration: undefined, docker: f.bridgeDocker })).outcome,
+    (await f.refresh([], { integration: undefined, docker })).outcome,
     'activated',
   );
   assert.equal(

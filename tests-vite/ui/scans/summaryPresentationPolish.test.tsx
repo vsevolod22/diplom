@@ -21,6 +21,7 @@ import type { SummaryReply } from '@/shared/api/scans/llmSummaryClient';
 import { publicSafeFinding } from '@/shared/api/scans/llmFindingContract';
 import { json, source, sourceTransport, status } from './llmChatFixtures';
 import { lifetimeContext, lifetimeReply, lifetimeUsage } from './lifetimeBudgetFixtures';
+import { findErrorToast, mountAiToasts } from './aiToasts';
 
 const disclosure = moduleApiDisclosureSchema.options[1].parse({
   ...lifetimeContext.disclosure,
@@ -67,6 +68,7 @@ function grant() {
 }
 
 beforeEach(() => {
+  mountAiToasts();
   vi.stubGlobal('crypto', webcrypto);
   localStorage.clear();
   sessionStorage.clear();
@@ -143,31 +145,33 @@ it('scopes new source visuals to summary while retaining the shared 44px navigat
   expect(css).toMatch(/(?:^|\n)\.report-remediation__navigation a\s*\{[^}]*display: inline-flex;[^}]*min-height: 44px;/);
 });
 
-it('keeps privacy, request accounting, account limits and exact opt-in visible in the empty state', async () => {
+it('shows paid opt-in and keeps the full terms in an informational dialog', async () => {
   const requests = api();
   mount();
   const enable = await screen.findByRole('button', { name: 'Включить авторазбор ModuleAPI' });
   await waitFor(() => expect(enable).toBeEnabled());
   expect(panel()).toHaveAttribute('data-state', 'empty');
+  expect(screen.getByRole('status')).toHaveTextContent('Сохранённого ИИ-разбора пока нет.');
+  expect(screen.queryByRole('button', { name: 'Проверить сохранённый разбор' })).not.toBeInTheDocument();
   expect(queryContents()).not.toBeInTheDocument();
-  const terms = screen.getByLabelText('Условия ModuleAPI');
-  expect(terms.closest('details')).toBeNull();
-  expect(within(terms).getByText(/Внешнему провайдеру передаются очищенные находки/)).toBeVisible();
-  expect(
-    within(terms).getByText(/Условия хранения и использования данных для обучения неизвестны/),
-  ).toBeVisible();
-  expect(within(terms).getByText(/до 2 запросов к ModuleAPI, каждый учитывается отдельно/)).toBeVisible();
-  expect(terms).toHaveTextContent('только при content / invalid_json');
-  expect(terms).toHaveTextContent('Браузер не повторяет POST автоматически');
+  const trigger = screen.getByRole('button', { name: 'Условия запроса' });
+  const dialogName = 'Условия платного запроса · ModuleAPI';
+  expect(screen.queryByRole('dialog', { name: dialogName })).not.toBeInTheDocument();
+  expect(enable).toHaveAccessibleDescription(/Платный запрос в ModuleAPI/);
+  fireEvent.click(trigger);
+  const terms = screen.getByRole('dialog', { name: dialogName });
+  expect(within(terms).getByText(/Передаются очищенные находки/)).toBeVisible();
+  expect(within(terms).getByText(/Условия хранения и обучения неизвестны/)).toBeVisible();
+  expect(terms).toHaveTextContent('До двух запросов на разбор: второй возможен только при неверном JSON в ответе.');
+  expect(terms).toHaveTextContent('Браузер не повторяет отправку автоматически');
+  expect(within(terms).getByRole('link', { name: 'Полные правила сервиса' })).toHaveAttribute('href', '/agreement');
+  fireEvent.click(within(terms).getByRole('button', { name: 'Закрыть' }));
   expect(screen.getByRole('link', { name: 'Лимиты ИИ — в аккаунте' })).toBeVisible();
   expect(enable).toHaveAccessibleDescription(
-    /Включение разрешает авторазбор только для показанных ModuleAPI/,
-  );
-  expect(screen.getByRole('button', { name: 'Проверить сохранённый разбор' })).toHaveClass(
-    'scan-button--secondary',
+    /Авторазбор применяется и к новым проверкам/,
   );
   expect(enable).toHaveClass('scan-button--primary');
-  expect(panel()).toHaveTextContent('не заключение о безопасности');
+  expect(panel()).not.toHaveTextContent('не заключение о безопасности');
   expect(requests.posts()).toHaveLength(0);
 });
 
@@ -191,8 +195,8 @@ it('shows only real pending state with no numeric progress or spinner, and prese
   expect(panel().querySelector('[data-summary-loading]')).toBeVisible();
   expect(screen.getByRole('status')).toHaveClass('sr-only');
   expect(panel()).not.toHaveTextContent(/\d+\s*%/);
-  fireEvent.click(screen.getByRole('button', { name: 'Отменить разбор' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Разбор отменён');
+  fireEvent.click(screen.getByRole('button', { name: 'Отменить поиск' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Проверка не отправила запрос провайдеру.');
   await act(async () => resolve(json(context)));
   expect(panel()).toHaveAttribute('data-state', 'error');
   expect(panel().querySelector('.scan-summary-progress__indicator')).toBeNull();
@@ -221,7 +225,7 @@ it.each(['saved', 'generated'] as const)(
     expect(requests.posts()).toHaveLength(origin === 'generated' ? 1 : 0);
 
     const details = screen.getByText('Прочитать объяснение и проверить его источники').closest('details')!;
-    const terms = screen.getByLabelText('Условия ModuleAPI');
+    const terms = screen.getByRole('button', { name: 'Условия запроса' });
     expect(contents.previousElementSibling).toHaveClass('scan-summary-panel__header');
     expect(contents.compareDocumentPosition(terms) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(contents.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -326,21 +330,21 @@ it('places passive diagnostics after the actionable error and does not POST agai
   const requests = api({ failure: true });
   grant();
   const view = mount();
-  const alert = await screen.findByRole('alert');
+  const alert = await findErrorToast();
   expect(queryContents()).not.toBeInTheDocument();
-  expect(alert).toHaveTextContent('Конфликт сохранения');
+  expect(alert).toHaveTextContent('Разбор не сохранён');
   const toggle = screen.getByText('Технические сведения запроса summary');
   const diagnostics = toggle.closest('details')!;
   expect(diagnostics).toHaveClass('scan-summary-panel__diagnostics');
   expect(diagnostics.open).toBe(false);
-  expect(alert.compareDocumentPosition(diagnostics) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Повторить разбор' })).toBeEnabled();
+  expect(panel()).not.toHaveTextContent('Разбор не сохранён');
+  expect(screen.getByRole('button', { name: 'Создать ИИ-разбор' })).toBeEnabled();
   fireEvent.click(toggle);
   expect(within(diagnostics).getByText('Код сервера: LLM_HISTORY_CONFLICT')).toBeVisible();
   expect(requests.posts()).toHaveLength(1);
   view.unmount();
   mount();
-  await screen.findByRole('alert');
+  await findErrorToast();
   expect(requests.posts()).toHaveLength(1);
 });
 

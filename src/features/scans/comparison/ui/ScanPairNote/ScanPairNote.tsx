@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { toast } from 'sonner';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import '../../styles/scan-comparison.css';
 import './scan-pair-note.css';
@@ -51,13 +52,13 @@ function loadNote(storageKey?: string): NoteState {
     return {
       ...emptyNote,
       unreadable: true,
-      error: 'Формат заметки не распознан. Удалите запись или сохраните новую.',
+      error: 'Формат заметки не распознан. Замените её или удалите.',
     };
   } catch {
     return {
       ...emptyNote,
       unreadable: true,
-      error: 'Не удалось прочитать заметку. Проверьте настройки хранилища браузера и перезагрузите страницу.',
+      error: 'Не удалось прочитать заметку.',
     };
   }
 }
@@ -79,14 +80,11 @@ function PairNoteEditor({ storageKey }: { storageKey?: string }) {
         ...emptyNote,
         draft: note.draft,
         saved: note.draft,
-        message: demo ? 'Заметка сохранена до закрытия этой пары.' : 'Заметка сохранена в этом браузере.',
+        message: 'Заметка сохранена.',
       });
     } catch {
-      setNote({
-        ...note,
-        error: 'Не удалось сохранить заметку в браузере. Текст остался в поле; попробуйте ещё раз.',
-        message: '',
-      });
+      setNote({ ...note, message: '' });
+      toast.error('Не удалось сохранить заметку.', { id: 'scan-pair-note-save' });
     }
   }
 
@@ -95,33 +93,32 @@ function PairNoteEditor({ storageKey }: { storageKey?: string }) {
       if (storageKey !== undefined) window.localStorage.removeItem(storageKey);
       setNote({ ...emptyNote, message: 'Заметка удалена.' });
     } catch {
-      setNote({
-        ...note,
-        error: 'Не удалось удалить заметку из хранилища браузера. Попробуйте ещё раз.',
-        message: '',
-      });
+      setNote({ ...note, message: '' });
+      toast.error('Не удалось удалить заметку.', { id: 'scan-pair-note-delete' });
     }
   }
 
   return (
     <section className="scan-compare__delta scan-pair-note" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>
-        <label htmlFor={id}>Что поменяли</label>
+        <label htmlFor={id}>Заметка к паре</label>
       </h2>
-      <p id={`${id}-scope`}>В ссылку и на сервер заметка не попадает. Не записывайте секреты.</p>
-      <p id={`${id}-storage`}>
-        {demo
-          ? 'В демо заметка исчезнет при закрытии пары или перезагрузке.'
-          : 'Сохраняется в этом браузере для вашего аккаунта и пары A → B.'}{' '}
-        Несохранённые правки пропадут при смене пары или перезагрузке.
-      </p>
+      <p id={`${id}-security`}>Не записывайте секреты.</p>
+      <details className="scan-compare__group">
+        <summary>Хранение заметки</summary>
+        <p id={`${id}-scope`}>
+          {demo
+            ? 'До выхода из сравнения, смены пары или перезагрузки.'
+            : 'Только в этом браузере, для вашего аккаунта и пары A → B.'}
+        </p>
+      </details>
       <textarea
         id={id}
         rows={3}
         maxLength={NOTE_LIMIT}
         autoComplete="off"
         value={note.draft}
-        aria-describedby={`${id}-scope ${id}-storage ${id}-length${note.error ? ` ${id}-error` : ''}`}
+        aria-describedby={`${id}-security ${id}-scope ${id}-length${note.error ? ` ${id}-error` : ''}`}
         onChange={(event) => {
           const draft = event.target.value;
           if (draft.length <= NOTE_LIMIT) setNote({ ...note, draft, message: '' });
@@ -139,7 +136,7 @@ function PairNoteEditor({ storageKey }: { storageKey?: string }) {
         </GuardedButton>
       </div>
       <p className="scan-pair-note__status" role="status">
-        {note.message || (dirty ? 'Есть несохранённые правки.' : '')}
+        {note.message || (dirty && !note.error ? 'Изменения не сохранены.' : '')}
       </p>
       {note.error ? (
         <p className="scan-pair-note__error" id={`${id}-error`} role="alert">

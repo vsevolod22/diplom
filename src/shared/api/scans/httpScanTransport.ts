@@ -52,7 +52,11 @@ function analystReviewPath(scanId: string, findingId: string): string {
 }
 
 /** Session-bound, same-origin cookie transport. The server enforces authorization for every request. */
-export function createAuthorizedScanTransport(session: { subject: string; currentSubject: () => string | null }): ScanTransport {
+export function createAuthorizedScanTransport(session: {
+  subject: string;
+  currentSubject: () => string | null;
+  onUnauthorized?: () => void;
+}): ScanTransport {
   if (!session.subject) throw new Error('Неизвестный субъект');
   function request(path: string, signal?: AbortSignal, body?: object): Promise<unknown>;
   function request(path: string, signal: AbortSignal | undefined, body: undefined, result: 'envelope'): Promise<ResponseConfig>;
@@ -71,6 +75,7 @@ export function createAuthorizedScanTransport(session: { subject: string; curren
     });
     if (session.currentSubject() !== session.subject) throw new Error('Сессия изменилась: ответ отклонён');
     if (!response.ok) {
+      if (response.status === 401 && !signal?.aborted) session.onUnauthorized?.();
       if (response.status === 401 || response.status === 403) throw new ScanAccessError(response.status);
       if (response.status === 404) throw new ScanNotFoundError();
       if ([400, 409, 429, 503].includes(response.status)) {

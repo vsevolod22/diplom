@@ -1,0 +1,92 @@
+import { ArrowRight, Box, GitCommitHorizontal, GitCompare, History, List } from 'lucide-react';
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { scanHistoryTabPaths, scanWorkspacePaths, type ScanHistoryTab } from '@/features/scans/navigation';
+import {
+  GuideTabs,
+  GuideTabsContent,
+  GuideTabsList,
+  GuideTabsTrigger,
+} from '@/features/scans/ui/GuideTabs/GuideTabs';
+import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
+import { ScanShell } from '@/widgets/scan-shell';
+import '../scan-workbench-v2.css';
+import './scan-history-workspace.css';
+
+const tabs = [
+  { value: 'history', label: 'История', icon: List },
+  { value: 'image-tools', label: 'Инструменты образов', icon: Box },
+  { value: 'compare-images', label: 'Сравнить образы', icon: GitCompare },
+  { value: 'compare-github', label: 'Сравнить коммиты GitHub', icon: GitCommitHorizontal },
+  { value: 'timeline', label: 'Хронология образов', icon: History },
+] as const;
+
+export function ScanHistoryWorkspace({ activeTab, children }: { activeTab: ScanHistoryTab; children: ReactNode }) {
+  const { pathname, search, hash } = useLocation();
+  const navigate = useNavigate();
+  const previousLocations = useRef<Partial<Record<ScanHistoryTab, string>>>({});
+  const tabList = useRef<HTMLDivElement>(null);
+  const panelFocus = useRef<HTMLElement | null>(null);
+  const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
+  const activePanelRef = useCallback(
+    (panel: HTMLDivElement | null) => {
+      if (!panel) return;
+      return () => {
+        // A Select's portal belongs to the panel in React but lives outside it in the document.
+        const focused = panelFocus.current;
+        const removed = focused && focused === panel.ownerDocument.activeElement ? focused : panel;
+        panelFocus.current = null;
+        trackRemoval(removed, () => tabList.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]') ?? null)?.();
+      };
+    },
+    [trackRemoval],
+  );
+
+  useLayoutEffect(() => {
+    previousLocations.current[activeTab] = `${pathname}${search}${hash}`;
+    restoreFocus(true);
+  }, [activeTab, pathname, search, hash, restoreFocus]);
+
+  function activate(value: string) {
+    const tab = tabs.find((entry) => entry.value === value);
+    if (!tab || tab.value === activeTab) return;
+    navigate(previousLocations.current[tab.value] ?? scanHistoryTabPaths[tab.value], { preventScrollReset: true });
+  }
+
+  return (
+    <ScanShell demo={false} compact>
+      <section className="workbench-v2 workbench-v2--list scan-history-workspace" aria-labelledby="scan-workspace-title">
+        <header className="workbench-v2__heading">
+          <h1 id="scan-workspace-title" tabIndex={-1}>Мои проверки</h1>
+          <Link className="workbench-v2__primary" to={scanWorkspacePaths(false).create}>
+            Новая проверка <ArrowRight size={18} aria-hidden="true" />
+          </Link>
+        </header>
+        <GuideTabs value={activeTab} onValueChange={activate} activationMode="manual">
+          <GuideTabsList ref={tabList} aria-label="Разделы проверок">
+            {tabs.map(({ value, label, icon: Icon }) => (
+              <GuideTabsTrigger key={value} value={value}>
+                <Icon size={16} aria-hidden="true" /> {label}
+              </GuideTabsTrigger>
+            ))}
+          </GuideTabsList>
+          {tabs.map(({ value }) => {
+            const active = value === activeTab;
+            return (
+              <GuideTabsContent
+                key={`${value}:${active}`}
+                value={value}
+                ref={active ? activePanelRef : undefined}
+                onFocusCapture={(event) => {
+                  if (event.target instanceof HTMLElement) panelFocus.current = event.target;
+                }}
+              >
+                {active ? children : null}
+              </GuideTabsContent>
+            );
+          })}
+        </GuideTabs>
+      </section>
+    </ScanShell>
+  );
+}

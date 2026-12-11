@@ -120,11 +120,12 @@ function UserEvidenceLinks({ decision, reports }: Pick<Props, 'decision' | 'repo
 function PackageEvidence({ query, snapshots, inventory, decision, reports }: Props & { query: SbomRow }) {
   const result = compareBulletinPackage(snapshots, inventory, query);
   if (result.kind === 'unavailable') {
-    return <p>Недостаточно данных SBOM. {result.reason}</p>;
+    return <p>SBOM: {result.reason}</p>;
   }
   const { before, after } = result;
   const exactMatch = scanReportEvidenceHash({ kind: 'sbom', row: query });
   const disappeared = before.exact && !after.exact;
+  const otherVersions = [before.otherVersions && 'A', after.otherVersions && 'B'].filter(Boolean).join(' и ');
   return (
     <>
       <p>
@@ -133,14 +134,9 @@ function PackageEvidence({ query, snapshots, inventory, decision, reports }: Pro
         </code>
       </p>
       <p>
-        {disappeared ? (
-          <strong>Точная версия есть в SBOM A и не найдена в SBOM B.</strong>
-        ) : (
-          `Точная версия: в SBOM A ${before.exact ? 'есть' : 'не найдена'}, в SBOM B ${after.exact ? 'есть' : 'не найдена'}.`
-        )}
-        {before.otherVersions || after.otherVersions
-          ? ` Другие версии этого пакета есть ${before.otherVersions && after.otherVersions ? 'в A и B' : before.otherVersions ? 'в A' : 'в B'}; они не считаются совпадением.`
-          : null}
+        Точная версия в SBOM: A — {before.exact ? 'найдена' : 'не найдена'}, B —{' '}
+        {after.exact ? 'найдена' : 'не найдена'}.
+        {otherVersions ? ` Другие версии: в ${otherVersions}.` : null}
       </p>
       <div className="scan-release-summary__line">
         <WorkbenchLink to={`${reports.A}${before.exact ? exactMatch : coverage}`}>
@@ -152,17 +148,15 @@ function PackageEvidence({ query, snapshots, inventory, decision, reports }: Pro
       </div>
       {disappeared && decision.user.outcome === 'FAIL' ? (
         <p>
-          <strong>При этом USER ухудшился.</strong> {decision.user.reason}{' '}
+          <strong>USER в B: root.</strong>{' '}
           <UserEvidenceLinks decision={decision} reports={reports} />
         </p>
       ) : null}
-      <p>Это сравнение состава образов, а не подтверждение устранения CVE или риска.</p>
     </>
   );
 }
 
 function BulletinPackage(props: Props) {
-  const fieldId = useId();
   const [query, setQuery] = useState<SbomRow | 'invalid' | null>(null);
   return (
     <details className="scan-release-summary__bulletin">
@@ -181,12 +175,7 @@ function BulletinPackage(props: Props) {
           );
         }}
       >
-        <p id={fieldId}>Введите экосистему, имя и точную версию как в бюллетене.</p>
-        <fieldset
-          className="scan-release-summary__fields"
-          aria-label="Координаты пакета"
-          aria-describedby={fieldId}
-        >
+        <fieldset className="scan-release-summary__fields" aria-label="Координаты пакета">
           <label>
             Экосистема
             <select name="ecosystem" defaultValue="">
@@ -210,7 +199,7 @@ function BulletinPackage(props: Props) {
         </fieldset>
         <div className="scan-release-summary__package-result" aria-live="polite">
           {query === 'invalid' ? (
-            <p>Выберите экосистему и укажите имя и точную версию без пробелов внутри.</p>
+            <p>Выберите экосистему, укажите имя и версию без пробелов.</p>
           ) : query ? (
             <PackageEvidence {...props} query={query} />
           ) : null}
@@ -230,17 +219,16 @@ export function ScanReleaseSummary(props: Props & { canCopy?: () => boolean }) {
     <section className="scan-compare__delta scan-release-summary" aria-labelledby={headingId}>
       <header className="scan-release-summary__line">
         <h2 id={headingId} ref={headingRef} tabIndex={-1}>
-          Решение по релизу
+          Сводка проверки релиза
         </h2>
         <Outcome value={decision.outcome} />
       </header>
-      <p>
-        Политика: <code>{decision.policyVersion}</code>
-      </p>
-      <p>
-        Предпросмотр трёх проверок для A → B, а не допуск релиза. Не блокирует CI и не оценивает поведение
-        запущенного контейнера.
-      </p>
+      <details className="scan-compare__group">
+        <summary>
+          Политика: <code>{decision.policyVersion}</code>
+        </summary>
+        <p>Три правила A → B. Сводка не выдаёт допуск к релизу.</p>
+      </details>
       <ul className="scan-release-summary__rules" role="list">
         <Rule title={releaseReviewRuleTitles.cve} {...decision.cve}>
           <CveEvidenceLinks decision={decision} reports={reports} />
@@ -254,17 +242,12 @@ export function ScanReleaseSummary(props: Props & { canCopy?: () => boolean }) {
         </Rule>
       </ul>
       {decision.noLongerDetected > 0 && decision.user.outcome === 'FAIL' ? (
-        <div className="scan-release-summary__mixed">
-          <h3>Разнонаправленные изменения</h3>
-          <p>
-            <strong>Записи «CVE × пакет» из A больше не обнаружены в B: {decision.noLongerDetected}.</strong>{' '}
-            При этом{' '}
-            <a className={linkClass} href={`#${userComparisonAnchor}`}>
-              USER перешёл на root
-            </a>
-            . Отсутствие этих записей не доказывает исправление CVE.
-          </p>
-        </div>
+        <p className="scan-release-summary__mixed">
+          <strong>Записи «CVE × пакет» только в A: {decision.noLongerDetected}.</strong>
+          <a className={linkClass} href={`#${userComparisonAnchor}`}>
+            USER перешёл на root
+          </a>
+        </p>
       ) : null}
       {reviewText !== null ? (
         <CopyReportText

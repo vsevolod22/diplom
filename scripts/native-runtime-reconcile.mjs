@@ -863,7 +863,7 @@ function abandonedPinPaths(root, selection, sourcePaths) {
   tree(join(state, 'deploy-adapter-v1'), 0, (n, d) => d === 0 && NONCE.test(n) || d === 1 && n === 'operation.lock');
   for (const catalog of ['llm-deployments', 'llm-deployments-archive', 'llm-deployment-archive-operations'])
     tree(join(state, catalog), 0, (n, d) => d === 0 && (/^deploy-[a-f0-9]{32}$/.test(n) || SHA.test(n)) || d === 1 && n === 'stop-diagnostics' || d === 2 && ['web', 'api', 'worker', 'egress', 'llm-egress'].includes(n));
-  tree(join(state, 'reconciliations'), 0, (n, d) => d === 0 && /^(build-only|network-only|running-build-only)-[a-f0-9]{32}$/.test(n) || d === 1 && ['original-operation.lock', 'reconciliation-operation.lock'].includes(n));
+  tree(join(state, 'reconciliations'), 0, (n, d) => d === 0 && /^(build-only|network-only|running-build-only|completed-start)-[a-f0-9]{32}$/.test(n) || d === 1 && ['original-operation.lock', 'reconciliation-operation.lock'].includes(n));
   tree(join(state, 'redeployments'), 0, (n, d) => d === 0 && /^redeploy-[a-f0-9]{32}$/.test(n) || d === 1 && ['original-operation.lock', 'recovery-operation.lock'].includes(n) || d === 2 && /^(resume|continue-drain|started-drain|backup-transfer)\.lock$/.test(n));
   // The existing history validator hashes these backups. Pin only their fixed
   // filesystem identities here; do not read or serialize their payloads.

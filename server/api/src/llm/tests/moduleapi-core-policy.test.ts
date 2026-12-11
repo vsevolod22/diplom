@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { HttpException } from '@nestjs/common';
-import { createModuleApiPolicy, checkedModuleApiPolicy, MODULEAPI_ENDPOINT, MODULEAPI_MODEL, type ModuleApiPolicy, type ModuleApiSettings } from '../moduleapi-policy.js';
+import { createModuleApiPolicy, checkedModuleApiPolicy, MODULEAPI_ENDPOINT, MODULEAPI_LUNA_MODEL, MODULEAPI_MODEL, type ModuleApiPolicy, type ModuleApiSettings } from '../moduleapi-policy.js';
 import { prepareModuleApiSummary, prepareModuleApiSummaryCorrection, prepareModuleApiChat, checkedModuleApiPrepared, validateModuleApiPreparedReply, type ModuleApiPrepared } from '../moduleapi-prepared-request.js';
 import { diagnostic } from '../provider-diagnostic.js';
 import { PUBLIC_IMAGE_PROFILE } from '../../oci/public-image-policy.js';
@@ -83,6 +83,9 @@ test('policy identity includes the fixed correction instruction and bounded inva
   const policy = makeModuleApiPolicy();
   assert.ok(Object.isFrozen(MODULEAPI_SUMMARY_CORRECTION));
   assert.equal(policy.version, version(correction));
+  const luna = makeModuleApiPolicy({ model: MODULEAPI_LUNA_MODEL });
+  assert.equal(luna.version, digest(JSON.stringify({ ...identity, returnedModels: ['gpt-6-luna'],
+    model: 'gpt-6-luna', summaryCorrection: correction, responseFormats: formats })));
   assert.notEqual(policy.version, digest(JSON.stringify({ ...identity, responseFormats: formats })), 'old policy identity cannot authorize correction');
   for (const patch of [{ instruction: digest('Changed correction') }, { phase: 'json' }, { reason: 'invalid_shape' },
     { maxAdditionalAttempts: 2 }, { rejectedOutput: 'included' }])
@@ -139,6 +142,22 @@ test('summary/chat wire has direct-Russian selected server prompt, strict closed
   }
 });
 
+test('Luna changes only the selected model in the summary, correction and chat wire bodies', () => {
+  const mini = makeModuleApiPolicy();
+  const luna = makeModuleApiPolicy({ model: MODULEAPI_LUNA_MODEL });
+  for (const prepare of [
+    (policy: ModuleApiPolicy) => prepareModuleApiSummary(moduleApiReport, policy),
+    (policy: ModuleApiPolicy) => prepareModuleApiSummaryCorrection(moduleApiReport, policy),
+    (policy: ModuleApiPolicy) => prepareModuleApiChat(moduleApiHistory, policy),
+  ]) {
+    const miniRequest = prepare(mini), lunaRequest = prepare(luna);
+    assert.deepEqual(JSON.parse(lunaRequest.body), { ...JSON.parse(miniRequest.body), model: 'gpt-6-luna' });
+    assert.notEqual(lunaRequest.hash, miniRequest.hash);
+    assert.notEqual(lunaRequest.policyVersion, miniRequest.policyVersion);
+    assert.throws(() => checkedModuleApiPrepared(lunaRequest, mini), configuration);
+  }
+});
+
 test('preparation snapshots authorized evidence without getters/toJSON/cycles/exotic objects, rejects invalid report/history shapes and budget', () => {
   const policy = makeModuleApiPolicy(); let reads = 0;
   const getter = Object.defineProperty({ ...moduleApiReport }, 'findings', { enumerable: true, get() { reads++; return []; } });
@@ -168,15 +187,17 @@ test('public prepared evidence retains exact cited package/CVE authority and Rus
   const context: ReportContext = { ...moduleApiReport, profile: PUBLIC_IMAGE_PROFILE, requestedChecks: ['vuln'], findings: [first, second], findingCount: 2,
     coverage: { ...moduleApiReport.coverage, secret: { outcome: 'unknown', reason: 'CHECK_NOT_REQUESTED' }, vuln: { outcome: 'checked', findingCount: 2 } },
     omittedEvidence: 'All free text, URLs, credentials, env and raw output excluded; package identities and versions are sanitized scanner facts' };
-  const policy = makeModuleApiPolicy(), request = prepareModuleApiSummary(context, policy);
   const answer = (text: string) => ({ scanId: context.scanId, digest: context.digest, platform: context.platform, reportVersion: context.reportVersion,
     hypotheses: [{ text, citations: [first.findingId] }] });
   const text = 'В указанной находке сообщено об уязвимости. Применимость требует проверки.';
-  assert.deepEqual(validateModuleApiPreparedReply(request, policy, answer(text)), { operation: 'summary', value: validateReply(answer(text), context, true) });
-  for (const bad of ['Пакет other-library.', 'Проверить CVE-2026-5678.', 'Проверить libc6. This finding is safe.'])
-    assert.throws(() => validateModuleApiPreparedReply(request, policy, answer(bad)), error => {
-      assert.ok(error instanceof HttpException); assert.equal(error.getStatus(), 502); assert.equal(diagnostic(error)?.phase, bad.includes('This') ? 'language' : 'grounding'); return true;
-    });
+  for (const model of [MODULEAPI_MODEL, MODULEAPI_LUNA_MODEL] as const) {
+    const policy = makeModuleApiPolicy({ model }), request = prepareModuleApiSummary(context, policy);
+    assert.deepEqual(validateModuleApiPreparedReply(request, policy, answer(text)), { operation: 'summary', value: validateReply(answer(text), context, true) });
+    for (const bad of ['Пакет other-library.', 'Проверить CVE-2026-5678.', 'Проверить libc6. This finding is safe.'])
+      assert.throws(() => validateModuleApiPreparedReply(request, policy, answer(bad)), error => {
+        assert.ok(error instanceof HttpException); assert.equal(error.getStatus(), 502); assert.equal(diagnostic(error)?.phase, bad.includes('This') ? 'language' : 'grounding'); return true;
+      });
+  }
 });
 
 test('prepared replies reuse existing exact source/Russian validators; no translation/repair and narrower schema caps are independently checked', () => {

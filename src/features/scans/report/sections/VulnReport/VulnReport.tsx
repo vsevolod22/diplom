@@ -2,8 +2,7 @@ import { useCallback, useState } from 'react';
 import { reportSourceFocusId, reportSourceTargets } from '@/features/report-sources/navigation';
 import { vulnerabilityReportAccessLost } from '@/features/saved-report';
 import { isTerminalScanState } from '@/features/scan-status/state';
-import { UnsupportedReportControls, VulnReportControls } from '../../controls';
-import { coverageLabels } from '../../coverageLabels';
+import { VulnReportControls } from '../../controls';
 import { CursorReportPager, ReportIdentityError, type PageDescription } from '../../pagination';
 import { scanReasonLabel } from '@/features/scans/scanProgressPresentation';
 import { ScanCheckFailure } from '@/features/scans/ui/ScanCheckFailure/ScanCheckFailure';
@@ -21,10 +20,12 @@ import {
 import type { ScanVuln } from '@/shared/api/scans/scanTransport';
 import { canonicalAnalystReviewTime } from '@/shared/api/scans/analystReview';
 import { FindingAnalystReview } from '../../ui/FindingAnalystReview/FindingAnalystReview';
+import { verifyImageFix } from '../../model/findingAdvice';
 import { fingerprintReportRows } from '../../model/reportRowFingerprint';
 
 import { VulnAdvisoryCard } from '../../ui/VulnAdvisoryCard/VulnAdvisoryCard';
 import { VulnPageTriage } from '../../ui/VulnPageTriage/VulnPageTriage';
+import { VulnerabilityCoverage } from '../../ui/VulnerabilityCoverage/VulnerabilityCoverage';
 import { VulnerabilityReportModes } from '../../ui/VulnerabilityReportModes/VulnerabilityReportModes';
 import {
   checkVersion,
@@ -121,9 +122,7 @@ export function VulnReport({ status, transport, reportKey, demo, scope, filter, 
   const flatReport = (
     <>
       {/* Controls survive query changes; the keyed pager alone cancels and resets replaced reads. */}
-      {!supported ? (
-        <UnsupportedReportControls />
-      ) : canFilter ? (
+      {supported && canFilter ? (
         <VulnReportControls query={query} onChange={setQuery} disabled={pending} label={label} />
       ) : null}
       <CursorReportPager
@@ -143,56 +142,22 @@ export function VulnReport({ status, transport, reportKey, demo, scope, filter, 
         enabled={enabled}
         waiting={
           status.state === 'cancelled'
-            ? `${label}: завершённый результат не сохранён. Число уязвимостей неизвестно.`
-            : 'Результат проверки уязвимостей не подтверждён; число находок неизвестно.'
+            ? 'Результат проверки уязвимостей не сохранён.'
+            : 'Результат проверки уязвимостей пока недоступен.'
         }
       >
         {(page) =>
           page.outcome === 'failed' ? (
-            <div className="scan-report-unavailable">
-              <strong>Не удалось проверить уязвимости</strong>
-              <p>Число уязвимостей неизвестно, а не равно нулю.</p>
-              <ScanCheckFailure detail={page.failureDetail} reason={page.reason ?? page.errorCode} />
-            </div>
+            <ScanCheckFailure detail={page.failureDetail} reason={page.reason ?? page.errorCode} />
           ) : page.outcome === 'unsupported' ? (
             <div className="scan-report-unavailable">
-              <strong>Проверка уязвимостей не поддерживается</strong>
-              <p>{scanReasonLabel(page.reason)}. Число уязвимостей неизвестно, а не равно нулю.</p>
-              <p>Для этой области нужен другой способ проверки.</p>
+              <p>{scanReasonLabel(page.reason)}.</p>
               <CveDbFacts page={page} />
             </div>
           ) : (
             <>
               <div className="report-v2__result-context">
-                <p className="report-v2__whole-count">
-                  {page.findingCount === 0 ? (
-                    '0 находок в выполненной проверенной области.'
-                  ) : (
-                    <>Всего находок в проверенной области: <strong>{page.findingCount}</strong>.</>
-                  )}
-                </p>
-
-                <div className="scan-report-section__coverage">
-                  {page.os ? (
-                    <p>
-                      Системные пакеты:{' '}
-                      {page.os.outcome === 'checked' ? 'проверены' : coverageLabels[page.os.outcome]}
-                      {page.os.outcome === 'unsupported' ? ` · ${scanReasonLabel(page.os.reason)}` : ''}
-                    </p>
-                  ) : null}
-                  {page.node ? (
-                    <p>
-                      Пакеты приложения (Node/npm):{' '}
-                      {page.node.outcome === 'checked' ? 'проверены' : coverageLabels[page.node.outcome]}
-                      {page.node.outcome === 'unsupported' ? ` · ${scanReasonLabel(page.node.reason)}` : ''}
-                      {page.node.outcome === 'unsupported' && page.node.reason === 'NODE_INVENTORY_UNKNOWN'
-                        ? ' · Инвентарь не установлен; отсутствие Node-пакетов не доказано.'
-                        : ''}
-                    </p>
-                  ) : null}
-                  {!page.os && <p>Системные пакеты: покрытие неизвестно.</p>}
-                  {!page.node && <p>Пакеты приложения (Node/npm): покрытие неизвестно.</p>}
-                </div>
+                <VulnerabilityCoverage os={page.os} node={page.node} />
                 <CveDbFacts page={page} />
                 <details className="scan-report-section__metadata">
                   <summary>Подробности · данные проверки уязвимостей</summary>
@@ -211,9 +176,7 @@ export function VulnReport({ status, transport, reportKey, demo, scope, filter, 
                 </details>
               </div>
 
-              {page.page?.matchedCount === 0 && page.findingCount > 0 ? (
-                <p>По выбранному фильтру находок нет. Измените фильтр, чтобы увидеть остальные.</p>
-              ) : null}
+              {page.findings.length > 0 ? <p className="scan-report-section__intro">{verifyImageFix}</p> : null}
               <VulnPageTriage findings={page.findings} />
               <ul className="scan-vuln-list" aria-label={`Находки ${label}`}>
                 {page.findings.map((finding) => {
@@ -259,7 +222,6 @@ export function VulnReport({ status, transport, reportKey, demo, scope, filter, 
       <h3 id={reportSourceFocusId('vuln')} tabIndex={-1}>
         {label}
       </h3>
-      <p className="scan-report-section__intro">Оценка опасности относится к находке, не ко всему образу.</p>
       <VulnerabilityReportModes
         status={status}
         transport={transport}
@@ -284,23 +246,17 @@ function CveDbFacts({ page }: { page: Exclude<ScanVuln, { outcome: 'failed' }> }
   const v2 = isV2CvePage(page) ? page : null;
   return (
     <div className="scan-report-db">
-      {v2 ? (
-        <div className="scan-report-db__policy">
-          <p>Возраст базы на момент проверки: {savedDbAge(v2.db, v2.dbPolicy.evaluatedAt)}.</p>
-          {v2.dbPolicy.warnings.includes('DB_DATA_OLDER_THAN_24H') ? (
-            <p className="scan-vuln-row__warning">Данные базы старше 24 часов на момент проверки.</p>
-          ) : null}
-          {v2.dbPolicy.warnings.includes('DB_PUBLICATION_OVERDUE') ? (
-            <p className="scan-vuln-row__warning">Ожидаемое обновление базы не вышло к моменту проверки.</p>
-          ) : null}
-        </div>
-      ) : (
-        <p className="scan-a1__muted">Актуальность базы на момент проверки не подтверждена.</p>
-      )}
       <details className="scan-report-section__metadata">
         <summary>Сведения о базе уязвимостей</summary>
         {v2 ? (
           <>
+            <p>Возраст базы на момент проверки: {savedDbAge(v2.db, v2.dbPolicy.evaluatedAt)}.</p>
+            {v2.dbPolicy.warnings.includes('DB_DATA_OLDER_THAN_24H') ? (
+              <p>Данные базы старше 24 часов на момент проверки.</p>
+            ) : null}
+            {v2.dbPolicy.warnings.includes('DB_PUBLICATION_OVERDUE') ? (
+              <p>Ожидаемое обновление базы не вышло к моменту проверки.</p>
+            ) : null}
             <p>
               <strong>Политика CVE DB: UpdatedAt + 14 дней включительно</strong> ·{' '}
               {v2.dbPolicy.status === 'stale-but-usable' ? 'допустима с предупреждениями' : 'допустима'} на
@@ -310,7 +266,7 @@ function CveDbFacts({ page }: { page: Exclude<ScanVuln, { outcome: 'failed' }> }
               Оценено {new Date(v2.dbPolicy.evaluatedAt).toISOString()}. Текущая готовность базы не подтверждена.
             </p>
           </>
-        ) : null}
+        ) : <p>Актуальность базы на момент проверки не подтверждена.</p>}
         {page.db ? (
           <>
             <p>

@@ -1,10 +1,11 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { toast } from 'sonner';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ScanPairNote } from '@/features/scans/comparison/presentation';
 
 const pair = { owner: 'alice', aId: 'scan-a', bId: 'scan-b' };
-const field = () => screen.getByRole('textbox', { name: 'Что поменяли' });
+const field = () => screen.getByRole('textbox', { name: 'Заметка к паре' });
 const save = () => screen.getByRole('button', { name: 'Сохранить заметку' });
 const remove = () => screen.getByRole('button', { name: 'Удалить заметку' });
 const type = (value: string) => fireEvent.change(field(), { target: { value } });
@@ -23,15 +24,16 @@ afterEach(() => {
 it('isolates accounts and ordered pairs on prop changes and restores only saved text on remount', () => {
   const reversed = { ...pair, aId: pair.bId, bId: pair.aId };
   const view = render(<ScanPairNote {...pair} />);
-  expect(screen.getByRole('region', { name: 'Что поменяли' })).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Заметка к паре' })).toBeVisible();
   expect(field()).toHaveAccessibleDescription(expect.stringContaining('вашего аккаунта и пары A → B'));
-  expect(field()).toHaveAccessibleDescription(expect.stringContaining('В ссылку и на сервер заметка не попадает'));
+  expect(field()).toHaveAccessibleDescription(expect.stringContaining('Только в этом браузере'));
+  expect(field()).toHaveAccessibleDescription(expect.stringContaining('Не записывайте секреты.'));
   persist('<b>Обновили образ</b>\nhttps://example.test/');
-  expect(screen.getByRole('status')).toHaveTextContent('Заметка сохранена в этом браузере.');
+  expect(screen.getByRole('status')).toHaveTextContent('Заметка сохранена.');
   expect(document.querySelector('.scan-pair-note a')).toBeNull();
   expect(screen.queryByText('Обновили образ', { selector: 'b' })).not.toBeInTheDocument();
   type('не сохранять');
-  expect(screen.getByRole('status')).toHaveTextContent('Есть несохранённые правки.');
+  expect(screen.getByRole('status')).toHaveTextContent('Изменения не сохранены.');
 
   view.rerender(<ScanPairNote {...reversed} />);
   expect(field()).toHaveValue('');
@@ -66,9 +68,13 @@ it('never touches live storage in demo and drops the demo note when the editor l
   const storage = vi.spyOn(window, 'localStorage', 'get');
   view.rerender(<ScanPairNote {...pair} demo />);
   expect(field()).toHaveValue('');
-  expect(field()).toHaveAccessibleDescription(expect.stringContaining('исчезнет при закрытии пары или перезагрузке'));
+  const scope = screen.getByText('До выхода из сравнения, смены пары или перезагрузки.');
+  expect(scope).not.toBeVisible();
+  fireEvent.click(screen.getByText('Хранение заметки'));
+  expect(scope).toBeVisible();
+  expect(field()).toHaveAccessibleDescription(expect.stringContaining(scope.textContent!));
   persist('демо заметка');
-  expect(screen.getByRole('status')).toHaveTextContent('Заметка сохранена до закрытия этой пары.');
+  expect(screen.getByRole('status')).toHaveTextContent('Заметка сохранена.');
   fireEvent.click(remove());
   persist('ещё одна демо заметка');
   expect(storage).not.toHaveBeenCalled();
@@ -78,18 +84,20 @@ it('never touches live storage in demo and drops the demo note when the editor l
   expect(field()).toHaveValue('');
 });
 
-it('reports unavailable storage inline without claiming a write and keeps the draft for retry', () => {
+it('toasts failed writes without claiming success and keeps the draft for the existing save action', () => {
+  const showError = vi.spyOn(toast, 'error');
   const storage = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
     throw new DOMException('Disabled', 'SecurityError');
   });
   render(<ScanPairNote {...pair} />);
   expect(screen.getByRole('alert')).toHaveTextContent('Не удалось прочитать заметку.');
   persist('черновик');
-  expect(screen.getByRole('alert')).toHaveTextContent('Не удалось сохранить заметку в браузере.');
+  expect(showError).toHaveBeenLastCalledWith('Не удалось сохранить заметку.', { id: 'scan-pair-note-save' });
+  expect(screen.queryByText('Не удалось сохранить заметку.')).not.toBeInTheDocument();
   expect(screen.getByRole('status')).not.toHaveTextContent('Заметка сохранена');
   expect(field()).toHaveValue('черновик');
   fireEvent.click(remove());
-  expect(screen.getByRole('alert')).toHaveTextContent('Не удалось удалить заметку');
+  expect(showError).toHaveBeenLastCalledWith('Не удалось удалить заметку.', { id: 'scan-pair-note-delete' });
   expect(field()).toHaveValue('черновик');
   storage.mockRestore();
   fireEvent.click(save());
@@ -98,20 +106,21 @@ it('reports unavailable storage inline without claiming a write and keeps the dr
 });
 
 it('retains a stored note on failed delete and retains the draft on quota errors', () => {
+  const showError = vi.spyOn(toast, 'error');
   const view = render(<ScanPairNote {...pair} />);
   persist('сохранённый текст');
   vi.spyOn(Storage.prototype, 'removeItem').mockImplementationOnce(() => {
     throw new Error('blocked');
   });
   fireEvent.click(remove());
-  expect(screen.getByRole('alert')).toHaveTextContent('Не удалось удалить заметку');
+  expect(showError).toHaveBeenLastCalledWith('Не удалось удалить заметку.', { id: 'scan-pair-note-delete' });
   expect(field()).toHaveValue('сохранённый текст');
   vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
     throw new DOMException('Full', 'QuotaExceededError');
   });
   persist('новый текст');
   expect(field()).toHaveValue('новый текст');
-  expect(screen.getByRole('alert')).toHaveTextContent('Не удалось сохранить заметку');
+  expect(showError).toHaveBeenLastCalledWith('Не удалось сохранить заметку.', { id: 'scan-pair-note-save' });
   view.unmount();
   render(<ScanPairNote {...pair} />);
   expect(field()).toHaveValue('сохранённый текст');

@@ -9,7 +9,7 @@ const cases = [
     props: {},
     label: 'Загрузка страницы',
     title: 'Загружаем страницу…',
-    description: 'Содержимое появится, когда страница будет готова.',
+    description: undefined,
   },
   {
     name: 'pending session',
@@ -48,7 +48,7 @@ afterEach(() => {
 });
 
 describe.each(cases)('RouteLoading: $name', ({ props, label, title, description }) => {
-  it('retains the accessible label, polite atomic status and explanatory text', () => {
+  it('announces loading and only shows a description when supplied', () => {
     render(<RouteLoading {...props} />);
     const main = screen.getByRole('main', { name: label });
     expect(main).toBeVisible();
@@ -57,7 +57,8 @@ describe.each(cases)('RouteLoading: $name', ({ props, label, title, description 
     expect(status).toHaveAttribute('aria-live', 'polite');
     expect(status).toHaveAttribute('aria-atomic', 'true');
     expect(status).toHaveTextContent(title);
-    expect(within(main).getByText(description)).toBeVisible();
+    if (description) expect(within(status).getByText(description)).toBeVisible();
+    else expect(status.childElementCount).toBe(1);
   });
 
   it('does not render skeleton placeholders, including aria-hidden ones', () => {

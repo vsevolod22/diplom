@@ -59,7 +59,7 @@ it('B2 same-source assessments keep ordinal, exact title/description/fix associa
     expect(row.getByText('Источник: alpine').closest('p')).toHaveTextContent(`Источник: alpine · ${assessment.provenanceRef}`);
     if (assessment.title.value) expect(row.getByText(assessment.title.value)).toBeVisible();
     if (assessment.description.value) expect(row.getByText(assessment.description.value)).toBeVisible();
-    if (assessment.fixedVersion) expect(row.getByText(text => text.endsWith(`исправление источника: ${assessment.fixedVersion}`))).toBeVisible();
+    if (assessment.fixedVersion) expect(row.getByText(text => text.endsWith(`Версия исправления: ${assessment.fixedVersion}`))).toBeVisible();
     for (const other of assessments.filter(item => item !== assessment)) {
       if (other.title.value) expect(row.queryByText(other.title.value)).toBeNull();
       if (other.description.value) expect(row.queryByText(other.description.value)).toBeNull();
@@ -83,15 +83,14 @@ it.each(['alpine', undefined])('labels the source union separately from the scan
   render(<VulnAdvisoryCard finding={finding} />);
   expect(screen.getByText(/Один из источников считает уязвимость критической/)).toBeVisible();
   openSourceDetails();
-  expect(screen.getByText('Оценка сканера: LOW.', { exact: true })).toBeVisible();
+  expect(screen.getByText('Низкая оценка', { exact: true })).toBeVisible();
   expect(screen.getByText(
-    `Сводный список источников оценок: alpine, nvd${SeveritySource ? '' : ', неустановленный источник'}.`,
+    `Источники оценки: alpine, nvd${SeveritySource ? '' : ', не указан'}.`,
   )).toBeVisible();
-  expect(screen.getByText(/Источник основной оценки не указан отдельно/)).toBeVisible();
   expect(screen.queryByText(/Источник severity: alpine, nvd/)).toBeNull();
   const nvd = screen.getAllByLabelText('Источник nvd');
-  expect(nvd.some(row => within(row).queryByText(/Severity источника: CRITICAL/))).toBe(true);
-  expect(nvd.some(row => within(row).queryByText(/Severity источника: LOW/))).toBe(false);
+  expect(nvd.some(row => within(row).queryByText(/Оценка: CRITICAL/))).toBe(true);
+  expect(nvd.some(row => within(row).queryByText(/Оценка: LOW/))).toBe(false);
   expect(finding.findingId).toBe(normalized([raw({ SeveritySource, VendorSeverity: undefined })]).findings[0].findingId);
 });
 
@@ -107,12 +106,10 @@ it('marks merged conflicting severity and fix as non-authoritative compatibility
   expect(finding.severity).toBe('HIGH');
   expect(finding.fixedVersion).toBe('1.3');
   render(<VulnAdvisoryCard finding={finding} />);
-  expect(screen.getByText('Источники по-разному оценивают опасность.')).toBeVisible();
-  expect(screen.getByText('Версия исправления · источники расходятся')).toBeVisible();
+  expect(screen.getByText('Расхождения источников: версия исправления, оценка опасности.')).toBeVisible();
   expect(screen.getByText('1.3', { selector: 'dd' })).toBeVisible();
   openSourceDetails();
-  expect(screen.getByText(/Поля с расхождениями: severity, fixedVersion/)).toBeVisible();
-  expect(screen.getAllByText(/исправление источника: 1\.[34]/)).toHaveLength(2);
+  expect(screen.getAllByText(/Версия исправления: 1\.[34]/)).toHaveLength(2);
 });
 
 it('shows known conflicts as well as incomplete assessment warning at the real cap of sixteen', () => {
@@ -127,11 +124,11 @@ it('shows known conflicts as well as incomplete assessment warning at the real c
   expect(finding.advisory?.limitations).toContain('assessment_limit');
   render(<VulnAdvisoryCard finding={finding} />);
   expect(screen.getByText(/Один из источников считает уязвимость критической/)).toBeVisible();
-  expect(screen.getByText(/согласованность всех источников/)).not.toBeVisible();
+  expect(screen.getByText('Согласованность источников неизвестна.')).not.toBeVisible();
   expect(screen.getByText(/Ограничения источника: assessment_limit/)).not.toBeVisible();
   openSourceDetails();
-  expect(screen.getByText(/согласованность всех источников/)).toBeVisible();
-  expect(screen.getByText(/Поля с расхождениями: severity/)).toBeVisible();
+  expect(screen.getByText('Согласованность источников неизвестна.')).toBeVisible();
+  expect(screen.getByText('Расхождения источников: оценка опасности.')).toBeVisible();
   expect(screen.getByText(/Ограничения источника: assessment_limit/)).toBeVisible();
 });
 
@@ -150,12 +147,8 @@ it('renders normalized optional text without Basic payloads or residual nested M
 it('distinguishes a missing package version from the absence of a fix', () => {
   const finding = normalized([raw({ FixedVersion: undefined, VendorSeverity: undefined })]).findings[0];
   render(<VulnAdvisoryCard finding={finding} />);
-  expect(screen.getByText('источник не указал', { selector: 'dd' })).toBeVisible();
-  expect(screen.getByText('Уточните версию исправления у поставщика.')).toBeVisible();
-  const note = screen.getByText(/это не означает, что исправления нет/);
-  expect(note).not.toBeVisible();
-  openSourceDetails();
-  expect(note).toBeVisible();
+  expect(screen.getByText('Не указана', { selector: 'dd' })).toBeVisible();
+  expect(screen.queryByText(/исправления нет/i)).toBeNull();
 });
 
 it('does not invent a headline authority for legacy or omitted advisory metadata', () => {
@@ -171,14 +164,14 @@ it('does not invent a headline authority for legacy or omitted advisory metadata
     expect(screen.queryByText(/Источник severity:/)).toBeNull();
     expect(screen.getByText(finding.installedVersion, { selector: 'dd' })).toBeVisible();
     expect(screen.getByText('1.3', { selector: 'dd' })).toBeVisible();
-    expect(screen.queryByText('Версия исправления · источники расходятся')).toBeNull();
-    const agreementNote = screen.getByText(/согласованность всех источников/);
-    const imageNote = screen.getByText(/не определяет Docker-тег/);
+    expect(screen.queryByText(/Расхождения источников:/)).toBeNull();
+    const agreementNote = screen.getByText('Согласованность источников неизвестна.');
+    const sourceNote = screen.getByText('В сохранённых источниках эта версия исправления не указана.');
     expect(agreementNote).not.toBeVisible();
-    expect(imageNote).not.toBeVisible();
+    expect(sourceNote).not.toBeVisible();
     openSourceDetails();
     expect(agreementNote).toBeVisible();
-    expect(imageNote).toBeVisible();
+    expect(sourceNote).toBeVisible();
     view.unmount();
   }
 });

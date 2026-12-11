@@ -106,7 +106,7 @@ describe('actual backend image labels at the picker boundary', () => {
     fireEvent.click(screen.getByText('Указать адрес вручную', { selector: 'summary' }));
     expect(screen.getByRole('textbox', { name: 'Адрес образа в Docker Hub' })).toHaveValue(reference);
     await waitFor(() => expect(requests.filter(request => request.path.endsWith('/images/eligibility'))).toHaveLength(1));
-    expect(screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' })).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Запустить проверку' })).toBeDisabled();
     expect(requests.filter(request => request.method === 'POST').map(request => request.path)).toEqual(['/api/v1/browser/scans/images/eligibility']);
     expect(requests.filter(request => request.path === '/api/v1/browser/scans')).toHaveLength(0);

@@ -29,7 +29,7 @@ SLOTS = threading.BoundedSemaphore(MAX_CONNECTIONS)
 class Policy:
     hosts: frozenset[str] = HOSTS
     # Only the separately built proof gateway supplies an exact host/IP fixture map.
-    # Production creates Policy() below and has no runtime configuration for this field.
+    # Production policies have no runtime configuration for this field.
     fixture_pairs: frozenset[tuple[str, str]] = frozenset()
     lookup: Callable = socket.getaddrinfo
     on_dial: Callable[[str, str], None] | None = None
@@ -80,6 +80,7 @@ def dial(host, lookup=socket.getaddrinfo, connector=socket.socket, policy=PRODUC
 
 
 class Handler(socketserver.BaseRequestHandler):
+    default_policy = PRODUCTION_POLICY
     tunnel_idle_timeout = 30
     tunnel_socket_timeout = 35
 
@@ -110,7 +111,7 @@ class Handler(socketserver.BaseRequestHandler):
                                             for line in lines[1:]) or len(lines) > 4 or
                                         sum(line.lower().startswith(b"host:") for line in lines[1:]) != 1):
                 raise ValueError("CONNECT only")
-            policy = getattr(self.server, 'policy', PRODUCTION_POLICY)
+            policy = getattr(self.server, 'policy', self.default_policy)
             host = authority(request[1], policy)
             upstream = dial(host) if policy is PRODUCTION_POLICY else dial(host, policy=policy)
             if lifecycle is not None and not lifecycle.track_connection(upstream):
@@ -150,9 +151,10 @@ class Handler(socketserver.BaseRequestHandler):
 
 
 class PublicImageV2Handler(Handler):
+    default_policy = Policy(hosts=HOSTS | {"codeload.github.com"})
+
     def byte_limit(self, host):
-        # CONNECT cannot see encrypted paths. Clients still enforce exact blob,
-        # metadata and per-attempt budgets; auth/discovery retain the old cap.
+        # CONNECT cannot see encrypted paths. Clients enforce exact paths and byte budgets.
         return PUBLIC_BLOB_BYTES if host in PUBLIC_BLOB_HOSTS else MAX_BYTES
 
 
@@ -232,7 +234,7 @@ class Server(socketserver.ThreadingTCPServer):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--public-images-v2', action='store_true',
-                        help='fixed 272MiB registry/blob TLS tunnel cap; other hosts unchanged')
+                        help='fixed 272MiB registry/blob cap and HTTPS access to codeload.github.com')
     args = parser.parse_args(argv)
     handler = PublicImageV2Handler if args.public_images_v2 else Handler
     stop_requested = False

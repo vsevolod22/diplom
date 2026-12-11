@@ -259,7 +259,7 @@ it('limits the latest unique digest for the selected group, and does not re-run 
   expect(panel().queryByText(/впервые обнаружена/)).not.toBeInTheDocument();
   expect(service.listPage).toHaveBeenCalledTimes(1);
   service.listPage.mockResolvedValueOnce({ scans: [scan(50), scan(51, 3)], nextCursor: null });
-  await user.click(screen.getByRole('button', { name: 'Загрузить более ранние записи' }));
+  await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
   expect(await panel().findByText(/За пределами лимита: 3 digest/)).toBeVisible();
   expect(resultList()).not.toBeInTheDocument();
   expect(nameInput).toHaveValue(name);

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { StrictMode } from 'react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanStatusAnnouncement } from '@/features/scans/ui/ScanStatusAnnouncement/ScanStatusAnnouncement';
 import { stateLabels } from '@/features/scans/scanStateLabels';
@@ -126,7 +127,7 @@ describe('stable terminal live region on the real detail page', () => {
       expect(announcement()).toBe(region);
       expect(region.closest('details')).toBeNull();
       const findings = screen.getByRole('heading', { name: 'Находки и исправления' });
-      const technical = screen.getByText('Подробности · ход завершённой проверки').closest('details')!;
+      const technical = screen.getByText('Ход проверки', { selector: 'summary' }).closest('details')!;
       expect(technical.open).toBe(false);
       expect(findings.compareDocumentPosition(technical) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       for (let i = 0; i < 3; i++) {
@@ -220,6 +221,7 @@ describe('stable terminal live region on the real detail page', () => {
   });
 
   it('clears a prior stage while status is stale, then keeps the recovered initial terminal snapshot quiet', async () => {
+    const showError = vi.spyOn(toast, 'error');
     const view = mount();
     const first = await expectReady();
     view.get.mockResolvedValue({ ...initial, stage: 'report' });
@@ -227,7 +229,8 @@ describe('stable terminal live region on the real detail page', () => {
     expect(first.textContent).toBe('Этап скана: Проверка продолжается');
     view.get.mockRejectedValue(new ScanHttpError(503, 'SCANNER_UNAVAILABLE'));
     await refetch(view);
-    expect(screen.getByText(/Показан последний подтверждённый снимок/)).toBeTruthy();
+    expect(showError).toHaveBeenCalledWith('Не удалось обновить статус.', { closeButton: true });
+    expect(screen.getByText('Последние подтверждённые данные')).toBeVisible();
     expect(announcement()).toBeNull();
     expect(first.isConnected).toBe(false);
     expect(screen.queryByText('Этап скана: Проверка продолжается')).toBeNull();

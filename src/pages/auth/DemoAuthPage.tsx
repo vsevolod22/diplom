@@ -5,13 +5,15 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
+  Eye,
+  EyeOff,
   LockKeyhole,
   LogOut,
   ScanLine,
   Settings2,
   UserRound,
 } from 'lucide-react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AccountBudgetPanel } from '@/features/auth/ui/AccountBudgetPanel/AccountBudgetPanel';
 import { ChatConsentPanel } from '@/features/auth/ui/ChatConsentPanel/ChatConsentPanel';
 import {
@@ -31,14 +33,17 @@ import {
 import {
   changePassword,
   revokeAllSessions,
+  EMAIL_HINT,
   normalizeAuthEmail,
-  PASSWORD_HINT,
   validAuthPassword,
   securityErrorMessage,
   shouldRecheckSession,
 } from '@/shared/api/auth/accountSecurity';
+import { passwordGuidance } from './passwordGuidance';
 import { ButtonLink } from '@/shared/ui/actions/ButtonLink';
+import { AgreementLink } from '@/shared/ui/navigation/AgreementLink';
 import { EmailField } from '@/shared/ui/fields/EmailField';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 
 import { Button } from '@/shared/ui/actions/Button';
 import {
@@ -51,7 +56,7 @@ import './demo-auth.css';
 
 type Mode = 'register' | 'login' | 'account';
 const emptySecurityDraft: AccountSecurityDraft = { currentPassword: '', newPassword: '', confirmation: '' };
-const INVALID_EMAIL = 'Введите корректный email длиной не более 254 байт UTF-8.';
+const PASSWORD_ERROR = 'Пароль должен быть от 12 до 128 байт.';
 
 export function DemoAuthPage({ mode }: { mode: Mode }) {
   const location = useLocation();
@@ -71,6 +76,8 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   }, []);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [passwordFocused, setPasswordFocused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [credentialSubmitFocus, setCredentialSubmitFocus] = useState<'email' | 'password' | 'submit' | null>(
     null,
@@ -78,9 +85,11 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   const [pendingAction, setPendingAction] = useState<AccountSecurityAction | 'logout' | null>(null);
   const [error, setError] = useState('');
   const [invalidField, setInvalidField] = useState<'email' | 'password' | null>(null);
-  const [securityErrorAction, setSecurityErrorAction] = useState<AccountSecurityAction | null>(null);
+  const [agreementAccepted, setAgreementAccepted] = useState(false);
+  const [agreementError, setAgreementError] = useState(false);
   const emailInput = useRef<HTMLInputElement>(null);
   const passwordInput = useRef<HTMLInputElement>(null);
+  const agreementCheckbox = useRef<HTMLInputElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
   // Kept above the private-data gate so an ambiguous request does not erase a draft.
   const [securityDraft, setSecurityDraft] = useState({ owner: null as string | null, ...emptySecurityDraft });
@@ -134,13 +143,8 @@ function AuthPageScope({ mode }: { mode: Mode }) {
     mode === 'account' && !checkingSession && session.isSuccess && session.data?.id === identity.subject
       ? identity.subject
       : null;
-  const securityError =
-    securityErrorAction &&
-    confirmedOwner &&
-    securitySection.owner === confirmedOwner &&
-    securitySection.section === securityErrorAction
-      ? error
-      : '';
+  const sessionError = mode === 'account' && !busy && !checkingSession && session.isError;
+  useErrorToast(error || (sessionError ? 'Не удалось проверить вход.' : null));
   const suspendSecurityFocus = useCallback(
     (id: string) => {
       if (operation.current || !identity.subject) return;
@@ -247,10 +251,9 @@ function AuthPageScope({ mode }: { mode: Mode }) {
 
   async function secureAccount(action: AccountSecurityAction) {
     if (operation.current || !mounted.current) return;
-    setSecurityErrorAction(action);
     const initial = scanSession();
     if (!initial.subject || session.data?.id !== initial.subject || securityDraft.owner !== initial.subject) {
-      setError('Введите текущий пароль для подтверждённого аккаунта.');
+      setError('Введите текущий пароль.');
       return;
     }
 
@@ -261,6 +264,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
     setPendingAction(action);
     setError('');
     let completed = false;
+    let leaving = false;
     try {
       if (action === 'change-password')
         await changePassword(securityDraft.currentPassword, securityDraft.newPassword);
@@ -281,25 +285,25 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                 : 'Все сессии завершены. Войдите заново.',
           },
         });
+        leaving = true;
       } else {
         // A late response may clear the cookie, but cannot act for a newly displayed owner.
         await revalidateBrowserSession(queryClient);
-        if (current()) setError('Запрос выполнен. Сессия изменилась; проверьте текущий вход в аккаунт.');
+        if (current()) setError('Запрос выполнен. Проверьте вход.');
       }
     } catch (reason) {
-      let message = completed
-        ? 'Запрос выполнен, но текущую сессию проверить не удалось. Повторите только проверку сессии.'
-        : securityErrorMessage(reason);
+      const message = completed ? 'Запрос выполнен. Не удалось подтвердить вход.' : securityErrorMessage(reason);
       if (!completed && shouldRecheckSession(reason)) {
         try {
           await revalidateBrowserSession(queryClient);
         } catch {
-          message += ' Сессию проверить не удалось. Данные скрыты до успешной проверки.';
+          // Keep the action error while the account waits for the next session check.
         }
       }
       if (current()) setError(message);
     } finally {
-      if (current()) {
+      // Keep the account gate from replacing this transition and dropping the success notice.
+      if (current() && !leaving) {
         operation.current = null;
         setBusy(false);
         setPendingAction(null);
@@ -322,10 +326,17 @@ function AuthPageScope({ mode }: { mode: Mode }) {
         (field === 'email' ? emailInput : passwordInput).current?.focus();
         return;
       }
+      if (action === 'register' && !agreementAccepted) {
+        setError('');
+        setAgreementError(true);
+        agreementCheckbox.current?.focus();
+        return;
+      }
     }
     const token = Symbol();
     operation.current = token;
     const current = () => mounted.current && operation.current === token;
+    const initiatingGeneration = scanSession().generation;
     if (action !== 'logout') {
       // Keep the active control focusable while the operation guard blocks repeat submissions.
       const focused = document.activeElement;
@@ -344,11 +355,21 @@ function AuthPageScope({ mode }: { mode: Mode }) {
     setError('');
     let expectedSubject: string | null = null;
     let failure = '';
+    let leaving = false;
+    const verificationError =
+      action === 'logout' ? 'Не удалось подтвердить выход.' : 'Не удалось подтвердить вход.';
     try {
-      if (action === 'logout') await logoutDemoUser();
-      else expectedSubject = (await submitDemoCredentials(action, email, password)).id;
+      if (action === 'logout') {
+        await logoutDemoUser();
+        if (scanSession().generation === initiatingGeneration) {
+          // A confirmed logout retires pending launch keys even if the follow-up GET is unavailable.
+          await invalidateConfirmedBrowserSession(queryClient);
+        }
+      } else {
+        expectedSubject = (await submitDemoCredentials(action, email, password)).id;
+      }
     } catch (reason) {
-      failure = reason instanceof Error ? reason.message : 'Не удалось выполнить запрос.';
+      failure = reason instanceof Error ? reason.message : verificationError;
     }
     try {
       // Do not publish the POST payload. Even a lost/late reply may have set a server cookie.
@@ -356,19 +377,17 @@ function AuthPageScope({ mode }: { mode: Mode }) {
       if (!current()) return;
       if (failure) setError(failure);
       else if (verified === undefined || (verified?.id ?? null) !== expectedSubject)
-        setError('Сессия изменилась. Проверьте текущий аккаунт; автоматический переход отменён.');
+        setError(verificationError);
       else {
         setPassword('');
+        setPasswordVisible(false);
         navigate(action === 'logout' ? '/login' : returnTo, { replace: true });
+        leaving = true;
       }
     } catch {
-      if (current())
-        setError(
-          failure ||
-            'Запрос выполнен, но проверить сессию не удалось. Откройте аккаунт и повторите проверку сессии.',
-        );
+      if (current()) setError(failure || verificationError);
     } finally {
-      if (current()) {
+      if (current() && !leaving) {
         operation.current = null;
         setBusy(false);
         setPendingAction(null);
@@ -384,12 +403,28 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   function logout() {
     if (operation.current) return;
     setSecuritySection({ owner: null, section: null });
-    setSecurityErrorAction(null);
     setPreferencesSection({ owner: null, open: false });
     discardPreferencesSuspension();
     suspendedSecurityFocus.current = null;
     void authenticate('logout');
   }
+
+  if (mode === 'account' && !checkingSession && session.isSuccess && session.data === null && !busy && !error) {
+    return <Navigate to="/login" replace state={authState} />;
+  }
+
+  const guidance = passwordGuidance(password);
+  // Keep the guide mounted while the field has content so its collapse cannot move the submit
+  // button away between pointer-down and pointer-up.
+  const showPasswordGuide = mode === 'register' && (passwordFocused || password.length > 0);
+  const passwordDescription =
+    [
+      invalidField === 'password' ? 'auth-password-error' : null,
+      showPasswordGuide ? 'auth-password-guide' : null,
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined;
+  const preferencesOpen = preferencesSection.owner === identity.subject && preferencesSection.open;
 
   return (
     <main className={mode === 'account' ? 'demo-auth demo-auth--account' : 'demo-auth demo-auth--entry'}>
@@ -410,50 +445,20 @@ function AuthPageScope({ mode }: { mode: Mode }) {
         {mode === 'account' ? (
           <div className="demo-auth__account">
             <header className="demo-auth__account-heading">
-              <p className="demo-auth__eyebrow">ЛИЧНОЕ ПРОСТРАНСТВО</p>
               <h1 id="auth-title">Аккаунт</h1>
-              <p>Ваши проверки, безопасность и настройки отчётов.</p>
             </header>
-            {error && !securityError ? (
-              <p role="alert" className="demo-auth__error">
-                {error}
-              </p>
-            ) : null}
             {pendingAction ? (
-              <p role="status" className="demo-auth__notice">
+              <p role="status" className="sr-only">
                 {pendingAction === 'logout'
-                  ? 'Выходим из аккаунта…'
+                  ? 'Выходим…'
                   : pendingAction === 'change-password'
-                    ? 'Меняем пароль и завершаем все сеансы…'
-                    : 'Завершаем сеансы на всех устройствах…'}
+                    ? 'Меняем пароль…'
+                    : 'Завершаем сеансы…'}
               </p>
             ) : null}
-            {checkingSession ? (
-              <AccountSessionPending
-                message={session.isPaused ? 'Ждём подключения для проверки входа…' : 'Проверяем сессию…'}
-              />
-            ) : session.isError ? (
-              <section
-                className="demo-auth__panel demo-auth__account-state"
-                aria-labelledby="account-session-title"
-              >
-                <h2 id="account-session-title">Не удалось проверить вход</h2>
-                <p role="alert">Данные скрыты до успешной проверки. Выход из аккаунта не выполнялся.</p>
-                <Button
-                  variant="account-primary"
-                  type="button"
-                  disabled={busy || session.isFetching}
-                  onClick={() => void session.refetch({ cancelRefetch: false })}
-                >
-                  {session.isFetching ? 'Проверяем сессию…' : 'Повторить проверку сессии'}
-                </Button>
-                <Link className="demo-auth__text-link" to="/login" state={authState}>
-                  Перейти ко входу
-                </Link>
-              </section>
-            ) : session.data && identity.subject !== session.data.id ? (
-              <AccountSessionPending message="Подтверждаем сессию…" />
-            ) : session.data && identity.subject === session.data.id ? (
+            {checkingSession || (!session.isError && session.data && !confirmedOwner) ? (
+              <AccountSessionPending paused={session.isPaused} />
+            ) : session.data && confirmedOwner ? (
               <>
                 <section
                   className="demo-auth__panel demo-auth__identity"
@@ -464,10 +469,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                       <UserRound size={28} />
                     </span>
                     <div>
-                      <span className="demo-auth__session-badge">
-                        <Check size={14} aria-hidden="true" /> Вы вошли
-                      </span>
-                      <h2 id="account-identity-title">Email аккаунта</h2>
+                      <h2 id="account-identity-title">Email</h2>
                       <p className="demo-auth__email">{session.data.email}</p>
                     </div>
                   </div>
@@ -476,10 +478,6 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                       <ScanLine size={19} aria-hidden="true" /> Проверить образ{' '}
                       <ArrowRight size={18} aria-hidden="true" />
                     </ButtonLink>
-                    <Link className="demo-auth__text-link" to="/scans">
-                      Мои проверки <ArrowRight size={16} aria-hidden="true" />
-                    </Link>
-                    <p className="demo-auth__hint">Для реальной проверки нужно разрешение сервера.</p>
                   </div>
                 </section>
                 <AccountBudgetPanel key={JSON.stringify(identity)} subject={session.data.id} />
@@ -500,7 +498,6 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                       draft={securityDraft.owner === identity.subject ? securityDraft : emptySecurityDraft}
                       disabled={busy}
                       pendingAction={pendingAction}
-                      error={securityError}
                       openSection={
                         securitySection.owner === identity.subject ? securitySection.section : null
                       }
@@ -511,11 +508,20 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                       onSubmit={(action) => void secureAccount(action)}
                     />
                     <div className="demo-auth__logout">
-                      <p>Только на этом устройстве</p>
-                      <Button variant="account-secondary" type="button" onClick={logout} disabled={busy}>
+                      <Button
+                        variant="account-secondary"
+                        type="button"
+                        aria-describedby="account-logout-effect"
+                        onClick={logout}
+                        disabled={busy}
+                      >
                         <LogOut size={17} aria-hidden="true" />{' '}
                         {pendingAction === 'logout' ? 'Выходим…' : 'Выйти из аккаунта'}
                       </Button>
+                      <details className="demo-auth__action-help">
+                        <summary>Выход с этого устройства</summary>
+                        <p id="account-logout-effect">На других устройствах вход сохранится.</p>
+                      </details>
                     </div>
                   </section>
                   <section
@@ -532,7 +538,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                     <details
                       className="demo-auth__preferences"
                       key={session.data.id}
-                      open={preferencesSection.owner === identity.subject && preferencesSection.open}
+                      open={preferencesOpen}
                     >
                       <summary
                         id="account-report-preferences"
@@ -554,6 +560,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                         <ReportPreferencesPanel
                           key={session.data.id}
                           subject={session.data.id}
+                          visible={preferencesOpen}
                           disabled={busy}
                           suspension={preferencesSuspension}
                           canSuspend={canSuspendPreferences}
@@ -563,35 +570,15 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                     {confirmedOwner ? <ChatConsentPanel subject={confirmedOwner} disabled={busy} /> : null}
                   </section>
                 </div>
-                <p className="demo-auth__account-demo">
-                  Хотите посмотреть пример? <Link to="/demo/scans">Открыть демо</Link> — вымышленные данные,
-                  без запуска проверки.
-                </p>
-              </>
-            ) : (
-              <section
-                className="demo-auth__panel demo-auth__account-state"
-                aria-labelledby="account-signin-title"
-              >
-                <LockKeyhole size={26} aria-hidden="true" />
-                <h2 id="account-signin-title">Войдите в свой аккаунт</h2>
-                <p>
-                  Вход не выполнен или сессия истекла. Войдите, чтобы открыть свои проверки и настройки
-                  безопасности.
-                </p>
-                <ButtonLink variant="account-primary" to="/login" state={authState}>
-                  Войти <ArrowRight size={18} aria-hidden="true" />
-                </ButtonLink>
-                <Link className="demo-auth__text-link" to="/register" state={authState}>
-                  Создать аккаунт
+                <Link className="demo-auth__text-link demo-auth__account-demo" to="/demo/scans">
+                  Открыть демо
                 </Link>
-                <p className="demo-auth__hint">
-                  <Link className="demo-auth__text-link" to="/demo/scans">
-                    Демо доступно без входа
-                  </Link>
-                </p>
-              </section>
-            )}
+              </>
+            ) : !busy ? (
+              <Link className="demo-auth__text-link" to="/login" state={authState}>
+                Войти
+              </Link>
+            ) : null}
           </div>
         ) : (
           <div className="demo-auth__grid">
@@ -603,7 +590,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                   <Check size={18} aria-hidden="true" /> {location.state.sessionNotice}
                 </p>
               ) : null}
-              <p aria-live="polite" className={busy ? 'demo-auth__notice' : 'sr-only'}>
+              <p aria-live="polite" className="sr-only">
                 {busy ? (mode === 'register' ? 'Создаём аккаунт…' : 'Входим в аккаунт…') : ''}
               </p>
               <form noValidate onSubmit={submit} aria-busy={busy}>
@@ -629,44 +616,119 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                   />
                   {invalidField === 'email' ? (
                     <p id="auth-email-error" role="alert" className="demo-auth__error">
-                      {INVALID_EMAIL}
+                      {EMAIL_HINT}
                     </p>
                   ) : null}
                 </div>
                 <div className="demo-auth__field">
                   <label htmlFor="demo-auth-password">Пароль</label>
-                  <input
-                    id="demo-auth-password"
-                    ref={passwordInput}
-                    name="password"
-                    type="password"
-                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                    aria-describedby="auth-password-hint"
-                    aria-invalid={invalidField === 'password' || undefined}
-                    maxLength={128}
-                    required
-                    value={password}
-                    disabled={busy && credentialSubmitFocus !== 'password'}
-                    readOnly={busy && credentialSubmitFocus === 'password'}
-                    onChange={(event) => {
-                      const { value } = event.currentTarget;
-                      setPassword(value);
-                      if (invalidField === 'password' && validAuthPassword(value)) setInvalidField(null);
-                    }}
-                  />
-                  <p
-                    key={invalidField === 'password' ? 'invalid' : 'hint'}
-                    id="auth-password-hint"
-                    role={invalidField === 'password' ? 'alert' : undefined}
-                    className={invalidField === 'password' ? 'demo-auth__error' : 'demo-auth__hint'}
-                  >
-                    {PASSWORD_HINT}
-                  </p>
+                  <div className="demo-auth__password-control">
+                    <input
+                      id="demo-auth-password"
+                      ref={passwordInput}
+                      name="password"
+                      type={passwordVisible ? 'text' : 'password'}
+                      autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                      aria-describedby={passwordDescription}
+                      aria-invalid={invalidField === 'password' || undefined}
+                      maxLength={128}
+                      required
+                      value={password}
+                      disabled={busy && credentialSubmitFocus !== 'password'}
+                      readOnly={busy && credentialSubmitFocus === 'password'}
+                      onFocus={() => setPasswordFocused(true)}
+                      onBlur={() => setPasswordFocused(false)}
+                      onChange={(event) => {
+                        const { value } = event.currentTarget;
+                        setPassword(value);
+                        if (invalidField === 'password' && validAuthPassword(value)) setInvalidField(null);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="demo-auth__password-toggle"
+                      aria-label={passwordVisible ? 'Скрыть пароль' : 'Показать пароль'}
+                      aria-pressed={passwordVisible}
+                      aria-controls="demo-auth-password"
+                      disabled={busy && credentialSubmitFocus === 'password'}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => setPasswordVisible((visible) => !visible)}
+                    >
+                      {passwordVisible ? (
+                        <EyeOff size={19} aria-hidden="true" />
+                      ) : (
+                        <Eye size={19} aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                  {invalidField === 'password' ? (
+                    <p id="auth-password-error" role="alert" className="demo-auth__error">
+                      {PASSWORD_ERROR}
+                    </p>
+                  ) : null}
+                  {showPasswordGuide ? (
+                    <div id="auth-password-guide" className="demo-auth__password-guide">
+                      <div className="demo-auth__password-guide-head">
+                        <p>Стандарты пароля</p>
+                        <p
+                          role="status"
+                          className="demo-auth__password-strength-label"
+                          data-tone={guidance.tone}
+                        >
+                          {guidance.label}
+                        </p>
+                      </div>
+                      <div
+                        className="demo-auth__password-strength"
+                        data-strength={guidance.score}
+                        aria-hidden="true"
+                      >
+                        <span />
+                        <span />
+                        <span />
+                        <span />
+                      </div>
+                      <p className="demo-auth__password-guide-note">
+                        Обязательно: 12–128 байт. Для надёжности:
+                      </p>
+                      <ul aria-label="Рекомендации для надёжного пароля">
+                        {guidance.rules.map((rule) => (
+                          <li key={rule.id} data-met={rule.met || undefined}>
+                            <span aria-hidden="true">{rule.met ? '✓' : '·'}</span> {rule.label}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                 </div>
-                {error ? (
-                  <p role="alert" className="demo-auth__error">
-                    {error}
-                  </p>
+                {mode === 'register' ? (
+                  <div className="demo-auth__field demo-auth__agreement">
+                    <label className="demo-auth__agreement-row" htmlFor="demo-auth-agreement">
+                      <input
+                        id="demo-auth-agreement"
+                        ref={agreementCheckbox}
+                        name="agreement"
+                        type="checkbox"
+                        checked={agreementAccepted}
+                        disabled={busy}
+                        aria-invalid={agreementError || undefined}
+                        aria-describedby={agreementError ? 'auth-agreement-error' : undefined}
+                        onChange={(event) => {
+                          setAgreementAccepted(event.currentTarget.checked);
+                          if (event.currentTarget.checked) setAgreementError(false);
+                        }}
+                      />
+                      <span>Принимаю пользовательское соглашение</span>
+                    </label>
+                    <p className="demo-auth__agreement-link">
+                      <AgreementLink label="Открыть текст соглашения" />
+                    </p>
+                    {agreementError ? (
+                      <p id="auth-agreement-error" role="alert" className="demo-auth__error">
+                        Примите пользовательское соглашение, чтобы создать аккаунт.
+                      </p>
+                    ) : null}
+                  </div>
                 ) : null}
                 <Button
                   ref={submitButton}
@@ -676,7 +738,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                   aria-disabled={busy && credentialSubmitFocus === 'submit' ? true : undefined}
                 >
                   <LockKeyhole size={18} aria-hidden="true" />{' '}
-                  {busy ? 'Подождите…' : mode === 'register' ? 'Создать аккаунт' : 'Войти'}
+                  {mode === 'register' ? 'Создать аккаунт' : 'Войти'}
                 </Button>
               </form>
               {mode === 'login' ? (
@@ -688,26 +750,21 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                   Забыли пароль?
                 </Link>
               ) : null}
+              {mode === 'login' ? (
+                <p className="demo-auth__agreement-link">
+                  <AgreementLink label="Пользовательское соглашение" />
+                </p>
+              ) : null}
               <p className="demo-auth__switch">
                 {mode === 'register' ? (
-                  <>
-                    Уже есть аккаунт?{' '}
-                    <Link to="/login" state={authState}>
-                      Войти
-                    </Link>
-                  </>
+                  <Link to="/login" state={authState}>
+                    Войти
+                  </Link>
                 ) : (
-                  <>
-                    Нет аккаунта?{' '}
-                    <Link to="/register" state={authState}>
-                      Зарегистрироваться
-                    </Link>
-                  </>
+                  <Link to="/register" state={authState}>
+                    Зарегистрироваться
+                  </Link>
                 )}
-              </p>
-              <p className="demo-auth__access-note">
-                <LockKeyhole size={16} aria-hidden="true" />
-                <span>Запуск проверок — только для аккаунтов с доступом.</span>
               </p>
               <Link className="demo-auth__demo-link" to="/demo/scans">
                 Посмотреть пример без входа <ArrowRight size={17} aria-hidden="true" />

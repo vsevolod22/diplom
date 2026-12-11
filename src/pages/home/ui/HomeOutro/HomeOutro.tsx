@@ -17,9 +17,6 @@ export function HomeOutro({ reducedMotion }: HomeMotionProps) {
           <br />
           <em className="home__text-line">ГЛУБЖЕ.</em>
         </HomeTextReveal>
-        <p className="home__outro-copy">
-          Начните с образа. Или посмотрите пример отчёта — без регистрации.
-        </p>
         <HomeActionLinks placement="outro" />
         <div className="home__back-top">
           <a href="#home-top">Наверх ↑</a>

@@ -2,23 +2,25 @@
 // No historical lifecycle, incident adoption, lock deletion or DB rollback.
 import * as fs from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { PROJECT, STATE, LABEL, IMAGE_LABEL, ORIGIN, readProfile, acquireLock,
-  runIsolatedDocker, isolatedDockerDiagnostic, CONFIG_SECRET } from './public-image-stand.mjs';
+  runIsolatedDocker, isolatedDockerDiagnostic, CONFIG_SECRET, assertReconciliationHistory,
+  DEFAULT_BRIDGE_OPTIONS, hasDefaultBridgeAllocationStatus, inspectNamespace, validateReconciliationSource } from './public-image-stand.mjs';
 import { readPublicLlmBinding, loadPublicLlmSettings, expectedPublicLlmConfig,
   validatePublicLlmContainer, validatePublicLlmImage, validatePublicLlmRetainedImage, validatePublicLlmTransition,
   capturePublicLlmSource, qualifyPublicAuthSnapshot, capturePublicLlmRetentions,
-    publicLlmEnvironmentOverlay, validatePublicLlmConfig,
-    publicAuthSchema, publicAuthSchemaWithPreferences, PUBLIC_AUTH_A5_SQL, PUBLIC_AUTH_CURRENT_SCHEMA_PROBE, PUBLIC_LLM_GATEWAY_PROBE,
+    publicLlmEnvironmentOverlay, publicLlmStaticOverlay, validatePublicLlmConfig,
+    publicAuthSchema, publicAuthSchemaWithPreferences, PUBLIC_AUTH_A5_SQL, PUBLIC_AUTH_CURRENT_SCHEMA_PROBE, publicLlmGatewayReadinessProbe,
     reservationPublicLlmHelperArguments, validateReservationPublicLlmHelper, PUBLIC_LLM_RESERVATION_HEADER_PROGRAM,
     reservationLlmFingerprint, verifyHistoryReservationMigration } from './public-llm-stand.mjs';
 import { captureDeploymentCatalog, DEPLOYMENT_RETAINED_REFERENCE_LIMIT } from './public-llm-deployment-catalog.mjs';
 import { assertNoOpenAiDockerSecret, checkPublicLlmSourceBuild, validateOpenAiVolume, selectOpenAiOperations,
-  assertNoModuleApiDockerSecret, validateModuleApiVolume, selectModuleApiOperations } from './public-llm-source-build.mjs';
+  assertNoModuleApiDockerSecret, validateModuleApiVolume, selectModuleApiOperations, validateModuleApiFirstPublication,
+  MODULEAPI_SLOT_DEPLOYMENT, OPENAI_DEPLOYMENT } from './public-llm-source-build.mjs';
 import { writeExclusive, syncDirectory } from './setup-local-cve.mjs';
 import { capturePinnedCveInputs, verifyPinnedDeploymentCve } from './deploy-pinned-cve.mjs';
 import { runExactForward432 } from './deploy-forward-432.mjs';
@@ -27,17 +29,25 @@ import { evidenceIndex, captureBuildHistory, legacyReferenceOrigins, deploymentH
 export { evidenceIndex, captureBuildHistory, legacyReferenceOrigins } from './deploy-history-leaf.mjs';
 import { PUBLIC_DRAIN_PROBE, PUBLIC_READY_PROBE } from './refresh-public-cve.mjs';
 import { createAdapterSnapshots, qualifyAdapterStoreCopies } from './deploy-adapter-stores.mjs';
+import { initializeB0LlmStores, verifyB0LlmSnapshot } from './deploy-moduleapi-bootstrap-stores.mjs';
 import { requireDeploySupervisor, inspectDeploySupervisor } from './deploy-supervisor.mjs';
 import { deploymentAuthority, deploymentFileIdentity, createEngineJournal, readEngineJournal } from './deploy-authority.mjs';
 import { completionReferences, referenceUnion, createReferenceCustody,
   validateReferenceCustody, custodyCompletionReferences, parseImageInventory, assertImageCapacity, referenceCustodyDiagnostic,
     boundedDeploymentRecord, deploymentRecordLimit, precheckRecoveryRecordCapacity, candidateSourceEquivalence, assertAdapterHistoryCapacity } from './deploy-reference-custody.mjs';
+import { MODULEAPI_BOOTSTRAP_TARGETS } from './deploy-core.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const ROLES = Object.freeze(['api','worker','web','egress','llm-egress','openai-egress']);
 const AUTH_SOURCE = Object.freeze(['src/auth/auth.store.ts','src/auth/auth.controller.ts']);
 const RECORDS = 'deploy-adapter-v1';
 const MIN_DISK_HEADROOM = 4 * 1024 ** 3;
+const BOOTSTRAP_NEW_ROLES = Object.freeze(['llm-egress', 'openai-egress']);
+const BOOTSTRAP_OUTPUTS = Object.freeze(['compose.images.json', 'compose.llm-env.json', 'llm-profile.json']);
+const BOOTSTRAP_ERRORS = new Set([
+  'DEPLOY_BOOTSTRAP_ORIGIN_STOPPED', 'DEPLOY_BOOTSTRAP_A5_REQUIRED',
+  'DEPLOY_BOOTSTRAP_STORES', 'DEPLOY_BOOTSTRAP_VOLUME', 'DEPLOY_BOOTSTRAP_CONFIGURATION',
+]);
 const PREFENCE_CVE_ERRORS = new Set(['PREFENCE_CVE_UNVERIFIED', 'PREFENCE_CVE_RECEIPT_INVALID', 'PREFENCE_CVE_BINDING_CHANGED']);
 const PRELOCK_WORKER_ERRORS = new Set(['PRELOCK_WORKER_EXEC_FAILED', 'PRELOCK_WORKER_NOT_READY', 'PRELOCK_WORKER_RECEIPT_INVALID', 'PRELOCK_WORKER_BINDING_CHANGED']);
 function cveGate(work) {
@@ -82,11 +92,7 @@ export const DEPLOY_ADAPTER_CAPABILITIES = Object.freeze({ version: 2, status: t
   liveQualified: false, noAutomaticDatabaseRollback: true });
 
 export function adapterGatewayProbe(selection) {
-  const moduleapi=selection?.version===7;
-  return PUBLIC_LLM_GATEWAY_PROBE+PUBLIC_LLM_GATEWAY_PROBE
-    .replaceAll('llmGateway',moduleapi?'moduleApiGateway':'openAiGateway')
-    .replaceAll('connectLlmGateway',moduleapi?'connectModuleApiGateway':'connectOpenAiGateway')
-    .replaceAll('llm-egress',moduleapi?'moduleapi-egress':'openai-egress');
+  return publicLlmGatewayReadinessProbe(selection?.version === 7 ? selection : { version: 6 });
 }
 
 export function deploymentTargets(mode, services) {
@@ -116,7 +122,62 @@ function captureFile(path, { privateMode = true, limit = 16384 } = {}) {
     try { need(equal(stamp(fs.fstatSync(fd)),stamp(before)) && fs.readFileSync(fd).equals(bytes), 'FILE_CHANGED'); }
     finally { fs.closeSync(fd); }
   };
-  verify(); return { bytes, verify };
+  verify(); return { bytes, dev: before.dev, ino: before.ino, verify };
+}
+function loadBootstrapOrigin(root, { lease, home } = {}) {
+  const state = join(root, STATE);
+  const verifyDirectory = protectedDirectory(state);
+  const files = new Map([
+    ['profile.json', captureFile(join(state, 'profile.json'))],
+    ['compose.images.json', captureFile(join(state, 'compose.images.json'))],
+    ['compose.llm-env.json', null],
+    ['llm-profile.json', null],
+  ]);
+  const base = captureFile(join(root, 'server/deploy/compose.public-images.yaml'), { privateMode: false });
+  validateReconciliationSource(base.bytes.toString(), root);
+  const profile = { version: 1, project: PROJECT, cve: null };
+  need(files.get('profile.json').bytes.toString() === JSON.stringify(profile), 'BOOTSTRAP_PROFILE_SCOPE');
+  const model = expectedPublicLlmConfig(root);
+  const pins = JSON.parse(files.get('compose.images.json').bytes);
+  need(plain(pins) && equal(Object.keys(pins), ['services']) && plain(pins.services) &&
+    equal(Object.keys(pins.services).sort(), Object.keys(model.services).sort()) && Object.values(pins.services).every(pin =>
+      plain(pin) && equal(Object.keys(pin), ['image']) && imageId(pin.image)), 'PINS_INVALID');
+  const verify = () => {
+    verifyDirectory();
+    lease?.lock.verify();
+    if (!lease) need(!exists(join(state, '.operation.lock')), 'SHARED_OPERATION_HOLD');
+    const names = fs.readdirSync(state);
+    need(!names.some(name => /^(?:\.reconcile-.*\.lock|\.recover-build-and-redeploy\.lock)$/.test(name)), 'SHARED_OPERATION_HOLD');
+    need(!names.some(name => ['compose.cve.json', '.profile.pending', '.compose.cve.pending', '.compose.images.pending'].includes(name) ||
+      name.startsWith('.adapter-pending-') || name.startsWith('.llm-pending-')), 'BOOTSTRAP_EXISTING_OR_PENDING_PUBLICATION');
+    for (const [name, proof] of files) {
+      if (proof) proof.verify();
+      else need(!exists(join(state, name)), 'BOOTSTRAP_EXISTING_OR_PENDING_PUBLICATION');
+    }
+    base.verify();
+    assertReconciliationHistory(root);
+  };
+  verify();
+  let settings, next;
+  if (home !== undefined) {
+    try {
+      need(!resolve(home, '.local/state/diplom-public-images/llm').startsWith(root + '/'), 'DEPLOY_BOOTSTRAP_CONFIGURATION');
+      settings = loadPublicLlmSettings(home, { moduleapi: true });
+      next = validateModuleApiFirstPublication(settings.selection);
+    } catch { refuse('DEPLOY_BOOTSTRAP_CONFIGURATION'); }
+  }
+  return {
+    profile, model, pins, selection: null, next, bootstrap: true,
+    verify() { verify(); settings?.verify(); },
+    rebind(name, staged) {
+      need(lease && BOOTSTRAP_OUTPUTS.includes(name), 'CONFIG_REBIND_SCOPE');
+      const published = captureFile(join(state, name));
+      need(published.dev === staged.dev && published.ino === staged.ino && published.bytes.equals(staged.bytes),
+        'BOOTSTRAP_PUBLICATION_FILE_CHANGED');
+      files.set(name, published);
+      verify(); settings?.verify();
+    },
+  };
 }
 function loadConfiguration(root, home, desired, upgradeOperations = false) {
   need(typeof upgradeOperations === 'boolean' && (!upgradeOperations || desired), 'OPERATIONS_FLAG_INVALID');
@@ -276,6 +337,35 @@ function sourceContract(root) {
     frontend.verify();files.forEach(f=>f.verify());nginx.verify();client?.verify();need(Boolean(client)===exists(clientPath),'AUTH_CONTRACT_CHANGED');
   } };
 }
+function bootstrapSettingsPresence(home) {
+  const path = resolve(home, '.local/state/diplom-public-images/llm');
+  const names = ['llm.env', OPENAI_DEPLOYMENT.configName, MODULEAPI_SLOT_DEPLOYMENT.configName];
+  const unsafe = { status: 'unsafe', missingFiles: [] };
+  try {
+    let directory = '/';
+    for (const component of path.split('/').filter(Boolean)) {
+      directory = join(directory, component);
+      const stat = fs.lstatSync(directory, { throwIfNoEntry: false });
+      if (!stat) return { status: 'missing', missingFiles: names };
+      if (!stat.isDirectory() || (directory === path && (stat.uid !== process.getuid() || (stat.mode & 0o7777) !== 0o700))) return unsafe;
+    }
+    const missingFiles = [];
+    for (const name of names) {
+      const stat = fs.lstatSync(join(path, name), { throwIfNoEntry: false });
+      if (!stat) missingFiles.push(name);
+      else if (!stat.isFile() || stat.uid !== process.getuid() || stat.nlink !== 1 || (stat.mode & 0o7777) !== 0o600) return unsafe;
+    }
+    return { status: missingFiles.length ? 'missing' : 'present-unvalidated', missingFiles };
+  } catch {
+    return unsafe;
+  }
+}
+// No opens: a dangling link, directory or orphaned sidecar is also a collision.
+export const MODULEAPI_BOOTSTRAP_STORE_PROBE = `const fs=require('node:fs');try{
+  const absent=['/auth/llm-history.sqlite','/auth/llm-usage.sqlite'].every(path=>
+    ['','-journal','-wal','-shm'].every(suffix=>fs.lstatSync(path+suffix,{throwIfNoEntry:false})===undefined));
+  process.stdout.write(JSON.stringify({absent}));
+}catch{process.exitCode=70;}`;
 export const AUTH_SCHEMA_PROBE = `const DB=require('better-sqlite3');const publicAuthSchema=${publicAuthSchema.toString()};const classify=${publicAuthSchemaWithPreferences.toString()};let db;try{db=new DB('/auth/auth.sqlite',{readonly:true,fileMustExist:true,timeout:1000});db.pragma('query_only=ON');db.exec('BEGIN');process.stdout.write(JSON.stringify({version:classify(db)}));db.exec('ROLLBACK');}catch{process.exitCode=70;}finally{db?.close();}`;
 const READY_FILE_PROBE = "const fs=require('node:fs');try{process.stdout.write(fs.readFileSync('/backup/ready.json','utf8'));}catch{process.stdout.write('{}');}";
 const CVE_READY_CONDITION = "if(e.SCAN_VULN_ENABLED!=='true'||!await chainReady())throw Error('not ready');";
@@ -330,7 +420,9 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     return {options,initial,verify:async()=>need(equal(await info(),initial),'DAEMON_CHANGED')};
   }
   async function namespace(config, connection, plan = null, helper = null) {
-    config.verify(); const model = config.model, names = Object.keys(model.services).sort(), options = connection.options;
+    config.verify();
+    const model = config.model, options = connection.options;
+    const names = plan?.bootstrap ? [...plan.peers.keys()].sort() : Object.keys(model.services).sort();
     const query = async (args, code) => request(args,options,code);
     const containers = JSON.parse(await query(['container','inspect',...names.map(n=>`${PROJECT}-${n}-1`)],'CONTAINER_INSPECT_FAILED'));
     need(Array.isArray(containers) && containers.length === names.length && new Set(containers.map(c=>c.Id)).size===names.length &&
@@ -342,23 +434,47 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     const imageRows = JSON.parse(await query(['image','inspect',...new Set(containers.map(c=>c.Image))],'IMAGE_INSPECT_FAILED'));
     need(Array.isArray(imageRows) && imageRows.length === new Set(containers.map(c=>c.Image)).size && new Set(imageRows.map(i=>i.Id)).size===imageRows.length,'IMAGE_CARDINALITY');
     const images = {};
-    for(const c of containers){const n=role(c);images[n]=imageRows.find(i=>i.Id===c.Image);need(c.Image===(plan?.peers.get(n)?.Image??config.pins.services[n].image),'PUBLISHED_IMAGE_DRIFT');}
+    for (const c of containers) {
+      const name = role(c), expected = plan?.peers.get(name);
+      images[name] = imageRows.find(i => i.Id === c.Image);
+      need(c.Image === (expected?.Image ?? config.pins.services[name].image), 'PUBLISHED_IMAGE_DRIFT');
+      if (plan?.bootstrap) need(expected && equal(control(c), control(expected)) &&
+        equal(processState(c), processState(expected)), 'PEER_CHANGED');
+    }
     for(const c of containers){const n=role(c),a=plan?.authorities.get(n)??{model,selection:config.selection};validatePublicLlmContainer(c,n,a.model.services[n],images[n],a.model,{images,...(plan?.jwt?{secret:plan.jwt.bytes.toString()}: {})},a.selection);assertCommand(c);
       if(n.endsWith('volume-init'))need(c.State.Running===false&&c.State.Status==='exited'&&c.State.ExitCode===0&&c.State.Pid===0&&c.RestartCount===0&&!c.State.OOMKilled&&!c.State.Error,'INITIALIZER_STATE_INVALID');
     }
-    const netNames = Object.values(model.networks).map(n=>n.name);
+    const networkSpecs = { ...model.networks, ...Object.fromEntries(
+      [...(plan?.bootstrapNetworks?.keys() ?? [])].map(name => [name, plan.next.networks[name]]),
+    ) };
+    const netNames = Object.values(networkSpecs).map(n => n.name);
     // The new credential volume is fenced before it has a consumer. Keep both
     // providers' volumes under metadata/consumer authority throughout replacement.
     const volumeSpecs = {...model.volumes,...(config.next.version===7?expectedPublicLlmConfig(root,config.profile.cve,config.next).volumes:{})};
     const volumeNames = [...new Set(Object.values(volumeSpecs).map(v=>v.name))];
-    const listedNetworks=(await query(['network','ls','--filter',`label=com.docker.compose.project=${PROJECT}`,'--format','{{.Name}}'],'NETWORK_CENSUS_FAILED')).trim().split('\n').filter(Boolean).sort();
+    const bootstrap = config.bootstrap || plan?.bootstrap;
+    const ownedNames = async kind => {
+      const text = await query([kind, 'ls', '--format', '{{.Name}}\t{{.Label "com.docker.compose.project"}}'], 'BOOTSTRAP_NAMESPACE_INSPECT_FAILED');
+      return text.split('\n').filter(Boolean).map(row => row.split('\t'))
+        .filter(([name, project]) => project === PROJECT || name === PROJECT || name.startsWith(`${PROJECT}_`) || name.startsWith(`${PROJECT}-`))
+        .map(([name]) => name).sort();
+    };
+    const listedNetworks = bootstrap ? await ownedNames('network') :
+      (await query(['network','ls','--filter',`label=com.docker.compose.project=${PROJECT}`,'--format','{{.Name}}'],'NETWORK_CENSUS_FAILED')).trim().split('\n').filter(Boolean).sort();
     need(equal(listedNetworks,[...netNames].sort()),'UNOWNED_OR_EXTRA_NETWORK');
+    if (bootstrap) need(equal(await ownedNames('volume'), volumeNames.filter(name => name.startsWith(`${PROJECT}_`)).sort()), 'UNOWNED_OR_EXTRA_VOLUME');
     const networks = JSON.parse(await query(['network','inspect',...netNames],'NETWORK_INSPECT_FAILED'));
     const volumes = JSON.parse(await query(['volume','inspect',...volumeNames],'VOLUME_INSPECT_FAILED'));
     need(Array.isArray(networks)&&networks.length===netNames.length&&equal(networks.map(n=>n.Name).sort(),[...netNames].sort()),'NETWORK_CARDINALITY');
     need(Array.isArray(volumes)&&volumes.length===volumeNames.length&&equal(volumes.map(v=>v.Name).sort(),[...volumeNames].sort()),'VOLUME_CARDINALITY');
-    for(const n of networks){const spec=Object.values(model.networks).find(v=>v.name===n.Name);
-      need(n.Driver==='bridge'&&n.Labels?.[LABEL]==='v1'&&n.Labels?.['com.docker.compose.project']===PROJECT&&Boolean(n.Internal)===Boolean(spec.internal)&&!n.Attachable&&!n.Ingress&&!n.EnableIPv6&&equal(n.Options??{},{}),'NETWORK_POLICY');
+    for (const n of networks) {
+      const [key, spec] = Object.entries(networkSpecs).find(([, value]) => value.name === n.Name);
+      need(id(n.Id) && n.Driver === 'bridge' && n.Labels?.[LABEL] === 'v1' && n.Labels?.['com.docker.compose.project'] === PROJECT &&
+        Boolean(n.Internal) === Boolean(spec.internal) && !n.Attachable && !n.Ingress && !n.EnableIPv6 && n.EnableIPv4 !== false &&
+        (equal(n.Options ?? {}, {}) || equal(n.Options, DEFAULT_BRIDGE_OPTIONS)), 'NETWORK_POLICY');
+      if (bootstrap) need(n.Labels['com.docker.compose.network'] === key && n.Scope === 'local' && !n.ConfigOnly &&
+        n.IPAM?.Driver === 'default' && equal(n.IPAM.Options ?? {}, {}) &&
+        Array.isArray(n.IPAM.Config) && n.IPAM.Config.length === 1, 'BOOTSTRAP_NETWORK_POLICY');
       const members=containers.filter(c=>c.State.Running&&Object.hasOwn(c.NetworkSettings.Networks,n.Name));
       need(equal(Object.keys(n.Containers??{}).sort(),members.map(c=>c.Id).sort()),'NETWORK_FOREIGN_MEMBER');
       for(const c of members)need(c.NetworkSettings.Networks[n.Name].NetworkID===n.Id&&n.Containers[c.Id].Name===c.Name.slice(1),'NETWORK_ENDPOINT_DRIFT');
@@ -366,8 +482,8 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     for(const v of volumes){need(v.Driver==='local'&&v.Scope==='local'&&equal(v.Options??{},{}),'VOLUME_POLICY');
           const spec=Object.values(volumeSpecs).find(s=>s.name===v.Name);
           const selections=[config.selection,config.next];
-          const moduleapi=selections.find(s=>s.version===7&&s.credentialVolume===v.Name);
-          const openai=selections.map(s=>s.version===7?s.openai:s).find(s=>s.credentialVolume===v.Name);
+           const moduleapi=selections.find(s=>s?.version===7&&s.credentialVolume===v.Name);
+           const openai=selections.map(s=>s?.version===7?s.openai:s).find(s=>s?.credentialVolume===v.Name);
           if(moduleapi)validateModuleApiVolume(v,moduleapi);
           else if(openai)validateOpenAiVolume(v,openai);
           else if(!spec.external)need(v.Labels?.[LABEL]==='v1'&&v.Labels?.['com.docker.compose.project']===PROJECT,'VOLUME_OWNERSHIP');
@@ -407,7 +523,8 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     need(equal(current.containers.map(control),plan.before.containers.map(control))&&
       equal(current.containers.map(processState),plan.before.containers.map(processState))&&
       equal(current.networks,plan.before.networks)&&equal(current.volumes,plan.before.volumes),'RUNTIME_CHANGED_DURING_BUILD');
-    need(current.containers.filter(c=>!role(c).endsWith('volume-init')).every(healthy),'OLD_SITE_NOT_HEALTHY');
+    need(current.containers.filter(c=>!role(c).endsWith('volume-init')).every(plan.bootstrap ? previouslyStopped : healthy),
+      plan.bootstrap ? 'BOOTSTRAP_ORIGIN_NOT_CLEANLY_STOPPED' : 'OLD_SITE_NOT_HEALTHY');
     await retained(plan);return current;
   }
   function planFor(token) { const plan=plans.get(token);need(plan,'PLAN_NOT_OWNED');return plan; }
@@ -427,6 +544,119 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     need(plain(schema)&&[2,3,4,5].includes(schema.version)&&text===JSON.stringify({version:schema.version}),'AUTH_SCHEMA_UNSUPPORTED');
     return schema.version;
   }
+  async function planModuleApiBootstrap() {
+    try {
+      rootCheck();
+      const { model, pins, verify: verifyOrigin } = loadBootstrapOrigin(root);
+      const roles = Object.keys(model.services).sort();
+      let contract;
+      try { contract = sourceContract(root); } catch { refuse('DEPLOY_BOOTSTRAP_A5_REQUIRED'); }
+      need(contract.authVersion === 5, 'DEPLOY_BOOTSTRAP_A5_REQUIRED');
+      const verify = () => {
+        verifyOrigin(); contract.verify();
+      };
+      verify();
+      const connection = await connect();
+      const knownImages = new Set([
+        ...Object.values(pins.services).map(pin => pin.image),
+        ...Object.values(model.services).map(service => service.image),
+      ]);
+      const containerNames = roles.map(name => `${PROJECT}-${name}-1`);
+      const inspect = async () => {
+        const inventory = await inspectNamespace(async (args, options) => {
+          if (args[0] === 'image' && args[1] === 'inspect') need(knownImages.has(args[2]), 'BOOTSTRAP_UNEXPECTED_IMAGE');
+          const text = await request(args, options, 'BOOTSTRAP_NAMESPACE_INSPECT_FAILED');
+          if (args[0] === 'container' && args[1] === 'ls' && !args.includes('--filter')) {
+            const own = text.trim().split('\n').filter(Boolean).map(row => row.split('\t')).filter(([name, project]) =>
+              project === PROJECT || name === PROJECT || name.startsWith(`${PROJECT}-`) || name.startsWith(`${PROJECT}_`));
+            need(equal(own.map(([name]) => name).sort(), containerNames) &&
+              own.every(row => row.length === 2 && row[1] === PROJECT), 'BOOTSTRAP_CONTAINER_OWNERSHIP');
+          }
+          return text;
+        }, connection.options, model);
+        const { containers, networks, volumes } = inventory;
+        need(equal(containers.map(role).sort(), roles) && networks.length === Object.keys(model.networks).length &&
+          volumes.length === Object.keys(model.volumes).length, 'BOOTSTRAP_NAMESPACE_CARDINALITY');
+        for (const container of containers) {
+          const name = role(container);
+          need(container.Image === pins.services[name].image && container.Config.Image === container.Image, 'PUBLISHED_IMAGE_DRIFT');
+          assertCommand(container);
+          if (name.endsWith('volume-init'))
+            need(cleanStopped(container), 'INITIALIZER_STATE_INVALID');
+          else
+            need(healthy(container), 'DEPLOY_BOOTSTRAP_ORIGIN_STOPPED');
+        }
+        for (const network of networks) {
+          const members = containers.filter(container => container.State.Running &&
+            Object.hasOwn(container.NetworkSettings.Networks, network.Name));
+          need(id(network.Id) && equal(Object.keys(network.Containers ?? {}).sort(), members.map(container => container.Id).sort()) &&
+            members.every(container => container.NetworkSettings.Networks[network.Name].NetworkID === network.Id &&
+              network.Containers[container.Id].Name === container.Name.slice(1)), 'BOOTSTRAP_NETWORK_MEMBERSHIP');
+        }
+        for (const volume of volumes) {
+          need(volume.Scope === 'local' && typeof volume.Mountpoint === 'string' && volume.Mountpoint.startsWith('/') &&
+            containers.flatMap(container => container.Mounts.filter(mount => mount.Name === volume.Name))
+              .every(mount => mount.Source === volume.Mountpoint && mount.Driver === 'local'), 'BOOTSTRAP_VOLUME_MOUNT');
+        }
+        return inventory;
+      };
+      const inspectCredentialVolume = async () => {
+        const name = MODULEAPI_SLOT_DEPLOYMENT.volumeKey;
+        const code = 'DEPLOY_BOOTSTRAP_VOLUME';
+        let rows;
+        try { rows = JSON.parse(await request(['volume', 'inspect', name], connection.options, code)); }
+        catch { refuse(code); }
+        need(Array.isArray(rows) && rows.length === 1, code);
+        const volume = rows[0];
+        // Check the provisioning metadata without inferring a selection or opening any config/key file.
+        need(volume?.Name === name && volume.Driver === 'local' &&
+          volume.Scope === 'local' && equal(volume.Options ?? {}, {}) &&
+          typeof volume.Mountpoint === 'string' && volume.Mountpoint.startsWith('/') && !/[\x00-\x1f\x7f]/.test(volume.Mountpoint) &&
+          equal(Object.keys(volume.Labels ?? {}).sort(), ['org.diplom.moduleapi-secret', 'org.diplom.moduleapi-secret.claim']) &&
+          volume.Labels['org.diplom.moduleapi-secret'] === 'v1' &&
+          /^[a-f0-9]{32}$/.test(volume.Labels['org.diplom.moduleapi-secret.claim'] ?? ''), code);
+        const consumers = await request(['container', 'ls', '--all', '--filter', `volume=${name}`, '--format', '{{.ID}}', '--no-trunc'],
+          connection.options, code);
+        need(consumers.trim() === '', code);
+        return volume;
+      };
+      const before = await inspect();
+      const credentialVolume = await inspectCredentialVolume();
+      const api = before.containers.find(container => role(container) === 'api');
+      verify();
+      let authVersion;
+      try {
+        authVersion = await probeAuthSchema({ peers: new Map([['api', api]]), connection, targetAuthVersion: 5 });
+      } catch { refuse('DEPLOY_BOOTSTRAP_A5_REQUIRED'); }
+      need(authVersion === 5, 'DEPLOY_BOOTSTRAP_A5_REQUIRED');
+      verify();
+      const storeProbe = await request(['container', 'exec', api.Id, 'node', '-e', MODULEAPI_BOOTSTRAP_STORE_PROBE],
+        connection.options, 'DEPLOY_BOOTSTRAP_STORES', 5000);
+      need(storeProbe === '{"absent":true}', 'DEPLOY_BOOTSTRAP_STORES');
+      const after = await inspect();
+      const view = containers => [...containers].sort((a, b) => role(a).localeCompare(role(b)))
+        .map(container => [control(container), processState(container)]);
+      need(equal(view(before.containers), view(after.containers)) && equal(before.volumes, after.volumes) &&
+        equal(before.networks, after.networks) && equal(before.images.sort(), after.images.sort()), 'BOOTSTRAP_RUNTIME_CHANGED');
+      need(equal(credentialVolume, await inspectCredentialVolume()), 'DEPLOY_BOOTSTRAP_VOLUME');
+      await connection.verify();
+      verify();
+      return {
+        services: [...ROLES].sort(),
+        interruptedServices: roles.filter(name => ROLES.includes(name)),
+        addedNetworks: [...Object.keys(publicLlmStaticOverlay(root).networks), ...MODULEAPI_SLOT_DEPLOYMENT.networks].sort(),
+        settings: bootstrapSettingsPresence(home),
+      };
+    } catch (error) {
+      throw safeError('BOOTSTRAP_ORIGIN_REFUSED', error);
+    }
+  }
+  async function checkBootstrapProvisioner(connection) {
+    const pending = await request(['container', 'ls', '--all', '--filter',
+      'name=^/moduleapi-secrets-(init|provision-lock)$', '--format', '{{.ID}}', '--no-trunc'],
+    connection.options, 'DEPLOY_BOOTSTRAP_VOLUME');
+    need(pending.trim() === '', 'DEPLOY_BOOTSTRAP_VOLUME');
+  }
   async function proveWebBackend(p) {
     const api=p.peers.get('api');
     const proof=JSON.parse(await request(['container','exec',api.Id,'node','-e',WEB_BACKEND_SOURCE_PROBE],p.connection.options,'BACKEND_SOURCE_PROBE_FAILED',5000));
@@ -435,12 +665,15 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     const version=await probeAuthSchema(p);
     need(p.targetAuthVersion===5?version===5:version!==5,'WEB_BACKEND_AUTH_SCHEMA_UNSUPPORTED');
   }
-  async function prepare({mode,services,lease,upgradeOperations=false,migrateHistoryV4ToV5=false,migrate=false}={}) {
+  async function prepare({mode,services,lease,upgradeOperations=false,migrateHistoryV4ToV5=false,migrate=false,bootstrapModuleApi=false}={}) {
     try {rootCheck();const owned=lease?ownedLease(lease):null;if(!owned)noLock();else {need(!owned.plan,'PREFLIGHT_ALREADY_PREPARED');need(mode!=='app'||owned.supervisor,'APP_SUPERVISOR_REQUIRED');}const targets=deploymentTargets(mode,services);
-      need([upgradeOperations,migrateHistoryV4ToV5,migrate].every(flag=>typeof flag==='boolean'), 'OPERATIONS_FLAG_INVALID');
+      need([upgradeOperations,migrateHistoryV4ToV5,migrate,bootstrapModuleApi].every(flag=>typeof flag==='boolean'), 'OPERATIONS_FLAG_INVALID');
+      const bootstrap = bootstrapModuleApi;
+      if (bootstrap) need(mode === 'app' && equal(targets, MODULEAPI_BOOTSTRAP_TARGETS) &&
+        !upgradeOperations && !migrateHistoryV4ToV5 && !migrate, 'TARGETS_INVALID');
       need(!migrateHistoryV4ToV5 || mode==='app' && !migrate && !upgradeOperations && targets.includes('api') && targets.every(n=>['web','api'].includes(n)), 'HISTORY_MIGRATION_SCOPE');
       need(!upgradeOperations || mode === 'app' && equal(targets,[...ROLES].sort()), 'OPERATIONS_UPGRADE_REQUIRES_ALL_APP_TARGETS');
-      const config=loadConfiguration(root,home,true,upgradeOperations);
+      const config = bootstrap ? loadBootstrapOrigin(root, { lease: owned, home }) : loadConfiguration(root,home,true,upgradeOperations);
       need(mode!=='web'||equal(config.selection,config.next),'WEB_REQUIRES_UNCHANGED_RUNTIME_CONFIG');
       const next=expectedPublicLlmConfig(root,config.profile.cve,config.next);
       const moduleApiChange=config.next.version===7&&!equal(config.selection,config.next);
@@ -448,12 +681,15 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
       else if(!equal(config.selection,config.next))need(ROLES.every(n=>targets.includes(n)),'CONFIG_CHANGE_REQUIRES_ALL_APP_TARGETS');
       const source=capturePublicLlmSource(root,config.next.version===7?{moduleapi:true}:{openai:true}),self=captureFile(fileURLToPath(import.meta.url),{privateMode:false,limit:1024**2});
       const entryProofs=['deploy.mjs','deploy-core.mjs','deploy-adapter-stores.mjs','public-llm-stand.mjs','deploy-supervisor.mjs','deploy-authority.mjs','deploy-reference-custody.mjs','deploy-image-retirements.mjs'].map(name=>captureFile(join(root,'scripts',name),{privateMode:false,limit:1024**2}));
+      if (bootstrap) entryProofs.push(captureFile(join(root, 'scripts/deploy-moduleapi-bootstrap-stores.mjs'), { privateMode: false, limit: 32768 }));
       const contract=sourceContract(root),catalog=captureDeploymentCatalog(root),retentions=capturePublicLlmRetentions(root),
               history=captureBuildHistory(root,owned?.nonce,legacyReferenceOrigins(catalog,retentions),checkHistoryDeadline);
+      if (bootstrap) need(contract.authVersion === 5, 'DEPLOY_BOOTSTRAP_A5_REQUIRED');
       source.verify();
       assertAdapterHistoryCapacity(history.count,{reserve:1});
       requireDiskHeadroom();
       const connection=await connect(),before=await namespace(config,connection);
+      if (bootstrap) await checkBootstrapProvisioner(connection);
       if(mode==='app'&&owned){
         const admission=owned.admission;
         const worker=before.containers.find(c=>role(c)==='worker');
@@ -461,6 +697,11 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
           connection.options.env.DOCKER_HOST===admission.endpoint&&equal(config.profile,admission.profile)&&
           equal(config.selection,admission.selection)&&equal(processState(worker),processState(admission.worker))&&
           equal(control(worker),control(admission.worker)),'PRELOCK_ADMISSION_CHANGED');
+        if (bootstrap) need(admission.bootstrap && equal(config.next, admission.next) &&
+          equal(before.containers.map(control), admission.bootstrap.containers.map(control)) &&
+          equal(before.containers.map(processState), admission.bootstrap.containers.map(processState)) &&
+          equal(before.networks, admission.bootstrap.networks) && equal(before.volumes, admission.bootstrap.volumes),
+        'PRELOCK_ADMISSION_CHANGED');
         owned.verifyCveInputs?.();
       }
             const requiredMemory=Object.values(next.services).filter(s=>s.restart!=='no').reduce((sum,s)=>sum+Number(s.mem_limit),0);
@@ -474,13 +715,16 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
       }
       for(const ref of history.references){const values=JSON.parse(await request(['image','inspect',ref.tag],connection.options,'RETAINED_IMAGE_VERIFY_FAILED'));
         need(values.length===1&&values[0].Id===ref.image&&values[0].RepoTags?.includes(ref.tag),'RETAINED_IMAGE_CHANGED');validatePublicLlmRetainedImage(values[0],ref.name,config.next);}
-      need(before.containers.filter(c=>!role(c).endsWith('volume-init')).every(healthy),'OLD_SITE_NOT_HEALTHY');
+      need(before.containers.filter(c=>!role(c).endsWith('volume-init')).every(bootstrap ? previouslyStopped : healthy),
+        bootstrap ? 'BOOTSTRAP_ORIGIN_NOT_CLEANLY_STOPPED' : 'OLD_SITE_NOT_HEALTHY');
       const custodyNonce=owned?.nonce??randomBytes(16).toString('hex');
+      const existingTargets = targets.filter(name => !bootstrap || !BOOTSTRAP_NEW_ROLES.includes(name));
       let referenceCustody=createReferenceCustody({nonce:custodyNonce,targets,
-        published:Object.fromEntries(targets.map(n=>[n,config.pins.services[n].image])),
-        runtime:Object.fromEntries(targets.map(n=>[n,before.containers.find(c=>role(c)===n).Image])),references:history.references});
+        published:Object.fromEntries(existingTargets.map(n=>[n,config.pins.services[n].image])),
+        runtime:Object.fromEntries(existingTargets.map(n=>[n,before.containers.find(c=>role(c)===n).Image])),references:history.references,bootstrap});
 
-      const plan={mode,targets,config,next,source,self,entryProofs,contract,catalog,retentions,history,connection,before,referenceCustody,custodyNonce,phase:'prepared',apiReady:true,
+      const plan={mode,targets,config,next,source,self,entryProofs,contract,catalog,retentions,history,connection,before,referenceCustody,custodyNonce,phase:'prepared',apiReady:!bootstrap,
+              ...(bootstrap ? { bootstrap, bootstrapNetworks: new Map() } : {}),
               ...(owned?{lease,lock:owned.lock,nonce:owned.nonce,audit:owned.audit,record:owned.record,proofs:owned.proofs,owner:owned.owner,verifyCveInputs:owned.verifyCveInputs}:{}),
               peers:new Map(before.containers.map(c=>[role(c),c])),authorities:new Map(before.containers.map(c=>[role(c),{model:config.model,selection:config.selection}]))};
             if(owned)owned.plan=plan;
@@ -488,7 +732,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
             plan.targetAuthVersion=targetAuthVersion;
             plan.migration=false;
             plan.authConsent=migrate;
-            if(mode==='app'){
+            if(mode==='app' && !bootstrap){
               const observed=await probeAuthSchema(plan);
               const from=({3:2,4:3,5:4})[targetAuthVersion];
               need(observed===targetAuthVersion||observed===from,'AUTH_SCHEMA_UNSUPPORTED');
@@ -501,7 +745,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
               }
             }
             plan.historyMigration='none';plan.historyVersion=null;plan.historyConsent=migrateHistoryV4ToV5;
-            if(mode==='app') {
+            if(mode==='app' && !bootstrap) {
               const text=await request(['container','exec',plan.peers.get('api').Id,'node','-e',PUBLIC_LLM_RESERVATION_HEADER_PROGRAM],connection.options,'HISTORY_SCHEMA_PROBE_FAILED',5000);
               const schema=JSON.parse(text);need(plain(schema)&&equal(Object.keys(schema).sort(),['historyVersion','ready'])&&schema.ready===true&&[4,5].includes(schema.historyVersion),'HISTORY_SCHEMA_UNSUPPORTED');
               plan.historyVersion=schema.historyVersion;
@@ -513,7 +757,11 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
 
             if(moduleApiChange)need(!plan.migration&&plan.historyMigration==='none','MODULEAPI_TRANSITION_MIGRATION');
             for(const n of ROLES.filter(n=>!targets.includes(n)))need(equal(config.model.services[n],next.services[n]),'NON_TARGET_CONFIG_CHANGE');
-            need(equal(config.model.networks,next.networks),'TOPOLOGY_CHANGE_UNSUPPORTED');
+            if (bootstrap) {
+              const addedNetworks = [...Object.keys(publicLlmStaticOverlay(root).networks), ...MODULEAPI_SLOT_DEPLOYMENT.networks];
+              need(equal(Object.keys(next.networks).sort(), [...Object.keys(config.model.networks), ...addedNetworks].sort()) &&
+                Object.entries(config.model.networks).every(([name, value]) => equal(next.networks[name], value)), 'TOPOLOGY_CHANGE_UNSUPPORTED');
+            } else need(equal(config.model.networks,next.networks),'TOPOLOGY_CHANGE_UNSUPPORTED');
             if(config.next.version===7){
               need(Object.entries(config.model.volumes).every(([n,s])=>equal(next.volumes[n],s))&&
                 Object.entries(next.volumes).every(([n,s])=>Object.hasOwn(config.model.volumes,n)||n==='moduleapi-secrets'&&s.external===true&&s.name===config.next.credentialVolume),'TOPOLOGY_CHANGE_UNSUPPORTED');
@@ -527,12 +775,14 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
             const inventory=parseImageInventory(await request(['image','ls','--no-trunc','--filter',`label=${IMAGE_LABEL}=${PROJECT}`,'--format','{{.Repository}}:{{.Tag}}\t{{.ID}}'],connection.options,'IMAGE_REFERENCES_FAILED'));
             assertImageCapacity(inventory,history.references,[...referenceCustody.candidates.filter(r=>r.ownership!=='borrowed'),...referenceCustody.old.filter(r=>r.ownership==='owned')].map(r=>r.tag));
             if(plan.historyMigration!=='none')plan.recoveryRecordCapacity=recoveryRecordPrecheck(plan);
-            if(!owned&&mode==='app')await probeCurrentWorker(plan);
+            if(!owned&&mode==='app'&&!bootstrap)await probeCurrentWorker(plan);
             await stable(plan);
             if(!owned)noLock();
-            const token=Object.freeze({version:2,mode,services:targets,interruptedServices:Object.freeze(mode==='web'?['web']:[...new Set([...targets,'web','api','worker'])].sort()),
+            const token=Object.freeze({version:2,mode,services:targets,interruptedServices:Object.freeze(bootstrap ? existingTargets : mode==='web'?['web']:[...new Set([...targets,'web','api','worker'])].sort()),
               referenceCustody:structuredClone(referenceCustody),newReferenceCount:referenceCustody.candidates.filter(r=>r.ownership!=='borrowed').length+referenceCustody.old.filter(r=>r.ownership==='owned').length,
-                            migration:plan.migration,...(plan.authMigration?{authMigration:plan.authMigration}:{}),historyMigration:plan.historyMigration,historyVersion:plan.historyVersion,...(config.next.operations?{operations:config.next.operations}:{}),upgradeOperations,rollbackSafe:mode==='web',old:Object.freeze({images:Object.fromEntries(targets.map(n=>[n,before.images[n].Id]))}),
+              migration:plan.migration,...(plan.authMigration?{authMigration:plan.authMigration}:{}),historyMigration:plan.historyMigration,historyVersion:plan.historyVersion,...(config.next.operations?{operations:config.next.operations}:{}),upgradeOperations,
+              ...(bootstrap ? { firstPublication: 'moduleapi-v7' } : {}),
+              rollbackSafe:mode==='web',old:Object.freeze({images:Object.fromEntries(existingTargets.map(n=>[n,before.images[n].Id]))}),
               availableCapabilities:Object.freeze([contract.name]),backendContract:contract.name,lifecycleSupported:true});plans.set(token,plan);plan.token=token;return token;
     }catch(error){throw safeError('PREFLIGHT_REFUSED',error);}
   }
@@ -587,7 +837,8 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
       record('reference-custody.json',plan.referenceCustody);
       record('intent.json',{version:2,kind:'preserving-deployment',project:PROJECT,nonce,mode:plan.mode,services:plan.targets,
         daemon:plan.connection.initial.id,source:digest(JSON.stringify(sourceManifest)),adapter:digest(plan.self.bytes),entrySources:plan.entryProofs.map(p=>digest(p.bytes)),backendSource:plan.contract.digest,
-        old:plan.targets.map(n=>({role:n,id:plan.before.containers.find(c=>role(c)===n).Id,image:plan.before.images[n].Id})),referenceCustody:plan.referenceCustody,
+        old:plan.referenceCustody.old.map(({name})=>({role:name,id:plan.peers.get(name).Id,image:plan.before.images[name].Id})),referenceCustody:plan.referenceCustody,
+        ...(plan.bootstrap ? { firstPublication: 'moduleapi-v7', addedServices: BOOTSTRAP_NEW_ROLES } : {}),
                 ...(plan.candidateReuse?{candidateReuse:plan.candidateReuse.source,reuseOrigin:plan.candidateReuse.origin}:{}),lifecycle:false});
       // Compilation/COPY qualification belongs to build, never read-only planning.
       const provider=plan.config.next.version===7?'moduleapi':'openai';
@@ -601,14 +852,16 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
         const timeout=Math.floor(Math.min(requested,end-now()));need(timeout>0,'BUILD_DEADLINE');
         const result=await request(args,plan.connection.options,code,timeout);await stable(plan);return result;};
       for(const name of plan.targets){
-        const old=plan.referenceCustody.old.find(r=>r.name===name),candidate=plan.referenceCustody.candidates.find(r=>r.name===name),oldTag=old.tag,tag=candidate.tag;
-        for(const ref of [...(candidate.ownership==='borrowed'?[]:[tag]),...(old.ownership==='owned'?[oldTag]:[])])need((await call(['image','ls','--filter',`reference=${ref}`,'--format','{{.ID}}'],'IMAGE_TAG_CHECK_FAILED')).trim()==='','IMAGE_TAG_ALREADY_PRESENT');
-        if(old.ownership==='owned'){
+        const old=plan.referenceCustody.old.find(r=>r.name===name),candidate=plan.referenceCustody.candidates.find(r=>r.name===name),oldTag=old?.tag??null,tag=candidate.tag;
+        for(const ref of [...(candidate.ownership==='borrowed'?[]:[tag]),...(old?.ownership==='owned'?[oldTag]:[])])need((await call(['image','ls','--filter',`reference=${ref}`,'--format','{{.ID}}'],'IMAGE_TAG_CHECK_FAILED')).trim()==='','IMAGE_TAG_ALREADY_PRESENT');
+        if(old?.ownership==='owned'){
           record(`retain-${name}-submission.json`,{role:name,image:old.image,tag:oldTag});
           plan.buildMutation=true;await call(['image','tag',old.image,oldTag],'OLD_IMAGE_RETENTION_FAILED');
-        }else record(`borrow-${name}.json`,old);
-        const retained=JSON.parse(await call(['image','inspect',oldTag],'OLD_IMAGE_VERIFY_FAILED'));
-        need(retained.length===1&&retained[0].Id===plan.before.images[name].Id&&retained[0].RepoTags?.includes(oldTag)&&equal(retained[0].Config,plan.before.images[name].Config),'OLD_IMAGE_CHANGED');
+        }else if (old) record(`borrow-${name}.json`,old);
+        if (old) {
+          const retained=JSON.parse(await call(['image','inspect',oldTag],'OLD_IMAGE_VERIFY_FAILED'));
+          need(retained.length===1&&retained[0].Id===plan.before.images[name].Id&&retained[0].RepoTags?.includes(oldTag)&&equal(retained[0].Config,plan.before.images[name].Config),'OLD_IMAGE_CHANGED');
+        }
         if(candidate.ownership!=='borrowed')record(`build-${name}-submission.json`,{role:name,tag,oldTag,lifecycle:false});
         const build=plan.next.services[name].build;need(build?.context===root&&typeof build.dockerfile==='string'&&!build.dockerfile.includes('..'),'BUILD_SPEC_INVALID');
         if(candidate.ownership==='borrowed')record(`reuse-${name}.json`,candidate);
@@ -618,7 +871,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
         const rows=JSON.parse(await call(['image','inspect',tag],'CANDIDATE_IMAGE_INSPECT_FAILED'));
         need(rows.length===1&&rows[0].RepoTags?.includes(tag)&&(!candidate.image||rows[0].Id===candidate.image),'CANDIDATE_IMAGE_CARDINALITY');validatePublicLlmImage(rows[0],name,plan.config.next);assertNoOpenAiDockerSecret(rows[0].Config);
                 if(plan.config.next.version===7)assertNoModuleApiDockerSecret(rows[0].Config);
-        plan.candidateImages[name]=rows[0];candidates[name]=Object.freeze({image:rows[0].Id,tag,oldImage:plan.before.images[name].Id,oldTag});
+        plan.candidateImages[name]=rows[0];candidates[name]=Object.freeze({image:rows[0].Id,tag,oldImage:old?.image??null,oldTag});
         record(`built-${name}.json`,{role:name,...candidates[name]});
       }
       await stable(plan);custodyCompletionReferences(plan.referenceCustody,nonce,candidates);
@@ -645,7 +898,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     // Read-only admission must also pass on APPLY before creating the shared
     // operation lock or an attempt directory. Repeat under that lock in preflight.
     const admission=planFor(await prepare({mode:ctx.mode,services:ctx.services,upgradeOperations:ctx.options?.upgradeOperations,
-      migrateHistoryV4ToV5:ctx.options?.migrateHistoryV4ToV5,migrate:ctx.options?.migrate}));
+      migrateHistoryV4ToV5:ctx.options?.migrateHistoryV4ToV5,migrate:ctx.options?.migrate,bootstrapModuleApi:ctx.options?.bootstrapModuleApi}));
     const cve=admission.config.profile.cve;
     const verifyCveInputs=ctx.mode==='app'&&cve
       ? cveGate(()=>capturePinnedCveInputs(root,cve)) : undefined;
@@ -669,7 +922,8 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     const token=Object.freeze({version:2,nonce});
     const state={lock,nonce,audit,owner,proofs,record,released:false,supervisor,
       admission:ctx.mode==='app'?{daemon:admission.connection.initial,endpoint:admission.connection.options.env.DOCKER_HOST,
-        worker:admission.peers.get('worker'),profile:admission.config.profile,selection:admission.config.selection}:undefined,
+        worker:admission.peers.get('worker'),profile:admission.config.profile,selection:admission.config.selection,
+        ...(admission.bootstrap ? { bootstrap: admission.before, next: admission.config.next } : {})}:undefined,
       verifyCveInputs:verifyCveInputs&&(()=>cveGate(verifyCveInputs))};leases.set(token,state);
     if(supervisor){
       record('supervisor.json',{version:1,session:supervisor.session,identity:supervisor.identity});
@@ -688,13 +942,26 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     }guard(p);return rows;
   }
   async function boundary(p, helper=null) {
-    await peers(p);const found=await namespace(p.config,p.connection,p,helper);
+    if (!p.bootstrap) await peers(p);
+    const found=await namespace(p.config,p.connection,p,helper);
     for(const v of p.before.volumes)need(found.volumes.some(n=>equal(n,v)),'VOLUME_REPLACED');
-    for(const n of p.before.networks){const current=found.networks.find(v=>v.Name===n.Name);need(current&&equal({...current,Containers:{}},{...n,Containers:{}}),'NETWORK_REPLACED');}
-    await retained(p);guard(p);
+    // Docker 29's Status carries allocation counters, not network configuration.
+    const networkControl = ({ Containers: _containers, ...network }) => {
+      if (hasDefaultBridgeAllocationStatus(network)) delete network.Status;
+      return network;
+    };
+    for (const n of [...p.before.networks, ...(p.bootstrapNetworks?.values() ?? [])]) {
+      const current = found.networks.find(v => v.Name === n.Name);
+      need(current && equal(networkControl(current), networkControl(n)), 'NETWORK_REPLACED');
+    }
+    await retained(p);
+    if (p.bootstrap) await peers(p);
+    guard(p);
   }
   async function retained(p) {
-    const refs=referenceUnion([...p.history.references,...Object.entries(p.candidates??{}).flatMap(([name,r])=>[{name,tag:r.tag,image:r.image},{name,tag:r.oldTag,image:r.oldImage}])]);
+    const refs=referenceUnion([...p.history.references,...Object.entries(p.candidates??{}).flatMap(([name,r])=>[
+      {name,tag:r.tag,image:r.image}, ...(r.oldTag ? [{name,tag:r.oldTag,image:r.oldImage}] : []),
+    ])]);
     if(p.referenceCustody)validateReferenceCustody(p.referenceCustody,p.custodyNonce??p.nonce,p.history.references);
     const fence=()=>{if(p.lease)guard(p);else{p.config.verify();p.source.verify();p.self.verify();p.entryProofs.forEach(f=>f.verify());p.contract.verify();p.catalog.verify();p.retentions.verify();p.history.verify();}};
     fence();need(refs.length<=DEPLOYMENT_RETAINED_REFERENCE_LIMIT,'RETAINED_REFERENCE_SCOPE');
@@ -714,9 +981,19 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     for(const [name,s]of Object.entries(value.services)){s.image=images[name].Id;if(name==='api')s.environment.SCAN_JWT_SECRET='${SCAN_JWT_SECRET:?required}';}
     return value;
   }
-  async function rendered(p,path,model,selection,images) {
+  async function rendered(p,path,model,selection,images,{externalResources=false}={}) {
     guard(p);const raw=await request(compose(p,path,['config','--format','json']),{...p.connection.options,env:{...p.connection.options.env,SCAN_JWT_SECRET:CONFIG_SECRET}},'COMPOSE_RENDER_FAILED');
-    const value=JSON.parse(raw);validatePublicLlmConfig(value,root,p.config.profile.cve,selection,images);
+    const value=JSON.parse(raw);
+    if (externalResources) for (const group of ['networks', 'volumes']) {
+      need(equal(Object.keys(value[group]).sort(), Object.keys(model[group]).sort()), 'BOOTSTRAP_COMPOSE_RESOURCE_SCOPE');
+      for (const [name, spec] of Object.entries(model[group])) {
+        const external = { name: spec.name, external: true };
+        const actual = value[group][name];
+        need(equal(actual, external) || group === 'networks' && equal(actual, { ...external, ipam: {} }), 'BOOTSTRAP_COMPOSE_RESOURCE_SCOPE');
+        value[group][name] = spec;
+      }
+    }
+    validatePublicLlmConfig(value,root,p.config.profile.cve,selection,images);
     need(equal(Object.keys(value.services).sort(),Object.keys(model.services).sort()),'COMPOSE_SERVICE_SCOPE');guard(p);
   }
   async function validate(ctx) {
@@ -725,6 +1002,14 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     p.newRecipe=save(p,'recipe-candidate.json',recipe(p.next,p.candidateImages));
     await rendered(p,p.oldRecipe,p.config.model,p.config.selection,p.before.images);
     await rendered(p,p.newRecipe,p.next,p.config.next,p.candidateImages);
+    if (p.bootstrap) {
+      const start = recipe(p.next, p.candidateImages);
+      for (const group of ['networks', 'volumes']) start[group] = Object.fromEntries(
+        Object.entries(start[group]).map(([key, spec]) => [key, { name: spec.name, external: true }]),
+      );
+      p.startRecipe = save(p, 'recipe-bootstrap-start.json', start);
+      await rendered(p, p.startRecipe, p.next, p.config.next, p.candidateImages, { externalResources: true });
+    }
     p.images={...p.before.images};p.phase='validated';await stable(p);
     return {valid:true,requiredCapabilities:[p.contract.name],availableCapabilities:[p.contract.name]};
   }
@@ -742,6 +1027,12 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     activeDeadline=end;
     try {
       const p=contextPlan(ctx);
+      if (p.bootstrap) {
+        await boundary(p);
+        need(ROLES.filter(name => p.peers.has(name)).every(name => previouslyStopped(p.peers.get(name))), 'BOOTSTRAP_WRITERS_NOT_STOPPED');
+        // The sealed ledger is checked for undelivered jobs and leases before initialization.
+        return { idle: true };
+      }
       do {
         need(!ctx.signal?.aborted,'DRAIN_ABORTED');need(now()<end,'DRAIN_TIMEOUT');
         const counts=await drainCounts(p);
@@ -776,6 +1067,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     if(p.mode==='app'){guard(p);p.verifyCveInputs?.();requireDiskHeadroom();}
     save(p,'recovery.json',{version:2,nonce:p.nonce,project:PROJECT,daemon:p.connection.initial.id,services:p.targets,interruptedServices:p.token.interruptedServices,referenceCustody:p.referenceCustody,...(p.candidateReuse?{candidateReuse:p.candidateReuse.source,reuseOrigin:p.candidateReuse.origin}:{}),
       oldRecipe:'recipe-old.json',candidateRecipe:'recipe-candidate.json',old:p.before.containers.map(c=>({role:role(c),id:c.Id,image:c.Image,startedAt:c.State.StartedAt})),
+      ...(p.bootstrap ? { firstPublication: 'moduleapi-v7', startRecipe: 'recipe-bootstrap-start.json' } : {}),
       migration:p.migration,historyMigration:p.historyMigration,historyVersion:p.historyVersion,
       historyRecovery:'guarded-hold-no-automatic-resume',oldBinaryAfterHistoryV5:false,automaticDatabaseRollback:false});
     if(p.historyMigration!=='none') {
@@ -788,13 +1080,15 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
   const cleanStopped = c => c.State.Running===false&&c.State.Status==='exited'&&c.State.Pid===0&&c.RestartCount===0&&
     !c.State.OOMKilled&&!c.State.Paused&&!c.State.Dead&&!c.State.Restarting&&!c.State.Error&&
     (role(c)==='web'?[0,143]:[0]).includes(c.State.ExitCode);
+  const previouslyStopped = c => cleanStopped(c) && Date.parse(c.State.StartedAt) > 0 &&
+    Date.parse(c.State.FinishedAt) >= Date.parse(c.State.StartedAt);
   async function inspectChanged(p,name,previous,{recreated=false,old=false,stopped=false}={}) {
     const rows=JSON.parse(await request(['container','inspect',`${PROJECT}-${name}-1`],p.connection.options,'CHANGED_CONTAINER_INSPECT_FAILED'));
     need(rows.length===1,'CHANGED_CONTAINER_CARDINALITY');const c=rows[0],a=old?{model:p.config.model,selection:p.config.selection}:{model:p.next,selection:p.config.next};
     const image=(recreated?(old?p.before.images:p.candidateImages):p.images)[name];
     validatePublicLlmContainer(c,name,a.model.services[name],image,a.model,{images:old?p.before.images:p.candidateImages,...(p.jwt?{secret:p.jwt.bytes.toString()}: {})},a.selection);assertCommand(c);
     need(id(c.Id)&&c.Image===image.Id&&c.RestartCount===0&&!c.State.OOMKilled&&!c.State.Paused&&!c.State.Dead&&!c.State.Restarting&&!c.State.Error,'CHANGED_CONTAINER_STATE');
-    if(recreated)need(c.Id!==previous.Id,'RECREATE_NOT_PROVEN');else need(equal(control(c),control(previous)),'RETAINED_CONTROL_CHANGED');
+    if(recreated)need(c.Id!==previous?.Id,'RECREATE_NOT_PROVEN');else need(equal(control(c),control(previous)),'RETAINED_CONTROL_CHANGED');
     if(p.mode==='web'&&name==='web'&&recreated&&!old){
       need(p.pending?.settled===true&&p.pending.name==='web'&&p.pending.old===false&&p.pending.previous.Id===previous.Id,'WEB_CANDIDATE_DISPATCH_UNPROVEN');
       need(Date.parse(c.Created)>0&&Date.parse(c.State.StartedAt)>=Date.parse(c.Created)&&c.State.StartedAt!==previous.State.StartedAt,'WEB_CANDIDATE_EPOCH_INVALID');
@@ -804,7 +1098,8 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
       p.webCandidate=c;p.pending.identified=c.Id;
     }
     if(stopped)need(c.State.Running===false&&c.State.Pid===0&&c.State.StartedAt===previous.State.StartedAt,'STOP_NOT_PROVEN');
-    else need(c.State.Running===true&&c.State.Status==='running'&&c.State.Pid>0&&c.State.StartedAt!==previous.State.StartedAt,'START_NOT_PROVEN');
+    else need(c.State.Running===true&&c.State.Status==='running'&&c.State.Pid>0&&c.State.StartedAt!==previous?.State.StartedAt &&
+      (!p.bootstrap || Date.parse(c.Created) > 0 && Date.parse(c.State.StartedAt) >= Date.parse(c.Created)), 'START_NOT_PROVEN');
     return c;
   }
   async function stop(p,name) {
@@ -851,18 +1146,26 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
   }
   async function fenceAdmissions(ctx) {
     const p=contextPlan(ctx);need(p.mode==='app'&&p.phase==='recovery','FENCE_STAGE');p.phase='fencing';p.mutated=true;
-    await stop(p,'web');await stop(p,'api');await waitForIdle(ctx);await stop(p,'worker');
-    p.phase='fenced';save(p,'fenced.json',{writers:['web','api','worker'],drain:p.drain});return {fenced:true};
+    const writers = ['web', 'api', 'worker'];
+    if (p.bootstrap) {
+      await boundary(p);
+      for (const name of [...writers, 'egress']) need(previouslyStopped(p.peers.get(name)), 'BOOTSTRAP_WRITERS_NOT_STOPPED');
+      save(p, 'fenced.json', { writers, previouslyStopped: true });
+    } else {
+      await stop(p,'web');await stop(p,'api');await waitForIdle(ctx);await stop(p,'worker');
+      save(p,'fenced.json',{writers,drain:p.drain});
+    }
+    p.phase='fenced';return {fenced:true};
   }
-  async function backupHelper(p,phase,work,{purpose='backup',image=p.before.images.api}={}) {
+  async function backupHelper(p,phase,work,{purpose='backup',image=p.before.images.api,quotaEnvironment}={}) {
     await boundary(p);const name=`${PROJECT}-llm-${p.nonce}-${phase}`;
     save(p,'helper-'+phase+'-submission.json',{name,image:image.Id,purpose});
-    const helperId=(await request(reservationPublicLlmHelperArguments(name,image.Id,purpose),p.connection.options,'HELPER_CREATE_FAILED')).trim();need(id(helperId),'HELPER_ID');
+    const helperId=(await request(reservationPublicLlmHelperArguments(name,image.Id,purpose,quotaEnvironment),p.connection.options,'HELPER_CREATE_FAILED')).trim();need(id(helperId),'HELPER_ID');
     save(p,'helper-'+phase+'-created.json',{id:helperId});let authority,epoch,latest;
     const check=async state=>{
       guard(p);const expected=[...p.peers.values()],rows=JSON.parse(await request(['container','inspect',helperId,...expected.map(c=>c.Id)],p.connection.options,'HELPER_BATCH_INSPECT_FAILED'));
       need(rows.length===expected.length+1&&new Set(rows.map(c=>c.Id)).size===rows.length,'HELPER_BATCH_CARDINALITY');
-      const c=rows.find(c=>c.Id===helperId);need(c,'HELPER_MISSING');validateReservationPublicLlmHelper(c,name,image,purpose,state);
+      const c=rows.find(c=>c.Id===helperId);need(c,'HELPER_MISSING');validateReservationPublicLlmHelper(c,name,image,purpose,state,quotaEnvironment);
       // Observed helper create/start transition: false -> null; strict policy above permits only these values.
       need([null,false].includes(c.HostConfig.OomKillDisable),'HELPER_OOM_POLICY');
       const ctl=control(c);ctl.HostConfig={...ctl.HostConfig,OomKillDisable:false};
@@ -876,6 +1179,7 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     };
     await check('created');await boundary(p,latest);const created=latest;
     save(p,'helper-'+phase+'-start-submission.json',{id:helperId});
+    if (purpose === 'initialize-b0-llm') p.snapshots.verify();
     const startOutput=await request(['container','start',helperId],p.connection.options,'HELPER_START_FAILED');
     const startObservation=lifecycleObservation(startOutput,created);
     save(p,'helper-'+phase+'-start-observation.json',startObservation);
@@ -906,10 +1210,14 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
   async function snapshot(ctx) {
     const p=contextPlan(ctx);need(p.phase==='fenced','SNAPSHOT_STAGE');
     const directory=join(p.audit,'snapshots');fs.mkdirSync(directory,{mode:0o700});syncDirectory(p.audit);
-    p.snapshots=createAdapterSnapshots({DB:database(),directory,helper:(phase,work)=>backupHelper(p,phase,work),guard:()=>guard(p),record:p.record,
+    p.snapshots=createAdapterSnapshots({DB:database(),directory,
+      helper:(phase,work)=>backupHelper(p,phase,work,p.bootstrap ? { image: p.candidateImages.api } : undefined),guard:()=>guard(p),record:p.record,
       historyVersion:p.historyVersion,migrateHistory:p.historyMigration!=='none',
       cloneUnchangedSnapshots:!p.migration&&!p.authMigration&&p.historyMigration==='none'});
-    p.baseline=await p.snapshots.capture('fenced');assertFourStoreTransition(p.baseline,p.baseline);p.phase='snapshotted';
+    p.baseline=await p.snapshots.capture('fenced');
+    if (p.bootstrap) need(p.baseline.historyVersion === null && p.baseline.llm === null, 'DEPLOY_BOOTSTRAP_STORES');
+    else assertFourStoreTransition(p.baseline,p.baseline);
+    p.phase='snapshotted';
     return {durable:true,attempt:p.nonce,stores:structuredClone(p.baseline)};
   }
   async function qualifyState(ctx) {
@@ -923,7 +1231,14 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     need(p.auth.before===p.baseline.core.auth.logicalSha256&&p.auth.migration===migration,'AUTH_COPY_EXPECTATION');
     const stores=qualifyAdapterStoreCopies({root,DB:database(),directory:dir,environment:p.config.next.environment,baseline:p.baseline,verify:()=>p.snapshots.verify(),migrateHistory:p.historyMigration!=='none'});
     p.expectedHistory=stores.historyProof;
-    p.snapshots.verify();save(p,'qualification.json',{auth:p.auth,...stores,liveMigration:false});p.phase='qualified';return {qualified:true,migration:p.migration,...(p.authMigration?{authMigration:p.authMigration}:{}),historyMigration:p.historyMigration};
+    if (p.bootstrap) {
+      const scratch = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'moduleapi-b0-qualification-'));
+      try { p.bootstrapQualification = initializeB0LlmStores({ directory: scratch, root, selection: p.config.next }); }
+      finally { fs.rmSync(scratch, { recursive: true, force: true }); }
+    }
+    p.snapshots.verify();save(p,'qualification.json',{auth:p.auth,...stores,
+      ...(p.bootstrap ? { llmInitialization: p.bootstrapQualification } : {}),liveMigration:false});p.phase='qualified';
+    return {qualified:true,migration:p.migration,...(p.authMigration?{authMigration:p.authMigration}:{}),historyMigration:p.historyMigration};
   }
   function recoveryFileSet(p) {
     const files=['profile.json','llm-profile.json','compose.images.json','compose.llm-env.json',...(p.config.profile.cve?['compose.cve.json']:[])];
@@ -997,12 +1312,13 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
   }
   async function startService(p,name,{old=false}={}) {
     await boundary(p);const previous=p.peers.get(name),replace=p.targets.includes(name);
+    need(previous || p.bootstrap && BOOTSTRAP_NEW_ROLES.includes(name) && replace && !old, 'SERVICE_ORIGIN_NOT_PROVEN');
     need(replace||cleanStopped(previous),'RESUME_REQUIRES_CLEAN_STOP');
-    if(p.authMigration===AUTH_CHAT_CONSENT_MIGRATION&&['api','web'].includes(name))p.snapshots.verify();
-    save(p,(old?'restore-':'start-')+name+'-submission.json',{role:name,previous:previous.Id,image:(old?p.before.images:p.candidateImages)[name].Id,recreate:replace});
+    save(p,(old?'restore-':'start-')+name+'-submission.json',{role:name,previous:previous?.Id??null,image:(old?p.before.images:p.candidateImages)[name].Id,recreate:replace&&!!previous});
+    if ((p.bootstrap || p.authMigration === AUTH_CHAT_CONSENT_MIGRATION) && ['api', 'web'].includes(name)) p.snapshots.verify();
     p.pending={name,previous,old,settled:false};let resumeObservation;
-    if(replace){const recipePath=old?p.oldRecipe:p.newRecipe;
-      await request(compose(p,recipePath,['up','-d','--no-deps','--no-build','--pull','never','--force-recreate',name]),
+    if(replace){const recipePath=old?p.oldRecipe:p.startRecipe??p.newRecipe;
+      await request(compose(p,recipePath,['up','-d','--no-deps','--no-build','--pull','never',...(previous ? ['--force-recreate'] : []),name]),
         {...p.connection.options,env:{...p.connection.options.env,SCAN_JWT_SECRET:p.jwt?.bytes.toString()??CONFIG_SECRET}},'SERVICE_RECREATE_FAILED',120000);
     }else {
       const output=await request(['container','start',previous.Id],p.connection.options,'SERVICE_RESUME_FAILED');
@@ -1021,6 +1337,59 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     p.peers.set(name,current);if(replace){p.images[name]=(old?p.before.images:p.candidateImages)[name];p.authorities.set(name,{model:old?p.config.model:p.next,selection:old?p.config.selection:p.config.next});}
     p.pending=null;save(p,(old?'restore-':'start-')+name+'-complete.json',{role:name,id:current.Id,image:current.Image,startedAt:current.State.StartedAt});await boundary(p);
     if(['api','worker'].includes(name)){await ready(p,name);if(name==='api')p.apiReady=true;}
+  }
+  async function createBootstrapNetworks(p) {
+    for (const [name, spec] of Object.entries(p.next.networks)) {
+      if (Object.hasOwn(p.config.model.networks, name)) continue;
+      await boundary(p);
+      const record = `bootstrap-network-${name.replaceAll('_', '-')}`;
+      save(p, `${record}-submission.json`, { name: spec.name, internal: Boolean(spec.internal) });
+      const created = (await request(['network', 'create', '--driver', 'bridge', ...(spec.internal ? ['--internal'] : []),
+        '--label', `${LABEL}=v1`, '--label', `com.docker.compose.project=${PROJECT}`, '--label', `com.docker.compose.network=${name}`,
+        spec.name], p.connection.options, 'BOOTSTRAP_NETWORK_CREATE_FAILED')).trim();
+      need(id(created), 'BOOTSTRAP_NETWORK_ID');
+      const rows = JSON.parse(await request(['network', 'inspect', created], p.connection.options, 'NETWORK_INSPECT_FAILED'));
+      need(rows.length === 1 && rows[0].Name === spec.name && rows[0].Id === created, 'BOOTSTRAP_NETWORK_ID');
+      p.bootstrapNetworks.set(name, rows[0]);
+      await boundary(p);
+      save(p, `${record}-complete.json`, { name: spec.name, id: created });
+    }
+  }
+  async function forwardBootstrap(p) {
+    await boundary(p);
+    await checkBootstrapProvisioner(p.connection);
+    p.snapshots.verify();
+    need(p.bootstrapQualification?.empty === true && p.baseline.llm === null &&
+      [...p.peers.values()].every(previouslyStopped), 'BOOTSTRAP_INITIALIZATION_SCOPE');
+    const phase = 'initialize-b0-llm';
+    const quotaEnvironment = Object.fromEntries(Object.entries(p.config.next.environment).filter(([name]) => name.startsWith('LLM_QUOTA_')));
+    save(p, 'bootstrap-initialization-intent.json', {
+      baseline: p.baseline, candidateImage: p.candidateImages.api.Id, qualification: p.bootstrapQualification,
+    });
+    const llm = await backupHelper(p, phase, async (_id, _dispatch, check, receipt) => {
+      await check();
+      need(plain(receipt) && equal(Object.keys(receipt).sort(), ['historyVersion','llm','quotaPolicyVersion','ready']) &&
+        receipt.ready === true && receipt.historyVersion === 5 && receipt.quotaPolicyVersion === p.bootstrapQualification.quotaPolicyVersion &&
+        plain(receipt.llm) && equal(Object.keys(receipt.llm).sort(), ['history','quota']) && Object.values(receipt.llm).every(id),
+      'BOOTSTRAP_INITIALIZATION_RECEIPT');
+      return receipt.llm;
+    }, { purpose: phase, image: p.candidateImages.api, quotaEnvironment });
+    save(p, 'bootstrap-initialization-complete.json', { historyVersion: 5, llm });
+    await createBootstrapNetworks(p);
+    for (const name of ['egress', ...BOOTSTRAP_NEW_ROLES, 'worker']) await startService(p, name);
+    const baseline = await p.snapshots.capture('before-api');
+    need(equal(baseline.core, p.baseline.core) && baseline.historyVersion === 5 && equal(baseline.llm, llm),
+      'BOOTSTRAP_INITIALIZED_STORES_MISMATCH');
+    verifyB0LlmSnapshot({ DB: database(), directory: join(p.audit, 'snapshots/before-api'), verify: () => p.snapshots.verify() });
+    p.bootstrapBaseline = baseline;
+    await checkBootstrapProvisioner(p.connection);
+    await startService(p, 'api');
+    p.after = await p.snapshots.capture('after-api');
+    assertFourStoreTransition(baseline, p.after, p.auth);
+    save(p, 'preservation.json', {
+      version: 2, firstPublication: 'moduleapi-v7', before: p.baseline, initialized: baseline, after: p.after, auth: p.auth, allFourStores: true,
+    });
+    await startService(p, 'web');
   }
   async function switchServices(ctx) {
     const p=contextPlan(ctx);need(ctx.recovery?.attempt===p.nonce,'RECOVERY_NOT_OWNED');
@@ -1043,7 +1412,8 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
         save(p,'history-migration-complete.json',{version:1,proof,candidateImage:p.candidateImages.api.Id,before:p.baseline,after});
         await checkpointPrestart(p);
       }
-      await forwardApp(p);
+      if (p.bootstrap) await forwardBootstrap(p);
+      else await forwardApp(p);
     }p.phase='switched';return {switched:true};
   }
   async function forwardApp(p) {
@@ -1075,24 +1445,39 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     if(p.targetAuthVersion===5&&p.targets.includes('web')&&ctx.target==='candidate')probes.push(['/api/v1/auth/chat-consent',401]);
     for(const [path,status]of probes){
       guard(p);const r=await http(ORIGIN+path,{redirect:'error',signal:AbortSignal.timeout(5000)});await r.body?.cancel();need(r.status===status,'HTTP_READINESS_FAILED');}
-    if(p.mode==='app'){p.snapshots.verify();assertFourStoreTransition(p.postMigration??p.baseline,p.after,p.auth);}await boundary(p);
+    if(p.mode==='app'){p.snapshots.verify();assertFourStoreTransition(p.bootstrapBaseline??p.postMigration??p.baseline,p.after,p.auth);}await boundary(p);
     p.healthTarget=ctx.target;p.phase=ctx.target==='old'?'restored-healthy':'healthy';return {healthy:true};
   }
   async function publishReceipt(ctx) {
     const p=contextPlan(ctx);need(p.phase==='healthy'&&ctx.publishAttempted===true&&ctx.receipt?.historyMigration===p.historyMigration&&ctx.receipt.authMigration===p.authMigration,'PUBLICATION_STAGE');await boundary(p);
-    if(p.mode==='app'){p.snapshots.verify();assertFourStoreTransition(p.postMigration??p.baseline,p.after,p.auth);}
+    if(p.mode==='app'){p.snapshots.verify();assertFourStoreTransition(p.bootstrapBaseline??p.postMigration??p.baseline,p.after,p.auth);}
     p.phase='publishing';
     const pins={services:Object.fromEntries([...p.peers].map(([name,c])=>[name,{image:c.Image}]))};
     const outputs=[['compose.images.json',pins],...(p.mode==='app'?[['compose.llm-env.json',publicLlmEnvironmentOverlay(p.config.next)],['llm-profile.json',p.config.next]]:[])];
     save(p,'publication-submission.json',{version:2,targets:outputs.map(([name])=>name),pins,referenceCustody:p.referenceCustody});
     for(const [name,value]of outputs){guard(p);const path=join(root,STATE,name),pending=join(root,STATE,'.adapter-pending-'+name);
-      need(!exists(pending),'PUBLICATION_PENDING_PRESENT');writeExclusive(pending,JSON.stringify(value),0o600);fs.renameSync(pending,path);syncDirectory(join(root,STATE));
+      const bytes = Buffer.from(JSON.stringify(value));
+      need(!exists(pending),'PUBLICATION_PENDING_PRESENT');writeExclusive(pending,bytes,0o600);
+      const staged = p.bootstrap ? captureFile(pending) : null;
+      if (staged) need(staged.bytes.equals(bytes), 'BOOTSTRAP_PUBLICATION_FILE_CHANGED');
+      if (p.bootstrap && name !== 'compose.images.json') {
+        fs.linkSync(pending, path);
+        fs.unlinkSync(pending);
+      } else fs.renameSync(pending,path);
+      syncDirectory(join(root,STATE));
       // Rebind just this intentional replacement; all other protected files keep their original byte fences.
-      p.config.rebind(name);
+      p.config.rebind(name, staged);
     }
-    p.config=loadConfiguration(root,home,false);need(equal(p.config.selection,p.nextSelection??p.authorities.get('api').selection),'PUBLISHED_SELECTION_MISMATCH');
-    await boundary(p);need(ctx.receipt?.healthy===true&&typeof ctx.receipt.verified==='boolean'&&Number.isFinite(Date.parse(ctx.receipt.completedAt)),'RECEIPT_INVALID');
+    const originConfig = p.config;
+    const publishedConfig = loadConfiguration(root,home,false);
+    need(equal(publishedConfig.pins, pins), 'PUBLISHED_PINS_MISMATCH');
+    need(equal(publishedConfig.selection,p.nextSelection??p.authorities.get('api').selection),'PUBLISHED_SELECTION_MISMATCH');
+    p.config = p.bootstrap ? { ...publishedConfig, verify() { originConfig.verify(); publishedConfig.verify(); } } : publishedConfig;
+    await boundary(p);
+    if (p.bootstrap) p.snapshots.verify();
+    need(ctx.receipt?.healthy===true&&typeof ctx.receipt.verified==='boolean'&&Number.isFinite(Date.parse(ctx.receipt.completedAt)),'RECEIPT_INVALID');
         save(p,'published.json',{version:2,project:PROJECT,nonce:p.nonce,mode:p.mode,services:p.targets,interruptedServices:p.token.interruptedServices,referenceCustody:p.referenceCustody,...(p.candidateReuse?{candidateReuse:p.candidateReuse.source,reuseOrigin:p.candidateReuse.origin}:{}),
+          ...(p.bootstrap ? { firstPublication: 'moduleapi-v7' } : {}),
           migration:p.migration,...(p.authMigration===AUTH_CHAT_CONSENT_MIGRATION?{authMigration:p.authMigration}:{}),historyMigration:p.historyMigration,
           historyProof:p.historyProof??null,verified:ctx.receipt.verified,healthy:true,completedAt:ctx.receipt.completedAt,pins,stores:p.after??null});p.phase='published';return {published:true};
   }
@@ -1141,9 +1526,12 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     const hasCandidates=Object.keys(p?.candidates??{}).length>0;
     const referenceCustody=hasCandidates?p.referenceCustody:null;
     const refs=hasCandidates?custodyCompletionReferences(referenceCustody,state.nonce,p.candidates):{references:[],borrowedReferences:[]};
-    const complete={version:referenceCustody?.version===2?4:3,project:PROJECT,nonce:state.nonce,...(p?.candidateReuse?{candidateReuse:p.candidateReuse.source,reuseOrigin:p.candidateReuse.origin}:{}),outcome:p?.phase==='published'?'published':p?.phase==='restored-healthy'?'old-restored':'pre-mutation-aborted',...refs,referenceCustody,evidence:evidenceIndex(state.audit,checkHistoryDeadline)};
+    const evidence = evidenceIndex(state.audit, checkHistoryDeadline);
+    if (p?.bootstrap) p.snapshots?.verifyEvidence(evidence);
+    const complete={version:referenceCustody ? referenceCustody.version + 2 : 3,project:PROJECT,nonce:state.nonce,...(p?.candidateReuse?{candidateReuse:p.candidateReuse.source,reuseOrigin:p.candidateReuse.origin}:{}),outcome:p?.phase==='published'?'published':p?.phase==='restored-healthy'?'old-restored':'pre-mutation-aborted',...refs,referenceCustody,evidence};
     completionReferences(complete,state.nonce);state.record('complete.json',complete);
     ownedLease(ctx.lease);need(!exists(join(state.audit,'operation.lock')),'LOCK_ARCHIVE_COLLISION');
+    if (p?.bootstrap) p.snapshots?.verifyEvidence(evidence);
     fs.renameSync(state.lock.path,join(state.audit,'operation.lock'));syncDirectory(state.audit);syncDirectory(join(root,STATE));state.released=true;leaseDeadline=null;engineJournal=null;return {released:true};
   }
   async function readRecovery(options, supervisor = null) {
@@ -1362,13 +1750,14 @@ export function createDeployAdapter({ root = ROOT, home = homedir(), run = runIs
     },
   },options);
   const methods={acquireLock:acquire,releaseLock:release,
-    preflight:ctx=>prepare({mode:ctx.mode,services:ctx.services,lease:ctx.lease,upgradeOperations:ctx.options?.upgradeOperations,migrateHistoryV4ToV5:ctx.options?.migrateHistoryV4ToV5,migrate:ctx.options?.migrate}),
+    preflight:ctx=>prepare({mode:ctx.mode,services:ctx.services,lease:ctx.lease,upgradeOperations:ctx.options?.upgradeOperations,migrateHistoryV4ToV5:ctx.options?.migrateHistoryV4ToV5,migrate:ctx.options?.migrate,bootstrapModuleApi:ctx.options?.bootstrapModuleApi}),
     build:ctx=>{const p=contextPlan(ctx);
       if(p.authMigration===AUTH_CHAT_CONSENT_MIGRATION)need(p.authConsent===true&&ctx.options?.migrate===true,'AUTH_CHAT_CONSENT_MIGRATION_NOT_AUTHORIZED');
       return buildCandidate(ctx.plan);},validateCandidate:validate,
     verify:async ctx=>{const p=contextPlan(ctx);need(p.phase==='validated','VERIFY_STAGE');await stable(p);return {valid:true};},
     waitForIdle,prepareRecovery,fenceAdmissions,snapshot,qualifyState,switchServices,health,publishReceipt,restoreOld};
   return Object.freeze({capabilities:()=>DEPLOY_ADAPTER_CAPABILITIES,status:bounded(status,120000),prepare:bounded(prepare,300000),
+      planModuleApiBootstrap:bounded(planModuleApiBootstrap,120000),
       exactForward432:bounded(exactForward432,1800000),
       exactForwardAf1327:bounded(exactForwardAf1327,1800000),
     planRecovery:bounded(planRecovery,300000),applyRecovery:bounded(applyRecovery,1800000),
@@ -1387,6 +1776,7 @@ export async function createAdapter(options = {}) {
     try { return await work(); } catch (error) {
       const { code } = deployAdapterDiagnostic(error);
       const mapped = code === 'SHARED_OPERATION_HOLD' ? 'DEPLOY_LOCKED' :
+        BOOTSTRAP_ERRORS.has(code) ? code :
         code === 'DISK_HEADROOM' ? 'DEPLOY_DISK_HEADROOM' :
         ['RUNTIME_CHANGED_DURING_BUILD','PRELOCK_ADMISSION_CHANGED'].includes(code) ? 'DEPLOY_IDENTITY' :
         PRELOCK_WORKER_ERRORS.has(code) ? 'DEPLOY_WORKER_NOT_READY' :
@@ -1402,7 +1792,9 @@ export async function createAdapter(options = {}) {
     waitForIdle:'DRAIN',prepareRecovery:'RECOVERY',fenceAdmissions:'FENCE',snapshot:'SNAPSHOT',qualifyState:'QUALIFY',switchServices:'SWITCH',health:'HEALTH',publishReceipt:'RECEIPT',restoreOld:'RESTORE'};
   return Object.freeze({
     async status() {return translate(async()=>{const r=await adapter.status();return {ready:r.services.filter(c=>!c.name.endsWith('volume-init')).every(c=>c.healthy),locked:r.hold};},'DEPLOY_STATUS');},
-    ...Object.fromEntries(Object.entries(codes).map(([name,code])=>[name,ctx=>translate(()=>adapter[name](ctx),'DEPLOY_'+code)])),
+    planModuleApiBootstrap:()=>translate(adapter.planModuleApiBootstrap,'DEPLOY_BOOTSTRAP_ORIGIN'),
+    ...Object.fromEntries(Object.entries(codes).map(([name,code])=>[name,ctx=>translate(()=>adapter[name](ctx),
+      ctx?.options?.bootstrapModuleApi && ['acquireLock', 'preflight'].includes(name) ? 'DEPLOY_BOOTSTRAP_ORIGIN' : 'DEPLOY_'+code)])),
   });
 }
 export default createDeployAdapter;

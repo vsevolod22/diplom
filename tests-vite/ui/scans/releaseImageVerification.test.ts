@@ -76,7 +76,7 @@ describe('release image matching', () => {
         row({ scanId: 'newest-exact', state: 'partial' }),
         row({ scanId: 'older-exact' }),
       ]),
-    ).toMatchObject([{ kind: 'exact', scanId: 'newest-exact' }]);
+    ).toMatchObject([{ kind: 'exact', scanId: 'newest-exact', state: 'partial' }]);
   });
 
   it('identifies other platforms only for the exact repository and full digest, without folding variants', () => {
@@ -103,7 +103,7 @@ describe('release image matching', () => {
   it.each(['completed', 'partial', 'failed', 'cancelled'] as const)(
     'treats %s as a saved report, not a quality verdict',
     (state) => {
-      expect(match(input, [row({ state })])).toMatchObject([{ kind: 'exact', scanId: 'report' }]);
+      expect(match(input, [row({ state })])).toMatchObject([{ kind: 'exact', scanId: 'report', state }]);
     },
   );
 

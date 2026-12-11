@@ -3,15 +3,16 @@ import { closeSync, constants, existsSync, fsyncSync, lstatSync, openSync, realp
 import { basename, dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { HttpException } from '@nestjs/common';
-import { HISTORY, bytes, emptyHistoryHead, hashValue, historyCapacity, historyConflict, historyUnavailable, isId, historyProjection, validateHead,
+import { HISTORY, SOURCE_HISTORY_NAMESPACE, bytes, emptyHistoryHead, hashValue, historyCapacity, historyConflict, historyUnavailable, isId, historyProjection, validateHead,
   type Decision, type HistoryHead, type Pending, type Turn, type ChatReply } from './history-contract.js';
 import type { SummaryValidationPolicy } from './provider-runtime-contract.js';
 import type { ReportContext } from './report-context.js';
-import { SUMMARY_STORAGE, decodeSummaryRecord, summaryRecordHash, summaryRecordMatches, validateStoredSummary,
+import { SUMMARY_STORAGE, decodeSummaryRecord, storedSourceFindingId, summaryRecordHash, summaryRecordMatches, summaryStorageScope, validateStoredSummary,
   type SummaryRow } from './summary-record.js';
 import type { SummaryResponse } from './summary-result-cache.js';
 import { HISTORY_OWNER_CAPACITY, assertOwnerCapacity, historyOccupancy } from './history-capacity.js';
 import { SUMMARY_RESERVATION_MAX_MS, decodeSummarySlot, padSummary, summaryReservationContent } from './summary-reservation.js';
+import { GITHUB_FULL_SUMMARY_SELECTOR, isGitHubSummarySelector } from './github-summary-context.js';
 
 const APPLICATION = 1145655602;
 export const HISTORY_SCHEMA_VERSION = 5;
@@ -184,7 +185,7 @@ export class HistoryStore {
   private decodeSummary(row: SummaryRow): ReturnType<typeof decodeSummarySlot> {
     if (this.schemaVersion() === HISTORY_SCHEMA_VERSION) return decodeSummarySlot(row);
     const record = decodeSummaryRecord(row);
-    return { scanId: record.value.scanId, record };
+    return { scanId: record.value.scanId, sourceFindingId: storedSourceFindingId(record.value), record };
   }
   private validateSummaryRows(): void {
     this.summarySafety();
@@ -214,7 +215,10 @@ export class HistoryStore {
     if (size > SUMMARY_STORAGE.entryBytes || !old && totals.entries >= SUMMARY_STORAGE.entries ||
         totals.bytes - (old ? Buffer.byteLength(old.content) : 0) + size > SUMMARY_STORAGE.bytes) return historyCapacity();
     const rows = (this.db.prepare('SELECT scope,content,content_hash FROM llm_summary').all() as SummaryRow[])
-      .map(row => ({ scope: row.scope, scanId: this.decodeSummary(row).scanId, bytes: Buffer.byteLength(row.content) }));
+      .map(row => {
+        const { scanId, sourceFindingId } = this.decodeSummary(row);
+        return { scope: row.scope, scanId, sourceFindingId, bytes: Buffer.byteLength(row.content) };
+      });
     assertOwnerCapacity(owner, scope, size, rows,
       { entries: HISTORY_OWNER_CAPACITY.summaries, bytes: HISTORY_OWNER_CAPACITY.summaryBytes });
   }
@@ -232,12 +236,12 @@ export class HistoryStore {
   }
   // This is a capacity hold, not a quota/receipt. Only explicit same-scope
   // acquisition may reclaim an expired hold; GET/startup never perform recovery.
-  reserveSummary(owner: string, scanId: string, deadline: number): string {
+  reserveSummary(owner: string, scanId: string, deadline: number, sourceFindingId?: string): string {
     return this.transaction(() => {
       this.reservationSafety();
       const now = Date.now();
       if (!Number.isSafeInteger(deadline) || deadline <= now || deadline > now + SUMMARY_RESERVATION_MAX_MS) return historyConflict();
-      const scope = this.key(owner, scanId);
+      const scope = this.summaryKey(owner, scanId, sourceFindingId);
       let old = this.summaryRow(scope);
       const reservation = old && this.decodeSummary(old).reservation;
       if (reservation) {
@@ -247,30 +251,32 @@ export class HistoryStore {
       }
       this.summaryCapacity(owner, scope, SUMMARY_STORAGE.entryBytes);
       const id = randomUUID();
-      this.upsertSummary(scope, summaryReservationContent(id, scanId, deadline, old?.content ?? null));
-      this.requireSummaryReservation(scope, scanId, id);
+      this.upsertSummary(scope, summaryReservationContent(id, scanId, deadline, old?.content ?? null, sourceFindingId));
+      this.requireSummaryReservation(scope, scanId, id, sourceFindingId);
       return id;
     });
   }
-  private requireSummaryReservation(scope: string, scanId: string, id: string): void {
+  private requireSummaryReservation(scope: string, scanId: string, id: string, sourceFindingId?: string): void {
     this.reservationSafety();
     const row = this.summaryRow(scope), reservation = row && this.decodeSummary(row).reservation;
-    if (!isId(id) || !reservation || reservation.scanId !== scanId || reservation.id !== id || reservation.deadline <= Date.now()) return historyConflict();
+    if (!isId(id) || !reservation || reservation.scanId !== scanId || reservation.sourceFindingId !== sourceFindingId ||
+        reservation.id !== id || reservation.deadline <= Date.now()) return historyConflict();
   }
-  guardSummaryReservation(owner: string, scanId: string, id: string, action: () => void): void {
+  guardSummaryReservation(owner: string, scanId: string, id: string, action: () => void, sourceFindingId?: string): void {
     this.transaction(() => {
-      this.requireSummaryReservation(this.key(owner, scanId), scanId, id);
+      this.requireSummaryReservation(this.summaryKey(owner, scanId, sourceFindingId), scanId, id, sourceFindingId);
       const result: unknown = action();
       if (result !== undefined) return historyUnavailable();
     });
   }
-  releaseSummary(owner: string, scanId: string, id: string): void {
+  releaseSummary(owner: string, scanId: string, id: string, sourceFindingId?: string): void {
     this.transaction(() => {
       this.reservationSafety();
-      const scope = this.key(owner, scanId), row = this.summaryRow(scope);
+      const scope = this.summaryKey(owner, scanId, sourceFindingId), row = this.summaryRow(scope);
       const reservation = row && this.decodeSummary(row).reservation;
       // Late cleanup cannot erase a committed result or somebody else's token.
-      if (reservation?.id === id && reservation.scanId === scanId) this.restoreSummary(scope, reservation.previous);
+      if (reservation?.id === id && reservation.scanId === scanId && reservation.sourceFindingId === sourceFindingId)
+        this.restoreSummary(scope, reservation.previous);
     });
   }
   // Exercise the real main-DB allocation, including row/index/overflow pages,
@@ -289,7 +295,8 @@ export class HistoryStore {
   readSummary(owner: string, report: ReportContext, policy: SummaryValidationPolicy): SummaryResponse | undefined {
     return this.transaction(() => {
       this.summarySafety();
-      const scope = this.key(owner, report.scanId);
+      const scope = this.summaryKey(owner, report.scanId, report.sourceSelection === 'all'
+        ? GITHUB_FULL_SUMMARY_SELECTOR : report.scope === undefined ? undefined : report.findings[0]?.findingId);
       const row = this.db.prepare('SELECT scope,content,content_hash FROM llm_summary WHERE scope=?').get(scope) as SummaryRow | undefined;
       if (!row) return undefined;
       const record = this.decodeSummary(row).record;
@@ -299,13 +306,14 @@ export class HistoryStore {
   }
   writeSummary(owner: string, report: ReportContext, policy: SummaryValidationPolicy, value: unknown, reservationId?: string): SummaryResponse {
     const validated = validateStoredSummary(value, report, policy);
-    const scope = this.key(owner, report.scanId);
+    const sourceFindingId = storedSourceFindingId(validated);
+    const scope = this.summaryKey(owner, report.scanId, sourceFindingId);
     const content = JSON.stringify({ version: SUMMARY_STORAGE.version, policyVersion: policy.version, value: validated });
     const stored = reservationId === undefined ? content : padSummary(content);
     this.transaction(() => {
       this.reservationSafety();
       if (reservationId !== undefined) {
-        this.requireSummaryReservation(scope, report.scanId, reservationId);
+        this.requireSummaryReservation(scope, report.scanId, reservationId, sourceFindingId);
         const row = this.summaryRow(scope)!;
         const deadline = this.decodeSummary(row).reservation!.deadline;
         // Consume only the already admitted equal-size row. No second capacity
@@ -332,9 +340,15 @@ export class HistoryStore {
     }
     return validated;
   }
-  private key(owner: string, scanId: string) {
-    if (!/^[a-f0-9]{32}$/.test(owner) || !isId(scanId)) return historyUnavailable();
-    return hashValue([owner, scanId]);
+  private key(owner: string, scanId: string, namespace?: string) {
+    if (!/^[a-f0-9]{32}$/.test(owner) || !isId(scanId) ||
+        namespace !== undefined && namespace !== SOURCE_HISTORY_NAMESPACE) return historyUnavailable();
+    return hashValue(namespace === undefined ? [owner, scanId] : [owner, scanId, namespace]);
+  }
+  private summaryKey(owner: string, scanId: string, sourceFindingId?: string) {
+    if (sourceFindingId === undefined) return this.key(owner, scanId);
+    if (!/^[a-f0-9]{32}$/.test(owner) || !isId(scanId) || !isGitHubSummarySelector(sourceFindingId)) return historyUnavailable();
+    return summaryStorageScope(owner, scanId, sourceFindingId);
   }
   private decode(row: Row): HistoryHead {
     if (typeof row.content !== 'string' || Buffer.byteLength(row.content) > HISTORY.scopeBytes) return historyUnavailable();
@@ -354,11 +368,13 @@ export class HistoryStore {
   }
   // Reads and publication/dedup guards never materialize a missing scope. Existing
   // persisted empty heads keep their original epoch/revision, including after reopen.
-  readSnapshot(owner: string, scanId: string): HistoryHead { return this.transaction(() => this.read(this.key(owner, scanId))); }
-  snapshot(owner: string, scanId: string): HistoryHead { return this.readSnapshot(owner, scanId); }
-    guardHead<T>(owner: string, scanId: string, epoch: string, revision: number, action: () => T): T {
+  readSnapshot(owner: string, scanId: string, namespace?: string): HistoryHead {
+    return this.transaction(() => this.read(this.key(owner, scanId, namespace)));
+  }
+  snapshot(owner: string, scanId: string, namespace?: string): HistoryHead { return this.readSnapshot(owner, scanId, namespace); }
+    guardHead<T>(owner: string, scanId: string, epoch: string, revision: number, action: () => T, namespace?: string): T {
       return this.transaction(() => {
-        this.expected(this.read(this.key(owner, scanId)), epoch, revision);
+        this.expected(this.read(this.key(owner, scanId, namespace)), epoch, revision);
         const result = action();
         if (result && typeof result === 'object' && 'then' in result) return historyUnavailable();
         return result;
@@ -389,17 +405,19 @@ export class HistoryStore {
   private expected(head: HistoryHead, epoch: string, revision: number) {
     if (head.epoch !== epoch || head.revision !== revision) return historyConflict();
   }
-  duplicate(owner: string, scanId: string, mutationId: string, matches?: (record: Turn | Decision, head: HistoryHead) => boolean) {
+  duplicate(owner: string, scanId: string, mutationId: string,
+    matches?: (record: Turn | Decision, head: HistoryHead) => boolean, namespace?: string) {
     return this.transaction(() => {
-      const head = this.read(this.key(owner, scanId));
+      const head = this.read(this.key(owner, scanId, namespace));
       const record = [...head.turns, ...head.decisions].find(t => t.mutationId === mutationId);
       if (record && matches && !matches(record, head)) return historyConflict();
       return record ? { duplicate: true as const, id: record.id, state: 'state' in record ? record.state : 'completed', epoch: head.epoch, revision: head.revision } : null;
     });
   }
-  begin(owner: string, scanId: string, epoch: string, revision: number, turn: Turn, pending: Pending): HistoryHead {
+  begin(owner: string, scanId: string, epoch: string, revision: number, turn: Turn, pending: Pending,
+    namespace?: string): HistoryHead {
     return this.transaction(() => {
-      const scope = this.key(owner, scanId), head = this.read(scope); this.expected(head, epoch, revision);
+      const scope = this.key(owner, scanId, namespace), head = this.read(scope); this.expected(head, epoch, revision);
       if (turn.report.scanId !== scanId || head.pending || [...head.turns, ...head.decisions].some(t => t.mutationId === turn.mutationId)) return historyConflict();
       const refs = head.turns.reduce((n, t) => n + (t.reply?.sources.length ?? 0), 0) + head.decisions.reduce((n, d) => n + d.sources.length, 0);
       if (head.turns.length >= HISTORY.turns || refs + HISTORY.citations > HISTORY.references) return historyCapacity();
@@ -414,41 +432,46 @@ export class HistoryStore {
       return head;
     });
   }
-  decision(owner: string, scanId: string, epoch: string, revision: number, entry: Decision): HistoryHead {
+  decision(owner: string, scanId: string, epoch: string, revision: number, entry: Decision,
+    namespace?: string): HistoryHead {
     return this.transaction(() => {
-      const scope = this.key(owner, scanId), head = this.read(scope); this.expected(head, epoch, revision);
+      const scope = this.key(owner, scanId, namespace), head = this.read(scope); this.expected(head, epoch, revision);
       if (entry.report.scanId !== scanId || head.pending || [...head.turns, ...head.decisions].some(t => t.mutationId === entry.mutationId)) return historyConflict();
       if (head.decisions.length >= HISTORY.decisions) return historyCapacity();
       head.decisions.push(entry); this.advance(head); this.admitHistory(owner, scope, head);
       this.update(scope, head, revision); return head;
     });
   }
-  guardPending<T>(owner: string, scanId: string, epoch: string, revision: number, pendingId: string, action: (head: HistoryHead) => T): T {
+  guardPending<T>(owner: string, scanId: string, epoch: string, revision: number, pendingId: string,
+    action: (head: HistoryHead) => T, namespace?: string): T {
     return this.transaction(() => {
-      const head = this.read(this.key(owner, scanId)); this.expected(head, epoch, revision);
+      const head = this.read(this.key(owner, scanId, namespace)); this.expected(head, epoch, revision);
       if (head.pending?.id !== pendingId || head.pending.deadline <= Date.now()) return historyConflict();
       const result = action(head);
       if (result && typeof result === 'object' && 'then' in result) return historyUnavailable();
       return result;
     });
   }
-  associate(owner: string, scanId: string, epoch: string, revision: number, pendingId: string, reservation: string) {
+  associate(owner: string, scanId: string, epoch: string, revision: number, pendingId: string, reservation: string,
+    namespace?: string) {
     return this.guardPending(owner, scanId, epoch, revision, pendingId, head => {
       if (head.pending!.reservation) return historyConflict();
-      head.pending!.reservation = reservation; this.update(this.key(owner, scanId), head, revision);
-    });
+      head.pending!.reservation = reservation; this.update(this.key(owner, scanId, namespace), head, revision);
+    }, namespace);
   }
-  finish(owner: string, scanId: string, epoch: string, revision: number, pendingId: string, reply: ChatReply) {
+  finish(owner: string, scanId: string, epoch: string, revision: number, pendingId: string, reply: ChatReply,
+    namespace?: string) {
     return this.guardPending(owner, scanId, epoch, revision, pendingId, head => {
       const turn = head.turns.find(t => t.id === pendingId)!; turn.state = 'completed'; turn.reply = reply;
       head.pending = null; this.advance(head);
-            const scope = this.key(owner, scanId); this.db.prepare('DELETE FROM history_completion_space WHERE scope=?').run(scope);
+            const scope = this.key(owner, scanId, namespace); this.db.prepare('DELETE FROM history_completion_space WHERE scope=?').run(scope);
             this.update(scope, head, revision); return head;
-    });
+    }, namespace);
   }
-  fail(owner: string, scanId: string, epoch: string, pendingId: string, state: 'failed' | 'cancelled' | 'interrupted') {
+  fail(owner: string, scanId: string, epoch: string, pendingId: string,
+    state: 'failed' | 'cancelled' | 'interrupted', namespace?: string) {
     return this.transaction(() => {
-      const scope = this.key(owner, scanId), head = this.read(scope);
+      const scope = this.key(owner, scanId, namespace), head = this.read(scope);
       if (head.epoch !== epoch || head.pending?.id !== pendingId) return false;
       const revision = head.revision; head.turns.find(t => t.id === pendingId)!.state = state; head.pending = null;
       this.advance(head); this.db.prepare('DELETE FROM history_completion_space WHERE scope=?').run(scope);

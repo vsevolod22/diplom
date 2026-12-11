@@ -19,10 +19,10 @@ export function syntheticOpenAiDeployment() {
       LLM_QUOTA_BUSY_MS: '1000', LLM_QUOTA_CLEANUP_BATCH: '256',
     } };
 }
-export function syntheticModuleApiDeployment() {
+export function syntheticModuleApiDeployment(model = 'gpt-5.4-mini') {
   const openai = syntheticOpenAiDeployment();
   const environment = Object.fromEntries(Object.entries(openai.environment).filter(([key]) => key.startsWith('LLM_QUOTA_')));
-  Object.assign(environment, { LLM_PROVIDER: 'moduleapi', MODULEAPI_MODEL: 'gpt-5.4-mini', MODULEAPI_ENABLED: 'true',
+  Object.assign(environment, { LLM_PROVIDER: 'moduleapi', MODULEAPI_MODEL: model, MODULEAPI_ENABLED: 'true',
     MODULEAPI_ROUTING_APPROVED: 'true', MODULEAPI_RETENTION: 'unknown', MODULEAPI_POLICY_REVISION: 'synthetic-moduleapi-policy',
     MODULEAPI_ACCOUNTING_REVISION: 'synthetic-moduleapi-accounting', MODULEAPI_MONETARY_LIMIT: 'uncapped',
     // Deliberately distinct synthetic rates, not a provider tariff or approved operator configuration.

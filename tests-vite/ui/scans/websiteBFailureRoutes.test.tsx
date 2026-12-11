@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { lazy, Suspense } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Link, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SiteLayout } from '../../../src/widgets/layout/SiteLayout';
@@ -56,16 +56,19 @@ it('B1/B4 rejects malformed optional evidence without dropping 429 cooldown or e
 it('B4 unknown public route renders real404 without fetching private scan history', async () => {
   const fetcher = vi.fn(() => { throw Error('unexpected API'); }); vi.stubGlobal('fetch', fetcher);
   render(<MemoryRouter initialEntries={['/does-not-exist']}><ScanRoutes /></MemoryRouter>);
-  expect(await screen.findByRole('heading', { name: 'Здесь нет такой страницы' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'Страница не найдена' })).toBeVisible();
   expect(document.title).toContain('Страница не найдена'); expect(fetcher).not.toHaveBeenCalled();
 });
-it('B4 lazy chunk rejection is safe, recoverable and does not echo raw exception or auto-replay', async () => {
+it.each([
+  ['/', 'Мои проверки', '/scans'],
+  ['/scans', 'На главную', '/'],
+])('B4 lazy chunk rejection on %s is recoverable without exposing the exception or replaying requests', async (path, label, href) => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const Broken = lazy(async () => { throw Error('PRIVATE_CHUNK_PATH_TOKEN'); });
   const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
-  render(<MemoryRouter><RouteErrorBoundary><Suspense fallback={<p>Loading</p>}><Broken /></Suspense></RouteErrorBoundary></MemoryRouter>);
-  expect(await screen.findByRole('heading', { name: 'Не удалось открыть страницу' })).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Проверить список' })).toHaveAttribute('href', '/scans');
+  render(<MemoryRouter initialEntries={[path]}><RouteErrorBoundary><Suspense fallback={<p>Loading</p>}><Broken /></Suspense></RouteErrorBoundary></MemoryRouter>);
+  expect(await screen.findByRole('heading', { name: 'Страница не загрузилась' })).toBeVisible();
+  expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', href);
   expect(screen.getByRole('button', { name: 'Обновить страницу' })).toBeVisible();
   expect(document.body.textContent).not.toContain('PRIVATE_CHUNK_PATH_TOKEN'); expect(fetcher).not.toHaveBeenCalled();
 });
@@ -85,7 +88,7 @@ it('B4 titles/route focus/skip update only on pathname, never polling or filter 
   expect(screen.getByRole('region', { name: 'Новая проверка' })).toHaveFocus();
   fireEvent.click(screen.getByRole('link', { name: 'Перейти к содержимому' }));
   await act(async () => {}); expect(screen.getByRole('heading', { name: '/scans/new' })).toHaveFocus();
-  expect(screen.getByRole('contentinfo')).toHaveTextContent('не гарантирует безопасность');
+  expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Главная' })).toHaveAttribute('href', '/');
 });
 
 it('skip prioritizes the page title over an earlier secondary intro', () => {

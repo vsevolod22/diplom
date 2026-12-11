@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
 import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
@@ -8,7 +9,8 @@ import { normalizeDockerHubReference, OLDER_IMAGE_PRESETS, validDiscoveryQuery }
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 
 const clients: QueryClient[] = [];
-const firstPreset = { label: 'Node 18.17.1 · сборка 2023 · только для тестов', reference: 'registry-1.docker.io/library/node@sha256:abe13b25e07ccaedcc8797120c37781f0462a0f0682105cf2d8b8d6f99070d55' };
+const firstPreset = { label: 'Node 18.17.1 · сборка 2023 года', reference: 'registry-1.docker.io/library/node@sha256:abe13b25e07ccaedcc8797120c37781f0462a0f0682105cf2d8b8d6f99070d55' };
+const consentName = 'Подтверждаю выбранный образ и проверки';
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json' },
 });
@@ -118,7 +120,7 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
     await screen.findByRole('combobox');
     fireEvent.click(screen.getByText('Указать адрес вручную'));
     const input = screen.getByRole('textbox', { name: 'Адрес образа в Docker Hub' });
-    const consent = screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ }) as HTMLInputElement;
+    const consent = screen.getByRole('checkbox', { name: consentName }) as HTMLInputElement;
     fireEvent.click(consent);
     fireEvent.change(input, { target: { value: 'owner/image:ReleaseCandidate' } }); fireEvent.blur(input);
     expect((input as HTMLInputElement).value).toBe('registry-1.docker.io/owner/image:ReleaseCandidate');
@@ -133,19 +135,21 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
   it('does not treat any of seven presets as eligible or auto-launch; changing checks resets consent', async () => {
     const requests = installMock(); mount(); await screen.findByRole('combobox');
     fireEvent.click(screen.getByText('Тестовые образы', { selector: 'summary' }));
-    const presets = screen.getByRole('group', { name: /только для тестирования, не для рабочих приложений/ });
-    expect(within(presets).getByText(/устаревшая сборка Node.js сентября 2023 года/).textContent)
-      .toContain('Число находок определяется проверкой');
+    const presets = screen.getByRole('group', { name: 'Примеры образов' });
+    expect(within(presets).getAllByRole('button')).toHaveLength(7);
     expect(requests.filter(item => item.method === 'POST')).toHaveLength(0);
     for (const preset of OLDER_IMAGE_PRESETS) {
       fireEvent.click(screen.getByRole('button', { name: new RegExp(preset.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }));
       await waitFor(() => expect(requests.some(item => item.body?.imageReference === preset.reference)).toBe(true));
-      const consent = screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ }) as HTMLInputElement;
+      const consent = screen.getByRole('checkbox', { name: consentName }) as HTMLInputElement;
       expect(consent.checked).toBe(false); fireEvent.click(consent);
-      expect((screen.getByRole('button', { name: 'Запустить проверку' }) as HTMLButtonElement).disabled).toBe(true);
+      const launch = screen.getByRole('button', { name: 'Запустить проверку' }) as HTMLButtonElement;
+      await waitFor(() => expect(launch.disabled).toBe(false));
+      fireEvent.click(launch);
+      await waitFor(() => expect(consent.checked).toBe(false));
     }
     fireEvent.click(screen.getByRole('checkbox', { name: /Состав образа/ }));
-    expect((screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('checkbox', { name: consentName }) as HTMLInputElement).checked).toBe(false);
     expect(requests.filter(item => item.url === '/api/v1/browser/scans')).toHaveLength(0);
   });
 
@@ -182,7 +186,7 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
     await act(async () => finish(outcome === 'success' ? reply(page('tag')) : reply({ errorCode: 'IMAGE_SEARCH_EXPIRED' }, 410)));
     expect(screen.queryByRole('option', { name: /ReleaseCandidate/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Начать новый поиск' })).toBeNull();
-    expect(screen.queryByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: consentName })).toBeNull();
   });
 
   it('pages only explicitly with owned cursor and retries an error only manually', async () => {
@@ -216,7 +220,7 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
     await screen.findByRole('option', { name: /^Second/ });
     expect(urls).toHaveLength(5);
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('status', { name: 'Состояние поиска Docker Hub' }));
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Версия образа (тег)' }));
   });
 
   it('rejects tags returned for another repository instead of granting selection authority', async () => {
@@ -226,24 +230,30 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
     expect(screen.queryByRole('option', { name: /ReleaseCandidate/ })).toBeNull();
   });
 
-  it('requires fresh preflight before first preset POST and keeps idempotency key on explicit uncertain retry', async () => {
+  it('reuses one validated preset preview, then rechecks and keeps the key on an explicit uncertain retry', async () => {
+    const notify = vi.spyOn(toast, 'error');
     const requests = installMock(undefined, true); mount(); await screen.findByRole('combobox');
     fireEvent.click(screen.getByText('Тестовые образы', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: new RegExp(firstPreset.label) }));
-    await screen.findByText('Выбранные проверки доступны. Перед запуском проверим ещё раз.');
-    const consent = screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ });
+    const consent = screen.getByRole('checkbox', { name: consentName }) as HTMLInputElement;
     expect((consent as HTMLInputElement).checked).toBe(false);
     expect(requests.filter(item => item.url === '/api/v1/browser/scans')).toHaveLength(0);
     fireEvent.click(consent);
-    fireEvent.click(screen.getByRole('button', { name: 'Запустить проверку' }));
-    await screen.findByText(/Запуск не подтверждён; проверьте список перед повтором/);
+    const launch = screen.getByRole('button', { name: 'Запустить проверку' }) as HTMLButtonElement;
+    await waitFor(() => expect(launch.disabled).toBe(false));
+    fireEvent.click(launch);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Запуск не подтверждён.', { id: 'scan-launch' }));
     const posts = () => requests.filter(item => item.url === '/api/v1/browser/scans');
     expect(posts()).toHaveLength(1);
     const eligibility = requests.filter(item => item.url.endsWith('/images/eligibility'));
-    expect(eligibility.length).toBeGreaterThanOrEqual(2);
+    expect(eligibility).toHaveLength(1);
     expect(eligibility.every(item => item.body?.imageReference === firstPreset.reference)).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Запустить проверку' }));
+    expect(consent.checked).toBe(false);
+    expect(launch.disabled).toBe(true);
+    fireEvent.click(consent);
+    fireEvent.click(launch);
     await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(requests.filter(item => item.url.endsWith('/images/eligibility'))).toHaveLength(eligibility.length + 1);
     expect(posts()[1].body).toEqual(posts()[0].body);
     expect(posts()[0].body?.idempotencyKey).toEqual(expect.any(String));
   });
@@ -282,7 +292,7 @@ describe('TASK53 repository discovery is not tag or admission authority', () => 
     expect((reference as HTMLInputElement).value).toBe(before);
     fireEvent.click(await screen.findByRole('option', { name: /ReleaseCandidate/ }));
     expect((reference as HTMLInputElement).value).toBe('registry-1.docker.io/acme/widget:ReleaseCandidate');
-    expect((screen.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('checkbox', { name: consentName }) as HTMLInputElement).checked).toBe(false);
     expect(forbidden).toEqual([]);
     expect(discovery).toHaveLength(2);
   });

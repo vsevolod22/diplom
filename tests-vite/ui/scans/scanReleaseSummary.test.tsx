@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { loadScanComparison } from '@/features/scans/comparison/reports';
 import { ScanComparisonResults, ScanConfigComparison } from '@/features/scans/comparison/presentation';
 import {
@@ -248,7 +249,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-const title = 'Решение по релизу';
+const title = 'Сводка проверки релиза';
 const copyName = 'Скопировать сводку проверки релиза';
 const downloadName = 'Скачать JSON-паспорт';
 const copyButton = () =>
@@ -318,6 +319,7 @@ it('checks the copy guard at activation without writing a stale summary', async 
   const [a, b] = await loadPair();
   const user = userEvent.setup();
   const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+  const notify = vi.spyOn(toast, 'error');
   const canCopy = vi.fn(() => true);
   render(comparisonResults(a, b, false, canCopy));
   expect(canCopy).not.toHaveBeenCalled();
@@ -326,7 +328,7 @@ it('checks the copy guard at activation without writing a stale summary', async 
   await user.click(copyButton());
   expect(canCopy).toHaveBeenCalledTimes(1);
   expect(writeText).not.toHaveBeenCalled();
-  expect(screen.getByText('Данные изменились. Откройте актуальный результат.')).toBeVisible();
+  expect(notify).toHaveBeenCalledWith('Данные изменились. Откройте актуальный результат.', expect.any(Object));
 });
 
 function stubDownload() {
@@ -347,6 +349,7 @@ it('refuses a stale JSON download before making a Blob and hands off keyboard fo
   const [a, b] = await loadPair();
   const user = userEvent.setup();
   const { create, click } = stubDownload();
+  const showError = vi.spyOn(toast, 'error');
   const canCopy = vi.fn(() => true);
   render(comparisonResults(a, b, false, canCopy));
   const button = screen.getByRole('button', { name: downloadName });
@@ -363,11 +366,16 @@ it('refuses a stale JSON download before making a Blob and hands off keyboard fo
   expect(click).not.toHaveBeenCalled();
   expect(button).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: title })).toHaveFocus();
+  expect(showError).toHaveBeenCalledWith(
+    'Данные изменились. Откройте актуальный результат.',
+    { id: 'scan-release-download' },
+  );
 });
 
 it.each([false, true])('cleans up the JSON download URL when browser click fails=%s', async (fails) => {
   const [a, b] = await loadPair();
   const { create, revoke, click } = stubDownload();
+  const showError = vi.spyOn(toast, 'error');
   if (fails) {
     click.mockImplementationOnce(() => {
       throw new Error('Internal browser error');
@@ -386,7 +394,7 @@ it.each([false, true])('cleans up the JSON download URL when browser click fails
   expect(link).not.toBeInTheDocument();
   expect(button).toHaveFocus();
   if (fails) {
-    expect(screen.getByText('Не удалось скачать JSON-паспорт. Попробуйте ещё раз.')).toBeVisible();
+    expect(showError).toHaveBeenCalledWith('Не удалось скачать JSON-паспорт.', { id: 'scan-release-download' });
     expect(screen.queryByText('Internal browser error')).not.toBeInTheDocument();
   }
   await vi.waitFor(() => expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:release-evidence'));
@@ -448,7 +456,10 @@ it('renders the preview first, reports opposite CVE/USER changes without input, 
   const card = within(summary);
   expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent(title);
   expect(summary).toHaveTextContent('Политика: oci-release-v1');
-  expect(card.getByText(/не допуск релиза.*не оценивает поведение запущенного контейнера/)).toBeVisible();
+  const policyScope = card.getByText(/Сводка не выдаёт допуск к релизу/);
+  expect(policyScope).not.toBeVisible();
+  await userEvent.setup().click(card.getByText('Политика:', { selector: 'summary' }));
+  expect(policyScope).toBeVisible();
   const rules = card.getAllByRole('listitem');
   expect(rules).toHaveLength(3);
   expect(rules[0]).toHaveTextContent('Новые CVE HIGH/CRITICAL');
@@ -468,8 +479,8 @@ it('renders the preview first, reports opposite CVE/USER changes without input, 
     'href',
     `/demo/scans/${ids.b}#report-coverage-heading`,
   );
-  expect(card.getByText(/Записи «CVE × пакет» из A больше не обнаружены в B: 1/)).toBeVisible();
-  expect(card.getByText(/не доказывает исправление CVE/)).toBeVisible();
+  expect(card.getByText('Записи «CVE × пакет» только в A: 1.')).toBeVisible();
+  expect(card.getByRole('link', { name: 'USER перешёл на root' })).toBeVisible();
   expect(card.getByRole('link', { name: 'CVE в B' })).toHaveAttribute(
     'href',
     `/demo/scans/${ids.b}#scan-report-vulnerabilities`,
@@ -493,22 +504,21 @@ it.each(['DEFAULT_ROOT', 'NUMERIC_ROOT'] as const)(
     const [cve, , coverage] = card.getAllByRole('listitem');
     expect(within(cve).getByText('INDETERMINATE')).toBeVisible();
     expect(within(coverage).getByText('INDETERMINATE')).toBeVisible();
-    expect(card.queryByText(/больше не обнаружены в B/)).not.toBeInTheDocument();
+    expect(card.queryByText(/Записи «CVE × пакет» только в A/)).not.toBeInTheDocument();
+    expect(card.getByText(new RegExp(root))).toBeVisible();
     await user.click(card.getByText('Проверить версию пакета из бюллетеня'));
     await user.click(card.getByRole('button', { name: 'Сверить с SBOM' }));
-    expect(card.getByText(/укажите имя и точную версию/)).toBeVisible();
+    expect(card.getByText(/укажите имя и версию/)).toBeVisible();
     await user.selectOptions(card.getByRole('combobox', { name: 'Экосистема' }), query.ecosystem);
     await user.type(card.getByRole('textbox', { name: 'Имя пакета' }), query.name);
     const version = card.getByRole('textbox', { name: 'Точная версия' });
     await user.type(version, `${query.version}{Enter}`);
     expect(version).toHaveFocus();
     const result = within(
-      card.getByText('Точная версия есть в SBOM A и не найдена в SBOM B.').closest('[aria-live]')!,
+      card.getByText(/^Точная версия в SBOM: A — найдена, B — не найдена\./).closest('[aria-live]')!,
     );
-    expect(result.getByText(/Другие версии этого пакета есть в A и B/)).toBeVisible();
-    expect(result.getByText('При этом USER ухудшился.')).toBeVisible();
-    expect(result.getByText(new RegExp(root))).toBeVisible();
-    expect(result.getByText(/не подтверждение устранения CVE или риска/)).toBeVisible();
+    expect(result.getByText(/Другие версии: в A и B/)).toBeVisible();
+    expect(result.getByText('USER в B: root.')).toBeVisible();
     expect(result.getByRole('link', { name: 'Точная запись SBOM A' })).toHaveAttribute(
       'href',
       `/demo/scans/${ids.a}#scan-evidence?kind=sbom&ecosystem=npm&name=example-web&version=1.0.0`,
@@ -522,7 +532,7 @@ it.each(['DEFAULT_ROOT', 'NUMERIC_ROOT'] as const)(
       '#compare-user',
     );
     await user.clear(version);
-    expect(card.queryByText('При этом USER ухудшился.')).not.toBeInTheDocument();
+    expect(card.queryByText('USER в B: root.')).not.toBeInTheDocument();
   },
 );
 

@@ -1,11 +1,11 @@
 import { ArrowRight } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useScanListPages } from '@/features/scan-history';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
-import { scanWorkspacePaths } from '@/features/scans/navigation';
+import { readScanHistoryTab, scanWorkspacePaths } from '@/features/scans/navigation';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
@@ -16,7 +16,7 @@ import { ScanPackageImpact } from '@/features/scan-package-impact';
 import { ScanReleaseVerification } from '@/features/release-verification';
 import { ScanFailureSummary } from './list/ScanFailureSummary/ScanFailureSummary';
 import { ScanSbomWatchPanel } from '@/features/scan-sbom-watch';
-import { ScanListErrorNotice, ScanListPagination } from './list/ScanListActions/ScanListActions';
+import { ScanListErrorToast, ScanListPagination } from './list/ScanListActions/ScanListActions';
 import {
   ScanListAnnouncement,
   ScanListEmpty,
@@ -25,16 +25,21 @@ import {
   ScanListUnavailable,
 } from './list/ScanListNotices/ScanListNotices';
 import { ScanListRows } from './list/ScanListRows/ScanListRows';
+import { UnifiedScanHistory } from './UnifiedScanHistory/UnifiedScanHistory';
 import './scan-workbench-v2.css';
 import '@/features/scans/scan-journey-motion.css';
-
 
 const demoPackageScans = compareDemoScans().flatMap((scan) =>
   scan.imageReference ? [{ ...scan, targetLabel: scan.imageReference }] : [],
 );
 
-export function ScanListPage({ demo = false }: { demo?: boolean }) {
+export function ScanListPage({ demo = false, embedded = false }: { demo?: boolean; embedded?: boolean }) {
+  const { pathname, search } = useLocation();
   const live = useLiveScanSession();
+  if (embedded && live && readScanHistoryTab(pathname, search) === 'history') {
+    return <UnifiedScanHistory key={JSON.stringify(live.scope)} scope={live.scope} />;
+  }
+
   const transport = demo ? fixtureScanTransport : (live?.transport ?? unavailableScanTransport);
   const scope = demo ? ['scans', 'fixture'] : (live?.scope ?? ['live-scans', 'unavailable']);
   return (
@@ -44,6 +49,7 @@ export function ScanListPage({ demo = false }: { demo?: boolean }) {
       scope={scope}
       demo={demo}
       owner={demo ? 'demo' : (live?.scope[2] ?? '')}
+      embedded={embedded}
     />
   );
 }
@@ -53,38 +59,31 @@ function ScanListSession({
   scope,
   demo,
   owner,
+  embedded,
 }: {
   transport: ScanTransport;
   scope: readonly unknown[];
   demo: boolean;
   owner: string;
+  embedded: boolean;
 }) {
   const paths = scanWorkspacePaths(demo);
+  const listTitle = demo ? 'Примеры проверок' : 'Мои проверки';
   const stateId = useId();
   const list = useScanListPages(transport, scope, demo);
   const canCreate = transport.capabilities.create || demo;
   const canList = transport.capabilities.list;
   const denied = list.error instanceof ScanAccessError;
   const snapshot = denied || !canList ? null : list.snapshot;
-  const historyComplete = snapshot?.nextCursor === null && !list.pending && !list.error && !list.refreshError;
+  const historyComplete = snapshot?.nextCursor === null && !list.pending && !list.error && !list.refreshFailed;
   const emptyHistory = snapshot?.scans.length === 0;
-  const showEmptyHistory = emptyHistory && !list.pending && !list.error && !list.refreshError;
-  const [retryingInitial, setRetryingInitial] = useState(false);
+  const showEmptyHistory = emptyHistory && !list.pending && !list.error && !list.refreshFailed;
   const [bulletinDraft, setBulletinDraft] = useState<BulletinDraft | null>(null);
-  const showInitialRetry = canList && !denied && !snapshot;
-  const initialRetryPending = showInitialRetry && retryingInitial && list.pending;
   const heading = useRef<HTMLHeadingElement>(null);
   const reload = useRef<HTMLButtonElement>(null);
   const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
+  const Heading = embedded ? 'h2' : 'h1';
 
-  useEffect(() => {
-    if (retryingInitial && !initialRetryPending) setRetryingInitial(false);
-  }, [initialRetryPending, retryingInitial]);
-
-  const initialRetryRef = useCallback(
-    (button: HTMLButtonElement | null) => trackRemoval(button, () => heading.current),
-    [trackRemoval],
-  );
   const rowRef = useCallback(
     (row: HTMLLIElement | null) => trackRemoval(row, () => heading.current),
     [trackRemoval],
@@ -99,18 +98,19 @@ function ScanListSession({
   });
 
   return (
-    <ScanShell demo={demo} compact>
+    <ScanShell demo={demo} compact embedded={embedded}>
       <section aria-labelledby="scan-list" className="workbench-v2 workbench-v2--list scan-journey-list">
+        <ScanListErrorToast error={list.error} hasSnapshot={snapshot !== null} />
         <header className="workbench-v2__heading">
-          <h1
+          <Heading
             id="scan-list"
             ref={heading}
             tabIndex={-1}
             className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--wb-accent)"
           >
-            Мои проверки
-          </h1>
-          <div className="workbench-v2__list-actions">
+            {embedded ? 'Инструменты образов' : listTitle}
+          </Heading>
+          {!embedded ? <div className="workbench-v2__list-actions">
             {snapshot && snapshot.scans.length > 0 ? (
               <>
                 <WorkbenchLink to={paths.compare}>
@@ -126,7 +126,7 @@ function ScanListSession({
                 Новая проверка <ArrowRight size={18} aria-hidden="true" />
               </Link>
             ) : null}
-          </div>
+          </div> : null}
         </header>
         {!demo && owner && canList && !denied ? (
           <ScanSbomWatchPanel owner={owner} scope={scope} transport={transport} />
@@ -137,35 +137,12 @@ function ScanListSession({
           scanCount={snapshot?.scans.length}
           showEmptyHistory={showEmptyHistory}
         />
-        {snapshot && (!emptyHistory || list.pending) ? (
-          <ScanListSnapshot
-            scanCount={snapshot.scans.length}
-            pending={list.pending}
-            refreshPending={list.refreshPending}
-          />
+        {snapshot && !emptyHistory ? (
+          <ScanListSnapshot scanCount={snapshot.scans.length} />
         ) : null}
         {!canList ? <ScanListUnavailable /> : null}
-        {list.error || initialRetryPending ? (
-          <ScanListErrorNotice
-            error={list.error}
-            scanCount={snapshot?.scans.length}
-            pending={list.pending}
-            retry={
-              showInitialRetry
-                ? {
-                    ref: initialRetryRef,
-                    onActivate: () => {
-                      // The request clears the error, but its retry button can stay mounted.
-                      setRetryingInitial(true);
-                      list.reload();
-                    },
-                  }
-                : undefined
-            }
-          />
-        ) : null}
-        {list.pending && showInitialRetry ? <ScanListLoading retrying={initialRetryPending} /> : null}
-        {showEmptyHistory ? <ScanListEmpty showCreateHint={canCreate && !demo} /> : null}
+        {canList && !denied && !snapshot && list.pending ? <ScanListLoading /> : null}
+        {showEmptyHistory ? <ScanListEmpty /> : null}
         {snapshot && owner && !list.error ? (
           <ScanFailureSummary scans={snapshot.scans} transport={transport} demo={demo} />
         ) : null}
@@ -178,7 +155,6 @@ function ScanListSession({
         ) : null}
         {snapshot && owner ? (
           <>
-            {demo ? <p>Для поиска пакетов в демо используется отдельный набор сохранённых SBOM.</p> : null}
             <ScanPackageImpact
               scans={demo ? demoPackageScans : snapshot.scans}
               complete={historyComplete}
@@ -200,19 +176,13 @@ function ScanListSession({
         {snapshot && snapshot.scans.length > 0 ? (
           <ScanListRows scans={snapshot.scans} pending={list.pending} demo={demo} stateId={stateId} rowRef={rowRef} />
         ) : null}
-        {snapshot ? (
+        {canList && !denied ? (
           <ScanListPagination
             list={list}
-            hasNextPage={snapshot.nextCursor !== null}
+            hasNextPage={!!snapshot?.nextCursor}
             actionRef={paginationActionRef}
             reloadRef={reload}
           />
-        ) : null}
-        {!demo ? (
-          <p className="workbench-v2__footnote">
-            Отчёт относится к проверенной сборке, не к будущим версиям. Отмена текущей проверки доступна на её
-            странице.
-          </p>
         ) : null}
       </section>
     </ScanShell>

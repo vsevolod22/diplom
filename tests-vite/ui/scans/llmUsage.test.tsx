@@ -214,7 +214,7 @@ it('deadline bounds a noncooperative transport and prevents stale counts', async
 });
 
 it('viewing account links and focusing a summary never grants generation intent', async () => {
-  const context: SummaryContext = { ...binding, enabled: false, disclosure: null, policyVersion: null };
+  const context: SummaryContext = { ...binding, platform: 'linux/amd64', enabled: false, disclosure: null, policyVersion: null };
   const fence = contextFence(context);
   const summaryClient = {
     context: vi.fn(async () => context),

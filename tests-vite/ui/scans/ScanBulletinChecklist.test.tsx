@@ -167,7 +167,7 @@ describe('ScanBulletinChecklist', () => {
     const replace = button('Заменить лист черновиком');
     replace.focus();
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('он будет заменён');
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription('Прежний лист и его назначения будут заменены.');
     expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Отмена' })).toHaveFocus();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(replace).toHaveFocus());

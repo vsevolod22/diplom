@@ -129,6 +129,12 @@ test('verifies release images and reads coverage only on submit without starting
   await expect(page.getByRole('status', { name: 'Загрузка списка проверок' })).toHaveText('Загружено проверок: 1.');
   await expect(lookup).toBeHidden();
   await page.getByText('Сверить образы релиза', { exact: true }).click();
+  const imageFormat = lookup.getByText('Формат и правила сверки', { exact: true });
+  const digestExample = lookup.getByText('registry-1.docker.io/namespace/image@sha256:… linux/amd64');
+  await expect(digestExample).toBeHidden();
+  await imageFormat.press('Enter');
+  await expect(digestExample).toBeVisible();
+  await imageFormat.press('Enter');
   await lookup.getByRole('textbox', { name: 'Образы и платформы', exact: true }).fill(`${matched}\n${missing}`);
   await lookup.getByRole('button', { name: 'Сверить', exact: true }).click();
 
@@ -136,26 +142,24 @@ test('verifies release images and reads coverage only on submit without starting
   const rows = results.getByRole('listitem');
   await expect(rows).toHaveCount(2);
   const match = rows.filter({ hasText: matched });
-  await expect(match).toContainText('Найден точный отчёт.');
+  await expect(match).toContainText('Точный отчёт найден. Статус проверки: Завершён.');
   await expect(match.getByRole('link', { name: 'Открыть отчёт — строка 1', exact: true }))
     .toHaveAttribute('href', `/scans/${scanId}`);
   const miss = rows.filter({ hasText: missing });
-  await expect(miss).toContainText('Точного отчёта не найдено в полной истории.');
+  await expect(miss).toContainText('В полной истории отчёта нет.');
   await expect(miss.getByRole('link')).toHaveCount(0);
-  await expect(lookup.getByText('Совпадение означает, что есть сохранённый отчёт, а не что анализ успешен.', { exact: false }))
-    .toBeVisible();
 
-  const coverage = page.getByRole('form', { name: 'Сверка покрытия релиза', exact: true });
+  const coverage = page.getByRole('form', { name: 'Сверка охвата релиза', exact: true });
   await expect(coverage).toBeHidden();
-  await page.getByText('Что мы забыли проверить в этом релизе?', { exact: true }).click();
+  await page.getByText('Сверить охват релиза', { exact: true }).click();
   await coverage.getByRole('textbox', { name: 'Сервисы и требуемые проверки', exact: true }).fill(`api ${matched} sbom`);
   const service = page.getByRole('region', { name: 'Сервис api, строка 1', exact: true });
   await expect(service).toBeHidden();
   expect(reportReads).toEqual([]);
 
-  await coverage.getByRole('button', { name: 'Сверить покрытие', exact: true }).click();
-  await expect(coverage.getByRole('status')).toHaveText('Подтверждено требований: 1 из 1.');
-  await expect(service.getByText('Точное покрытие', { exact: true })).toBeVisible();
+  await coverage.getByRole('button', { name: 'Сверить охват', exact: true }).click();
+  await expect(coverage.getByRole('status')).toHaveText('Выполнено проверок: 1 из 1.');
+  await expect(service.getByText('Выполнено', { exact: true })).toBeVisible();
   await expect(service.getByRole('link')).toHaveAttribute('href', `/scans/${scanId}`);
   await expect(page).toHaveURL(`${baseURL}/scans`);
   expect(reportReads).toEqual([reportPath]);

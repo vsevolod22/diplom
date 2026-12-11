@@ -1,12 +1,14 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { hashKey, isCancelledError, QueryClientContext } from '@tanstack/react-query';
 import type { QueryKey } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { ReportCursorResetError, ReportQueryError, ReportViewContractError } from '@/shared/api/scans/reportView';
 import { CveReportContractError } from '@/shared/api/scans/cveDbMetadata';
-import { Alert } from '@/shared/ui/feedback/Alert';
-import { Button } from '@/shared/ui/actions/Button';
+import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
+import { ReportPageSessionExpiryContext } from '../../pageSession';
 import { ReportIdentityError, type PageDescription } from '../../paginationContract';
 import { ReportPageNavigation } from '../ReportPageNavigation/ReportPageNavigation';
 
@@ -42,6 +44,7 @@ export function CursorReportPager<T>(props: Props<T>) {
 function PagerSession<T>({ reportKey, queryKey, label, enabled, waiting, load, describe, controls, children, numberedPageSize }: Props<T>) {
   // Standalone renderers may omit the provider; application reports use its existing client.
   const queryClient = useContext(QueryClientContext);
+  const onSessionExpired = useContext(ReportPageSessionExpiryContext);
   // The keyed session remounts whenever this query identity changes.
   const baseQueryKey = useRef(queryKey ?? [reportKey]).current;
   const [snapshot, setSnapshot] = useState<Snapshot<T> | null>(null);
@@ -49,10 +52,22 @@ function PagerSession<T>({ reportKey, queryKey, label, enabled, waiting, load, d
   const displayed = useRef<Snapshot<T> | null>(null);
   const [historyInvalid, setHistoryInvalid] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const [attempt, setAttempt] = useState<Attempt>({ cursor: undefined, index: 0, start: 0 });
   const request = useRef<{ controller: AbortController; queryKey: QueryKey } | null>(null);
+  const pageStatus = useRef<HTMLDivElement>(null);
+  const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
+  const retryRef = useCallback(
+    (button: HTMLButtonElement | null) => trackRemoval(button, () => pageStatus.current),
+    [trackRemoval],
+  );
+  // Keep the retry mounted while a new attempt is pending, but dismiss the previous error toast.
+  const visibleError = pending ? null : error;
+  useErrorToast(visibleError ? `${label}: ${visibleError}` : null);
+  useLayoutEffect(() => {
+    restoreFocus(enabled && !pending && !denied && snapshot !== null && error === null);
+  });
 
   const fetchPage = useCallback(
     async (target: Attempt) => {
@@ -64,7 +79,6 @@ function PagerSession<T>({ reportKey, queryKey, label, enabled, waiting, load, d
       let querySignal: AbortSignal | undefined;
       const abort = () => controller.abort();
       setPending(true);
-      setError('');
       setAttempt(target);
       try {
         const data = queryClient ? await queryClient.fetchQuery({
@@ -142,8 +156,10 @@ function PagerSession<T>({ reportKey, queryKey, label, enabled, waiting, load, d
         setSnapshot(next);
         setHistoryInvalid(false);
         setDenied(false);
+        setError(null);
       } catch (failure) {
         if (controller.signal.aborted || isCancelledError(failure)) return;
+        if (failure instanceof ScanAccessError && failure.status === 401) onSessionExpired?.(failure);
         const accessLost =
           failure instanceof ScanAccessError ||
           (failure instanceof Error &&
@@ -156,9 +172,7 @@ function PagerSession<T>({ reportKey, queryKey, label, enabled, waiting, load, d
           setSnapshot(retained);
           setHistoryInvalid(true);
           setAttempt({ cursor: undefined, index: 0, start: 0 });
-          setError(
-            'Содержимое отчёта изменилось. Показана предыдущая подтверждённая страница, её актуальность неизвестна. Повторная загрузка начнётся с первой страницы.',
-          );
+          setError('Содержимое отчёта изменилось. Начните с первой страницы.');
         } else if (accessLost || failure instanceof ReportIdentityError || failure instanceof CveReportContractError || failure instanceof ReportViewContractError || failure instanceof ReportCursorResetError) {
           confirmed.current = null;
           displayed.current = null;
@@ -166,21 +180,13 @@ function PagerSession<T>({ reportKey, queryKey, label, enabled, waiting, load, d
           setSnapshot(null);
           setAttempt({ cursor: undefined, index: 0, start: 0 });
           setDenied(accessLost);
-          setError(
-            accessLost
-              ? 'Доступ к отчёту утрачен. Подтвердите сессию заново.'
-              : failure instanceof ReportQueryError
-                ? 'Исправьте фильтры отчёта. Прежние данные скрыты; повторная загрузка начнётся с первой страницы.'
-                : 'Не удалось подтвердить, что ответ относится к текущему отчёту. Прежние данные скрыты; повторите загрузку с первой страницы.',
-          );
+          const message = accessLost ? 'Доступ к отчёту утрачен.'
+            : failure instanceof ReportQueryError ? 'Измените фильтры отчёта.'
+              : failure instanceof ReportCursorResetError ? 'Переход устарел. Начните с первой страницы.'
+                : 'Не удалось подтвердить страницу отчёта.';
+          setError(message);
         } else {
-          setError(
-            `Не удалось подтвердить страницу ${label}. ${
-              displayed.current
-                ? 'Показана предыдущая подтверждённая страница, а не результат неудавшегося перехода.'
-                : 'Данные и число строк неизвестны.'
-            }${displayed.current && !confirmed.current ? ' Повторная загрузка начнётся с первой страницы.' : ''}`,
-          );
+          setError('Не удалось загрузить страницу.');
         }
       } finally {
         querySignal?.removeEventListener('abort', abort);
@@ -192,12 +198,12 @@ function PagerSession<T>({ reportKey, queryKey, label, enabled, waiting, load, d
         }
       }
     },
-    [enabled, load, describe, label, queryClient, baseQueryKey, numberedPageSize],
+    [enabled, load, describe, queryClient, baseQueryKey, numberedPageSize, onSessionExpired],
   );
 
-  useEffect(() => {
-    void fetchPage({ cursor: undefined, index: 0, start: 0 });
-    return () => {
+  // Retire the request during commit so an old visit cannot reject the replacement report.
+  useLayoutEffect(
+    () => () => {
       const active = request.current;
       request.current = null;
       if (active) {
@@ -205,8 +211,12 @@ function PagerSession<T>({ reportKey, queryKey, label, enabled, waiting, load, d
         void queryClient?.cancelQueries({ queryKey: active.queryKey, exact: true });
         queryClient?.removeQueries({ queryKey: active.queryKey, exact: true });
       }
-    };
-  }, [fetchPage, queryClient]);
+    },
+    [fetchPage, queryClient],
+  );
+  useEffect(() => {
+    void fetchPage({ cursor: undefined, index: 0, start: 0 });
+  }, [fetchPage]);
 
   const page = snapshot?.description.checked ? snapshot : null;
   const previous = page && !historyInvalid && page.index > 0 ? page.entries[page.index - 1] : null;
@@ -273,15 +283,20 @@ function PagerSession<T>({ reportKey, queryKey, label, enabled, waiting, load, d
         <p>{waiting}</p>
       ) : (
         <>
-          <div className="scan-report-pages__status" role="status" aria-live="polite" aria-atomic="true">
+          <div
+            ref={pageStatus}
+            tabIndex={-1}
+            className="scan-report-pages__status"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
             {page ? (
               <>
-                <strong>Страница {page.index + 1}</strong>
-                <span>
-                  {page.description.rowIds.length
-                    ? `Строки ${page.start + 1}–${page.start + page.description.rowIds.length}`
-                    : 'На подтверждённой странице строк нет'}
-                </span>
+                {page.index > 0 || page.description.rowIds.length > 0 ? <strong>Страница {page.index + 1}</strong> : null}
+                {page.description.rowIds.length ? (
+                  <span>Строки {page.start + 1}–{page.start + page.description.rowIds.length}</span>
+                ) : null}
                 <span>
                   {page.description.total !== null
                     ? `${page.description.wholeTotal !== undefined ? 'Совпадений во всём отчёте' : 'Подтверждённый итог'} ${label}: ${page.description.total}`
@@ -290,29 +305,22 @@ function PagerSession<T>({ reportKey, queryKey, label, enabled, waiting, load, d
                 {page.description.wholeTotal !== undefined && page.description.wholeTotal !== page.description.total ? <span>{page.description.wholeTotal === null ? `Полный итог ${label} неизвестен` : `Полный итог ${label}: ${page.description.wholeTotal}`}</span> : null}
               </>
             ) : (
-              <span>Число {label} неизвестно до подтверждения выполненной проверки.</span>
+              !pending && (snapshot || error) ? <span>Итог неизвестен</span> : null
             )}
-            {historyInvalid ? (
-              <span>
-                Сохранён прежний подтверждённый снимок; актуальность повторного ответа не подтверждена.
-              </span>
-            ) : null}
-            {pending ? <span>Загружаем {label}… {page ? 'Пока показана предыдущая страница.' : ''}</span> : null}
+            {page && (historyInvalid || visibleError) ? <span>Показана предыдущая страница</span> : null}
+            {pending ? <span>Загружаем страницу…</span> : null}
           </div>
-          {error ? (
-            <Alert tone="danger" role="alert">
-              <p>{error}</p>
-              {!denied ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={pending}
-                  onClick={() => void fetchPage(attempt)}
-                >
-                  Повторить загрузку {label}
-                </Button>
-              ) : null}
-            </Alert>
+          {error && !denied && (!page || historyInvalid) ? (
+            <div className="scan-report-pages__recovery">
+              <GuardedButton
+                ref={retryRef}
+                aria-disabled={pending || undefined}
+                onClick={() => void fetchPage(attempt)}
+                aria-label={`Повторить загрузку ${label}`}
+              >
+                Повторить загрузку
+              </GuardedButton>
+            </div>
           ) : null}
           {navigation('top')}
           {snapshot && !denied ? children(snapshot.data) : null}

@@ -5,7 +5,7 @@
 // Sanitized receipt: test-results/local-stand-live.json (gitignored).
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { chromium, expect as baseExpect } from '@playwright/test';
 import { z } from 'zod';
@@ -20,7 +20,9 @@ const workerTimeoutMs = cve ? 240000 : 180000;
 
 const origin = 'http://127.0.0.1:8080';
 const scansPath = '/api/v1/browser/scans';
-const receiptPath = new URL('../test-results/local-stand-live.json', import.meta.url);
+const nginxReference = 'registry-1.docker.io/library/nginx@sha256:0dcc88822d45581e65ae329f8be769762bf628d3b2bb7d2a077d4aa5c98b30e3';
+const receiptDirectory = new URL('../test-results/', import.meta.url);
+const receiptPath = new URL('local-stand-live.json', receiptDirectory);
 const expect = baseExpect.configure({ timeout: 8000 });
 const started = Date.now();
 const email = `live-smoke-${randomUUID()}@example.invalid`;
@@ -33,6 +35,7 @@ const receipt = {
   passed: false,
   checks: [],
   layout: [],
+  reportLayout: [],
   blockedExternalRequests: 0,
   blockedMutations: [],
   pageErrorCount: 0,
@@ -158,7 +161,7 @@ async function auth(page, mode) {
   ]);
   assert.equal(wire.status(), mode === 'register' ? 201 : 200, `${mode}: HTTP ${wire.status()}`);
   await expect(page).toHaveURL(`${origin}/account`);
-  await expect(page.getByRole('heading', { name: 'Вы вошли', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Email аккаунта', exact: true })).toBeVisible();
   // Avoid assertion diffs containing identity/credential payloads.
   const me = await http(page, '/api/v1/auth/me');
   statusIs(me, 200, 'session');
@@ -171,13 +174,13 @@ async function auth(page, mode) {
 }
 
 async function verifyLayout(page, form) {
-  const archive = form.getByRole('button', { name: /Alpine · 3.16 \(архивный/ });
+  await form.getByText('Тестовые образы', { exact: true }).click();
+  const archive = form.getByRole('button', { name: /Alpine 3\.16 · точная сборка/ });
   await archive.click();
   await expect(archive).toHaveAttribute('aria-pressed', 'true');
-  const reference = await form.locator('input[type="hidden"]').inputValue();
+  const selected = form.locator('#scan-launch-selection dd').first();
+  const reference = await selected.textContent();
   assert.match(reference, /\/alpine@sha256:[a-f0-9]{64}$/);
-  const selected = form.locator('p').filter({ hasText: 'Выбранная цель (сохраняется отдельно от поиска):' });
-  await expect(selected).toContainText(reference);
   const consent = form.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ });
   await consent.check();
   for (const width of [320, 375, 1280]) {
@@ -266,6 +269,7 @@ const subCoverage = z.union([
       'OS_EOL',
       'OS_UNKNOWN',
       'NODE_INVENTORY_ABSENT',
+      'NODE_INVENTORY_UNKNOWN',
     ]),
   }),
 ]);
@@ -301,7 +305,7 @@ const cveStatus = z.union([
 ]);
 const cveReport = z.strictObject({
   ...cveFields,
-  image: z.string().regex(/^registry-1\.docker\.io\/library\/alpine@sha256:[a-f0-9]{64}$/),
+  image: z.literal(nginxReference),
   platform: z.literal('linux/amd64'),
   findings: z
     .array(
@@ -397,25 +401,31 @@ async function verifyCveReport(page, path, snapshot) {
     checkedAt: report.checkedAt,
     evaluatedAt: report.dbPolicy.evaluatedAt,
   };
-  const section = page.getByRole('region', { name: 'Результаты CVE', exact: true });
+  const section = page.getByRole('region', { name: 'Результаты Уязвимости', exact: true });
   await expect(section).toBeVisible();
-  await expect(section).toContainText(`Находок в проверенной области: ${report.findingCount}.`);
-  await expect(section).toContainText('Это не гарантия безопасности');
-  await expect(section.locator('ul.scan-vuln-list > li')).toHaveCount(Math.min(25, report.findingCount));
+  const findingCount = report.findingCount === 0
+    ? '0 находок в выполненной проверенной области.'
+    : `Всего находок в проверенной области: ${report.findingCount}.`;
+  await expect(section).toContainText(findingCount);
+  await expect(section.locator('ul.scan-vuln-list > li')).toHaveCount(Math.min(7, report.findingCount));
   const knownCveIds = new Set(report.findings.map((item) => item.cveId));
   if (report.nextCursor === null)
     assert.ok(
       (await section.locator('.scan-vuln-row__id').allTextContents()).every((id) => knownCveIds.has(id)),
       'Rendered CVE IDs belong to actual persisted findings',
     );
-  if (report.findingCount === 0)
-    await expect(section).toContainText(
-      '0 CVE в выполненной проверенной области; это не гарантия безопасности.',
-    );
-  await expect(section).toContainText(`оценено ${new Date(report.dbPolicy.evaluatedAt).toISOString()}`);
+  const coverageGroup = section.getByRole('group', { name: 'Охват проверки уязвимостей' });
+  await expect(coverageGroup).toContainText('Системные пакеты: проверены');
+  await section.getByRole('button', { name: 'По пакетам', exact: true }).click();
+  await expect(coverageGroup).toContainText('Системные пакеты: проверены');
+  await section.getByRole('button', { name: 'Список', exact: true }).click();
+
+  const dbSummary = page.getByText('Сведения о базе уязвимостей', { exact: true });
+  const metadata = section.locator('details').filter({ has: dbSummary });
+  const summary = metadata.getByText('Сведения о базе уязвимостей', { exact: true });
+  await summary.click();
+  await expect(metadata).toContainText(`Оценено ${new Date(report.dbPolicy.evaluatedAt).toISOString()}`);
   await expect(section).toContainText('на сохранённый момент проверки, не сейчас');
-  const metadata = section.locator('details.scan-report-section__metadata');
-  await metadata.locator('summary').click();
   for (const text of [
     report.db.manifestDigest,
     report.db.updatedAt,
@@ -428,7 +438,7 @@ async function verifyCveReport(page, path, snapshot) {
   ])
     await expect(metadata).toContainText(text);
   await expect(metadata).toBeVisible();
-  await metadata.locator('summary').click();
+  await summary.click();
 }
 
 async function verifyReport(page, scanId, snapshot) {
@@ -453,15 +463,18 @@ async function verifyReport(page, scanId, snapshot) {
     'SBOM image identity',
   );
   assert.equal(sbom.value.platform, snapshot.platform, 'SBOM platform identity');
-  const secretsSection = page.getByRole('region', { name: 'Результаты Secrets', exact: true });
-  const sbomSection = page.getByRole('region', { name: 'Пакеты SBOM', exact: true });
+  const secretsSection = page.getByRole('region', { name: 'Возможные секреты', exact: true });
+  const sbomSection = page.locator('details[aria-label="Пакеты SBOM"]');
   await expect(secretsSection).toBeVisible();
-  await expect(sbomSection).toContainText(`Подтверждённый инвентарь: ${sbom.value.componentCount} пакетов`);
+  const sbomSummary = sbomSection.getByText(/Состав образа · найти пакет и его версию/);
+  await expect(sbomSummary).toContainText(String(sbom.value.componentCount));
+  await sbomSummary.click();
   await expect(sbomSection.locator('ul.scan-report-inventory > li')).toHaveCount(
     Math.min(25, sbom.value.componentCount),
   );
+  await sbomSummary.click();
   if (snapshot.perCheck.secret.findingCount === 0)
-    await expect(secretsSection).toContainText('0 находок в выполненной проверенной области Secrets');
+    await expect(secretsSection).toContainText('В выполненной проверке секретов находок нет.');
   else
     await expect(secretsSection.locator('ul.scan-report-inventory > li')).toHaveCount(
       Math.min(25, snapshot.perCheck.secret.findingCount),
@@ -469,14 +482,18 @@ async function verifyReport(page, scanId, snapshot) {
   if (cve) await verifyCveReport(page, path, snapshot);
   await expect(page.getByRole('alert')).toHaveCount(0);
   if (snapshot.checks.includes('config')) {
-    await expect(page.locator('[aria-label="Image config coverage"]')).toContainText(
-      'Выполнено (не гарантия безопасности)',
-    );
-    await expect(page.locator('[aria-label="Image config coverage"]')).toContainText('IMGCFG_USER_ROOT');
+    const configSection = page.getByRole('region', { name: 'Настройки образа', exact: true });
+    await expect(configSection.getByRole('heading', { name: 'Пользователь запуска контейнера' })).toBeVisible();
+    await configSection.getByText('Подробности проверки настроек', { exact: true }).click();
+    await expect(configSection.getByText('Поддерживаемые правила: IMGCFG_USER_ROOT', { exact: true })).toBeVisible();
+    await configSection.getByText('Подробности проверки настроек', { exact: true }).click();
   }
 }
 
 async function smoke() {
+  phase = 'prepare receipt directory';
+  await mkdir(receiptDirectory, { recursive: true, mode: 0o700 });
+  phase = 'browser launch';
   browser = await chromium.launch({ headless: true, timeout: 15000 });
   if (stopping) {
     await browser.close();
@@ -507,22 +524,19 @@ async function smoke() {
   await verifyLayout(page, form);
 
   phase = 'safe target eligibility and UI consent';
-  // CVE requires 3.20; default mode may use the enabled 3.21 button. No launch retries.
-  const target320 = form.getByRole('button', { name: /Alpine · 3\.20\s/ });
-  const target =
-    cve || ((await target320.count()) && (await target320.isEnabled()))
-      ? target320
-      : form.getByRole('button', { name: /Alpine · 3\.21\s/ });
-  await expect(target).toBeEnabled();
-  await target.click();
-  const imageReference = await form.locator('input[type="hidden"]').inputValue();
-  assert.match(
-    imageReference,
-    cve
-      ? /^registry-1\.docker\.io\/library\/alpine:3\.20$/
-      : /^registry-1\.docker\.io\/library\/alpine:3\.(20|21)$/,
-  );
-  let checks = cve ? ['secret', 'sbom', 'vuln', 'config'] : ['secret', 'sbom', 'config'];
+  await form.getByText('Тестовые образы', { exact: true }).click();
+  await form.getByText('Указать адрес вручную', { exact: true }).click();
+  if (cve) {
+    // The pinned nginx profile has positive saved OS coverage and defines exact check sets.
+    await form.getByText('Сохранённый пример для прежнего профиля', { exact: true }).click();
+    await form.getByRole('button', { name: 'Выбрать закреплённый nginx' }).click();
+  } else {
+    await form.getByLabel('Адрес образа в Docker Hub').fill('alpine:3.20');
+    await form.getByRole('button', { name: 'Использовать адрес' }).click();
+  }
+  const imageReference = cve ? nginxReference : 'registry-1.docker.io/library/alpine:3.20';
+  await expect(form.locator('#scan-launch-selection dd').first()).toHaveText(imageReference);
+  let checks = cve ? ['secret', 'sbom', 'vuln'] : ['secret', 'sbom', 'config'];
   const eligibility = await http(page, `${scansPath}/images/eligibility`, {
     imageReference,
     checks,
@@ -536,7 +550,7 @@ async function smoke() {
         eligibility.value.reason === 'READY' &&
         eligibility.value.imageReference === imageReference &&
         allowed.some((set) => isDeepStrictEqual(set, checks)),
-      'CVE requires READY for Alpine 3.20 with exact secret,sbom,vuln,config; no fallback or scan',
+      'CVE requires READY for pinned nginx with exact secret,sbom,vuln; no fallback',
     );
     receipt.eligibility = { reason: 'READY', checks: [...checks] };
   }
@@ -554,23 +568,16 @@ async function smoke() {
     );
     receipt.configSkipped = true;
   }
-  await form.getByRole('checkbox', { name: 'Secrets · проверка образа', exact: true }).check();
-  await form.getByRole('checkbox', { name: /SBOM · перечень пакетов/ }).check();
-  await form
-    .getByRole('checkbox', { name: /Image config · OCI User metadata/ })
-    .setChecked(checks.includes('config'));
-  const cveCheckbox = form.getByRole('checkbox', { name: /CVE · доступно только/ });
-  if (cve) await cveCheckbox.check();
-  else await expect(cveCheckbox).not.toBeChecked();
-  assert.deepEqual(
-    await form
-      .locator('input[name="checks"]:checked')
-      .evaluateAll((inputs) => inputs.map((input) => input.value)),
-    checks,
-    'UI selected exact check set',
-  );
+  if (cve) {
+    await form.getByRole('radio', { name: 'Поиск секретов + Состав пакетов (SBOM) + Уязвимости', exact: true }).check();
+  } else {
+    await form.getByRole('checkbox', { name: /^Возможные секреты/ }).check();
+    await form.getByRole('checkbox', { name: /^Состав образа/ }).check();
+    await form.getByRole('checkbox', { name: /^Настройки/ }).setChecked(checks.includes('config'));
+    await expect(form.getByRole('checkbox', { name: /^Уязвимости/ })).not.toBeChecked();
+  }
   const consent = form.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ });
-  const submit = form.getByRole('button', { name: 'Запустить скан', exact: true });
+  const submit = form.getByRole('button', { name: 'Запустить проверку', exact: true });
   await expect(consent).not.toBeChecked();
   await expect(submit).toBeDisabled();
   await consent.check();
@@ -579,7 +586,7 @@ async function smoke() {
   receipt.requested = permittedIntent;
   check(
     cve
-      ? 'server READY exact four-check set + Alpine 3.20 + UI CVE/config and explicit consent; no fallback'
+      ? 'server READY exact three-check set for pinned nginx + UI selection and explicit consent; no fallback'
       : 'server eligibility + safe Alpine selection + explicit check set and consent; CVE excluded',
   );
 
@@ -677,11 +684,19 @@ async function smoke() {
   }
   await verifyReport(page, value.scanId, snapshot);
   const llm = await http(page, `${path}/llm/context`);
-  statusIs(llm, 200, 'read-only LLM context');
-  assert.equal(llm.value?.enabled, false, 'LLM must remain disabled on this stand');
-  check('report survives reload, real Secrets/SBOM endpoints and rendered rows match; LLM disabled');
+  if (cve && llm.status === 409) {
+    // The full nginx report can exceed the legacy context budget before the API
+    // reaches provider configuration. This must not interrupt report reading.
+    assert.deepEqual(llm.value, { errorCode: 'LLM_CONTEXT_LIMIT' });
+    check('large report refused at the LLM context limit; report still readable');
+  } else {
+    statusIs(llm, 200, 'read-only LLM context');
+    assert.equal(llm.value?.enabled, false, 'LLM must remain disabled on this stand');
+    check('read-only LLM context reports disabled');
+  }
+  check('report survives reload; real Secrets/SBOM endpoints and rendered rows match');
   phase = 'persisted list and fresh browser session';
-  await page.getByRole('link', { name: 'К списку', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Путь к отчёту' }).getByRole('link', { name: 'Мои проверки' }).click();
   await expect(page.locator(`a[href="/scans/${value.scanId}"]`)).toBeVisible();
   await context.close();
   const fresh = await newPage();
@@ -701,6 +716,15 @@ async function smoke() {
     isDeepStrictEqual(persisted.value, snapshot),
     'Persisted worker evidence is unchanged after new-context login',
   );
+  phase = 'saved report at mobile, tablet and desktop widths';
+  for (const width of [320, 375, 768, 1440]) {
+    await fresh.page.setViewportSize({ width, height: 900 });
+    await fresh.page.evaluate(() => document.fonts.ready);
+    const documentWidth = await fresh.page.evaluate(() => document.documentElement.scrollWidth);
+    receipt.reportLayout.push({ width, documentWidth });
+    assert.ok(documentWidth <= width + 1, `Saved report overflows at ${width}px`);
+  }
+  check('authenticated saved report fits at 320/375/768/1440px');
   if (cve)
     check(
       'CVE count, report identity, DB metadata and saved worker/evaluation clocks durable after reload and fresh UI login',
@@ -738,8 +762,9 @@ try {
   receipt.elapsedMs = Date.now() - started;
   receipt.finishedAt = new Date().toISOString();
   // Allowlist-only receipt; never serialize auth payloads, cookies, credentials or full report bodies.
-  await writeFile(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600 });
-  console.log(JSON.stringify(receipt, null, 2));
+  const output = JSON.stringify(receipt, null, 2);
+  console.log(output);
+  await writeFile(receiptPath, `${output}\n`, { mode: 0o600 });
   clearTimeout(hardStop);
   process.off('SIGINT', onSignal);
   process.off('SIGTERM', onSignal);

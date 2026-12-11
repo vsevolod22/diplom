@@ -49,7 +49,7 @@ it('traps forward/backward focus, closes with Escape and returns focus without s
 
 it('shows compact history with one action and status per row, without decorative scene or record indices', async () => {
   const { container } = page('/demo/scans', '/demo/scans', <ScanListPage demo />);
-  expect(screen.getByRole('heading', { name: 'Мои проверки', level: 1 })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Примеры проверок', level: 1 })).toBeVisible();
   const links = await screen.findAllByRole('link', { name: /^(Открыть отчёт|Ход проверки):/ });
   expect(links).toHaveLength(4);
   expect(container.querySelector('.scan-shell--compact')).toBeInTheDocument();
@@ -64,7 +64,8 @@ it('keeps launch blockers visible and test presets collapsed; the limits dialog 
   expect(screen.getByRole('heading', { name: '1 Образ', level: 2 })).toBeVisible();
   expect(screen.getByRole('group', { name: '2 Проверки' })).toBeVisible();
   expect(screen.getByRole('heading', { name: '3 Подтверждение', level: 2 })).toBeVisible();
-  expect(screen.getByText('Демо: запуск реальной проверки отключён.')).toBeVisible();
+  expect(screen.getByRole('note')).toHaveTextContent(/^Демо$/);
+  expect(screen.getByRole('button', { name: 'Запуск недоступен' })).toBeDisabled();
   const examples = screen.getByText('Тестовые образы').closest('details');
   expect(examples).not.toHaveAttribute('open');
   const user = userEvent.setup();
@@ -72,9 +73,9 @@ it('keeps launch blockers visible and test presets collapsed; the limits dialog 
   expect(screen.getByRole('dialog')).toHaveAttribute('data-presentation', 'sheet');
   expect(screen.getByRole('dialog')).toHaveTextContent('число слоёв');
   expect(screen.getByRole('dialog')).toHaveTextContent('Перед передачей данных внешнему провайдеру запросим согласие.');
-    expect(screen.getByRole('dialog')).not.toHaveTextContent('запрос может быть платным');
-    expect(screen.getByRole('dialog')).not.toHaveTextContent('отдельный сценарий');
-    expect(screen.queryByText('Отдельная проверка работающего контейнера')).toBeNull();
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('запрос может быть платным');
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('отдельный сценарий');
+  expect(screen.queryByText('Отдельная проверка работающего контейнера')).toBeNull();
   await user.keyboard('{Escape}');
   expect(screen.getByRole('button', { name: 'Ограничения проверки' })).toHaveFocus();
   expect(fetcher).not.toHaveBeenCalled();

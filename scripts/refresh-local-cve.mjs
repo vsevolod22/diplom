@@ -159,7 +159,7 @@ export function verifiedOutput(output, pins) {
 export const DRAIN_PROBE = `const DB=require('better-sqlite3');
 const db=new DB('/data/ledger.sqlite',{readonly:true,fileMustExist:true,timeout:2000});
 try { db.pragma('query_only = ON'); db.exec('BEGIN');
-if(db.pragma('user_version',{simple:true})!==14) throw Error('schema');
+ if(![14,15,16].includes(db.pragma('user_version',{simple:true}))) throw Error('schema');
 const n=db.prepare("SELECT (SELECT count(*) FROM scans WHERE state IN ('queued','running')) + (SELECT count(*) FROM outbox WHERE delivered_at IS NULL) AS n").get().n;
 db.exec('ROLLBACK'); if(!Number.isSafeInteger(n)||n<0)throw Error('count'); console.log(JSON.stringify({pending:n}));
 } finally {db.close();}`;
@@ -632,9 +632,11 @@ export async function prepareFrozenCandidate({ root, paths, current, oldDescript
     artifactSha256: pins.artifactSha256, publicKeySha256: current.publicKeySha256 };
   const next = validateCandidate(candidate);
   mark('verify', 'frozen-usability'); const receipt = await verify(release, pins);
-  mark('verify', 'monotonic-freshness');
-  requireSafe(Number.isFinite(Date.parse(oldDescriptor.updatedAt)) &&
-    Date.parse(receipt.db.updatedAt) >= Date.parse(oldDescriptor.updatedAt));
+  if (oldDescriptor !== null) {
+    mark('verify', 'monotonic-freshness');
+    requireSafe(Number.isFinite(Date.parse(oldDescriptor.updatedAt)) &&
+      Date.parse(receipt.db.updatedAt) >= Date.parse(oldDescriptor.updatedAt));
+  }
   return { candidate, next, pins, receipt, release };
 }
 

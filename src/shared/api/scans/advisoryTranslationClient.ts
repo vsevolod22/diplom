@@ -34,41 +34,43 @@ export class TranslationError extends Error {
       providerFailure === undefined ? undefined : providerFailureSchema.parse(providerFailure);
   }
 }
-export function translationErrorMessage(error: unknown) {
+export function translationErrorMessage(error: unknown, operation: 'read' | 'translate' = 'translate') {
   const code = error instanceof TranslationError ? error.code : '';
-  if (code === 'SESSION') return 'Сессия изменилась. Перевод и согласие сброшены; откройте условия заново.';
-  if (code === 'ACCESS') return 'Доступ к переводу этого отчёта не подтверждён. Оригинал не изменён.';
+  if (code === 'SESSION') return 'Сессия изменилась. Войдите заново.';
+  if (code === 'ACCESS') return 'Доступ к переводу не подтверждён. Проверьте права на отчёт.';
   if (code === 'LLM_CONSENT_REQUIRED')
-    return 'Сервер не подтвердил согласие на перевод. Показан оригинал. Передача провайдеру уже могла начаться; автоматического повтора нет. Проверьте настройки языка отчёта в аккаунте или перечитайте условия перед ручным повтором.';
+    return 'Согласие на перевод не подтверждено. Текст уже мог быть отправлен.';
   if (['STALE', 'LLM_STALE_REPORT', 'LLM_STALE_POLICY', 'LLM_STALE_SOURCE'].includes(code))
-    return 'Отчёт, источник или политика изменились. Обновите условия и подтвердите согласие заново.';
+    return 'Отчёт, источник или условия изменились. Нужно новое подтверждение.';
+  if (operation === 'read') {
+    if (['TIMEOUT', 'ABORTED', 'LLM_REQUEST_ABORTED'].includes(code))
+      return 'Не удалось проверить условия вовремя. Запрос на перевод не отправлен.';
+    return 'Не удалось проверить условия перевода.';
+  }
   if (code === 'LLM_CONFIGURATION_UNAVAILABLE')
-    return 'Перевод недоступен: ИИ выключен или серверная настройка не подтверждена. Не вводите ключи в интерфейс.';
+    return 'Перевод не настроен. Обратитесь к оператору.';
   const providerDetails =
     error instanceof TranslationError ? providerFailureDetails(error.providerFailure) : '';
   if (code === 'LLM_PROVIDER_RATE_LIMITED')
     return (
-      'Провайдер занят или ограничил частоту запросов.' +
+      'Провайдер ограничил запрос. Попробуйте позже.' +
       providerDetails +
-      ' Оригинал не изменён; автоматического повтора нет, возврат квоты не гарантирован. Повтор — только вручную после чтения условий и нового согласия.'
+      ' Возврат квоты не гарантирован.'
     );
   if (code === 'LLM_PROVIDER_AUTH_FAILED')
     return (
-      'Провайдер отклонил серверный ключ. Обратитесь к оператору; не вводите ключ в интерфейс.' +
-      providerDetails +
-      ' Оригинал не изменён; автоматического повтора нет, возврат квоты не гарантирован. Новый запрос требует чтения условий и нового согласия.'
+      'Провайдер отклонил серверный ключ. Обратитесь к оператору.' + providerDetails
     );
   if (code === 'LLM_PROVIDER_UNAVAILABLE')
     return (
-      'Провайдер недоступен или не вернул проверенный полный перевод.' +
-      providerDetails +
-      ' Оригинал не изменён; автоматического повтора нет. Обновите условия перед новым запросом.'
+      'Провайдер не вернул проверенный перевод.' + providerDetails
     );
-  if (['LLM_QUOTA_EXCEEDED', 'LLM_BUDGET_EXCEEDED', 'LLM_CAPACITY'].includes(code))
-    return 'Достигнут лимит запросов или квоты. Оригинал доступен; автоматического повтора нет.';
+  if (code === 'LLM_CAPACITY') return 'Сервис перевода занят. Попробуйте позже.';
+  if (['LLM_QUOTA_EXCEEDED', 'LLM_BUDGET_EXCEEDED'].includes(code))
+    return 'Достигнут лимит перевода. Попробуйте позже.';
   if (['TIMEOUT', 'ABORTED', 'LLM_REQUEST_ABORTED', 'LLM_PROVIDER_TIMEOUT'].includes(code))
-    return 'Ожидание перевода остановлено. Передача уже могла начаться; возврат квоты не гарантирован. Повтор — только вручную после нового согласия.';
-  return 'Не удалось безопасно получить перевод. Оригинал не изменён; автоматического повтора нет. Обновите условия перед новым запросом.';
+    return 'Ожидание перевода остановлено. Текст уже мог быть отправлен; возврат квоты не гарантирован.';
+  return 'Не удалось получить проверенный перевод.';
 }
 
 export function createAdvisoryTranslationClient(session = scanSession(), fetcher: typeof fetch = fetch) {

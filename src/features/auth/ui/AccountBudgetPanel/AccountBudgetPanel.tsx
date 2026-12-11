@@ -75,7 +75,7 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
           onClick={refresh}
         >
           <RefreshCw size={14} aria-hidden="true" />
-          {pending ? 'Обновляем…' : state.status === 'unavailable' ? 'Повторить' : 'Обновить лимиты'}
+          Обновить лимиты
         </button>
       </div>
       {budget && segments ? (
@@ -115,7 +115,7 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
             </div>
           </dl>
           <div className="demo-auth__budget-footnote">
-            <span>Условная оценка, не баланс</span>
+            <span>Оценка, не баланс</span>
             <details className="demo-auth__budget-details">
               <summary>Подробности лимита</summary>
               <dl aria-label="Точные оценки сервера в USD">
@@ -137,20 +137,19 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
                 </div>
               </dl>
               <p>
-                Внутренняя эквивалентность: 150 ₽ на $1, не текущий валютный курс. Оценки сервера — не счёт
-                провайдера.
+                Для оценки $1 = 150 ₽. Это условный курс, не счёт провайдера.
               </p>
               <p>
-                Резерв включает ожидающие запросы и неопределённый расход, уже исключённый из доступного
-                остатка. Это не подтверждённое списание. Лимит не сбрасывается со сменой суток или провайдера;
-                остаток не гарантирует допуск следующего запроса.
+                Резерв уже вычтен из остатка: это ожидающие запросы и неподтверждённый расход. Лимит не
+                сбрасывается с началом нового дня или при смене провайдера. Остаток не гарантирует доступ
+                к следующему запросу.
               </p>
             </details>
           </div>
         </>
       ) : (
-        <p className="demo-auth__budget-unknown" role="status">
-          {pending ? 'Загружаем лимиты…' : 'Лимиты временно недоступны. Остаток неизвестен.'}
+        <p className={pending ? 'sr-only' : 'demo-auth__budget-unknown'} role="status">
+          {pending ? 'Загружаем лимиты…' : 'Лимиты временно недоступны.'}
         </p>
       )}
     </section>

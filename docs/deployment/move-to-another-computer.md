@@ -87,7 +87,7 @@
      node scripts/public-image-stand.mjs up --build --isolated --desktop-builder
    ```
 
-   `--desktop-builder` требует локальный контекстный builder `desktop-linux` с драйвером `docker` и передаёт его в Compose явно. После старта `DOCKER_HOST="unix://$HOME/.docker/run/docker.sock" node scripts/public-image-stand.mjs status` должен показать `CVE pinned` без `HOLD`. Далее — регистрация и один настоящий скан со включённым CVE: отчёт должен показывать, что проверка выполнена. Нулевое число находок само по себе этого не доказывает. Не подключайте к новому профилю расписание старого Mac и не заменяйте файлы или pins вручную.
+   `--desktop-builder` проверяет локальный контекстный builder `desktop-linux`, затем передаёт Compose проверенный builder `default` с драйвером `docker` на закреплённом Unix-сокете. После старта `DOCKER_HOST="unix://$HOME/.docker/run/docker.sock" node scripts/public-image-stand.mjs status` должен показать `CVE pinned` без `HOLD`. Далее — регистрация и один настоящий скан со включённым CVE: отчёт должен показывать, что проверка выполнена. Нулевое число находок само по себе этого не доказывает. Не подключайте к новому профилю расписание старого Mac и не заменяйте файлы или pins вручную.
 
 ### ИИ на новом Mac
 

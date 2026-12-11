@@ -22,7 +22,7 @@ it.each([false, true])(
     const view = render(
       chat ? <PaidProviderDisclosureContent disclosure={base} chat /> : <PaidProviderDisclosure disclosure={base} />,
     );
-    expect(screen.getByText(/Внешнему провайдеру передаются очищенные находки/)).toBeVisible();
+    expect(screen.getByText(/Передаются очищенные находки/)).toBeVisible();
     expect(screen.getByText(/ZDR не подтверждён/)).toBeVisible();
     expect(screen.getByText(/провайдера и версии условий/)).toBeVisible();
     expect(view.container).not.toHaveTextContent(/платн|бесплат|стоим|бюджет|микро-USD|\$/i);
@@ -68,7 +68,7 @@ it('retains unknown ModuleAPI retention and no direct-OpenAI equivalence claim',
     tariffVerified: false,
   });
   const view = render(<PaidProviderDisclosureContent disclosure={disclosure} chat />);
-  expect(screen.getByText(/Условия хранения и использования данных для обучения неизвестны/)).toBeVisible();
-  expect(screen.getByText(/не гарантирует эквивалентности прямому OpenAI/)).toBeVisible();
+  expect(screen.getByText(/Условия хранения и обучения неизвестны/)).toBeVisible();
+  expect(screen.getByLabelText('Условия ModuleAPI')).not.toHaveTextContent('OpenAI');
   expect(view.container).not.toHaveTextContent(/платн|бесплат|стоим|бюджет|\$/i);
 });

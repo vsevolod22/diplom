@@ -8,7 +8,7 @@
 }
 
 .scan-release-verification > summary,
-.scan-release-verification__recheck > summary {
+.scan-release-verification form summary {
   align-content: center;
   min-height: 44px;
   width: fit-content;
@@ -17,8 +17,7 @@
   font-weight: 700;
 }
 
-.scan-release-verification > summary:hover,
-.scan-release-verification__recheck > summary:hover {
+.scan-release-verification summary:hover {
   color: var(--wb-accent);
 }
 
@@ -56,7 +55,7 @@
   border-color: var(--wb-accent);
 }
 
-.scan-release-verification__recheck > summary:focus-visible,
+.scan-release-verification summary:focus-visible,
 .scan-release-verification textarea:focus-visible {
   outline: 2px solid var(--wb-accent);
   outline-offset: 3px;

@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
@@ -24,7 +25,7 @@ import './scan-release-coverage.css';
 
 type Run = { rows: ReleaseService[]; key: string; statuses: Map<string, ScanStatus> | null };
 const labels = {
-  covered: 'Точное покрытие',
+  covered: 'Выполнено',
   'not-requested': 'Не запрашивалось',
   unknown: 'Неизвестно',
 };
@@ -70,7 +71,7 @@ export function ScanReleaseCoverage({
     request.current?.abort();
     request.current = null;
     setRun(null);
-    setNotice('Список подходящих отчётов изменился. Сверьте покрытие ещё раз.');
+    setNotice('Список отчётов изменился. Повторите сверку.');
   }, [stale]);
 
   async function verify(event: FormEvent<HTMLFormElement>) {
@@ -99,8 +100,8 @@ export function ScanReleaseCoverage({
       if (failure instanceof ScanAccessError) {
         setDenied(true);
         if (field.current) field.current.value = '';
-        setNotice('Нет доступа к отчётам. Проверьте сессию и обновите страницу.');
-      } else setNotice('Не удалось сверить покрытие. Повторите сверку.');
+        toast.error('Нет доступа к отчётам.', { id: 'scan-release-coverage' });
+      } else toast.error('Не удалось сверить охват.', { id: 'scan-release-coverage' });
     } finally {
       if (request.current === controller) request.current = null;
     }
@@ -116,26 +117,28 @@ export function ScanReleaseCoverage({
         setRun(null);
       }}
     >
-      <summary>Что мы забыли проверить в этом релизе?</summary>
-      <form aria-label="Сверка покрытия релиза" noValidate autoComplete="off" onSubmit={verify}>
-        <p>
-          Укажите, какие проверки нужны каждому сервису. Сверка читает сохранённые отчёты и не запускает
-          сканирование.
-        </p>
+      <summary>Сверить охват релиза</summary>
+      <form aria-label="Сверка охвата релиза" noValidate autoComplete="off" onSubmit={verify}>
         <label htmlFor={`${id}-manifest`}>Сервисы и требуемые проверки</label>
-        <p className="scan-release-verification__hint" id={`${id}-hint`}>
-          По одному сервису на строку:{' '}
-          <code>api registry-1.docker.io/team/api@sha256:… linux/amd64 secret,vuln-os</code>. Вместо
-          многоточия укажите 64 символа digest. До {MAX_RELEASE_LINES} строк и {MAX_RELEASE_INPUT_LENGTH}{' '}
-          символов.
-        </p>
-        <ul className="scan-release-coverage__keys" aria-label="Обозначения проверок">
-          {coverageChecks.map((check) => (
-            <li key={check}>
-              <code>{check}</code> — {coverageCheckLabels[check]}
-            </li>
-          ))}
-        </ul>
+        <details>
+          <summary>Формат и коды проверок</summary>
+          <p className="scan-release-verification__hint" id={`${id}-hint`}>
+            По одному сервису на строку:{' '}
+            <code>api registry-1.docker.io/team/api@sha256:… linux/amd64 secret,vuln-os</code>.
+            Вместо многоточия — 64 символа digest. До {MAX_RELEASE_LINES} строк и {MAX_RELEASE_INPUT_LENGTH}{' '}
+            символов.
+          </p>
+          <ul className="scan-release-coverage__keys" aria-label="Обозначения проверок">
+            {coverageChecks.map((check) => (
+              <li key={check}>
+                <code>{check}</code> — {coverageCheckLabels[check]}
+              </li>
+            ))}
+          </ul>
+          <p className="scan-release-verification__hint">
+            До {REPORTS_PER_TARGET} последних отчётов на образ и платформу из загруженной истории.
+          </p>
+        </details>
         <textarea
           id={`${id}-manifest`}
           ref={field}
@@ -155,13 +158,8 @@ export function ScanReleaseCoverage({
             setNotice('');
           }}
         />
-        <p className="scan-release-verification__hint">
-          Читаем до {REPORTS_PER_TARGET} последних сохранённых отчётов на образ и платформу только из уже
-          загруженной истории. «Точное покрытие» означает, что проверка выполнена хотя бы в одном отчёте, а не
-          что образ безопасен.
-        </p>
         <Button type="submit" variant="secondary" aria-disabled={busy || denied || undefined}>
-          Сверить покрытие
+          {denied ? 'Отчёты недоступны' : 'Сверить охват'}
         </Button>
         <InlineStatus id={`${id}-status`} className="scan-release-verification__status">
           {error ||
@@ -169,18 +167,13 @@ export function ScanReleaseCoverage({
             (busy
               ? 'Читаем статусы отчётов…'
               : outcomes
-                ? `Подтверждено требований: ${outcomes.filter((r) => r.kind === 'covered').length} из ${outcomes.length}.`
+                ? `Выполнено проверок: ${outcomes.filter((r) => r.kind === 'covered').length} из ${outcomes.length}.`
                 : '')}
         </InlineStatus>
       </form>
       {results ? (
-        <section aria-label="Покрытие сервисов релиза" className="scan-release-coverage__results">
-          {!complete && (
-            <p>
-              История неполная. Выводы относятся только к загруженным страницам. Для сверки остальных
-              загрузите их в списке проверок.
-            </p>
-          )}
+        <section aria-label="Охват сервисов релиза" className="scan-release-coverage__results">
+          {!complete ? <p>История неполная.</p> : null}
           {results.map((row) => (
             <section key={row.line} aria-label={`Сервис ${row.service}, строка ${row.line}`}>
               <h3>{row.service}</h3>

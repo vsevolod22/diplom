@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveScanContext } from '@/features/scans/liveScanContext';
 import { ScanSummaryPanel } from '@/features/report-summary';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
@@ -12,6 +12,7 @@ import type { SummaryReply } from '@/shared/api/scans/llmSummaryClient';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
 import type { ScanStatus, VulnFinding } from '@/shared/api/scans/scanTransport';
 import { checkedAt, finding, image, meta, scanId, status as baseStatus } from './reportViewSynthetic';
+import { findErrorToast, mountAiToasts } from './aiToasts';
 
 const owner = 'source-check-owner';
 const citedId = `vuln-${'a'.repeat(64)}`;
@@ -142,6 +143,7 @@ function deferredResponse() {
   return { promise, resolve };
 }
 
+beforeEach(mountAiToasts);
 afterEach(() => {
   cleanup();
   transitionScanSession(null, new QueryClient());
@@ -214,7 +216,8 @@ it.each(['findingId', 'reusedId', 'assessment', 'snapshot', 'version', 'denied']
         .mockResolvedValueOnce(json({ ...context, reportVersion: 'c'.repeat(64) }));
     if (failure === 'denied') view.report.mockResolvedValueOnce(json({}, 403));
     await view.user.click(button());
-    expect(await screen.findByText(/Не удалось подтвердить источник/)).toBeVisible();
+    expect(await findErrorToast('Не удалось подтвердить источник.')).toBeVisible();
+    expect(button()).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('cited-package')).not.toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Оценки источников' })).not.toBeInTheDocument();
     expect(view.fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
@@ -291,7 +294,7 @@ it('checks reportVersion before issuing a full report read', async () => {
   const view = await mount();
   view.getContext.mockResolvedValueOnce(json({ ...context, reportVersion: 'c'.repeat(64) }));
   await view.user.click(button());
-  expect(await screen.findByText(/Не удалось подтвердить источник/)).toBeVisible();
+  expect(await findErrorToast('Не удалось подтвердить источник.')).toBeVisible();
   expect(view.report).not.toHaveBeenCalled();
 });
 

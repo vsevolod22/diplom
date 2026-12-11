@@ -26,7 +26,7 @@ export function reply(report: ReportContext) {
   return { scanId: report.scanId, digest: report.digest, platform: report.platform, reportVersion: report.reportVersion,
     hypotheses: [{ text: 'Находка требует проверки оператором; эксплуатация не подтверждена.', citations: [report.findings[0].findingId] }] };
 }
-export const fixtureReport: ReportContext = {
+export const fixtureReport: Extract<ReportContext, { attempt: number }> = {
   scanId: '00000000-0000-4000-8000-000000000000', digest, platform: 'linux/amd64', reportVersion: 'c'.repeat(64),
   state: 'completed', attempt: 1, requestedChecks: ['vuln'], coverage: {
     secret: { outcome: 'unknown', reason: 'CHECK_NOT_REQUESTED' }, sbom: { outcome: 'unknown', reason: 'CHECK_NOT_REQUESTED' },

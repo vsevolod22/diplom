@@ -73,13 +73,6 @@
   overflow-wrap: anywhere;
 }
 
-.scan-summary-panel .scan-summary-panel__lead {
-  max-width: 68ch;
-  margin-top: 6px;
-  color: var(--summary-muted);
-  font-size: 0.875rem;
-}
-
 .scan-summary-panel a {
   color: var(--summary-violet);
   text-underline-offset: 4px;
@@ -100,6 +93,18 @@
 .scan-summary-panel .scan-summary-panel__terms h4 {
   display: block;
   overflow-wrap: anywhere;
+}
+
+.scan-summary-panel__terms summary {
+  width: fit-content;
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+  color: var(--summary-violet);
+}
+
+.scan-summary-panel__terms summary + :is(h4, .scan-ai-disclosure) {
+  margin-bottom: 8px;
 }
 
 .scan-summary-panel .scan-ai-disclosure {
@@ -272,27 +277,6 @@
 .scan-summary-panel .scan-summary-panel__failure[data-capacity] {
   border-color: var(--summary-line);
   background: var(--summary-inset);
-}
-
-.scan-summary-panel .scan-summary-panel__failure[data-capacity] .scan-alert {
-  color: var(--summary-ink);
-}
-
-.scan-summary-panel__capacity-retry {
-  display: grid;
-  gap: 12px;
-  margin-top: 16px;
-}
-
-
-.scan-summary-panel .scan-alert {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #e7d5be;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
 }
 
 .scan-summary-panel .scan-summary-panel__diagnostics {

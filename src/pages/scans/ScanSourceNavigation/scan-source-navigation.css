@@ -1,0 +1,15 @@
+.scan-source-navigation {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--wb-line);
+}
+
+.scan-source-navigation .scan-nav-link {
+  min-width: min(8.5rem, calc((100% - 4px) / 2));
+}
+
+@media (max-width: 639px) {
+  .scan-source-navigation .scan-nav-link {
+    flex: 1;
+  }
+}

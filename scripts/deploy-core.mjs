@@ -89,6 +89,13 @@ export const DEPLOY_ERRORS = Object.freeze({
   DEPLOY_PREFLIGHT: ['Deployment preflight failed.', false, 'Check the selected services, configuration and current stand state.'],
   DEPLOY_DISK_HEADROOM: ['Deployment storage has less than 4 GiB available.', false, 'Free space on the deploy-state filesystem without deleting live stores or recovery records; run a fresh plan.'],
   DEPLOY_WORKER_NOT_READY: ['The current worker did not pass readiness before the shared lock.', false, 'Check worker health, scan dependencies and pinned CVE release usability; run a fresh plan.'],
+  DEPLOY_BOOTSTRAP_PLAN_ONLY: ['ModuleAPI first publication is plan-only.', false, 'Run moduleapi-bootstrap without --apply.'],
+  DEPLOY_BOOTSTRAP_ORIGIN: ['The current site did not pass the pinned CVE-null B0 checks.', false, 'Check the local 8081 profile, pins, and namespace.'],
+  DEPLOY_BOOTSTRAP_ORIGIN_STOPPED: ['B0 services are stopped or unhealthy.', false, 'This preflight does not start services; check the current B0 stand state.'],
+  DEPLOY_BOOTSTRAP_A5_REQUIRED: ['Exact Auth A5 compatibility was not proven.', false, 'Check the existing Auth catalog and the candidate Auth source contract separately.'],
+  DEPLOY_BOOTSTRAP_STORES: ['The LLM databases and their sidecars were not proven absent.', false, 'Preserve the current stores and inspect their ownership before planning first publication.'],
+  DEPLOY_BOOTSTRAP_VOLUME: ['The prepared ModuleAPI volume did not pass metadata and zero-consumer checks.', false, 'Check the existing ModuleAPI volume and its consumers without opening its credential.'],
+  DEPLOY_BOOTSTRAP_CONFIGURATION: ['Protected first-publication settings do not select an enabled Luna deployment.', false, 'Check the nonsecret v7 descriptor and its disabled legacy provider settings.'],
   DEPLOY_CVE_PREFLIGHT: ['The pinned CVE release failed verification before service interruption.', false, 'Check the pinned release against current trust and the remaining lease window; refresh it through the normal workflow when unlocked.'],
   DEPLOY_CONFIG: ['Deployment configuration is invalid or incomplete.', false, 'Validate the selected stand configuration without changing auth settings or reading secrets into logs.'],
   DEPLOY_DOCKER: ['The container runtime is unavailable.', true, 'Check Docker availability and access, then retry.'],
@@ -129,6 +136,7 @@ export class DeploymentError extends Error {
 }
 const AUTH_A3_TO_A4 = 'auth-a3-to-a4';
 const AUTH_A4_TO_A5 = 'auth-a4-to-a5';
+export const MODULEAPI_BOOTSTRAP_TARGETS = Object.freeze(['api', 'egress', 'llm-egress', 'openai-egress', 'web', 'worker']);
 const fail = code => { throw new DeploymentError(code); };
 const requireValue = (condition, code = 'DEPLOY_ADAPTER') => { if (!condition) fail(code); };
 const hasMethod = (adapter, name) => requireValue(typeof adapter?.[name] === 'function');
@@ -136,11 +144,17 @@ const stringList = value => Array.isArray(value) && value.length <= 256 &&
   value.every(item => typeof item === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(item));
 
 export function normalizeOptions(input = {}) {
-  const { mode, apply = false, verify = false, migrate = false, migrateHistoryV4ToV5 = false, upgradeOperations = false, drainTimeoutMs = 30000 } = input;
+  const { mode, apply = false, verify = false, migrate = false, migrateHistoryV4ToV5 = false, upgradeOperations = false,
+    bootstrapModuleApi = false, drainTimeoutMs = 30000 } = input;
+  if (mode === 'moduleapi-bootstrap') {
+    requireValue(apply !== true, 'DEPLOY_BOOTSTRAP_PLAN_ONLY');
+    requireValue(apply === false && Object.keys(input).every(key => ['mode', 'apply', 'root'].includes(key)), 'DEPLOY_USAGE');
+    return Object.freeze({ mode, apply, root: input.root });
+  }
   requireValue(['web', 'app', 'status', 'recover'].includes(mode), 'DEPLOY_USAGE');
-  requireValue([apply, verify, migrate, migrateHistoryV4ToV5, upgradeOperations].every(value => typeof value === 'boolean'), 'DEPLOY_USAGE');
+  requireValue([apply, verify, migrate, migrateHistoryV4ToV5, upgradeOperations, bootstrapModuleApi].every(value => typeof value === 'boolean'), 'DEPLOY_USAGE');
   requireValue(Number.isInteger(drainTimeoutMs) && drainTimeoutMs > 0 && drainTimeoutMs <= 300000, 'DEPLOY_USAGE');
-  const services = input.services ?? (mode === 'web' ? ['web'] : []);
+  const services = input.services ?? (bootstrapModuleApi ? MODULEAPI_BOOTSTRAP_TARGETS : mode === 'web' ? ['web'] : []);
   requireValue(Array.isArray(services) && services.length <= 32 &&
     services.every(name => typeof name === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(name)) &&
     new Set(services).size === services.length, 'DEPLOY_USAGE');
@@ -156,6 +170,8 @@ export function normalizeOptions(input = {}) {
     ['web', 'api', 'worker', 'egress', 'llm-egress', 'openai-egress'].every(name => services.includes(name))), 'DEPLOY_OPERATIONS_SCOPE');
   requireValue(!migrateHistoryV4ToV5 || (mode === 'app' && services.includes('api') && !migrate && !upgradeOperations &&
     services.every(name => ['web', 'api'].includes(name))), 'DEPLOY_HISTORY_MIGRATION_SCOPE');
+  requireValue(!bootstrapModuleApi || mode === 'app' && !migrate && !migrateHistoryV4ToV5 && !upgradeOperations &&
+    services.length === MODULEAPI_BOOTSTRAP_TARGETS.length && MODULEAPI_BOOTSTRAP_TARGETS.every(name => services.includes(name)), 'DEPLOY_SCOPE');
   return Object.freeze({ ...input, mode, apply, verify, migrate, migrateHistoryV4ToV5, upgradeOperations, drainTimeoutMs, services: Object.freeze([...services]) });
 }
 
@@ -217,6 +233,15 @@ export async function runDeployment(adapter, input = {}) {
       requireValue(typeof status?.ready === 'boolean' && typeof status.locked === 'boolean');
       return { ok: true, mode: 'status', phase: 'status', ready: status.ready, locked: status.locked };
     }
+    if (ctx.mode === 'moduleapi-bootstrap') {
+      const { services, interruptedServices, addedNetworks, settings } = await step('planModuleApiBootstrap', 'DEPLOY_BOOTSTRAP_ORIGIN');
+      requireValue(stringList(services) && stringList(interruptedServices) && stringList(addedNetworks) && stringList(settings?.missingFiles) &&
+        ['missing', 'present-unvalidated', 'unsafe'].includes(settings.status));
+      return { ok: true, mode: ctx.mode, phase: 'plan', state: 'unchanged', ready: false, applySupported: false,
+        origin: { profile: 'B0', cve: null, authSchema: 5, llmStores: 'absent', moduleApiVolume: 'metadata-valid-unused' },
+        services, interruptedServices, addedNetworks, settings: { status: settings.status, missingFiles: settings.missingFiles },
+        candidateQualified: false, preservationVerified: false };
+    }
     if (options.apply) {
       for (const name of ['acquireLock', 'releaseLock', 'preflight', 'build', 'validateCandidate',
         'prepareRecovery', 'switchServices', 'health', 'publishReceipt',
@@ -232,9 +257,12 @@ export async function runDeployment(adapter, input = {}) {
     requireValue(Array.isArray(ctx.plan.services) && ctx.plan.services.length === ctx.services.length &&
       new Set(ctx.plan.services).size === ctx.services.length && ctx.services.every(name => ctx.plan.services.includes(name)), 'DEPLOY_SCOPE');
     const interrupted = ctx.plan.interruptedServices;
+    const existing = options.bootstrapModuleApi ? ['api', 'egress', 'web', 'worker'] : ctx.services;
     requireValue(Array.isArray(interrupted) && interrupted.length <= 32 &&
       interrupted.every(name => typeof name === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(name)) &&
-      new Set(interrupted).size === interrupted.length && ctx.services.every(name => interrupted.includes(name)), 'DEPLOY_SCOPE');
+      new Set(interrupted).size === interrupted.length && existing.every(name => interrupted.includes(name)), 'DEPLOY_SCOPE');
+    if (options.bootstrapModuleApi) requireValue(ctx.plan.firstPublication === 'moduleapi-v7' && interrupted.length === existing.length &&
+      ctx.plan.historyVersion === null && ctx.plan.migration === false && ctx.plan.rollbackSafe === false, 'DEPLOY_BOOTSTRAP_ORIGIN');
     ctx.interruptedServices = Object.freeze([...interrupted]);
     const authMigration = ctx.plan.authMigration;
     if ('authMigration' in ctx.plan) {
@@ -264,10 +292,13 @@ export async function runDeployment(adapter, input = {}) {
       historyMigration, historyVersion: ctx.plan.historyVersion ?? null,
       historyMigrationConsent: options.migrateHistoryV4ToV5,
       ...(authMigration !== undefined ? { authMigration } : {}),
-      nextAction: historyMigration !== 'none'
+      ...(options.bootstrapModuleApi ? { firstPublication: 'moduleapi-v7', existingStores: 'sealed-proof-required-on-apply' } : {}),
+      nextAction: options.bootstrapModuleApi
+        ? 'Review the exact B0 scope and approved Luna settings before applying first publication.'
+        : historyMigration !== 'none'
         ? 'History4 requires --migrate-history-v4-to-v5 separately from auth consent; review B0/B1 preservation and guarded HOLD before --apply.'
         : 'Review upgrades AND interrupted services, then use --apply; auth migration also requires --migrate.' };
-    state = 'old-serving';
+    state = options.bootstrapModuleApi ? 'unchanged' : 'old-serving';
     if (ctx.plan.migration) requireValue(options.migrate, 'DEPLOY_MIGRATION_REQUIRED');
     if (historyMigration !== 'none') requireValue(options.migrateHistoryV4ToV5, 'DEPLOY_HISTORY_MIGRATION_REQUIRED');
     ctx.candidate = await step('build', 'DEPLOY_BUILD');
@@ -306,6 +337,7 @@ export async function runDeployment(adapter, input = {}) {
     ctx.receipt = Object.freeze({ version: 1, mode: ctx.mode, services: [...ctx.services],
       interruptedServices: [...ctx.interruptedServices], migration: migrationAttempted, historyMigration,
       ...(authMigration !== undefined ? { authMigration } : {}),
+      ...(options.bootstrapModuleApi ? { firstPublication: 'moduleapi-v7' } : {}),
       verified: options.verify, healthy: true, completedAt: new Date().toISOString() });
     // Config may already be published when receipt publication rejects. HOLD.
     publishAttempted = true;

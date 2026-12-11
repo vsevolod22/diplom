@@ -279,6 +279,8 @@ it('keeps feature, page and widget JSX in named component folders except route a
     `${HOME_DIRECTORY}HomePage.tsx`,
     'src/pages/auth/PasswordResetPage.tsx',
     'src/pages/scans/ScanComparePage.tsx',
+    'src/pages/scans/GitHubComparePage.tsx',
+    'src/pages/scans/GitHubScansPage.tsx',
     'src/pages/scans/ScanCreatePage.tsx',
     'src/pages/scans/ScanDetailPage.tsx',
     'src/pages/scans/ScanListPage.tsx',

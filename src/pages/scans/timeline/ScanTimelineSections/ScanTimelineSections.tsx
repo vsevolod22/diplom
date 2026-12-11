@@ -85,7 +85,7 @@ export function TimelineBuilds({
       <header>
         <h2 id="scan-timeline-builds">Сохранённые проверки</h2>
         <InlineStatus className="scan-timeline__status">
-          Для выбранного репозитория и платформы: {builds} сборок, {entries.length} проверок. Сначала новые.
+          Сборки: {builds} · Проверки: {entries.length}
         </InlineStatus>
       </header>
       <ol className="scan-timeline__entries" role="list" aria-labelledby="scan-timeline-builds">

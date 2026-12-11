@@ -3,6 +3,8 @@ import { AuthStore, REPORT_PREFERENCES_REVISION, validPassword, type AuthAction,
 import { PasswordResetService, type PasswordResetStatus } from './password-reset.service.js';
 
 const COOKIE = 'demo_session';
+// JSON escapes can use six bytes per byte of the 254-byte email and 128-byte password.
+const CREDENTIAL_BODY_LIMIT = 3 * 1024;
 type Request = { headers: Record<string, string | string[] | undefined>; socket: { remoteAddress?: string; encrypted?: boolean } };
 type RouteRequest = Request & { method: string; originalUrl: string };
 type Response = { setHeader(name: string, value: string): void };
@@ -26,16 +28,9 @@ export function originForRequest(req: Request): { secure: boolean } {
 }
 
 function credentials(body: unknown): { email: string; password: string } {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
-  const input = body as Record<string, unknown>;
-  if (Object.keys(input).sort().join(',') !== 'email,password' ||
-    typeof input.email !== 'string' || typeof input.password !== 'string') return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
-  const email = input.email.trim().toLowerCase();
-  if (email.length > 254 || Buffer.byteLength(email) > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-    Buffer.byteLength(input.password) < 12 || Buffer.byteLength(input.password) > 128) {
-    return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
-  }
-  return { email, password: input.password };
+  const { email, password } = exactInput(body, ['email', 'password']);
+  if (!validPassword(password)) return invalid(HttpStatus.BAD_REQUEST, 'INVALID_INPUT');
+  return { email: normalizedEmail(email), password };
 }
 
 export function tokenFrom(req: Request): string | null {
@@ -82,7 +77,7 @@ export class AuthController {
   @Post('register')
   @Header('Cache-Control', 'no-store')
   async register(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body() body: unknown): Promise<User> {
-    const { secure } = this.checkMutation(req);
+    const { secure } = this.checkMutation(req, CREDENTIAL_BODY_LIMIT);
     const { email, password } = credentials(body);
     if (!this.store.rateLimit('register', email, req.socket.remoteAddress ?? 'unknown'))
       return invalid(HttpStatus.TOO_MANY_REQUESTS, 'RATE_LIMITED');
@@ -96,7 +91,7 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   @HttpCode(200)
   async login(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body() body: unknown): Promise<User> {
-    const { secure } = this.checkMutation(req);
+    const { secure } = this.checkMutation(req, CREDENTIAL_BODY_LIMIT);
     const { email, password } = credentials(body);
     if (!this.store.rateLimit('login', email, req.socket.remoteAddress ?? 'unknown'))
       return invalid(HttpStatus.TOO_MANY_REQUESTS, 'RATE_LIMITED');

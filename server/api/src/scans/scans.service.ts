@@ -4,7 +4,7 @@ import type { ServerResponse } from 'node:http';
 import { isAbsolute } from 'node:path';
 
 import { LedgerStore } from '../ledger/ledger-store.js';
-import { AdmissionLimited, IdempotencyConflict, type ScanLedger } from '../ledger/ledger.js';
+import { AdmissionLimited, IdempotencyConflict, type ScanLedger, type ScanStatusSnapshot } from '../ledger/ledger.js';
 import { FindingReviewError, validReviewIds } from '../ledger/finding-review.js';
 import { OciResolver } from '../oci/oci-resolver.js';
 import { parseScanRequest } from './scan-request.js';
@@ -206,14 +206,14 @@ export class ScansService {
     finally { rate.active--; this.eligibilityActive--; }
   }
 
-  cancel(identity: Identity, scanId: string, body: unknown) {
+  cancel(identity: Identity, scanId: string, body: unknown, guard: ScanSessionGuard = action => action()) {
     if (!identity.scope.includes('scan:cancel')) throw new ForbiddenException();
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 0)
       throw new BadRequestException({ errorCode: 'INVALID_CANCEL_REQUEST' });
     if (!/^[a-f0-9-]{36}$/.test(scanId)) throw new NotFoundException();
     const ledger = this.ledgerStore.ledger;
     if (!ledger) throw unavailable();
-    const outcome = ledger.cancel(scanId, identity.subject);
+    const outcome = guard(() => ledger.cancel(scanId, identity.subject));
     if (outcome === 'not_found') throw new NotFoundException();
     if (outcome === 'conflict') throw new ConflictException({ errorCode: 'SCAN_TERMINAL' });
     return { scanId, state: 'cancelled' };
@@ -234,27 +234,30 @@ export class ScansService {
   }
 
   status(identity: Identity, scanId: string) {
+    return this.withStatusSnapshot(identity, scanId, status => status);
+  }
+
+  protected withStatusSnapshot<T extends object>(identity: Identity, scanId: string,
+    project: (status: ReturnType<ScansService['projectStatus']>, archive: ScanStatusSnapshot['archive'], ledger: ScanLedger) => T): T {
     if (!/^[a-f0-9-]{36}$/.test(scanId)) throw new NotFoundException();
     const ledger = this.ledgerStore.ledger;
     if (!ledger) throw unavailable();
-    return ledger.readReportSnapshot(() => this.statusSnapshot(ledger, identity, scanId));
+    const response = ledger.readStatusSnapshot(scanId, identity.subject,
+      source => project(this.projectStatus(ledger, identity, scanId, source), source.archive, ledger));
+    if (response === undefined) throw new NotFoundException();
+    return response;
   }
 
-  private statusSnapshot(ledger: ScanLedger, identity: Identity, scanId: string) {
-    const snapshot = ledger.snapshot(scanId, identity.subject);
-    if (!snapshot) throw new NotFoundException();
-    const progress = ledger.progress(scanId, identity.subject);
-    const reviewAvailability = snapshot.state === 'completed' && this.ledgerStore.findingReviewLedger
+  private projectStatus(ledger: ScanLedger, identity: Identity, scanId: string,
+    { scan, checks, progress, config, archive }: ScanStatusSnapshot) {
+    const reviewAvailability = scan.state === 'completed' && this.ledgerStore.findingReviewLedger
       ? { analystReviewAvailable: true as const }
       : {};
-    const config = ledger.configResult(scanId, identity.subject);
     const configCoverage = config ? { check: 'config', coverage: 'image', ...config.config,
       checksVersion: config.checksVersion, resourcePolicyVersion: config.resourcePolicyVersion,
       supportedRuleIds: config.supportedRuleIds, completedRuleIds: config.completedRuleIds,
       findingCount: config.findings.length } : null;
-    const archive = ledger?.archiveResult(scanId, identity.subject);
     if (archive) {
-      const checks = ledger!.requestedChecks(scanId, identity.subject);
       const perCheck = Object.fromEntries(checks.map(check => {
         if (check === 'config') return [check, configCoverage];
         const result = archive[check as 'secret' | 'sbom' | 'vuln'];
@@ -268,25 +271,24 @@ export class ScansService {
             { os: archive.vuln.os, node: archive.vuln.node, db: archive.vuln.db, ...archivePolicyMetadata(archive) } : {}),
           scannerVersion: archive.scannerVersion, checksVersion: archive.receipt.checksVersion, checkedAt: new Date(archive.checkedAt).toISOString() } : null];
       }));
-      const executionProfile = ledger!.executionProfile(scanId);
+      const executionProfile = ledger.executionProfile(scanId);
       const qualified = !!executionProfile && localReceiptMatches(archive.receipt, archive.scannerVersion);
-      return { scanId, ...snapshot, ...reviewAvailability, ...(progress ? { progress } : {}), imageReference: `${archive.receipt.registry}/${archive.receipt.repository}@${archive.receipt.digest}`,
+      return { scanId, ...scan, ...reviewAvailability, ...(progress ? { progress } : {}), imageReference: `${archive.receipt.registry}/${archive.receipt.repository}@${archive.receipt.digest}`,
         checks, perCheck, ...(config ? { config } : {}), result: checks.length === 1 ? perCheck[checks[0]] : null,
         imageProfile: { version: archive.receipt.profileVersion, configDigest: archive.receipt.configDigest,
           resourcePolicyVersion: archive.receipt.resourcePolicyVersion, qualified },
         ...(qualified ? { executedQualification: executionProfile } : {}),
         coverage: 'image', checkedIsNotSafe: true };
     }
-    const sbom = ledger?.sbom(scanId, identity.subject);
+    const sbom = ledger.sbom(scanId, identity.subject);
     const sbomCoverage = sbom?.outcome === 'checked'
       ? { check: 'sbom', coverage: sbom.coverage, outcome: sbom.outcome, componentCount: sbom.componentCount,
           scannerVersion: sbom.scannerVersion, checkedAt: sbom.checkedAt }
       : sbom?.outcome === 'failed'
         ? { check: 'sbom', coverage: sbom.coverage, outcome: sbom.outcome, errorCode: sbom.errorCode }
         : null;
-    const checks = ledger!.requestedChecks(scanId, identity.subject);
-    const secret = ledger?.result(scanId, identity.subject);
-    const vuln = checks.includes('vuln') ? ledger?.vuln(scanId, identity.subject, 0, 1) : undefined;
+    const secret = ledger.result(scanId, identity.subject);
+    const vuln = checks.includes('vuln') ? ledger.vuln(scanId, identity.subject, 0, 1) : undefined;
     const vulnCoverage = vuln?.outcome === 'checked'
       ? { check: 'vuln', coverage: vuln.coverage, outcome: vuln.outcome, findingCount: vuln.findingCount,
           scannerVersion: vuln.scannerVersion, checkedAt: vuln.checkedAt,
@@ -297,7 +299,7 @@ export class ScansService {
     const perCheck = Object.fromEntries(checks.map(check => [check,
       check === 'secret' ? secret ?? null : check === 'sbom' ? sbomCoverage : check === 'vuln' ? vulnCoverage : configCoverage]));
     const check = checks.length === 1 ? checks[0] : undefined;
-    return { scanId, ...snapshot, ...reviewAvailability, ...(progress ? { progress } : {}), ...(config ? { config } : {}), ...(checks.length ? { checks, perCheck } : {}), ...(check ? { check } : {}),
+    return { scanId, ...scan, ...reviewAvailability, ...(progress ? { progress } : {}), ...(config ? { config } : {}), ...(checks.length ? { checks, perCheck } : {}), ...(check ? { check } : {}),
       result: checks.length === 1 ? perCheck[checks[0]] : null };
   }
 

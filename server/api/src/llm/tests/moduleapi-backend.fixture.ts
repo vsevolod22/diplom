@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createModuleApiPolicy, MODULEAPI_MODEL, type ModuleApiSettings } from '../moduleapi-policy.js';
+import { createModuleApiPolicy, MODULEAPI_MODEL, type ModuleApiModel, type ModuleApiSettings } from '../moduleapi-policy.js';
 import type { ModuleApiServerConfiguration } from '../moduleapi-environment.js';
 import { quotaPolicyFromEnvironment } from '../quota-policy.js';
 import { quotaEnv } from './quota-fixtures.js';
@@ -18,8 +18,9 @@ export const moduleApiBackendQuota = quotaPolicyFromEnvironment({ ...quotaEnv,
   LLM_QUOTA_LIFETIME_USER_COST_MICROS: '5000000',
 })!;
 assert.ok(moduleApiBackendQuota);
-export function moduleApiBackendConfiguration(revision = 'moduleapi-backend-offline-v1', maxConcurrent = 2): ModuleApiServerConfiguration {
-  const policy = createModuleApiPolicy({ ...moduleApiBackendSettings, revision }, openAiPrompts);
+export function moduleApiBackendConfiguration(revision = 'moduleapi-backend-offline-v1', maxConcurrent = 2,
+  model: ModuleApiModel = MODULEAPI_MODEL): ModuleApiServerConfiguration {
+  const policy = createModuleApiPolicy({ ...moduleApiBackendSettings, revision, model }, openAiPrompts);
   assert.ok(policy);
   return { policy, maxConcurrent, accountingRevision: 'moduleapi-backend-estimates-approved',
     spending: { userBudgetMicros: null, scanBudgetMicros: null } };
@@ -27,8 +28,9 @@ export function moduleApiBackendConfiguration(revision = 'moduleapi-backend-offl
 export const moduleApiBackendReport = openAiReport;
 export const moduleApiBackendHistory = openAiHistory;
 export const moduleApiBackendKey = 'synthetic_moduleapi_backend_not_real_12345';
-export function moduleApiBackendResponse(operation: 'summary' | 'chat' = 'summary', mode: 'valid' | 'unknown' | 'invalid' = 'valid') {
-  return new Response(JSON.stringify({ model: MODULEAPI_MODEL, service_tier: 'default',
+export function moduleApiBackendResponse(operation: 'summary' | 'chat' = 'summary', mode: 'valid' | 'unknown' | 'invalid' = 'valid',
+  model: ModuleApiModel = MODULEAPI_MODEL) {
+  return new Response(JSON.stringify({ model, service_tier: 'default',
     ...(mode === 'unknown' ? {} : { usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 } }),
     choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(
       mode === 'invalid' ? { invalid: true } : openAiReply(operation)) } }] }),

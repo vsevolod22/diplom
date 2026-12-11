@@ -47,6 +47,32 @@ test('first and repeat v7 retain complete v6 identity, shared quota, and fixed s
   assert.ok(Object.isFrozen(first.next.environment));
 });
 
+test('v7 selects Luna explicitly without reinterpreting a published Mini descriptor', () => {
+  const miniDescriptor = next();
+  const mini = validateModuleApiDeployment(miniDescriptor);
+  const luna = syntheticModuleApiDeployment('gpt-6-luna');
+  const first = validateModuleApiBuildDeployment({ prior: mini.openai, next: luna }).next;
+  assert.deepEqual(validateModuleApiBuildDeployment({ prior: mini, next: luna }).next, first);
+  assert.equal(first.version, 7);
+  assert.equal(first.environment.MODULEAPI_MODEL, 'gpt-6-luna');
+  assert.deepEqual(first.openai, mini.openai);
+  assert.equal(moduleApiEnvironment(first, mini.environment).MODULEAPI_MODEL, 'gpt-6-luna');
+  assert.equal(mini.environment.MODULEAPI_MODEL, 'gpt-5.4-mini');
+  assert.deepEqual(mini, miniDescriptor);
+
+  luna.environment.LLM_QUOTA_LIFETIME_USER_COST_MICROS = '10000000';
+  luna.openai.environment.LLM_QUOTA_LIFETIME_USER_COST_MICROS = '10000000';
+  assert.throws(() => validateModuleApiBuildDeployment({ prior: mini, next: luna }));
+});
+
+test('v7 accepts only the exact model IDs in the descriptor environment', () => {
+  for (const model of ['gpt-6-luna-preview', 'GPT-6-LUNA', 'gpt-6-luna ', 'gpt-5.4-mini-2026-03-17', null]) {
+    assert.throws(() => validateModuleApiDeployment(syntheticModuleApiDeployment(model)));
+  }
+  assert.throws(() => validateModuleApiDeployment({ ...syntheticModuleApiDeployment('gpt-6-luna'), model: 'gpt-6-luna' }));
+  assert.throws(() => validateModuleApiDeployment({ ...syntheticModuleApiDeployment('gpt-6-luna'), version: 8 }));
+});
+
 for (const key of Object.keys(next())) test(`v7 requires exact top-level field ${key}`, () => {
   const d = next(); delete d[key]; assert.throws(() => validateModuleApiDeployment(d));
 });
@@ -143,15 +169,19 @@ for (const bad of ["import('./' + name)", "const loader = require; loader(name)"
   });
 }
 
-test('actual ModuleAPI factories qualify synthetic explicit rates offline, without provider construction', { timeout: 30000 }, () => {
-  const d = validateModuleApiDeployment(next());
-  const run = env => spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', moduleApiSourceConfigurationProgram(d)], {
-    cwd: join(root, 'server/api'), env: { PATH: process.env.PATH }, input: JSON.stringify(env), encoding: 'utf8', timeout: 10000, maxBuffer: 65536 });
-  const result = run(d.environment);
-  assert.equal(result.status, 0, result.stderr); assert.equal(result.stdout, '');
-  const env = { ...d.environment }; delete env.MODULEAPI_INPUT_PRICE_MICROS_PER_MILLION;
-  assert.notEqual(run(env).status, 0);
-});
+for (const [model, other] of [['gpt-5.4-mini', 'gpt-6-luna'], ['gpt-6-luna', 'gpt-5.4-mini']]) {
+  test(`offline source qualification checks selected ${model} and its explicit rates`, { timeout: 30000 }, () => {
+    const d = validateModuleApiDeployment(syntheticModuleApiDeployment(model));
+    const run = env => spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', moduleApiSourceConfigurationProgram(d)], {
+      cwd: join(root, 'server/api'), env: { PATH: process.env.PATH }, input: JSON.stringify(env), encoding: 'utf8', timeout: 10000, maxBuffer: 65536 });
+    const result = run(d.environment);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, '');
+    const env = { ...d.environment }; delete env.MODULEAPI_INPUT_PRICE_MICROS_PER_MILLION;
+    assert.notEqual(run(env).status, 0);
+    assert.notEqual(run({ ...d.environment, MODULEAPI_MODEL: other }).status, 0);
+  });
+}
 
 test('real quota constructor only opens a disposable clone and rejects unsafe snapshot metadata without changing retained bytes', { timeout: 30000 }, t => {
   const directory = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'moduleapi-source-quota-')));

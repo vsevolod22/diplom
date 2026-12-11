@@ -292,14 +292,15 @@ test('real Node post-first-frame authority loss never turns a committed delivery
   await writeDelivery({
     delivery: completedDelivery,
     write(action) {
-          guards++;
-          action();
-          if (guards === 2) {
-            // Flush Node's automatic write cork to exercise loss AFTER a frame reached the socket.
-            socket.uncork();
-            throw new Error('PRIVATE-post-action');
-          }
-        },
+      guards++;
+      action();
+      if (guards === 2) {
+        // Node may buffer the first chunk on the response as well as the socket.
+        response.uncork();
+        socket.uncork();
+        throw new Error('PRIVATE-post-action');
+      }
+    },
     release() { releases++; },
   }, response, new AbortController().signal);
   assert.equal(releases, 1);

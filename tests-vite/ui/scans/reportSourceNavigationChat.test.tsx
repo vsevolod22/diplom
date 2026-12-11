@@ -8,8 +8,10 @@ import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSessio
 import { saveReportPreferences } from '@/shared/api/preferences/reportPreferences';
 import { createChatClient } from '@/shared/api/scans/llmChatClient';
 import { binding, chatApi, history, json, reply, sourceTransport, status, turnId } from './llmChatFixtures';
+import { findErrorToast, mountAiToasts } from './aiToasts';
 
 beforeEach(() => {
+  mountAiToasts();
   localStorage.clear();
   sessionStorage.clear();
   transitionScanSession('chat-navigation-owner', new QueryClient(), true);
@@ -152,7 +154,7 @@ it('failed client reconnect clears source navigation instead of treating a prior
   const oldLink = within(item).getByRole('link', { name: 'Открыть раздел «Возможные секреты»' });
   view.block(Promise.resolve(json({ errorCode: 'LLM_UNAVAILABLE' }, 503)));
   view.reconnect();
-  await screen.findByRole('alert');
+  await findErrorToast();
   fireEvent.click(oldLink);
   await waitFor(() =>
     expect(

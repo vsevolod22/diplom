@@ -9,7 +9,7 @@ type RouteLoadingProps = {
 export function RouteLoading({
   label = 'Загрузка страницы',
   title = 'Загружаем страницу…',
-  description = 'Содержимое появится, когда страница будет готова.',
+  description,
 }: RouteLoadingProps) {
   return (
     <main className="route-loading" aria-label={label}>
@@ -24,7 +24,7 @@ export function RouteLoading({
         </p>
         <div className="route-loading__status" role="status" aria-live="polite" aria-atomic="true">
           <h1>{title}</h1>
-          <p className="route-loading__description">{description}</p>
+          {description ? <p className="route-loading__description">{description}</p> : null}
         </div>
         <div className="route-loading__activity" aria-hidden="true">
           <span />

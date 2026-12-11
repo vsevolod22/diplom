@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@t
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { useScanListPages } from '@/features/scan-history';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
 import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
@@ -22,6 +23,7 @@ function mount() { const value = client(); render(<QueryClientProvider client={v
 beforeEach(() => vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} }));
 afterEach(() => { cleanup(); for (const item of clients.splice(0)) item.clear(); transitionScanSession(null, new QueryClient(), true); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 it('B3 first page renders immediately; next failure preserves accepted rows; explicit retry only', async () => {
+  const notify = vi.spyOn(toast, 'error');
   const paths: string[] = []; let failed = true;
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
     if (path === '/api/v1/auth/me') return reply({ id: 'website-b-owner', email: 'owner@example.test' });
@@ -42,33 +44,34 @@ it('B3 first page renders immediately; next failure preserves accepted rows; exp
   expect(screen.getByText('Завершён')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
   expect(listStatus).toHaveTextContent('Загружаем страницу…');
-  await screen.findByRole('alert');
-  expect(screen.getByRole('alert')).toHaveTextContent('Новые данные не загружены. Показаны последние полученные проверки.');
+  await waitFor(() => expect(notify).toHaveBeenCalledWith('Не удалось обновить список', expect.any(Object)));
   expect(screen.getByRole('link', { name: new RegExp(row(2).scanId) })).toBeVisible();
   expect(paths).toHaveLength(2); failed = false;
   expect(listStatus).toHaveTextContent('Загружено проверок: 1.');
-  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку страницы' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
   expect(listStatus).toHaveTextContent('Загружаем страницу…');
   await screen.findByRole('link', { name: new RegExp(row(1).scanId) }); expect(paths).toHaveLength(3);
-  expect(document.querySelector('.workbench-v2__snapshot')).toHaveTextContent('Загружено проверок: 2.');
+  expect(document.querySelector('.workbench-v2__snapshot')).toHaveTextContent('Загружено: 2');
   expect(listStatus).toHaveTextContent('Загружено проверок: 2.');
 });
 it('B3 initial error retries explicitly; failed first-page reload preserves accepted history', async () => {
+  const notify = vi.spyOn(toast, 'error');
   let reads = 0;
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
     if (path === '/api/v1/auth/me') return reply({ id: 'website-b-owner', email: 'owner@example.test' });
     reads++;
     return reads === 2 ? reply({ scans: [row(1)], nextCursor: null }) : reply({ errorCode: 'SCANNER_UNAVAILABLE' },503);
   })); mount();
-  await screen.findByText('Не удалось загрузить проверки. Список пока неизвестен.'); expect(reads).toBe(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+  await waitFor(() => expect(notify).toHaveBeenCalledWith('Не удалось загрузить проверки', expect.any(Object)));
+  expect(reads).toBe(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Обновить список' }));
   await screen.findByRole('link', { name: new RegExp(row(1).scanId) }); expect(reads).toBe(2);
   fireEvent.click(screen.getByRole('button', { name: 'Обновить список' }));
-  await screen.findByRole('alert');
-  expect(screen.getByRole('alert')).toHaveTextContent('Новые данные не загружены. Показаны последние полученные проверки.');
+  await waitFor(() => expect(notify).toHaveBeenCalledWith('Не удалось обновить список', expect.any(Object)));
   expect(screen.getByRole('link', { name: new RegExp(row(1).scanId) })).toBeVisible(); expect(reads).toBe(3);
 });
 it('keeps an earlier empty history from looking current when a manual reload fails', async () => {
+  const notify = vi.spyOn(toast, 'error');
   let reads = 0;
   let finish!: (response: Response) => void;
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
@@ -91,10 +94,10 @@ it('keeps an earlier empty history from looking current when a manual reload fai
   fireEvent.click(reload);
   await waitFor(() => expect(finish).toBeTypeOf('function'));
   await act(async () => finish(reply({ errorCode: 'SCANNER_UNAVAILABLE' }, 503)));
-  expect(screen.getByRole('alert')).toHaveTextContent('Текущее состояние истории неизвестно.');
+  expect(notify).toHaveBeenCalledWith('Не удалось обновить список', expect.any(Object));
   expect(status).toBeEmptyDOMElement();
   expect(screen.queryByRole('heading', { name: emptyName })).toBeNull();
-  expect(reload).toHaveAccessibleName('Повторить загрузку списка');
+  expect(reload).toHaveAccessibleName('Обновить список');
   expect(reload).toHaveFocus();
   expect(reads).toBe(2);
   fireEvent.click(reload);
@@ -155,7 +158,7 @@ it('B3 status authorization failure pauses refresh and surfaces auth rather than
   expect(view.result.current.error).toBeInstanceOf(ScanAccessError);
 });
 
-it('B1 background polling keeps visual feedback but never mutates the list live region or focused row', async () => {
+it('B1 background polling keeps the list count, live region, and focused row stable', async () => {
   const value = client();
   const active = row(1, 'running');
   let finish!: (scan: ScanSummary & { percent: null }) => void;
@@ -180,9 +183,9 @@ it('B1 background polling keeps visual feedback but never mutates the list live 
   try {
     for (let i = 0; i < 2; i++) {
       await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-      expect(document.querySelector('.workbench-v2__snapshot')).toHaveTextContent('Обновляем активные проверки…');
+      expect(document.querySelector('.workbench-v2__snapshot')).toHaveTextContent('Загружено: 1');
       await act(async () => { finish({ ...active, percent: null }); await vi.advanceTimersByTimeAsync(1); });
-      expect(document.querySelector('.workbench-v2__snapshot')).not.toHaveTextContent('Обновляем активные проверки…');
+      expect(document.querySelector('.workbench-v2__snapshot')).toHaveTextContent('Загружено: 1');
     }
     expect(get).toHaveBeenCalledTimes(2);
     expect(listPage).toHaveBeenCalledTimes(1);

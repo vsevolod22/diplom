@@ -2,13 +2,15 @@ import { useState, type ReactNode } from 'react';
 import { AdvisoryTranslationPanel } from '@/features/advisory-translation';
 import { hasTranslationText } from '@/shared/api/scans/advisoryTranslationContract';
 import { isComparisonFindingId, type VulnFinding } from '@/shared/api/scans/scanTransport';
-import { canonicalReferences, FIRST_CALCULATOR, validCvssVector } from '@/shared/api/scans/vulnAdvisory';
+import { FIRST_CALCULATOR, validCvssVector } from '@/shared/api/scans/vulnAdvisory';
 import {
   identifierLabel,
   vulnerabilityIdentifierKind,
 } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { AdvisoryV1 } from '@/shared/api/scans/vulnAdvisory';
-import { vulnerabilityQueues, vulnerabilityTriage } from '../../model/vulnerabilityTriage';
+import { imageVulnerabilityAdvice } from '../../model/findingAdvice';
+import { vulnerabilityTriage } from '../../model/vulnerabilityTriage';
+import { FindingAdviceDetails } from '../FindingAdviceDetails/FindingAdviceDetails';
 import { ScanDependencyPath, type ScanDependencyPathSource } from '../ScanDependencyPath/ScanDependencyPath';
 import { VulnTaskCopy } from '../VulnTaskCopy/VulnTaskCopy';
 import '@/features/scans/comparison/styles/scan-finding-followup.css';
@@ -62,15 +64,6 @@ function CopyVector({ vector }: { vector: string }) {
     </>
   );
 }
-function nextStep(finding: VulnFinding, fixedVersion: string | null) {
-  const { advisory } = finding;
-  if (advisory?.conflicts.includes('fixedVersion')) return 'Сравните версии в бюллетенях источников.';
-  if (fixedVersion === null) return 'Уточните версию исправления у поставщика.';
-  if (!advisory) return 'Сверьте исправление с поставщиком: данные источников неполны или расходятся.';
-  if (advisory.conflictState === 'unknown') return 'Проверьте указанную версию по бюллетеню поставщика.';
-  return 'Проверьте совместимость обновления пакета и повторно просканируйте пересобранный образ.';
-}
-
 export function VulnAdvisoryCard({
   finding,
   comparisonOrigin,
@@ -95,7 +88,6 @@ export function VulnAdvisoryCard({
       : identifierKind === 'debian-temp'
         ? 'Уведомление Debian (не CVE)'
         : identifierLabel(finding.cveId);
-  const references = identifierKind === 'cve' ? canonicalReferences(finding.cveId) : [];
   const comparisonHref =
     identifierKind === 'cve' && comparisonOrigin && isComparisonFindingId(finding.findingId)
       ? `${comparisonOrigin.demo ? '/demo/scans/compare' : '/scans/compare'}?${new URLSearchParams({
@@ -104,12 +96,10 @@ export function VulnAdvisoryCard({
         })}`
       : null;
   const triage = vulnerabilityTriage(finding);
-  const severityConflict = advisory?.conflicts.includes('severity');
-  const fixConflict = advisory?.conflicts.includes('fixedVersion');
   const criticalSource =
     finding.severity !== 'CRITICAL' && advisory?.assessments.some((item) => item.severity === 'CRITICAL');
   const calculator =
-    references.length > 0 &&
+    identifierKind === 'cve' &&
     advisory?.assessments.some(
       (item) =>
         item.cvss?.version === '3.1' && item.cvss.vector !== null && validCvssVector(item.cvss.vector, '3.1'),
@@ -132,53 +122,22 @@ export function VulnAdvisoryCard({
           <dd>{finding.installedVersion}</dd>
         </div>
         <div className="scan-vuln-row__fix">
-          <dt>
-            {fixConflict ? 'Версия исправления · источники расходятся' : 'Версия исправления по отчёту'}
-          </dt>
-          <dd>{triage.fixedVersion ?? 'источник не указал'}</dd>
+          <dt>Версия исправления по отчёту</dt>
+          <dd>{triage.fixedVersion ?? 'Не указана'}</dd>
         </div>
       </dl>
-      {criticalSource || severityConflict ? (
+      {triage.conflicts.length ? (
+        <p className="scan-vuln-row__warning">Расхождения источников: {triage.conflicts.join(', ')}.</p>
+      ) : null}
+      {criticalSource ? (
         <p className="scan-vuln-row__warning">
-          {criticalSource
-            ? 'Один из источников считает уязвимость критической.'
-            : 'Источники по-разному оценивают опасность.'}
+          Один из источников считает уязвимость критической.
         </p>
       ) : null}
 
+      <FindingAdviceDetails advice={imageVulnerabilityAdvice(finding)} />
+
       <div className="scan-vuln-row__action">
-        <p>
-          <strong>Приоритет разбора: {vulnerabilityQueues[triage.queue]}.</strong>{' '}
-          {triage.queue === 'conflict' ? (
-            <>
-              Расхождения: {triage.conflicts.join(', ')}. Источники по этим полям в сохранённых оценках:{' '}
-              {triage.conflictSources.join(', ') || 'не указаны'}.
-            </>
-          ) : (
-            <>
-              {finding.severity === 'UNKNOWN' ? 'Оценка сканера неизвестна' : `Оценка сканера: ${finding.severity}`}.
-              Источники сохранённых оценок опасности:{' '}
-              {triage.severityAssessmentSources.join(', ') || 'не указаны'}.
-            </>
-          )}{' '}
-          {finding.severity !== 'UNKNOWN' ? 'Источник основной оценки не указан отдельно. ' : null}
-          {triage.fixedVersion === null ? (
-            'В сохранённой строке версия исправления не указана.'
-          ) : triage.hasMatchingFixAssessment ? (
-            <>
-              Эту версию сообщают сохранённые оценки. Известные источники этих оценок:{' '}
-              {triage.fixSources.join(', ') || 'не указаны'}.
-            </>
-          ) : (
-            'Версия указана в строке отчёта, но не найдена в сохранённых оценках источников.'
-          )}{' '}
-          {triage.agreementUnknown
-            ? `Данных недостаточно, чтобы исключить ${triage.queue === 'conflict' ? 'другие ' : ''}расхождения.`
-            : null}
-        </p>
-        <p>
-          <strong>Следующий шаг.</strong> {nextStep(finding, triage.fixedVersion)}
-        </p>
         {comparisonHref ? (
           <a
             className="scan-a1__link scan-vuln-row__followup"
@@ -206,35 +165,20 @@ export function VulnAdvisoryCard({
         onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
       >
         <summary>Подробности · описание уязвимости и источники</summary>
-        <p>
-          <strong>Почему важно.</strong> Установленный пакет совпал с записью об уязвимости. Это не
-          доказательство эксплуатации: применимость к вашему приложению нужно проверить отдельно.
-        </p>
-        <p>Тип пакета: {finding.ecosystem}</p>
-        <p>
-          {identifierName}: {finding.cveId}
-        </p>
-        <p>Оценка сканера: {finding.severity}.</p>
-        <p>
-          Сводный список источников оценок:{' '}
-          {finding.severitySources
-            ?.map((source) => (source === 'unknown' ? 'неустановленный источник' : source))
-            .join(', ') || 'не предоставлен'}.
-        </p>
-        {triage.agreementUnknown ? <p>По отчёту нельзя установить согласованность всех источников.</p> : null}
-        <p>
-          {triage.fixedVersion !== null
-            ? 'Версия исправления относится к пакету и не определяет Docker-тег. Результат обновления проверяют повторным сканированием образа.'
-            : 'Если версия не указана в отчёте, это не означает, что исправления нет.'}
-        </p>
-        {advisory?.conflicts.length ? <p>Поля с расхождениями: {advisory.conflicts.join(', ')}</p> : null}
+        {finding.severitySources?.length ? (
+          <p>Источники оценки: {finding.severitySources.map((source) => source === 'unknown' ? 'не указан' : source).join(', ')}.</p>
+        ) : null}
+        {triage.agreementUnknown ? <p>Согласованность источников неизвестна.</p> : null}
+        {triage.fixedVersion !== null && !triage.hasMatchingFixAssessment ? (
+          <p>В сохранённых источниках эта версия исправления не указана.</p>
+        ) : null}
         {advisory?.limitations.length ? (
           <p>Ограничения источника: {advisory.limitations.join(', ')}</p>
         ) : null}
         <p>ID находки: {finding.findingId}</p>
         <p>Provenance: {finding.provenanceRef ?? 'не предоставлен'}</p>
         {!advisory ? (
-          <p>Описание уязвимости недоступно: исторический отчёт без advisory.</p>
+          <p>Описание не сохранено в отчёте.</p>
         ) : advisory.state === 'omitted' ? (
           <p>Описание не включено из-за ограничения объёма отчёта.</p>
         ) : (
@@ -248,7 +192,7 @@ export function VulnAdvisoryCard({
                 <p>
                   <strong>Источник: {item.source}</strong> · {item.provenanceRef}
                 </p>
-                <p>Язык источника: {item.language ?? 'не указан'} · оригинальный текст источника</p>
+                {item.language ? <p>Язык источника: {item.language}</p> : null}
                 <AdvisoryText label="Заголовок" field={item.title} />
                 <AdvisoryText label="Описание" field={item.description} />
                 {detailsOpen && index === translationIndex ? (
@@ -260,8 +204,7 @@ export function VulnAdvisoryCard({
                   />
                 ) : null}
                 <p>
-                  Severity источника: {item.severity ?? 'не предоставлена'} · исправление источника:{' '}
-                  {item.fixedVersion ?? 'не предоставлено'}
+                  Оценка: {item.severity ?? 'не указана'} · Версия исправления: {item.fixedVersion ?? 'не указана'}
                 </p>
                 {item.cvss ? (
                   <>
@@ -289,49 +232,18 @@ export function VulnAdvisoryCard({
           </>
         )}
 
-        {references.length > 0 ? (
-          <>
-            <p>Канонические адреса CVE.org и NVD: наличие записи и её содержимое не проверены.</p>
-            <ul>
-              {references.map((ref) => (
-                <li key={ref.authority}>
-                  <a href={ref.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
-                    {ref.authority === 'cve' ? 'CVE.org' : 'NVD'} · открыть запись
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
         {calculator ? (
           <p>
             <a href={FIRST_CALCULATOR} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
               FIRST · калькулятор CVSS 3.1
-            </a>{' '}
-            · базовый инструмент без автозаполнения; вставьте проверенный вектор вручную.
+            </a>
           </p>
         ) : null}
-        {identifierKind === 'debian-temp' ? (
-          <p>Временный Debian advisory ID, не CVE. Сопоставленные внешние ссылки не предоставлены.</p>
-        ) : identifierKind === 'debian-dla' ? (
-          <p>
-            Бюллетень Debian DLA — не идентификатор CVE. Сопоставление с CVE/NVD не выполнялось; сведения
-            источника приведены отдельно.
-          </p>
-        ) : identifierKind === 'cve' ? (
-          <p>Проверенный русский источник для этой CVE недоступен. Ссылка БДУ не подтверждена.</p>
-        ) : (
-          <p>Тип идентификатора не определён; внешние ссылки не сопоставлялись.</p>
-        )}
       </details>
 
       <details className="scan-vuln-row__details">
         <summary>Слой пакета</summary>
-        <p><strong>Не сохранён в этом отчёте</strong></p>
-        <p>
-          В отчёте нет подтверждённой привязки этого пакета к слою образа. Ни список слоёв образа,
-          ни сведения о зависимостях в SBOM не позволяют её восстановить.
-        </p>
+        <p>Не сохранён в этом отчёте.</p>
       </details>
     </li>
   );

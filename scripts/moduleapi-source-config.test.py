@@ -23,7 +23,7 @@ def fixture():
                              "import {syntheticModuleApiDeployment} from './scripts/moduleapi-source.fixture.mjs';"
                              "process.stdout.write(JSON.stringify(syntheticModuleApiDeployment()));"],
                             cwd=ROOT, capture_output=True, timeout=10, check=True,
-                            env={'PATH': '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'})
+                            env={'PATH': helper.NODE_VALIDATOR_PATH})
     return result.stdout
 
 
@@ -68,8 +68,23 @@ class ModuleApiConfigTests(unittest.TestCase):
         self.assertEqual(destination.read_bytes(), original)
         self.assertEqual(sorted(p.name for p in self.state.iterdir()), ['moduleapi-deployment.json'])
 
+    def test_installs_luna_with_exact_explicit_rates(self):
+        luna = json.loads(self.payload)
+        luna['environment']['MODULEAPI_MODEL'] = 'gpt-6-luna'
+        luna['environment']['MODULEAPI_INPUT_PRICE_MICROS_PER_MILLION'] = '123456'
+        luna['environment']['MODULEAPI_OUTPUT_PRICE_MICROS_PER_MILLION'] = '234567'
+        payload = json.dumps(luna).encode()
+        code, text = self.prepare(payload)
+        self.assertEqual(code, 0, text)
+        self.assertNotIn('123456', text)
+        self.assertNotIn('234567', text)
+        destination = self.state / helper.MODULEAPI_CONFIG_NAME
+        self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o600)
+        self.assertEqual(json.loads(destination.read_bytes()), luna)
+
     def test_bad_descriptors_never_create_or_print_values(self):
         missing_rate = json.loads(self.payload)
+        missing_rate['environment']['MODULEAPI_MODEL'] = 'gpt-6-luna'
         del missing_rate['environment']['MODULEAPI_INPUT_PRICE_MICROS_PER_MILLION']
         secret = json.loads(self.payload)
         secret['environment']['MODULE_API_KEY'] = 'synthetic-value-never-installed'
@@ -90,7 +105,9 @@ class ModuleApiConfigTests(unittest.TestCase):
         other = self.state / 'openai-deployment.json'
         other.write_bytes(b'untouched-old-config')
         other.chmod(0o600)
-        self.assertEqual(self.prepare()[0], 1)
+        luna = json.loads(self.payload)
+        luna['environment']['MODULEAPI_MODEL'] = 'gpt-6-luna'
+        self.assertEqual(self.prepare(json.dumps(luna).encode())[0], 1)
         self.assertEqual(destination.read_bytes(), b'existing-nonsecret-descriptor')
         self.assertEqual(other.read_bytes(), b'untouched-old-config')
 
@@ -135,7 +152,7 @@ class ModuleApiConfigTests(unittest.TestCase):
         for args, code in [([], 0), (['--unknown'], 1)]:
             result = subprocess.run(['node', 'scripts/moduleapi-deployment-descriptor.mjs', *args], cwd=ROOT,
                                     input=self.payload, capture_output=True, timeout=10,
-                                    env={'PATH': '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'})
+                                     env={'PATH': helper.NODE_VALIDATOR_PATH})
             self.assertEqual(result.returncode, code)
             self.assertEqual(result.stdout, b'')
             self.assertNotIn(b'synthetic', result.stderr)

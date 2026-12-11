@@ -9,6 +9,7 @@ import { saveReportPreferences } from '@/shared/api/preferences/reportPreference
 import { type LlmUsage } from '@/shared/api/scans/llmUsageClient';
 import type { SummaryContext } from '@/shared/api/scans/llmSummaryClient';
 import { binding, json, sourceTransport, status } from './llmChatFixtures';
+import { findErrorToast, mountAiToasts, queryErrorToast } from './aiToasts';
 import {
   insufficientLifetimeUsage,
   lifetimeContext,
@@ -17,6 +18,7 @@ import {
 } from './lifetimeBudgetFixtures';
 
 beforeEach(() => {
+  mountAiToasts();
   vi.stubGlobal('crypto', webcrypto);
   localStorage.clear();
   sessionStorage.clear();
@@ -81,7 +83,7 @@ it('summary admits a lifetime fits snapshot even when retained daily token count
   expect(api.posts()).toHaveLength(1);
   expect(screen.queryByRole('region', { name: 'Бюджет ИИ за всё время' })).not.toBeInTheDocument();
   expect(document.body).not.toHaveTextContent(/\$5|стоимость|Оконные счётчики/i);
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(queryErrorToast()).not.toBeInTheDocument();
 });
 
 it.each(['shortage', 'exhausted', 'policy_fault'] as const)(
@@ -116,7 +118,7 @@ it.each(['shortage', 'exhausted', 'policy_fault'] as const)(
     } else usage.reason = 'ready';
     const api = summaryApi(usage);
     mountSummary();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await findErrorToast()).toHaveTextContent(
       'Локальная квота ИИ не допускает новый разбор',
     );
     expect(api.posts()).toHaveLength(0);
@@ -128,7 +130,9 @@ it.each(['shortage', 'exhausted', 'policy_fault'] as const)(
     );
     expect(document.body).not.toHaveTextContent(/Оконные счётчики|Стоимость, микро/);
     expect(screen.getByText('Исходные находки и покрытие сканеров')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Повторить разбор' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Проверить доступность разбора' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /сохранённый разбор/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Создать ИИ-разбор' })).not.toBeInTheDocument();
     fireEvent.focus(window);
     fireEvent(window, new Event('online'));
     await act(async () => {});
@@ -145,13 +149,13 @@ it.each(['ready', 'exhausted', 'policy_fault'] as const)(
     usage.admission = { status: 'unavailable' };
     const api = summaryApi(usage);
     mountSummary();
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('остаток неизвестен');
+    const alert = await findErrorToast();
+    expect(alert).toHaveTextContent('Остаток неизвестен');
     expect(alert).not.toHaveTextContent('Локальная квота ИИ не допускает новый разбор');
     expect(screen.queryByRole('region', { name: 'Бюджет ИИ за всё время' })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Проверить доступность и сохранённый разбор' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /сохранённый разбор/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Проверить доступность разбора' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Создать ИИ-разбор' })).not.toBeInTheDocument();
     expect(screen.getByText('Исходные находки и покрытие сканеров')).toBeVisible();
     expect(api.posts()).toHaveLength(0);
     fireEvent.focus(window);
@@ -189,7 +193,7 @@ it.each(['malformed', 'unavailable', 'forged-fit', 'fake-zero'] as const)(
               };
     const api = summaryApi(payload);
     mountSummary();
-    expect(await screen.findByRole('alert')).toHaveTextContent('остаток неизвестен');
+    expect(await findErrorToast()).toHaveTextContent('Остаток неизвестен');
     expect(api.posts()).toHaveLength(0);
     expect(screen.queryByRole('region', { name: 'Бюджет ИИ за всё время' })).not.toBeInTheDocument();
     expect(screen.queryByText('$0')).not.toBeInTheDocument();
@@ -200,13 +204,13 @@ it('a quota-blocked summary can still recover the saved result without POST or a
   grant();
   const api = summaryApi(insufficientLifetimeUsage());
   mountSummary();
-  await screen.findByRole('alert');
+  await findErrorToast();
   api.recover();
-  fireEvent.click(screen.getByRole('button', { name: 'Проверить доступность и сохранённый разбор' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Проверить доступность разбора' }));
   expect(await screen.findByText('ИИ-разбор готов')).toBeVisible();
   expect(api.posts()).toHaveLength(0);
   expect(api.calls.filter((call) => call.path.endsWith('/usage'))).toHaveLength(1);
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await waitFor(() => expect(queryErrorToast()).not.toBeInTheDocument());
 });
 
 it.each(['mismatch', 'missing-usage', 'unexpected-usage'] as const)(
@@ -231,7 +235,7 @@ it.each(['mismatch', 'missing-usage', 'unexpected-usage'] as const)(
     grant(context);
     const api = summaryApi(usage, context);
     mountSummary();
-    expect(await screen.findByRole('alert')).toHaveTextContent('остаток неизвестен');
+    expect(await findErrorToast()).toHaveTextContent('Остаток неизвестен');
     expect(api.posts()).toHaveLength(0);
     expect(screen.queryByRole('region', { name: 'Бюджет ИИ за всё время' })).not.toBeInTheDocument();
   },
@@ -264,7 +268,7 @@ it('keeps daily token blocking for legacy uncapped snapshots without lifetime me
   };
   const api = summaryApi(usage, legacyContext);
   mountSummary();
-  await screen.findByRole('alert');
+  await findErrorToast();
   await waitFor(() => expect(api.posts()).toHaveLength(0));
   expect(screen.queryByRole('region', { name: 'Бюджет ИИ за всё время' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Лимиты ИИ — в аккаунте' })).toBeVisible();

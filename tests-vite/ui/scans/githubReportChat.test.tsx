@@ -1,0 +1,153 @@
+import '@testing-library/jest-dom/vitest';
+import { QueryClient } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { GitHubReportChat } from '@/pages/scans/GitHubReportChat/GitHubReportChat';
+import { transitionScanSession } from '@/shared/api/auth/scanSession';
+import {
+  MODULEAPI_COST_BASIS,
+  SOURCE_SCANNER_DISCLOSURE,
+} from '@/shared/api/scans/llmPublicContract';
+import { PUBLIC_CHAT_SENT_DATA } from '@/shared/api/scans/llmChatContract';
+import type { GitHubScan, GitHubSourceReport } from '@/shared/api/scans/githubScanTransport';
+
+const scanId = '00000000-0000-4000-8000-000000000031';
+const subject = 'github-chat-fixture';
+const reportVersion = 'a'.repeat(64);
+const policyVersion = 'b'.repeat(64);
+const digest = `sha256:${'c'.repeat(64)}`;
+const epoch = '00000000-0000-4000-8000-000000000032';
+const report: GitHubSourceReport = {
+  version: 1,
+  commitUrl: `https://github.com/example/project/commit/${'d'.repeat(40)}`,
+  archiveSha256: 'c'.repeat(64),
+  checkedAt: '2026-12-10T10:00:00.000Z',
+  trackedFiles: 1,
+  inspectedFiles: 1,
+  omittedFiles: 0,
+  dependencies: { outcome: 'checked', lockfiles: ['package-lock.json'], packages: [] },
+  vulnerabilities: {
+    outcome: 'checked',
+    dbUpdatedAt: '2026-12-10T09:00:00.000Z',
+    findings: [{ manifest: 'package-lock.json', id: 'CVE-2025-0001', packageName: 'example-package',
+      installedVersion: '1.0.0', fixedVersion: '1.0.1', severity: 'HIGH' }],
+  },
+  secrets: { outcome: 'partial', inspectedFiles: 1, findings: [{ ruleId: 'private-key', path: 'src/.env', line: 2 }] },
+  configuration: { outcome: 'checked', inspectedFiles: 1, findings: [{ ruleId: 'docker-no-user', path: 'Dockerfile', line: 3 }] },
+};
+const scan = { scanId, commitUrl: report.commitUrl, state: 'completed', createdAt: '2026-12-10T10:00:00.000Z', report } as GitHubScan;
+const binding = { scanId, digest, platform: 'source' as const, reportVersion };
+const disclosure = {
+  provider: 'ModuleAPI' as const,
+  model: 'gpt-6-luna' as const,
+  retention: 'unknown' as const,
+  operatorApprovedRouting: true as const,
+  providerComplianceNotProvenByDeclaration: true as const,
+  zeroDataRetentionVerified: false as const,
+  tariffVerified: false as const,
+  costBasis: MODULEAPI_COST_BASIS,
+  estimatedPrice: { unit: 'microUSD-per-million-tokens' as const, input: 1_000_000, output: 2_000_000 },
+  data: SOURCE_SCANNER_DISCLOSURE,
+  monetaryLimit: 'uncapped' as const,
+  requestBudgetMicros: null,
+  userBudgetMicros: null,
+  scanBudgetMicros: null,
+  sentData: PUBLIC_CHAT_SENT_DATA,
+  localRetention: 'Durable owner+scan history until separately authorized operator lifecycle; capacity can refuse; context cache only, not output cache.',
+};
+const chatContext = {
+  ...binding,
+  epoch,
+  revision: 0,
+  enabled: true,
+  policyVersion,
+  requiresSavedConsent: true as const,
+  disclosure,
+  limits: { questionBytes: 2048, bodyBytes: 8192 },
+  deliveryMode: 'completed-response',
+  pending: false,
+};
+const emptyHistory = { ...binding, epoch, revision: 0, turns: [], decisions: [], pending: null,
+  retention: 'Confirmed history persists until separately authorized operator lifecycle; no automatic expiry or reset.' };
+const sourceFinding = { check: 'vuln', findingId: 'advisory-1', severity: 'HIGH', advisoryId: 'CVE-2025-0001',
+  reportedFix: true, packageName: 'example-package', installedVersion: '1.0.0', fixedVersion: '1.0.1',
+  summary: 'Improper neutralization in the dependency.' };
+const sourceTurn = {
+  id: '00000000-0000-4000-8000-000000000033',
+  mutationId: '00000000-0000-4000-8000-000000000034',
+  state: 'completed',
+  question: 'Что проверить?',
+  report: binding,
+  createdAt: 1,
+  reply: { ...binding, kind: 'hypothesis', text: 'Проверьте пакет и подтвердите исправление.',
+    sources: [{ ...binding, finding: sourceFinding }] },
+};
+const withTurn = { ...emptyHistory, revision: 2, turns: [sourceTurn] };
+let includeTurn = false;
+const readiness = {
+  ...binding,
+  status: 'locally-configured',
+  localReady: true,
+  blockers: [],
+  credential: 'environment-valid',
+  quota: 'available',
+  history: 'available',
+  accounting: 'configured',
+  costBasis: MODULEAPI_COST_BASIS,
+  provider: { name: 'ModuleAPI', model: 'gpt-6-luna', status: 'configured-unprobed', liveVerified: false,
+    retention: 'unknown', operatorApprovedRouting: true, zeroDataRetentionVerified: false, tariffVerified: false },
+  generationVerified: false,
+  requiresConsent: true,
+  acceptsCredentials: false,
+  setupAction: 'operator-server-environment-configuration',
+};
+const json = (value: object) => new Response(JSON.stringify(value), { status: 200,
+  headers: { 'Content-Type': 'application/json' } });
+
+beforeEach(() => {
+  includeTurn = false;
+  transitionScanSession(subject, new QueryClient(), true);
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path === '/api/v1/auth/chat-consent') return json({ subject, policyVersion: null, revision: null });
+    if (path.endsWith('/llm/readiness')) return json(readiness);
+    if (path.endsWith('/llm/chat/context')) return json({ ...chatContext, revision: includeTurn ? 2 : 0 });
+    if (path.endsWith('/llm/history')) return json(includeTurn ? withTurn : emptyHistory);
+    if (path.endsWith('/llm/chat/usage')) return json({ ...binding, available: false, admission: { status: 'unavailable' } });
+    throw new Error(`Unexpected chat request: ${path}`);
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  transitionScanSession(null, new QueryClient(), true);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('opens a GitHub full-report chat with source binding and source consent semantics', async () => {
+  render(<GitHubReportChat scan={scan} report={report} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть чат по отчёту' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Ассистент отчёта' });
+  expect(dialog).toBeVisible();
+  expect(await screen.findByRole('region', { name: 'Чат по отчёту' })).toBeVisible();
+  await waitFor(() => expect(screen.getByText('Сообщений пока нет')).toBeVisible());
+  expect(screen.getByText(/Платный запрос в ModuleAPI/)).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: 'Согласен на передачу данных для ответов чата' })).toBeVisible();
+  const calls = vi.mocked(fetch).mock.calls.map(([path]) => String(path));
+  expect(calls).toContain(`/api/v1/browser/github-scans/${scanId}/llm/chat/context`);
+  expect(calls).toContain(`/api/v1/browser/github-scans/${scanId}/llm/history`);
+  expect(calls.some(path => path.endsWith('/llm/chat'))).toBe(false);
+});
+
+it('renders a retained source citation with its package identity', async () => {
+  includeTurn = true;
+  render(<GitHubReportChat scan={scan} report={report} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть чат по отчёту' }));
+  expect(await screen.findByText('Проверьте пакет и подтвердите исправление.')).toBeVisible();
+  fireEvent.click(screen.getByText(/^Источники \(1\)/, { selector: 'summary' }));
+  fireEvent.click(screen.getByText('CVE-2025-0001', { selector: 'summary span' }));
+  expect(screen.getByText(/example-package@1\.0\.0; исправление: 1\.0\.1/)).toBeVisible();
+  expect(screen.getByText('Improper neutralization in the dependency.')).toBeVisible();
+  expect(screen.getByText('Источники (1)')).toBeVisible();
+});

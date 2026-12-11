@@ -43,10 +43,10 @@ export function HomeReportGuide({ reducedMotion }: { reducedMotion: boolean }) {
           КАК ЧИТАТЬ <span>ОТЧЁТ.</span>
         </h2>
         <p className="home__report-note">
-          <code translate="no">alpine:latest</code> — частичный результат на вымышленных данных.
+          Пример: <code translate="no">alpine:latest</code>
         </p>
         <Link className="home__report-link" to={DEMO_REPORT_PATH}>
-          Открыть демо-отчёт <ArrowUpRight size={16} aria-hidden="true" />
+          Открыть отчёт <ArrowUpRight size={16} aria-hidden="true" />
         </Link>
       </div>
       <div className="home__report-track">

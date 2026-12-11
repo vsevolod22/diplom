@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'sonner';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CursorReportPager } from '@/features/scans/report/pagination';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
@@ -35,7 +36,21 @@ const fillerFindings = (offset: number) => Array.from({ length: 6 }, (_, index) 
   ecosystem: 'apk' as const, packageName: `fixture-${offset + index}`, installedVersion: '1', fixedVersion: null, severity: 'HIGH' as const,
 }));
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+const previousPage = 'Показана предыдущая страница';
+const confirmationError = 'Не удалось подтвердить страницу отчёта.';
+const accessError = 'Доступ к отчёту утрачен.';
+const loadError = 'Не удалось загрузить страницу.';
+const replayError = 'Содержимое отчёта изменилось. Начните с первой страницы.';
+
+beforeEach(() => { vi.spyOn(toast, 'error'); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+async function expectPageToast(label: string, message: string) {
+  const notify = vi.mocked(toast.error);
+  await waitFor(() => expect(notify).toHaveBeenLastCalledWith(`${label}: ${message}`, { closeButton: true }));
+  notify.mockClear();
+}
+
 const describe = (page: { rows: string[]; next: string | null; checked?: boolean }): PageDescription => ({
   checked: page.checked ?? true, identity: 'identity', rowIds: page.rows, rowFingerprint: JSON.stringify(page.rows), total: page.checked === false ? null : 2, nextCursor: page.next,
 });
@@ -70,7 +85,7 @@ it('clears rows and both pagers on access loss', async () => {
   render(<CursorReportPager reportKey="test" label="CVE" enabled waiting="waiting" load={load} describe={describe}>{page => <p>{page.rows.join()}</p>}</CursorReportPager>);
   await screen.findByText('private');
   fireEvent.click(screen.getByRole('button', { name: 'Далее · CVE · сверху' }));
-  await screen.findByText(/Доступ к отчёту утрачен/);
+  await expectPageToast('CVE', accessError);
   expect(screen.queryByText('private')).toBeNull(); expect(screen.queryByRole('navigation')).toBeNull();
 });
 
@@ -92,36 +107,39 @@ function mountV2(patch: Record<string, unknown> = {}, multiple = false) {
   }) };
   render(<ScanReportSections status={status} transport={transport} demo={false} scope={['alice',1]} filter="all" onResetFilter={() => {}} />);
 }
-it('shows warnings/saved clocks visibly and publication vs usableUntil in metadata without current-clock inference', async () => {
+it('discloses saved clock warnings and distinguishes publication from usableUntil without current-clock inference', async () => {
   mountV2();
-  expect(await screen.findByText('Данные базы старше 24 часов на момент проверки.')).toBeVisible();
+  const disclosure = await screen.findByText('Сведения о базе уязвимостей', { selector: 'summary' });
+  const facts = disclosure.closest('details')!;
+  expect(facts).not.toHaveAttribute('open');
+  expect(screen.getByText('Данные базы старше 24 часов на момент проверки.')).not.toBeVisible();
+  expect(screen.getByText(/usableUntil · предел политики/)).not.toBeVisible();
+  fireEvent.click(disclosure);
+  expect(screen.getByText('Данные базы старше 24 часов на момент проверки.')).toBeVisible();
   expect(screen.getByText('Ожидаемое обновление базы не вышло к моменту проверки.')).toBeVisible();
   expect(screen.getByText(/47 полных ч/)).toBeVisible();
   expect(screen.queryByText(/DB_DATA_OLDER_THAN_24H|DB_PUBLICATION_OVERDUE/)).toBeNull();
-  const metadata = screen.getByText('Сведения о базе уязвимостей').closest('details')!;
-  expect(metadata).not.toHaveAttribute('open');
-  expect(screen.getByText(/usableUntil · предел политики/)).not.toBeVisible();
-  fireEvent.click(screen.getByText('Сведения о базе уязвимостей'));
   expect(screen.getByText(/usableUntil · предел политики/)).toBeVisible();
   expect(screen.getByText(/NextUpdate · ожидаемая публикация/)).toBeVisible();
 });
 it('fails closed when page receipt differs from confirmed status, including valid independently evaluated metadata', async () => {
   mountV2({ dbPolicy: { ...metadata.dbPolicy, evaluatedAt: clock + 1 } });
-  await screen.findByText(/Прежние данные скрыты/);
+  await expectPageToast('Уязвимости', confirmationError);
   expect(screen.queryByText('CVE-2026-1234')).toBeNull();
 });
 it('clears confirmed rows on cross-page v2 receipt drift, not the content-only stale exception', async () => {
   mountV2({ dbPolicy: { ...metadata.dbPolicy, evaluatedAt: clock + 1 } }, true);
   await screen.findByText('CVE-2026-1234');
   fireEvent.click(cvePageButton('next'));
-  await screen.findByText(/Прежние данные скрыты/);
+  await expectPageToast('Уязвимости', confirmationError);
   expect(screen.queryByText('CVE-2026-1234')).toBeNull();
   expect(screen.queryByText('CVE-2026-1235')).toBeNull();
-  expect(screen.queryByText(/Сохранён прежний подтверждённый снимок/)).toBeNull();
+  expect(screen.queryByText(previousPage)).toBeNull();
 });
 it('rejects stripped entire v2 receipt relative to the v2 status', async () => {
   mountV2({ resultContractVersion: undefined, dbPolicy: undefined, workerCheckedAt: undefined, usableUntil: undefined });
-  await screen.findByRole('alert'); expect(screen.queryByText('CVE-2026-1234')).toBeNull();
+  await expectPageToast('Уязвимости', confirmationError);
+  expect(screen.queryByText('CVE-2026-1234')).toBeNull();
 });
 
 const receiptMutations: [string, Record<string, unknown>][] = [
@@ -184,11 +202,11 @@ const next = () => fireEvent.click(cvePageButton('next'));
 const back = () => fireEvent.click(cvePageButton('back'));
 const retry = () => fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку Уязвимости' }));
 async function expectStrictReset() {
-  await screen.findByText(/Прежние данные скрыты/);
+  await expectPageToast('Уязвимости', confirmationError);
   expect(screen.queryByRole('list', { name: 'Находки Уязвимости' })).toBeNull();
   expect(screen.queryByRole('navigation')).toBeNull();
-  expect(screen.queryByText(/Сохранён прежний подтверждённый снимок/)).toBeNull();
-  expect(screen.queryByText(/(Совпадений во всём отчёте|Полный итог) CVE:/)).toBeNull();
+  expect(screen.queryByText(previousPage)).toBeNull();
+  expect(screen.queryByText(/(Совпадений во всём отчёте|Полный итог) Уязвимости:/)).toBeNull();
 }
 
 it.each(receiptMutations)('P2 authorized decoder→pager strictly resets %s after a confirmed continuation', async (_name, patch) => {
@@ -205,14 +223,15 @@ it.each(['Back', 'forward'] as const)('P2 resets malformed receipt on %s revisit
   await expectStrictReset(); retry(); await screen.findByText('CVE-2026-1230');
   expect(cursors).toEqual(direction === 'Back' ? [null, reportCursor, null, null] : [null, reportCursor, null, reportCursor, null]);
   next(); await screen.findByText('CVE-2026-1231');
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(toast.error).not.toHaveBeenCalled();
 });
 it('P2 clears C4 retained historical rows too when first-cursor recovery rejects metadata', async () => {
   const { cursors } = await mountAuthorized((cursor, call) => response(wirePage(cursor, call === 3
     ? { findings: [{ ...(wirePage(cursor).findings as Record<string, unknown>[])[0], severity: 'LOW', fixedVersion: '1.1' }, ...(wirePage(cursor).findings as Record<string, unknown>[]).slice(1)] }
     : call === 4 ? { usableUntil: 'bad' } : {})));
   next(); await screen.findByText('CVE-2026-1231'); back();
-  await screen.findByText(/Сохранён прежний подтверждённый снимок/);
+  await expectPageToast('Уязвимости', replayError);
+  expect(screen.getByText(previousPage)).toBeVisible();
   expect(screen.getByText('CVE-2026-1231')).toBeTruthy();
   expectCveNavigationDisabled();
   retry(); await expectStrictReset(); retry(); await screen.findByText('CVE-2026-1230');
@@ -223,9 +242,18 @@ it.each(['503', 'network'] as const)('P2 control retains confirmed rows/navigati
     if (call === 2) { if (mode === 'network') throw new TypeError('Synthetic offline'); return response({ errorCode: 'SCAN_UNAVAILABLE' }, 503); }
     return response(wirePage(cursor));
   });
-  next(); await screen.findByText(/Показана предыдущая подтверждённая страница/);
+  const advance = cvePageButton('next');
+  advance.focus();
+  fireEvent.click(advance);
+  await expectPageToast('Уязвимости', loadError);
+  expect(screen.getByText(previousPage)).toBeVisible();
   expect(screen.getByText('CVE-2026-1230')).toBeTruthy(); expect(screen.getAllByRole('navigation')).toHaveLength(2);
-  retry(); await screen.findByText('CVE-2026-1231'); expect(cursors).toEqual([null, reportCursor, reportCursor]);
+  expect(screen.queryByRole('button', { name: 'Повторить загрузку Уязвимости' })).toBeNull();
+  expect(cvePageButton('next')).toBe(advance);
+  expect(advance).toHaveFocus();
+  fireEvent.click(advance);
+  await screen.findByText('CVE-2026-1231');
+  expect(cursors).toEqual([null, reportCursor, reportCursor]);
 });
 it('P2 control rejects independently valid receipt drift and retries first', async () => {
   const { cursors } = await mountAuthorized((cursor, call) => response(wirePage(cursor, call === 2 ? { dbPolicy: { ...metadata.dbPolicy, evaluatedAt: clock + 1 } } : {})));
@@ -234,13 +262,13 @@ it('P2 control rejects independently valid receipt drift and retries first', asy
 it('P2 control accepts stable full-content Back/forward revisits', async () => {
   const { cursors } = await mountAuthorized(cursor => response(wirePage(cursor)));
   next(); await screen.findByText('CVE-2026-1231'); back(); await screen.findByText('CVE-2026-1230');
-  next(); await screen.findByText('CVE-2026-1231'); expect(screen.queryByRole('alert')).toBeNull();
+  next(); await screen.findByText('CVE-2026-1231'); expect(toast.error).not.toHaveBeenCalled();
   expect(cursors).toEqual([null, reportCursor, null, reportCursor]);
 });
 it.each(['403', 'session'] as const)('P2 control clears confirmed rows/navigation on %s without recovery fetch', async mode => {
   const { cursors, changeSubject } = await mountAuthorized((cursor, call) => response(call === 2 ? {} : wirePage(cursor), call === 2 ? 403 : 200));
   if (mode === 'session') changeSubject();
-  next(); await screen.findByText(/Доступ к отчёту утрачен/);
+  next(); await expectPageToast('Уязвимости', accessError);
   expect(screen.queryByText('CVE-2026-1230')).toBeNull(); expect(screen.queryByRole('navigation')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Повторить загрузку Уязвимости' })).toBeNull();
   expect(cursors).toEqual(mode === 'session' ? [null] : [null, reportCursor]);
@@ -250,25 +278,26 @@ it.each(['503', '403', 'session'] as const)('P2 C4 historical recovery control p
     if (call === 4) return response({}, mode === '503' ? 503 : 403);
     return response(wirePage(cursor, call === 3 ? { findings: [{ ...(wirePage(cursor).findings as Record<string, unknown>[])[0], severity: 'LOW' }, ...(wirePage(cursor).findings as Record<string, unknown>[]).slice(1)] } : {}));
   });
-  next(); await screen.findByText('CVE-2026-1231'); back(); await screen.findByText(/Сохранён прежний подтверждённый снимок/);
+  next(); await screen.findByText('CVE-2026-1231'); back(); await expectPageToast('Уязвимости', replayError);
   if (mode === 'session') changeSubject();
   retry();
   if (mode === '503') {
-    await screen.findByText(/Показана предыдущая подтверждённая страница/);
+    await expectPageToast('Уязвимости', loadError);
     expect(screen.getByText('CVE-2026-1231')).toBeTruthy();
-    expect(screen.getByText(/Сохранён прежний подтверждённый снимок/)).toBeTruthy();
+    expect(screen.getByText(previousPage)).toBeVisible();
     expectCveNavigationDisabled();
     retry(); await screen.findByText('CVE-2026-1230'); expect(cursors).toEqual([null, reportCursor, null, null, null]);
   } else {
-    await screen.findByText(/Доступ к отчёту утрачен/);
+    await expectPageToast('Уязвимости', accessError);
     expect(screen.queryByText('CVE-2026-1231')).toBeNull(); expect(screen.queryByRole('navigation')).toBeNull();
-    expect(screen.queryByText(/Сохранён прежний подтверждённый снимок/)).toBeNull();
+    expect(screen.queryByText(previousPage)).toBeNull();
     expect(cursors).toEqual(mode === 'session' ? [null, reportCursor, null] : [null, reportCursor, null, null]);
   }
 });
 it('P2 all-copy fully stripped checked archive is legacy-equivalent with explicit unconfirmed policy', async () => {
   await mountAuthorized(cursor => { const page = wirePage(cursor); for (const key of ['resultContractVersion', 'dbPolicy', 'usableUntil', 'workerCheckedAt']) delete page[key]; return response(page); }, true);
+  fireEvent.click(screen.getByText('Сведения о базе уязвимостей', { selector: 'summary' }));
   expect(screen.getByText('Актуальность базы на момент проверки не подтверждена.')).toBeVisible();
   expect(screen.queryByText(/DB_DATA_OLDER_THAN_24H:/)).toBeNull(); expect(screen.queryByText(/usableUntil · предел политики/)).toBeNull();
-  next(); await screen.findByText('CVE-2026-1231'); expect(screen.queryByRole('alert')).toBeNull();
+  next(); await screen.findByText('CVE-2026-1231'); expect(toast.error).not.toHaveBeenCalled();
 });

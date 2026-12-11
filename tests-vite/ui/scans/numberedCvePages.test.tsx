@@ -1,12 +1,17 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CursorReportPager, type PageDescription } from '@/features/scans/report/pagination';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 const token = (offset: number) => btoa(JSON.stringify({ v: 1, q: 'a'.repeat(64), r: 'b'.repeat(64), o: offset })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 it('jumps directly among numbered seven-row pages and preserves verified revisits', async () => {
+  const notify = vi.spyOn(toast, 'error');
   const load = vi.fn(async (cursor: string | undefined) => {
     const start = cursor ? JSON.parse(atob(cursor.replace(/-/g, '+').replace(/_/g, '/'))).o : 0;
     return { start, rows: Array.from({ length: Math.min(7, 35 - start) }, (_, i) => `CVE-${start + i}`) };
@@ -27,7 +32,7 @@ it('jumps directly among numbered seven-row pages and preserves verified revisit
   fireEvent.click(within(top).getByRole('button', { name: 'Страница 1' }));
   await screen.findByText('CVE-0');
   expect(load).toHaveBeenCalledTimes(3);
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(notify).not.toHaveBeenCalled();
 });
 
 type TestPage = { start: number; rows: string[]; fingerprint?: string };
@@ -67,6 +72,7 @@ for (const position of ['top', 'bottom'] as const) {
   for (const outcome of ['success', 'failure'] as const) {
     for (const activation of ['Enter', 'click'] as const) {
       it(`${position} numbered ${activation}: delayed ${outcome} keeps the same focused button and blocks duplicates`, async () => {
+        const notify = vi.spyOn(toast, 'error');
         const user = userEvent.setup();
         const { pending, load } = await delayedPager();
         const target = pageButton(position, 2);
@@ -110,10 +116,20 @@ for (const position of ['top', 'bottom'] as const) {
         } else {
           expect(screen.getByText('CVE-0')).toBeVisible();
           expect(screen.queryByText('CVE-7')).not.toBeInTheDocument();
-          expect(screen.getByRole('alert')).toHaveTextContent('Показана предыдущая подтверждённая страница');
+          expect(screen.getByText('Показана предыдущая страница')).toBeVisible();
+          expect(notify).toHaveBeenCalledWith('Уязвимости: Не удалось загрузить страницу.', { closeButton: true });
           expect(pageButton(position, 1)).toHaveAttribute('aria-current', 'page');
+          expect(screen.queryByRole('button', { name: 'Повторить загрузку Уязвимости' })).not.toBeInTheDocument();
+          expect(load).toHaveBeenCalledTimes(2);
+          load.mockResolvedValueOnce(pageAt(7));
+          if (activation === 'Enter') await user.keyboard('{Enter}');
+          else await user.click(target);
+          expect(await screen.findByText('CVE-7')).toBeVisible();
+          expect(screen.queryByText('CVE-14')).not.toBeInTheDocument();
+          expect(target).toHaveAttribute('aria-current', 'page');
+          expect(target).toHaveFocus();
+          expect(load.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, token(7), token(7)]);
         }
-        expect(load).toHaveBeenCalledTimes(2);
       });
     }
     it(`${position} next arrow: pending ${outcome} preserves focus without native disabling`, async () => {
@@ -191,29 +207,37 @@ it('rejects duplicate synchronous activations before pending state rerenders', a
 });
 
 it('access denial still removes private rows and both pagers without a retry action', async () => {
+  const notify = vi.spyOn(toast, 'error');
   const { pending, load } = await delayedPager();
   fireEvent.click(pageButton('top', 2));
   await act(async () => { pending.reject(new ScanAccessError(403)); });
-  await screen.findByText('Доступ к отчёту утрачен. Подтвердите сессию заново.');
+  await waitFor(() => expect(notify).toHaveBeenCalledWith('Уязвимости: Доступ к отчёту утрачен.', { closeButton: true }));
   expect(screen.queryAllByRole('navigation')).toHaveLength(0);
   expect(screen.queryAllByRole('listitem')).toHaveLength(0);
   expect(screen.queryByRole('button', { name: 'Повторить загрузку Уязвимости' })).not.toBeInTheDocument();
   expect(load).toHaveBeenCalledTimes(2);
 });
 
-it('replay history invalidation still natively disables every numbered navigation action', async () => {
+it('blocks numbered navigation after replay invalidation and retains the verified page during recovery', async () => {
+  const notify = vi.spyOn(toast, 'error');
+  const user = userEvent.setup();
+  const recovery = deferred<TestPage>();
   let firstReads = 0;
   const load = vi.fn(async (cursor: string | undefined) => {
     if (cursor) return pageAt(7);
     firstReads++;
-    return { ...pageAt(0), ...(firstReads > 1 ? { fingerprint: 'changed-content-with-the-same-ids' } : {}) };
+    if (firstReads === 2) return { ...pageAt(0), fingerprint: 'changed-content-with-the-same-ids' };
+    return firstReads === 3 ? recovery.promise : pageAt(0);
   });
   mountPager(load);
   await screen.findByText('CVE-0');
   fireEvent.click(pageButton('top', 2));
   await screen.findByText('CVE-7');
   fireEvent.click(pageButton('bottom', 1));
-  await screen.findByText(/Содержимое отчёта изменилось/);
+  await waitFor(() => expect(notify).toHaveBeenCalledWith(
+    'Уязвимости: Содержимое отчёта изменилось. Начните с первой страницы.',
+    { closeButton: true },
+  ));
   await waitFor(() => expect(busy()).toHaveAttribute('aria-busy', 'false'));
   expect(screen.getByText('CVE-7')).toBeVisible();
   expect(screen.getAllByRole('listitem')).toHaveLength(7);
@@ -223,4 +247,18 @@ it('replay history invalidation still natively disables every numbered navigatio
   fireEvent.click(pageButton('top', 1));
   fireEvent.click(pageButton('bottom', 5));
   expect(load).toHaveBeenCalledTimes(3);
+
+  const retry = screen.getByRole('button', { name: 'Повторить загрузку Уязвимости' });
+  retry.focus();
+  await user.keyboard('{Enter}');
+  expect(retry).toHaveFocus();
+  expect(retry).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByText('CVE-7')).toBeVisible();
+  expect(screen.getByText('Показана предыдущая страница')).toBeVisible();
+  expect(load.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, token(7), undefined, undefined]);
+
+  await act(async () => recovery.resolve(pageAt(0)));
+  expect(await screen.findByText('CVE-0')).toBeVisible();
+  expect(retry).not.toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveFocus();
 });
