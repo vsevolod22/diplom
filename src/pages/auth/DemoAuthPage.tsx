@@ -54,6 +54,7 @@ import {
 } from './ui/AccountSecurityForm/AccountSecurityForm';
 import { AccountSessionPending } from './ui/AccountSessionPending/AccountSessionPending';
 import './demo-auth.css';
+import './auth-entry.css';
 
 type Mode = 'register' | 'login' | 'account';
 const emptySecurityDraft: AccountSecurityDraft = { currentPassword: '', newPassword: '', confirmation: '' };
@@ -600,8 +601,17 @@ function AuthPageScope({ mode }: { mode: Mode }) {
             ) : null}
           </div>
         ) : (
-          <div className="demo-auth__grid">
-            <section className="demo-auth__panel demo-auth__credentials" aria-labelledby="auth-title">
+          <div className="demo-auth__grid auth-entry">
+            <div className="auth-entry__visual" aria-hidden="true">
+              <span className="auth-entry__art" />
+              <span className="auth-entry__mark auth-entry__mark--origin">SCAN</span>
+              <span className="auth-entry__mark auth-entry__mark--axis">LAYER</span>
+            </div>
+            <section
+              className="demo-auth__panel demo-auth__credentials auth-entry__panel"
+              data-entry={mode}
+              aria-labelledby="auth-title"
+            >
               <h1 id="auth-title">{mode === 'register' ? 'Создать аккаунт' : 'Вход'}</h1>
 
               {mode === 'login' && typeof location.state?.sessionNotice === 'string' ? (

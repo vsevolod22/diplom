@@ -779,7 +779,7 @@
   background: var(--wb-raised);
   color: var(--wb-text);
 }
-.workbench-v2.scan-compare form {
+.workbench-v2.scan-compare > form {
   gap: 16px;
 }
 .scan-compare__choice > label {
@@ -790,11 +790,11 @@
   font-size: 14px;
   font-weight: 600;
 }
-.scan-compare form .scan-compare__actions {
+.scan-compare > form .scan-compare__actions {
   gap: 8px 12px;
   padding-top: 4px;
 }
-.scan-compare form .scan-compare__actions > .workbench-v2__primary {
+.scan-compare > form .scan-compare__actions > .workbench-v2__primary {
   min-width: 128px;
 }
 .scan-compare .scan-compare__help summary {
@@ -808,16 +808,94 @@
     text-align: center;
     padding-inline: 8px;
   }
-  .scan-compare form .scan-compare__actions {
+  .scan-compare > form .scan-compare__actions {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
-  .scan-compare form .scan-compare__actions > * {
+  .scan-compare > form .scan-compare__actions > * {
     width: 100%;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .scan-compare__demo .workbench-v2__text-link {
+    transition: none;
+  }
+}
+
+/* Compare form: presets, the A/B pair and actions are three separate zones. */
+.scan-compare > form .scan-compare__columns {
+  gap: 12px;
+}
+.scan-compare > form .scan-compare__choice {
+  --scan-pair-ink: #c5b5f2;
+  --scan-pair-line: #c5b5f24d;
+  --scan-pair-fill: #c5b5f21f;
+  --scan-pair-wash: #c5b5f212;
+  min-width: 0;
+  padding: clamp(12px, 2vw, 20px);
+  gap: 12px;
+  border: 1px solid var(--wb-line);
+  border-radius: 16px;
+  background: linear-gradient(120deg, var(--scan-pair-wash), transparent 72%), var(--wb-surface);
+  transition: border-color 160ms;
+}
+.scan-compare > form .scan-compare__choice:last-child {
+  --scan-pair-ink: #7fd7e5;
+  --scan-pair-line: #7fd7e54d;
+  --scan-pair-fill: #7fd7e51f;
+  --scan-pair-wash: #7fd7e512;
+}
+.scan-compare > form .scan-compare__choice:is(:hover, :focus-within) {
+  border-color: var(--scan-pair-line);
+}
+.scan-compare > form .scan-compare__choice > label {
+  align-items: center;
+  gap: 8px;
+  color: var(--wb-text);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+}
+.scan-compare > form .scan-compare__choice > label > b {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 26px;
+  block-size: 26px;
+  margin-inline-end: 0;
+  border: 1px solid var(--scan-pair-line);
+  border-radius: 6px;
+  background: var(--scan-pair-fill);
+  color: var(--scan-pair-ink);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+.scan-compare__demo .workbench-v2__text-link {
+  border-color: var(--wb-line);
+  background: transparent;
+  color: var(--wb-muted);
+}
+.scan-compare__demo .workbench-v2__text-link:hover {
+  border-color: var(--wb-control);
+  background: var(--wb-raised);
+  color: var(--wb-text);
+}
+@media (forced-colors: active) {
+  .scan-compare > form .scan-compare__choice {
+    background: Canvas;
+  }
+  .scan-compare > form .scan-compare__choice > label > b {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-compare > form .scan-compare__choice {
     transition: none;
   }
 }

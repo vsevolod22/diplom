@@ -39,34 +39,63 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 24px;
-  padding: 16px max(24px, calc((100vw - 1280px) / 2));
+  gap: 8px 32px;
+  padding: 18px max(32px, calc((100vw - 1200px) / 2));
   background: #0b0c11;
+  color: #b6b7c1;
+  border-top: 1px solid #d5fb5729;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.site-footer strong {
   color: #f7f7f4;
-  border-top: 1px solid #ffffff21;
-  line-height: 1.6;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 .site-footer nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 24px;
+  align-items: center;
+  gap: 4px 20px;
 }
 .site-footer a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: inherit;
-  text-underline-offset: 4px;
+  padding-inline: 2px;
+  color: #b6b7c1;
+  text-decoration: underline;
+  text-decoration-color: #ffffff2e;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+  transition:
+    color 150ms ease,
+    text-decoration-color 150ms ease;
+}
+.site-footer a:hover {
+  color: #f7f7f4;
+  text-decoration-color: #d5fb57;
 }
 .site-footer a:focus-visible {
-  outline: 3px solid #d5fb57;
+  outline: 2px solid #d5fb57;
   outline-offset: 3px;
 }
 .site-footer a[aria-current="page"],
 .site-footer a[aria-current="location"] {
-  text-decoration: underline;
+  color: #f7f7f4;
+  text-decoration-color: #d5fb57;
   text-decoration-thickness: 2px;
-  text-underline-offset: 4px;
+}
+@media (max-width: 1023px) {
+  .site-footer {
+    padding-inline: 24px;
+  }
+}
+@media (max-width: 639px) {
+  .site-footer {
+    padding-inline: 16px;
+  }
 }
 .route-message {
   min-height: 55vh;

@@ -6,6 +6,7 @@ import { scanExecutionLabel } from '@/features/scans/scanProgressPresentation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
 import { Badge } from '@/shared/ui/feedback/Badge';
+import './scan-records.css';
 
 const stateTone: Record<ScanSummary['state'], 'neutral' | 'info' | 'warning' | 'danger'> = {
   queued: 'neutral',
@@ -32,7 +33,7 @@ export function ScanListRows({
   rowRef: RefCallback<HTMLLIElement>;
 }) {
   return (
-    <div className="workbench-v2__history" aria-busy={pending}>
+    <div className="workbench-v2__history scan-records" aria-busy={pending}>
       <div className="workbench-v2__columns" aria-hidden="true">
         <span>Образ</span>
         <span>Состояние</span>
@@ -75,7 +76,7 @@ function ScanListRow({
           </span>
           <h2>{scan.targetLabel.replace(/@sha256:[a-f0-9]{64}/g, ' · точная сборка')}</h2>
         </div>
-        <div className="workbench-v2__state" id={`${stateId}-${id}`}>
+        <div className="workbench-v2__state" data-state={scan.state} id={`${stateId}-${id}`}>
           <Badge
             tone={stateTone[scan.state]}
             className={phaseInBadge ? 'workbench-v2__state-detail' : undefined}

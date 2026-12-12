@@ -1,7 +1,8 @@
-import { ScanLine } from 'lucide-react';
+import { CircleUserRound, ListChecks, LogOut, Plus, ScanLine } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { ScanNavLink } from '@/shared/ui/navigation/ScanNavLink';
+import './ScanShellHeader.css';
 
 type ScanShellHeaderProps = {
   demo: boolean;
@@ -30,16 +31,22 @@ export function ScanShellHeader({ demo, pathname, loggingOut, onLogout }: ScanSh
         </div>
         <nav className="scan-shell__navigation" aria-label="Разделы сканирования">
           <ScanNavLink to={listPath} aria-current={creating ? undefined : currentPath === listPath ? 'page' : 'location'}>
+            <ListChecks className="scan-shell__nav-icon" size={16} strokeWidth={1.8} aria-hidden="true" />
             {demo ? 'Примеры проверок' : 'Мои проверки'}
           </ScanNavLink>
           <ScanNavLink to={newScanPath} aria-current={githubCreate ? 'location' : creating ? 'page' : undefined}>
+            <Plus className="scan-shell__nav-icon" size={16} strokeWidth={1.8} aria-hidden="true" />
             Новая проверка
           </ScanNavLink>
         </nav>
         <div className="scan-shell__account-links">
           {!demo ? <Link to={scanWorkspacePaths(true).list}>Демо</Link> : null}
-          <Link to="/account">Аккаунт</Link>
+          <Link to="/account">
+            <CircleUserRound className="scan-shell__account-icon" size={16} strokeWidth={1.8} aria-hidden="true" />
+            Аккаунт
+          </Link>
           {!demo ? <button className="scan-shell__logout" type="button" disabled={loggingOut} onClick={onLogout}>
+            <LogOut className="scan-shell__account-icon" size={14} strokeWidth={1.8} aria-hidden="true" />
             {loggingOut ? 'Выходим…' : 'Выйти'}
           </button> : null}
         </div>

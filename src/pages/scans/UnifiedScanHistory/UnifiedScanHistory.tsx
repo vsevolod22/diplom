@@ -31,6 +31,7 @@ import {
   ScanListSnapshot,
 } from '../list/ScanListNotices/ScanListNotices';
 import './unified-scan-history.css';
+import '../list/ScanListRows/scan-records.css';
 
 const DEFAULT_FILTERS: ScanHistoryFilters = { source: 'all', state: '', q: '' };
 const SOURCE_LABELS = { all: 'Все типы', image: 'Образ', github: 'Коммит GitHub' };
@@ -180,14 +181,22 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
         <p className="text-(--wb-muted)">Показаны данные последней успешной загрузки.</p>
       ) : null}
       {showEmpty ? (
-        <div className="workbench-v2__empty">
+        <div className="workbench-v2__empty scan-records-empty">
+          <img
+            className="scan-records-empty__art"
+            src="/art/empty-tray.svg"
+            alt=""
+            width={148}
+            height={109}
+            decoding="async"
+          />
           <h2>{filtered ? 'По фильтрам ничего не найдено' : 'Проверок пока нет'}</h2>
         </div>
       ) : null}
       {scans?.length ? (
         <>
           <ScanListSnapshot scanCount={scans.length} />
-          <div className="workbench-v2__history" aria-busy={history.isFetching}>
+          <div className="workbench-v2__history scan-records" aria-busy={history.isFetching}>
             <div className="workbench-v2__columns" aria-hidden="true">
               <span>Цель проверки</span>
               <span>Статус</span>
@@ -394,7 +403,7 @@ function HistoryRow({ scan, id }: { scan: ScanHistoryRow; id: string }) {
           </span>
           <h2>{target}</h2>
         </div>
-        <div className="workbench-v2__state" id={`${id}-state`}>
+        <div className="workbench-v2__state" data-state={scan.state} id={`${id}-state`}>
           <Badge tone={STATE_TONES[scan.state]}>{stateLabels[scan.state]}</Badge>
         </div>
         <p className="workbench-v2__metadata scan-history__metadata" id={`${id}-metadata`}>

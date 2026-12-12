@@ -1,4 +1,3 @@
-import { Box } from 'lucide-react';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { Alert } from '@/shared/ui/feedback/Alert';
@@ -32,8 +31,8 @@ export function ScanListAnnouncement({
 
 export function ScanListSnapshot({ scanCount }: { scanCount: number }) {
   return (
-    <p className="workbench-v2__snapshot">
-      Загружено: {scanCount}
+    <p className="workbench-v2__snapshot scan-records-counter">
+      Загружено: <strong>{scanCount}</strong>
       <span className="sr-only"> на загруженных страницах</span>
     </p>
   );
@@ -50,7 +49,7 @@ export function ScanListUnavailable() {
 
 export function ScanListLoading() {
   return (
-    <div className="workbench-v2__history" aria-busy="true" aria-label="Загрузка истории проверок">
+    <div className="workbench-v2__history scan-records" aria-busy="true" aria-label="Загрузка истории проверок">
       {[0, 1, 2].map((row) => (
         <div className="workbench-v2__skeleton" key={row} aria-hidden="true">
           <Skeleton className="workbench-v2__skeleton-icon" />
@@ -67,10 +66,15 @@ export function ScanListLoading() {
 
 export function ScanListEmpty() {
   return (
-    <div className="workbench-v2__empty">
-      <span className="workbench-v2__empty-icon">
-        <Box size={28} aria-hidden="true" />
-      </span>
+    <div className="workbench-v2__empty scan-records-empty">
+      <img
+        className="scan-records-empty__art"
+        src="/art/empty-tray.svg"
+        alt=""
+        width={148}
+        height={109}
+        decoding="async"
+      />
       <h2>Проверок пока нет</h2>
     </div>
   );

@@ -18,7 +18,7 @@ function PaidChatTerms({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="scan-chat-terms-row">
       <p className="scan-chat-paid-notice" id="scan-chat-send-help">{notice}</p>
       <ScanInfoDialog
         title={`Условия чата · ${disclosure.provider}`}
@@ -111,7 +111,7 @@ export function ChatConsentPrompt({
     </>
   );
   return (
-    <div className="mb-2 grid justify-items-start gap-2 rounded-md border border-border p-3 text-sm">
+    <div className="scan-chat-consent">
       {disclosure.provider === 'OpenRouter' ? (
         <details className="scan-chat-terms" id="scan-chat-send-help">
           <summary>Условия {disclosure.provider} · $0</summary>
@@ -127,16 +127,15 @@ export function ChatConsentPrompt({
           {terms}
         </PaidChatTerms>
       )}
-      <label className="flex items-start gap-2">
+      <label className="scan-chat-consent__check">
         <input
           type="checkbox"
-          className="mt-1 size-4 shrink-0"
           checked={checked}
           disabled={saving || disabled}
           aria-describedby="scan-chat-send-help"
           onChange={(event) => setChecked(event.target.checked)}
         />
-        Согласен на передачу данных для ответов чата
+        <span>Согласен на передачу данных для ответов чата</span>
       </label>
       <Button type="button" disabled={!checked || saving || disabled} onClick={onAccept}>
         {saving ? 'Сохраняем…' : 'Сохранить согласие'}

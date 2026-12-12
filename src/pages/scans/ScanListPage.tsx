@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowUpRight, GitCompare, History } from 'lucide-react';
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
@@ -28,6 +28,7 @@ import { ScanListRows } from './list/ScanListRows/ScanListRows';
 import { UnifiedScanHistory } from './UnifiedScanHistory/UnifiedScanHistory';
 import './scan-workbench-v2.css';
 import './list/scan-list.css';
+import './list/history-masthead.css';
 import '@/features/scans/scan-journey-motion.css';
 
 const demoPackageScans = compareDemoScans().flatMap((scan) =>
@@ -106,7 +107,7 @@ function ScanListSession({
         className="workbench-v2 workbench-v2--list scan-journey-list scan-list"
       >
         <ScanListErrorToast error={list.error} hasSnapshot={snapshot !== null} />
-        <header className="workbench-v2__heading">
+        <header className={embedded ? 'workbench-v2__heading' : 'workbench-v2__heading history-masthead'}>
           <Heading
             id="scan-list"
             ref={heading}
@@ -120,6 +121,7 @@ function ScanListSession({
               {snapshot && snapshot.scans.length > 0 ? (
                 <>
                   <WorkbenchLink to={paths.compare} aria-label="Сравнить проверки">
+                    <GitCompare size={17} aria-hidden="true" />
                     <span className="scan-list__action-long" aria-hidden="true">
                       Сравнить проверки
                     </span>
@@ -128,6 +130,7 @@ function ScanListSession({
                     </span>
                   </WorkbenchLink>
                   <WorkbenchLink to={paths.timeline} aria-label="Хронология проверок">
+                    <History size={17} aria-hidden="true" />
                     <span className="scan-list__action-long" aria-hidden="true">
                       Хронология проверок
                     </span>
@@ -145,7 +148,7 @@ function ScanListSession({
                   <span className="scan-list__action-short" aria-hidden="true">
                     Новая
                   </span>
-                  <ArrowRight size={18} aria-hidden="true" />
+                  <ArrowUpRight size={18} aria-hidden="true" />
                 </Link>
               ) : null}
             </div>

@@ -139,6 +139,25 @@
   border-bottom: 1px solid #ffffff21;
 }
 
+.workspace-shell[data-history] .workspace-loading__heading {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 208px;
+  padding: clamp(24px, 3vw, 40px);
+  border: 1px solid #393548;
+  border-radius: 20px;
+  background: linear-gradient(110deg, #191921, #14131d 58%, #20192f);
+}
+
+@media (max-width: 760px) {
+  .workspace-shell[data-history] .workspace-loading__heading {
+    min-height: 126px;
+    padding: 16px;
+    border-radius: 16px;
+  }
+}
+
 .workspace-shell__top {
   display: flex;
   align-items: center;

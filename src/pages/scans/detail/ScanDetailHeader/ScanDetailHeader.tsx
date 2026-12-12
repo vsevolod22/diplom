@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Box as BoxIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { scanWorkspacePaths } from '@/features/scans/navigation';
@@ -27,11 +27,11 @@ export function ScanDetailHeader({
 }) {
   const paths = scanWorkspacePaths(demo);
   return (
-    <>
+    <header className="report-v2__masthead">
       <div className="report-v2__topbar scan-journey-enter">
         <nav className="report-v2__breadcrumb" aria-label="Путь к отчёту">
           <Link to={paths.list}>
-            <ArrowLeft size={17} aria-hidden="true" /> {demo ? 'Примеры проверок' : 'Мои проверки'}
+            <ArrowLeft size={16} aria-hidden="true" /> {demo ? 'Примеры проверок' : 'Мои проверки'}
           </Link>
           <span aria-hidden="true">/</span>
           <span aria-current="page">Отчёт</span>
@@ -54,12 +54,15 @@ export function ScanDetailHeader({
             {title}
           </h1>
           {snapshot?.imageReference ? (
-            <p className="scan-a1__reference">{snapshot.imageReference.split('@')[0]}</p>
+            <p className="scan-a1__reference">
+              <BoxIcon size={15} strokeWidth={1.8} aria-hidden="true" />
+              <span>{snapshot.imageReference.split('@')[0]}</span>
+            </p>
           ) : loadingReport ? <Skeleton className="h-4 w-40 max-w-full" /> : null}
         </div>
         {children}
       </div>
-    </>
+    </header>
   );
 }
 

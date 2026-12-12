@@ -1,0 +1,278 @@
+/* Scoped to the scan workspace header. The shared scan-a1.css and the home page stay untouched. */
+.scan-a1 .scan-shell__header {
+  border-bottom: 1px solid #ffffff1a;
+  background: #0b0c11;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__top {
+  gap: 8px 28px;
+  min-height: 68px;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__identity {
+  gap: 9px;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__brand {
+  gap: 10px;
+  color: #f7f7f4;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  transform: rotate(-9deg);
+  transition: transform 160ms ease;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .scan-a1 .scan-shell__header .scan-shell__brand:hover .scan-shell__mark {
+    transform: rotate(-9deg) scale(1.045);
+  }
+}
+
+.scan-a1 .scan-shell__header .scan-shell__demo-badge {
+  padding: 1px 8px;
+  border-color: #5c4938;
+  background: #262230;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+}
+
+/* Tabs sit on the header baseline and share one height and contrast. */
+.scan-a1 .scan-shell__header .scan-shell__navigation {
+  gap: 2px;
+  align-items: stretch;
+}
+
+.scan-a1 .scan-shell__header .scan-nav-link:any-link {
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-bottom: 2px solid transparent;
+  border-radius: 10px 10px 0 0;
+  color: #b6b7c1;
+  font-size: 13.5px;
+  font-weight: 650;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.scan-a1 .scan-shell__header .scan-nav-link:any-link:hover:not([aria-current]) {
+  border-bottom-color: #ffffff33;
+  background: #ffffff0a;
+  color: #f7f7f4;
+}
+
+.scan-a1 .scan-shell__header .scan-nav-link[aria-current] {
+  border-bottom-color: #d5fb57;
+  background: #d5fb570f;
+  color: #f7f7f4;
+  font-weight: 700;
+}
+
+.scan-a1 .scan-shell__header .scan-nav-link:focus-visible,
+.scan-a1 .scan-shell__header .scan-shell__account-links a:focus-visible,
+.scan-a1 .scan-shell__header .scan-shell__logout:focus-visible {
+  outline: 2px solid #d5fb57;
+  outline-offset: 2px;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__nav-icon {
+  flex: none;
+  color: #ac96ff;
+}
+
+.scan-a1 .scan-shell__header .scan-nav-link[aria-current] .scan-shell__nav-icon {
+  color: #d5fb57;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__account-links {
+  gap: 2px;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__account-links a,
+.scan-a1 .scan-shell__header .scan-shell__logout {
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: #b6b7c1;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__account-links a:hover {
+  background: #ffffff0a;
+  color: #f7f7f4;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__account-icon {
+  flex: none;
+  color: #ac96ff;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__logout {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #ffffff2e;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__logout:hover:not(:disabled) {
+  border-color: #d5fb5766;
+  background: #d5fb570a;
+  color: #d5fb57;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__logout:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.scan-a1 .scan-shell__header .scan-shell__logout .scan-shell__account-icon {
+  color: currentcolor;
+}
+
+/* Tablet band: live actions stay on one line; secondary icons yield first. */
+@media (min-width: 768px) and (max-width: 900px) {
+  .scan-a1 .scan-shell__header .scan-shell__top {
+    gap: 8px 14px;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__nav-icon,
+  .scan-a1 .scan-shell__header .scan-shell__account-icon {
+    display: none;
+  }
+
+  .scan-a1 .scan-shell__header .scan-nav-link:any-link {
+    padding-inline: 11px;
+    font-size: 13px;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__account-links {
+    gap: 0;
+    flex-wrap: nowrap;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__account-links a,
+  .scan-a1 .scan-shell__header .scan-shell__logout {
+    padding-inline: 8px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__logout {
+    padding-inline: 10px;
+  }
+}
+
+/* Phones: exactly two rows, names stay, secondary icons yield their space. */
+@media (max-width: 767px) {
+  .scan-a1 .scan-shell__header .scan-shell__top {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'identity account'
+      'navigation navigation';
+    gap: 0 12px;
+    padding-block: 4px 0;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__identity {
+    gap: 6px;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__brand {
+    gap: 7px;
+    font-size: 13px;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__mark {
+    width: 30px;
+    height: 30px;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__account-links {
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 0;
+    margin-left: 0;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__nav-icon,
+  .scan-a1 .scan-shell__header .scan-shell__account-icon {
+    display: none;
+  }
+
+  .scan-a1 .scan-shell__header .scan-nav-link:any-link {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__account-links a,
+  .scan-a1 .scan-shell__header .scan-shell__logout {
+    min-height: 44px;
+    padding: 0 6px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__logout {
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 369px) {
+  .scan-a1 .scan-shell__header .scan-shell__brand {
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__mark {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__demo-badge {
+    padding-inline: 4px;
+    font-size: 10px;
+  }
+
+  .scan-a1 .scan-shell__header .scan-nav-link:any-link {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__account-links a,
+  .scan-a1 .scan-shell__header .scan-shell__logout {
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scan-a1 .scan-shell__header .scan-shell__mark,
+  .scan-a1 .scan-shell__header .scan-nav-link:any-link,
+  .scan-a1 .scan-shell__header .scan-shell__account-links a,
+  .scan-a1 .scan-shell__header .scan-shell__logout {
+    transition: none;
+  }
+
+  .scan-a1 .scan-shell__header .scan-shell__brand:hover .scan-shell__mark {
+    transform: rotate(-9deg);
+  }
+}

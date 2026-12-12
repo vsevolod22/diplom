@@ -1,4 +1,4 @@
-import { ArrowRight, Box, GitCommitHorizontal, GitCompare, History, List } from 'lucide-react';
+import { ArrowUpRight, Box, GitCommitHorizontal, GitCompare, History, List } from 'lucide-react';
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { scanHistoryTabPaths, scanWorkspacePaths, type ScanHistoryTab } from '@/features/scans/navigation';
@@ -12,6 +12,7 @@ import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { ScanShell } from '@/widgets/scan-shell';
 import '../scan-workbench-v2.css';
 import './scan-history-workspace.css';
+import '../list/history-masthead.css';
 
 const tabs = [
   { value: 'history', label: 'История', icon: List },
@@ -47,6 +48,18 @@ export function ScanHistoryWorkspace({ activeTab, children }: { activeTab: ScanH
     restoreFocus(true);
   }, [activeTab, pathname, search, hash, restoreFocus]);
 
+  useLayoutEffect(() => {
+    const list = tabList.current;
+    if (!list || list.scrollWidth <= list.clientWidth) return;
+    const active = list.querySelector('[aria-selected="true"]');
+    if (!active) return;
+    const tab = active.getBoundingClientRect();
+    const viewport = list.getBoundingClientRect();
+    // Keep a linked section visible without scrolling the surrounding report.
+    if (tab.left < viewport.left) list.scrollLeft += tab.left - viewport.left;
+    else if (tab.right > viewport.right) list.scrollLeft += tab.right - viewport.right;
+  }, [activeTab]);
+
   function activate(value: string) {
     const tab = tabs.find((entry) => entry.value === value);
     if (!tab || tab.value === activeTab) return;
@@ -56,10 +69,10 @@ export function ScanHistoryWorkspace({ activeTab, children }: { activeTab: ScanH
   return (
     <ScanShell demo={false} compact>
       <section className="workbench-v2 workbench-v2--list scan-history-workspace" aria-labelledby="scan-workspace-title">
-        <header className="workbench-v2__heading">
+        <header className="workbench-v2__heading history-masthead">
           <h1 id="scan-workspace-title" tabIndex={-1}>Мои проверки</h1>
           <Link className="workbench-v2__primary" to={scanWorkspacePaths(false).create}>
-            Новая проверка <ArrowRight size={18} aria-hidden="true" />
+            Новая проверка <ArrowUpRight size={18} aria-hidden="true" />
           </Link>
         </header>
         <GuideTabs value={activeTab} onValueChange={activate} activationMode="manual">

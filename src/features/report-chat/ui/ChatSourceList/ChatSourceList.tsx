@@ -35,7 +35,9 @@ export function ChatSourceList({
               <details className="scan-chat-source">
                 <summary>
                   <span>{label}</span>
-                  <span className="scan-chat-source__severity">{severityLabels[finding.severity] ?? 'Неизвестна'}</span>
+                  <span className="scan-chat-source__severity" data-severity={finding.severity}>
+                    {severityLabels[finding.severity] ?? 'Неизвестна'}
+                  </span>
                   {!sameChatBinding(source, current) ? <span className="scan-chat-source__historical">Исторический</span> : null}
                 </summary>
                 <div className="scan-chat-source__body">

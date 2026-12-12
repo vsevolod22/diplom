@@ -191,7 +191,7 @@ function ReportCoverage({ report }: { report: GitHubSourceReport }) {
         {checks.map(({ label, outcome, count, detail }) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd>
+            <dd data-outcome={outcome}>
               {checkMessage(outcome, count)}
               {detail ? <small>{detail}</small> : null}
             </dd>
@@ -445,7 +445,7 @@ export function GitHubSourceReportView({
   return (
     <section className="github-source-report" aria-labelledby={headingId}>
       <h2 id={headingId}>Результаты проверки</h2>
-      <div className="github-source-report__overview">
+      <div className="github-source-report__overview" data-severity-panel={hasAdvisories || undefined}>
         <ReportCoverage report={report} />
         {hasAdvisories ? (
           <section className="github-source-report__panel" aria-labelledby={overviewId}>
@@ -481,8 +481,8 @@ export function GitHubSourceReportView({
             </Button>
           </section>
         ) : null}
+        <ReportExports report={report} pdfAction={pdfAction} />
       </div>
-      <ReportExports report={report} pdfAction={pdfAction} />
       {hasAdvisories ? (
         <section
           id={advisoriesId}

@@ -99,7 +99,7 @@
   }
 }
 
-@media (max-width: 639px) {
+@media (max-width: 950px) {
   .scan-history__filters-shell {
     display: grid;
     gap: 10px;
@@ -182,7 +182,9 @@
   .scan-history__filters[data-collapsed='true'] {
     display: none;
   }
+}
 
+@media (max-width: 639px) {
   .scan-history .workbench-v2__snapshot {
     justify-self: start;
     margin-bottom: -10px;
@@ -202,15 +204,6 @@
   .scan-history .workbench-v2__record {
     min-height: 132px;
     padding: 14px;
-  }
-
-  .scan-history .workbench-v2__skeleton {
-    min-height: 132px;
-    padding: 14px;
-  }
-
-  .scan-history .workbench-v2__skeleton + .workbench-v2__skeleton {
-    margin-top: 12px;
   }
 }
 

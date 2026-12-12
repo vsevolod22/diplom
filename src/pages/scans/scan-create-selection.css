@@ -348,3 +348,221 @@
     flex-direction: column;
   }
 }
+
+/* Create form: the three numbered sections read as one sequence. */
+.workbench-v2--create .workbench-v2__section {
+  --create-step-x: 13px;
+  --create-step-y: 39.5px;
+  --create-content-x: 25px;
+  --create-rail: #3f404b;
+  position: relative;
+}
+.workbench-v2--create .workbench-v2__section::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  inset-block-end: 0;
+  inset-inline-start: calc(var(--create-step-x) - 0.5px);
+  width: 1px;
+  background: var(--create-rail);
+  pointer-events: none;
+}
+.workbench-v2--create .workbench-v2__section::after {
+  content: '';
+  position: absolute;
+  inset-block-start: calc(var(--create-step-y) - 0.5px);
+  inset-inline-start: var(--create-step-x);
+  width: calc(var(--create-content-x) - var(--create-step-x));
+  height: 1px;
+  background: var(--create-rail);
+  pointer-events: none;
+}
+.workbench-v2--create .workbench-v2__image::before {
+  inset-block-start: var(--create-step-y);
+}
+.workbench-v2--create .workbench-v2__confirmation::before {
+  inset-block-end: auto;
+  block-size: var(--create-step-y);
+}
+.workbench-v2--create .workbench-v2__section > :is(h2, legend) {
+  letter-spacing: -0.03em;
+}
+.workbench-v2--create .workbench-v2__step {
+  border-color: var(--create-rail);
+  background: var(--wb-surface);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* Create form: disciplined labels and a cleaner search field. */
+.workbench-v2--create .scan-image-discovery > label,
+.workbench-v2--create .scan-image-selection__manual > label {
+  color: var(--wb-text);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.5;
+}
+.workbench-v2--create .scan-image-discovery__input > input,
+.workbench-v2--create .scan-image-selection input#image-reference {
+  border-color: var(--wb-control);
+  transition:
+    border-color 160ms,
+    background-color 160ms;
+}
+.workbench-v2--create .scan-image-discovery__input > input:hover:not(:disabled),
+.workbench-v2--create .scan-image-selection input#image-reference:hover:not(:disabled) {
+  border-color: #7f8290;
+  background: #0e0f15;
+}
+.workbench-v2--create .scan-image-discovery__input:focus-within > input {
+  border-color: var(--wb-accent);
+}
+.workbench-v2--create .scan-image-discovery__input > input:focus-visible {
+  outline-offset: 1px;
+}
+.workbench-v2--create .scan-image-discovery__input > svg:not(.scan-image-discovery__chevron) {
+  transition: color 160ms;
+}
+.workbench-v2--create .scan-image-discovery__input:focus-within > svg:not(.scan-image-discovery__chevron) {
+  color: var(--wb-accent);
+}
+.workbench-v2--create .scan-image-discovery__options {
+  border-color: var(--wb-control);
+  box-shadow: 0 14px 32px #0000004d;
+}
+.workbench-v2--create .scan-image-discovery__options > li {
+  transition:
+    background-color 140ms,
+    border-color 140ms;
+}
+.workbench-v2--create .scan-image-discovery__options > li:hover {
+  border-color: var(--wb-control);
+  background: var(--wb-raised);
+}
+.workbench-v2--create .scan-image-discovery__options > li[data-highlighted] {
+  border-color: var(--wb-accent);
+}
+.workbench-v2--create .scan-image-discovery__options > li[aria-selected='true'] {
+  background: #d5fb5712;
+  box-shadow: inset 2px 0 0 var(--wb-accent);
+}
+
+/* Create form: check cards with an inked checkbox instead of a white native plate. */
+.workbench-v2--create .workbench-v2__checks label {
+  border-color: var(--wb-control);
+  transition:
+    border-color 150ms,
+    background-color 150ms;
+}
+.workbench-v2--create .workbench-v2__checks label:hover {
+  border-color: #8b8e9b;
+  background: #101117;
+}
+.workbench-v2--create .workbench-v2__checks label:has(input:checked) {
+  border-color: var(--wb-accent);
+  background: #d5fb570d;
+}
+.workbench-v2--create .workbench-v2__checks label:has(input:checked):hover {
+  background: #d5fb5714;
+}
+.workbench-v2--create .workbench-v2__checks label strong {
+  letter-spacing: -0.005em;
+}
+.workbench-v2--create .workbench-v2__form input:is([type='checkbox'], [type='radio']) {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1.5px solid var(--wb-control);
+  border-radius: 6px;
+  background-color: var(--wb-canvas);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+  cursor: pointer;
+  transition:
+    background-color 140ms,
+    border-color 140ms,
+    box-shadow 140ms;
+}
+.workbench-v2--create .workbench-v2__form input[type='radio'] {
+  border-radius: 50%;
+}
+.workbench-v2--create .workbench-v2__form input:is([type='checkbox'], [type='radio']):hover:not(:disabled):not(:checked) {
+  border-color: var(--wb-text);
+}
+.workbench-v2--create .workbench-v2__form input[type='checkbox']:checked {
+  border-color: var(--wb-accent);
+  background-color: var(--wb-accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.2 8.2 6.3 11.4 12.8 4.4' fill='none' stroke='%230b0c11' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.workbench-v2--create .workbench-v2__form input[type='radio']:checked {
+  border-color: var(--wb-accent);
+  background-image: radial-gradient(circle, var(--wb-accent) 0 45%, transparent 50%);
+}
+.workbench-v2--create .workbench-v2__form input:is([type='checkbox'], [type='radio']):focus-visible {
+  border-color: var(--wb-text);
+  outline: none;
+}
+.workbench-v2--create .workbench-v2__consent:has(input:checked) {
+  background: #d5fb570d;
+}
+.workbench-v2--create .scan-create-page__selection dt {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.workbench-v2--create .scan-image-selection .scan-a1__target {
+  transition:
+    border-color 150ms,
+    background-color 150ms;
+}
+.workbench-v2--create .scan-image-selection .scan-a1__target:hover:not([aria-pressed='true']) {
+  border-color: var(--wb-control);
+  background: #101117;
+}
+.workbench-v2--create .scan-image-selection .scan-a1__target[aria-pressed='true'] {
+  background: #d5fb570d;
+}
+
+@media (max-width: 639px) {
+  .workbench-v2--create .workbench-v2__section {
+    --create-step-x: 7px;
+    --create-step-y: 35px;
+    --create-content-x: 17px;
+  }
+}
+
+@media (forced-colors: active) {
+  .workbench-v2--create .workbench-v2__form input[type='checkbox'],
+  .workbench-v2--create .workbench-v2__form input[type='checkbox']:checked,
+  .workbench-v2--create .workbench-v2__form input[type='radio'],
+  .workbench-v2--create .workbench-v2__form input[type='radio']:checked {
+    appearance: auto;
+    background-image: none;
+    border-color: ButtonText;
+  }
+  .workbench-v2--create .workbench-v2__checks label:has(input:checked) {
+    border-color: Highlight;
+  }
+  .workbench-v2--create .scan-image-selection .scan-a1__target[aria-pressed='true'] {
+    border-color: Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workbench-v2--create .workbench-v2__form input:is([type='checkbox'], [type='radio']),
+  .workbench-v2--create .workbench-v2__checks label,
+  .workbench-v2--create .scan-image-discovery__input > input,
+  .workbench-v2--create .scan-image-selection input#image-reference,
+  .workbench-v2--create .scan-image-discovery__options > li,
+  .workbench-v2--create .scan-image-selection .scan-a1__target {
+    transition: none;
+  }
+}

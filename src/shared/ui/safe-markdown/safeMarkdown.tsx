@@ -78,7 +78,15 @@ class MarkdownBoundary extends Component<{ children: ReactNode; text: string }, 
     return this.state.failed ? <PlainMessage text={this.props.text} /> : this.props.children;
   }
 }
-export function SafeMarkdown({ text, showCopy = true }: { text: string; showCopy?: boolean }) {
+export function SafeMarkdown({
+  text,
+  showCopy = true,
+  copyInHeader = false,
+}: {
+  text: string;
+  showCopy?: boolean;
+  copyInHeader?: boolean;
+}) {
   // Unclosed fences and HTML-like input stay inert and exactly copyable, even during future delivery chunks.
   const plain = unfinishedFence(text) || /[<>]/.test(text);
   return (
@@ -92,7 +100,7 @@ export function SafeMarkdown({ text, showCopy = true }: { text: string; showCopy
           </Suspense>
         </MarkdownBoundary>
       )}
-      {showCopy ? <CopyText key={`copy:${text}`} text={text} /> : null}
+      {showCopy && !copyInHeader ? <CopyText key={`copy:${text}`} text={text} /> : null}
     </div>
   );
 }

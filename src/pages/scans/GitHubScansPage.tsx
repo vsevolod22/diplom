@@ -8,6 +8,7 @@ import {
   CircleCheck,
   CircleX,
   Clock3,
+  GitCommitHorizontal,
   LoaderCircle,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
@@ -197,19 +198,26 @@ function GitHubScanDetailHeader({
       <div className="scan-a1__lead">
         <div className="scan-a1__lead-copy">
           <h1 className="github-scans__title" ref={headingRef} tabIndex={-1}>
-            {title}
+            <span className="github-scans__title-icon" aria-hidden="true">
+              <GitCommitHorizontal size={21} strokeWidth={1.7} />
+            </span>
+            <span className="github-scans__title-text">{title}</span>
           </h1>
           {commit ? (
             <p className="scan-a1__reference github-scans__reference">
               <a
+                className="github-scans__repo"
                 href={`https://github.com/${commit.repository}`}
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 {commit.repository}
               </a>
-              <span aria-hidden="true"> · </span>
+              <span className="github-scans__reference-sep" aria-hidden="true">
+                ·
+              </span>
               <a
+                className="github-scans__sha"
                 href={`https://github.com/${commit.repository}/commit/${commit.sha}`}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -679,37 +687,68 @@ function GitHubScanDetail({
         aria-labelledby="github-status"
         data-state={scan?.state}
       >
-        <div className="github-scan-status__head">
-          <h2 id="github-status" ref={statusHeading} tabIndex={-1}>
-            Статус проверки
-          </h2>
+        <div className="github-scan-status__bar">
+          <div className="github-scan-status__lead">
+            <h2 id="github-status" ref={statusHeading} tabIndex={-1}>
+              Статус проверки
+            </h2>
+            {scan ? (
+              <>
+                <GitHubStateBadge scan={scan} stageLabel={stageLabel} />
+                <dl className="github-scan-status__facts">
+                  <div>
+                    <dt>Создана</dt>
+                    <dd>
+                      <ScanTime value={scan.createdAt} />
+                    </dd>
+                  </div>
+                  {scan.stageUpdatedAt ? (
+                    <div>
+                      <dt>Этап обновлён</dt>
+                      <dd>
+                        <ScanTime value={scan.stageUpdatedAt} withSeconds />
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+              </>
+            ) : null}
+          </div>
+          {!pending && scan ? (
+            <div className="github-scan-status__actions">
+              {scan.report ? (
+                <Link to={`${GITHUB_COMPARE}?candidate=${scan.scanId}`}>
+                  Сравнить с другим коммитом
+                </Link>
+              ) : null}
+              {scan.report && (
+                scan.report.vulnerabilities.findings.length > 0 ||
+                scan.report.secrets.findings.length > 0 ||
+                scan.report.configuration.findings.length > 0
+              ) ? (
+                <a href="#github-luna-analysis">Объяснение Luna</a>
+              ) : null}
+              <Link to={GITHUB_SCANS} state={{ commitUrl: scan.commitUrl }}>
+                Проверить заново
+              </Link>
+            </div>
+          ) : null}
+          {pending || cancelling ? (
+            <div className="github-scan-status__actions github-scan-status__actions--cancel">
+              <GuardedButton
+                ref={actionRef}
+                aria-disabled={cancelling || undefined}
+                onClick={() => void cancel()}
+              >
+                {cancelling ? 'Отменяем…' : 'Отменить проверку'}
+              </GuardedButton>
+            </div>
+          ) : null}
         </div>
         {status.isPending ? <p role="status">Загружаем статус…</p> : null}
         {unavailable ? <p>Проверка недоступна.</p> : null}
         {scan ? (
           <>
-            <dl className="github-scan-status__facts">
-              <div className="github-scan-status__fact--state">
-                <dt className="sr-only">Статус</dt>
-                <dd>
-                  <GitHubStateBadge scan={scan} stageLabel={stageLabel} />
-                </dd>
-              </div>
-              <div>
-                <dt>Создана</dt>
-                <dd>
-                  <ScanTime value={scan.createdAt} />
-                </dd>
-              </div>
-              {scan.stageUpdatedAt ? (
-                <div>
-                  <dt>Этап обновлён</dt>
-                  <dd>
-                    <ScanTime value={scan.stageUpdatedAt} withSeconds />
-                  </dd>
-                </div>
-              ) : null}
-            </dl>
             {pending ? (
               currentStageIndex >= 0 && stageLabel ? (
                 <div className="github-scan-status__progress">
@@ -744,42 +783,12 @@ function GitHubScanDetail({
               </Alert>
             ) : null}
             {isGitHubReportState(scan.state) && !scan.report ? <p>Отчёт недоступен.</p> : null}
-            {!pending ? (
-              <div className="github-scan-status__actions">
-                {scan.report ? (
-                  <Link to={`${GITHUB_COMPARE}?candidate=${scan.scanId}`}>
-                    Сравнить с другим коммитом
-                  </Link>
-                ) : null}
-                {scan.report && (
-                  scan.report.vulnerabilities.findings.length > 0 ||
-                  scan.report.secrets.findings.length > 0 ||
-                  scan.report.configuration.findings.length > 0
-                ) ? (
-                  <a href="#github-luna-analysis">Объяснение Luna</a>
-                ) : null}
-                <Link to={GITHUB_SCANS} state={{ commitUrl: scan.commitUrl }}>
-                  Проверить заново
-                </Link>
-              </div>
-            ) : null}
           </>
         ) : null}
         {pending || cancelling ? (
-          <div className="github-scan-status__footer">
-            <p className="github-scan-status__hint">
-              {exhausted ? 'Автообновление остановлено.' : 'Статус обновляется автоматически.'}
-            </p>
-            <div className="github-scans__status-actions">
-              <GuardedButton
-                ref={actionRef}
-                aria-disabled={cancelling || undefined}
-                onClick={() => void cancel()}
-              >
-                {cancelling ? 'Отменяем…' : 'Отменить проверку'}
-              </GuardedButton>
-            </div>
-          </div>
+          <p className="github-scan-status__hint">
+            {exhausted ? 'Автообновление остановлено.' : 'Статус обновляется автоматически.'}
+          </p>
         ) : null}
       </section>
       {!pending && scan?.report ? (

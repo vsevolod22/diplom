@@ -7,9 +7,9 @@ const rows = ['first', 'second', 'third'] as const;
  * Standalone cabinet fallback: static header and first-block geometry while the
  * real workspace chunk resolves. No invented data, counts or progress.
  */
-export function WorkspaceShellLoading({ demo }: { demo: boolean }) {
+export function WorkspaceShellLoading({ demo, history }: { demo: boolean; history: boolean }) {
   return (
-    <div className={`workspace-shell${demo ? '' : ' scan-shell--live'}`} aria-busy="true">
+    <div className="workspace-shell" data-history={history || undefined} aria-busy="true">
       <header className="workspace-shell__header" aria-hidden="true">
         <div className="workspace-shell__top">
           <div className="workspace-shell__identity">

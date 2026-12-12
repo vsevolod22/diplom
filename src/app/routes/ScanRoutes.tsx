@@ -41,23 +41,13 @@ const ScanDetailPage = lazy(() =>
   import('@/pages/scans/ScanDetailPage').then((module) => ({ default: module.ScanDetailPage })),
 );
 
-function isCabinetPath(pathname: string) {
-  const path = pathname.replace(/\/+$/, '').toLowerCase() || '/';
-  return (
-    path === '/scans' ||
-    path.startsWith('/scans/') ||
-    path === '/demo/scans' ||
-    path.startsWith('/demo/scans/')
-  );
-}
-
 function RouteFallback() {
   const { pathname } = useLocation();
-  return isCabinetPath(pathname) ? (
-    <WorkspaceShellLoading demo={pathname.replace(/\/+$/, '').toLowerCase().startsWith('/demo')} />
-  ) : (
-    <RouteLoading />
-  );
+  const path = pathname.replace(/\/+$/, '').toLowerCase();
+  const demo = path.startsWith('/demo/');
+  const root = demo ? '/demo/scans' : '/scans';
+  if (path !== root && !path.startsWith(`${root}/`)) return <RouteLoading />;
+  return <WorkspaceShellLoading demo={demo} history={path === root} />;
 }
 
 function WorkspaceOutlet({ tab }: { tab: ScanHistoryTab }) {
