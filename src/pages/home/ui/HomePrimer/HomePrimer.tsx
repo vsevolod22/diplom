@@ -16,7 +16,7 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
             <span className="home__text-line">В ОБРАЗЕ</span>
           </HomeTextReveal>
         </div>
-        <p>Выберите, что проверить. Можно также узнать, от имени какого пользователя запустится контейнер по умолчанию.</p>
+        <p>Выберите нужные проверки для публичного образа Docker Hub. Поддерживаем Linux amd64.</p>
       </div>
       <div className="home__features">
         <article className="home__feature home__feature--lime">
@@ -59,7 +59,7 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
               и версии.
             </h3>
             <p>
-              Собираем список установленных пакетов. По нему можно проверить, попала ли нужная версия в сборку.
+              Обновили библиотеку? Найдите её в списке пакетов и сверьте версию с той, которую указали при сборке.
             </p>
           </div>
         </article>
@@ -81,7 +81,7 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
               ключи и пароли.
             </h3>
             <p>
-              Ищем строки, похожие на ключи и пароли. В отчёте показываем совпадения, а сами значения скрываем.
+              Сканер отмечает строки, похожие на ключи или пароли. Сами значения в отчёт не попадают.
             </p>
           </div>
         </HomeMagicCard>

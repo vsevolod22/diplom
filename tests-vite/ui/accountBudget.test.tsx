@@ -130,7 +130,7 @@ it('shows reserved and used amounts distinctly, including reservation-only exhau
   expect(bar.querySelector('.demo-auth__budget-segment--used')).toHaveStyle({ width: '0%' });
 });
 
-it('hides the previous balance during refresh and on error, then retries with GET only', async () => {
+it('keeps amounts, scale, details and focus during a manual refresh, ignores duplicate clicks, then replaces them, and hides them only on error', async () => {
   let fail!: (error: Error) => void;
   const fetcher = vi
     .fn<typeof fetch>()
@@ -144,24 +144,45 @@ it('hides the previous balance during refresh and on error, then retries with GE
     .mockResolvedValueOnce(json(payload(5_000_000)));
   vi.stubGlobal('fetch', fetcher);
   render(<AccountBudgetPanel subject="budget-owner" />);
-  await screen.findByRole('progressbar');
+  const bar = await screen.findByRole('progressbar', { name: 'Остаток лимита ИИ' });
+  expect(totals()).toEqual(['≈ 1 275 ₽', '≈ 150 ₽', '≈ 75 ₽']);
+  expect(bar).toHaveAttribute('aria-valuenow', '85');
+  fireEvent.click(screen.getByText('Подробности лимита'));
+  expect(screen.getByText('$10', { exact: true })).toBeVisible();
+
   const refresh = screen.getByRole('button', { name: 'Обновить лимиты' });
   refresh.focus();
   fireEvent.click(refresh);
   expect(refresh).toHaveFocus();
   expect(refresh).toHaveAttribute('aria-disabled', 'true');
-  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-  expect(screen.queryByRole('definition')).not.toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveTextContent('Загружаем лимиты');
+  expect(refresh).toHaveAttribute('aria-busy', 'true');
+  // The old figures, the scale and the opened details stay exactly where they were.
+  expect(screen.getByText('≈ 1 500 ₽', { selector: '.demo-auth__budget-amount' })).toBeVisible();
+  expect(totals()).toEqual(['≈ 1 275 ₽', '≈ 150 ₽', '≈ 75 ₽']);
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '85');
+  expect(screen.getByText('$10', { exact: true })).toBeVisible();
+  expect(screen.queryByText('Лимиты временно недоступны.')).not.toBeInTheDocument();
+  // The only progress indicator is the spinner inside the button; no block skeleton returns.
+  expect(document.querySelector('.demo-auth__budget-skeleton')).toBeNull();
+  expect(refresh.querySelector('.demo-auth__budget-refresh-spinner')).not.toBeNull();
+  // Duplicate clicks must not start another read.
+  fireEvent.click(refresh);
+  fireEvent.click(refresh);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+
   await act(async () => fail(new Error('PRIVATE-provider-detail')));
   expect(screen.getByRole('status')).toHaveTextContent('Лимиты временно недоступны.');
-  expect(document.body).not.toHaveTextContent(/PRIVATE|1\s500|1\s275|\$0/);
-  fireEvent.focus(window);
-  fireEvent(window, new Event('online'));
-  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  expect(screen.queryByRole('definition')).not.toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent(/PRIVATE|1\s500|1\s275|\$10/);
+  expect(refresh).toHaveFocus();
+
   fireEvent.click(refresh);
   await screen.findByRole('progressbar');
-  expect(totals()[0]).toBe('≈ 525 ₽');
+  expect(screen.getByText('≈ 750 ₽', { selector: '.demo-auth__budget-amount' })).toBeVisible();
+  expect(totals()).toEqual(['≈ 525 ₽', '≈ 150 ₽', '≈ 75 ₽']);
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '70');
+  expect(fetcher).toHaveBeenCalledTimes(3);
   expect(fetcher.mock.calls.every(([path, init]) => path === endpoint && init?.method === 'GET')).toBe(true);
 });
 

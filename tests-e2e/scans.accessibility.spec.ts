@@ -969,22 +969,10 @@ for (const width of [320, 1280]) {
       await expectNoOverflow(page, width);
     });
 
-    test('landing: tag illustration follows scroll and the manual step rail keeps keyboard and swipe navigation', async ({ page }) => {
+    test('landing: the manual step rail keeps keyboard and swipe navigation', async ({ page }) => {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.goto('/');
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      const ledger = page.locator('.home__tag-ledger');
-      const shuttle = page.locator('.home__tag-shuttle');
-      const [begin, end] = await ledger.evaluate((element) => {
-        const { top, bottom } = element.getBoundingClientRect();
-        return [scrollY + top - innerHeight * 0.88, scrollY + bottom - innerHeight * 0.51];
-      });
-      await scrollLanding(page, begin);
-      await expect.poll(() => transformOffset(shuttle, 'm41')).toBeCloseTo(0, 0);
-      await scrollLanding(page, end);
-      await expect.poll(() => transformOffset(shuttle, 'm41')).toBeGreaterThan(100);
-      await scrollLanding(page, begin);
-      await expect.poll(() => transformOffset(shuttle, 'm41')).toBeCloseTo(0, 0);
 
       const section = page.getByRole('region', { name: /^после проверки$/i });
       const rail = section.getByRole('region', { name: 'Шаги после проверки' });
@@ -1043,8 +1031,6 @@ for (const width of [320, 1280]) {
       await expect(rail).toBeFocused();
 
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await expect(shuttle).toHaveCount(0);
-      await expect(ledger.locator('.home__tag-dock > .home__tag-stamp')).toHaveCount(2);
       await expect(rail).toHaveCSS('scroll-behavior', 'auto');
       await page.keyboard.press('End');
       await expect(status).toContainText('Шаг 3 из 3');

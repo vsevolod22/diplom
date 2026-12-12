@@ -8,7 +8,7 @@ import { HomeReportGuide } from './ui/HomeReportGuide/HomeReportGuide';
 import { HomePrimer } from './ui/HomePrimer/HomePrimer';
 import { HomeCases } from './ui/HomeCases/HomeCases';
 import { HomeNextSteps } from './ui/HomeNextSteps/HomeNextSteps';
-import { HomeTagSwipe } from './ui/HomeTagSwipe/HomeTagSwipe';
+import { HomeGitHub } from './ui/HomeGitHub/HomeGitHub';
 import './ui/HomeTextReveal/HomeTextReveal.css';
 import { HomeTicker } from './ui/HomeTicker/HomeTicker';
 import { HomeScanQuestions } from './ui/HomeScanQuestions/HomeScanQuestions';
@@ -53,7 +53,7 @@ export function HomePage() {
 
       <HomePrimer reducedMotion={reducedMotion} />
 
-      <HomeTagSwipe reducedMotion={reducedMotion} />
+      {import.meta.env.VITE_GITHUB_SCAN_ENABLED === 'true' && <HomeGitHub />}
 
       <HomeCases reducedMotion={reducedMotion} />
 

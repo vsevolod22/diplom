@@ -54,10 +54,9 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
   const pending = state.status === 'pending';
   const budget = state.status === 'ready' && client.current() ? state.budget : null;
   const segments = budget ? budgetSegments(budget) : null;
-  // A manual refresh masks the known figures but keeps the card in place; only the first read
+  // A manual refresh keeps the known figures, scale and open details in place; only the first read
   // gets the full skeleton. Guarding on `busy` keeps duplicate clicks from starting reads.
   const busy = pending || refreshing;
-  const masked = refreshing && budget !== null && segments !== null;
   function refresh() {
     if (busy || !client.current()) return;
     setRefreshing(true);
@@ -110,89 +109,59 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
       ) : budget && segments ? (
         <>
           <div className="demo-auth__budget-overview">
-            <p
-              className={
-                masked ? 'demo-auth__budget-amount demo-auth__budget-mask-amount' : 'demo-auth__budget-amount'
-              }
-            >
-              {masked ? '\u00a0' : approximateBudgetRub(budget.limitMicros)}
-            </p>
+            <p className="demo-auth__budget-amount">{approximateBudgetRub(budget.limitMicros)}</p>
             <span className="demo-auth__budget-label">лимит на всё время</span>
           </div>
-          {masked ? (
-            <div className="demo-auth__budget-progress demo-auth__budget-progress--masked" aria-hidden="true">
-              <Skeleton className="demo-auth__budget-mask demo-auth__budget-mask-bar" />
-            </div>
-          ) : (
-            <div
-              className="demo-auth__budget-progress"
-              role="progressbar"
-              aria-label="Остаток лимита ИИ"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={segments.remaining}
-              aria-valuetext={`${approximateBudgetRub(budget.remainingMicros)} из ${approximateBudgetRub(budget.limitMicros)}`}
-            >
-              <span className="demo-auth__budget-segment--used" style={{ width: `${segments.used}%` }} />
-              <span className="demo-auth__budget-segment--held" style={{ width: `${segments.held}%` }} />
-              <span
-                className="demo-auth__budget-segment--remaining"
-                style={{ width: `${segments.remaining}%` }}
-              />
-            </div>
-          )}
-          <dl
-            className="demo-auth__budget-totals"
-            aria-label="Использование ИИ"
-            aria-hidden={masked || undefined}
+          <div
+            className="demo-auth__budget-progress"
+            role="progressbar"
+            aria-label="Остаток лимита ИИ"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={segments.remaining}
+            aria-valuetext={`${approximateBudgetRub(budget.remainingMicros)} из ${approximateBudgetRub(budget.limitMicros)}`}
           >
+            <span className="demo-auth__budget-segment--used" style={{ width: `${segments.used}%` }} />
+            <span className="demo-auth__budget-segment--held" style={{ width: `${segments.held}%` }} />
+            <span
+              className="demo-auth__budget-segment--remaining"
+              style={{ width: `${segments.remaining}%` }}
+            />
+          </div>
+          <dl className="demo-auth__budget-totals" aria-label="Использование ИИ">
             <div data-budget="remaining">
               <dt>Доступно</dt>
-              <dd className={masked ? 'demo-auth__budget-mask-value' : undefined}>
-                {masked ? '\u00a0' : approximateBudgetRub(budget.remainingMicros)}
-              </dd>
+              <dd>{approximateBudgetRub(budget.remainingMicros)}</dd>
             </div>
             <div data-budget="used">
               <dt>Использовано</dt>
-              <dd className={masked ? 'demo-auth__budget-mask-value' : undefined}>
-                {masked ? '\u00a0' : approximateBudgetRub(budget.usedMicros)}
-              </dd>
+              <dd>{approximateBudgetRub(budget.usedMicros)}</dd>
             </div>
             <div data-budget="held">
               <dt>В резерве</dt>
-              <dd className={masked ? 'demo-auth__budget-mask-value' : undefined}>
-                {masked ? '\u00a0' : approximateBudgetRub(budget.heldMicros)}
-              </dd>
+              <dd>{approximateBudgetRub(budget.heldMicros)}</dd>
             </div>
           </dl>
           <div className="demo-auth__budget-footnote">
             <span>Оценка, не баланс</span>
             <details className="demo-auth__budget-details">
               <summary>Подробности лимита</summary>
-              <dl aria-label="Точные оценки сервера в USD" aria-hidden={masked || undefined}>
+              <dl aria-label="Точные оценки сервера в USD">
                 <div>
                   <dt>Лимит</dt>
-                  <dd className={masked ? 'demo-auth__budget-mask-detail' : undefined}>
-                    {masked ? '\u00a0' : formatBudgetUsd(budget.limitMicros)}
-                  </dd>
+                  <dd>{formatBudgetUsd(budget.limitMicros)}</dd>
                 </div>
                 <div>
                   <dt>Использовано</dt>
-                  <dd className={masked ? 'demo-auth__budget-mask-detail' : undefined}>
-                    {masked ? '\u00a0' : formatBudgetUsd(budget.usedMicros)}
-                  </dd>
+                  <dd>{formatBudgetUsd(budget.usedMicros)}</dd>
                 </div>
                 <div>
                   <dt>В резерве</dt>
-                  <dd className={masked ? 'demo-auth__budget-mask-detail' : undefined}>
-                    {masked ? '\u00a0' : formatBudgetUsd(budget.heldMicros)}
-                  </dd>
+                  <dd>{formatBudgetUsd(budget.heldMicros)}</dd>
                 </div>
                 <div>
                   <dt>Доступно</dt>
-                  <dd className={masked ? 'demo-auth__budget-mask-detail' : undefined}>
-                    {masked ? '\u00a0' : formatBudgetUsd(budget.remainingMicros)}
-                  </dd>
+                  <dd>{formatBudgetUsd(budget.remainingMicros)}</dd>
                 </div>
               </dl>
               <p>Для оценки $1 = 150 ₽. Это условный курс, не счёт провайдера.</p>

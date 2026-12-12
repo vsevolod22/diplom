@@ -59,6 +59,7 @@ describe('HomePage', () => {
     expect(faq.getByText('Как поделиться результатами?')).toBeVisible();
     expect(faq.getByText('Как сравнить две сборки?')).toBeVisible();
     expect(faq.getByText(/Проверка коммитов GitHub отключена/)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Проверка до сборки' })).not.toBeInTheDocument();
   });
 
   it('shows Docker Hub and GitHub together in the first screen when GitHub scanning is enabled', () => {
@@ -67,6 +68,10 @@ describe('HomePage', () => {
     const hero = within(screen.getByRole('region', { name: /СВОЙ ОБРАЗ.*ДО ЗАПУСКА/i }));
     expect(hero.getByText(/публичный образ Docker Hub или ссылку на коммит GitHub/)).toBeVisible();
     expect(hero.getByRole('link', { name: 'Проверить коммит GitHub' })).toHaveAttribute('href', '/scans/github');
+    const example = within(screen.getByRole('region', { name: 'Проверка до сборки' }));
+    expect(example.getByText('Пример · compose.yaml')).toBeVisible();
+    expect(example.getByRole('mark')).toHaveTextContent('privileged: true');
+    expect(example.getByRole('link', { name: 'Проверить коммит' })).toHaveAttribute('href', '/scans/github');
     const faq = within(screen.getByRole('region', { name: 'Вопросы о проверке' }));
     expect(faq.getByText(/Укажите ссылку на коммит публичного репозитория/)).toBeInTheDocument();
   });
@@ -97,9 +102,9 @@ describe('HomePage', () => {
     expect(screen.queryByText(/ИИ-разбор необязателен/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Секреты' }));
     expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent(
-      'Совпадение — ещё не утечка.',
+      'Как ключ попадает в образ?',
     );
-    expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent(/alpine:latest.*одно совпадение/);
+    expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent(/COPY \. \..*\.env/);
     expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
     expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveAccessibleDescription(
       'Схема: возможный секрет',
@@ -139,13 +144,9 @@ describe('HomePage', () => {
     expect(ribbon?.querySelector('.home__ticker-swap')).not.toBeInTheDocument();
   });
 
-  it('shows a readable tag example and a manual next-steps rail in reduced motion', () => {
+  it('shows a manual next-steps rail in reduced motion', () => {
     setReducedMotion(true);
-    const { container } = renderHome();
-    const example = within(screen.getByRole('region', { name: 'Один тег. Две сборки.' }));
-    expect(example.getByText('Пример: как меняется дайджест')).toBeVisible();
-    expect(example.getAllByRole('listitem')).toHaveLength(2);
-    expect(container.querySelector('.home__tag-shuttle')).not.toBeInTheDocument();
+    renderHome();
 
     const steps = within(screen.getByRole('region', { name: /^после проверки$/i }));
     expect(steps.getAllByRole('listitem')).toHaveLength(3);

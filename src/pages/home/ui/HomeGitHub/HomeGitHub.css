@@ -1,0 +1,74 @@
+.home-github {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: clamp(32px, 6vw, 96px);
+  padding-bottom: clamp(80px, 10vw, 150px);
+}
+.home-github h2 {
+  margin: 0;
+  font-size: clamp(34px, 4.5vw, 72px);
+  line-height: 1.04;
+  letter-spacing: -.05em;
+}
+.home-github__lead,
+.home-github__example p {
+  color: #c9c4d5;
+  line-height: 1.55;
+}
+.home-github__lead {
+  max-width: 53ch;
+  margin: 20px 0 28px;
+  font-size: clamp(16px, 1.3vw, 19px);
+}
+.home-github__example {
+  --inset: clamp(16px, 2.3vw, 34px);
+  margin: 0;
+  background: #191721;
+  border: 1px solid #423a54;
+  border-radius: 18px;
+  overflow: hidden;
+}
+.home-github__example figcaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px var(--inset);
+  color: #c6b3ff;
+  font-weight: 650;
+}
+.home-github__example pre {
+  margin: 0;
+  padding: 20px 0;
+  color: #e9e6f4;
+  background: #100f17;
+  font: clamp(13px, 1.2vw, 18px)/1.85 ui-monospace, monospace;
+}
+.home-github__example pre code {
+  display: block;
+  padding-inline: var(--inset);
+  font: inherit;
+}
+.home-github__example mark {
+  display: block;
+  margin-inline: calc(-1 * var(--inset));
+  padding-inline: var(--inset);
+  color: var(--home-acid);
+  background: #d5fb5712;
+  box-shadow: inset 3px 0 var(--home-acid);
+}
+.home-github__example p {
+  margin: 0;
+  padding: 22px var(--inset);
+  font-size: 15px;
+}
+.home-github__example strong {
+  display: block;
+  color: white;
+  margin-bottom: 6px;
+}
+@media (max-width: 1000px) {
+  .home-github {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
