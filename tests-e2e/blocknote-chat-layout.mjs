@@ -22,6 +22,7 @@ const server = await createServer({
   configFile: false,
   envDir: false,
   root,
+  cacheDir: 'node_modules/.vite-blocknote-layout',
   plugins: [tailwindcss()],
   resolve: {
     alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) },
