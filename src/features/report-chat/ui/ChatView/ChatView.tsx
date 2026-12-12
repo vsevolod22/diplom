@@ -17,6 +17,7 @@ import { CopyText, SafeMarkdown } from '@/shared/ui/safe-markdown';
 import { ChatBubble, ChatThinking } from '../ChatConversation/ChatConversation';
 import './chat-presentation.css';
 import { clarifyCitedPackageNames } from '@/features/report-sources';
+import { chatAnswerText } from '../../model/chatAnswerText';
 import { SCAN_CHAT_INPUT_BYTE_LIMIT } from '../../model/scanChatInputFeedback';
 import { questionDrafts } from '../../model/questionDrafts';
 import { coverageLabel, coverageReason, readinessMessages } from '../../model/chatPresentation';
@@ -166,7 +167,7 @@ export function ChatView({
                 const replyText =
                   turn.state === 'completed'
                     ? clarifyCitedPackageNames(
-                        turn.reply.text,
+                        chatAnswerText(turn.reply.text),
                         turn.reply.sources.map(({ finding }) => finding),
                       )
                     : '';

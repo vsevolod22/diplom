@@ -6,6 +6,7 @@ const dockerChat = [
   'If present, resolve history sourceIds exactly through history.sourceCatalog records {id,source}; keep sourceState and bindings.',
   'In text use only А-Я а-я Ё ё, spaces, . , ; : ! ? « » — – -, newline and Markdown # * _ backticks. Use at least three Russian letters; plain text by default.',
   'Point to source cards for exact names, identifiers and numbers only if asked. Never write or transliterate them. Say «с правами суперпользователя» for root.',
+  'The UI adds sources. Put IDs in citations ONLY. End text before any footer, source label, link, code or severity recap.',
 ].join(' ');
 
 // Fixed server-authored correction only: never interpolate a rejected model reply.
