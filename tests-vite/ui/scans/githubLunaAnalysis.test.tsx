@@ -112,7 +112,7 @@ function AgreementRoute() {
   return <h1>Возврат к отчёту: {state?.returnTo}</h1>;
 }
 
-function open(onShowFinding?: (index: number) => void) {
+function open(onShowFinding?: (index: number, check?: 'secrets' | 'configuration') => void) {
   const { generation } = scanSession();
   const transport = createGitHubScanTransport({ generation, subject });
   return render(
@@ -198,7 +198,10 @@ it('uses stored advisory positions and sends only the consent envelope after an 
   expect(terms).toHaveTextContent(
     'Без исходного кода, ссылок, путей, имён и версий пакетов. Условия хранения неизвестны.',
   );
-  expect(within(terms).getByRole('link', { name: 'Полные правила сервиса' })).toHaveAttribute('href', '/agreement');
+  expect(within(terms).getByRole('link', { name: 'Полные правила сервиса' })).toHaveAttribute(
+    'href',
+    '/agreement',
+  );
   await user.keyboard('{Escape}');
   await waitFor(() => expect(disclosure).toHaveFocus());
   expect(consent()).not.toBeChecked();
@@ -250,13 +253,26 @@ it('offers the whole report and renders cited advisories, secrets and configurat
     'Проверьте перечисленные предупреждения и секреты, затем подтвердите исправление повторной проверкой.',
     'Отдельно сверьте настройки и состояние зависимостей, чтобы исключить прежние находки.',
   ];
-  const citations = [['advisory-1', 'secret-1'], ['config-1', 'advisory-2']];
+  const citations = [
+    ['advisory-1', 'secret-1'],
+    ['config-1', 'advisory-2'],
+  ];
   const { fetch, submits } = mockFetch((findingId, init) => {
     if (findingId === 'advisory-all') {
       const selection = { totalFindings: 4, selectedFindings: 4, omittedFindings: 0 };
       return init.method === 'GET'
-        ? json(context(findingId, { reportVersion: fullVersion, citations: null, findingCount: 4, selection }))
-        : json({ scanId, findingId, reportVersion: fullVersion, explanation, citations, findingCount: 4, selection });
+        ? json(
+            context(findingId, { reportVersion: fullVersion, citations: null, findingCount: 4, selection }),
+          )
+        : json({
+            scanId,
+            findingId,
+            reportVersion: fullVersion,
+            explanation,
+            citations,
+            findingCount: 4,
+            selection,
+          });
     }
     return json(context(findingId));
   });
@@ -286,7 +302,7 @@ it('offers the whole report and renders cited advisories, secrets and configurat
   expect(screen.getByText('CVE-2025-0001 · example-second@2.0 · HIGH')).toBeVisible();
   expect(screen.getByText('private-key · src/.env:3')).toBeVisible();
   expect(screen.getByText('docker-no-user · Dockerfile:3')).toBeVisible();
-  expect(screen.getByText('Находок в отчёте: 4. В разборе: 4; не включено: 0.')).toBeVisible();
+  expect(screen.queryByText(/Не включено:/)).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'К находке' })).not.toBeInTheDocument();
   const [[path, init]] = submits();
   expect(path).toBe(`${endpoint}/advisory-all`);
@@ -295,6 +311,62 @@ it('offers the whole report and renders cited advisories, secrets and configurat
     reportVersion: fullVersion,
     consent: { accepted: true, policyVersion },
   });
+});
+
+it('binds the answer to its commit and jumps to cited findings of every check', async () => {
+  const fullVersion = 'e'.repeat(64);
+  const explanation = ['Сверьте перечисленные находки с исходным отчётом.'];
+  const citations = [['advisory-2', 'secret-1', 'config-1', 'advisory-99']];
+  const selection = { totalFindings: 4, selectedFindings: 4, omittedFindings: 0 };
+  const onShowFinding = vi.fn();
+  mockFetch((findingId, init) => {
+    if (findingId !== 'advisory-all') return json(context(findingId));
+    return init.method === 'GET'
+      ? json(context(findingId, { reportVersion: fullVersion, citations: null, findingCount: 4, selection }))
+      : json({
+          scanId,
+          findingId,
+          reportVersion: fullVersion,
+          explanation,
+          citations,
+          findingCount: 4,
+          selection,
+        });
+  });
+  open(onShowFinding);
+  const user = userEvent.setup({ skipHover: true });
+  await chooseScanSelect(select(), fullReportOption, user);
+
+  const panel = screen.getByRole('region', { name: 'Объяснение Luna' });
+  expect(within(panel).getByRole('link', { name: /example\/project/ })).toHaveAttribute(
+    'href',
+    report.commitUrl,
+  );
+  expect(within(panel).getByText('bbbbbbb')).toBeVisible();
+  expect(within(panel).getByText('В отчёте 4 находки: 2 уязвимости, 1 возможный секрет и 1 замечание к настройкам.')).toBeVisible();
+  const severities = within(within(panel).getByRole('list', { name: 'Уязвимости по серьёзности' }));
+  expect(severities.getByText('Низкая')).toBeVisible();
+  expect(severities.getByText('Высокая')).toBeVisible();
+  expect(within(panel).getByText('Проверка неполная')).toBeVisible();
+
+  await user.click(
+    screen.getByRole('checkbox', {
+      name: 'Разрешаю передать данные полного отчёта в ModuleAPI и списать стоимость из бюджета.',
+    }),
+  );
+  await user.click(await send());
+  expect(await screen.findByText(explanation[0])).toBeVisible();
+
+  await user.click(
+    screen.getByRole('button', { name: /К находке: CVE-2025-0001 · example-second@2\.0 · HIGH/ }),
+  );
+  expect(onShowFinding).toHaveBeenLastCalledWith(1, undefined);
+  await user.click(screen.getByRole('button', { name: /К находке: private-key · src\/\.env:3/ }));
+  expect(onShowFinding).toHaveBeenLastCalledWith(0, 'secrets');
+  await user.click(screen.getByRole('button', { name: /К находке: docker-no-user · Dockerfile:3/ }));
+  expect(onShowFinding).toHaveBeenLastCalledWith(0, 'configuration');
+  expect(screen.getByText('advisory-99')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /advisory-99/ })).not.toBeInTheDocument();
 });
 
 it('opens full rules with a local return URL and without saving consent or starting a request', async () => {
@@ -315,7 +387,9 @@ it('gives focus to the result when a reply removes an open terms dialog', async 
   const delayed = new Promise<Response>((resolve) => {
     finish = resolve;
   });
-  const { submits } = mockFetch((findingId, init) => (init.method === 'POST' ? delayed : json(context(findingId))));
+  const { submits } = mockFetch((findingId, init) =>
+    init.method === 'POST' ? delayed : json(context(findingId)),
+  );
   open();
   const user = userEvent.setup();
   const action = await send();

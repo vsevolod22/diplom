@@ -1,0 +1,22 @@
+.expand-region {
+  display: grid;
+  grid-template-rows: 0fr;
+  min-inline-size: 0;
+  transition: grid-template-rows 190ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.expand-region[data-state='open'] {
+  grid-template-rows: 1fr;
+}
+
+.expand-region__inner {
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .expand-region {
+    transition: none;
+  }
+}

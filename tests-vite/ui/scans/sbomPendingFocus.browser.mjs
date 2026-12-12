@@ -162,7 +162,7 @@ async function scenario(name, width, controlled, body, interaction = 'keyboard-o
           const bounds = element.getBoundingClientRect();
           return { background: getComputedStyle(element).backgroundColor, withinViewport: bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0 && bounds.bottom <= innerHeight };
         });
-        assert.deepEqual(appearance, { background: 'rgb(33, 31, 52)', withinViewport: true });
+        assert.deepEqual(appearance, { background: 'rgb(27, 27, 36)', withinViewport: true });
         await page.keyboard.press('Home');
         await expect(page.getByRole('option', { name: 'Имя: А → Я', exact: true })).toBeFocused();
         await page.keyboard.press('ArrowDown');
@@ -290,7 +290,7 @@ for (const width of [375, 1280]) {
     assert.deepEqual(trace.map(call => [call.owner, call.cursor, call.query.sort, call.query.name]), [['owner-a', null, 'name:asc', null], ['owner-a', null, 'name:asc', 'unapplied-package']]);
     row.trustedSubmit = await page.evaluate(() => window.probe.keys.some(event => event.key === 'Enter' && event.tag === 'INPUT' && event.trusted));
     assert.equal(row.trustedSubmit, true);
-    if (failure) await expect(page.getByRole('alert')).toBeVisible();
+    if (failure) await expect(page.getByRole('button', { name: /Повторить загрузку/ })).toBeVisible();
   }, 'keyboard-Enter'), { timeout: 6000 });
 
   for (const failure of [false, true]) test(`same owner/query ${failure ? 'failed' : 'successful'} sort read restores only its own disabled-focus loss ${width}`, () => scenario('sort-restore-' + (failure ? 'failed' : 'success'), width, false, async ({ page, sort, input, start, settle, row }) => {
@@ -301,7 +301,7 @@ for (const width of [375, 1280]) {
     assert.deepEqual(row.identity, { sameSelect: true, sameInput: true, scrollUnchanged: true });
     const trace = await page.evaluate(() => window.probe.trace);
     assert.equal(trace.length, 2); assert.deepEqual(trace.map(call => [call.owner, call.cursor, call.query.sort, call.query.name]), [['owner-a', null, 'name:asc', null], ['owner-a', null, 'name:desc', null]]);
-    if (failure) await expect(page.getByRole('alert')).toBeVisible();
+    if (failure) await expect(page.getByRole('button', { name: /Повторить загрузку/ })).toBeVisible();
   }), { timeout: 6000 });
 
   for (const action of ['focus-away-back-to-body', 'pointer-on-text', 'keyboard']) test(`manual ${action} cancels deferred focus return ${width}`, () => scenario(action, width, false, async ({ page, sort, start, settle }) => {
@@ -342,6 +342,7 @@ for (const width of [375, 1280]) {
 
   test(`stale ancestor prevents return and later reenabling is not a new lease ${width}`, () => scenario('stale-ancestor', width, true, async ({ page, sort, start }) => {
     await start(); await page.evaluate(() => window.probe.update({ outerDisabled: true, disabled: false }));
+    await expect(page.locator('#outer-controls')).toHaveJSProperty('disabled', true);
     await expect(sort).toBeDisabled(); await page.evaluate(() => window.probe.update({ outerDisabled: false }));
     await expect(sort).toBeEnabled(); await expect(sort).not.toBeFocused();
   }), { timeout: 6000 });

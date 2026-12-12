@@ -278,6 +278,13 @@
   color-scheme: dark;
 }
 
+.github-source-report__static {
+  display: grid;
+  gap: 8px;
+  scroll-margin-block: 24px;
+}
+
+.github-source-report__static:focus,
 .github-source-report__panel h3[tabindex]:focus,
 .github-source-report__advisory:focus {
   outline: 2px solid var(--wb-accent);

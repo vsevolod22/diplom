@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { hashKey, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
+import { ExpandRegion } from '@/shared/ui/ExpandRegion/ExpandRegion';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import {
   componentKey,
@@ -51,6 +52,8 @@ function DependencyDisclosure({ source, target, rowLabel }: Props) {
   const [view, setView] = useState<'closed' | 'open' | 'cached'>('closed');
   const open = view === 'open';
   const panel = useId();
+  const query = useDependencyGraph(source, view);
+
   return (
     <div className="scan-dependency-path">
       <button
@@ -67,7 +70,7 @@ function DependencyDisclosure({ source, target, rowLabel }: Props) {
               event.currentTarget.closest('[hidden], [inert]'))
           )
             return;
-          // Keep a successful read available for reopening, but release failed or unfinished reads.
+          // Unsubscribe this row only: other rows can share the same graph read.
           if (open)
             setView(client.getQueryState(source.queryKey)?.status === 'success' ? 'cached' : 'closed');
           else setView('open');
@@ -76,17 +79,18 @@ function DependencyDisclosure({ source, target, rowLabel }: Props) {
         <ChevronDown size={16} aria-hidden="true" />
         Путь зависимости
       </button>
-      <div id={panel} hidden={!open}>
-        {view !== 'closed' ? <DependencyResult source={source} target={target} open={open} /> : null}
-      </div>
+      <ExpandRegion id={panel} open={open}>
+        <DependencyResult target={target} query={query} />
+      </ExpandRegion>
     </div>
   );
 }
 
-function DependencyResult({ source, target, open }: Pick<Props, 'source' | 'target'> & { open: boolean }) {
-  const query = useQuery({
+function useDependencyGraph(source: ScanDependencyPathSource, view: 'closed' | 'open' | 'cached') {
+  return useQuery({
     queryKey: source.queryKey,
-    enabled: open,
+    enabled: view === 'open',
+    subscribed: view !== 'closed',
     queryFn: async ({ signal }) => {
       if (!source.isCurrent()) throw new Error('Unconfirmed scan status');
       const data = await source.read(source.status.scanId, signal);
@@ -103,8 +107,12 @@ function DependencyResult({ source, target, open }: Pick<Props, 'source' | 'targ
     refetchInterval: false,
     networkMode: 'always',
   });
+}
 
-  if (!open) return null;
+function DependencyResult({
+  target,
+  query,
+}: Pick<Props, 'target'> & { query: ReturnType<typeof useDependencyGraph> }) {
   const graph = query.isSuccess && typeof query.data !== 'string' ? query.data : null;
   const path = graph ? findDependencyPath(graph, target) : null;
   const chain = Array.isArray(path) ? path : null;

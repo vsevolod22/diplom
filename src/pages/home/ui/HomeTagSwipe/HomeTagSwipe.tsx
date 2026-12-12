@@ -34,12 +34,13 @@ export function HomeTagSwipe({ reducedMotion }: { reducedMotion: boolean }) {
           <span>Один тег.</span> <span>Две сборки.</span>
         </h2>
         <p>
-          Один и тот же тег может со временем вести к другой сборке. Дайджест показывает, какой именно образ проверили.
+          После обновления под тегом <code>:stable</code> может оказаться другой образ.
+          Чтобы проверить ту же сборку ещё раз, укажите её дайджест из отчёта.
         </p>
       </div>
 
       <figure className="home__tag-ledger" ref={target}>
-        <figcaption className="home__tag-caption">Вымышленный пример · тег :stable</figcaption>
+        <figcaption className="home__tag-caption">Пример: как меняется дайджест</figcaption>
         <div className="home__tag-diagram">
           <div className="home__tag-rail" aria-hidden="true" />
           {!reducedMotion && <TagShuttle target={target} />}

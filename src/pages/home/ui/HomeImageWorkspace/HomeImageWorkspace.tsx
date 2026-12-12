@@ -4,26 +4,26 @@ import './HomeImageWorkspace.css';
 const views = [
   {
     id: 'target',
-    label: 'Цель',
+    label: 'Что проверяли',
     fields: [
-      { label: 'Тег', value: '1.4.2' },
-      { label: 'Платформа', value: 'linux/amd64' },
+      { label: 'Образ', value: 'alpine:latest' },
+      { label: 'Сборка', value: 'только тег' },
     ],
   },
   {
-    id: 'packages',
-    label: 'Пакеты',
+    id: 'findings',
+    label: 'Что нашли',
     fields: [
-      { label: 'libnova', value: '2.3.0' },
-      { label: 'shellkit', value: '0.8.1' },
+      { label: 'Секреты', value: '1 совпадение' },
+      { label: 'Значение', value: 'скрыто' },
     ],
   },
   {
     id: 'coverage',
-    label: 'Покрытие',
+    label: 'Что не вышло',
     fields: [
-      { label: 'Пакеты', value: 'В примере' },
-      { label: 'Секреты', value: 'Вне примера' },
+      { label: 'Уязвимости', value: 'сбой' },
+      { label: 'Пакеты', value: 'сбой' },
     ],
   },
 ] as const;
@@ -96,19 +96,19 @@ export function HomeImageWorkspace() {
   const outputId = useId();
 
   return (
-    <section className="home-image-workspace" aria-label="Предпросмотр отчёта об образе">
+    <section className="home-image-workspace" aria-label="Схема примера отчёта об образе">
       {frame}
       <div className="home-image-workspace__terminal">
         <div className="home-image-workspace__bar">
           <span className="home-image-workspace__brand">OCI / VISION</span>
           <span className="home-image-workspace__index" aria-hidden="true">
-            РАЗРЕЗ / 01
+            СХЕМА / 01
           </span>
         </div>
         <p className="home-image-workspace__specimen">
-          <span aria-hidden="true">›</span> <code>relay-demo:1.4.2</code>
+          <span aria-hidden="true">›</span> <code>alpine:latest</code>
         </p>
-        <div className="home-image-workspace__controls" role="group" aria-label="Разделы примера отчёта">
+        <div className="home-image-workspace__controls" role="group" aria-label="Разделы схемы отчёта">
           {views.map((option) => (
             <button
               key={option.id}
@@ -134,7 +134,9 @@ export function HomeImageWorkspace() {
           </div>
           <ImageCutaway />
         </div>
-        <p className="home-image-workspace__disclaimer">Иллюстрация, не результат проверки</p>
+        <p className="home-image-workspace__disclaimer">
+          Вымышленный пример, не результат проверки
+        </p>
       </div>
     </section>
   );

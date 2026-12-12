@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import type { VulnFinding } from '@/shared/api/scans/scanTransport';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
+import { ExpandRegion } from '@/shared/ui/ExpandRegion/ExpandRegion';
 import { formatVulnTaskText } from '../../model/formatVulnTaskText';
 import './vuln-task-copy.css';
 
@@ -54,9 +55,9 @@ export function VulnTaskCopy({ finding }: { finding: VulnFinding }) {
       >
         Скопировать для задачи
       </button>
-      <div id={previewId} hidden={text === null}>
+      <ExpandRegion id={previewId} open={text !== null}>
         {text === null ? null : <TaskPreview text={text} />}
-      </div>
+      </ExpandRegion>
     </div>
   );
 }

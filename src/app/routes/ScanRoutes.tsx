@@ -8,8 +8,10 @@ import { Button } from '@/shared/ui/actions/Button';
 import { SiteLayout } from '../../widgets/layout/SiteLayout';
 import { RouteErrorBoundary } from './RouteErrorBoundary';
 import { NotFoundPage } from './NotFoundPage';
-import { RouteLoading } from '../../shared/ui/loading/RouteLoading';
+import { RouteLoading, RouteLoadingProvider } from '../../shared/ui/loading/RouteLoading';
+import { ScanCreateLoading } from '../../shared/ui/loading/ScanCreateLoading';
 import { WorkspacePanelLoading, WorkspaceShellLoading } from '../../shared/ui/loading/WorkspaceLoading';
+import { ScanShell } from '../../widgets/scan-shell';
 const HomePage = lazy(() => import('@/pages/home/HomePage').then((module) => ({ default: module.HomePage })));
 const DemoAuthPage = lazy(() =>
   import('@/pages/auth/DemoAuthPage').then((module) => ({ default: module.DemoAuthPage })),
@@ -47,7 +49,20 @@ function RouteFallback() {
   const demo = path.startsWith('/demo/');
   const root = demo ? '/demo/scans' : '/scans';
   if (path !== root && !path.startsWith(`${root}/`)) return <RouteLoading />;
-  return <WorkspaceShellLoading demo={demo} history={path === root} />;
+  const creating = path === `${root}/new`;
+  return (
+    <ScanShell demo={demo} compact>
+      {creating ? <ScanCreateLoading demo={demo} /> : <WorkspaceShellLoading demo={demo} history={path === root} />}
+    </ScanShell>
+  );
+}
+
+function LiveScanCreateLoading() {
+  return (
+    <ScanShell demo={false} compact>
+      <ScanCreateLoading />
+    </ScanShell>
+  );
 }
 
 function WorkspaceOutlet({ tab }: { tab: ScanHistoryTab }) {
@@ -100,9 +115,11 @@ export function ScanRoutes() {
             <Route
               path="/scans/new"
               element={
-                <LiveScanSession>
-                  <ScanCreatePage />
-                </LiveScanSession>
+                <RouteLoadingProvider fallback={<LiveScanCreateLoading />}>
+                  <LiveScanSession>
+                    <ScanCreatePage />
+                  </LiveScanSession>
+                </RouteLoadingProvider>
               }
             />
             {!githubEnabled ? <Route path="/scans/github/compare" element={<NotFoundPage />} /> : null}

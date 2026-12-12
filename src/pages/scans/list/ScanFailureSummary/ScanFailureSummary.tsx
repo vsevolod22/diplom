@@ -1,6 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
+import { ExpandRegion } from '@/shared/ui/ExpandRegion/ExpandRegion';
 import { ChevronDown } from 'lucide-react';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
@@ -124,48 +125,50 @@ export function ScanFailureSummary({ scans, transport, demo }: Props) {
       >
         Почему проверки не завершились? <ChevronDown size={18} aria-hidden="true" />
       </button>
-      <section id={id} hidden={!open} aria-label="Причины незавершённых проверок">
-        <p>
-          Только неудачные и частичные запуски из загруженной истории. Один запуск может иметь несколько
-          причин.
-        </p>
-        <p role="status">
-          {denied
-            ? 'Нет доступа к статусам. Проверьте сессию и обновите историю.'
-            : busy
-              ? 'Загружаем причины…'
-              : `Разобрано запусков: ${candidates.length - remaining.length - unreadable.length} из ${candidates.length}.`}
-        </p>
-        {groups.map((group) => (
-          <div className="scan-failure-summary__group" key={group.key}>
-            <h3>{group.title}</h3>
-            <p>
-              {group.stage && <>Этап: {group.stage}. </>}Запусков: {group.scans.length}
-            </p>
-            <ul>
-              {group.scans.map((scan) => (
-                <li key={scan.scanId}>
-                  <WorkbenchLink
-                    to={`${demo ? '/demo' : ''}/scans/${encodeURIComponent(scan.scanId)}`}
-                  >
-                    {scan.targetLabel} · {scan.scanId}
-                  </WorkbenchLink>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-        {!denied && remaining.length > 0 && (statuses.size > 0 || !busy) && (
-          <GuardedButton ref={trackAction} aria-disabled={busy} onClick={() => void load(remaining)}>
-            Разобрать ещё: {Math.min(remaining.length, batchSize)}
-          </GuardedButton>
-        )}
-        {!denied && unreadable.length > 0 && (
-          <GuardedButton ref={trackAction} aria-disabled={busy} onClick={() => void load(unreadable)}>
-            Повторить чтение статусов
-          </GuardedButton>
-        )}
-      </section>
+      <ExpandRegion id={id} open={open}>
+        <section aria-label="Причины незавершённых проверок">
+          <p>
+            Только неудачные и частичные запуски из загруженной истории. Один запуск может иметь
+            несколько причин.
+          </p>
+          <p role="status">
+            {denied
+              ? 'Нет доступа к статусам. Проверьте сессию и обновите историю.'
+              : busy
+                ? 'Загружаем причины…'
+                : `Разобрано запусков: ${candidates.length - remaining.length - unreadable.length} из ${candidates.length}.`}
+          </p>
+          {groups.map((group) => (
+            <div className="scan-failure-summary__group" key={group.key}>
+              <h3>{group.title}</h3>
+              <p>
+                {group.stage && <>Этап: {group.stage}. </>}Запусков: {group.scans.length}
+              </p>
+              <ul>
+                {group.scans.map((scan) => (
+                  <li key={scan.scanId}>
+                    <WorkbenchLink
+                      to={`${demo ? '/demo' : ''}/scans/${encodeURIComponent(scan.scanId)}`}
+                    >
+                      {scan.targetLabel} · {scan.scanId}
+                    </WorkbenchLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          {!denied && remaining.length > 0 && (statuses.size > 0 || !busy) && (
+            <GuardedButton ref={trackAction} aria-disabled={busy} onClick={() => void load(remaining)}>
+              Разобрать ещё: {Math.min(remaining.length, batchSize)}
+            </GuardedButton>
+          )}
+          {!denied && unreadable.length > 0 && (
+            <GuardedButton ref={trackAction} aria-disabled={busy} onClick={() => void load(unreadable)}>
+              Повторить чтение статусов
+            </GuardedButton>
+          )}
+        </section>
+      </ExpandRegion>
     </div>
   );
 }

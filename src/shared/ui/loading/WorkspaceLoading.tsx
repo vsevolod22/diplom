@@ -4,37 +4,15 @@ import './workspace-loading.css';
 const rows = ['first', 'second', 'third'] as const;
 
 /**
- * Standalone cabinet fallback: static header and first-block geometry while the
- * real workspace chunk resolves. No invented data, counts or progress.
+ * Cabinet first paint: real navigation is rendered by the route as a `ScanShell`,
+ * so this fallback only reserves the page geometry and exposes one status.
  */
 export function WorkspaceShellLoading({ demo, history }: { demo: boolean; history: boolean }) {
   return (
-    <div className="workspace-shell" data-history={history || undefined} aria-busy="true">
-      <header className="workspace-shell__header" aria-hidden="true">
-        <div className="workspace-shell__top">
-          <div className="workspace-shell__identity">
-            <Skeleton className="workspace-shell__mark" />
-            <Skeleton className="workspace-shell__brand" />
-            {demo ? <Skeleton className="workspace-shell__badge" /> : null}
-          </div>
-          <div className="workspace-shell__tabs">
-            <Skeleton className="workspace-shell__tab" />
-            <Skeleton className="workspace-shell__tab" />
-          </div>
-          <div className="workspace-shell__account">
-            <Skeleton className="workspace-shell__account-item" />
-            {demo ? null : (
-              <Skeleton className="workspace-shell__account-item workspace-shell__account-item--wide" />
-            )}
-          </div>
-        </div>
-      </header>
-      <div className="workspace-shell__stage">
-        <div className="workspace-shell__content">
-          <WorkspacePanelLoading label="Загружаем проверки…" />
-        </div>
-      </div>
-    </div>
+    <WorkspacePanelLoading
+      history={history}
+      label={demo ? 'Загружаем примеры проверок…' : 'Загружаем проверки…'}
+    />
   );
 }
 
@@ -42,9 +20,21 @@ export function WorkspaceShellLoading({ demo, history }: { demo: boolean; histor
  * Nested cabinet loading geometry. It sits inside the already-rendered workspace
  * shell, so it intentionally has no second header and exposes one status.
  */
-export function WorkspacePanelLoading({ label = 'Загружаем раздел…' }: { label?: string }) {
+export function WorkspacePanelLoading({
+  label = 'Загружаем раздел…',
+  history = false,
+}: {
+  label?: string;
+  history?: boolean;
+}) {
   return (
-    <div className="workspace-loading" role="status" aria-live="polite" aria-atomic="true">
+    <div
+      className="workspace-loading"
+      data-history={history || undefined}
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
       <span className="workspace-loading__status">{label}</span>
       <div className="workspace-loading__geometry" aria-hidden="true">
         <div className="workspace-loading__heading">

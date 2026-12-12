@@ -5,14 +5,14 @@ export function HomeSignalStrip() {
     <div className="home-signal-strip">
       <div className="home-signal-strip__inner">
         <p className="home-signal-strip__statement" lang="ru">
-          Тег может меняться. Дайджест фиксирует образ.
+          Тег может указывать на другую сборку. Дайджест фиксирует ту, что проверили.
         </p>
         <div className="home-signal-strip__rail" aria-hidden="true" dir="ltr">
-          <span className="home-signal-strip__tag">:tag</span>
+          <span className="home-signal-strip__tag">тег</span>
           <span className="home-signal-strip__track">
             <span className="home-signal-strip__pulse" />
           </span>
-          <span className="home-signal-strip__digest">@sha256</span>
+          <span className="home-signal-strip__digest">дайджест</span>
         </div>
       </div>
     </div>

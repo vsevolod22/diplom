@@ -2,6 +2,7 @@ import { useId, type RefCallback } from 'react';
 import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
 import type { VulnFinding } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/actions/Button';
+import { ExpandRegion } from '@/shared/ui/ExpandRegion/ExpandRegion';
 import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import type { useSummarySourceCheck } from '../../model/useSummarySourceCheck';
 
@@ -113,7 +114,7 @@ export function SummarySourceCheck({
       ) : (
         <p>Сверка недоступна без подтверждённой версии отчёта.</p>
       )}
-      <div id={id} className="min-w-0">
+      <ExpandRegion id={id} open={expanded} className="min-w-0">
         <div role="status">
           {result?.kind === 'loading' ? <p>Проверяем находку в сохранённом отчёте…</p> : null}
           {result?.kind === 'ready' ? (
@@ -123,7 +124,7 @@ export function SummarySourceCheck({
           ) : null}
         </div>
         {result?.kind === 'ready' ? <FindingEvidence row={result.row} /> : null}
-      </div>
+      </ExpandRegion>
     </div>
   );
 }

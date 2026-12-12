@@ -91,6 +91,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('opens a cited static finding on its own page and restores focus on repeated jumps', () => {
+  const many = {
+    ...report,
+    secrets: {
+      ...report.secrets,
+      findings: Array.from({ length: 22 }, (_, i) => ({ ...report.secrets.findings[0], line: i + 1 })),
+    },
+  };
+  const { rerender } = render(<GitHubSourceReportView report={many} />);
+  const secrets = screen.getByRole('list', { name: 'Возможные секреты' });
+  const jump = () =>
+    rerender(<GitHubSourceReportView report={many} revealFinding={{ check: 'secrets', index: 21 }} />);
+  jump();
+  expect(secrets.children).toHaveLength(2);
+  expect(secrets.children[1]).toContainElement(document.activeElement as HTMLElement);
+  fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+  expect(secrets.children).toHaveLength(20);
+  jump();
+  expect(secrets.children[1]).toContainElement(document.activeElement as HTMLElement);
+  rerender(<GitHubSourceReportView report={many} revealFinding={{ check: 'configuration', index: 0 }} />);
+  expect(screen.getByRole('list', { name: 'Находки конфигурации' })).toContainElement(
+    document.activeElement as HTMLElement,
+  );
+});
+
 it('exports exact CycloneDX 1.6 components with npm PURLs, lockfile provenance and incomplete composition', () => {
   const component = 'pkg:npm/%40example/widget@1.2.3%2Bbuild';
   expect(buildGitHubCycloneDx(report)).toEqual({
@@ -351,7 +376,9 @@ it('opens severity details, combines filters and bounds rows in each inventory',
     'href',
     'https://nvd.nist.gov/vuln/detail/CVE-2026-2000',
   );
-  expect(advisories.getByText('Версия по данным сканера:')).toHaveTextContent('Версия по данным сканера: 1.2.4');
+  expect(advisories.getByText('Версия по данным сканера:')).toHaveTextContent(
+    'Версия по данным сканера: 1.2.4',
+  );
   await chooseScanSelect(severity, 'Низкие');
   expect(severity).toHaveFocus();
   expect(advisories.getByText('Ничего не найдено.')).toBeVisible();

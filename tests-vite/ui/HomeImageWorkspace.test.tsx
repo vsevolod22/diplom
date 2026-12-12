@@ -6,27 +6,27 @@ import { HomeImageWorkspace } from '@/pages/home/ui/HomeImageWorkspace/HomeImage
 
 afterEach(cleanup);
 
-const disclaimer = 'Иллюстрация, не результат проверки';
+const disclaimer = 'Вымышленный пример, не результат проверки';
 
 function getWorkspace() {
-  return within(screen.getByRole('region', { name: 'Предпросмотр отчёта об образе' }));
+  return within(screen.getByRole('region', { name: 'Схема примера отчёта об образе' }));
 }
 
 describe('HomeImageWorkspace', () => {
   it('starts with the fictional target and does not create a nested tabpanel', () => {
     const { container } = render(<HomeImageWorkspace />);
     const workspace = getWorkspace();
-    const controls = within(workspace.getByRole('group', { name: 'Разделы примера отчёта' }));
+    const controls = within(workspace.getByRole('group', { name: 'Разделы схемы отчёта' }));
     const output = workspace.getByRole('status');
 
     expect(controls.getAllByRole('button')).toHaveLength(3);
-    expect(controls.getByRole('button', { name: 'Цель', pressed: true })).toHaveAttribute(
+    expect(controls.getByRole('button', { name: 'Что проверяли', pressed: true })).toHaveAttribute(
       'aria-controls',
       output.id,
     );
     expect(controls.getAllByRole('button', { pressed: false })).toHaveLength(2);
-    expect(output).toHaveTextContent('linux/amd64');
-    expect(workspace.getByText('relay-demo:1.4.2')).toBeVisible();
+    expect(output).toHaveTextContent('только тег');
+    expect(workspace.getAllByText('alpine:latest')).toHaveLength(2);
     expect(workspace.getByText(disclaimer)).toBeVisible();
     expect(workspace.queryByRole('tabpanel')).not.toBeInTheDocument();
     expect(container.querySelector('canvas')).not.toBeInTheDocument();
@@ -37,36 +37,36 @@ describe('HomeImageWorkspace', () => {
     render(<HomeImageWorkspace />);
     const workspace = getWorkspace();
     const output = workspace.getByRole('status');
-    const target = workspace.getByRole('button', { name: 'Цель' });
-    const packages = workspace.getByRole('button', { name: 'Пакеты' });
-    const coverage = workspace.getByRole('button', { name: 'Покрытие' });
+    const target = workspace.getByRole('button', { name: 'Что проверяли' });
+    const findings = workspace.getByRole('button', { name: 'Что нашли' });
+    const coverage = workspace.getByRole('button', { name: 'Что не вышло' });
 
     await user.tab();
     expect(target).toHaveFocus();
     await user.tab();
-    expect(packages).toHaveFocus();
+    expect(findings).toHaveFocus();
     expect(target).toHaveAttribute('aria-pressed', 'true');
-    expect(output).toHaveTextContent('linux/amd64');
+    expect(output).toHaveTextContent('только тег');
 
     await user.keyboard('{Enter}');
-    expect(packages).toHaveFocus();
-    expect(workspace.getAllByRole('button', { pressed: true })).toEqual([packages]);
-    expect(output).toHaveTextContent('libnova');
-    expect(output).toHaveTextContent('2.3.0');
-    expect(output).not.toHaveTextContent('linux/amd64');
+    expect(findings).toHaveFocus();
+    expect(workspace.getAllByRole('button', { pressed: true })).toEqual([findings]);
+    expect(output).toHaveTextContent('1 совпадение');
+    expect(output).toHaveTextContent('скрыто');
+    expect(output).not.toHaveTextContent('только тег');
 
     await user.tab();
     expect(coverage).toHaveFocus();
     await user.keyboard(' ');
     expect(coverage).toHaveFocus();
     expect(workspace.getAllByRole('button', { pressed: true })).toEqual([coverage]);
-    expect(output).toHaveTextContent('Секреты');
-    expect(output).toHaveTextContent('Вне примера');
+    expect(output).toHaveTextContent('Уязвимости');
+    expect(output).toHaveTextContent('сбой');
     expect(workspace.getByText(disclaimer)).toBeVisible();
 
     await user.click(target);
     expect(workspace.getAllByRole('button', { pressed: true })).toEqual([target]);
     expect(workspace.getByRole('status')).toBe(output);
-    expect(output).toHaveTextContent('linux/amd64');
+    expect(output).toHaveTextContent('только тег');
   });
 });

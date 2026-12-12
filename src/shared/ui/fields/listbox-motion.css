@@ -1,0 +1,41 @@
+.listbox-motion {
+  transform-origin: top center;
+  animation: listbox-motion-in 180ms ease both;
+}
+
+/* The exiting list stays visible for one short fade, but is already inert. */
+.listbox-motion[data-closing] {
+  pointer-events: none;
+  animation: listbox-motion-out 180ms ease both;
+}
+
+@keyframes listbox-motion-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes listbox-motion-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .listbox-motion,
+  .listbox-motion[data-closing] {
+    animation: none;
+  }
+}

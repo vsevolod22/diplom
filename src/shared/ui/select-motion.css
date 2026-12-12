@@ -1,0 +1,106 @@
+/* Leave system list boxes and Radix's hidden form controls alone. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select:not([multiple], [size], [aria-hidden='true'], [tabindex='-1']) {
+    --select-motion-duration: 180ms;
+    --select-motion-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+    appearance: base-select;
+    white-space: nowrap;
+    line-height: normal;
+
+    &::picker-icon {
+      color: currentColor;
+      transition: rotate var(--select-motion-duration) var(--select-motion-ease);
+    }
+
+    &:open::picker-icon {
+      rotate: 180deg;
+    }
+
+    &::picker(select) {
+      appearance: base-select;
+      box-sizing: border-box;
+      min-width: anchor-size(self-inline);
+      max-width: min(28rem, calc(100vw - 2rem));
+      max-height: min(22rem, 60vh);
+      margin-block: 6px;
+      padding: 6px;
+      border: 1px solid #514961;
+      border-radius: 12px;
+      background: #1b1b24;
+      color: #e9edf4;
+      box-shadow:
+        0 20px 48px -24px rgb(0 0 0 / 0.72),
+        0 3px 12px -5px rgb(0 0 0 / 0.55);
+      color-scheme: dark;
+      opacity: 0;
+      transform: translateY(-4px) scale(0.985);
+      transform-origin: top center;
+      transition:
+        opacity var(--select-motion-duration) var(--select-motion-ease),
+        transform var(--select-motion-duration) var(--select-motion-ease),
+        overlay var(--select-motion-duration) allow-discrete,
+        display var(--select-motion-duration) allow-discrete;
+    }
+
+    &:open::picker(select) {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    @starting-style {
+      &:open::picker(select) {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.985);
+      }
+    }
+
+    option {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: transparent;
+      color: #e9edf4;
+      font: inherit;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    option:is(:hover, :focus-visible) {
+      background: #403453;
+      color: #ffffff;
+    }
+
+    option:focus-visible {
+      outline: 2px solid #d1ff5e;
+      outline-offset: -2px;
+    }
+
+    option:checked {
+      background: #312b46;
+      color: #ffffff;
+    }
+
+    option:disabled {
+      color: #8d95a3;
+    }
+
+    optgroup {
+      color: #aab3c1;
+      font-weight: 600;
+    }
+
+    optgroup option {
+      color: #e9edf4;
+      font-weight: 400;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      &::picker-icon,
+      &::picker(select) {
+        transition: none;
+      }
+
+      &::picker(select) {
+        transform: none;
+      }
+    }
+  }
+}

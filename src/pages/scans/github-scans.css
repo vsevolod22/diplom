@@ -550,6 +550,13 @@
   transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
 }
 
+.github-scans .github-scan-status__actions .github-scan-status__analysis {
+  gap: 7px;
+  background: #29233d;
+  color: #d5c6ff;
+  border-color: #51416f;
+}
+
 .github-scans .github-scan-status__actions a:hover {
   border-color: var(--wb-accent);
   color: var(--wb-accent);
@@ -706,6 +713,7 @@
 
   .github-scan-status__actions {
     display: grid;
+    align-items: stretch;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     width: 100%;

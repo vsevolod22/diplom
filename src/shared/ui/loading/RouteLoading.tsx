@@ -1,3 +1,4 @@
+import { createContext, useContext, type ReactNode } from 'react';
 import './route-loading.css';
 
 type RouteLoadingProps = {
@@ -6,11 +7,25 @@ type RouteLoadingProps = {
   description?: string;
 };
 
+const RouteLoadingOverride = createContext<ReactNode>(null);
+
+/**
+ * Cabinet routes can keep their real shell and page geometry while a session
+ * check is in flight. The override lives in the route layer so shared loading
+ * stays independent from widgets and the router.
+ */
+export function RouteLoadingProvider({ fallback, children }: { fallback: ReactNode; children: ReactNode }) {
+  return <RouteLoadingOverride.Provider value={fallback}>{children}</RouteLoadingOverride.Provider>;
+}
+
 export function RouteLoading({
   label = 'Загрузка страницы',
   title = 'Загружаем страницу…',
   description,
 }: RouteLoadingProps) {
+  const override = useContext(RouteLoadingOverride);
+  if (override) return <>{override}</>;
+
   return (
     <main className="route-loading" aria-label={label}>
       <div className="route-loading__inner">

@@ -1,6 +1,15 @@
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { Box, ChevronDown, ChevronRight, GitCommitHorizontal, SlidersHorizontal } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { LiveContext } from '@/features/scans/liveScanContext';
 import { stateLabels } from '@/features/scans/scanStateLabels';
@@ -254,8 +263,18 @@ function HistoryFiltersForm({
 
   function collapseFilters() {
     if (!open) return;
-    filterToggle.current?.focus({ preventScroll: true });
     setOpen(false);
+    // Only the compact layout owns the toggle; the desktop panel is always open.
+    if (filterToggle.current?.offsetParent) filterToggle.current.focus({ preventScroll: true });
+  }
+
+  function closeOnEscape(event: KeyboardEvent<HTMLDivElement>) {
+    // Selects render their listbox into a portal: React bubbles those key events here,
+    // but the target is outside this shell and keeps its own Escape handling.
+    if (!open || event.key !== 'Escape' || event.defaultPrevented) return;
+    if (!event.currentTarget.contains(event.target as Node)) return;
+    event.preventDefault();
+    collapseFilters();
   }
   // Restore the applied values on Back/Forward while keeping the form controls mounted.
   if (draft.locationKey !== locationKey) setDraft({ locationKey, values: filters, invalidSearch: false });
@@ -285,7 +304,7 @@ function HistoryFiltersForm({
   }
 
   return (
-    <div className="scan-history__filters-shell">
+    <div className="scan-history__filters-shell" onKeyDown={closeOnEscape}>
       <div className="scan-history__filters-bar">
         <button
           type="button"
@@ -312,61 +331,64 @@ function HistoryFiltersForm({
           </div>
         ) : null}
       </div>
-      <form
-        id={formId}
-        className="scan-history__filters"
-        data-collapsed={open ? undefined : 'true'}
-        aria-label="Фильтры проверок"
-        onSubmit={submitFilters}
-        onReset={resetFilters}
-      >
-        <div className="scan-history__field">
-          <label htmlFor={`${id}-source`}>Тип проверки</label>
-          <ScanSelect
-            id={`${id}-source`}
-            value={draft.values.source}
-            options={SOURCE_OPTIONS}
-            onValueChange={(value) => editFilters({ source: filterSource(value) })}
-          />
+      <div className="scan-history__filters-collapse" data-state={open ? 'open' : 'closed'}>
+        <div className="scan-history__filters-collapse-inner">
+          <form
+            id={formId}
+            className="scan-history__filters"
+            aria-label="Фильтры проверок"
+            onSubmit={submitFilters}
+            onReset={resetFilters}
+          >
+            <div className="scan-history__field">
+              <label htmlFor={`${id}-source`}>Тип проверки</label>
+              <ScanSelect
+                id={`${id}-source`}
+                value={draft.values.source}
+                options={SOURCE_OPTIONS}
+                onValueChange={(value) => editFilters({ source: filterSource(value) })}
+              />
+            </div>
+            <div className="scan-history__field">
+              <label htmlFor={`${id}-state`}>Статус</label>
+              <ScanSelect
+                id={`${id}-state`}
+                value={draft.values.state}
+                options={STATE_OPTIONS}
+                onValueChange={(value) => editFilters({ state: filterState(value) })}
+              />
+            </div>
+            <div className="scan-history__field">
+              <label htmlFor={`${id}-search`}>Поиск по цели</label>
+              <input
+                id={`${id}-search`}
+                name="q"
+                type="search"
+                value={draft.values.q}
+                autoComplete="off"
+                aria-invalid={draft.invalidSearch || undefined}
+                aria-describedby={draft.invalidSearch ? searchErrorId : undefined}
+                maxLength={MAX_SCAN_HISTORY_SEARCH_BYTES}
+                placeholder="Образ, репозиторий, SHA"
+                onChange={(event) => editFilters({ q: event.target.value })}
+              />
+            </div>
+            <div className="scan-history__filter-actions">
+              <Button type="submit" variant="secondary">
+                Применить
+              </Button>
+              <Button type="reset" variant="ghost">
+                Сбросить
+              </Button>
+            </div>
+            {draft.invalidSearch ? (
+              <Alert className="scan-history__search-error" id={searchErrorId} role="alert" tone="danger">
+                Введите более короткий поисковый запрос обычным текстом.
+              </Alert>
+            ) : null}
+          </form>
         </div>
-        <div className="scan-history__field">
-          <label htmlFor={`${id}-state`}>Статус</label>
-          <ScanSelect
-            id={`${id}-state`}
-            value={draft.values.state}
-            options={STATE_OPTIONS}
-            onValueChange={(value) => editFilters({ state: filterState(value) })}
-          />
-        </div>
-        <div className="scan-history__field">
-          <label htmlFor={`${id}-search`}>Поиск по цели</label>
-          <input
-            id={`${id}-search`}
-            name="q"
-            type="search"
-            value={draft.values.q}
-            autoComplete="off"
-            aria-invalid={draft.invalidSearch || undefined}
-            aria-describedby={draft.invalidSearch ? searchErrorId : undefined}
-            maxLength={MAX_SCAN_HISTORY_SEARCH_BYTES}
-            placeholder="Образ, репозиторий, SHA"
-            onChange={(event) => editFilters({ q: event.target.value })}
-          />
-        </div>
-        <div className="scan-history__filter-actions">
-          <Button type="submit" variant="secondary">
-            Применить
-          </Button>
-          <Button type="reset" variant="ghost">
-            Сбросить
-          </Button>
-        </div>
-        {draft.invalidSearch ? (
-          <Alert className="scan-history__search-error" id={searchErrorId} role="alert" tone="danger">
-            Введите более короткий поисковый запрос обычным текстом.
-          </Alert>
-        ) : null}
-      </form>
+      </div>
     </div>
   );
 }

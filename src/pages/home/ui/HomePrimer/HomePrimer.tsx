@@ -9,14 +9,14 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
     <section className="home__section home__container" id="approach" aria-labelledby="approach-title">
       <div className="home__section-heading">
         <div>
-          <p className="home__section-kicker">/ 01 — ПОДХОД</p>
+          <p className="home__section-kicker">/ 01 — ЧТО ПРОВЕРЯЕМ</p>
           <HomeTextReveal id="approach-title" variant="shutter" reducedMotion={reducedMotion}>
-            <span className="home__text-line">НЕ ДОВЕРЯЙ</span>
+            <span className="home__text-line">ЧТО ИЩЕМ</span>
             <br />
-            <span className="home__text-line">ОБЁРТКЕ.</span>
+            <span className="home__text-line">В ОБРАЗЕ</span>
           </HomeTextReveal>
         </div>
-        <p>Важно не название образа, а то, что внутри.</p>
+        <p>Выберите, что проверить. Можно также узнать, от имени какого пользователя запустится контейнер по умолчанию.</p>
       </div>
       <div className="home__features">
         <article className="home__feature home__feature--lime">
@@ -31,11 +31,13 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
           </HomeReveal>
           <div>
             <h3>
-              Что требует
+              Уязвимости
               <br />
-              обновления.
+              и исправления.
             </h3>
-            <p>Известные проблемы пакетов и версии исправлений — когда они есть в источнике.</p>
+            <p>
+              Сверяем версии пакетов с базой уязвимостей. Если известна версия с исправлением, укажем её рядом с находкой.
+            </p>
           </div>
         </article>
         <article className="home__feature home__feature--violet">
@@ -52,16 +54,18 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
           </HomeReveal>
           <div>
             <h3>
-              Состав имеет
+              Пакеты
               <br />
-              значение.
+              и версии.
             </h3>
-            <p>Пакеты и версии внутри сборки. Основа для осознанного обновления.</p>
+            <p>
+              Собираем список установленных пакетов. По нему можно проверить, попала ли нужная версия в сборку.
+            </p>
           </div>
         </article>
         <HomeMagicCard className="home__feature home__feature--dark" reducedMotion={reducedMotion}>
           <div className="home__feature-top">
-            <span>03 / КОНТЕКСТ</span>
+            <span>03 / СЕКРЕТЫ</span>
             <ShieldAlert size={25} aria-hidden="true" />
           </div>
           <HomeReveal className="home__feature-art home__feature-art--signal" reducedMotion={reducedMotion} inView>
@@ -72,11 +76,13 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
           </HomeReveal>
           <div>
             <h3>
-              Риск, а не
+              Возможные
               <br />
-              догадка.
+              ключи и пароли.
             </h3>
-            <p>Возможный секрет нужно подтвердить. Пробелы проверки — не признак безопасности.</p>
+            <p>
+              Ищем строки, похожие на ключи и пароли. В отчёте показываем совпадения, а сами значения скрываем.
+            </p>
           </div>
         </HomeMagicCard>
       </div>

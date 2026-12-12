@@ -3,6 +3,7 @@ import * as AccordionPrimitive from '@radix-ui/react-accordion';
 import { ChevronDown } from 'lucide-react';
 import { clsx } from 'clsx';
 import '../../scan-journey-motion.css';
+import './ReportAccordion.css';
 
 // Adapted from shadcn/ui Accordion (21st.dev): Radix disclosure with a rotating icon.
 export function ReportAccordion({ className, ...props }: ComponentProps<typeof AccordionPrimitive.Root>) {

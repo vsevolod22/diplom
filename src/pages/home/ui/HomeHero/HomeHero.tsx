@@ -14,6 +14,7 @@ function PreviewSweep({ target }: { target: RefObject<HTMLDivElement | null> }) 
 
 export function HomeHero({ reducedMotion }: HomeMotionProps) {
   const previewStackRef = useRef<HTMLDivElement>(null);
+  const githubEnabled = import.meta.env.VITE_GITHUB_SCAN_ENABLED === 'true';
 
   return (
     <section className="home__hero" aria-labelledby="home-title">
@@ -25,21 +26,25 @@ export function HomeHero({ reducedMotion }: HomeMotionProps) {
           <span className="home__eyebrow-icon" aria-hidden="true">
             <Sparkles size={15} />
           </span>
-          Проверка контейнерных образов
+          {githubEnabled
+            ? 'Проверка образов и кода'
+            : 'Публичные образы Docker Hub · Linux amd64'}
         </div>
 
         <h1 id="home-title" className="home__title">
-          <span className="home__title-line">ОБРАЗ</span>
+          <span className="home__title-line">ПРОВЕРЬТЕ</span>
           <span className="home__title-line home__title-second">
-            <span className="home__title-outline">НЕ</span>{' '}
-            <span className="home__title-acid">ЗНАЧИТ</span>
+            <span className="home__title-outline">СВОЙ</span>{' '}
+            <span className="home__title-acid">ОБРАЗ</span>
           </span>
-          <span className="home__title-line">БЕЗОПАСНО.</span>
+          <span className="home__title-line">ДО ЗАПУСКА.</span>
         </h1>
 
         <div className="home__hero-bottom">
           <p className="home__lead">
-            Уязвимости, возможные секреты и состав пакетов в образах Docker Hub.
+            {githubEnabled
+              ? 'Укажите публичный образ Docker Hub или ссылку на коммит GitHub. В отчёте увидите, какие пакеты уязвимы и где могут быть ключи или пароли.'
+              : 'Укажите образ с тегом или дайджестом. В отчёте увидите уязвимые пакеты, возможные секреты и пропущенные проверки.'}
           </p>
           <HomeActionLinks placement="hero" />
         </div>
@@ -53,7 +58,7 @@ export function HomeHero({ reducedMotion }: HomeMotionProps) {
               <i />
               <i />
             </div>
-            <span>IMAGE / EXPLORER</span>
+            <span>DOCKER HUB</span>
             <span className="home__preview-cross" aria-hidden="true">
               ✳
             </span>
@@ -63,49 +68,47 @@ export function HomeHero({ reducedMotion }: HomeMotionProps) {
               <span className="home__label-spark" aria-hidden="true">
                 ✳
               </span>{' '}
-              СХЕМА ИССЛЕДОВАНИЯ
+              ПРИМЕР ОТЧЁТА
             </div>
             <div className="home__preview-heading">
-              Что внутри
-              <br />
-              <em>образа?</em>
+              alpine:<em>latest</em>
             </div>
             <div className="home__stack-frame" ref={previewStackRef}>
               <ol
                 className="home__preview-stack"
-                aria-label="Этапы исследования: образ, слои, пакеты, находки"
+                aria-label="Демонстрационный отчёт alpine:latest"
               >
                 <li className="home__stack-row">
                   <span className="home__stack-number">01</span>
                   <Box size={19} aria-hidden="true" />
                   <span>Образ</span>
-                  <span className="home__stack-end" aria-hidden="true">↗</span>
+                  <span className="home__stack-end">По тегу</span>
                 </li>
                 <li className="home__stack-row">
                   <span className="home__stack-number">02</span>
                   <Layers3 size={19} aria-hidden="true" />
-                  <span>Слои</span>
-                  <span className="home__stack-end" aria-hidden="true">↗</span>
+                  <span>Пакеты</span>
+                  <span className="home__stack-end">Сбой</span>
                 </li>
                 <li className="home__stack-row">
                   <span className="home__stack-number">03</span>
                   <Fingerprint size={19} aria-hidden="true" />
-                  <span>Пакеты</span>
-                  <span className="home__stack-end" aria-hidden="true">↗</span>
+                  <span>Уязвимости</span>
+                  <span className="home__stack-end">Сбой</span>
                 </li>
                 <li className="home__stack-row home__stack-row--accent">
                   <span className="home__stack-number">04</span>
                   <ShieldAlert size={19} aria-hidden="true" />
-                  <span>Находки</span>
-                  <span className="home__stack-end" aria-hidden="true">↗</span>
+                  <span>Секреты</span>
+                  <span className="home__stack-end">1 совпадение</span>
                 </li>
               </ol>
               {!reducedMotion && <PreviewSweep target={previewStackRef} />}
             </div>
           </div>
           <div className="home__preview-footer">
-            <span>DOCKER HUB</span>
-            <span>LINUX / AMD64</span>
+            <span>ЧАСТИЧНЫЙ РЕЗУЛЬТАТ</span>
+            <span>ДЕМО</span>
           </div>
         </div>
       </HeroVisual>

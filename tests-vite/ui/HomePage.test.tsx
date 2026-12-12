@@ -10,6 +10,7 @@ describe('HomePage', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   function setReducedMotion(matches: boolean) {
@@ -33,10 +34,10 @@ describe('HomePage', () => {
 
   it('renders the restored title and hero actions without an initial reveal', () => {
     renderHome();
-    const title = screen.getByRole('heading', { level: 1, name: /ОБРАЗ.*БЕЗОПАСНО/i });
-    expect(title).toHaveTextContent(/ОБРАЗ.*НЕ ЗНАЧИТ.*БЕЗОПАСНО/i);
+    const title = screen.getByRole('heading', { level: 1, name: /СВОЙ ОБРАЗ.*ДО ЗАПУСКА/i });
+    expect(title).toHaveTextContent(/ПРОВЕРЬТЕ.*СВОЙ ОБРАЗ.*ДО ЗАПУСКА/i);
     expect(title).not.toHaveAttribute('style');
-    const hero = within(screen.getByRole('region', { name: /ОБРАЗ.*БЕЗОПАСНО/i }));
+    const hero = within(screen.getByRole('region', { name: /СВОЙ ОБРАЗ.*ДО ЗАПУСКА/i }));
     const scan = hero.getByRole('link', { name: 'Проверить образ' });
     expect(scan).toHaveAttribute('href', '/scans/new');
     expect(scan.closest('.home__hero-bottom')).not.toHaveAttribute('style');
@@ -50,10 +51,30 @@ describe('HomePage', () => {
     expect(within(footer).getByRole('link', { name: 'Примеры проверок' })).toHaveAttribute('href', '/demo/scans');
   });
 
+  it('uses a short two-sentence lead and mounts the FAQ near the closing action', () => {
+    renderHome();
+    const hero = within(screen.getByRole('region', { name: /СВОЙ ОБРАЗ.*ДО ЗАПУСКА/i }));
+    expect(hero.getByText(/Укажите образ с тегом или дайджестом\.\s*В отчёте увидите уязвимые пакеты, возможные секреты и пропущенные проверки\./)).toBeVisible();
+    const faq = within(screen.getByRole('region', { name: 'Вопросы о проверке' }));
+    expect(faq.getByText('Как поделиться результатами?')).toBeVisible();
+    expect(faq.getByText('Как сравнить две сборки?')).toBeVisible();
+    expect(faq.getByText(/Проверка коммитов GitHub отключена/)).toBeInTheDocument();
+  });
+
+  it('shows Docker Hub and GitHub together in the first screen when GitHub scanning is enabled', () => {
+    vi.stubEnv('VITE_GITHUB_SCAN_ENABLED', 'true');
+    renderHome();
+    const hero = within(screen.getByRole('region', { name: /СВОЙ ОБРАЗ.*ДО ЗАПУСКА/i }));
+    expect(hero.getByText(/публичный образ Docker Hub или ссылку на коммит GitHub/)).toBeVisible();
+    expect(hero.getByRole('link', { name: 'Проверить коммит GitHub' })).toHaveAttribute('href', '/scans/github');
+    const faq = within(screen.getByRole('region', { name: 'Вопросы о проверке' }));
+    expect(faq.getByText(/Укажите ссылку на коммит публичного репозитория/)).toBeInTheDocument();
+  });
+
   it('keeps the same ordered destinations in the hero and closing actions', () => {
     renderHome();
-    const hero = screen.getByRole('region', { name: /ОБРАЗ.*БЕЗОПАСНО/i });
-    const outro = screen.getByRole('region', { name: /СМОТРИ.*ГЛУБЖЕ/i });
+    const hero = screen.getByRole('region', { name: /СВОЙ ОБРАЗ.*ДО ЗАПУСКА/i });
+    const outro = screen.getByRole('region', { name: /НАЧНИТЕ.*ПРОВЕРКУ/i });
     const expected = [
       ['Проверить образ', '/scans/new'],
       ['Пример отчёта', '/demo/scans/partial-demo'],
@@ -76,18 +97,18 @@ describe('HomePage', () => {
     expect(screen.queryByText(/ИИ-разбор необязателен/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Секреты' }));
     expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent(
-      'Совпадение — не утечка.',
+      'Совпадение — ещё не утечка.',
     );
     expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent(/alpine:latest.*одно совпадение/);
     expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
     expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveAccessibleDescription(
-      'Совпадение · схема',
+      'Схема: возможный секрет',
     );
     expect(container.querySelector('.layer-model')).toBe(diagram);
     expect(diagram).toHaveAttribute('data-mode', 'secrets');
   });
 
-  it('renders a decorative hero beam and four slogan groups without introducing a button', () => {
+  it('renders a decorative hero beam and four information groups without introducing a button', () => {
     setReducedMotion(false);
     const { container } = renderHome();
     expect(container.querySelector('.home__hero-scan')).toHaveAttribute('aria-hidden', 'true');
@@ -96,8 +117,8 @@ describe('HomePage', () => {
     const groups = ribbon?.querySelectorAll('.home__marquee-item');
     expect(groups).toHaveLength(4);
     groups?.forEach((group) => {
-      expect(group).toHaveTextContent('KNOW YOUR IMAGE');
-      expect(group).toHaveTextContent('LOOK UNDER THE TAG');
+      expect(group).toHaveTextContent('ПУБЛИЧНЫЙ ОБРАЗ');
+      expect(group).toHaveTextContent('ПОИСК СЕКРЕТОВ');
     });
     expect(screen.queryByRole('button', { name: /автопрокрутк/i })).not.toBeInTheDocument();
   });
@@ -113,8 +134,8 @@ describe('HomePage', () => {
     expect(container.querySelector('.home__lens-aperture-track')).not.toBeInTheDocument();
     expect(container.querySelector('.home__lens-aperture')).toBeInTheDocument();
     const ribbon = container.querySelector('.home__ticker');
-    expect(ribbon).toHaveTextContent('KNOW YOUR IMAGE');
-    expect(ribbon).not.toHaveTextContent('LOOK UNDER THE TAG');
+    expect(ribbon).toHaveTextContent('ПУБЛИЧНЫЙ ОБРАЗ');
+    expect(ribbon).not.toHaveTextContent('ПОИСК СЕКРЕТОВ');
     expect(ribbon?.querySelector('.home__ticker-swap')).not.toBeInTheDocument();
   });
 
@@ -122,7 +143,7 @@ describe('HomePage', () => {
     setReducedMotion(true);
     const { container } = renderHome();
     const example = within(screen.getByRole('region', { name: 'Один тег. Две сборки.' }));
-    expect(example.getByText('Вымышленный пример · тег :stable')).toBeVisible();
+    expect(example.getByText('Пример: как меняется дайджест')).toBeVisible();
     expect(example.getAllByRole('listitem')).toHaveLength(2);
     expect(container.querySelector('.home__tag-shuttle')).not.toBeInTheDocument();
 
@@ -150,7 +171,7 @@ describe('HomePage', () => {
     await user.click(coverage);
     expect(finding).toHaveAttribute('aria-expanded', 'true');
     expect(coverage).toHaveAttribute('aria-expanded', 'true');
-    expect(guide.getByText(/«Не проверено» не означает «находок нет»/)).toBeVisible();
+    expect(guide.getByText(/«Не проверено» не значит, что находок нет/)).toBeVisible();
     expect(guide.getByRole('link', { name: 'К покрытию проверки' })).toHaveAttribute(
       'href', '/demo/scans/partial-demo#report-coverage-heading',
     );

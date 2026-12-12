@@ -11,6 +11,7 @@ import { HomeNextSteps } from './ui/HomeNextSteps/HomeNextSteps';
 import { HomeTagSwipe } from './ui/HomeTagSwipe/HomeTagSwipe';
 import './ui/HomeTextReveal/HomeTextReveal.css';
 import { HomeTicker } from './ui/HomeTicker/HomeTicker';
+import { HomeScanQuestions } from './ui/HomeScanQuestions/HomeScanQuestions';
 import { HomeOutro } from './ui/HomeOutro/HomeOutro';
 import './HomePage.css';
 import './HomeScanMotion.css';
@@ -59,6 +60,11 @@ export function HomePage() {
       <HomeReportGuide reducedMotion={reducedMotion} />
 
       <HomeNextSteps reducedMotion={reducedMotion} />
+
+      <div className="home__faq home__container" id="faq">
+        <p className="home__section-kicker">/ 04 — ВОПРОСЫ</p>
+        <HomeScanQuestions />
+      </div>
 
       <HomeOutro reducedMotion={reducedMotion} />
     </main>

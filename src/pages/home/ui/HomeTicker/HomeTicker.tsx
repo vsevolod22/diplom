@@ -18,7 +18,14 @@ function TickerLine({ phrases }: { phrases: string[] }) {
 }
 
 const originalLine = (
-  <TickerLine phrases={['KNOW YOUR IMAGE', 'QUESTION THE LAYERS', 'SEE BEYOND THE TAG']} />
+  <TickerLine
+    phrases={[
+      'ПУБЛИЧНЫЙ ОБРАЗ',
+      'DOCKER HUB',
+      'LINUX / AMD64',
+      'ТЕГ ИЛИ ДАЙДЖЕСТ',
+    ]}
+  />
 );
 
 function TickerWindow({ children, playPass }: { children: ReactNode; playPass?: boolean }) {
@@ -62,7 +69,14 @@ function ScrollRibbon({
     <TickerWindow playPass={playPass}>
       <motion.div className="home__ticker-swap" style={{ y }}>
         {originalLine}
-        <TickerLine phrases={['LOOK UNDER THE TAG', 'FOLLOW THE LAYERS', 'READ THE SIGNAL']} />
+        <TickerLine
+          phrases={[
+            'СОСТАВ ОБРАЗА',
+            'УЯЗВИМОСТИ ПАКЕТОВ',
+            'ПОИСК СЕКРЕТОВ',
+            'СРАВНЕНИЕ ОТЧЁТОВ',
+          ]}
+        />
       </motion.div>
     </TickerWindow>
   );

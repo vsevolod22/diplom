@@ -10,6 +10,7 @@ import {
   Clock3,
   GitCommitHorizontal,
   LoaderCircle,
+  Sparkles,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -40,7 +41,7 @@ import { Alert } from '@/shared/ui/feedback/Alert';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import { ScanShell } from '@/widgets/scan-shell';
-import { GitHubSourceReportView } from './GitHubSourceReportView/GitHubSourceReportView';
+import { GitHubSourceReportView, type FindingReveal } from './GitHubSourceReportView/GitHubSourceReportView';
 import { GitHubLunaAnalysis } from './GitHubLunaAnalysis/GitHubLunaAnalysis';
 import { GitHubReportChat } from './GitHubReportChat/GitHubReportChat';
 import { ScanSourceNavigation } from './ScanSourceNavigation/ScanSourceNavigation';
@@ -575,7 +576,7 @@ function GitHubScanDetail({
   const client = useQueryClient();
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
-  const [revealFinding, setRevealFinding] = useState<{ index: number } | null>(null);
+  const [revealFinding, setRevealFinding] = useState<FindingReveal | null>(null);
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
   const statusHeading = useRef<HTMLHeadingElement>(null);
@@ -627,6 +628,11 @@ function GitHubScanDetail({
   );
   const commit = scan ? gitHubCommitIdentity(scan.commitUrl) : null;
   const pending = isPendingScan(scan);
+  const hasFindings = scan?.report && (
+    scan.report.vulnerabilities.findings.length > 0 ||
+    scan.report.secrets.findings.length > 0 ||
+    scan.report.configuration.findings.length > 0
+  );
   const title = pending
     ? 'Ход проверки'
     : scan?.report
@@ -721,12 +727,11 @@ function GitHubScanDetail({
                   Сравнить с другим коммитом
                 </Link>
               ) : null}
-              {scan.report && (
-                scan.report.vulnerabilities.findings.length > 0 ||
-                scan.report.secrets.findings.length > 0 ||
-                scan.report.configuration.findings.length > 0
-              ) ? (
-                <a href="#github-luna-analysis">Объяснение Luna</a>
+              {hasFindings ? (
+                <a className="github-scan-status__analysis" href="#github-luna-analysis">
+                  <Sparkles size={16} aria-hidden="true" />
+                  ИИ-разбор
+                </a>
               ) : null}
               <Link to={GITHUB_SCANS} state={{ commitUrl: scan.commitUrl }}>
                 Проверить заново
@@ -817,15 +822,13 @@ function GitHubScanDetail({
               />
             )}
           />
-          {scan.report.vulnerabilities.findings.length > 0 ||
-          scan.report.secrets.findings.length > 0 ||
-          scan.report.configuration.findings.length > 0 ? (
+          {hasFindings ? (
             <GitHubLunaAnalysis
               scanId={scan.scanId}
               report={scan.report}
               scope={scope}
               transport={transport}
-              onShowFinding={(index) => setRevealFinding({ index })}
+              onShowFinding={(index, check) => setRevealFinding({ index, check })}
             />
           ) : null}
         </>

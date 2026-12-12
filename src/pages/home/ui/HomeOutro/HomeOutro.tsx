@@ -11,12 +11,15 @@ export function HomeOutro({ reducedMotion }: HomeMotionProps) {
     <section className="home__outro" aria-labelledby="outro-title" ref={outroRef}>
       <div className="home__container home__outro-inner">
         <HomeOutroLens target={outroRef} reducedMotion={reducedMotion} />
-        <p className="home__section-kicker">/ 04 — НАЧНИ ИССЛЕДОВАНИЕ</p>
+        <p className="home__section-kicker">/ 05 — ПРОВЕРКА</p>
         <HomeTextReveal id="outro-title" variant="aperture" reducedMotion={reducedMotion}>
-          СМОТРИ
+          НАЧНИТЕ
           <br />
-          <em className="home__text-line">ГЛУБЖЕ.</em>
+          <em className="home__text-line">ПРОВЕРКУ.</em>
         </HomeTextReveal>
+        <p className="home__outro-lead">
+          Войдите, чтобы запустить проверку и сохранить отчёт. Демо доступно без регистрации.
+        </p>
         <HomeActionLinks placement="outro" />
         <div className="home__back-top">
           <a href="#home-top">Наверх ↑</a>

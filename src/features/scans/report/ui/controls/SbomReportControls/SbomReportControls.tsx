@@ -4,6 +4,7 @@ import { REPORT_ECOSYSTEMS, reportEcosystem } from '@/shared/api/scans/publicIma
 import type { SbomReportQuery } from '@/shared/api/scans/reportView';
 import type { ScanSbom } from '@/shared/api/scans/scanTransport';
 import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
+import { ListboxMotion } from '@/shared/ui/fields/ListboxMotion';
 import { Controls } from '../Controls/Controls';
 
 const REPORT_NAME_PATTERN = /^[A-Za-z0-9@._+:/-]{1,128}$/;
@@ -160,29 +161,28 @@ export function SbomReportControls({
               placeholder="Например, openssl или 3.0"
             />
           </label>
-          {expanded ? (
-            <ul
-              id={listId}
-              ref={listRef}
-              role="listbox"
-              aria-label="Пакеты на текущей странице"
-              className="m-0 max-h-56 w-full list-none overflow-y-auto rounded-lg border border-[var(--a1-line)] bg-[var(--a1-surface)] p-1"
-            >
-              {suggestions.map((item, index) => (
-                <li
-                  key={sbomRowKey(item)}
-                  id={`${listId}-${index}`}
-                  role="option"
-                  aria-selected={index === activeIndex}
-                  className="cursor-pointer rounded px-3 py-2 wrap-anywhere hover:underline aria-selected:bg-[var(--a1-accent)] aria-selected:text-[var(--a1-surface)]"
-                  onMouseDown={event => event.preventDefault()}
-                  onClick={() => choose(item)}
-                >
-                  <strong>{item.name}</strong> · версия {item.version} · {item.ecosystem}
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <ListboxMotion
+            open={expanded}
+            id={listId}
+            ref={listRef}
+            role="listbox"
+            aria-label="Пакеты на текущей странице"
+            className="m-0 max-h-56 w-full list-none overflow-y-auto rounded-lg border border-[var(--a1-line)] bg-[var(--a1-surface)] p-1"
+          >
+            {suggestions.map((item, index) => (
+              <li
+                key={sbomRowKey(item)}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={index === activeIndex}
+                className="cursor-pointer rounded px-3 py-2 wrap-anywhere hover:underline aria-selected:bg-[var(--a1-accent)] aria-selected:text-[var(--a1-surface)]"
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => choose(item)}
+              >
+                <strong>{item.name}</strong> · версия {item.version} · {item.ecosystem}
+              </li>
+            ))}
+          </ListboxMotion>
           {open && !disabled && !expanded ? (
             <p role="status">{currentPage
               ? 'На текущей странице нет совпадений.'

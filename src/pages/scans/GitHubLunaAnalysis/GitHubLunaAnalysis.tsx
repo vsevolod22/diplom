@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowUpRight, CalendarClock, GitCommitHorizontal, LoaderCircle, ShieldAlert } from 'lucide-react';
 
 import { formatBudgetUsd } from '@/features/auth/accountBudget';
 import type { LiveContext } from '@/features/scans/liveScanContext';
@@ -25,7 +26,18 @@ type Props = {
   report: GitHubSourceReport;
   scope: LiveContext['scope'];
   transport: GitHubScanTransport;
-  onShowFinding?: (index: number) => void;
+  onShowFinding?: (index: number, check?: 'secrets' | 'configuration') => void;
+};
+
+type Severity = GitHubSourceReport['vulnerabilities']['findings'][number]['severity'];
+
+const SEVERITY_ORDER: readonly Severity[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'];
+const severityLabels: Record<Severity, string> = {
+  CRITICAL: 'Критическая',
+  HIGH: 'Высокая',
+  MEDIUM: 'Средняя',
+  LOW: 'Низкая',
+  UNKNOWN: 'Неизвестная',
 };
 
 const admissionMessages = {
@@ -37,6 +49,30 @@ const admissionMessages = {
 
 const LUNA_STATUS_DELAYS_MS = [0, 1000, 2000];
 const LUNA_STATUS_TIMEOUT_MS = 6500;
+
+const checkedAtFormat = new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' });
+
+function plural(count: number, one: string, few: string, many: string) {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
+
+const countLabel = (count: number, one: string, few: string, many: string) =>
+  `${count} ${plural(count, one, few, many)}`;
+
+function commitBinding(commitUrl: string) {
+  const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/commit\/([0-9a-f]{40})$/.exec(commitUrl);
+  if (!match) return { repository: commitUrl, sha: '' };
+  return { repository: `${match[1]}/${match[2]}`, sha: match[3] };
+}
+
+function joinParts(parts: string[]) {
+  if (parts.length < 2) return parts[0] ?? '';
+  return `${parts.slice(0, -1).join(', ')} и ${parts[parts.length - 1]}`;
+}
 
 function requestError(error: unknown, fallback: string) {
   if (!(error instanceof GitHubScanHttpError)) return fallback;
@@ -84,6 +120,7 @@ function LunaAnalysisSession({
   const index = advisoryOptions.findIndex((option) => option.value === findingId);
   const fullReport = findingId === 'advisory-all';
   if (!fullReport && index === -1) return null;
+  const { repository, sha } = commitBinding(report.commitUrl);
 
   return (
     <section
@@ -92,16 +129,30 @@ function LunaAnalysisSession({
       className="github-scans__panel github-luna-analysis"
       aria-labelledby={headingId}
     >
-      <h2 id={headingId}>Объяснение Luna</h2>
-      <div className="github-luna-analysis__selection">
-        <label htmlFor={selectId}>Что объяснить</label>
-        <ScanSelect
-          id={selectId}
-          value={findingId}
-          options={options}
-          onValueChange={setFindingId}
-        />
-      </div>
+      <header className="github-luna-analysis__header">
+        <div className="github-luna-analysis__title">
+          <h2 id={headingId}>Объяснение Luna</h2>
+          <p className="github-luna-analysis__binding">
+            <span className="github-luna-analysis__binding-label">Коммит</span>
+            <a href={report.commitUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+              <GitCommitHorizontal size={15} aria-hidden="true" />
+              <span>{repository}</span>
+              {sha ? <code>{sha.slice(0, 7)}</code> : null}
+              <ArrowUpRight size={13} aria-hidden="true" />
+            </a>
+            <span className="github-luna-analysis__binding-date">
+              <CalendarClock size={14} aria-hidden="true" />
+              <span>Проверено</span>
+              <time dateTime={report.checkedAt}>{checkedAtFormat.format(new Date(report.checkedAt))}</time>
+            </span>
+          </p>
+        </div>
+        <div className="github-luna-analysis__selection">
+          <label htmlFor={selectId}>Что объяснить</label>
+          <ScanSelect id={selectId} value={findingId} options={options} onValueChange={setFindingId} />
+        </div>
+      </header>
+      {fullReport ? <ReportDigest report={report} /> : null}
       <LunaFinding
         key={findingId}
         report={report}
@@ -114,30 +165,125 @@ function LunaAnalysisSession({
         sent={sent}
         onSend={(attempt) => setSent((previous) => new Set(previous).add(attempt))}
         onShowFinding={!fullReport && index >= 0 && onShowFinding ? () => onShowFinding(index) : undefined}
+        onRevealFinding={onShowFinding}
       />
     </section>
   );
 }
 
-function lunaSourceLabel(report: GitHubSourceReport, findingId: string): string {
+function ReportDigest({ report }: { report: GitHubSourceReport }) {
+  const { vulnerabilities, secrets, configuration, dependencies } = report;
+  const counts = [
+    { count: vulnerabilities.findings.length, one: 'уязвимость', few: 'уязвимости', many: 'уязвимостей' },
+    { count: secrets.findings.length, one: 'возможный секрет', few: 'возможных секрета', many: 'возможных секретов' },
+    { count: configuration.findings.length, one: 'замечание к настройкам', few: 'замечания к настройкам', many: 'замечаний к настройкам' },
+  ].filter(({ count }) => count > 0);
+  if (!counts.length) return null;
+  const total = counts.reduce((sum, { count }) => sum + count, 0);
+  const severityCounts = SEVERITY_ORDER.map((severity) => ({
+    severity,
+    count: vulnerabilities.findings.filter((item) => item.severity === severity).length,
+  })).filter(({ count }) => count > 0);
+  const incomplete = [
+    dependencies.outcome,
+    vulnerabilities.outcome,
+    secrets.outcome,
+    configuration.outcome,
+  ].some((outcome) => outcome !== 'checked');
+
+  return (
+    <div className="github-luna-analysis__digest">
+      <p className="github-luna-analysis__digest-lead">
+        {`В отчёте ${countLabel(total, 'находка', 'находки', 'находок')}: ${joinParts(
+          counts.map(({ count, one, few, many }) => countLabel(count, one, few, many)),
+        )}.`}
+      </p>
+      <div className="github-luna-analysis__digest-meta">
+        {severityCounts.length ? (
+          <ul className="github-luna-analysis__severity-list" aria-label="Уязвимости по серьёзности">
+            {severityCounts.map(({ severity, count }) => (
+              <li key={severity} data-severity={severity} className="github-luna-analysis__severity-chip">
+                <ShieldAlert size={13} aria-hidden="true" />
+                <span>{severityLabels[severity]}</span>
+                <strong>{count}</strong>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {incomplete ? (
+          <span className="github-luna-analysis__coverage" data-outcome="partial">
+            Проверка неполная
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function FindingSource({ finding }: { finding: GitHubSourceReport['vulnerabilities']['findings'][number] }) {
+  const fixed = finding.fixedVersions?.join(', ') ?? finding.fixedVersion;
+  return (
+    <div className="github-luna-analysis__finding" data-severity={finding.severity}>
+      <div className="github-luna-analysis__finding-head">
+        <span className="github-luna-analysis__finding-id">{finding.id}</span>
+        <span className="github-luna-analysis__severity-tag" data-severity={finding.severity}>
+          {severityLabels[finding.severity]}
+        </span>
+        <span className="github-luna-analysis__finding-meta">
+          {finding.packageName}@{finding.installedVersion}
+        </span>
+      </div>
+      <p className="github-luna-analysis__finding-meta">
+        {finding.manifest} · исправление: {fixed ?? 'не сообщено'}
+      </p>
+      {finding.summary ? <p className="github-luna-analysis__finding-summary">{finding.summary}</p> : null}
+    </div>
+  );
+}
+
+function selectedFinding(report: GitHubSourceReport, findingId: string) {
+  const advisory = /^advisory-(\d+)$/.exec(findingId);
+  return advisory ? report.vulnerabilities.findings[Number(advisory[1]) - 1] : undefined;
+}
+
+function lunaCitation(report: GitHubSourceReport, findingId: string) {
   const advisory = /^advisory-(\d+)$/.exec(findingId);
   if (advisory) {
-    const finding = report.vulnerabilities.findings[Number(advisory[1]) - 1];
+    const position = Number(advisory[1]) - 1;
+    const finding = report.vulnerabilities.findings[position];
     return finding
-      ? `${finding.id} · ${finding.packageName}@${finding.installedVersion} · ${finding.severity}`
-      : findingId;
+      ? {
+          label: `${finding.id} · ${finding.packageName}@${finding.installedVersion} · ${finding.severity}`,
+          severity: finding.severity,
+          navigation: { index: position, check: undefined } as const,
+        }
+      : { label: findingId, severity: null, navigation: null };
   }
   const secret = /^secret-(\d+)$/.exec(findingId);
   if (secret) {
-    const finding = report.secrets.findings[Number(secret[1]) - 1];
-    return finding ? `${finding.ruleId} · ${finding.path ?? 'файл не указан'}${finding.line ? `:${finding.line}` : ''}` : findingId;
+    const index = Number(secret[1]) - 1;
+    const finding = report.secrets.findings[index];
+    return {
+      label: finding
+        ? `${finding.ruleId} · ${finding.path ?? 'файл не указан'}${finding.line ? `:${finding.line}` : ''}`
+        : findingId,
+      severity: null,
+      navigation: finding ? ({ index, check: 'secrets' } as const) : null,
+    };
   }
   const config = /^config-(\d+)$/.exec(findingId);
   if (config) {
-    const finding = report.configuration.findings[Number(config[1]) - 1];
-    return finding ? `${finding.ruleId} · ${finding.path ?? 'файл не указан'}${finding.line ? `:${finding.line}` : ''}` : findingId;
+    const index = Number(config[1]) - 1;
+    const finding = report.configuration.findings[index];
+    return {
+      label: finding
+        ? `${finding.ruleId} · ${finding.path ?? 'файл не указан'}${finding.line ? `:${finding.line}` : ''}`
+        : findingId,
+      severity: null,
+      navigation: finding ? ({ index, check: 'configuration' } as const) : null,
+    };
   }
-  return findingId;
+  return { label: findingId, severity: null, navigation: null };
 }
 
 type FindingProps = Pick<Props, 'report' | 'scanId' | 'scope' | 'transport'> & {
@@ -147,6 +293,7 @@ type FindingProps = Pick<Props, 'report' | 'scanId' | 'scope' | 'transport'> & {
   sent: ReadonlySet<string>;
   onSend: (attempt: string) => void;
   onShowFinding?: () => void;
+  onRevealFinding?: (index: number, check?: 'secrets' | 'configuration') => void;
 };
 
 function LunaFinding({
@@ -160,6 +307,7 @@ function LunaFinding({
   sent,
   onSend,
   onShowFinding,
+  onRevealFinding,
 }: FindingProps) {
   const client = useQueryClient();
   const budgetId = useId();
@@ -213,6 +361,10 @@ function LunaFinding({
     (showSubmit || context.estimateMicros !== null || context.remainingMicros !== null)
       ? context
       : null;
+  const lookupNotice =
+    !lookup.isFetching && lookup.isError
+      ? requestError(lookup.error, 'Не удалось загрузить условия запроса.')
+      : null;
   const notice =
     context && context.admission !== 'fits'
       ? admissionMessages[context.admission]
@@ -220,7 +372,10 @@ function LunaFinding({
         ? 'Объяснение не получено.'
         : context && terms === null
           ? 'Условия запроса не подтверждены.'
-          : null;
+          : lookupNotice;
+  const citations = explanation ? explanation.map((_, position) => context?.citations?.[position] ?? []) : [];
+  const sourceCount = new Set(citations.flat()).size;
+  const finding = selectedFinding(report, findingId);
   useErrorToast(
     sendError ?? (lookup.error ? requestError(lookup.error, 'Не удалось загрузить условия запроса.') : null),
   );
@@ -276,11 +431,16 @@ function LunaFinding({
       if (!current()) return;
       client.setQueryData<GitHubLunaContext>(queryKey, (previous) =>
         previous?.reportVersion === reportVersion && previous.policyVersion === policyVersion
-          ? { ...previous, admission: 'already-sent', explanation: reply.explanation,
+          ? {
+              ...previous,
+              admission: 'already-sent',
+              explanation: reply.explanation,
               ...(reply.citations ? { citations: reply.citations } : {}),
               ...(reply.findingCount !== undefined && reply.findingCount !== null
-                ? { findingCount: reply.findingCount } : {}),
-              ...(reply.selection ? { selection: reply.selection } : {}) }
+                ? { findingCount: reply.findingCount }
+                : {}),
+              ...(reply.selection ? { selection: reply.selection } : {}),
+            }
           : previous,
       );
     } catch (error) {
@@ -297,79 +457,74 @@ function LunaFinding({
 
   return (
     <>
-      {showSubmit ? (
-        <ScanInfoDialog
-          title="Условия запроса Luna"
-          triggerLabel="Условия запроса"
-          description="Платный запрос в ModuleAPI."
-          onCloseAutoFocus={(event) => {
-            // A reply can remove the open terms along with their trigger.
-            const target = explanationHeading.current ?? deliveryStatus.current;
-            if (!target || target.ownerDocument.activeElement !== target.ownerDocument.body) return;
-            event.preventDefault();
-            target.focus({ preventScroll: true });
-          }}
-        >
-          <div className="mt-3 space-y-3">
-            <p>
-              {fullReport
-                ? 'Идентификаторы и серьёзность всех advisories, имена и версии пакетов, краткие описания уязвимостей от сканера, правила и номера строк находок секретов и конфигурации, охват проверки и идентификаторы отчёта. Без исходного кода, ссылок, путей и содержимого файлов. Условия хранения неизвестны.'
-                : 'ID уязвимости, её серьёзность, наличие версии с исправлением, охват проверки и идентификаторы отчёта. Без исходного кода, ссылок, путей, имён и версий пакетов. Условия хранения неизвестны.'}
-            </p>
-            <AgreementLink />
-          </div>
-        </ScanInfoDialog>
-      ) : null}
-      {lookup.isFetching && !sending ? <p role="status">Загружаем условия…</p> : null}
-      {budget ? (
-        <dl id={budgetId} className="github-luna-analysis__budget">
-          <div>
-            <dt>Оценка стоимости</dt>
-            <dd>
-              {budget.estimateMicros === null ? 'Недоступна' : `До ${formatBudgetUsd(budget.estimateMicros)}`}
-            </dd>
-          </div>
-          <div>
-            <dt>Остаток бюджета</dt>
-            <dd>
-              {budget.remainingMicros === null ? 'Недоступен' : formatBudgetUsd(budget.remainingMicros)}
-            </dd>
-          </div>
-        </dl>
+      {finding ? <FindingSource finding={finding} /> : null}
+      {lookup.isFetching && !sending ? (
+        <p role="status" className="github-luna-analysis__loading">
+          <LoaderCircle size={16} aria-hidden="true" />
+          Загружаем условия…
+        </p>
       ) : null}
       {explanation ? (
-        <div className="github-luna-analysis__explanation">
-          <div className="github-luna-analysis__explanation-heading">
-            <h3 ref={explanationHeading} tabIndex={-1}>
-              Сохранённое объяснение
-            </h3>
+        <div className="github-luna-analysis__saved">
+          <div className="github-luna-analysis__saved-head">
+            <div className="github-luna-analysis__saved-titles">
+              <h3 ref={explanationHeading} tabIndex={-1}>
+                Сохранённое объяснение
+              </h3>
+              <p className="github-luna-analysis__saved-meta">
+                {countLabel(explanation.length, 'пункт', 'пункта', 'пунктов')}
+                {sourceCount ? ` · ${countLabel(sourceCount, 'источник', 'источника', 'источников')}` : null}
+              </p>
+            </div>
             {onShowFinding ? (
               <Button type="button" variant="secondary" onClick={onShowFinding}>
                 К находке
               </Button>
             ) : null}
           </div>
-          {fullReport && context?.findingCount != null ? (
+          {fullReport && context?.selection && context.selection.omittedFindings > 0 ? (
             <p className="github-luna-analysis__selection-count">
-              Находок в отчёте: {context.findingCount}.
-              {context.selection
-                ? ` В разборе: ${context.selection.selectedFindings}; не включено: ${context.selection.omittedFindings}.`
-                : null}
+              В разборе: {context.selection.selectedFindings}. Не включено: {context.selection.omittedFindings}.
             </p>
           ) : null}
-          <ol>
+          <ol className="github-luna-analysis__points">
             {explanation.map((text, position) => {
-              const citations = context?.citations?.[position] ?? [];
+              const pointCitations = citations[position] ?? [];
               return (
-                <li key={position}>
-                  <p>{text}</p>
-                  {citations.length ? (
-                    <ul className="github-luna-analysis__citations" aria-label="Ссылки на находки">
-                      {citations.map((id) => (
-                        <li key={id}>{lunaSourceLabel(report, id)}</li>
-                      ))}
-                    </ul>
-                  ) : null}
+                <li className="github-luna-analysis__point" key={position}>
+                  <span className="github-luna-analysis__point-index" aria-hidden="true">
+                    {position + 1}
+                  </span>
+                  <div className="github-luna-analysis__point-body">
+                    <p>{text}</p>
+                    {pointCitations.length ? (
+                      <ul className="github-luna-analysis__citations" aria-label="Ссылки на находки">
+                        {pointCitations.map((id) => {
+                          const citation = lunaCitation(report, id);
+                          const navigation = citation.navigation;
+                          return (
+                            <li
+                              key={id}
+                              className="github-luna-analysis__citation"
+                              data-severity={citation.severity ?? undefined}
+                            >
+                              {citation.label}
+                              {onRevealFinding && navigation ? (
+                                <button
+                                  type="button"
+                                  className="github-luna-analysis__citation-jump"
+                                  aria-label={`К находке: ${citation.label}`}
+                                  onClick={() => onRevealFinding(navigation.index, navigation.check)}
+                                >
+                                  <ArrowUpRight size={13} aria-hidden="true" />
+                                </button>
+                              ) : null}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}
@@ -377,12 +532,53 @@ function LunaFinding({
         </div>
       ) : null}
       {!explanation && !sending && notice ? (
-        <p ref={deliveryStatus} role="status" tabIndex={-1}>
+        <p ref={deliveryStatus} role="status" tabIndex={-1} className="github-luna-analysis__notice">
           {notice}
         </p>
       ) : null}
       {showSubmit ? (
-        <>
+        <div className="github-luna-analysis__actions">
+          <div className="github-luna-analysis__offer">
+            <ScanInfoDialog
+              title="Условия запроса Luna"
+              triggerLabel="Условия запроса"
+              description="Платный запрос в ModuleAPI."
+              onCloseAutoFocus={(event) => {
+                // A reply can remove the open terms along with their trigger.
+                const target = explanationHeading.current ?? deliveryStatus.current;
+                if (!target || target.ownerDocument.activeElement !== target.ownerDocument.body) return;
+                event.preventDefault();
+                target.focus({ preventScroll: true });
+              }}
+            >
+              <div className="mt-3 space-y-3">
+                <p>
+                  {fullReport
+                    ? 'Идентификаторы и серьёзность всех advisories, имена и версии пакетов, краткие описания уязвимостей от сканера, правила и номера строк находок секретов и конфигурации, охват проверки и идентификаторы отчёта. Без исходного кода, ссылок, путей и содержимого файлов. Условия хранения неизвестны.'
+                    : 'ID уязвимости, её серьёзность, наличие версии с исправлением, охват проверки и идентификаторы отчёта. Без исходного кода, ссылок, путей, имён и версий пакетов. Условия хранения неизвестны.'}
+                </p>
+                <AgreementLink />
+              </div>
+            </ScanInfoDialog>
+            {budget ? (
+              <dl id={budgetId} className="github-luna-analysis__budget">
+                <div>
+                  <dt>Оценка стоимости</dt>
+                  <dd>
+                    {budget.estimateMicros === null
+                      ? 'Недоступна'
+                      : `До ${formatBudgetUsd(budget.estimateMicros)}`}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Остаток бюджета</dt>
+                  <dd>
+                    {budget.remainingMicros === null ? 'Недоступен' : formatBudgetUsd(budget.remainingMicros)}
+                  </dd>
+                </div>
+              </dl>
+            ) : null}
+          </div>
           <label className="github-scans__consent">
             <input
               type="checkbox"
@@ -404,7 +600,7 @@ function LunaFinding({
           >
             {sending ? 'Ждём ответ…' : 'Запросить объяснение'}
           </GuardedButton>
-        </>
+        </div>
       ) : null}
       <InlineStatus className="sr-only">{sending ? 'Ждём ответ Luna…' : ''}</InlineStatus>
     </>

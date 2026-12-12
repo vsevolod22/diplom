@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
+import { ListboxMotion } from '@/shared/ui/fields/ListboxMotion';
 import { tagFromReference, validDiscoveryQuery } from '../../model/imageSelection';
 import type { ScanImageDiscoveryProps } from '../../model/viewTypes';
 import type { ImageSuggestion } from '../../scanCreateSchema';
@@ -170,7 +171,15 @@ export function ScanImageDiscovery({
         />
         <ChevronDown className="scan-image-discovery__chevron" size={18} aria-hidden="true" />
       </div>
-      {expanded ? <ul ref={list} id={listId} className="scan-image-discovery__options" role="listbox" aria-label={label} tabIndex={-1}>
+      <ListboxMotion
+        open={expanded}
+        ref={list}
+        id={listId}
+        className="scan-image-discovery__options"
+        role="listbox"
+        aria-label={label}
+        tabIndex={-1}
+      >
         {options.map((option, index) => {
           const selected = !!option.target && option.id === imageReference;
           return <li key={option.id} id={optionId(index)} role="option" aria-selected={selected}
@@ -181,7 +190,7 @@ export function ScanImageDiscovery({
             {selected ? <Check size={18} aria-hidden="true" /> : null}
           </li>;
         })}
-      </ul> : null}
+      </ListboxMotion>
       {!demo ? <p id="image-search-help">{!repository ? 'От двух символов.'
         : invalid ? 'До 64 символов: латиница, цифры, точка, дефис и подчёркивание.'
           : 'Регистр тега важен.'}</p> : null}

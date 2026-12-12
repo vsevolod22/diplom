@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useRef } from 'react';
 import { Button } from '@/shared/ui/actions/Button';
-
+import './scan-filter-sheet.css';
 
 type Props = { cveValue?: 'cve' | 'vulnerability'; filter: string; onFilterChange: (filter: string) => void };
 

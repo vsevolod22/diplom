@@ -6,13 +6,14 @@ import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { reportCoverageIds } from '@/features/scans/report/navigation';
 import { HomeReportTrace } from '../HomeFinalMotion/HomeFinalMotion';
 import { DEMO_REPORT_PATH } from '../../homePaths';
+import './HomeReportGuide.css';
 
 const reportGuide = [
   {
     number: '01',
     title: 'Что нашли',
     result: '1 возможный секрет',
-    description: 'Поиск отметил одно совпадение. Значение скрыто: по отчёту нельзя сказать, работает ли этот ключ или пароль.',
+    description: 'Сканер отметил строку, похожую на секрет. Откройте находку и проверьте, для чего эта строка нужна в сборке.',
     anchor: `#${reportSourceTargets.secret}`,
     link: 'К находке',
   },
@@ -20,7 +21,7 @@ const reportGuide = [
     number: '02',
     title: 'Что не удалось проверить',
     result: '2 проверки без результата',
-    description: 'Сканер уязвимостей недоступен, а список пакетов не удалось собрать. «Не проверено» не означает «находок нет».',
+    description: 'Сканер уязвимостей недоступен, а список пакетов собрать не удалось. «Не проверено» не значит, что находок нет.',
     anchor: `#${reportCoverageIds.heading}`,
     link: 'К покрытию проверки',
   },
@@ -38,12 +39,12 @@ export function HomeReportGuide({ reducedMotion }: { reducedMotion: boolean }) {
   return (
     <section className="home__report-guide home__container" aria-labelledby="report-guide-title">
       <div className="home__report-intro">
-        <p className="home__section-kicker">/ 03 — ОТЧЁТ</p>
+        <p className="home__section-kicker">/ 03 — ПРИМЕР ОТЧЁТА</p>
         <h2 id="report-guide-title">
           КАК ЧИТАТЬ <span>ОТЧЁТ.</span>
         </h2>
         <p className="home__report-note">
-          Пример: <code translate="no">alpine:latest</code>
+          Демо: <code translate="no">alpine:latest</code>. Нажмите на раздел, чтобы увидеть подробности.
         </p>
         <Link className="home__report-link" to={DEMO_REPORT_PATH}>
           Открыть отчёт <ArrowUpRight size={16} aria-hidden="true" />

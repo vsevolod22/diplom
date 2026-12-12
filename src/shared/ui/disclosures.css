@@ -1,0 +1,36 @@
+/* Keep native disclosure semantics. Programmatic jumps need the final height immediately. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports selector(details::details-content) and (transition-behavior: allow-discrete) {
+    details:not([data-contents-jump])::details-content {
+      opacity: 0;
+      transition:
+        opacity 200ms ease,
+        content-visibility 200ms allow-discrete;
+    }
+
+    details:not([data-contents-jump])[open]::details-content {
+      opacity: 1;
+    }
+
+    @supports (interpolate-size: allow-keywords) {
+      details:not([data-contents-jump])::details-content {
+        interpolate-size: allow-keywords;
+        block-size: 0;
+        overflow: clip;
+        /* Share timing with older scoped rules that animate the same pseudo-element. */
+        transition:
+          block-size 200ms ease,
+          opacity 200ms ease,
+          content-visibility 200ms allow-discrete,
+          overflow 0s var(--disclosure-unclip, 0s) allow-discrete !important;
+      }
+
+      details:not([data-contents-jump])[open]::details-content {
+        block-size: auto;
+        /* Clip during expansion only, so focus outlines remain visible afterwards. */
+        --disclosure-unclip: 200ms;
+        overflow: visible !important;
+      }
+    }
+  }
+}

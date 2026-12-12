@@ -2,6 +2,7 @@
   display: grid;
   gap: 16px;
   min-width: 0;
+  padding-bottom: 32px;
 }
 
 .workspace-loading__status {
@@ -129,17 +130,7 @@
   background: #29263c;
 }
 
-.workspace-shell {
-  min-height: 100%;
-  background: #0b0c11;
-  color: #faf8ff;
-}
-
-.workspace-shell__header {
-  border-bottom: 1px solid #ffffff21;
-}
-
-.workspace-shell[data-history] .workspace-loading__heading {
+.workspace-loading[data-history] .workspace-loading__heading {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
@@ -151,181 +142,14 @@
 }
 
 @media (max-width: 760px) {
-  .workspace-shell[data-history] .workspace-loading__heading {
+  .workspace-loading[data-history] .workspace-loading__heading {
     min-height: 126px;
     padding: 16px;
     border-radius: 16px;
   }
 }
 
-.workspace-shell__top {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  width: min(calc(100% - 64px), 1200px);
-  min-height: 72px;
-  margin-inline: auto;
-}
-
-.workspace-shell__identity {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-}
-
-.workspace-shell__mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-}
-
-.workspace-shell__brand {
-  width: 92px;
-  height: 16px;
-  border-radius: 4px;
-}
-
-.workspace-shell__badge {
-  width: 38px;
-  height: 18px;
-  border-radius: 999px;
-}
-
-.workspace-shell__tabs {
-  display: flex;
-  gap: 4px;
-}
-
-.workspace-shell__tab {
-  width: 118px;
-  height: 36px;
-  border-radius: 8px 8px 0 0;
-}
-
-.workspace-shell__account {
-  display: flex;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.workspace-shell__account-item {
-  width: 70px;
-  height: 32px;
-  border-radius: 8px;
-}
-
-.workspace-shell__account-item--wide {
-  width: 58px;
-}
-
-.workspace-shell__stage {
-  padding: 24px 0 80px;
-}
-
-.workspace-shell__content {
-  display: grid;
-  gap: 24px;
-  width: min(calc(100% - 64px), 1200px);
-  margin-inline: auto;
-}
-
-.workspace-shell
-  :is(
-    .workspace-shell__mark,
-    .workspace-shell__brand,
-    .workspace-shell__badge,
-    .workspace-shell__tab,
-    .workspace-shell__account-item
-  ) {
-  background: #29263c;
-}
-
-@media (max-width: 1023px) {
-  .workspace-shell__top,
-  .workspace-shell__content {
-    width: calc(100% - 48px);
-  }
-}
-
-@media (max-width: 767px) {
-  .workspace-shell__top {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      'identity account'
-      'tabs tabs';
-    gap: 4px 12px;
-    min-height: 0;
-    padding-block: 8px 0;
-  }
-
-  .workspace-shell__identity {
-    grid-area: identity;
-  }
-
-  .workspace-shell__tabs {
-    grid-area: tabs;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px;
-    padding-top: 8px;
-  }
-
-  .workspace-shell__tab {
-    width: 100%;
-  }
-
-  .workspace-shell__account {
-    grid-area: account;
-  }
-
-  .workspace-shell__stage {
-    padding-top: 20px;
-  }
-
-  .workspace-shell__content {
-    gap: 20px;
-  }
-}
-
-@media (max-width: 639px) {
-  .workspace-shell__top,
-  .workspace-shell__content {
-    width: calc(100% - 32px);
-  }
-}
-
 @media (max-width: 479px) {
-  .workspace-shell__top {
-    gap: 4px 8px;
-  }
-
-  .workspace-shell__identity {
-    gap: 6px;
-  }
-
-  .workspace-shell__mark {
-    width: 26px;
-    height: 26px;
-  }
-
-  .workspace-shell__brand {
-    width: 72px;
-  }
-
-  .workspace-shell__badge {
-    width: 30px;
-  }
-
-  .workspace-shell__account-item {
-    width: 50px;
-  }
-
-  .workspace-shell__account-item--wide {
-    width: 44px;
-  }
-
   .workspace-loading__heading {
     align-items: flex-start;
     flex-direction: column;

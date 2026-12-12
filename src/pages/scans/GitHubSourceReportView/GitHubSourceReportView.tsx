@@ -17,7 +17,7 @@ type IndexedAdvisory = { item: Advisory; originalIndex: number };
 type Severity = Advisory['severity'];
 type CheckOutcome = GitHubSourceReport['dependencies']['outcome'];
 type AdvisoryFilters = { search: string; severity: Severity | ''; packageName: string };
-type FindingReveal = { index: number };
+export type FindingReveal = { index: number; check?: GitHubStaticCheck };
 type AdvisoryView = { filters: AdvisoryFilters; page: number; lastReveal: FindingReveal | null };
 
 const severityLabels = {
@@ -70,7 +70,7 @@ function ReportRows<T>({
   pageIndex: number;
   onPageChange: (page: number) => void;
   rowKey?: (item: T) => Key;
-  renderRow: (item: T) => ReactNode;
+  renderRow: (item: T, index: number) => ReactNode;
 }) {
   const previousButton = useRef<HTMLButtonElement>(null);
   const nextButton = useRef<HTMLButtonElement>(null);
@@ -109,7 +109,7 @@ function ReportRows<T>({
       </p>
       <ul className="github-source-report__rows" aria-label={label}>
         {rows.slice(start, end).map((item, offset) => (
-          <li key={rowKey?.(item) ?? start + offset}>{renderRow(item)}</li>
+          <li key={rowKey?.(item) ?? start + offset}>{renderRow(item, start + offset)}</li>
         ))}
       </ul>
       {pageCount > 1 ? (
@@ -209,7 +209,15 @@ function ReportCoverage({ report }: { report: GitHubSourceReport }) {
   );
 }
 
-function AdvisoryRow({ item, commitUrl, focusRef }: { item: Advisory; commitUrl: string; focusRef?: Ref<HTMLDivElement> }) {
+function AdvisoryRow({
+  item,
+  commitUrl,
+  focusRef,
+}: {
+  item: Advisory;
+  commitUrl: string;
+  focusRef?: Ref<HTMLDivElement>;
+}) {
   const reference = githubAdvisoryReference(item.id);
   const fix = item.fixedVersions?.join(', ') ?? item.fixedVersion;
   const advice = gitHubVulnerabilityAdvice(item, commitUrl);
@@ -235,7 +243,7 @@ function AdvisoryRow({ item, commitUrl, focusRef }: { item: Advisory; commitUrl:
           <span className="github-source-report__muted">Версия с исправлением не указана</span>
         ) : (
           <span>
-              Версия по данным сканера: <code>{fix}</code>
+            Версия по данным сканера: <code>{fix}</code>
           </span>
         )}
       </div>
@@ -304,10 +312,31 @@ function Dependencies({ result }: { result: GitHubSourceReport['dependencies'] }
   );
 }
 
-function StaticFindings({ report, check }: { report: GitHubSourceReport; check: GitHubStaticCheck }) {
+function StaticFindings({
+  report,
+  check,
+  reveal,
+}: {
+  report: GitHubSourceReport;
+  check: GitHubStaticCheck;
+  reveal: FindingReveal | null;
+}) {
   const headingId = useId();
-  const [page, setPage] = useState(0);
+  const [view, setView] = useState<{ page: number; lastReveal: FindingReveal | null }>({
+    page: 0,
+    lastReveal: null,
+  });
+  const target = useRef<HTMLDivElement>(null);
   const result = report[check];
+  if (reveal !== view.lastReveal) {
+    setView({
+      lastReveal: reveal,
+      page: reveal && result.findings[reveal.index] ? Math.floor(reveal.index / PAGE_SIZE) : view.page,
+    });
+  }
+  useLayoutEffect(() => {
+    if (reveal) target.current?.focus();
+  }, [reveal]);
   const isSecretCheck = check === 'secrets';
   if (result.findings.length === 0) return null;
 
@@ -323,15 +352,19 @@ function StaticFindings({ report, check }: { report: GitHubSourceReport; check: 
       <ReportRows
         rows={result.findings}
         label={isSecretCheck ? 'Возможные секреты' : 'Находки конфигурации'}
-        pageIndex={page}
-        onPageChange={setPage}
-        renderRow={(item) => {
+        pageIndex={view.page}
+        onPageChange={(page) => setView((current) => ({ ...current, page }))}
+        renderRow={(item, index) => {
           const advice = gitHubStaticAdvice(check, item);
           return (
-            <>
+            <div
+              className="github-source-report__static"
+              tabIndex={-1}
+              ref={reveal?.index === index ? target : undefined}
+            >
               <strong>{advice.title}</strong>
               <FindingAdviceDetails advice={advice} />
-            </>
+            </div>
           );
         }}
       />
@@ -401,7 +434,9 @@ export function GitHubSourceReportView({
 
   // A new signal is a single navigation action, even when it targets the same stored index again.
   if (revealFinding !== view.lastReveal) {
-    const position = ranked.findIndex(({ originalIndex }) => originalIndex === revealFinding?.index);
+    const position = revealFinding?.check
+      ? -1
+      : ranked.findIndex(({ originalIndex }) => originalIndex === revealFinding?.index);
     setView(
       position < 0
         ? { ...view, lastReveal: revealFinding }
@@ -410,7 +445,7 @@ export function GitHubSourceReportView({
   }
 
   useLayoutEffect(() => {
-    if (revealFinding) revealedRow.current?.focus();
+    if (revealFinding && !revealFinding.check) revealedRow.current?.focus();
   }, [revealFinding]);
 
   const search = filters.search.trim().toLowerCase();
@@ -508,7 +543,9 @@ export function GitHubSourceReportView({
                 id={severityId}
                 value={severity}
                 options={severityOptions}
-                onValueChange={(value) => changeFilters({ ...filters, severity: value as AdvisoryFilters['severity'] })}
+                onValueChange={(value) =>
+                  changeFilters({ ...filters, severity: value as AdvisoryFilters['severity'] })
+                }
               />
             </div>
             <label className="github-source-report__field">
@@ -537,8 +574,16 @@ export function GitHubSourceReportView({
           />
         </section>
       ) : null}
-      <StaticFindings report={report} check="secrets" />
-      <StaticFindings report={report} check="configuration" />
+      <StaticFindings
+        report={report}
+        check="secrets"
+        reveal={revealFinding?.check === 'secrets' ? revealFinding : null}
+      />
+      <StaticFindings
+        report={report}
+        check="configuration"
+        reveal={revealFinding?.check === 'configuration' ? revealFinding : null}
+      />
       <Dependencies result={report.dependencies} />
     </section>
   );
