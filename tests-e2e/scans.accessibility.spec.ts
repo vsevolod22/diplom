@@ -833,11 +833,13 @@ for (const width of [320, 1280]) {
 
       const report = page.locator('.home__report-list');
       const exposure = page.locator('.home__report-exposure-track');
-      const reportStart = await scrollAt(report, 0.82);
-      await scrollLanding(page, reportStart);
-      await expect.poll(() => transformOffset(exposure, 'm42')).toBeCloseTo(0, 0);
-      await scrollLanding(page, reportStart + 180);
-      await expect.poll(() => transformOffset(exposure, 'm42')).toBeGreaterThan(45);
+      if (await page.locator('.home__hero a[href="/scans/github"]').count()) {
+        const reportStart = await scrollAt(report, 0.82);
+        await scrollLanding(page, reportStart);
+        await expect.poll(() => transformOffset(exposure, 'm42')).toBeCloseTo(0, 0);
+        await scrollLanding(page, reportStart + 180);
+        await expect.poll(() => transformOffset(exposure, 'm42')).toBeGreaterThan(45);
+      }
 
       const outro = page.locator('.home__outro');
       const lens = page.locator('.home__lens-aperture-track');
@@ -1194,30 +1196,29 @@ for (const motion of ['reduce', 'no-preference'] as const) {
   });
 }
 
-test('landing: the demo excerpt expands from the keyboard and links to its report sections', async ({ page }) => {
+test('landing: GitHub checks expand from the keyboard and link to commit scanning', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
-  const guide = page.getByRole('region', { name: 'КАК ЧИТАТЬ ОТЧЁТ.' });
-  const finding = guide.getByRole('button', { name: /Что нашли.*1 возможный секрет/ });
-  const coverage = guide.getByRole('button', { name: /Что не удалось проверить.*2 проверки без результата/ });
-  await expect(finding).toHaveAttribute('aria-expanded', 'true');
-  await finding.focus();
+  await expect(page.locator('.home__hero')).toBeVisible();
+  const guide = page.getByRole('region', { name: /Проверка до сборки/i });
+  if (!(await page.locator('.home__hero a[href="/scans/github"]').count())) {
+    await expect(guide).toHaveCount(0);
+    return;
+  }
+  const rights = guide.getByRole('button', { name: /Права контейнера/ });
+  const packages = guide.getByRole('button', { name: /Уязвимые зависимости/ });
+  await expect(rights).toHaveAttribute('aria-expanded', 'true');
+  await rights.focus();
   await page.keyboard.press('ArrowDown');
-  await expectFocusRing(coverage);
+  await expectFocusRing(packages);
   await page.keyboard.press('Enter');
-  await expect(coverage).toHaveAttribute('aria-expanded', 'true');
-  await expect(finding).toHaveAttribute('aria-expanded', 'true');
-  await expect(guide.getByText(/не означает «находок нет»/)).toBeVisible();
+  await expect(packages).toHaveAttribute('aria-expanded', 'true');
+  await expect(rights).toHaveAttribute('aria-expanded', 'true');
+  await expect(guide.getByText(/версии JavaScript-пакетов/)).toBeVisible();
   await expectNoOverflow(page, 320);
   await expectStill(guide);
-  await guide.getByRole('link', { name: 'К покрытию проверки' }).click();
-  await expect(page).toHaveURL(`${demoReportPath}#report-coverage-heading`);
-  await expect(page.getByRole('heading', { name: 'Границы отчёта' })).toBeFocused();
-  await page.goBack();
-  await page.getByRole('link', { name: 'К находке', exact: true }).click();
-  await expect(page).toHaveURL(`${demoReportPath}#scan-report-secrets`);
-  await expect(page.locator('#scan-report-secrets-heading')).toBeFocused();
+  await expect(guide.getByRole('link', { name: 'Проверить коммит' })).toHaveAttribute('href', '/scans/github');
 });
 
 for (const width of [320, 1280]) {

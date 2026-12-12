@@ -1,34 +1,93 @@
-import { ArrowUpRight, GitCommitHorizontal } from 'lucide-react';
+import * as Accordion from '@radix-ui/react-accordion';
+import { ArrowUpRight, Plus } from 'lucide-react';
+import { useRef } from 'react';
 import { Link } from 'react-router-dom';
+import { HomeReportTrace } from '../HomeFinalMotion/HomeFinalMotion';
+import type { HomeMotionProps } from '../../homeMotion';
 import './HomeGitHub.css';
 
-export function HomeGitHub() {
+const checks = [
+  {
+    number: '01',
+    title: 'Права контейнера',
+    subtitle: 'Dockerfile и Compose',
+    description: (
+      <>
+        <p>В этом примере из <code>compose.yaml</code> веб-сервер получает доступ к устройствам хоста:</p>
+        <pre><code>{'services:\n  web:\n    image: nginx:alpine\n'}<mark>{'    privileged: true'}</mark></code></pre>
+        <p>Если nginx просто раздаёт файлы, четвёртую строку можно убрать.</p>
+      </>
+    ),
+  },
+  {
+    number: '02',
+    title: 'Уязвимые зависимости',
+    subtitle: 'npm, pnpm, Yarn и Bun',
+    description: (
+      <p>
+        Сверяем версии JavaScript-пакетов из lock-файлов с базой уязвимостей.
+        В отчёте указываем название пакета, его версию и идентификатор уязвимости.
+      </p>
+    ),
+  },
+  {
+    number: '03',
+    title: 'Ключи и токены',
+    subtitle: 'GitHub, Stripe и закрытые ключи',
+    description: (
+      <p>
+        Ищем в файлах строки, похожие на секреты. В отчёте показываем номер строки,
+        но скрываем само значение. Если ключ действующий, отзовите его.
+      </p>
+    ),
+  },
+];
+
+export function HomeGitHub({ reducedMotion }: HomeMotionProps) {
+  const reportListRef = useRef<HTMLOListElement>(null);
+
   return (
-    <section className="home-github home__container" aria-labelledby="github-title">
-      <div>
-        <p className="home__section-kicker">GITHUB</p>
-        <h2 id="github-title">Проверка до сборки</h2>
-        <p className="home-github__lead">
-          Вставьте ссылку на коммит публичного репозитория GitHub. Мы проверим
-          JavaScript-зависимости на известные уязвимости, поищем ключи и токены в файлах
-          и покажем, где в Dockerfile или Compose заданы лишние права.
+    <section className="home-github home__report-guide home__container" aria-labelledby="github-title">
+      <div className="home__report-intro">
+        <p className="home__section-kicker">/ 03 — GITHUB</p>
+        <h2 id="github-title">
+          ПРОВЕРКА <span>ДО СБОРКИ</span>
+        </h2>
+        <p className="home__report-note">
+          Вставьте ссылку на коммит публичного репозитория GitHub. Собирать образ для проверки не нужно.
         </p>
-        <Link className="home__button home__button--outline" to="/scans/github">
-          Проверить коммит <ArrowUpRight size={18} aria-hidden="true" />
+        <Link className="home__report-link" to="/scans/github">
+          Проверить коммит <ArrowUpRight size={16} aria-hidden="true" />
         </Link>
       </div>
-      <figure className="home-github__example">
-        <figcaption>
-          <GitCommitHorizontal aria-hidden="true" size={22} />
-          Пример · compose.yaml
-        </figcaption>
-        <pre><code>{'services:\n  web:\n    image: nginx:alpine\n'}<mark>{'    privileged: true'}</mark></code></pre>
-        <p>
-          <strong>Строка 4 · Лишние права</strong>
-          Контейнер получит доступ к устройствам хоста. Если nginx просто раздаёт
-          файлы, эту строку можно убрать.
-        </p>
-      </figure>
+      <div className="home__report-track">
+        <Accordion.Root type="multiple" defaultValue={[checks[0].number]} asChild>
+          <ol className="home__report-list" role="list" ref={reportListRef}>
+            {checks.map(({ number, title, subtitle, description }) => (
+              <Accordion.Item className="home__report-row" value={number} key={number} asChild>
+                <li>
+                  <Accordion.Header asChild>
+                    <h3>
+                      <Accordion.Trigger className="home__report-trigger">
+                        <span className="home__report-number" aria-hidden="true">{number} /</span>
+                        <span className="home__report-label">
+                          <span>{title}</span>
+                          <span className="home__report-result">{subtitle}</span>
+                        </span>
+                        <Plus className="home__report-icon" size={20} aria-hidden="true" />
+                      </Accordion.Trigger>
+                    </h3>
+                  </Accordion.Header>
+                  <Accordion.Content className="home__report-content">
+                    {description}
+                  </Accordion.Content>
+                </li>
+              </Accordion.Item>
+            ))}
+          </ol>
+        </Accordion.Root>
+        <HomeReportTrace target={reportListRef} reducedMotion={reducedMotion} />
+      </div>
     </section>
   );
 }

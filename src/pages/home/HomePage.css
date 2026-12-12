@@ -812,13 +812,6 @@ html:has(.home) {
   .home__report-icon {
     transition: transform 180ms ease-out;
   }
-  .home__report-content[data-state='open'] {
-    animation: home-report-open 200ms ease-out both;
-  }
-  @keyframes home-report-open {
-    from { opacity: 0; transform: translateY(-5px); }
-    to { opacity: 1; transform: none; }
-  }
 }
 @media (max-width: 850px) {
   .home__report-guide {

@@ -4,11 +4,10 @@ import { HomeHero } from './ui/HomeHero/HomeHero';
 import { useHomeReducedMotion } from './homeMotion';
 
 // Keep the landing stylesheet order as sections acquire their own imports.
-import { HomeReportGuide } from './ui/HomeReportGuide/HomeReportGuide';
+import { HomeGitHub } from './ui/HomeGitHub/HomeGitHub';
 import { HomePrimer } from './ui/HomePrimer/HomePrimer';
 import { HomeCases } from './ui/HomeCases/HomeCases';
 import { HomeNextSteps } from './ui/HomeNextSteps/HomeNextSteps';
-import { HomeGitHub } from './ui/HomeGitHub/HomeGitHub';
 import './ui/HomeTextReveal/HomeTextReveal.css';
 import { HomeTicker } from './ui/HomeTicker/HomeTicker';
 import { HomeScanQuestions } from './ui/HomeScanQuestions/HomeScanQuestions';
@@ -18,6 +17,7 @@ import './HomeScanMotion.css';
 
 export function HomePage() {
   const reducedMotion = useHomeReducedMotion();
+  const githubEnabled = import.meta.env.VITE_GITHUB_SCAN_ENABLED === 'true';
 
   return (
     <main className="home" id="home-top" tabIndex={-1}>
@@ -53,16 +53,14 @@ export function HomePage() {
 
       <HomePrimer reducedMotion={reducedMotion} />
 
-      {import.meta.env.VITE_GITHUB_SCAN_ENABLED === 'true' && <HomeGitHub />}
-
       <HomeCases reducedMotion={reducedMotion} />
 
-      <HomeReportGuide reducedMotion={reducedMotion} />
+      {githubEnabled && <HomeGitHub reducedMotion={reducedMotion} />}
 
       <HomeNextSteps reducedMotion={reducedMotion} />
 
       <div className="home__faq home__container" id="faq">
-        <p className="home__section-kicker">/ 04 — ВОПРОСЫ</p>
+        <p className="home__section-kicker">/ {githubEnabled ? '04' : '03'} — ВОПРОСЫ</p>
         <HomeScanQuestions />
       </div>
 

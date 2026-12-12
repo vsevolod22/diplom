@@ -59,7 +59,7 @@ describe('HomePage', () => {
     expect(faq.getByText('Как поделиться результатами?')).toBeVisible();
     expect(faq.getByText('Как сравнить две сборки?')).toBeVisible();
     expect(faq.getByText(/Проверка коммитов GitHub отключена/)).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Проверка до сборки' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /Проверка до сборки/i })).not.toBeInTheDocument();
   });
 
   it('shows Docker Hub and GitHub together in the first screen when GitHub scanning is enabled', () => {
@@ -68,8 +68,8 @@ describe('HomePage', () => {
     const hero = within(screen.getByRole('region', { name: /СВОЙ ОБРАЗ.*ДО ЗАПУСКА/i }));
     expect(hero.getByText(/публичный образ Docker Hub или ссылку на коммит GitHub/)).toBeVisible();
     expect(hero.getByRole('link', { name: 'Проверить коммит GitHub' })).toHaveAttribute('href', '/scans/github');
-    const example = within(screen.getByRole('region', { name: 'Проверка до сборки' }));
-    expect(example.getByText('Пример · compose.yaml')).toBeVisible();
+    const example = within(screen.getByRole('region', { name: /Проверка до сборки/i }));
+    expect(example.getByText('compose.yaml')).toBeVisible();
     expect(example.getByRole('mark')).toHaveTextContent('privileged: true');
     expect(example.getByRole('link', { name: 'Проверить коммит' })).toHaveAttribute('href', '/scans/github');
     const faq = within(screen.getByRole('region', { name: 'Вопросы о проверке' }));
@@ -154,31 +154,25 @@ describe('HomePage', () => {
     expect(steps.getByRole('button', { name: 'Следующий шаг' })).toHaveAttribute('aria-disabled', 'false');
   });
 
-  it('lets readers compare a possible finding, coverage gaps, and image identity in the demo excerpt', async () => {
+  it('shows GitHub checks instead of the demo guide and expands them independently', async () => {
     const user = userEvent.setup();
+    vi.stubEnv('VITE_GITHUB_SCAN_ENABLED', 'true');
     renderHome();
-    const guide = within(screen.getByRole('region', { name: 'КАК ЧИТАТЬ ОТЧЁТ.' }));
-    const finding = guide.getByRole('button', { name: /Что нашли.*1 возможный секрет/ });
-    const coverage = guide.getByRole('button', { name: /Что не удалось проверить.*2 проверки без результата/ });
-    const target = guide.getByRole('button', { name: /Какую сборку проверяли.*Только тег/ });
-    expect(finding).toHaveAttribute('aria-expanded', 'true');
-    expect(coverage).toHaveAttribute('aria-expanded', 'false');
-    expect(target).toHaveAttribute('aria-expanded', 'false');
-    expect(guide.getByText('alpine:latest')).toBeVisible();
-    expect(guide.getByRole('link', { name: 'Открыть отчёт' })).toHaveAttribute('href', '/demo/scans/partial-demo');
-    expect(guide.getByRole('link', { name: 'К находке' })).toHaveAttribute(
-      'href', '/demo/scans/partial-demo#scan-report-secrets',
-    );
-    await user.click(coverage);
-    expect(finding).toHaveAttribute('aria-expanded', 'true');
-    expect(coverage).toHaveAttribute('aria-expanded', 'true');
-    expect(guide.getByText(/«Не проверено» не значит, что находок нет/)).toBeVisible();
-    expect(guide.getByRole('link', { name: 'К покрытию проверки' })).toHaveAttribute(
-      'href', '/demo/scans/partial-demo#report-coverage-heading',
-    );
-    await user.click(target);
-    expect(guide.getByText(/нет подтверждённых дайджеста и платформы/)).toBeVisible();
-    await user.click(coverage);
-    expect(guide.queryByRole('link', { name: 'К покрытию проверки' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /как читать отчёт/i })).not.toBeInTheDocument();
+    const guide = within(screen.getByRole('region', { name: /Проверка до сборки/i }));
+    const rights = guide.getByRole('button', { name: /Права контейнера/ });
+    const packages = guide.getByRole('button', { name: /Уязвимые зависимости/ });
+    const keys = guide.getByRole('button', { name: /Ключи и токены/ });
+    expect(rights).toHaveAttribute('aria-expanded', 'true');
+    expect(packages).toHaveAttribute('aria-expanded', 'false');
+    expect(keys).toHaveAttribute('aria-expanded', 'false');
+    await user.click(packages);
+    expect(guide.getByText(/версии JavaScript-пакетов/)).toBeVisible();
+    await user.click(keys);
+    expect(guide.getByText(/скрываем само значение/)).toBeVisible();
+    expect(rights).toHaveAttribute('aria-expanded', 'true');
+    await user.click(rights);
+    expect(rights).toHaveAttribute('aria-expanded', 'false');
+    expect(packages).toHaveAttribute('aria-expanded', 'true');
   });
 });
