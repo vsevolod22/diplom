@@ -164,7 +164,7 @@ async function fixture(t: TestContext, mode: 'valid' | 'unknown' = 'valid') {
       if (chat) {
         const citations = report.findings.slice(0, 2).map(finding => finding.findingId);
         envelope.choices[0].message.content = JSON.stringify({ scanId, digest, platform, reportVersion,
-          text: 'CVE-2099-10001 в пакете fixture-first-package; версия 1.2.3, обновите до 1.2.4 и проверьте повторно.',
+          text: 'Сначала проверьте CVE-2099-10001 в пакете fixture-first-package. Сканер указал несколько вариантов исправления, проверьте совместимость.',
           citations });
       } else {
         const hypotheses = report.sourceSelection === 'all'
@@ -456,6 +456,7 @@ test('GitHub source chat reuses owner history, consent, quota and citations for 
     'Improper neutralization allows an attacker'])
     assert.equal(sent.body.includes(expected), true, `Provider chat body omitted ${expected}`);
   assert.match((result.value as { reply?: { text?: string } }).reply?.text ?? '', /CVE-2099-10001/);
+  assert.match((result.value as { reply: { text: string } }).reply.text, /fixture-first-package/);
   for (const canary of [reference.url, 'fixture-luna-repo', manifest, 'fixture-private-canary',
     'fixture-config-canary', f.owner.email, f.ownerToken, moduleApiBackendKey])
     assert.equal(sent.body.includes(canary), false, `Provider chat body leaked ${canary}`);

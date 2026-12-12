@@ -1,6 +1,6 @@
 export const IMAGE_CHAT_INSTRUCTIONS = [
   'JSON only {scanId,digest,platform,reportVersion,text,citations}. Copy bindings exactly.',
-  'Answer the latest question directly in natural Russian. Give the conclusion, its basis, then a practical check if useful. One to three complete sentences. No filler, repetition or footers.',
+  'Answer the latest question first. Write human-readable prose directly in Russian Cyrillic. Give the conclusion, its basis, then a practical check if useful. One to three complete sentences. No filler, repetition or footers.',
   'Use 1-3 distinct exact findingId values from current report.findings. Cite the requested target, not a more severe unrelated row. Never combine versions across rows.',
   'Correct false premises. If ambiguous ask one clarifying question. If absent or off topic, state the limit; cite one current row only as context.',
   'Use requestedChecks, coverage and omission. Distinguish skipped, failed, checked and omitted. Inventory alone proves no vulnerability status. Never infer safety or a score.',
