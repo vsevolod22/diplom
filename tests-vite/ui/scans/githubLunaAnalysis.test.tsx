@@ -549,6 +549,42 @@ it.each([true, false])('uses only bounded GETs after an ambiguous reply (saved: 
   expect(screen.queryByRole('button', { name: 'Обновить статус' })).not.toBeInTheDocument();
 });
 
+it.each([true, false])('recovers the whole report and sources after 502 only for the submitted version (same: %s)', async (same) => {
+  const text = 'Проверьте конфигурацию и назначение найденного ключа.';
+  let submitted = false;
+  const { fetch, submits } = mockFetch((findingId, init) => {
+    if (findingId !== 'advisory-all') return json(context(findingId));
+    if (init.method === 'POST') {
+      submitted = true;
+      return json({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' }, 502);
+    }
+    return json(context(findingId, {
+      reportVersion: (submitted && !same ? 'b' : 'a').repeat(64),
+      findingCount: 4,
+      selection: { totalFindings: 4, selectedFindings: 4, omittedFindings: 0 },
+      explanation: submitted ? [text] : null,
+      citations: submitted ? [['secret-1', 'config-1']] : null,
+    }));
+  });
+  open();
+  await chooseScanSelect(select(), fullReportOption, userEvent.setup({ skipHover: true }));
+  const action = await send();
+  fireEvent.click(screen.getByRole('checkbox', { name: /передать данные полного отчёта/ }));
+  expect(submits()).toHaveLength(0);
+  fireEvent.click(action);
+  if (same) {
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(screen.getByText('private-key · src/.env:3')).toBeVisible();
+    expect(screen.getByText('docker-no-user · Dockerfile:3')).toBeVisible();
+  } else {
+    expect(await screen.findByText('Объяснение не получено.')).toBeVisible();
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
+  }
+  const calls = fetch.mock.calls.filter(([path]) => path === `${endpoint}/advisory-all`);
+  expect(calls.map(([, request]) => request.method)).toEqual(['GET', 'POST', 'GET']);
+  expect(submits()).toHaveLength(1);
+});
+
 it('rejects a response for a different finding or report version', async () => {
   mockFetch((findingId, init) =>
     init.method === 'GET'

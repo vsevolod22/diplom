@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import './mockChatEditor';
+import { webcrypto } from 'node:crypto';
 import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -12,6 +13,7 @@ import {
 } from '@/shared/api/scans/llmPublicContract';
 import { PUBLIC_CHAT_SENT_DATA } from '@/shared/api/scans/llmChatContract';
 import type { GitHubScan, GitHubSourceReport } from '@/shared/api/scans/githubScanTransport';
+import { findErrorToast, mountAiToasts } from './aiToasts';
 
 const scanId = '00000000-0000-4000-8000-000000000031';
 const subject = 'github-chat-fixture';
@@ -103,7 +105,7 @@ const readiness = {
   acceptsCredentials: false,
   setupAction: 'operator-server-environment-configuration',
 };
-const json = (value: object) => new Response(JSON.stringify(value), { status: 200,
+const json = (value: object, status = 200) => new Response(JSON.stringify(value), { status,
   headers: { 'Content-Type': 'application/json' } });
 
 beforeEach(() => {
@@ -166,6 +168,82 @@ it('explains empty evidence before requesting consent or sending a paid question
   fireEvent.click(screen.getByRole('button', { name: 'Открыть чат по отчёту' }));
   expect(await screen.findByText('Нет находок для разбора')).toBeVisible();
   expect(screen.queryByRole('checkbox', { name: /Согласен на передачу/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+  expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+
+it('saves GitHub consent separately and recovers a provider 502 without resending or losing the draft', async () => {
+  mountAiToasts();
+  vi.stubGlobal('crypto', webcrypto);
+  const fallback = fetch;
+  const consentPath = '/api/v1/auth/chat-consent';
+  const base = `/api/v1/browser/github-scans/${scanId}/llm`;
+  const grantRevision = 'd'.repeat(32);
+  const question = 'Как исправить CVE-2025-0001?';
+  let saved = false;
+  let failedMutation: string | undefined;
+  const requests = vi.fn<typeof fetch>(async (input, init) => {
+    if (input === consentPath) {
+      if (init?.method === 'PUT') saved = true;
+      return json(saved ? { subject, policyVersion, revision: grantRevision }
+        : { subject, policyVersion: null, revision: null });
+    }
+    if (input === `${base}/chat` && init?.method === 'POST') {
+      failedMutation = JSON.parse(String(init.body)).mutationId;
+      return json({ errorCode: 'LLM_PROVIDER_UNAVAILABLE', providerFailure: { kind: 'unavailable', status: 502 } }, 502);
+    }
+    if (failedMutation && input === `${base}/chat/context`) return json({ ...chatContext, revision: 2 });
+    if (failedMutation && input === `${base}/history`) {
+      return json({ ...emptyHistory, revision: 2, turns: [{
+        id: sourceTurn.id, mutationId: failedMutation, state: 'failed', question, report: binding, createdAt: 1,
+      }] });
+    }
+    return fallback(input, init);
+  });
+  vi.stubGlobal('fetch', requests);
+  const writes = () => requests.mock.calls.filter(([, init]) => init?.method !== 'GET');
+  render(<GitHubReportChat scan={scan} report={report} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть чат по отчёту' }));
+  const checkbox = await screen.findByRole('checkbox', { name: 'Согласен на передачу данных для ответов чата' });
+  fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: question } });
+  const send = () => screen.getByRole('button', { name: 'Отправить вопрос' });
+  fireEvent.click(checkbox);
+  expect(send()).toBeDisabled();
+  expect(writes()).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить согласие' }));
+  await waitFor(() => expect(send()).toBeEnabled());
+  expect(writes()).toEqual([[consentPath, expect.objectContaining({ method: 'PUT' })]]);
+  expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({ subject, policyVersion, revision: null });
+  expect(screen.getByLabelText('Вопрос чату')).toHaveValue(question);
+
+  fireEvent.click(send());
+  expect(await findErrorToast()).toHaveTextContent('Сервис ответов недоступен.');
+  expect(await screen.findByRole('heading', { name: 'Вопрос · ошибка' })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
+  expect(screen.getByLabelText('Вопрос чату')).toHaveValue(question);
+  expect(writes()).toHaveLength(2);
+  const [path, post] = writes()[1];
+  expect(path).toBe(`${base}/chat`);
+  expect(post?.method).toBe('POST');
+  expect(JSON.parse(String(post?.body))).toEqual({
+    epoch, revision: 0, reportVersion, mutationId: expect.any(String), question,
+    consent: { accepted: true, policyVersion, grantRevision },
+  });
+});
+
+it('rejects GitHub history from a different report version before exposing its turns', async () => {
+  mountAiToasts();
+  includeTurn = true;
+  const fallback = fetch;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) =>
+    String(input).endsWith('/llm/history')
+      ? json({ ...withTurn, reportVersion: 'e'.repeat(64) })
+      : fallback(input, init)));
+  render(<GitHubReportChat scan={scan} report={report} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть чат по отчёту' }));
+  expect(await findErrorToast()).toHaveTextContent('Данные отчёта или условия чата изменились.');
+  expect(screen.queryByText(sourceTurn.question)).not.toBeInTheDocument();
+  expect(screen.queryByText(sourceTurn.reply.text)).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });
