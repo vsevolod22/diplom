@@ -619,3 +619,78 @@
     transform: translateY(0);
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Light theme for the AI summary. All overrides are gated on
+   html[data-theme='light']; the dark palette above remains the default.
+   --------------------------------------------------------------------------- */
+html[data-theme='light'] .scan-summary-panel.scan-a1__ai {
+  --summary-lime: var(--ui-accent, #476400);
+  --summary-violet: var(--ui-violet, #6842c2);
+  --summary-ink: var(--ui-text, #191922);
+  --summary-muted: var(--ui-muted, #555568);
+  --summary-line: var(--ui-line, #d7d8e2);
+  --summary-surface: var(--ui-surface, #fff);
+  --summary-inset: var(--ui-bg, #f6f7fb);
+  --summary-violet-line: #cfc6e6;
+  border-color: var(--summary-line);
+  background: var(--ui-surface, #fff);
+  color: var(--summary-ink);
+  color-scheme: light;
+}
+html[data-theme='light'] .scan-summary-panel :is(a, button, summary, h3[tabindex], .scan-summary-panel__jump-target):focus-visible {
+  outline-color: var(--ui-violet, #6842c2);
+}
+html[data-theme='light'] .scan-summary-panel .scan-summary-panel__empty {
+  background: var(--summary-inset);
+}
+html[data-theme='light'] .scan-summary-panel .scan-button--primary {
+  background: var(--summary-lime);
+  color: #fff;
+}
+html[data-theme='light'] .scan-summary-panel .scan-button--secondary {
+  border-color: var(--summary-violet-line);
+  background: var(--ui-surface, #fff);
+  color: var(--summary-ink);
+}
+html[data-theme='light'] .scan-summary-panel .scan-button:disabled {
+  border-color: var(--summary-line);
+  background: var(--ui-raised, #f0eff7);
+  color: var(--summary-muted);
+}
+html[data-theme='light'] .scan-summary-panel .scan-summary-progress__indicator {
+  background: #efeaf9;
+  color: var(--summary-violet);
+}
+html[data-theme='light'] .scan-summary-panel .scan-summary-panel__failure {
+  border-color: #d9b276;
+  background: #fdf3e3;
+}
+html[data-theme='light'] .scan-summary-panel .scan-summary-panel__failure[data-capacity] {
+  border-color: var(--summary-line);
+  background: var(--summary-inset);
+}
+html[data-theme='light'] .scan-summary-panel .scan-summary-ready {
+  border-color: #b9cf8e;
+  background: var(--ui-soft, #eff9cf);
+  color: #3f5900;
+}
+html[data-theme='light'] .scan-summary-panel .scan-summary-panel__contents a:hover,
+html[data-theme='light'] .scan-summary-panel .scan-summary-explanation > summary:hover {
+  background: var(--ui-raised, #f0eff7);
+}
+html[data-theme='light'] .scan-summary-panel .scan-summary-explanation[open] > summary {
+  background: transparent;
+}
+
+@media (hover: hover) {
+  html[data-theme='light'] .scan-summary-panel .scan-button--primary:not(:disabled):hover {
+    background: #3a5200;
+  }
+  html[data-theme='light'] .scan-summary-panel .scan-button--secondary:not(:disabled):hover,
+  html[data-theme='light'] .scan-summary-panel .scan-summary-explanation > summary:hover,
+  html[data-theme='light'] .scan-summary-panel .scan-summary-panel__contents a:hover {
+    background: var(--ui-raised, #f0eff7);
+    border-color: var(--summary-violet);
+  }
+}

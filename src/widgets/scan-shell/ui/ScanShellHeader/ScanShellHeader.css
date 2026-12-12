@@ -1,4 +1,52 @@
-/* Scoped to the scan workspace header. The shared scan-a1.css and the home page stay untouched. */
+html[data-theme='light'] .scan-a1 .scan-shell__header {
+  background: var(--ui-surface);
+  border-color: var(--ui-line);
+}
+html[data-theme='light'] .scan-a1 .scan-shell__header :is(.scan-shell__brand, .scan-nav-link:any-link, .scan-shell__account-links a, .scan-shell__logout) {
+  color: var(--ui-text);
+  border-color: transparent;
+}
+html[data-theme='light'] .scan-a1 .scan-shell__header .scan-shell__brand > span:not(.scan-shell__mark),
+html[data-theme='light'] .scan-a1 .scan-shell__header :is(.scan-shell__nav-icon, .scan-shell__account-icon) {
+  color: var(--ui-violet);
+}
+html[data-theme='light'] .scan-a1 .scan-shell__header .scan-nav-link[aria-current] {
+  color: var(--ui-accent);
+  background: var(--ui-soft);
+  border-bottom-color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-shell__header .scan-nav-link[aria-current] .scan-shell__nav-icon {
+  color: currentColor;
+}
+html[data-theme='light'] .scan-a1 .scan-shell__header .scan-shell__demo-badge {
+  background: #fff3dc;
+  border-color: #e6cd95;
+  color: #764909;
+}
+html[data-theme='light'] .scan-a1 .scan-shell__header .scan-shell__logout {
+  border-color: var(--ui-line);
+}
+html[data-theme='light'] .scan-a1 .scan-shell__header :is(.scan-shell__account-links a, .scan-shell__logout, .scan-nav-link):hover:not([aria-current]) {
+  background: var(--ui-raised);
+  color: var(--ui-violet);
+}
+html[data-theme='light'] .scan-a1 .scan-shell__header :is(a, button):focus-visible {
+  outline-color: var(--ui-violet);
+}
+@media (max-width: 430px) {
+  .scan-a1 .scan-shell__header .scan-shell__logout span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .scan-a1 .scan-shell__header .scan-shell__logout .scan-shell__account-icon {
+    display: block;
+    width: 17px;
+    height: 17px;
+  }
+}
 .scan-a1 .scan-shell__header {
   border-bottom: 1px solid #ffffff1a;
   background: #0b0c11;

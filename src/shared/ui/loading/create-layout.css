@@ -1,0 +1,36 @@
+/* Keep the lazy fallback and the editable form on the same grid. */
+.workbench-v2.scan-create-page .workbench-v2__form,
+.create-loading .create-loading__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'image' 'checks' 'confirmation';
+  align-items: start;
+  gap: 16px;
+}
+.create-loading__image { grid-area: image; }
+.create-loading__checks { grid-area: checks; }
+.create-loading__confirmation { grid-area: confirmation; }
+.workbench-v2.scan-create-page .workbench-v2__form > .workbench-v2__section,
+.create-loading .create-loading__form > .create-loading__section {
+  min-width: 0;
+  border: 1px solid var(--ui-line);
+  border-radius: 18px;
+  background: var(--ui-surface);
+}
+.workbench-v2__create-layout,
+.create-loading {
+  container: create-layout / inline-size;
+}
+@container create-layout (min-width: 900px) {
+  .workbench-v2.scan-create-page .workbench-v2__form,
+  .create-loading .create-loading__form {
+    grid-template-columns: minmax(0, 1fr) clamp(330px, 32cqw, 380px);
+    grid-template-areas: 'image confirmation' 'checks confirmation';
+    grid-template-rows: auto 1fr;
+    gap: 20px;
+  }
+  .scan-create-page .workbench-v2__form > .workbench-v2__confirmation {
+    position: sticky;
+    top: 20px;
+  }
+}

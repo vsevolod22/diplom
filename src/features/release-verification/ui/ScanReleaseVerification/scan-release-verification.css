@@ -93,3 +93,38 @@
   border-top: 1px solid var(--wb-line);
   padding-block: 8px;
 }
+
+/* ---------------------------------------------------------------------------
+   Light theme for the release lookups. Gated on html[data-theme='light'];
+   the dark rules above remain the default.
+   --------------------------------------------------------------------------- */
+html[data-theme='light'] .scan-release-verification {
+  border-color: var(--ui-line, #d7d8e2);
+  background: var(--ui-surface, #fff);
+  color: var(--ui-text, #191922);
+  color-scheme: light;
+}
+html[data-theme='light'] .scan-release-verification textarea {
+  border-color: var(--ui-muted, #555568);
+  background: var(--ui-bg, #f6f7fb);
+  color: var(--ui-text, #191922);
+  color-scheme: light;
+}
+html[data-theme='light'] .scan-release-verification textarea:hover:not(:disabled) {
+  border-color: var(--ui-accent, #476400);
+}
+html[data-theme='light'] .scan-release-verification textarea:disabled {
+  border-color: var(--ui-line, #d7d8e2);
+  background: var(--ui-raised, #f0eff7);
+  color: var(--ui-muted, #555568);
+  cursor: not-allowed;
+}
+html[data-theme='light'] .scan-release-verification textarea[aria-invalid='true'] {
+  border-color: #b3261e;
+}
+html[data-theme='light'] .scan-release-verification textarea[aria-invalid='true']:focus-visible {
+  outline-color: #b3261e;
+}
+html[data-theme='light'] .scan-release-verification summary:hover {
+  color: var(--ui-accent, #476400);
+}

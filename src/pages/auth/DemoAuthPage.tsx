@@ -1,3 +1,4 @@
+import { ThemeToggle } from '@/shared/ui/ThemeToggle';
 import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -449,6 +450,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
               OCI <span className="demo-auth__brand-slash">/</span> VISION
             </span>
           </Link>
+          <ThemeToggle />
           <Link to={mode === 'account' ? '/scans' : '/'} className="demo-auth__back">
             <ArrowLeft size={17} aria-hidden="true" /> {mode === 'account' ? 'Мои проверки' : 'На главную'}
           </Link>

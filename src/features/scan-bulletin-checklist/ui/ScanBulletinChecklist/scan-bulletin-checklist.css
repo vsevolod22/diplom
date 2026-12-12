@@ -116,3 +116,10 @@
   gap: 12px;
   overflow-y: auto;
 }
+
+html[data-theme='light'] .scan-bulletin__error {
+  color: #9c2b25;
+}
+html[data-theme='light'] .scan-bulletin__fields input[aria-invalid='true'] {
+  border-color: #9c2b25;
+}

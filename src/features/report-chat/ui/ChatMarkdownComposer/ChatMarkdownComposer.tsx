@@ -1,3 +1,4 @@
+import { useTheme } from '@/shared/hooks/useTheme';
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { BlockNoteSchema, defaultBlockSpecs, defaultStyleSpecs } from '@blocknote/core';
 import { useCreateBlockNote, BlockNoteViewRaw } from '@blocknote/react';
@@ -53,6 +54,7 @@ const tools = [
 type Format = (typeof tools)[number]['format'];
 
 export function ChatMarkdownComposer({ value, onChange, onSubmit, textareaRef, disabled, invalid, describedBy }: Props) {
+  const theme = useTheme();
   const editor = useCreateBlockNote({
     schema,
     // BlockNote requires the link spec in its type-level schema, but the actual
@@ -243,7 +245,7 @@ export function ChatMarkdownComposer({ value, onChange, onSubmit, textareaRef, d
         </div>
 
       </div>
-      <BlockNoteViewRaw editor={editor} theme="dark" onChange={publish}
+      <BlockNoteViewRaw editor={editor} theme={theme} onChange={publish}
         onSelectionChange={() => refreshSelection(current => current + 1)}
         formattingToolbar={false} linkToolbar={false} slashMenu={false} sideMenu={false}
         filePanel={false} tableHandles={false} emojiPicker={false} comments={false} />

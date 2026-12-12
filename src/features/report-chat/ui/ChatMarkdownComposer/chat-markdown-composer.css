@@ -20,3 +20,152 @@
 @media (prefers-reduced-motion: reduce) {
   .scan-chat-editor__toolbar button { transition: none; }
 }
+
+/* ---------------------------------------------------------------------------
+   Light theme. The dark rules above stay the default.
+   BlockNoteView gets theme={useTheme()} already; these overrides also win over
+   a lingering data-color-scheme="dark" container so the editor cannot fall back
+   to a dark surface mid-transition.
+   --------------------------------------------------------------------------- */
+html[data-theme='light'] .scan-chat-editor {
+  border-color: var(--ui-line, #d7d8e2);
+  background: var(--ui-surface, #fff);
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-chat-editor:focus-within {
+  border-color: var(--ui-accent, #476400);
+  box-shadow: 0 0 0 3px #4764001a;
+}
+html[data-theme='light'] .scan-chat-editor__toolbar {
+  border-bottom-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-chat-editor__tools {
+  scrollbar-color: #c9c8d4 transparent;
+}
+html[data-theme='light'] .scan-chat-editor__toolbar button {
+  color: var(--ui-muted, #555568);
+  background: transparent;
+}
+html[data-theme='light'] .scan-chat-editor__toolbar button:hover:not(:disabled) {
+  color: var(--ui-text, #191922);
+  background: var(--ui-raised, #f0eff7);
+}
+html[data-theme='light'] .scan-chat-editor__toolbar button[aria-pressed='true'] {
+  color: #2f4300;
+  background: var(--ui-soft, #eff9cf);
+}
+html[data-theme='light'] .scan-chat-editor__toolbar button:focus-visible {
+  outline-color: var(--ui-violet, #6842c2);
+}
+html[data-theme='light'] .scan-chat-editor__toolbar button:disabled {
+  color: #8a8b98;
+  opacity: 0.5;
+}
+
+/* BlockNote tokens, including menus/tooltips that inherit from the container. */
+html[data-theme='light'] .scan-chat-editor .bn-container,
+html[data-theme='light'] .scan-chat-editor .bn-container[data-color-scheme='dark'],
+html[data-theme='light'] .bn-container[data-color-scheme='dark'] {
+  --bn-colors-editor-background: var(--ui-surface, #fff);
+  --bn-colors-editor-text: var(--ui-text, #191922);
+  --bn-colors-menu-background: var(--ui-surface, #fff);
+  --bn-colors-menu-text: var(--ui-text, #191922);
+  --bn-colors-tooltip-background: var(--ui-raised, #f0eff7);
+  --bn-colors-tooltip-text: var(--ui-text, #191922);
+  --bn-colors-hovered-background: var(--ui-raised, #f0eff7);
+  --bn-colors-hovered-text: var(--ui-text, #191922);
+  --bn-colors-selected-background: var(--ui-accent, #476400);
+  --bn-colors-selected-text: #fff;
+  --bn-colors-disabled-background: var(--ui-raised, #f0eff7);
+  --bn-colors-disabled-text: var(--ui-muted, #555568);
+  --bn-colors-shadow: #0000001f;
+  --bn-colors-border: var(--ui-line, #d7d8e2);
+  --bn-colors-side-menu: #8a8b98;
+  color-scheme: light;
+}
+html[data-theme='light'] .scan-chat-editor .bn-editor {
+  background: transparent;
+  color: var(--ui-text, #191922);
+  caret-color: var(--ui-accent, #476400);
+}
+html[data-theme='light'] .scan-chat-editor .bn-editor .bn-block-content[data-content-type='heading'] {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-chat-editor .bn-editor .bn-inline-content code {
+  background: var(--ui-raised, #f0eff7);
+  color: #2f4300;
+}
+html[data-theme='light'] .scan-chat-editor .bn-editor .bn-block-content[data-content-type='codeBlock'] {
+  border-color: var(--ui-line, #d7d8e2);
+  background: #f6f7fb;
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-chat-editor .bn-editor .bn-block-content[data-content-type='codeBlock'] code {
+  color: inherit;
+}
+html[data-theme='light'] .scan-chat-editor .bn-editor .bn-is-empty .bn-inline-content::before {
+  color: #6b6c7a;
+}
+html[data-theme='light'] .scan-chat-editor[data-disabled] .bn-editor {
+  opacity: 0.6;
+  color: var(--ui-muted, #555568);
+}
+
+/* Portals: suggestion/formatting menus render outside the editor tree. */
+html[data-theme='light'] :is(.bn-suggestion-menu, .bn-menu-dropdown, .bn-popover-content, .bn-formatting-toolbar) {
+  color: var(--ui-text, #191922);
+  background: var(--ui-surface, #fff);
+  border: 1px solid var(--ui-line, #d7d8e2);
+  box-shadow: 0 12px 32px #1e1e2a24;
+}
+html[data-theme='light'] :is(.bn-suggestion-menu, .bn-grid-suggestion-menu) {
+  color: var(--ui-text, #191922);
+  background: var(--ui-surface, #fff);
+}
+html[data-theme='light']
+  :is(
+    .bn-suggestion-menu-item,
+    .bn-grid-suggestion-menu-item,
+    .bn-menu-item,
+    .bn-suggestion-menu-label,
+    .bn-suggestion-menu-loader,
+    .bn-grid-suggestion-menu-loader,
+    .bn-suggestion-menu-item-title
+  ) {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .bn-suggestion-menu-label {
+  color: var(--ui-muted, #555568);
+  font-weight: 650;
+}
+html[data-theme='light']
+  :is(
+    .bn-suggestion-menu-item:hover,
+    .bn-grid-suggestion-menu-item:hover,
+    .bn-menu-item:hover,
+    .bn-suggestion-menu-item[aria-selected='true'],
+    .bn-grid-suggestion-menu-item[aria-selected='true']
+  ) {
+  background: var(--ui-raised, #f0eff7);
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] :is(.bn-suggestion-menu-item, .bn-grid-suggestion-menu-item, .bn-menu-item):focus-visible,
+html[data-theme='light'] .bn-formatting-toolbar button:focus-visible {
+  outline: 2px solid var(--ui-violet, #6842c2);
+  outline-offset: -2px;
+}
+html[data-theme='light'] .bn-formatting-toolbar button {
+  color: var(--ui-text, #191922);
+  background: transparent;
+}
+html[data-theme='light'] .bn-formatting-toolbar button:hover,
+html[data-theme='light'] .bn-formatting-toolbar button[data-selected='true'] {
+  background: var(--ui-raised, #f0eff7);
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .bn-tooltip,
+html[data-theme='light'] .bn-popover-content {
+  color: var(--ui-text, #191922);
+  background: var(--ui-surface, #fff);
+  border-color: var(--ui-line, #d7d8e2);
+}

@@ -98,6 +98,27 @@
   background: var(--route-loading-acid);
 }
 
+html[data-theme='light'] .route-loading {
+  --route-loading-ink: #191922;
+  --route-loading-acid: #d5fb57;
+  --route-loading-violet: #6842c2;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  color-scheme: light;
+}
+
+html[data-theme='light'] .route-loading__brand span {
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .route-loading__description {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .route-loading__activity span {
+  background: var(--ui-accent);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .route-loading__activity span {
     animation: route-loading-pulse 1.8s ease-in-out infinite;

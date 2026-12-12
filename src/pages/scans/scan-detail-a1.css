@@ -1636,3 +1636,248 @@
     text-align: center;
   }
 }
+
+/* Light theme for the Docker report: the dark rules above stay the default.
+   Surfaces and inks come from the shared --ui-* palette; the few colours the
+   report hard-codes (masthead, pager, severity, badges) are re-inked here. */
+html[data-theme='light'] .scan-a1-detail,
+html[data-theme='light'] .report-v2 {
+  --a1-bg: var(--ui-bg);
+  --a1-surface: var(--ui-surface);
+  --a1-ink: var(--ui-text);
+  --a1-muted: var(--ui-muted);
+  --a1-accent: var(--ui-accent);
+  --a1-line: var(--ui-line);
+  --report-control-line: var(--ui-line);
+}
+html[data-theme='light'] .scan-shell:has(.scan-a1-detail) .scan-shell__stage {
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-shell--compact:has(.scan-a1-detail) .scan-shell__compact-nav a {
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-shell--compact:has(.scan-a1-detail) .scan-shell__compact-nav a:focus-visible {
+  outline-color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1-list .scan-a1__record-link:focus-visible {
+  outline-color: var(--ui-accent);
+}
+
+/* Coverage outcomes, readiness and severity keep their meaning on white. */
+html[data-theme='light'] .scan-a1-detail .scan-a1__coverage > li[data-outcome='checked'] {
+  --coverage-color: #1c6b3a;
+}
+html[data-theme='light'] .scan-a1-detail .scan-a1__coverage > li[data-outcome='failed'] {
+  --coverage-color: #9c2b25;
+}
+html[data-theme='light'] .scan-a1-detail .scan-a1__coverage > li:is([data-outcome='unsupported'], [data-outcome='not_authorized']) {
+  --coverage-color: #7a5200;
+}
+html[data-theme='light'] .scan-a1-detail .scan-summary-ready {
+  color: #1c6b3a;
+}
+html[data-theme='light'] .scan-a1-detail .scan-vuln-row[data-severity='CRITICAL'] {
+  border-left-color: #b3322c;
+}
+html[data-theme='light'] .scan-a1-detail .scan-vuln-row[data-severity='HIGH'] {
+  border-left-color: #a3670d;
+}
+html[data-theme='light'] .scan-a1-detail .scan-vuln-row[data-severity='CRITICAL'] .scan-vuln-row__severity {
+  border-color: #e0b3af;
+  background: #fdeceb;
+  color: #9c2b25;
+}
+html[data-theme='light'] .scan-a1-detail .scan-vuln-row[data-severity='HIGH'] .scan-vuln-row__severity {
+  border-color: #e2c78f;
+  background: #fdf3e3;
+  color: #7a5200;
+}
+html[data-theme='light'] .scan-a1-detail .scan-vuln-row__warning,
+html[data-theme='light'] .report-v2 .scan-vuln-row__warning {
+  color: #7a5200;
+}
+html[data-theme='light'] .report-v2 .scan-a1__coverage > li:not([data-outcome='checked']) .scan-a1__coverage-status {
+  color: #7a5200;
+}
+
+/* Disabled controls and the section navigation read as quiet light chips. */
+html[data-theme='light'] .scan-a1-detail .scan-button:disabled {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1-detail .scan-a1__report-nav a {
+  background: none;
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1-detail .scan-a1__report-nav a span {
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1-detail .scan-a1__report-nav a:first-child {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1-detail .scan-a1__report-nav a:hover {
+  border-color: var(--ui-accent);
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1-detail .scan-a1__report-nav .scan-a1__chat-action {
+  color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1-detail .scan-a1__tab {
+  border-color: var(--ui-line);
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1-detail .scan-a1__tab:hover {
+  border-color: var(--ui-accent);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .report-v2 .scan-a1__tab[data-state='active'],
+html[data-theme='light'] .report-v2 .scan-report-quick-filters button[aria-pressed='true'] {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent);
+  color: #fff;
+}
+
+/* Numbered pages had their own dark palette. */
+html[data-theme='light'] .scan-a1-detail .scan-report-numbered-pages button {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1-detail .scan-report-numbered-pages button[aria-current='page'] {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent);
+  color: #fff;
+}
+html[data-theme='light'] .scan-a1-detail .scan-report-numbered-pages button:is(:hover, :focus-visible):not([aria-current='page']):not(:disabled):not([aria-disabled='true']) {
+  border-color: var(--ui-accent);
+  background: var(--ui-raised);
+}
+html[data-theme='light'] .scan-a1-detail .scan-report-page-gap {
+  color: var(--ui-muted);
+}
+
+/* Masthead cover. */
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead {
+  border-color: var(--ui-line);
+  box-shadow: none;
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .report-v2__topbar {
+  border-bottom-color: var(--ui-line);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .report-v2__breadcrumb {
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .report-v2__breadcrumb a {
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .report-v2__breadcrumb a:hover {
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .report-v2__breadcrumb > span[aria-hidden='true'] {
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .report-v2__breadcrumb svg,
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .scan-a1__reference svg {
+  color: var(--ui-violet);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .report-v2__header-actions .scan-button {
+  border-color: var(--ui-lime);
+  background: var(--ui-lime);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .report-v2__header-actions .scan-button:hover:not(:disabled):not([aria-disabled='true']) {
+  border-color: #c7ef49;
+  background: #c7ef49;
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .report-v2__new-scan {
+  border-color: var(--ui-line);
+  background: transparent;
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .report-v2__new-scan:hover {
+  border-color: var(--ui-accent);
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .scan-a1__reference {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .scan-a1__summary[data-terminal='false'] {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .scan-a1__summary .scan-badge--neutral {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .scan-a1__summary .scan-badge--info {
+  border-color: #a9cfda;
+  background: #eaf5f8;
+  color: #1f5c6b;
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .scan-a1__summary .scan-badge--warning {
+  border-color: #e2c78f;
+  background: #fdf3e3;
+  color: #7a5200;
+}
+html[data-theme='light'] .scan-a1-detail .report-v2__masthead .scan-a1__summary .scan-badge--danger {
+  border-color: #e0b3af;
+  background: #fdeceb;
+  color: #9c2b25;
+}
+
+/* Results, navigation and section chrome. */
+html[data-theme='light'] .scan-a1-detail .scan-report-overview {
+  border-color: var(--ui-line);
+}
+html[data-theme='light'] .scan-a1-detail .scan-report-overview__counts {
+  border-color: var(--ui-line);
+}
+html[data-theme='light'] .scan-a1-detail .scan-report-overview__context a {
+  text-decoration-color: var(--ui-line);
+}
+html[data-theme='light'] .scan-a1-detail .scan-a1__report-nav {
+  border-bottom-color: var(--ui-line);
+}
+html[data-theme='light'] .scan-a1-detail .scan-a1__tab-bar {
+  border-color: var(--ui-line);
+}
+
+/* The report shell hard-coded lavender text and violet arrows. */
+html[data-theme='light'] .report-v2 .scan-a1__reference {
+  color: var(--ui-text);
+}
+html[data-theme='light'] .report-v2 :is(.scan-report-actions, .scan-report-overview__context) a {
+  color: var(--ui-accent);
+}
+html[data-theme='light'] .report-v2 :is(.scan-report-actions, .scan-report-overview__context) a:hover {
+  color: var(--ui-text);
+}
+html[data-theme='light'] .report-v2 :is(.scan-report-filters, .scan-report-section__metadata, .scan-a1__coverage-panel, .scan-a1__coverage-technical, .scan-vuln-row__details, .report-v2__sbom, .report-v2__secret-findings details, .report-v2__config-findings details) > summary {
+  color: var(--ui-accent);
+}
+html[data-theme='light'] .report-v2 .scan-vuln-row__details a {
+  color: var(--ui-accent);
+}
+html[data-theme='light'] .report-v2 .scan-vuln-row__details a:hover {
+  color: var(--ui-text);
+}
+html[data-theme='light'] .report-v2 .scan-vuln-row__fix::before {
+  color: var(--ui-violet);
+}
+html[data-theme='light'] .report-v2 .scan-report-unavailable {
+  border-left-color: #c98a2e;
+}
+html[data-theme='light'] .report-v2 :is(.report-v2__new-scan, .scan-report-quick-filters button, .scan-report-numbered-pages button):hover:not(:disabled):not([aria-disabled='true']):not([aria-pressed='true']):not([aria-current='page']) {
+  border-color: var(--ui-accent);
+  background: var(--ui-raised);
+}

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { Toaster } from 'sonner';
+import { useTheme } from '@/shared/hooks/useTheme';
 import { requireServerReportPreferences } from '@/shared/api/preferences/reportPreferences';
 import { ReportPreferencesSync } from './ReportPreferencesSync';
 
@@ -9,11 +10,12 @@ const queryClient = new QueryClient();
 requireServerReportPreferences();
 
 export function AppProviders({ children }: { children: ReactNode }) {
+  const theme = useTheme();
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Toaster
-          theme="dark"
+          theme={theme}
           position="top-right"
           visibleToasts={2}
           duration={5500}

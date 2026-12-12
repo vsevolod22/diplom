@@ -33,6 +33,29 @@
   border-top: 1px solid var(--wb-line);
 }
 
+/* Light theme: shared workbench tokens re-point to the light palette for this page only. */
+html[data-theme='light'] .workbench-v2.scan-list {
+  --wb-canvas: var(--ui-bg);
+  --wb-surface: var(--ui-surface);
+  --wb-raised: var(--ui-raised);
+  --wb-line: var(--ui-line);
+  --wb-control: var(--ui-line);
+  --wb-text: var(--ui-text);
+  --wb-muted: var(--ui-muted);
+  --wb-accent: var(--ui-accent);
+}
+
+html[data-theme='light'] .scan-list .workbench-v2__pagination-actions .scan-button--secondary {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .scan-list .workbench-v2__pagination-actions .scan-button--secondary:hover:not(:disabled) {
+  border-color: var(--ui-muted);
+  background: var(--ui-raised);
+}
+
 @media (max-width: 639px) {
   .scan-list .scan-list__actions {
     width: 100%;

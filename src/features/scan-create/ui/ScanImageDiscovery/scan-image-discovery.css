@@ -1,0 +1,686 @@
+/*
+ * Image discovery: one search surface for Docker Hub repositories and tags.
+ * Colour comes from the shared --ui-* theme tokens declared on html[data-theme].
+ * Only the local accents that the palette does not define are declared here.
+ */
+.scan-image-discovery.sid {
+  --ui-selected-bar: var(--ui-lime);
+  --ui-warn: #f0bb84;
+  --ui-shadow: 0 18px 40px #00000059;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 800px;
+  color: var(--ui-text);
+  font: inherit;
+  container-type: inline-size;
+}
+
+html[data-theme='light'] .scan-image-discovery.sid {
+  --ui-selected-bar: var(--ui-accent);
+  --ui-warn: #9a5414;
+  --ui-shadow: 0 14px 32px #2b321018;
+}
+
+.scan-image-discovery.sid .sid__label {
+  min-inline-size: 0;
+  color: var(--ui-text);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.5;
+}
+
+/* Repository step: back, breadcrumb, and mode chip read as one object. */
+.scan-image-discovery.sid .sid__repo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface);
+}
+
+.scan-image-discovery.sid .sid__back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 34px;
+  min-inline-size: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-raised);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  cursor: pointer;
+  transition:
+    border-color 140ms,
+    background-color 140ms,
+    color 140ms;
+}
+
+.scan-image-discovery.sid .sid__back:hover:not(:disabled) {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.scan-image-discovery.sid .sid__back:focus-visible,
+.scan-image-discovery.sid .sid__clear:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+.scan-image-discovery.sid .sid__back:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.scan-image-discovery.sid .sid__repo-path {
+  display: inline-flex;
+  flex: 1 1 150px;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  color: var(--ui-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.scan-image-discovery.sid .sid__repo-path > svg {
+  flex: none;
+  color: var(--ui-violet);
+}
+
+.scan-image-discovery.sid .sid__repo-path > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scan-image-discovery.sid .sid__repo-kind {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  color: var(--ui-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+/* Search field. The wrapper keeps the legacy geometry used by the E2E inset check. */
+.scan-image-discovery.sid .sid__input {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  inline-size: 100%;
+}
+
+.scan-image-discovery.sid .sid__input > .lucide-search {
+  position: absolute;
+  inset-inline-start: 14px;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  color: var(--ui-muted);
+  pointer-events: none;
+  transition: color 150ms;
+}
+
+.scan-image-discovery.sid .sid__input:focus-within > .lucide-search {
+  color: var(--ui-accent);
+}
+
+.scan-image-discovery.sid .sid__control {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 50px;
+  padding-block: 12px;
+  padding-inline: 44px 44px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  transition:
+    border-color 150ms,
+    background-color 150ms,
+    box-shadow 150ms;
+}
+
+.scan-image-discovery.sid .sid__input[data-clear] > .sid__control {
+  padding-inline-end: 78px;
+}
+
+.scan-image-discovery.sid .sid__control:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ui-line) 55%, var(--ui-text));
+}
+
+.scan-image-discovery.sid .sid__control:focus-visible {
+  border-color: var(--ui-accent);
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+}
+
+.scan-image-discovery.sid .sid__control::placeholder {
+  color: var(--ui-muted);
+  opacity: 0.82;
+}
+
+.scan-image-discovery.sid .sid__control:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.scan-image-discovery.sid .sid__control[aria-invalid='true'] {
+  border-color: var(--ui-warn);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-warn) 34%, transparent);
+}
+
+.scan-image-discovery.sid .sid__control[aria-invalid='true']:focus-visible {
+  outline-color: var(--ui-warn);
+}
+
+.scan-image-discovery.sid .sid__clear {
+  position: absolute;
+  inset-inline-end: 42px;
+  inset-block-start: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  inline-size: 26px;
+  block-size: 26px;
+  padding: 0;
+  translate: 0 -50%;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ui-muted);
+  cursor: pointer;
+  transition:
+    background-color 130ms,
+    color 130ms;
+}
+
+/* The create form styles every native button; keep the inline clear control compact. */
+.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__input > button.sid__clear {
+  justify-self: auto;
+  min-inline-size: 0;
+  min-block-size: 0;
+  inline-size: 26px;
+  block-size: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ui-muted);
+  line-height: 1;
+}
+
+.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__input > button.sid__clear:hover:not(:disabled) {
+  border: 0;
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+
+.scan-image-discovery.sid .sid__spinner {
+  position: absolute;
+  inset-inline-end: 41px;
+  inset-block-start: 50%;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  translate: 0 -50%;
+  color: var(--ui-accent);
+  pointer-events: none;
+}
+
+.scan-image-discovery.sid .sid__spinner > svg {
+  animation: sid-spin 800ms linear infinite;
+}
+
+.scan-image-discovery.sid .sid__chevron {
+  position: absolute;
+  inset-inline-end: 14px;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  color: var(--ui-muted);
+  pointer-events: none;
+  transition:
+    rotate 160ms ease,
+    color 160ms;
+}
+
+.scan-image-discovery.sid .sid__input[data-open] .sid__chevron {
+  rotate: 180deg;
+  color: var(--ui-accent);
+}
+
+.scan-image-discovery.sid .sid__help {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.scan-image-discovery.sid .sid__help[data-invalid] {
+  color: var(--ui-warn);
+}
+
+/* Empty, loading, and failure replace the list instead of inventing rows. */
+.scan-image-discovery.sid .sid__state {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  animation: sid-state-in 150ms ease both;
+}
+
+.scan-image-discovery.sid .sid__state[data-state='loading'] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 10px;
+}
+
+.scan-image-discovery.sid .sid__state-icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: 8px;
+  background: var(--ui-raised);
+  color: var(--ui-violet);
+}
+
+.scan-image-discovery.sid .sid__state[data-state='error'] .sid__state-icon,
+.scan-image-discovery.sid .sid__state[data-state='invalid'] .sid__state-icon,
+.scan-image-discovery.sid .sid__state[data-state='limit'] .sid__state-icon {
+  color: var(--ui-warn);
+}
+
+.scan-image-discovery.sid .sid__state-copy {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.scan-image-discovery.sid .sid__state-title {
+  color: var(--ui-text);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.scan-image-discovery.sid .sid__state-hint {
+  color: var(--ui-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.scan-image-discovery.sid .sid__skeleton {
+  display: block;
+  block-size: 38px;
+  border-radius: 8px;
+  background:
+    linear-gradient(90deg, var(--ui-raised) 20%, var(--ui-surface) 50%, var(--ui-raised) 80%);
+  background-size: 240% 100%;
+  animation: sid-shimmer 1.1s ease-in-out infinite;
+}
+
+/* Options: icon, title/meta hierarchy, then the selected marker. */
+.scan-image-discovery.sid .sid__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  max-block-size: min(340px, 45vh);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 5px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
+  list-style: none;
+  scrollbar-gutter: stable;
+}
+
+.scan-image-discovery.sid .sid__option {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--ui-text);
+  font-size: 14px;
+  line-height: 1.35;
+  cursor: pointer;
+  transition:
+    background-color 130ms,
+    border-color 130ms,
+    box-shadow 130ms;
+}
+
+.scan-image-discovery.sid .sid__option:hover {
+  background: var(--ui-raised);
+}
+
+.scan-image-discovery.sid .sid__option[data-highlighted] {
+  border-color: var(--ui-accent);
+  background: var(--ui-raised);
+  box-shadow: inset 0 0 0 1px var(--ui-accent);
+}
+
+.scan-image-discovery.sid .sid__option[aria-selected='true'] {
+  border-color: var(--ui-line);
+  background: var(--ui-soft);
+}
+
+.scan-image-discovery.sid .sid__option[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 9px;
+  inline-size: 2px;
+  border-radius: 2px;
+  background: var(--ui-selected-bar);
+}
+
+.scan-image-discovery.sid .sid__option[aria-selected='true'][data-highlighted] {
+  border-color: var(--ui-accent);
+}
+
+.scan-image-discovery.sid .sid__option-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 8px;
+  background: var(--ui-raised);
+  color: var(--ui-violet);
+}
+
+.scan-image-discovery.sid .sid__option[aria-selected='true'] .sid__option-icon,
+.scan-image-discovery.sid .sid__option[data-highlighted] .sid__option-icon {
+  background: var(--ui-soft);
+  color: var(--ui-accent);
+}
+
+.scan-image-discovery.sid .sid__option-text {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.scan-image-discovery.sid .sid__option-name {
+  display: -webkit-box;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--ui-text);
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.scan-image-discovery.sid .sid__option-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-inline-size: 0;
+  color: var(--ui-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.scan-image-discovery.sid .sid__option-badge {
+  flex: none;
+  max-inline-size: 100%;
+  padding: 1px 6px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scan-image-discovery.sid .sid__option[aria-selected='true'] .sid__option-badge {
+  border-color: color-mix(in srgb, var(--ui-accent) 45%, var(--ui-line));
+  background: transparent;
+  color: var(--ui-accent);
+}
+
+.scan-image-discovery.sid .sid__option-detail {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scan-image-discovery.sid .sid__option-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-start: 4px;
+  color: var(--ui-accent);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.scan-image-discovery.sid .sid__status {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.scan-image-discovery.sid .sid__status:empty {
+  display: none;
+}
+
+.scan-image-discovery.sid .sid__status[data-tone='warn'] {
+  color: var(--ui-warn);
+}
+
+.scan-image-discovery.sid .sid__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+/* Higher specificity than the create-form button base, so light mode stays light. */
+.workbench-v2 .scan-image-discovery.sid .sid__actions button.sid__action {
+  min-block-size: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 9px;
+  background: var(--ui-raised);
+  color: var(--ui-text);
+  font-size: 12.5px;
+  font-weight: 650;
+  transition:
+    border-color 140ms,
+    background-color 140ms,
+    color 140ms;
+}
+
+.workbench-v2 .scan-image-discovery.sid .sid__actions button.sid__action:hover:not(:disabled) {
+  border-color: var(--ui-accent);
+  background: var(--ui-soft);
+  color: var(--ui-accent);
+}
+
+.workbench-v2 .scan-image-discovery.sid .sid__actions button.sid__action:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+.scan-image-discovery.sid .sid__action[aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+@container (max-width: 300px) {
+  .scan-image-discovery.sid .sid__repo-kind {
+    display: none;
+  }
+
+  .scan-image-discovery.sid .sid__option {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 8px 7px;
+  }
+
+  .scan-image-discovery.sid .sid__option-icon {
+    inline-size: 24px;
+    block-size: 24px;
+    border-radius: 6px;
+  }
+
+  .scan-image-discovery.sid .sid__option-detail,
+  .scan-image-discovery.sid .sid__option-check-label {
+    display: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .scan-image-discovery.sid .sid__list {
+    max-block-size: min(300px, 42vh);
+  }
+
+  .scan-image-discovery.sid .sid__state {
+    padding: 10px;
+  }
+
+  .scan-image-discovery.sid .sid__back {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 360px) {
+  .scan-image-discovery.sid .sid__control {
+    padding-inline-start: 40px;
+    font-size: 15px;
+  }
+
+  .scan-image-discovery.sid .sid__input > .lucide-search {
+    inset-inline-start: 12px;
+  }
+
+  .scan-image-discovery.sid .sid__input[data-clear] > .sid__control {
+    padding-inline-end: 70px;
+  }
+
+  .scan-image-discovery.sid .sid__clear {
+    inset-inline-end: 38px;
+  }
+
+  .scan-image-discovery.sid .sid__chevron {
+    inset-inline-end: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scan-image-discovery.sid .sid__state,
+  .scan-image-discovery.sid .sid__skeleton,
+  .scan-image-discovery.sid .sid__spinner > svg {
+    animation: none;
+  }
+
+  .scan-image-discovery.sid .sid__chevron,
+  .scan-image-discovery.sid .sid__option,
+  .scan-image-discovery.sid .sid__control,
+  .scan-image-discovery.sid .sid__clear,
+  .scan-image-discovery.sid .sid__back,
+  .scan-image-discovery.sid .sid__actions button.sid__action {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .scan-image-discovery.sid .sid__option[aria-selected='true'],
+  .scan-image-discovery.sid .sid__option[data-highlighted],
+  .scan-image-discovery.sid .sid__control:focus-visible {
+    border-color: Highlight;
+  }
+
+  .scan-image-discovery.sid .sid__option[aria-selected='true']::before {
+    background: Highlight;
+  }
+}
+
+@keyframes sid-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes sid-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@keyframes sid-state-in {
+  from {
+    opacity: 0;
+    translate: 0 -3px;
+  }
+
+  to {
+    opacity: 1;
+    translate: 0;
+  }
+}

@@ -136,3 +136,56 @@
   outline: 3px solid #d5fb57;
   outline-offset: 3px;
 }
+
+html[data-theme='light'] .site-frame {
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .site-skip-link {
+  background: var(--ui-lime);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .site-skip-link:focus {
+  outline-color: var(--ui-accent);
+}
+html[data-theme='light'] .site-content:focus-visible {
+  outline-color: var(--ui-violet);
+}
+html[data-theme='light'] .site-footer {
+  border-top-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .site-footer strong {
+  color: var(--ui-text);
+}
+html[data-theme='light'] .site-footer a {
+  color: var(--ui-muted);
+  text-decoration-color: #19192238;
+}
+html[data-theme='light'] .site-footer a:hover {
+  color: var(--ui-accent);
+  text-decoration-color: currentColor;
+}
+html[data-theme='light'] .site-footer a:focus-visible {
+  outline-color: var(--ui-accent);
+}
+html[data-theme='light'] .site-footer a[aria-current='page'],
+html[data-theme='light'] .site-footer a[aria-current='location'] {
+  color: var(--ui-text);
+  text-decoration-color: var(--ui-accent);
+}
+html[data-theme='light'] .route-message {
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .route-message :is(a, button) {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+}
+html[data-theme='light'] .route-message :is(a, button):hover {
+  background: var(--ui-raised);
+}
+html[data-theme='light'] .route-message :is(a, button):focus-visible {
+  outline-color: var(--ui-accent);
+}

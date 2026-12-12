@@ -899,3 +899,68 @@
     transition: none;
   }
 }
+
+/* Light theme: the workbench palette stays scoped where it is declared. */
+html[data-theme='light'] .workbench-v2 {
+  --wb-canvas: var(--ui-bg);
+  --wb-surface: var(--ui-surface);
+  --wb-raised: var(--ui-raised);
+  --wb-line: var(--ui-line);
+  --wb-control: var(--ui-line);
+  --wb-text: var(--ui-text);
+  --wb-muted: var(--ui-muted);
+  --wb-accent: var(--ui-accent);
+}
+html[data-theme='light'] .workbench-v2.scan-compare {
+  --a1-surface: var(--wb-canvas);
+  --a1-ink: var(--wb-text);
+}
+html[data-theme='light'] .workbench-v2 .workbench-v2__primary {
+  border-color: var(--ui-lime);
+  background: var(--ui-lime);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .workbench-v2 .workbench-v2__primary:hover:not(:disabled) {
+  border-color: #c7ef49;
+  background: #c7ef49;
+}
+html[data-theme='light'] .workbench-v2 :is(.workbench-v2__image-icon, .workbench-v2__empty-icon) {
+  color: var(--ui-violet);
+}
+html[data-theme='light'] .workbench-v2 .workbench-v2__step {
+  color: var(--ui-violet);
+}
+html[data-theme='light'] .workbench-v2 .workbench-v2__checks label:has(input:checked),
+html[data-theme='light'] .workbench-v2--create .workbench-v2__image:focus-within .workbench-v2__step,
+html[data-theme='light'] .workbench-v2--create .workbench-v2__checks:has(input:checked) .workbench-v2__step,
+html[data-theme='light'] .workbench-v2--create .workbench-v2__confirmation:has(input:checked) .workbench-v2__step {
+  background: var(--ui-soft);
+}
+html[data-theme='light'] .workbench-v2 .workbench-v2__form button:not(.workbench-v2__primary):hover:not(:disabled) {
+  background: #e6e5ef;
+}
+html[data-theme='light'] .workbench-v2 #scan-launch-help {
+  border-left-color: var(--ui-violet);
+}
+html[data-theme='light'] .workbench-v2 :is(.workbench-v2__recovery, .scan-create-page__error) {
+  border-color: #e3bd7d;
+  background: #fff7e8;
+}
+html[data-theme='light'] .workbench-v2 .workbench-v2__skeleton span {
+  background: #e4e5ee;
+}
+html[data-theme='light'] .workbench-v2 .workbench-v2__selection-summary h2 > svg {
+  color: var(--ui-violet);
+}
+html[data-theme='light'] .workbench-v2.scan-compare > form .scan-compare__choice {
+  --scan-pair-ink: var(--ui-violet);
+  --scan-pair-line: rgba(104, 66, 194, 0.3);
+  --scan-pair-fill: rgba(104, 66, 194, 0.12);
+  --scan-pair-wash: rgba(104, 66, 194, 0.06);
+}
+html[data-theme='light'] .workbench-v2.scan-compare > form .scan-compare__choice:last-child {
+  --scan-pair-ink: #0f6f82;
+  --scan-pair-line: rgba(15, 111, 130, 0.32);
+  --scan-pair-fill: rgba(15, 111, 130, 0.12);
+  --scan-pair-wash: rgba(15, 111, 130, 0.06);
+}

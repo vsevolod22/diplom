@@ -1,13 +1,15 @@
+/*
+ * Inner geometry of the create-form fallback. The page grid, section shells
+ * (border, radius, surface) and grid areas live in create-layout.css and are
+ * shared with the real form, so they are intentionally not repeated here.
+ * Everything colour-bearing is expressed through the global --ui-* theme tokens.
+ */
 .create-loading {
-  --create-loading-line: #29263c;
-  --create-loading-surface: #16171c;
-  --create-loading-canvas: #0b0c11;
-  --create-loading-control: #626470;
   display: grid;
   gap: 20px;
   min-width: 0;
   padding-bottom: 32px;
-  color: #f7f7f4;
+  color: var(--ui-text);
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.55;
@@ -38,17 +40,13 @@
 }
 
 .create-loading__form {
-  display: grid;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
   border-radius: 16px;
 }
 
 .create-loading__section {
   min-width: 0;
   padding: 20px 16px;
-  border-inline: 1px solid #32333d;
-  background: var(--create-loading-surface);
 }
 
 .create-loading__section-title {
@@ -69,20 +67,20 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  border: 1px solid #32333d;
+  border: 1px solid var(--ui-line);
   border-radius: 50%;
-  color: #b6b7c1;
+  color: var(--ui-muted);
   font-family: ui-monospace, monospace;
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
 }
 
+/* ── Step 1: image discovery ───────────────────────────────────────────── */
+
 .create-loading__image {
   display: grid;
   gap: 12px;
-  border-top: 1px solid #32333d;
-  border-radius: 16px 16px 0 0;
 }
 
 .create-loading__image .create-loading__section-title {
@@ -95,190 +93,306 @@
   min-width: 0;
 }
 
-.create-loading__label {
-  width: min(152px, 60%);
+.create-loading__label,
+.create-loading__help {
   height: 13px;
   margin-block: 3.25px;
   border-radius: 999px;
-  background: var(--create-loading-line);
+  background-color: var(--ui-line);
+}
+
+.create-loading__label {
+  width: min(152px, 60%);
+}
+
+.create-loading__help {
+  width: min(142px, 48%);
 }
 
 .create-loading__input {
   width: 100%;
   height: 50px;
-  border: 1px solid var(--create-loading-control);
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
-  background: var(--create-loading-canvas);
+  background-color: var(--ui-bg);
 }
 
-.create-loading__help {
-  width: min(142px, 48%);
-  height: 13px;
-  margin-block: 3.25px;
-  border-radius: 999px;
-  background: var(--create-loading-line);
-}
-
+/* Preset and manual branches are 44px disclosure rows in the real form. */
 .create-loading__disclosure {
-  width: 100%;
-  height: 44px;
-  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background-color: transparent;
 }
 
-.create-loading .create-loading__disclosure {
-  background-color: transparent;
-  background-image: linear-gradient(var(--create-loading-line), var(--create-loading-line));
-  background-position: left center;
-  background-repeat: no-repeat;
-  background-size: min(140px, 50%) 13px;
+.create-loading__disclosure-bar {
+  width: min(140px, 50%);
+  height: 13px;
+  border-radius: 999px;
+  background-color: var(--ui-line);
 }
+
+/* ── Step 2: checks ────────────────────────────────────────────────────── */
 
 .create-loading__checks {
   display: block;
-  border-block: 1px solid #32333d;
+  container-type: inline-size;
 }
 
 .create-loading__checks .create-loading__section-title {
-  margin-bottom: 20px;
+  margin-bottom: 12px;
 }
 
 .create-loading__cards {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 
 .create-loading__card {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
   min-width: 0;
-  min-height: 80.8px;
-  padding: 16px;
-  border: 1px solid var(--create-loading-control);
-  border-radius: 10px;
-  background: var(--create-loading-canvas);
+  min-height: 58px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background-color: var(--ui-bg);
 }
 
-.create-loading__check {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 2px;
-  border: 1.5px solid var(--create-loading-control);
-  border-radius: 6px;
-  background: var(--create-loading-canvas);
+.create-loading__card-icon {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--ui-line);
+  border-radius: 9px;
+  background-color: var(--ui-raised);
 }
 
 .create-loading__card-copy {
   display: grid;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
   width: 100%;
 }
 
-.create-loading__line {
-  border-radius: 999px;
-  background: var(--create-loading-line);
-}
-
-.create-loading__line--name {
-  width: min(180px, 80%);
-  height: 15px;
-}
-
-.create-loading__line--meta {
-  width: min(150px, 66%);
-  height: 13px;
+.create-loading__check {
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--ui-line);
+  border-radius: 6px;
+  background-color: var(--ui-bg);
 }
 
 .create-loading__button {
   display: block;
   height: 44px;
-  border: 1px solid var(--create-loading-control);
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
-  background: var(--create-loading-line);
+  background-color: var(--ui-raised);
 }
 
 .create-loading__button--next {
-  width: 176px;
+  width: 170px;
   max-width: 100%;
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
-.create-loading__confirmation {
+/* ── Step 3: confirmation ──────────────────────────────────────────────── */
+
+/* The real confirmation is its own denser card inside the shared column. */
+.create-loading__section.create-loading__confirmation {
   display: grid;
-  gap: 16px;
-  border-bottom: 1px solid #32333d;
-  border-radius: 0 0 16px 16px;
+  gap: 14px;
+  padding: 16px;
+  container-type: inline-size;
 }
 
-.create-loading__selection {
-  display: grid;
-  gap: 12px;
+@media (min-width: 801px) {
+  .create-loading__section.create-loading__confirmation {
+    padding: 18px;
+  }
+}
+
+.create-loading__confirmation-header {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
   min-width: 0;
-  margin: 0;
 }
 
-.create-loading__selection > div {
+.create-loading__confirmation .create-loading__section-title {
+  gap: 10px;
+  min-width: 0;
+  font-size: 18px;
+  letter-spacing: -0.025em;
+}
+
+.create-loading__badge {
+  flex: none;
+  width: 62px;
+  height: 26.1px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background-color: var(--ui-raised);
+}
+
+.create-loading__summary {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.create-loading__summary-field {
   display: grid;
   gap: 4px;
   min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background-color: var(--ui-raised);
 }
 
-.create-loading__line--term {
-  width: min(126px, 44%);
-  height: 18px;
+/* The image is still empty in the initial state, so the real card is dashed. */
+.create-loading__summary-field--empty {
+  border-style: dashed;
+  background-color: transparent;
 }
 
-.create-loading__line--value {
-  width: min(210px, 72%);
-  height: 21.7px;
-  border-radius: 5px;
+.create-loading__summary-label {
+  width: 100%;
+  height: 15.4px;
+  border-radius: 999px;
+  background-color: transparent;
+  background-image: linear-gradient(var(--ui-muted), var(--ui-muted));
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: min(120px, 55%) 10px;
+}
+
+.create-loading__summary-value {
+  width: 100%;
+  height: 20.3px;
+  border-radius: 8px;
+  background-color: transparent;
+  background-image: linear-gradient(var(--ui-line), var(--ui-line));
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: min(150px, 65%) 13px;
+}
+
+.create-loading__summary-value--image {
+  height: 19.5px;
+  background-size: min(180px, 75%) 13px;
 }
 
 .create-loading__consent {
   width: 100%;
-  min-height: 52px;
-  padding: 14px;
-  border: 1px solid var(--create-loading-control);
+  min-height: 46px;
+  padding: 11px 12px;
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
-  background: var(--create-loading-canvas);
+  background-color: var(--ui-raised);
 }
 
 .create-loading__button--launch {
   width: 100%;
-  max-width: 220px;
-  height: 48px;
-  border-color: #3b3d46;
+  height: 46px;
 }
 
-.create-loading__button--secondary {
-  width: 100%;
-  max-width: 206px;
-  background: #1f2027;
+.create-loading__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-line);
 }
 
-.create-loading__link {
-  width: min(180px, 60%);
-  height: 44px;
-  border-radius: 6px;
-  background: var(--create-loading-line);
+.create-loading__trigger,
+.create-loading__footer-link {
+  height: 36px;
+  border-radius: 8px;
+  background-color: transparent;
+  background-image: linear-gradient(var(--ui-line), var(--ui-line));
+  background-position: left center;
+  background-repeat: no-repeat;
+}
+
+.create-loading__trigger {
+  width: 190px;
+  background-size: min(150px, 90%) 13px;
+}
+
+.create-loading__footer-link {
+  width: 165px;
+  background-size: min(150px, 90%) 13px;
+}
+
+/* The consent label wraps exactly where the real 13px text does: only in the
+   narrowest mobile column. */
+@container (max-width: 280px) {
+  .create-loading__consent {
+    min-height: 61.7px;
+  }
 }
 
 .create-loading__back {
   width: 100%;
   height: 44px;
   border-radius: 6px;
-}
-
-.create-loading .create-loading__back {
   background-color: transparent;
-  background-image: linear-gradient(var(--create-loading-line), var(--create-loading-line));
+  background-image: linear-gradient(var(--ui-line), var(--ui-line));
   background-position: left center;
   background-repeat: no-repeat;
   background-size: min(104px, 40%) 14px;
+}
+
+/* ── Text placeholders keep the real line boxes ────────────────────────── */
+
+.create-loading .create-loading__line {
+  width: 100%;
+  border-radius: 999px;
+  background-color: transparent;
+  background-image: linear-gradient(var(--ui-line), var(--ui-line));
+  background-position: left center;
+  background-repeat: no-repeat;
+}
+
+.create-loading .create-loading__line--name {
+  height: 18.9px;
+  background-size: min(120px, 70%) 15px;
+}
+
+.create-loading .create-loading__line--meta {
+  height: 16.9px;
+  background-size: min(140px, 80%) 13px;
+}
+
+/* At 320px the real "Пользователь образа (USER)" hint wraps to two lines. */
+@media (max-width: 359px) {
+  .create-loading .create-loading__card:last-child .create-loading__line--meta {
+    height: 33.8px;
+    background-image: linear-gradient(var(--ui-line), var(--ui-line)),
+      linear-gradient(var(--ui-line), var(--ui-line));
+    background-size: min(140px, 80%) 13px, min(110px, 60%) 13px;
+    background-position: left 4px, left 17px;
+  }
+}
+
+/* The card grid is a container query in the real section too. */
+@container (min-width: 440px) {
+  .create-loading__cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 640px) {
@@ -296,26 +410,5 @@
 
   .create-loading__section-title {
     font-size: 22px;
-  }
-
-  .create-loading__consent {
-    min-height: 52px;
-  }
-}
-
-@media (min-width: 1024px) {
-  .create-loading__cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 639px) {
-  .create-loading__consent {
-    min-height: 73.4px;
-  }
-
-  .create-loading__button--launch,
-  .create-loading__button--secondary {
-    max-width: none;
   }
 }

@@ -51,3 +51,25 @@
     animation: none;
   }
 }
+
+/* Light theme: the sheet keeps its paper panel and gains token-aligned edges. */
+html[data-theme='light'] .scan-filter-overlay {
+  background: rgb(25 25 34 / 35%);
+}
+
+html[data-theme='light'] .scan-filter-panel {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .scan-filter-panel select {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  color-scheme: light;
+}
+
+html[data-theme='light'] .scan-filter-panel select:focus-visible {
+  outline-color: var(--ui-accent);
+}

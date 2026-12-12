@@ -86,10 +86,14 @@ test('standalone admin entry (local Chromium)', { timeout: 45_000 }, async (suit
 
       assert.equal((await page.reload())?.status(), 200);
       await expect(heading).toBeVisible();
-      for (const key of ['Tab', 'Shift+Tab']) {
-        await page.keyboard.press(key);
-        assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'BODY');
-      }
+      const theme = page.getByRole('button', { name: /Включить (светлую|тёмную) тему/ });
+      await page.keyboard.press('Tab');
+      await expect(theme).toBeFocused();
+      const initial = await page.locator('html').getAttribute('data-theme');
+      await page.keyboard.press('Enter');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', initial === 'dark' ? 'light' : 'dark');
+      await page.keyboard.press('Shift+Tab');
+      assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'BODY');
       assert.equal(page.url(), entry.href);
       assert.deepEqual(blocked, [], 'admin must load static loopback assets only');
       assert.deepEqual(errors, [], 'admin must render without browser exceptions');

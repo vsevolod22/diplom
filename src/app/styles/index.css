@@ -2,6 +2,7 @@
 @import 'tw-animate-css';
 @import '../../shared/ui/disclosures.css';
 @import '../../shared/ui/select-motion.css';
+@import './theme.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
 

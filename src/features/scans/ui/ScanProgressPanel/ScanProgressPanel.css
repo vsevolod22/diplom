@@ -110,6 +110,16 @@
 .scan-progress-panel__track[data-indeterminate='true'] .scan-progress-panel__fill {
   opacity: 0;
 }
+/* Light theme: the progress rail must not stay dark on a light panel. */
+html[data-theme='light'] .scan-progress-panel__bar,
+html[data-theme='light'] .scan-progress-panel__bar::-webkit-progress-bar,
+html[data-theme='light'] .scan-progress-panel__visual {
+  background: var(--ui-raised);
+}
+html[data-theme='light'] .scan-progress-panel__check {
+  background: rgb(25 25 34 / 4%);
+}
+
 @media (forced-colors: active) {
   .scan-progress-panel__track > .scan-progress-panel__bar {
     opacity: 1;

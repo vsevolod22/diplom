@@ -201,3 +201,58 @@
     padding: 20px;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Light theme for the comparison workbench. Every override is gated on
+   html[data-theme='light']; the dark palette above remains the default.
+   Base surfaces come from the workbench --wb-* remap, so only the hardcoded
+   dark select, the loading skeleton and disabled states are adjusted here.
+   --------------------------------------------------------------------------- */
+html[data-theme='light'] .scan-compare {
+  --scan-compare-inset: var(--ui-bg, #f6f7fb);
+  --scan-compare-raised: var(--ui-raised, #f0eff7);
+  --scan-compare-line: var(--ui-line, #d7d8e2);
+  --scan-compare-control: var(--ui-muted, #555568);
+  --scan-compare-ink: var(--ui-text, #191922);
+  --scan-compare-muted: var(--ui-muted, #555568);
+  --scan-compare-accent: var(--ui-accent, #476400);
+  color-scheme: light;
+}
+html[data-theme='light'] .scan-compare .scan-select__trigger {
+  border-color: var(--scan-compare-control);
+  background: var(--scan-compare-inset);
+  color: var(--scan-compare-ink);
+  color-scheme: light;
+}
+html[data-theme='light'] .scan-compare .scan-select__trigger:hover:not(:disabled),
+html[data-theme='light'] .scan-compare .scan-select__trigger[data-state='open'] {
+  border-color: var(--scan-compare-accent);
+  background: var(--scan-compare-raised);
+}
+html[data-theme='light'] .scan-compare .scan-select__trigger:focus-visible {
+  outline-color: var(--scan-compare-accent);
+}
+html[data-theme='light'] .scan-compare .scan-select__trigger:disabled {
+  border-color: var(--scan-compare-line);
+  background: var(--scan-compare-raised);
+  color: var(--scan-compare-muted);
+  opacity: 1;
+}
+html[data-theme='light'] .scan-compare .scan-select__trigger[aria-invalid='true'] {
+  border-color: #b3261e;
+}
+html[data-theme='light'] .scan-compare :is(.scan-select__icon, .scan-select__check) {
+  color: var(--scan-compare-accent);
+}
+html[data-theme='light'] .scan-compare__skeleton {
+  background: var(--scan-compare-raised);
+}
+html[data-theme='light'] .scan-compare .scan-compare__swap:disabled {
+  border-color: var(--scan-compare-line);
+  background: var(--scan-compare-raised);
+  color: var(--scan-compare-muted);
+  opacity: 1;
+}
+html[data-theme='light'] .scan-compare__error {
+  color: #8f1d24;
+}

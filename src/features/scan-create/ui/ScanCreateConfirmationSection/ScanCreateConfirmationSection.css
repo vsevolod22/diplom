@@ -1,0 +1,373 @@
+/* Confirmation is a self-contained summary card: the page owns the column and sticky. */
+.workbench-v2 section.scan-confirm.workbench-v2__confirmation {
+  --confirm-surface: var(--ui-surface, var(--wb-surface, #17181f));
+  --confirm-raised: var(--ui-raised, var(--wb-raised, #22232c));
+  --confirm-text: var(--ui-text, var(--wb-text, #f7f7f4));
+  --confirm-muted: var(--ui-muted, var(--wb-muted, #b6b7c1));
+  --confirm-line: var(--ui-line, var(--wb-line, #383944));
+  --confirm-accent: var(--ui-accent, var(--wb-accent, #d5fb57));
+  --confirm-soft: var(--ui-soft, #252b1c);
+  --confirm-violet: var(--ui-violet, #b39aff);
+  --confirm-lime: var(--ui-lime, var(--confirm-accent));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--confirm-line);
+  border-radius: 18px;
+  background: var(--confirm-surface);
+  color: var(--confirm-text);
+  overflow-wrap: anywhere;
+}
+
+.workbench-v2--create .scan-confirm.workbench-v2__confirmation::before,
+.workbench-v2--create .scan-confirm.workbench-v2__confirmation::after {
+  content: none;
+}
+
+.scan-confirm,
+.scan-confirm *,
+.scan-confirm *::before,
+.scan-confirm *::after {
+  box-sizing: border-box;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 750;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+}
+
+#confirmation-title.scan-confirm__title:focus-visible,
+#confirmation-title.scan-confirm__title:focus {
+  outline: 2px solid var(--confirm-accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border: 1px solid var(--confirm-line);
+  border-radius: 999px;
+  background: var(--confirm-raised);
+  color: var(--confirm-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__badge::before {
+  content: '';
+  inline-size: 6px;
+  block-size: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__badge[data-state='ready'] {
+  border-color: var(--confirm-accent);
+  background: var(--confirm-soft);
+  color: var(--confirm-accent);
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__badge[data-state='ready']::before {
+  background: var(--confirm-lime);
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__badge[data-state='consent'] {
+  border-color: var(--confirm-accent);
+  color: var(--confirm-accent);
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__badge[data-state='pending'],
+.workbench-v2--create .scan-confirm .scan-confirm__badge[data-state='error'] {
+  border-color: var(--confirm-violet);
+  color: var(--confirm-violet);
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__summary {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--confirm-line);
+  border-radius: 10px;
+  background: var(--confirm-raised);
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__field[data-empty] {
+  border-style: dashed;
+  background: transparent;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__field[data-error] {
+  border-color: var(--confirm-violet);
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__summary dt {
+  margin: 0;
+  color: var(--confirm-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__summary dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--confirm-text);
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__reference {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--confirm-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  letter-spacing: -0.01em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__empty {
+  display: block;
+  color: var(--confirm-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--confirm-line);
+  border-inline-start: 3px solid var(--confirm-violet);
+  border-radius: 8px;
+  background: var(--confirm-raised);
+  color: var(--confirm-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__error strong {
+  flex: none;
+  color: var(--confirm-violet);
+  font-weight: 700;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__consent {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--confirm-line);
+  border-radius: 10px;
+  background: var(--confirm-raised);
+  color: var(--confirm-text);
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: pointer;
+  transition:
+    border-color 150ms,
+    background-color 150ms;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__consent > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__consent:has(input:checked) {
+  border-color: var(--confirm-accent);
+  background: var(--confirm-soft);
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__consent:has(input:focus-visible) {
+  outline: 2px solid var(--confirm-accent);
+  outline-offset: 2px;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__consent:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__wait {
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--confirm-line);
+  border-inline-start: 3px solid var(--confirm-violet);
+  border-radius: 8px;
+  background: var(--confirm-raised);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__launch {
+  inline-size: 100%;
+  min-block-size: 46px;
+  padding: 11px 16px;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-align: center;
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__launch:hover:not(:disabled):not([aria-disabled='true']) {
+  border-color: var(--confirm-lime);
+  box-shadow: inset 0 0 0 2px var(--confirm-lime);
+}
+
+.workbench-v2.workbench-v2--create .scan-confirm .scan-confirm__launch:disabled,
+.workbench-v2.workbench-v2--create .scan-confirm .scan-confirm__launch[aria-disabled='true'] {
+  border-color: var(--confirm-line);
+  background: var(--confirm-raised);
+  color: var(--confirm-muted);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__launch > svg {
+  flex: none;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--confirm-line);
+}
+
+.workbench-v2.workbench-v2--create .scan-confirm .scan-confirm__footer .scan-info-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--confirm-muted);
+  font: 600 12.5px/1.4 Inter, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.workbench-v2.workbench-v2--create .scan-confirm .scan-confirm__footer .scan-info-trigger:hover {
+  border-color: var(--confirm-line);
+  background: var(--confirm-raised);
+  color: var(--confirm-text);
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 2px;
+  color: var(--confirm-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.workbench-v2--create .scan-confirm .scan-confirm__link:hover {
+  color: var(--confirm-accent);
+}
+
+.workbench-v2--create .scan-confirm :is(a, button, input):focus-visible {
+  outline: 2px solid var(--confirm-accent);
+  outline-offset: 3px;
+}
+
+@media (max-width: 959px) {
+  .workbench-v2 section.scan-confirm.workbench-v2__confirmation {
+    min-block-size: 260px;
+    padding: 16px;
+  }
+}
+
+@media (max-width: 360px) {
+  .workbench-v2--create .scan-confirm .scan-confirm__header {
+    align-items: flex-start;
+  }
+
+  .workbench-v2--create .scan-confirm .scan-confirm__badge {
+    order: 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workbench-v2--create .scan-confirm .scan-confirm__consent,
+  .workbench-v2--create .scan-confirm .scan-confirm__launch {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .workbench-v2 section.scan-confirm.workbench-v2__confirmation,
+  .workbench-v2--create .scan-confirm .scan-confirm__field,
+  .workbench-v2--create .scan-confirm .scan-confirm__consent,
+  .workbench-v2--create .scan-confirm .scan-confirm__badge {
+    border-color: CanvasText;
+  }
+
+  .workbench-v2--create .scan-confirm .scan-confirm__launch {
+    border-color: ButtonText;
+  }
+}

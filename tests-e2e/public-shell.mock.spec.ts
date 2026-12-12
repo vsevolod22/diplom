@@ -511,7 +511,7 @@ test('direct creation entry and reload work when the browser lacks randomUUID', 
   });
 
   const title = page.getByRole('heading', { name: 'Новая проверка', level: 1 });
-  const search = page.getByPlaceholder('nginx, node, owner/name…');
+  const search = page.getByRole('combobox', { name: 'Репозиторий Docker Hub' });
   await page.goto('/scans/new');
   await expect(title).toBeVisible();
   await expect(page.getByRole('button', { name: 'Запустить проверку' })).toBeDisabled();

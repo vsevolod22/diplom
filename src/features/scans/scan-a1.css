@@ -877,3 +877,201 @@
     transform: none !important;
   }
 }
+
+/* Light theme: shared A1 surfaces, controls and cards. */
+html[data-theme='light'] .scan-a1 {
+  --a1-bg: var(--ui-bg);
+  --a1-surface: var(--ui-surface);
+  --a1-ink: var(--ui-text);
+  --a1-muted: var(--ui-muted);
+  --a1-accent: var(--ui-accent);
+  --a1-line: var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1 .scan-shell__stage {
+  background: var(--ui-bg);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__chapter {
+  border-bottom-color: var(--ui-line);
+  color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__heading {
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__heading em,
+html[data-theme='light'] .scan-a1 .scan-a1__link,
+html[data-theme='light'] .scan-a1 .scan-a1__index,
+html[data-theme='light'] .scan-a1 .scan-a1__folio,
+html[data-theme='light'] .scan-a1 .scan-a1__section-title {
+  color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__intro p,
+html[data-theme='light'] .scan-a1 .scan-a1__list-heading p,
+html[data-theme='light'] .scan-a1 .scan-a1__empty p,
+html[data-theme='light'] .scan-a1 .scan-a1__reading-copy,
+html[data-theme='light'] .scan-a1 .scan-a1__record p,
+html[data-theme='light'] .scan-a1 .scan-a1__muted,
+html[data-theme='light'] .scan-a1 .scan-a1__form p {
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__action {
+  background: var(--ui-lime);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__action:not(:disabled):hover,
+html[data-theme='light'] .scan-a1 .scan-a1__action:focus-visible {
+  box-shadow: 7px 7px 0 var(--ui-line);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__empty {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__records {
+  border-top-color: var(--ui-line);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__record {
+  border-bottom-color: var(--ui-line);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__record:hover,
+html[data-theme='light'] .scan-a1 .scan-a1__record:focus-within {
+  background: var(--ui-raised);
+  border-color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__record--featured {
+  border-left-color: #c98a2e;
+  background: #fffaf1;
+}
+html[data-theme='light'] .scan-a1 .scan-a1__magic {
+  --color-background: var(--ui-surface);
+  --color-border: var(--ui-line);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__magic:focus-within {
+  border-color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__form {
+  border-color: var(--ui-line);
+  border-top-color: var(--ui-accent);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1 .scan-create-page .scan-a1__form {
+  border-color: var(--ui-line);
+  border-top-color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-create-page .scan-a1__form > fieldset {
+  border-block-color: var(--ui-line);
+}
+html[data-theme='light'] .scan-a1 .scan-create-page summary:focus-visible {
+  outline-color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-create-page .scan-image-selection__examples {
+  border-top-color: var(--ui-line);
+}
+html[data-theme='light'] .scan-a1 .scan-create-page .scan-image-selection__examples legend {
+  color: #8a5200;
+}
+html[data-theme='light'] .scan-a1 .scan-create-page .scan-a1__trust-note {
+  border-color: var(--ui-line);
+  border-left-color: #d97a5b;
+}
+html[data-theme='light'] .scan-a1 .scan-create-page #scan-launch-help {
+  border-left-color: var(--ui-violet);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__form input[type='search'] {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__form input[type='search']:focus-visible {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 4px rgba(71, 100, 0, 0.18);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__form input[type='checkbox'] {
+  accent-color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__target {
+  border-color: var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__target:hover:not(:disabled) {
+  border-color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__target[aria-pressed='true'] {
+  border-color: var(--ui-accent);
+  background: var(--ui-soft);
+  box-shadow: inset 4px 0 var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__target span {
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__form .scan-a1__disabled {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__form .scan-a1__disabled:not(:disabled) {
+  border-color: var(--ui-lime);
+  background: var(--ui-lime);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__form input:focus-visible,
+html[data-theme='light'] .scan-a1 a:focus-visible,
+html[data-theme='light'] .scan-a1 button:focus-visible {
+  outline-color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__intro-cta {
+  border-top-color: var(--ui-accent);
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__trust-path {
+  border-color: var(--ui-line);
+  background: var(--ui-line);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__trust-path > div {
+  background: var(--ui-surface);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__trust-path span {
+  color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__trust-path p {
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1 .scan-a1__trust-note {
+  border-left-color: #d97a5b;
+  background: var(--ui-raised);
+}
+html[data-theme='light'] .scan-a1__guide {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+}
+html[data-theme='light'] .scan-a1__guide .scan-guide-tabs__list {
+  border-bottom-color: var(--ui-line);
+}
+html[data-theme='light'] .scan-a1__guide .scan-guide-tabs__trigger {
+  border-right-color: var(--ui-line);
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1__guide .scan-guide-tabs__trigger[data-state='active'] {
+  background: var(--ui-lime);
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1__guide .scan-guide-tabs__content h3 {
+  color: var(--ui-text);
+}
+html[data-theme='light'] .scan-a1__guide .scan-guide-tabs__content p {
+  color: var(--ui-muted);
+}
+html[data-theme='light'] .scan-a1__guide-kicker {
+  color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1__guide .scan-guide-tabs__trigger:focus-visible {
+  outline-color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-a1__guide .scan-guide-tabs__trigger[data-state='active']:focus-visible {
+  outline-color: var(--ui-text);
+}

@@ -64,6 +64,16 @@
   color-scheme: dark;
 }
 
+html[data-theme='light'] .scan-a1-detail .finding-analyst-review__field input {
+  color-scheme: light;
+}
+html[data-theme='light'] .finding-analyst-review__error {
+  color: #9c2b25;
+}
+html[data-theme='light'] .finding-analyst-review__field :is(textarea, input)[aria-invalid='true'] {
+  border-color: #9c2b25;
+}
+
 .finding-analyst-review .scan-button[aria-disabled='true'] {
   opacity: 0.65;
   cursor: not-allowed;

@@ -120,3 +120,29 @@
     pointer-events: none;
   }
 }
+
+/* Light theme */
+html[data-theme='light'] .github-compare__commit {
+  border-color: var(--ui-line);
+  background: var(--ui-bg);
+}
+
+html[data-theme='light'] .github-compare__meta {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-compare__groups > * {
+  border-color: var(--ui-line);
+}
+
+html[data-theme='light'] .github-compare .workbench-v2__text-link {
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-compare .workbench-v2__text-link:hover {
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .github-compare #github-compare-choice-error {
+  color: #a32931;
+}

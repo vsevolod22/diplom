@@ -1,0 +1,213 @@
+.workbench-v2 .workbench-v2__checks.scan-checks {
+  container-type: inline-size;
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+.workbench-v2 .workbench-v2__checks.scan-checks > legend {
+  margin-bottom: 12px;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card > input.scan-checks__input {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 10px;
+  z-index: 2;
+  inline-size: 20px;
+  block-size: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  opacity: 0;
+  translate: 0 -50%;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .workbench-v2 .workbench-v2__checks.scan-checks:not(:disabled) .scan-checks__card:hover {
+    border-color: var(--ui-muted);
+    background: var(--ui-raised);
+  }
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked) {
+  border-color: var(--ui-accent);
+  background: var(--ui-soft);
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:focus-visible) {
+  outline: 2px solid var(--ui-violet);
+  outline-offset: 2px;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks:disabled .scan-checks__card {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card > .scan-checks__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 28px;
+  block-size: 28px;
+  flex: none;
+  border: 1px solid var(--ui-line);
+  border-radius: 9px;
+  background: var(--ui-raised);
+  color: var(--ui-violet);
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card > .scan-checks__copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__copy strong {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__copy small {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ui-muted);
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked) .scan-checks__copy strong,
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked) .scan-checks__icon {
+  color: var(--ui-accent);
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked) .scan-checks__icon {
+  border-color: var(--ui-accent);
+  background: transparent;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card > .scan-checks__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 18px;
+  block-size: 18px;
+  flex: none;
+  border: 1.5px solid var(--ui-line);
+  border-radius: 6px;
+  background: var(--ui-bg);
+  color: var(--ui-bg);
+  pointer-events: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark svg {
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked) .scan-checks__mark {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent);
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked) .scan-checks__mark svg {
+  opacity: 1;
+  transform: none;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input[type='radio']) .scan-checks__mark {
+  border-radius: 50%;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input[type='radio']) .scan-checks__mark svg {
+  display: none;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input[type='radio']) .scan-checks__mark::after {
+  content: '';
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--ui-bg);
+  transform: scale(0);
+  transition: transform 0.15s ease;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input[type='radio']:checked) .scan-checks__mark::after {
+  transform: scale(1);
+}
+.workbench-v2 .workbench-v2__checks.scan-checks > p[role='alert'] {
+  margin-top: 12px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--ui-violet);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__next[type='button'] {
+  min-height: 44px;
+  margin-top: 12px;
+  gap: 8px;
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__next > svg {
+  color: var(--ui-accent);
+  transition: transform 0.15s ease;
+}
+@media (hover: hover) {
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__next:hover:not(:disabled) {
+    border-color: var(--ui-accent);
+    background: var(--ui-soft);
+    color: var(--ui-accent);
+  }
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__next:hover:not(:disabled) > svg {
+    transform: translateX(2px);
+  }
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__next:focus-visible {
+  outline: 2px solid var(--ui-violet);
+  outline-offset: 2px;
+}
+@container (min-width: 440px) {
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card,
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__icon,
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark,
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark svg,
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark::after,
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__next > svg {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked) {
+    border-color: Highlight;
+  }
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card > .scan-checks__mark {
+    border-color: ButtonText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked) > .scan-checks__mark {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

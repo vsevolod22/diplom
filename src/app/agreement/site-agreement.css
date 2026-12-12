@@ -89,3 +89,40 @@
   outline: 2px solid #d5fb57;
   outline-offset: 4px;
 }
+
+html[data-theme='light'] .site-agreement {
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  color-scheme: light;
+}
+
+html[data-theme='light'] .site-agreement__panel {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  box-shadow: 0 24px 64px -48px #19192259;
+}
+
+html[data-theme='light'] .site-agreement p {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .site-agreement .site-agreement__brand {
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .site-agreement__terms {
+  border-block-color: var(--ui-line);
+}
+
+html[data-theme='light'] .site-agreement__action {
+  background: var(--ui-lime);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .site-agreement__action:hover {
+  background: #c9f245;
+}
+
+html[data-theme='light'] .site-agreement :is(h1, .site-agreement__action):focus-visible {
+  outline-color: var(--ui-accent);
+}

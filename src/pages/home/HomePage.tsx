@@ -1,5 +1,6 @@
 import { ArrowUpRight, ScanLine } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { ThemeToggle } from '@/shared/ui/ThemeToggle';
 import { HomeHero } from './ui/HomeHero/HomeHero';
 import { useHomeReducedMotion } from './homeMotion';
 
@@ -43,6 +44,7 @@ export function HomePage() {
               Мои проверки <ArrowUpRight size={16} aria-hidden="true" />
             </Link>
             <Link to="/account">Аккаунт</Link>
+            <ThemeToggle />
           </nav>
         </header>
 

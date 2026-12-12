@@ -135,6 +135,71 @@
   color: var(--failure-accent);
 }
 
+html[data-theme='light'] .page-load-failure {
+  --failure-accent: #476400;
+  background:
+    radial-gradient(ellipse at 75% 15%, #ece7fb 0%, transparent 58%),
+    var(--ui-bg);
+  color: var(--ui-text);
+  color-scheme: light;
+}
+
+html[data-theme='light'] .page-load-failure__panel {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  box-shadow: 0 24px 80px -54px #19192273;
+}
+
+html[data-theme='light'] .page-load-failure__mark {
+  border-color: #47640038;
+  background: var(--ui-soft);
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .page-load-failure__actions button {
+  background: var(--ui-lime);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .page-load-failure__actions button:hover {
+  background: #c9f245;
+}
+
+html[data-theme='light'] .page-load-failure__actions a {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .page-load-failure__actions a:hover {
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .page-load-failure :is(a, button):focus-visible {
+  outline-color: var(--ui-violet);
+}
+
+html[data-theme='light'] .page-load-failure__art {
+  border-inline-start-color: var(--ui-line);
+  background:
+    radial-gradient(ellipse at 50% 50%, #6842c21f 0%, #f6f7fbd9 76%),
+    linear-gradient(#6842c21f 1px, transparent 1px),
+    linear-gradient(90deg, #6842c21f 1px, transparent 1px),
+    var(--ui-raised);
+  background-size: auto, 28px 28px, 28px 28px, auto;
+  color: var(--ui-violet);
+}
+
+html[data-theme='light'] .page-load-failure__art svg path[fill='#211e33'] {
+  fill: var(--ui-surface);
+}
+
+html[data-theme='light'] .page-load-failure__art svg circle[fill='#14171d'] {
+  fill: var(--ui-raised);
+}
+
+html[data-theme='light'] .page-load-failure__signal {
+  color: var(--ui-accent);
+}
+
 @media (max-width: 720px) {
   .page-load-failure__panel {
     grid-template-columns: minmax(0, 1fr);
@@ -155,5 +220,11 @@
 
   .page-load-failure__actions a {
     padding-inline: 2px;
+  }
+}
+
+@media (max-width: 720px) {
+  html[data-theme='light'] .page-load-failure__art {
+    border-block-end-color: var(--ui-line);
   }
 }

@@ -41,6 +41,10 @@
   outline-offset: 3px;
 }
 
+html[data-theme='light'] .scan-package-history__fields :is(input, select) {
+  color-scheme: light;
+}
+
 .scan-package-history__identity {
   display: flex;
   flex-wrap: wrap;

@@ -120,3 +120,50 @@
     text-underline-offset: 3px;
   }
 }
+
+/* Light theme: workspace tabs and placeholder on the paper canvas. */
+html[data-theme='light'] .workbench-v2.scan-history-workspace {
+  --wb-canvas: var(--ui-bg);
+  --wb-surface: var(--ui-surface);
+  --wb-raised: var(--ui-raised);
+  --wb-line: var(--ui-line);
+  --wb-control: var(--ui-line);
+  --wb-text: var(--ui-text);
+  --wb-muted: var(--ui-muted);
+  --wb-accent: var(--ui-accent);
+}
+
+html[data-theme='light'] .scan-history-workspace .scan-guide-tabs__trigger {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .scan-history-workspace .scan-guide-tabs__trigger:hover {
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .scan-history-workspace .scan-guide-tabs__trigger[data-state='active'] {
+  border-color: #c9b9ef;
+  background: var(--ui-soft);
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .scan-history-workspace .scan-guide-tabs__trigger:focus-visible {
+  outline-color: var(--ui-violet);
+}
+
+html[data-theme='light'] .scan-history-workspace__placeholder {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-muted);
+}
+
+@media (max-width: 1023px) {
+  html[data-theme='light'] .scan-history-workspace .scan-guide-tabs__list {
+    background:
+      linear-gradient(90deg, var(--ui-bg) 30%, transparent) left / 28px 100% local no-repeat,
+      linear-gradient(270deg, var(--ui-bg) 30%, transparent) right / 28px 100% local no-repeat,
+      linear-gradient(90deg, #6842c214, transparent) left / 12px 100% no-repeat,
+      linear-gradient(270deg, #6842c214, transparent) right / 12px 100% no-repeat;
+  }
+}

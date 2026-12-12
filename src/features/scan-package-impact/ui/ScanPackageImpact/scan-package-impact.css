@@ -72,6 +72,16 @@
   color-scheme: dark;
 }
 
+html[data-theme='light'] .scan-package-impact select {
+  color-scheme: light;
+}
+html[data-theme='light'] .scan-package-impact :is(input, select, textarea)[aria-invalid='true'] {
+  border-color: #9c2b25;
+}
+html[data-theme='light'] .scan-package-impact [role='alert'] {
+  color: #9c2b25;
+}
+
 .scan-package-impact textarea {
   min-height: 100px;
   resize: vertical;

@@ -31,6 +31,25 @@
   outline-offset: 3px;
 }
 
+html[data-theme='light'] .scan-nav-link:any-link {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .scan-nav-link[aria-current] {
+  border-bottom-color: var(--ui-accent);
+  background: var(--ui-soft);
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .scan-nav-link:any-link:hover {
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .scan-nav-link:focus-visible {
+  outline-color: var(--ui-violet);
+}
+
 @media (forced-colors: active) {
   .scan-nav-link[aria-current] {
     border-bottom-color: Highlight;

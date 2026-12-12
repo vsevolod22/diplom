@@ -488,3 +488,235 @@
     animation: none !important;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Light theme. Dark is the default above; every override is gated on
+   html[data-theme='light'] so the dark palette stays untouched.
+   Tokens come from src/app/styles/theme.css (--ui-*) with safe fallbacks.
+   --------------------------------------------------------------------------- */
+html[data-theme='light'] .scan-a1__chat {
+  color: var(--ui-text, #191922);
+  background: var(--ui-bg, #f6f7fb);
+  border-color: var(--ui-line, #d7d8e2);
+  color-scheme: light;
+}
+
+html[data-theme='light'] .scan-chat-bubble.cs-message,
+html[data-theme='light'] .scan-chat-bubble.cs-message .cs-message__content-wrapper,
+html[data-theme='light'] .scan-chat-bubble.cs-message .cs-message__content,
+html[data-theme='light'] .scan-chat-bubble .cs-message__custom-content {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-chat-bubble.cs-message .cs-message__content {
+  background: var(--ui-surface, #fff);
+  border-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-chat-bubble.cs-message--outgoing .cs-message__content {
+  color: var(--ui-text, #191922);
+  background: var(--ui-soft, #eff9cf);
+  border-color: #c6d2a2;
+}
+html[data-theme='light'] .scan-chat-bubble.cs-message .cs-message__custom-content > h5 {
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-a1__chat :is(label, legend, p, li) {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat :is(h2, h3, h4, strong) {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat :is(small, time) {
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-a1__chat a {
+  color: var(--ui-accent, #476400);
+}
+
+html[data-theme='light'] .scan-a1__chat :is(textarea, select, input:not([type='checkbox']):not([type='radio'])) {
+  color: var(--ui-text, #191922);
+  background: var(--ui-surface, #fff);
+  border-color: var(--ui-line, #d7d8e2);
+  caret-color: var(--ui-accent, #476400);
+  color-scheme: light;
+}
+html[data-theme='light'] .scan-a1__chat :is(textarea, input)::placeholder {
+  color: #6b6c7a;
+  opacity: 1;
+}
+html[data-theme='light'] .scan-a1__chat select option {
+  color: var(--ui-text, #191922);
+  background: var(--ui-surface, #fff);
+}
+html[data-theme='light'] .scan-a1__chat button {
+  color: var(--ui-text, #191922);
+  background: var(--ui-surface, #fff);
+  border-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-a1__chat button:hover:not(:disabled) {
+  color: var(--ui-text, #191922);
+  background: var(--ui-raised, #f0eff7);
+}
+html[data-theme='light'] .scan-a1__chat button:disabled {
+  color: var(--ui-muted, #555568);
+  background: var(--ui-raised, #f0eff7);
+  border-color: var(--ui-line, #d7d8e2);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+/* Violet focus ring reads on light surfaces; the lime ring is reserved for dark. */
+html[data-theme='light'] .scan-a1__chat :is(button, textarea, select, input, a):focus-visible,
+html[data-theme='light'] .scan-markdown :is(button, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--ui-violet, #6842c2);
+  outline-offset: 3px;
+}
+
+html[data-theme='light'] .scan-chat-thinking {
+  color: var(--ui-text, #191922);
+  background: var(--ui-surface, #fff);
+  border-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-chat-thinking .cs-typing-indicator__dot {
+  background: var(--ui-violet, #6842c2);
+}
+
+html[data-theme='light'] .scan-markdown {
+  color: var(--ui-text, #191922);
+  background: var(--ui-surface, #fff);
+  color-scheme: light;
+}
+/* Bubbles own their surface; keep markdown transparent there. */
+html[data-theme='light'] .scan-chat-bubble .scan-markdown,
+html[data-theme='light'] .scan-markdown .scan-markdown {
+  background: transparent;
+}
+html[data-theme='light'] .scan-markdown :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-markdown h2 {
+  border-bottom-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-markdown :is(p, li, td) {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-markdown :is(strong, [data-streamdown='strong']) {
+  color: #0d0d12;
+}
+html[data-theme='light'] .scan-markdown em {
+  color: #333340;
+}
+html[data-theme='light'] .scan-markdown del {
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-markdown li::marker {
+  color: var(--ui-violet, #6842c2);
+}
+html[data-theme='light'] .scan-markdown input[type='checkbox'] {
+  accent-color: var(--ui-accent, #476400);
+}
+html[data-theme='light'] .scan-markdown blockquote {
+  color: #2b2b36;
+  background: var(--ui-raised, #f0eff7);
+  border-inline-start-color: var(--ui-violet, #6842c2);
+}
+html[data-theme='light'] .scan-markdown a {
+  color: var(--ui-accent, #476400);
+  text-decoration: underline;
+}
+html[data-theme='light'] .scan-markdown a:hover {
+  color: #344b00;
+}
+html[data-theme='light'] .scan-markdown code {
+  color: #2f4300;
+  background: var(--ui-raised, #f0eff7);
+  border-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-markdown pre {
+  color: var(--ui-text, #191922);
+  background: #f6f7fb;
+  border-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-markdown pre code {
+  color: inherit;
+  background: transparent;
+  border: 0;
+}
+html[data-theme='light'] .scan-markdown__code-block {
+  background: #f6f7fb;
+  border-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-markdown__code-actions {
+  border-bottom-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-markdown .scan-markdown__copy-action > button.scan-markdown__copy {
+  color: var(--ui-muted, #555568);
+  background: var(--ui-surface, #fff);
+  border-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-markdown .scan-markdown__copy-action > button.scan-markdown__copy:hover {
+  color: var(--ui-text, #191922);
+  background: var(--ui-raised, #f0eff7);
+  border-color: var(--ui-violet, #6842c2);
+}
+html[data-theme='light'] .scan-markdown .scan-markdown__copy-action[data-copy-status='copied'] > button.scan-markdown__copy {
+  color: #1f6b3a;
+  background: #e7f6ea;
+  border-color: #8fb99a;
+}
+html[data-theme='light'] .scan-markdown .scan-markdown__copy-action > button.scan-markdown__copy:focus-visible {
+  outline: 2px solid var(--ui-violet, #6842c2);
+  outline-offset: 2px;
+}
+html[data-theme='light'] .scan-markdown__table {
+  border-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-markdown :is(th, td) {
+  border-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-markdown th {
+  color: var(--ui-text, #191922);
+  background: var(--ui-raised, #f0eff7);
+}
+html[data-theme='light'] .scan-markdown td {
+  background: var(--ui-surface, #fff);
+}
+html[data-theme='light'] .scan-markdown tr:nth-child(even) td {
+  background: #f7f8fc;
+}
+html[data-theme='light'] .scan-markdown hr {
+  border-top-color: var(--ui-line, #d7d8e2);
+}
+
+/* Primary send control in the inline chat (the widget adds its own sizing). */
+html[data-theme='light'] .scan-a1__chat button.scan-chat-send {
+  border-color: var(--ui-accent, #476400);
+  background: var(--ui-accent, #476400);
+  color: #fff;
+}
+html[data-theme='light'] .scan-a1__chat button.scan-chat-send:hover:not(:disabled) {
+  border-color: #3a5200;
+  background: #3a5200;
+  color: #fff;
+}
+html[data-theme='light'] .scan-a1__chat button.scan-chat-send:active:not(:disabled) {
+  background: #2f4300;
+}
+html[data-theme='light'] .scan-a1__chat button.scan-chat-send:disabled {
+  border-color: var(--ui-line, #d7d8e2);
+  background: var(--ui-raised, #f0eff7);
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-a1__chat button.scan-chat-send:focus-visible {
+  outline: 2px solid var(--ui-violet, #6842c2);
+  outline-offset: 3px;
+}
+
+/* Messenger overrides set a dark quote surface at higher specificity. */
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .scan-markdown blockquote {
+  color: #2b2b36;
+  background: var(--ui-raised, #f0eff7);
+  border-color: var(--ui-violet, #6842c2);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .scan-markdown blockquote :is(p, li) {
+  color: #2b2b36;
+}

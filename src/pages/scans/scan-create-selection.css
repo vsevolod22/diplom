@@ -1,3 +1,20 @@
+html[data-theme='light'] .scan-create-page :is(.scan-image-selection__presets legend, .scan-create-page__wait, #image-reference-error:not(:empty)) {
+  color: #854407;
+}
+html[data-theme='light'] .scan-create-page .scan-image-selection input::placeholder {
+  color: #676879;
+}
+html[data-theme='light'] .scan-create-page .scan-image-selection :is(input[type='text'], .scan-a1__target):hover:not(:disabled) {
+  background: var(--ui-raised);
+}
+html[data-theme='light'] .scan-create-page .workbench-v2__form input[type='checkbox']:checked {
+  background-color: var(--ui-lime);
+  border-color: var(--ui-accent);
+}
+html[data-theme='light'] .scan-create-page .workbench-v2__form .workbench-v2__step {
+  color: var(--ui-violet);
+  background: var(--ui-raised);
+}
 .workbench-v2 .scan-image-selection {
   display: grid;
   gap: 12px;
@@ -16,26 +33,6 @@
   font-size: 14px;
   font-weight: 600;
 }
-.workbench-v2 .scan-image-discovery__input {
-  position: relative;
-  min-width: 0;
-}
-.workbench-v2 .scan-image-discovery__input > svg {
-  position: absolute;
-  inset-inline-start: 14px;
-  top: 50%;
-  translate: 0 -50%;
-  color: var(--wb-muted);
-  pointer-events: none;
-}
-.workbench-v2 .scan-image-discovery__input > .scan-image-discovery__chevron {
-  inset-inline: auto 14px;
-}
-.workbench-v2 .scan-image-discovery__input:has([aria-expanded='true']) > .scan-image-discovery__chevron {
-  rotate: 180deg;
-  color: var(--wb-accent);
-}
-.workbench-v2 .scan-image-discovery__input > input,
 .workbench-v2 .scan-image-selection input#image-reference {
   display: block;
   width: 100%;
@@ -51,50 +48,6 @@
 }
 .workbench-v2 .scan-image-selection input#image-reference {
   padding-inline: 14px;
-}
-.workbench-v2 .scan-image-discovery__input > input {
-  padding-inline: 44px;
-  scroll-margin-block: 16px;
-}
-.workbench-v2 .scan-image-discovery__options {
-  max-block-size: min(16rem, 40vh);
-  min-width: 0;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  padding: 4px;
-  border: 1px solid var(--wb-control);
-  border-radius: 10px;
-  background: var(--wb-canvas);
-}
-.workbench-v2 .scan-image-discovery__options > li {
-  position: relative;
-  display: grid;
-  gap: 2px;
-  padding: 8px 34px 8px 10px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  font-size: 14px;
-  line-height: 1.4;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.workbench-v2 .scan-image-discovery__options > li > span {
-  color: var(--wb-muted);
-  font-size: 13px;
-}
-.workbench-v2 .scan-image-discovery__options > li > svg {
-  position: absolute;
-  inset-inline-end: 8px;
-  top: 50%;
-  translate: 0 -50%;
-  color: var(--wb-accent);
-}
-.workbench-v2 .scan-image-discovery__options > li[aria-selected='true'] {
-  background: #d1ff5e14;
-}
-.workbench-v2 .scan-image-discovery__options > li:is(:hover, [data-highlighted]) {
-  border-color: var(--wb-accent);
-  background: var(--wb-raised);
 }
 .workbench-v2 .scan-image-selection input::placeholder {
   color: #a8a3ba;
@@ -249,13 +202,8 @@
   outline: 2px solid var(--wb-accent);
   outline-offset: 3px;
 }
-.workbench-v2.workbench-v2--create .workbench-v2__form {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: 'image' 'checks' 'confirmation';
-}
 .workbench-v2.workbench-v2--create .workbench-v2__confirmation {
   grid-template-columns: minmax(0, 1fr);
-  border-top: 0;
   overflow-wrap: anywhere;
 }
 .workbench-v2--create .scan-create-page__selection {
@@ -349,46 +297,11 @@
   }
 }
 
-/* Create form: the three numbered sections read as one sequence. */
-.workbench-v2--create .workbench-v2__section {
-  --create-step-x: 13px;
-  --create-step-y: 39.5px;
-  --create-content-x: 25px;
-  --create-rail: #3f404b;
-  position: relative;
-}
-.workbench-v2--create .workbench-v2__section::before {
-  content: '';
-  position: absolute;
-  inset-block-start: 0;
-  inset-block-end: 0;
-  inset-inline-start: calc(var(--create-step-x) - 0.5px);
-  width: 1px;
-  background: var(--create-rail);
-  pointer-events: none;
-}
-.workbench-v2--create .workbench-v2__section::after {
-  content: '';
-  position: absolute;
-  inset-block-start: calc(var(--create-step-y) - 0.5px);
-  inset-inline-start: var(--create-step-x);
-  width: calc(var(--create-content-x) - var(--create-step-x));
-  height: 1px;
-  background: var(--create-rail);
-  pointer-events: none;
-}
-.workbench-v2--create .workbench-v2__image::before {
-  inset-block-start: var(--create-step-y);
-}
-.workbench-v2--create .workbench-v2__confirmation::before {
-  inset-block-end: auto;
-  block-size: var(--create-step-y);
-}
 .workbench-v2--create .workbench-v2__section > :is(h2, legend) {
   letter-spacing: -0.03em;
 }
 .workbench-v2--create .workbench-v2__step {
-  border-color: var(--create-rail);
+  border-color: var(--ui-line);
   background: var(--wb-surface);
   font-family: ui-monospace, monospace;
   font-size: 12px;
@@ -405,49 +318,15 @@
   letter-spacing: 0.01em;
   line-height: 1.5;
 }
-.workbench-v2--create .scan-image-discovery__input > input,
 .workbench-v2--create .scan-image-selection input#image-reference {
   border-color: var(--wb-control);
   transition:
     border-color 160ms,
     background-color 160ms;
 }
-.workbench-v2--create .scan-image-discovery__input > input:hover:not(:disabled),
 .workbench-v2--create .scan-image-selection input#image-reference:hover:not(:disabled) {
   border-color: #7f8290;
   background: #0e0f15;
-}
-.workbench-v2--create .scan-image-discovery__input:focus-within > input {
-  border-color: var(--wb-accent);
-}
-.workbench-v2--create .scan-image-discovery__input > input:focus-visible {
-  outline-offset: 1px;
-}
-.workbench-v2--create .scan-image-discovery__input > svg:not(.scan-image-discovery__chevron) {
-  transition: color 160ms;
-}
-.workbench-v2--create .scan-image-discovery__input:focus-within > svg:not(.scan-image-discovery__chevron) {
-  color: var(--wb-accent);
-}
-.workbench-v2--create .scan-image-discovery__options {
-  border-color: var(--wb-control);
-  box-shadow: 0 14px 32px #0000004d;
-}
-.workbench-v2--create .scan-image-discovery__options > li {
-  transition:
-    background-color 140ms,
-    border-color 140ms;
-}
-.workbench-v2--create .scan-image-discovery__options > li:hover {
-  border-color: var(--wb-control);
-  background: var(--wb-raised);
-}
-.workbench-v2--create .scan-image-discovery__options > li[data-highlighted] {
-  border-color: var(--wb-accent);
-}
-.workbench-v2--create .scan-image-discovery__options > li[aria-selected='true'] {
-  background: #d5fb5712;
-  box-shadow: inset 2px 0 0 var(--wb-accent);
 }
 
 /* Create form: check cards with an inked checkbox instead of a white native plate. */
@@ -531,14 +410,6 @@
   background: #d5fb570d;
 }
 
-@media (max-width: 639px) {
-  .workbench-v2--create .workbench-v2__section {
-    --create-step-x: 7px;
-    --create-step-y: 35px;
-    --create-content-x: 17px;
-  }
-}
-
 @media (forced-colors: active) {
   .workbench-v2--create .workbench-v2__form input[type='checkbox'],
   .workbench-v2--create .workbench-v2__form input[type='checkbox']:checked,
@@ -559,9 +430,7 @@
 @media (prefers-reduced-motion: reduce) {
   .workbench-v2--create .workbench-v2__form input:is([type='checkbox'], [type='radio']),
   .workbench-v2--create .workbench-v2__checks label,
-  .workbench-v2--create .scan-image-discovery__input > input,
   .workbench-v2--create .scan-image-selection input#image-reference,
-  .workbench-v2--create .scan-image-discovery__options > li,
   .workbench-v2--create .scan-image-selection .scan-a1__target {
     transition: none;
   }

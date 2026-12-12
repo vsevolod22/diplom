@@ -771,3 +771,309 @@
     transform: rotate(360deg);
   }
 }
+
+/* ---------------------------------------------------------------- *
+ * Light theme
+ * ---------------------------------------------------------------- */
+
+html[data-theme='light']
+  .github-scans
+  :is(a, button, input, select, summary, [tabindex]):is(:focus, :focus-visible) {
+  outline-color: var(--ui-accent);
+}
+
+html[data-theme='light'] .github-scans__panel {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+}
+
+html[data-theme='light'] .github-scans__target {
+  border-color: var(--ui-line);
+}
+
+html[data-theme='light'] .github-scans .scan-button--secondary {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-scans .scan-button--secondary:not(:disabled):hover {
+  border-color: var(--ui-muted);
+  background: color-mix(in srgb, var(--ui-raised) 74%, var(--ui-line));
+}
+
+html[data-theme='light'] .github-scans .scan-button--secondary:disabled,
+html[data-theme='light'] .github-scans fieldset .scan-button[aria-disabled='true'] {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-scans .scan-button--primary {
+  border-color: var(--ui-lime);
+  background: var(--ui-lime);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-scans .scan-button--primary:not(:disabled):hover {
+  border-color: #c9f245;
+  background: #c9f245;
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-scans .scan-button--primary:disabled,
+html[data-theme='light'] .github-scans .scan-button--primary[aria-disabled='true'] {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-scans input:not([type='checkbox']) {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  color-scheme: light;
+}
+
+html[data-theme='light'] .github-scans input[aria-invalid='true'] {
+  border-color: #b02a33;
+}
+
+html[data-theme='light'] .github-scans__consent input {
+  accent-color: var(--ui-accent);
+}
+
+html[data-theme='light'] .github-scans .scan-alert--danger {
+  border-color: rgb(176 42 51 / 32%);
+  background: rgb(176 42 51 / 7%);
+  color: #8f1d25;
+}
+
+html[data-theme='light'] .github-scans--create .workbench-v2__primary {
+  border-color: var(--ui-lime);
+  background: var(--ui-lime);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-scans--create .workbench-v2__primary:hover:not(:disabled) {
+  border-color: #c9f245;
+  background: #c9f245;
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-scans--create .workbench-v2__primary:disabled,
+html[data-theme='light'] .github-scans--create .workbench-v2__primary[aria-disabled='true'] {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-scans__detail-header {
+  background: radial-gradient(520px 220px at 4% -18%, rgb(104 66 194 / 8%), transparent 72%);
+}
+
+html[data-theme='light'] .github-scans__title-icon {
+  border-color: rgb(104 66 194 / 26%);
+  background: rgb(104 66 194 / 8%);
+  color: var(--ui-violet);
+  box-shadow: none;
+}
+
+html[data-theme='light'] .github-scans .github-scans__reference {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-scans__reference-sep {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-scans .github-scans__reference .github-scans__repo {
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-scans .github-scans__reference .github-scans__repo:hover {
+  border-bottom-color: var(--ui-violet);
+  color: var(--ui-violet);
+}
+
+html[data-theme='light'] .github-scans .github-scans__reference .github-scans__sha {
+  border-color: rgb(104 66 194 / 28%);
+  background: rgb(104 66 194 / 8%);
+  color: var(--ui-violet);
+}
+
+html[data-theme='light'] .github-scans .github-scans__reference .github-scans__sha:hover {
+  border-color: var(--ui-violet);
+  color: color-mix(in srgb, var(--ui-violet) 82%, #000);
+}
+
+html[data-theme='light'] .github-scans__reference code {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-scans a:hover {
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .github-scans .workbench-v2__text-link:hover,
+html[data-theme='light'] .github-scans .workbench-v2__open {
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .github-scan-status__lead h2::before {
+  background: var(--ui-accent);
+  box-shadow: 0 0 0 4px rgb(71 100 0 / 9%);
+}
+
+html[data-theme='light'] .github-scan-status__badge {
+  border-color: var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-scan-status__badge[data-state='running'] {
+  border-color: #7a9a2e;
+  background: rgb(71 100 0 / 9%);
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .github-scan-status__badge[data-state='completed'] {
+  border-color: rgb(29 107 50 / 35%);
+  background: rgb(29 107 50 / 8%);
+  color: #1d6b32;
+}
+
+html[data-theme='light'] .github-scan-status__badge[data-state='partial'] {
+  border-color: rgb(122 89 0 / 35%);
+  background: rgb(122 89 0 / 8%);
+  color: #6d5000;
+}
+
+html[data-theme='light'] .github-scan-status__badge[data-state='failed'] {
+  border-color: rgb(176 35 44 / 35%);
+  background: rgb(176 35 44 / 8%);
+  color: #a01c25;
+}
+
+html[data-theme='light'] .github-scan-status__badge[data-state='cancelled'],
+html[data-theme='light'] .github-scan-status__badge[data-state='queued'] {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-scan-progress {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+}
+
+html[data-theme='light'] .github-scan-progress__fill {
+  background: linear-gradient(90deg, var(--ui-lime), var(--ui-accent));
+  box-shadow: 0 0 12px rgb(71 100 0 / 18%);
+}
+
+html[data-theme='light'] .github-scan-steps__item:not(:last-child)::after {
+  background: var(--ui-line);
+}
+
+html[data-theme='light'] .github-scan-steps__item[data-state='done']::after {
+  background: rgb(71 100 0 / 36%);
+}
+
+html[data-theme='light'] .github-scan-steps__marker {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-scan-steps__item[data-state='done'] .github-scan-steps__marker {
+  border-color: rgb(71 100 0 / 35%);
+  background: rgb(71 100 0 / 8%);
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .github-scan-steps__item[data-state='current'] .github-scan-steps__marker {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent);
+  color: #fff;
+  box-shadow: 0 0 0 4px rgb(71 100 0 / 12%);
+}
+
+html[data-theme='light'] .github-scan-steps__label {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-scan-steps__item[data-state='done'] .github-scan-steps__label,
+html[data-theme='light'] .github-scan-steps__item[data-state='current'] .github-scan-steps__label {
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-scans .github-scan-status__actions a {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-scans .github-scan-status__actions .github-scan-status__analysis {
+  border-color: rgb(104 66 194 / 26%);
+  background: rgb(104 66 194 / 8%);
+  color: var(--ui-violet);
+}
+
+html[data-theme='light'] .github-scans .github-scan-status__actions .github-scan-status__analysis:hover {
+  border-color: var(--ui-violet);
+  color: color-mix(in srgb, var(--ui-violet) 82%, #000);
+}
+
+html[data-theme='light'] .github-scans .github-scan-status__actions a:hover {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .github-scan-status__actions--cancel .scan-button {
+  border-color: rgb(163 41 49 / 45%);
+  background: rgb(163 41 49 / 6%);
+  color: #a32931;
+}
+
+html[data-theme='light'] .github-scan-status__actions--cancel .scan-button:not([aria-disabled='true']):hover {
+  border-color: #a32931;
+  background: rgb(163 41 49 / 12%);
+  color: #7f1f26;
+}
+
+html[data-theme='light'] .github-scan-status__actions--cancel .scan-button[aria-disabled='true'] {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+}
+
+/* Commit selection (Radix select) inside the GitHub pages. */
+html[data-theme='light'] .github-scans .scan-select__trigger {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  color-scheme: light;
+}
+
+html[data-theme='light'] .github-scans .scan-select__trigger:hover:not(:disabled),
+html[data-theme='light'] .github-scans .scan-select__trigger[data-state='open'] {
+  border-color: var(--ui-accent);
+}
+
+html[data-theme='light'] .github-scans .scan-select__trigger:focus-visible {
+  outline-color: var(--ui-accent);
+}
+
+html[data-theme='light'] .github-scans .scan-select__icon,
+html[data-theme='light'] .github-scans .scan-select__check {
+  color: var(--ui-accent);
+}
+
+@media (max-width: 639px) {
+  html[data-theme='light'] .github-scans__detail-header {
+    background: radial-gradient(240px 140px at 0% -10%, rgb(104 66 194 / 7%), transparent 72%);
+  }
+}

@@ -1,0 +1,452 @@
+/*
+ * Local presentation for the image step. The disclosures that choose a preset or
+ * a manual address belong to this component, so they are styled here instead of
+ * in the page stylesheet. The nested ScanImageDiscovery stays untouched.
+ */
+
+.workbench-v2 .scan-image-selection {
+  --scan-create-bg: var(--ui-bg, var(--wb-canvas, #0b0c11));
+  --scan-create-surface: var(--ui-surface, var(--wb-surface, #16171c));
+  --scan-create-raised: var(--ui-raised, var(--wb-raised, #1f2027));
+  --scan-create-text: var(--ui-text, var(--wb-text, #f7f7f4));
+  --scan-create-muted: var(--ui-muted, var(--wb-muted, #b6b7c1));
+  --scan-create-line: var(--ui-line, var(--wb-line, #32333d));
+  --scan-create-accent: var(--ui-accent, var(--wb-accent, #d5fb57));
+  --scan-create-soft: var(--ui-soft, #252b1c);
+  --scan-create-violet: var(--ui-violet, #b39aff);
+  --scan-create-danger: #ffd3a7;
+}
+
+/* Replace the bare native marker with a deliberate, full-width disclosure button. */
+.workbench-v2 .scan-image-selection > .scan-image-selection__examples > summary,
+.workbench-v2 .scan-image-selection > .scan-image-selection__manual > summary {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--scan-create-line);
+  border-radius: 10px;
+  background: var(--scan-create-surface);
+  color: var(--scan-create-text);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+  list-style: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.workbench-v2 .scan-image-selection > .scan-image-selection__examples > summary::-webkit-details-marker,
+.workbench-v2 .scan-image-selection > .scan-image-selection__manual > summary::-webkit-details-marker {
+  display: none;
+}
+
+.workbench-v2 .scan-image-selection > .scan-image-selection__examples > summary::marker,
+.workbench-v2 .scan-image-selection > .scan-image-selection__manual > summary::marker {
+  content: '';
+}
+
+.workbench-v2 .scan-image-selection > details > summary > .scan-image-selection__summary-icon {
+  flex: none;
+  color: var(--scan-create-muted);
+  transition: color 150ms ease;
+}
+
+.workbench-v2 .scan-image-selection > details > summary > .scan-image-selection__disclosure {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--scan-create-muted);
+  transition:
+    color 150ms ease,
+    transform 180ms ease;
+}
+
+.workbench-v2 .scan-image-selection > .scan-image-selection__manual > summary > .scan-image-selection__manual-state {
+  flex: none;
+  inline-size: 7px;
+  block-size: 7px;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  background: var(--scan-create-line);
+  transition:
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.workbench-v2 .scan-image-selection > .scan-image-selection__manual > summary > .scan-image-selection__disclosure {
+  margin-inline-start: 0;
+}
+
+.workbench-v2 .scan-image-selection > details > summary:hover {
+  border-color: var(--scan-create-muted);
+  background: var(--scan-create-raised);
+}
+
+.workbench-v2 .scan-image-selection > details > summary:hover > .scan-image-selection__summary-icon,
+.workbench-v2 .scan-image-selection > details > summary:hover > .scan-image-selection__disclosure {
+  color: var(--scan-create-accent);
+}
+
+.workbench-v2 .scan-image-selection > details[open] > summary {
+  border-color: var(--scan-create-accent);
+  background: var(--scan-create-soft);
+  color: var(--scan-create-accent);
+}
+
+.workbench-v2 .scan-image-selection > details[open] > summary > .scan-image-selection__summary-icon,
+.workbench-v2 .scan-image-selection > details[open] > summary > .scan-image-selection__disclosure {
+  color: var(--scan-create-accent);
+}
+
+.workbench-v2 .scan-image-selection > details[open] > summary > .scan-image-selection__disclosure {
+  transform: rotate(180deg);
+}
+
+.workbench-v2 .scan-image-selection > details > summary:focus-visible {
+  outline: 2px solid var(--scan-create-accent);
+  outline-offset: 3px;
+}
+
+/* The examples row is an optional, quieter path than a manual exact address. */
+.workbench-v2 .scan-image-selection > .scan-image-selection__examples > summary {
+  border-color: var(--scan-create-line);
+  background: transparent;
+  color: var(--scan-create-muted);
+  font-weight: 600;
+}
+
+.workbench-v2 .scan-image-selection > .scan-image-selection__examples > summary > .scan-image-selection__summary-icon {
+  color: var(--scan-create-violet);
+}
+
+.workbench-v2 .scan-image-selection > .scan-image-selection__examples[open] > summary {
+  background: var(--scan-create-surface);
+  color: var(--scan-create-text);
+}
+
+.workbench-v2 .scan-image-selection > .scan-image-selection__examples[open] > summary > .scan-image-selection__summary-icon {
+  color: var(--scan-create-accent);
+}
+
+/* A filled manual field is still the active form value while the branch is folded. */
+.workbench-v2 .scan-image-selection > .scan-image-selection__manual[data-filled='true'] > summary > .scan-image-selection__manual-state {
+  background: var(--scan-create-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--scan-create-accent) 18%, transparent);
+}
+
+/* Open manual branch reads as one card, without a layout jump from a border. */
+.workbench-v2 .scan-image-selection > .scan-image-selection__manual[open] {
+  padding-block-end: 12px;
+  border-radius: 12px;
+  background: var(--scan-create-surface);
+  box-shadow: inset 0 0 0 1px var(--scan-create-line);
+}
+
+.workbench-v2 .scan-image-selection > .scan-image-selection__manual[open] > summary {
+  border-color: transparent;
+  border-block-end-color: var(--scan-create-line);
+  border-radius: 11px 11px 0 0;
+  background: transparent;
+  color: var(--scan-create-text);
+}
+
+.workbench-v2 .scan-image-selection > .scan-image-selection__manual[open] > summary > .scan-image-selection__summary-icon {
+  color: var(--scan-create-accent);
+}
+
+.workbench-v2 .scan-image-selection > .scan-image-selection__manual[open] > summary > .scan-image-selection__disclosure {
+  color: var(--scan-create-accent);
+}
+
+.workbench-v2 .scan-image-selection__manual[open] > :not(summary) {
+  margin-inline: 14px;
+}
+
+.workbench-v2 .scan-image-selection__manual[open] > label {
+  margin-block: 12px 8px;
+}
+
+/* The two explanation branches inside the manual form are links, not another bare triangle. */
+.workbench-v2 .scan-image-selection__manual details > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding-block: 8px;
+  color: var(--scan-create-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  list-style: none;
+  cursor: pointer;
+}
+
+.workbench-v2 .scan-image-selection__manual details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.workbench-v2 .scan-image-selection__manual details > summary::marker {
+  content: '';
+}
+
+.workbench-v2 .scan-image-selection__manual details > summary::after {
+  content: '';
+  flex: none;
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline-start: auto;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 150ms ease;
+}
+
+.workbench-v2 .scan-image-selection__manual details[open] > summary::after {
+  transform: rotate(-135deg);
+}
+
+.workbench-v2 .scan-image-selection__manual details > summary:hover {
+  color: var(--scan-create-text);
+}
+
+.workbench-v2 .scan-image-selection__manual details > summary:focus-visible {
+  outline: 2px solid var(--scan-create-accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* Keep the canonical input and its helper/error ids exactly as they are. */
+.workbench-v2.workbench-v2--create .scan-image-selection input#image-reference {
+  border-color: var(--scan-create-line);
+  background: var(--scan-create-bg);
+  color: var(--scan-create-text);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.workbench-v2.workbench-v2--create .scan-image-selection input#image-reference:hover:not(:disabled) {
+  border-color: var(--scan-create-muted);
+  background: var(--scan-create-surface);
+}
+
+.workbench-v2.workbench-v2--create .scan-image-selection input#image-reference:focus-visible {
+  border-color: var(--scan-create-accent);
+}
+
+.workbench-v2 .scan-image-selection input#image-reference::placeholder {
+  color: var(--scan-create-muted);
+  opacity: 0.8;
+}
+
+.workbench-v2 .scan-image-selection :is(#image-reference-help, #image-reference-error) {
+  color: var(--scan-create-muted);
+}
+
+.workbench-v2 .scan-image-selection #image-reference-error:not(:empty) {
+  color: var(--scan-create-danger);
+}
+
+/* Explicit apply action instead of relying on a form-level default button skin. */
+.workbench-v2.workbench-v2--create .scan-image-selection .scan-image-selection__manual > button:not(.scan-a1__target) {
+  border-color: var(--scan-create-line);
+  background: var(--scan-create-raised);
+  color: var(--scan-create-text);
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.workbench-v2.workbench-v2--create .scan-image-selection .scan-image-selection__manual > button:not(.scan-a1__target):hover:not(:disabled) {
+  border-color: var(--scan-create-accent);
+  background: var(--scan-create-surface);
+}
+
+.workbench-v2.workbench-v2--create .scan-image-selection .scan-image-selection__manual > .scan-image-selection__apply {
+  border-color: var(--scan-create-accent);
+  background: var(--scan-create-soft);
+  color: var(--scan-create-accent);
+  font-weight: 650;
+}
+
+.workbench-v2.workbench-v2--create .scan-image-selection .scan-image-selection__manual > .scan-image-selection__apply:hover:not(:disabled) {
+  border-color: var(--scan-create-accent);
+  background: color-mix(in srgb, var(--scan-create-soft) 78%, var(--scan-create-accent) 22%);
+}
+
+.workbench-v2 .scan-image-selection .scan-image-selection__presets {
+  border-color: var(--scan-create-line);
+}
+
+.workbench-v2 .scan-image-selection .scan-image-selection__presets legend {
+  color: var(--scan-create-muted);
+}
+
+/* Light theme follows the shared --ui-* palette without touching the nested picker. */
+html[data-theme='light'] .workbench-v2 .scan-image-selection {
+  --scan-create-danger: #a33a00;
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection > details > summary {
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection > .scan-image-selection__examples > summary {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection > .scan-image-selection__examples[open] > summary {
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection > details[open] > summary {
+  border-color: var(--ui-accent);
+  background: var(--ui-soft);
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection > .scan-image-selection__manual[open] {
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection > .scan-image-selection__manual[open] > summary {
+  border-color: transparent;
+  border-block-end-color: var(--ui-line);
+  background: transparent;
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection__manual[open] > label {
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .workbench-v2.workbench-v2--create .scan-image-selection input#image-reference {
+  border-color: var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .workbench-v2.workbench-v2--create .scan-image-selection input#image-reference:hover:not(:disabled) {
+  border-color: var(--ui-muted);
+  background: var(--ui-surface);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection input#image-reference::placeholder {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection :is(#image-reference-help, #image-reference-error) {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection #image-reference-error:not(:empty) {
+  color: var(--scan-create-danger);
+}
+
+html[data-theme='light'] .workbench-v2.workbench-v2--create .scan-image-selection .scan-image-selection__manual > button:not(.scan-a1__target) {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .workbench-v2.workbench-v2--create .scan-image-selection .scan-image-selection__manual > button:not(.scan-a1__target):hover:not(:disabled) {
+  border-color: var(--ui-muted);
+  background: var(--ui-surface);
+}
+
+html[data-theme='light'] .workbench-v2.workbench-v2--create .scan-image-selection .scan-image-selection__manual > .scan-image-selection__apply {
+  border-color: var(--ui-accent);
+  background: var(--ui-soft);
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection .scan-a1__target {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection .scan-a1__target:hover:not([aria-pressed='true']) {
+  border-color: var(--ui-muted);
+  background: var(--ui-raised);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection .scan-a1__target[aria-pressed='true'] {
+  border-color: var(--ui-accent);
+  background: var(--ui-soft);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection .scan-a1__target span {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection .scan-a1__target > svg {
+  color: var(--ui-violet);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection .scan-a1__target[aria-pressed='true'] > svg {
+  color: var(--ui-accent);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection .scan-image-selection__presets {
+  border-color: var(--ui-line);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection .scan-image-selection__presets legend {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .workbench-v2 .scan-image-selection :is(
+  input#image-reference,
+  .scan-image-selection__manual > button,
+  .scan-a1__target
+):focus-visible {
+  outline-color: var(--ui-accent);
+}
+
+@media (max-width: 400px) {
+  .workbench-v2 .scan-image-selection > .scan-image-selection__examples > summary,
+  .workbench-v2 .scan-image-selection > .scan-image-selection__manual > summary {
+    gap: 8px;
+    padding-inline: 10px;
+  }
+
+  .workbench-v2 .scan-image-selection__manual[open] > :not(summary) {
+    margin-inline: 10px;
+  }
+}
+
+@media (forced-colors: active) {
+  .workbench-v2 .scan-image-selection > .scan-image-selection__examples > summary,
+  .workbench-v2 .scan-image-selection > .scan-image-selection__manual > summary {
+    border-color: ButtonText;
+  }
+
+  .workbench-v2 .scan-image-selection > .scan-image-selection__manual[data-filled='true'] > summary > .scan-image-selection__manual-state {
+    background: Highlight;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workbench-v2 .scan-image-selection > details > summary,
+  .workbench-v2 .scan-image-selection > details > summary > .scan-image-selection__summary-icon,
+  .workbench-v2 .scan-image-selection > details > summary > .scan-image-selection__disclosure,
+  .workbench-v2 .scan-image-selection > details > summary > .scan-image-selection__manual-state,
+  .workbench-v2 .scan-image-selection__manual details > summary::after,
+  .workbench-v2 .scan-image-selection input#image-reference,
+  .workbench-v2 .scan-image-selection .scan-image-selection__manual > button:not(.scan-a1__target) {
+    transition: none;
+  }
+}

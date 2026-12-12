@@ -409,3 +409,83 @@
     gap: 6px;
   }
 }
+
+/* Light theme */
+html[data-theme='light'] .github-source-report__panel {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+}
+
+html[data-theme='light'] .github-source-report__file-counts > div,
+html[data-theme='light'] .github-source-report__severity-counts > span {
+  border-color: var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-source-report__severity-counts button:not(:disabled) {
+  border-color: var(--github-report-severity-line);
+  background: var(--github-report-severity-soft);
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-source-report__severity-counts button:not(:disabled):hover {
+  border-color: var(--github-report-severity);
+  background: var(--ui-surface);
+}
+
+html[data-theme='light'] .github-source-report__severity-label {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+}
+
+html[data-theme='light'] .github-source-report [data-severity='CRITICAL'] {
+  --github-report-severity: #b02a33;
+  --github-report-severity-soft: rgb(176 42 51 / 9%);
+  --github-report-severity-line: rgb(176 42 51 / 30%);
+}
+
+html[data-theme='light'] .github-source-report [data-severity='HIGH'] {
+  --github-report-severity: #a34500;
+  --github-report-severity-soft: rgb(163 69 0 / 9%);
+  --github-report-severity-line: rgb(163 69 0 / 30%);
+}
+
+html[data-theme='light'] .github-source-report [data-severity='MEDIUM'] {
+  --github-report-severity: #7a5900;
+  --github-report-severity-soft: rgb(122 89 0 / 9%);
+  --github-report-severity-line: rgb(122 89 0 / 30%);
+}
+
+html[data-theme='light'] .github-source-report [data-severity='LOW'] {
+  --github-report-severity: #145c86;
+  --github-report-severity-soft: rgb(20 92 134 / 8%);
+  --github-report-severity-line: rgb(20 92 134 / 26%);
+}
+
+html[data-theme='light'] .github-source-report [data-severity='UNKNOWN'] {
+  --github-report-severity: #555568;
+  --github-report-severity-soft: rgb(85 85 104 / 7%);
+  --github-report-severity-line: rgb(85 85 104 / 24%);
+}
+
+html[data-theme='light'] .github-source-report__coverage dd[data-outcome='partial'] {
+  color: #6d5000;
+}
+
+html[data-theme='light'] .github-source-report__coverage dd[data-outcome='failed'] {
+  color: #a01c25;
+}
+
+html[data-theme='light'] .github-source-report__field input {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  color-scheme: light;
+}
+
+html[data-theme='light']
+  .github-source-report
+  :is(a, button, input, select, summary, [tabindex]):is(:focus, :focus-visible) {
+  outline-color: var(--ui-accent);
+}

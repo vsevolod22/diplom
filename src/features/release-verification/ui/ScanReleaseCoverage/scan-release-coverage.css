@@ -44,3 +44,21 @@
   width: fit-content;
   min-height: 24px;
 }
+
+/* ---------------------------------------------------------------------------
+   Light theme for the coverage report. Only the table-like dl needs rules of
+   its own; everything else inherits the remapped --wb-* palette.
+   --------------------------------------------------------------------------- */
+html[data-theme='light'] .scan-release-coverage__results section {
+  border-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-release-coverage__results dl > div + div {
+  border-top: 1px solid var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-release-coverage__results dl > div {
+  padding-inline: 8px;
+  border-radius: 6px;
+}
+html[data-theme='light'] .scan-release-coverage__results dl > div:has(.workbench-v2__text-link:hover) {
+  background: var(--ui-raised, #f0eff7);
+}

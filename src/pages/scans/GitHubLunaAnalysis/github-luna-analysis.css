@@ -649,3 +649,150 @@
     transition: none;
   }
 }
+
+/* Light theme */
+html[data-theme='light'] .github-scans .github-luna-analysis {
+  background-image: radial-gradient(ellipse at 0 0, rgb(104 66 194 / 6%), transparent 46%);
+}
+
+html[data-theme='light'] .github-luna-analysis__binding a:hover {
+  color: var(--ui-accent);
+  border-bottom-color: var(--ui-accent);
+}
+
+html[data-theme='light'] .github-luna-analysis__binding a > svg,
+html[data-theme='light'] .github-luna-analysis__binding-date > svg,
+html[data-theme='light'] .github-luna-analysis__loading > svg {
+  color: var(--ui-violet);
+}
+
+html[data-theme='light'] .github-luna-analysis__binding code {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-luna-analysis__digest,
+html[data-theme='light'] .github-luna-analysis__saved {
+  border-color: var(--ui-line);
+  background: var(--ui-bg);
+}
+
+html[data-theme='light'] .github-luna-analysis__finding {
+  border-color: var(--ui-line);
+  border-left-color: var(--luna-severity, var(--ui-accent));
+  background: var(--ui-bg);
+}
+
+html[data-theme='light'] .github-luna-analysis__severity-chip strong {
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-luna-analysis__coverage {
+  border-color: rgb(122 89 0 / 30%);
+  background: rgb(122 89 0 / 8%);
+  color: #6d5000;
+}
+
+html[data-theme='light'] .github-luna-analysis [data-severity='CRITICAL'] {
+  --luna-severity: #b02a33;
+  --luna-severity-soft: rgb(176 42 51 / 9%);
+  --luna-severity-line: rgb(176 42 51 / 30%);
+}
+
+html[data-theme='light'] .github-luna-analysis [data-severity='HIGH'] {
+  --luna-severity: #a34500;
+  --luna-severity-soft: rgb(163 69 0 / 9%);
+  --luna-severity-line: rgb(163 69 0 / 30%);
+}
+
+html[data-theme='light'] .github-luna-analysis [data-severity='MEDIUM'] {
+  --luna-severity: #7a5900;
+  --luna-severity-soft: rgb(122 89 0 / 9%);
+  --luna-severity-line: rgb(122 89 0 / 30%);
+}
+
+html[data-theme='light'] .github-luna-analysis [data-severity='LOW'] {
+  --luna-severity: #145c86;
+  --luna-severity-soft: rgb(20 92 134 / 8%);
+  --luna-severity-line: rgb(20 92 134 / 26%);
+}
+
+html[data-theme='light'] .github-luna-analysis [data-severity='UNKNOWN'] {
+  --luna-severity: #555568;
+  --luna-severity-soft: rgb(85 85 104 / 7%);
+  --luna-severity-line: rgb(85 85 104 / 24%);
+}
+
+html[data-theme='light'] .github-luna-analysis__point-index {
+  border-color: rgb(104 66 194 / 26%);
+  background: rgb(104 66 194 / 9%);
+  color: var(--ui-violet);
+}
+
+html[data-theme='light'] .github-luna-analysis__citation {
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-luna-analysis__citation-jump {
+  color: var(--ui-violet);
+}
+
+html[data-theme='light'] .github-luna-analysis__citation:has(.github-luna-analysis__citation-jump:hover) {
+  border-color: var(--ui-violet);
+}
+
+html[data-theme='light'] .github-luna-analysis__citation-jump:hover {
+  background: rgb(104 66 194 / 12%);
+  color: color-mix(in srgb, var(--ui-violet) 82%, #000);
+}
+
+html[data-theme='light'] .github-luna-analysis__notice {
+  border-color: rgb(122 89 0 / 30%);
+  background: rgb(122 89 0 / 7%);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-luna-analysis__budget dt {
+  color: var(--ui-muted);
+}
+
+html[data-theme='light'] .github-luna-analysis__budget dd {
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-luna-analysis .github-scans__consent {
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-luna-analysis .github-scans__consent input {
+  accent-color: var(--ui-accent);
+}
+
+html[data-theme='light'] .github-luna-analysis .scan-button--primary {
+  border-color: var(--ui-lime);
+  background: var(--ui-lime);
+  color: var(--ui-text);
+}
+
+html[data-theme='light']
+  .github-luna-analysis
+  .scan-button--primary:hover:not(:disabled):not([aria-disabled='true']) {
+  border-color: #c9f245;
+  background: #c9f245;
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .github-luna-analysis .scan-button--primary:disabled,
+html[data-theme='light'] .github-luna-analysis .scan-button--primary[aria-disabled='true'] {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+}
+
+html[data-theme='light']
+  .github-luna-analysis
+  :is(a, button, input, select, summary, [tabindex]):is(:focus, :focus-visible) {
+  outline-color: var(--ui-accent);
+}

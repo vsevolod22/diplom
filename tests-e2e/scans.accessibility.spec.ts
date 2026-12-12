@@ -343,7 +343,7 @@ for (const width of [320, 375, 768, 1280]) {
           await expect(search).toBeVisible();
           await expect(search).toBeDisabled();
           await expect(search).toHaveAccessibleDescription('');
-          await expect(search).toHaveAttribute('placeholder', 'nginx, node, owner/name…');
+          await expect(search).toHaveAttribute('placeholder', 'nginx или owner/name');
           const { leftGap, rightGap } = await search.evaluate((input) => {
             const [icon, chevron] = input.parentElement?.querySelectorAll(':scope > svg') ?? [];
             if (!icon || !chevron) throw new Error('Missing Docker Hub search icons');

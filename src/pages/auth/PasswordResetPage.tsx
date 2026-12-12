@@ -1,3 +1,4 @@
+import { ThemeToggle } from '@/shared/ui/ThemeToggle';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -250,6 +251,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
           <Link className="demo-auth__brand" to="/">
             OCI / VISION
           </Link>
+          <ThemeToggle />
         </header>
         <section className="demo-auth__panel demo-auth__recovery" aria-labelledby="recovery-title">
           <h1 id="recovery-title">{mode === 'request' ? 'Восстановить доступ' : 'Задать новый пароль'}</h1>

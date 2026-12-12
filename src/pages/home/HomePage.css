@@ -1,3 +1,5 @@
+@import './HomeLight.css';
+
 /* Motion measures the preview and ribbon against the document scroll container. */
 html:has(.home) {
   position: relative;

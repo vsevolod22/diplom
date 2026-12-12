@@ -529,3 +529,230 @@
     transition: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Light theme. Gated on html[data-theme='light']; the dark scene above is kept.
+   --------------------------------------------------------------------------- */
+html[data-theme='light'] .scan-a1__chat .scan-chat-message-head > h5,
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .cs-message__custom-content > h5 {
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble.cs-message--outgoing .scan-chat-message-head > h5 {
+  color: #57603f;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble.cs-message--incoming .scan-chat-message-head > h5::before {
+  background: var(--ui-violet, #6842c2);
+}
+
+/* Saved question: a soft lime note on the light canvas. */
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble.cs-message--outgoing .cs-message__content {
+  color: var(--ui-text, #191922);
+  background: var(--ui-soft, #eff9cf);
+  border-color: #c6d2a2;
+  box-shadow: inset 0 1px 0 #ffffffcc;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .scan-markdown {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .scan-markdown :is(p, li, td) {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble.cs-message--outgoing .scan-markdown,
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble.cs-message--outgoing .scan-markdown :is(p, li, td) {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .scan-markdown :is(strong, [data-streamdown='strong']) {
+  color: #0d0d12;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .scan-markdown :is(a, code) {
+  color: var(--ui-accent, #476400);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .scan-markdown :is(pre, code) {
+  background-color: #f6f7fb;
+  border-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .scan-markdown pre code {
+  background: transparent;
+  border-color: transparent;
+}
+
+html[data-theme='light'] .scan-a1__chat .scan-chat-message-head .scan-markdown__copy-action > button.scan-markdown__copy {
+  color: #6b6c7a;
+  border-color: transparent;
+  background: transparent;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-message-head .scan-markdown__copy-action > button.scan-markdown__copy:hover {
+  background: var(--ui-raised, #f0eff7);
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-message-head .scan-markdown__copy-action[data-copy-status='copied'] > button.scan-markdown__copy {
+  border-color: #8fb99a;
+  background: #e7f6ea;
+  color: #1f6b3a;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-message-head .scan-markdown__copy-action > button.scan-markdown__copy:focus-visible {
+  outline-color: var(--ui-violet, #6842c2);
+}
+
+html[data-theme='light'] .scan-a1__chat .scan-chat-thinking {
+  color: var(--ui-muted, #555568);
+  background: var(--ui-surface, #fff);
+  border-color: var(--ui-line, #d7d8e2);
+  border-left-color: var(--ui-violet, #6842c2);
+}
+
+html[data-theme='light'] .scan-a1__chat .scan-chat-sources {
+  border-top-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-sources > summary {
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-sources > summary::before,
+html[data-theme='light'] .scan-a1__chat .scan-chat-source > summary::after {
+  border-right-color: var(--ui-violet, #6842c2);
+  border-bottom-color: var(--ui-violet, #6842c2);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-sources > summary:hover,
+html[data-theme='light'] .scan-a1__chat .scan-chat-sources[open] > summary {
+  background: var(--ui-raised, #f0eff7);
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-sources > ul,
+html[data-theme='light'] .scan-a1__chat .scan-chat-sources > ul > li {
+  border-top-color: var(--ui-line, #d7d8e2);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-source > summary {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-source > summary:hover {
+  background: var(--ui-raised, #f0eff7);
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-source__severity {
+  border-color: var(--ui-line, #d7d8e2);
+  background: var(--ui-raised, #f0eff7);
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-source__severity[data-severity='CRITICAL'],
+html[data-theme='light'] .scan-a1__chat .scan-chat-source__severity[data-severity='HIGH'] {
+  border-color: #e0b3af;
+  background: #fdeceb;
+  color: #9c2b25;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-source__severity[data-severity='MEDIUM'] {
+  border-color: #e2c78f;
+  background: #fdf3e3;
+  color: #7a5200;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-source__severity[data-severity='LOW'] {
+  border-color: #a9cfda;
+  background: #eaf5f8;
+  color: #1f5c6b;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-source__historical {
+  color: #7a5200;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-source__body {
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-source__provenance {
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-source__body .report-remediation {
+  border-color: var(--ui-line, #d7d8e2);
+  background: #f6f7fb;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-sources :is(summary, [tabindex]):focus-visible {
+  outline-color: var(--ui-violet, #6842c2);
+}
+
+html[data-theme='light'] .scan-a1__chat .scan-chat-feedback > button {
+  border-color: var(--ui-line, #d7d8e2);
+  background: var(--ui-surface, #fff);
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-feedback > button:hover:not(:disabled) {
+  border-color: var(--ui-violet, #6842c2);
+  background: var(--ui-raised, #f0eff7);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-consent-status p {
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-consent-status button {
+  border-color: var(--ui-line, #d7d8e2);
+  background: var(--ui-surface, #fff);
+  color: var(--ui-text, #191922);
+}
+
+html[data-theme='light'] .scan-a1__chat .scan-chat-turn-status {
+  border-left-color: #b07a1f;
+  background: #fdf6e7;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-turn-status p {
+  color: #7a5200;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-turn-status button {
+  border-color: var(--ui-line, #d7d8e2);
+  background: var(--ui-surface, #fff);
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-turn-status small {
+  color: var(--ui-muted, #555568);
+}
+
+html[data-theme='light'] .scan-a1__chat .scan-chat-consent {
+  border-color: var(--ui-line, #d7d8e2);
+  background: var(--ui-surface, #fff);
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-consent .scan-chat-paid-notice,
+html[data-theme='light'] .scan-a1__chat .scan-chat-consent p {
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-terms-row .scan-info-trigger {
+  color: var(--ui-violet, #6842c2);
+  background: transparent;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-terms-row .scan-info-trigger:hover {
+  color: #5634a8;
+  background: transparent;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-consent__check {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-consent__check > input {
+  accent-color: var(--ui-accent, #476400);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-consent > .scan-button {
+  border-color: var(--ui-accent, #476400);
+  background: var(--ui-accent, #476400);
+  color: #fff;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-consent > .scan-button:not(:disabled):hover {
+  border-color: #3a5200;
+  background: #3a5200;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-consent > .scan-button:disabled {
+  border-color: var(--ui-line, #d7d8e2);
+  background: var(--ui-raised, #f0eff7);
+  color: var(--ui-muted, #555568);
+}
+
+html[data-theme='light'] .scan-a1__chat .scan-chat-terms > summary {
+  color: var(--ui-muted, #555568);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-terms > summary::before {
+  border-right-color: var(--ui-violet, #6842c2);
+  border-bottom-color: var(--ui-violet, #6842c2);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-terms > summary:hover,
+html[data-theme='light'] .scan-a1__chat .scan-chat-terms[open] > summary {
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-terms > :not(summary) {
+  color: var(--ui-muted, #555568);
+}
+
+html[data-theme='light'] .scan-a1__chat :is(button, textarea, select, input, a, summary):focus-visible {
+  outline-color: var(--ui-violet, #6842c2);
+}

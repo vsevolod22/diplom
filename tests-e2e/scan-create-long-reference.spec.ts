@@ -593,7 +593,7 @@ for (const { motion, width, zoom } of [
       await expect(field).toBeFocused();
     };
 
-    await expect(repos).toHaveAttribute('placeholder', 'nginx, node, owner/name…');
+    await expect(repos).toHaveAttribute('placeholder', 'nginx или owner/name');
     await expectCatalogTextInset(repos, 'repository placeholder', true);
     const manualToggle = form.locator('summary').filter({ hasText: /^Указать адрес вручную$/ });
     const manualField = form.getByRole('textbox', { name: 'Адрес образа в Docker Hub' });
@@ -625,8 +625,13 @@ for (const { motion, width, zoom } of [
     await expect(repos).toBeFocused();
     await expect(list.getByRole('option')).toHaveCount(12);
     await repos.press('Tab');
+    const clearSearch = form.getByRole('button', { name: 'Очистить поиск' });
+    await expect(clearSearch).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(form.getByText('Тестовые образы', { exact: true })).toBeFocused();
     await expect(list).toHaveCount(0);
+    await page.keyboard.press('Shift+Tab');
+    await expect(clearSearch).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(repos).toBeFocused();
     await expect(list.getByRole('option')).toHaveCount(12);

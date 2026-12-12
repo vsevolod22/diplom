@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { ThemeToggle } from '@/shared/ui/ThemeToggle';
 import { AgreementLink } from '@/shared/ui/navigation/AgreementLink';
 
 function sectionCurrent(currentPath: string | undefined, section: string) {
@@ -24,6 +25,7 @@ export function SiteFooter({ currentPath }: { currentPath?: string }) {
           Аккаунт
         </Link>
         <AgreementLink label="Пользовательское соглашение" />
+        {!currentPath || currentPath === '/agreement' ? <ThemeToggle /> : null}
       </nav>
     </footer>
   );

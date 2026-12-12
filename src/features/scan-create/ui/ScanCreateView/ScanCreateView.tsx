@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
+import '@/shared/ui/loading/create-layout.css';
 
 import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';

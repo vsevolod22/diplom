@@ -35,3 +35,43 @@
   overflow-wrap: anywhere;
   font-size: 13px;
 }
+
+/* Light theme: only under html[data-theme="light"], dark defaults stay intact. */
+html[data-theme='light'] .report-preferences {
+  border-color: var(--ui-line);
+}
+
+html[data-theme='light'] .report-preferences select {
+  border-color: var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  caret-color: var(--ui-text);
+}
+
+html[data-theme='light'] .report-preferences option {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+
+html[data-theme='light'] .report-preferences select:disabled {
+  opacity: 1;
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+  -webkit-text-fill-color: var(--ui-muted);
+}
+
+html[data-theme='light'] .report-preferences select:focus-visible,
+html[data-theme='light'] .report-preferences__notice:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 3px;
+}
+
+html[data-theme='light'] .report-preferences select:-webkit-autofill,
+html[data-theme='light'] .report-preferences select:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--ui-text);
+  caret-color: var(--ui-text);
+  -webkit-box-shadow: 0 0 0 1000px var(--ui-surface) inset;
+  box-shadow: 0 0 0 1000px var(--ui-surface) inset;
+}
