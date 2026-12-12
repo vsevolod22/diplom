@@ -4,7 +4,7 @@ import type { ReportContext, SafeFinding } from './report-context.js';
 import { PUBLIC_IMAGE_PROFILE } from '../oci/public-image-policy.js';
 import { exact, invalidChatReply, invalidGroundingReply, invalidLanguageReply, object } from './response.js';
 import { safeHistoryFinding } from './history-sources.js';
-import { advisoryGroundingWitness, russianHumanText, withoutSourceIdentities } from './russian-text.js';
+import { advisoryGroundingWitness, russianHumanText, unsupportedStaticClaim, withoutSourceIdentities } from './russian-text.js';
 import { remediationGroundingRejection, publicReportLanguageFailure } from './remediation-identifiers.js';
 import { diagnose } from './provider-diagnostic.js';
 import { BadGatewayException } from '@nestjs/common';
@@ -109,6 +109,8 @@ export function validateChatReply(value: unknown, report: ReportContext, require
   if (!chatSourcesWithinBudget(sources)) return invalidChatReply('chat_sources_bytes');
   const evidence = sources.map(source => source.finding);
   const isPublic = report.profile === PUBLIC_IMAGE_PROFILE;
+  if (requireRussian && (isPublic || report.platform === 'source') && unsupportedStaticClaim(text, evidence))
+    return invalidChatReply('chat_narrative');
   const groundingFailure = isPublic ? remediationGroundingRejection(text, evidence) : undefined;
   if (groundingFailure) return invalidGroundingReply(groundingFailure.predicate, 0, groundingFailure.witness);
   const advisoryEvidence = report.sourceSelection === 'all' ? evidence.map(f => f.advisoryId) : evidence;
@@ -117,6 +119,7 @@ export function validateChatReply(value: unknown, report: ReportContext, require
   if (requireRussian && report.sourceSelection === 'all') {
     const prose = withoutSourceIdentities(text, evidence);
     if (/\d+\.\d+/u.test(prose)) return invalidGroundingReply('unmasked_dotted_number', 0);
+    if (/\p{N}/u.test(prose)) return invalidGroundingReply('version_label', 0);
     if (!russianHumanText(prose, ''))
       throw diagnose(new BadGatewayException({ errorCode: 'LLM_INVALID_RESPONSE' }), 'language', 'not_russian');
   } else if (requireRussian && isPublic) {

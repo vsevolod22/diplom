@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AuthStore } from '../../auth/auth.store.js';
 import { GITHUB_FULL_CHAT_INSTRUCTION, githubFullSummaryReport } from '../github-summary-context.js';
-import { emptyHistoryHead, hashValue, reportBinding, SOURCE_HISTORY_NAMESPACE } from '../history-contract.js';
+import { emptyHistoryHead, hashValue, reportBinding, SOURCE_HISTORY_NAMESPACE, validateChatReply } from '../history-contract.js';
+import { validateReply } from '../response.js';
 import { selectPreparedHistory } from '../history-context.js';
 import { HistoryRuntime } from '../history-runtime.js';
 import { HistoryService } from '../history.service.js';
@@ -70,10 +71,34 @@ test('GitHub chat sends its own bounded prompt and cites exact reported alternat
   assert.equal(reply.value.text, value.text);
   assert.equal(reply.value.sources[0].finding.findingId, 'advisory-1');
   assert.throws(() => validateModuleApiPreparedReply(prepared, policy, { ...value, citations: ['CVE-2099-10001'] }));
-  for (const version of ['9.9.9', '1.0.1.7', '2.0.0-rc.2']) {
+  for (const version of ['9.9.9', '1.0.1.7', '2.0.0-rc.2', '99', '９.９.９']) {
     assert.throws(() => validateModuleApiPreparedReply(prepared, policy,
       { ...value, text: `В отчёте указана версия ${version}.` }));
   }
+});
+
+test('GitHub chat keeps package, advisory, line and version role bound to the cited evidence', () => {
+  const first = { ...report.findings[0], summary: 'Ошибка обработки данных' };
+  const second = { ...first, findingId: 'advisory-2', advisoryId: 'GHSA-abcd-ef12-gh34',
+    packageName: 'other', installedVersion: '3.0.0', fixedVersion: null, fixedVersions: undefined };
+  const config = { findingId: 'config-1', ruleId: 'docker-no-user', check: 'config' as const, line: 15, severity: 'UNKNOWN' };
+  const input = { ...report, findings: [first, second, config], findingCount: 3 };
+  const citations = input.findings.map(row => row.findingId);
+  const validate = (text: string) => validateChatReply({ ...reportBinding(input), text, citations }, input, true);
+  for (const text of [
+    'У other исправление в 1.0.1.', 'У fixture-dependency обнаружена GHSA-abcd-ef12-gh34.',
+    'Исправлено в версии 1.0.0.', 'Установленная версия: 2.0.0.', 'Ошибка в строке 999.',
+  ]) assert.throws(() => validate(text), text);
+  for (const text of [
+    'Пакет:fixture-dependency, версия:1.0.0.', 'Проверьте [CVE-2099-10001].',
+    'Версия [1.0.0].', 'Проверьте настройку в строке 15.',
+    'Для fixture-dependency указана версия 1.0.0. У other установлена версия 3.0.0.',
+  ]) assert.doesNotThrow(() => validate(text), text);
+  for (const text of ['Утечка подтверждена. Сервис запущен.', '«Ошибка обработки данных»']) {
+    assert.throws(() => validate(text));
+    assert.throws(() => validateReply({ ...reportBinding(input), hypotheses: [{ text, citations }] }, input, true));
+  }
+  assert.doesNotThrow(() => validate('Утечка не подтверждена. Проверьте, запущен ли процесс.'));
 });
 
 test('GitHub public chat context binds consent to the exact source prompt sent to ModuleAPI', t => {

@@ -1,4 +1,5 @@
 import { isDebianDlaId } from '../worker/public-image-evidence.js';
+import type { SafeFinding } from './report-context.js';
 import { tokenWitness, type GroundingWitness } from './grounding-witness.js';
 import { insufficientRussian, type LanguageRejection, type LanguageTokenClass } from './language-rejection.js';
 
@@ -47,25 +48,46 @@ export function groundedIdentifiers(text: string, reference: unknown): boolean {
 }
 // Only the structured fields of the cited rows identify packages and versions.
 // Scanner summaries are free text and may mention unrelated releases or CVEs.
-export function withoutSourceIdentities(text: string,
-  findings: readonly { advisoryId?: unknown; packageName?: unknown; installedVersion?: unknown;
-    fixedVersion?: unknown; fixedVersions?: unknown; ruleId?: unknown }[]): string {
-  const tokens = new Set<string>();
-  for (const finding of findings) {
-    for (const value of [finding.advisoryId, finding.packageName, finding.ruleId])
-      if (typeof value === 'string' && value) tokens.add(value);
-    for (const version of [finding.installedVersion, finding.fixedVersion,
-      ...(Array.isArray(finding.fixedVersions) ? finding.fixedVersions : [])]) {
-      if (typeof version !== 'string' || !version) continue;
-      tokens.add(version);
-      // Match npm's name@version as a unit: two distinct cited rows cannot
-      // supply the two halves of one package coordinate.
-      if (typeof finding.packageName === 'string') tokens.add(`${finding.packageName}@${version}`);
-    }
-  }
-  // Keep the original boundaries intact even after another token is masked.
-  return text.replace(/(?<![\p{L}\p{N}_./@:+-])[@a-zA-Z0-9][a-zA-Z0-9._/@+-]*(?<!\.)(?=$|[\s,;:!?«»—–)`*]|\.(?![\p{L}\p{N}_.]))/gu,
-    token => tokens.has(token) ? ' ' : token);
+const sourceToken = /(?<![\p{L}\p{N}_./@+-])[@a-zA-Z0-9][a-zA-Z0-9._/@+-]*(?<!\.)(?=$|[\s,;:!?«»—–)`*\]]|\.(?![\p{L}\p{N}_.]))/gu;
+const fixLabel = /(?:исправлен[аоы]?|исправление|исправленная версия|обновить|обновите|обновление)\s*(?:(?:в|до|на)\s+)?(?:верси[ияю]\s*)?[:—–\s«[`*]*$/iu;
+const installedLabel = /(?:установлен[аоы]?|установленная версия|текущая версия)\s*(?:версия\s*)?[:—–\s«[`*]*$/iu;
+const lineLabel = /(?:строк[аеуи]|стр\.)\s*[:№]?\s*$/iu;
+
+function matchesSourceToken(token: string, prefix: string, row: SafeFinding) {
+  if (lineLabel.test(prefix) && /^\d+$/u.test(token)) return token === String(row.line);
+  if (token === row.packageName || token === row.advisoryId || token === row.ruleId) return true;
+  const matches = (version: unknown) => typeof version === 'string' &&
+    (token === version || (row.packageName && token === `${row.packageName}@${version}`));
+  const installed = matches(row.installedVersion);
+  const fixed = matches(row.fixedVersion) || (Array.isArray(row.fixedVersions) && row.fixedVersions.some(matches));
+  if (fixLabel.test(prefix)) return fixed;
+  if (installedLabel.test(prefix)) return installed;
+  return installed || fixed;
+}
+
+export function withoutSourceIdentities(text: string, findings: readonly SafeFinding[]): string {
+  // Keep a package and its advisory/version in the same cited row. Independent
+  // statements can cite different rows; full npm coordinates remain atomic.
+  return text.split(/(?<=[!?;\n])|(?<=\.)(?=\s)/u).map(sentence => {
+    const tokens = new Set(sentence.match(sourceToken));
+    const named = findings.filter(row => row.packageName && tokens.has(row.packageName));
+    const rows = named.length ? named : findings;
+    const advisories = rows.filter(row => typeof row.advisoryId === 'string' && tokens.has(row.advisoryId));
+    const candidates = advisories.length ? advisories : rows;
+    return sentence.replace(sourceToken, (token, offset: number) => {
+      const prefix = sentence.slice(0, offset);
+      return candidates.some(row => matchesSourceToken(token, prefix, row)) ? ' ' : token;
+    });
+  }).join('');
+}
+
+// Reject direct assertions of events which a static scan cannot observe.
+// Questions, conditional advice and negated claims are not affirmative statements.
+export function unsupportedStaticClaim(text: string, evidence: readonly SafeFinding[]) {
+  const assertion = /(?:^|[.!?;]\s+)(?:утечка подтверждена|ключ (?:уже )?украден|(?:сервис|контейнер|процесс) (?:уже )?запущен(?: с правами суперпользователя)?|уязвимость (?:уже )?эксплуатируется|образ безопасен)(?=$|[.!;])/iu;
+  if (assertion.test(text)) return true;
+  return evidence.some(row => typeof row.summary === 'string' && row.summary.length >= 20 &&
+    text.toLowerCase().includes(row.summary.toLowerCase()));
 }
 
 export function advisoryGroundingWitness(text: string, reference: unknown): GroundingWitness | undefined {

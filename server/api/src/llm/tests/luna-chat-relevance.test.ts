@@ -149,6 +149,13 @@ const image: ReportContext = {
   omittedEvidence: 'All free text, URLs, credentials, env and raw output excluded; package identities and versions are sanitized scanner facts',
 };
 
+test('a named CVE outranks a different package/version pair in the last optional slot', () => {
+  const question = 'Затрагивает ли CVE-2099-10021 пакет lib-core-extra версии 1:1.2.30-1?';
+  const wire = wireOf(select(image, question, 2).prepared);
+  assert.deepEqual(wire.report.findings, [...openAiReport.findings, old].sort((a, b) => a.findingId.localeCompare(b.findingId)));
+  assert.equal(wire.omission.findings, 21);
+});
+
 test('Luna Docker wire selects exact package/version, config and its coverage with only one optional slot', () => {
   for (const [question, evidence] of [
     ['Какая исправленная версия у пакета lib-core с версией 1:1.2.3-1?', old],
@@ -188,8 +195,9 @@ test('elliptical follow-up uses the most recent completed answer and its current
 
 test('a short follow-up keeps the named package, while a topic change overrides its citation', () => {
   const head = { ...empty(), turns: [turn(3, image, old)], revision: 1 };
-  for (const question of ['Как это проверить?', 'Что с ним делать дальше?', 'Почему именно он?']) {
-    assert.ok(select(image, question, 2, head).context.report.findings.includes(old));
+  for (const question of ['Как это проверить?', 'Что с ним делать дальше?', 'Почему именно он?',
+    'Чем она опасна?', 'Как ее исправить?', 'Что с ним делать?', 'Как исправить?']) {
+    assert.ok(select(image, question, 2, head).context.report.findings.includes(old), question);
   }
   assert.ok(select(image, 'А что с правами суперпользователя?', 2, head).context.report.findings.includes(root));
   const source = githubFullSummaryReport(githubScan);

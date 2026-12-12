@@ -8,6 +8,7 @@ const checkTerms = {
   vuln: /^(?:vuln(?:erabilit(?:y|ies))?|cve|ghsa|dla|cvss|уязвимост[а-яё]*)$/iu,
 };
 const previousAnswer = /(?:^|[^\p{L}\p{N}_])(?:предыдущ[а-яё]*|выше|прошл[а-яё]*\s+(?:ответ[а-яё]*|вопрос[а-яё]*)|эт[а-яё]*\s+(?:находк[а-яё]*|уязвимост[а-яё]*|пакет[а-яё]*|совет[а-яё]*)|ты\s+(?:сказал[аи]?|ответил[аи]?|назвал[аи]?|упомянул[аи]?)|previous|last\s+(?:answer|reply)|earlier|that|those)(?![\p{L}\p{N}_])|^\s*(?:а\s|почему[?!.\s]*$|подробнее[?!.\s]*$|why[?!.\s]*$)/iu;
+const followUp = /(?:^|\s)(?:это|он|она|оно|они|его|е[её]|него|не[её]|ним|ней|ними|этим|теперь|дальше|подробнее|уточни|поясни|почему)(?=$|[\s?.!,])|^\s*как\s+(?:исправить|устранить|проверить|обновить)[?!.\s]*$/iu;
 const unnamedVersion = /(?:какая|какой|какую|до\s+какой|which|what)\s+(?:исправленн[а-яё]*\s+|установленн[а-яё]*\s+|fixed\s+|installed\s+)?(?:верси[а-яё]*|version)/iu;
 const specificTarget = /\b(?:cve|ghsa|dla|temp)-|\bpackage\s+[@a-z0-9]|(?:^|\s)пакет[а-яё]*\s+[@a-z0-9]/iu;
 
@@ -38,7 +39,7 @@ function questionFocus(question: string) {
     terms, folded,
     checks: new Set(Object.entries(checkTerms).filter(([, pattern]) => [...folded].some(term => pattern.test(term))).map(([check]) => check)),
     previous: previousAnswer.test(question) || !specificTarget.test(question) &&
-      (unnamedVersion.test(question) || /(?:^|\s)(?:это|её|него|неё|этим|теперь|дальше|подробнее|уточни|поясни|почему)(?=$|[\s?.!,])/iu.test(question)),
+      (unnamedVersion.test(question) || followUp.test(question)),
     versionQuestion,
     fixQuestion: noFix || versionQuestion && /исправ|обнов|fix|upgrad|patch/iu.test(question),
     noFix,
@@ -54,8 +55,9 @@ function matchFinding(finding: SafeFinding, focus: ReturnType<typeof questionFoc
     targets.add(`${kind}:${term}`);
     return weight;
   };
+  // An explicit advisory must outrank a different package plus version (8 + 4).
   const identity = match('finding', finding.findingId, 16, true) +
-    match('advisory', finding.cveId ?? finding.advisoryId, 12, true);
+    match('advisory', finding.cveId ?? finding.advisoryId, 13, true);
   const packageName = match('package', finding.packageName, 8);
   const rule = match('rule', finding.ruleId, 8, true) + match('config', finding.classification, 8, true) +
     match('location', finding.location, 8, true);

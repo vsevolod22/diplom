@@ -1,7 +1,7 @@
 import { BadGatewayException } from '@nestjs/common';
 import type { ReportContext, SafeFinding } from './report-context.js';
 import { PUBLIC_IMAGE_PROFILE } from '../oci/public-image-policy.js';
-import { advisoryGroundingWitness, russianHumanText } from './russian-text.js';
+import { advisoryGroundingWitness, russianHumanText, unsupportedStaticClaim } from './russian-text.js';
 import { remediationGroundingRejection, publicReportLanguageFailure, withoutCitedPackageIdentifiers } from './remediation-identifiers.js';
 import { diagnose, diagnoseChatContent, diagnoseGrounding, diagnoseLanguage, type ChatContentPredicate, type FailurePhase, type FailureReason, type GroundingPredicate } from './provider-diagnostic.js';
 import type { GroundingWitness } from './grounding-witness.js';
@@ -50,6 +50,8 @@ export function validateReply(value: unknown, report: ReportContext, requireRuss
     const evidence = report.findings.filter(finding => (item.citations as string[]).includes(finding.findingId));
     const isPublic = report.profile === PUBLIC_IMAGE_PROFILE;
     const text = plainText(item.text, isPublic ? evidence : undefined);
+    if (requireRussian && (isPublic || report.platform === 'source') && unsupportedStaticClaim(text, evidence))
+      return invalidReply();
     const groundingFailure = isPublic ? remediationGroundingRejection(text, evidence) : undefined;
     if (groundingFailure) return invalidGroundingReply(groundingFailure.predicate, index, groundingFailure.witness);
     const advisoryFailure = requireRussian ? advisoryGroundingWitness(text, evidence) : undefined;

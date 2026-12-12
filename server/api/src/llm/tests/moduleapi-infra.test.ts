@@ -27,7 +27,7 @@ class Wire extends EventEmitter {
   getPeerCertificate() { return {}; }
 }
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
-const httpStatuses = [201, 204, 299, 300, 301, 302, 303, 307, 308, 399, 400, 401, 429, 500, 503, 599];
+const httpStatuses = [201, 204, 299, 300, 301, 302, 303, 307, 308, 399, 400, 401, 429, 500, 502, 503, 599];
 const invalidHttpStatuses: unknown[] = [undefined, null, '429', '429\r\nInjected: yes', 0, 199, 600, 429.5,
   NaN, Infinity, -Infinity, { toString() { assert.fail('status must not be coerced'); } }];
 const failureHeaders = (status?: number) => ({ 'X-LLM-Failure-Phase': 'headers', 'X-LLM-Failure-Reason': 'http_error',
@@ -138,6 +138,21 @@ test('isolated transport: TLS, admission, guard, framing and cancellation', { ti
       promise = transport.sendGuarded(MODULEAPI_ENDPOINT, init(), send => send()); connect();
       timers[2].callback(); await rejects(promise, 'tls', 'timeout');
     } finally { timerMock.mock.restore(); }
+  });
+  await t.test('slow gateway DNS + TCP and TLS fit inside the original request budget', async clock => {
+    clock.mock.timers.enable({ apis: ['setTimeout'] });
+    const slow = makeModuleApiTransport(makeModuleApiPolicy({ timeoutMs: 30_000 }), 1);
+    const before = posts;
+    const promise = slow.sendGuarded(MODULEAPI_ENDPOINT, init(), send => send());
+    clock.mock.timers.tick(10_100);
+    connect();
+    clock.mock.timers.tick(11_000);
+    assert.equal(posts, before);
+    secure.emit('secureConnect');
+    assert.equal(posts, before + 1);
+    clock.mock.timers.tick(8_900);
+    await rejects(promise, 'deadline', 'timeout');
+    assert.equal(posts, before + 1);
   });
   await t.test('process-wide eight-slot cap spans separate transports', async () => {
     const controllers = Array.from({ length: 8 }, () => new AbortController());

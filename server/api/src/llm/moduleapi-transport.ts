@@ -10,6 +10,10 @@ import { diagnoseOpenAiHttp as diagnoseModuleApiHttp } from './openai-http-diagn
 const HOST = 'moduleapi.pro';
 const PATH = '/v1/chat/completions';
 const GATEWAY = Object.freeze({ host: 'moduleapi-egress', port: 8080 });
+// The gateway allows sequential 5 s DNS and 5 s TCP phases before CONNECT
+// succeeds. Neither setup phase extends the original request deadline.
+const CONNECT_TIMEOUT_MS = 12_000;
+const TLS_TIMEOUT_MS = 15_000;
 const MAX_CONCURRENT = 8;
 // A process-wide cap also covers multiple provider/transport instances. No queue/retry.
 let active = 0;
@@ -79,7 +83,7 @@ export function makeModuleApiTransport(policy: ModuleApiPolicy, maxConcurrent: n
         signal.addEventListener('abort', abort, { once: true });
         if (!live()) return;
         deadline = setTimeout(() => fail('timeout', 'deadline'), policy.timeoutMs);
-        timeout(5000, 'connect');
+        timeout(CONNECT_TIMEOUT_MS, 'connect');
         try {
           const tunnel = httpRequest({ hostname: GATEWAY.host, port: GATEWAY.port, method: 'CONNECT',
             path: `${HOST}:443`, headers: { host: `${HOST}:443` }, agent: false, maxHeaderSize: 8192 });
@@ -90,7 +94,7 @@ export function makeModuleApiTransport(policy: ModuleApiPolicy, maxConcurrent: n
             resources.push(socket); socket.on('error', () => fail());
             if (!live()) { socket.destroy(); return; }
             if (response.statusCode !== 200 || head.length) { fail('rejected', 'connect'); return; }
-            phase = 'tls'; timeout(10_000, 'tls'); socket.setTimeout(0);
+            phase = 'tls'; timeout(TLS_TIMEOUT_MS, 'tls'); socket.setTimeout(0);
             try {
               const secure = tlsConnect({ socket, servername: HOST, rejectUnauthorized: true,
                 checkServerIdentity, minVersion: 'TLSv1.2', ALPNProtocols: ['http/1.1'] });
