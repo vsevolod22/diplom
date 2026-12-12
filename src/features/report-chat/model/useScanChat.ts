@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatConsentError, readChatConsent, saveChatConsent, subscribeChatConsent } from '@/shared/api/auth/chatConsent';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import {
@@ -94,10 +94,12 @@ export function useScanChat({ status, transport, client: providedClient, visible
     return () => controller.abort();
   }, [client, consentCheckRevision, policyVersion, preferences, readConsentKey, subject]);
 
-  useEffect(() => {
+  // The preloaded dialog has no scroll range while hidden. Follow the newest
+  // turn on reveal unless the reader has scrolled back to an earlier answer.
+  useLayoutEffect(() => {
     const content = chatContent.current;
-    if (content && followLatest.current) content.scrollTop = content.scrollHeight;
-  }, [snapshot?.history.revision, pending, outgoing?.phase]);
+    if (visible && content && followLatest.current) content.scrollTop = content.scrollHeight;
+  }, [visible, snapshot?.history.revision, pending, outgoing?.phase]);
 
   function recheckConsent() {
     setConsentCheckRevision(++consentRevision.current);

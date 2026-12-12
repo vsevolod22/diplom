@@ -298,8 +298,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card,
-  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__icon,
-  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark,
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card > .scan-checks__icon,
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card > .scan-checks__mark,
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark svg,
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark::after,
   .workbench-v2 .workbench-v2__checks.scan-checks :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear),

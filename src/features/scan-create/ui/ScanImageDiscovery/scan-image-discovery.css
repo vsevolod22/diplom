@@ -826,6 +826,7 @@ html[data-theme='light'] .scan-image-discovery.sid {
     animation: none;
   }
 
+  .scan-image-discovery.sid .sid__input > .lucide-search,
   .scan-image-discovery.sid .sid__chevron,
   .scan-image-discovery.sid .sid__option,
   .scan-image-discovery.sid .sid__control,

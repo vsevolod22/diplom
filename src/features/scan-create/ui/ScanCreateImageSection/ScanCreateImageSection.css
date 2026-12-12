@@ -440,13 +440,14 @@ html[data-theme='light'] .workbench-v2 .scan-image-selection :is(
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .workbench-v2 .scan-image-selection > details > summary,
+  .workbench-v2 .scan-image-selection > .scan-image-selection__examples > summary,
+  .workbench-v2 .scan-image-selection > .scan-image-selection__manual > summary,
   .workbench-v2 .scan-image-selection > details > summary > .scan-image-selection__summary-icon,
   .workbench-v2 .scan-image-selection > details > summary > .scan-image-selection__disclosure,
-  .workbench-v2 .scan-image-selection > details > summary > .scan-image-selection__manual-state,
+  .workbench-v2 .scan-image-selection > .scan-image-selection__manual > summary > .scan-image-selection__manual-state,
   .workbench-v2 .scan-image-selection__manual details > summary::after,
-  .workbench-v2 .scan-image-selection input#image-reference,
-  .workbench-v2 .scan-image-selection .scan-image-selection__manual > button:not(.scan-a1__target) {
+  .workbench-v2.workbench-v2--create .scan-image-selection input#image-reference,
+  .workbench-v2.workbench-v2--create .scan-image-selection .scan-image-selection__manual > button:not(.scan-a1__target) {
     transition: none;
   }
 }
