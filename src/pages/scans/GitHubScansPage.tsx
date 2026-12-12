@@ -47,6 +47,8 @@ import { GitHubSourceReportView, type FindingReveal } from './GitHubSourceReport
 import { GitHubLunaAnalysis } from './GitHubLunaAnalysis/GitHubLunaAnalysis';
 import { GitHubReportChat } from './GitHubReportChat/GitHubReportChat';
 import { ScanSourceNavigation } from './ScanSourceNavigation/ScanSourceNavigation';
+import { GitHubRepositoryPicker } from './GitHubRepositoryPicker';
+import { useRepositoryPicker } from './useRepositoryPicker';
 import { gitHubCommitIdentity, isGitHubReportState } from './github-compare/githubComparison';
 import './scan-workbench-v2.css';
 // Reuse the report header, summary and typography primitives of the image report.
@@ -363,7 +365,7 @@ function GitHubScanForm({ scope, transport }: SessionProps) {
   const { state: locationState } = useLocation();
   const [, generation, subject] = scope;
   const session = { generation, subject };
-  const [input, setInput] = useState(() => {
+  const picker = useRepositoryPicker(() => {
     const suggested = locationState?.commitUrl;
     return (
       (typeof suggested === 'string' ? canonicalGitHubCommitUrl(suggested) : null) ??
@@ -378,11 +380,10 @@ function GitHubScanForm({ scope, transport }: SessionProps) {
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
 
-  const normalized = canonicalGitHubCommitUrl(input);
-  const invalid = input.length > 0 && normalized === null;
+  const normalized = picker.commit;
 
   function changeCommitUrl(value: string) {
-    setInput(value);
+    picker.change(value);
     setAuthorized(false);
     setError(null);
   }
@@ -444,24 +445,7 @@ function GitHubScanForm({ scope, transport }: SessionProps) {
       onSubmit={(event) => event.preventDefault()}
     >
       <fieldset>
-        <label htmlFor="github-commit-url">Ссылка на коммит GitHub</label>
-        <input
-          id="github-commit-url"
-          inputMode="url"
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          required
-          readOnly={submitting}
-          value={input}
-          aria-invalid={invalid}
-          placeholder="https://github.com/owner/repo/commit/<SHA>"
-          aria-describedby="github-url-help"
-          onChange={(event) => changeCommitUrl(event.target.value)}
-        />
-        <p id="github-url-help">
-          {invalid ? 'Нужна ссылка без параметров, с полным SHA.' : 'Полный SHA — 40 символов.'}
-        </p>
+        <GitHubRepositoryPicker picker={picker} disabled={submitting} onChange={changeCommitUrl} />
         {normalized ? (
           <GitHubCommitPreview key={normalized} commitUrl={normalized} transport={transport} />
         ) : null}
@@ -485,7 +469,7 @@ function GitHubScanForm({ scope, transport }: SessionProps) {
           <input
             type="checkbox"
             required
-            disabled={submitting}
+            disabled={submitting || !normalized}
             checked={authorized}
             onChange={(event) => setAuthorized(event.target.checked)}
           />

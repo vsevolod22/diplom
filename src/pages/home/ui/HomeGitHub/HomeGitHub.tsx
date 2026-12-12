@@ -54,10 +54,11 @@ export function HomeGitHub({ reducedMotion }: HomeMotionProps) {
           ПРОВЕРКА <span>ДО СБОРКИ</span>
         </h2>
         <p className="home__report-note">
-          Вставьте ссылку на коммит публичного репозитория GitHub. Собирать образ для проверки не нужно.
+          Найдите публичный репозиторий GitHub по названию или вставьте ссылку на репозиторий или коммит.
+          Собирать образ не нужно.
         </p>
         <Link className="home__report-link" to="/scans/github">
-          Проверить коммит <ArrowUpRight size={16} aria-hidden="true" />
+          Проверить репозиторий <ArrowUpRight size={16} aria-hidden="true" />
         </Link>
       </div>
       <div className="home__report-track">

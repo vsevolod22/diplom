@@ -2,6 +2,52 @@
   overflow-wrap: anywhere;
 }
 
+.github-picker__row,
+.github-picker__results > button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.github-picker__row input {
+  flex: 1 1 230px;
+  min-width: 0;
+}
+
+.github-picker__results {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.github-picker__results > button {
+  width: 100%;
+  justify-content: space-between;
+  border: 1px solid var(--wb-line);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--wb-raised);
+  color: var(--wb-text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.github-picker__results > button:is(:hover, :focus-visible) {
+  border-color: var(--wb-accent);
+}
+
+.github-picker__results span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--wb-muted);
+  font-size: 14px;
+}
+
 .github-scans:not(.github-scans--create) {
   max-width: 880px;
 }

@@ -16,6 +16,7 @@ import type { GitHubScanIntent } from '@/shared/api/scans/githubScanTransport';
 
 const endpoint = '/api/v1/browser/github-scans';
 const route = '/scans/github';
+const repositoryLabel = 'Репозиторий или коммит GitHub';
 const scanId = '00000000-0000-4000-8000-000000000001';
 const createdAt = '2026-12-10T10:00:00.000Z';
 const stageUpdatedAt = '2026-12-10T10:00:29.000Z';
@@ -114,7 +115,7 @@ async function gitHubLaunchFields() {
   const form = await screen.findByRole('form', { name: 'Проверка коммита GitHub' });
   return {
     form,
-    input: within(form).getByRole('textbox', { name: 'Ссылка на коммит GitHub' }),
+    input: within(form).getByRole('textbox', { name: repositoryLabel }),
     permission: within(form).getByRole('checkbox', { name: /У меня есть разрешение/ }),
     launch: within(form).getByRole('button', { name: 'Запустить проверку' }),
   };
@@ -185,6 +186,101 @@ it('offers the GitHub link only from the public build’s ordinary scan form', a
   expect(unexpected).toEqual([]);
 });
 
+const repo = { full_name: 'team/widget', private: false, default_branch: 'release/stable' };
+const headSha = '1234567890abcdef1234567890abcdef12345678';
+const headUrl = `https://github.com/team/widget/commit/${headSha}`;
+
+function mockRepositoryApi() {
+  const posts: GitHubScanIntent[] = [];
+  const { unexpected } = mockBrowserApi((path, init) => {
+    if (path === endpoint && init?.method === 'POST') {
+      posts.push(JSON.parse(String(init.body)) as GitHubScanIntent);
+      return json({ scanId }, 202);
+    }
+    if ((init?.method ?? 'GET') !== 'GET') throw new Error('Unexpected request');
+    if (path === endpoint) return json({ scans: [], nextCursor: null });
+    if (path === `${endpoint}/${scanId}`) {
+      return json({ scanId, commitUrl: headUrl, state: 'cancelled', createdAt });
+    }
+    if (path.startsWith('https://api.github.com/search/repositories?')) {
+      const { searchParams } = new URL(path);
+      expect(searchParams.get('q')).toBe('widget is:public');
+      expect(searchParams.get('page')).toBe('1');
+      const item = { ...repo, stargazers_count: 12, language: 'TypeScript' };
+      return json({ total_count: 2, items: [{ ...item, full_name: 'other/widget' }, item] });
+    }
+    if (path === 'https://api.github.com/repos/team/widget') return json(repo);
+    if (path === 'https://api.github.com/repos/team/widget/git/ref/heads/release/stable') {
+      return json({ ref: 'refs/heads/release/stable', object: { type: 'commit', sha: headSha } });
+    }
+    if (path === 'https://api.github.com/repos/team/missing') return json({}, 404);
+    throw new Error('Unexpected request');
+  });
+  return { posts, unexpected };
+}
+
+it('resolves a repository URL to its default branch and posts the full SHA only after consent and launch', async () => {
+  const { posts, unexpected } = mockRepositoryApi();
+  open(route);
+  const { input, permission, launch } = await gitHubLaunchFields();
+  fireEvent.change(input, { target: { value: 'https://github.com/Team/Widget.git' } });
+  expect(permission).toBeDisabled();
+  expect(await screen.findByText('release/stable')).toBeVisible();
+  expect(screen.getByText(headSha.slice(0, 7))).toBeVisible();
+  expect(permission).not.toBeChecked();
+  expect(launch).toBeDisabled();
+  fireEvent.click(launch);
+  expect(posts).toHaveLength(0);
+  fireEvent.click(permission);
+  expect(launch).toBeEnabled();
+  expect(posts).toHaveLength(0);
+  fireEvent.click(launch);
+  expect(await screen.findByText('Отменён', { exact: true })).toBeVisible();
+  expect(posts).toEqual([{ commitUrl: headUrl, authorized: true, idempotencyKey: expect.any(String) }]);
+  expect(unexpected).toEqual([]);
+});
+
+it('resolves only the selected repository when searching by name', async () => {
+  const { posts, unexpected } = mockRepositoryApi();
+  open(route);
+  const { input, permission, launch } = await gitHubLaunchFields();
+  fireEvent.change(input, { target: { value: 'widget' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Найти' }));
+  const selected = await screen.findByRole('button', { name: /team\/widget/ });
+  expect(screen.getByRole('button', { name: /other\/widget/ })).toBeVisible();
+  expect(permission).toBeDisabled();
+  fireEvent.click(selected);
+  expect(input).toHaveValue('team/widget');
+  expect(input).toHaveFocus();
+  expect(selected).not.toBeInTheDocument();
+  expect(await screen.findByText(headSha.slice(0, 7))).toBeVisible();
+  expect(permission).toBeEnabled();
+  expect(permission).not.toBeChecked();
+  expect(launch).toBeDisabled();
+  expect(posts).toHaveLength(0);
+  expect(unexpected).toEqual([]);
+});
+
+it('clears the previous SHA and consent immediately and blocks launch when the next repository is unavailable', async () => {
+  const { posts, unexpected } = mockRepositoryApi();
+  open(route);
+  const { input, permission, launch } = await gitHubLaunchFields();
+  fireEvent.change(input, { target: { value: 'team/widget' } });
+  const preview = await screen.findByText(headSha.slice(0, 7));
+  fireEvent.click(permission);
+  expect(launch).toBeEnabled();
+  fireEvent.change(input, { target: { value: 'team/missing' } });
+  expect(preview).not.toBeInTheDocument();
+  expect(permission).not.toBeChecked();
+  expect(permission).toBeDisabled();
+  expect(launch).toBeDisabled();
+  expect(await screen.findByText(/^Репозиторий или ветка недоступны/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Повторить запрос' })).toBeEnabled();
+  expect(launch).toBeDisabled();
+  expect(posts).toHaveLength(0);
+  expect(unexpected).toEqual([]);
+});
+
 it('prefills each public repository example, clears permission, and sends no POST', async () => {
   const { fetch, unexpected } = mockBrowserApi((path, init) => {
     if (path === endpoint && init?.method === 'GET') return json({ scans: [], nextCursor: null });
@@ -193,11 +289,13 @@ it('prefills each public repository example, clears permission, and sends no POS
   open(route);
   const examples = await screen.findByText('Примеры коммитов', { selector: 'summary' });
   fireEvent.click(examples);
-  const input = screen.getByRole('textbox', { name: 'Ссылка на коммит GitHub' });
+  const input = screen.getByRole('textbox', { name: repositoryLabel });
   const permission = screen.getByRole('checkbox', { name: /У меня есть разрешение/ });
   const submit = screen.getByRole('button', { name: 'Запустить проверку' });
   expect(input).toHaveValue('');
+  expect(permission).toBeDisabled();
   expect(permission).not.toBeChecked();
+  fireEvent.change(input, { target: { value: commitUrl } });
   for (const [label, url] of [
     [
       'GitHub Hello World',
@@ -227,7 +325,7 @@ it('previews a short SHA and copies the full SHA only on request without moving 
     throw new Error('Unexpected request');
   });
   open(route);
-  const input = await screen.findByRole('textbox', { name: 'Ссылка на коммит GitHub' });
+  const input = await screen.findByRole('textbox', { name: repositoryLabel });
   fireEvent.change(input, { target: { value: commitUrl } });
   expect(screen.getByText('a'.repeat(7))).toBeVisible();
   expect(screen.queryByText('a'.repeat(40))).not.toBeInTheDocument();
@@ -266,10 +364,7 @@ it.each(['{Enter}', ' '])('launches with %j only on the named button after permi
   const launches = () =>
     fetch.mock.calls.filter(([path, init]) => path === endpoint && init?.method === 'POST');
   open(route);
-  const form = await screen.findByRole('form', { name: 'Проверка коммита GitHub' });
-  const input = within(form).getByRole('textbox', { name: 'Ссылка на коммит GitHub' });
-  const permission = within(form).getByRole('checkbox', { name: /У меня есть разрешение/ });
-  const launch = within(form).getByRole('button', { name: 'Запустить проверку' });
+  const { form, input, permission, launch } = await gitHubLaunchFields();
   fireEvent.change(input, { target: { value: commitUrl } });
   expect(launch).toBeDisabled();
   permission.focus();
@@ -372,11 +467,11 @@ it('requires explicit permission, retries a lost receipt with the same key, and 
   );
   expect(posts).toHaveLength(0);
 
-  const input = screen.getByRole('textbox', { name: 'Ссылка на коммит GitHub' });
+  const input = screen.getByRole('textbox', { name: repositoryLabel });
   const permission = () => screen.getByRole('checkbox', { name: /У меня есть разрешение/ });
   const submit = screen.getByRole('button', { name: 'Запустить проверку' });
   fireEvent.change(input, { target: { value: `${commitUrl}?ref=main` } });
-  fireEvent.click(permission());
+  expect(permission()).toBeDisabled();
   expect(submit).toBeDisabled();
   fireEvent.change(input, { target: { value: commitUrl } });
   expect(permission()).not.toBeChecked();
@@ -406,7 +501,7 @@ it('requires explicit permission, retries a lost receipt with the same key, and 
 
   view.unmount();
   open(route);
-  expect(await screen.findByRole('textbox', { name: 'Ссылка на коммит GitHub' })).toHaveValue(commitUrl);
+  expect(await screen.findByRole('textbox', { name: repositoryLabel })).toHaveValue(commitUrl);
   const retry = screen.getByRole('button', { name: 'Запустить проверку' });
   expect(retry).toBeDisabled();
   expect(posts).toHaveLength(1);

@@ -66,17 +66,21 @@ describe('HomePage', () => {
     vi.stubEnv('VITE_GITHUB_SCAN_ENABLED', 'true');
     renderHome();
     const hero = within(screen.getByRole('region', { name: /СВОЙ ОБРАЗ.*ДО ЗАПУСКА/i }));
-    expect(hero.getByText(/публичный образ Docker Hub или ссылку на коммит GitHub/)).toBeVisible();
-    expect(hero.getByRole('link', { name: 'Проверить коммит GitHub' })).toHaveAttribute('href', '/scans/github');
+    expect(hero.getByText(/публичный образ Docker Hub, репозиторий GitHub или конкретный коммит/)).toBeVisible();
+    expect(hero.getByRole('link', { name: 'Проверить код на GitHub' })).toHaveAttribute('href', '/scans/github');
     const example = within(screen.getByRole('region', { name: /Проверка до сборки/i }));
     expect(example.getByText('compose.yaml')).toBeVisible();
     expect(example.getByRole('mark')).toHaveTextContent('privileged: true');
     expect(example.getByText(/все возможности ядра и все устройства/)).toBeVisible();
     expect(example.getByText(/Если nginx только раздаёт статические файлы/).closest('p'))
       .toHaveTextContent('через devices');
-    expect(example.getByRole('link', { name: 'Проверить коммит' })).toHaveAttribute('href', '/scans/github');
+    expect(example.getByText(/публичный репозиторий GitHub по названию/)).toBeVisible();
+    expect(example.getByRole('link', { name: 'Проверить репозиторий' })).toHaveAttribute('href', '/scans/github');
     const faq = within(screen.getByRole('region', { name: 'Вопросы о проверке' }));
-    expect(faq.getByText(/Укажите ссылку на коммит публичного репозитория/)).toBeInTheDocument();
+    const answer = faq.getByText(/ссылку на публичный репозиторий или введите owner\/repo/);
+    expect(answer).toHaveTextContent('автоматически выберем последний коммит основной ветки');
+    expect(answer).toHaveTextContent('Для другого коммита вставьте прямую ссылку');
+    expect(answer).toHaveTextContent('Ссылки на ветки не поддерживаются');
   });
 
   it('keeps the same ordered destinations in the hero and closing actions', () => {

@@ -43,7 +43,7 @@ export function HomeHero({ reducedMotion }: HomeMotionProps) {
         <div className="home__hero-bottom">
           <p className="home__lead">
             {githubEnabled
-              ? 'Укажите публичный образ Docker Hub или ссылку на коммит GitHub. В отчёте увидите, какие пакеты уязвимы и где могут быть ключи или пароли.'
+              ? 'Укажите публичный образ Docker Hub, репозиторий GitHub или конкретный коммит. В отчёте увидите, какие пакеты уязвимы и где могут быть ключи или пароли.'
               : 'Укажите образ с тегом или дайджестом. В отчёте увидите уязвимые пакеты, возможные секреты и пропущенные проверки.'}
           </p>
           <HomeActionLinks placement="hero" />

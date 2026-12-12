@@ -1218,7 +1218,7 @@ test('landing: GitHub checks expand from the keyboard and link to commit scannin
   await expect(guide.getByText(/версии JavaScript-пакетов/)).toBeVisible();
   await expectNoOverflow(page, 320);
   await expectStill(guide);
-  await expect(guide.getByRole('link', { name: 'Проверить коммит' })).toHaveAttribute('href', '/scans/github');
+  await expect(guide.getByRole('link', { name: 'Проверить репозиторий' })).toHaveAttribute('href', '/scans/github');
 });
 
 for (const width of [320, 1280]) {

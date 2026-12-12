@@ -12,7 +12,7 @@ export function HomeActionLinks({ placement }: { placement: 'hero' | 'outro' }) 
       </Link>
       {githubEnabled ? (
         <Link className="home__button home__button--outline" to="/scans/github">
-          Проверить коммит GitHub <ArrowUpRight size={19} aria-hidden="true" />
+          Проверить код на GitHub <ArrowUpRight size={19} aria-hidden="true" />
         </Link>
       ) : null}
       <Link className="home__button home__button--outline" to={DEMO_REPORT_PATH}>
