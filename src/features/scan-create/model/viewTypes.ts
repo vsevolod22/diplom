@@ -31,6 +31,9 @@ export type ScanCreateViewProps = ScanImageDiscoveryProps & {
   checkRegistrations: Record<FormValues['checks'][number], UseFormRegisterReturn<'checks'>> | null;
   localSelected: boolean;
   localCheckSets: ImageEligibility['allowedCheckSets'];
+  savedCheckTemplate: FormValues['checks'] | null;
+  onSaveCheckTemplate: () => void;
+  onClearCheckTemplate: () => void;
   canonicalSelected: FormValues['checks'];
   checks: FormValues['checks'];
   eligibilityAccessError: 401 | 403 | null;

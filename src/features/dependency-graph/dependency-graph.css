@@ -1,0 +1,199 @@
+.dependency-graph {
+  min-width: 0;
+  margin-block-start: 16px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  overflow-wrap: anywhere;
+}
+
+.dependency-graph__summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 14px;
+  border-radius: inherit;
+  font-weight: 650;
+  text-align: start;
+  cursor: pointer;
+}
+
+.dependency-graph__summary:hover {
+  background: var(--ui-raised);
+}
+
+.dependency-graph__summary svg {
+  flex: none;
+  color: var(--ui-accent);
+}
+
+.dependency-graph__chevron {
+  margin-inline-start: auto;
+}
+
+.dependency-graph__summary[aria-expanded='true'] .dependency-graph__chevron {
+  transform: rotate(180deg);
+}
+
+.dependency-graph__panel:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px;
+  border-block-start: 1px solid var(--ui-line);
+}
+
+.dependency-graph__explorer,
+.dependency-graph__search,
+.dependency-graph__text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.dependency-graph__search {
+  max-width: 32rem;
+}
+
+.dependency-graph__search input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font: inherit;
+}
+
+.dependency-graph__note {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 0.875rem;
+}
+
+.dependency-graph__note p,
+.dependency-graph__selection {
+  margin: 0;
+}
+
+.dependency-graph__controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dependency-graph__controls button,
+.dependency-graph__node-list button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.dependency-graph__controls button:disabled {
+  color: var(--ui-muted);
+  cursor: default;
+}
+
+.dependency-graph__controls button:hover:not(:disabled),
+.dependency-graph__node-list button:hover {
+  background: var(--ui-raised);
+}
+
+.dependency-graph button[aria-pressed='true'] {
+  background: var(--ui-soft);
+  border-color: var(--ui-accent);
+}
+
+.dependency-graph :is(button, input, [tabindex]):focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+.dependency-graph__node-list,
+.dependency-graph__edge-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-inline-start: 1.75rem;
+}
+
+.dependency-graph__node-list {
+  list-style: decimal;
+}
+
+.dependency-graph__edge-list {
+  list-style: disc;
+  color: var(--ui-muted);
+}
+
+.dependency-graph__text,
+.dependency-graph__viewport {
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-bg);
+}
+
+.dependency-graph__text {
+  padding: 12px;
+}
+
+.dependency-graph__viewport {
+  max-height: 26rem;
+  overflow: auto;
+}
+
+.dependency-graph__canvas {
+  display: block;
+  max-width: none;
+  margin-inline: auto;
+}
+
+.dependency-graph__edge {
+  fill: none;
+  stroke: var(--ui-muted);
+  stroke-width: 1.5;
+}
+
+.dependency-graph__arrow {
+  fill: var(--ui-muted);
+}
+
+.dependency-graph__node {
+  cursor: pointer;
+}
+
+.dependency-graph__node rect {
+  fill: var(--ui-raised);
+  stroke: var(--ui-line);
+}
+
+.dependency-graph__node:hover rect,
+.dependency-graph__node[data-selected='true'] rect {
+  fill: var(--ui-soft);
+  stroke: var(--ui-accent);
+  stroke-width: 2;
+}
+
+.dependency-graph__node-name {
+  fill: var(--ui-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dependency-graph__node-detail {
+  fill: var(--ui-muted);
+  font-size: 10px;
+}

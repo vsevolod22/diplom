@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ScanProgressPanel } from '@/features/scans/ui/ScanProgressPanel/ScanProgressPanel';
 import { parseCurrentStatus, scanChecks } from '@/shared/api/scans/scanTransport';
@@ -35,6 +35,27 @@ function status(state: 'queued' | 'running' | 'completed' | 'partial' | 'failed'
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('friendly progress: no invented elapsed-work percentage', () => {
+  it('distinguishes a reported current check from saved outcomes and unresolved checks', () => {
+    const scan = status('running');
+    const view = render(<ScanProgressPanel scan={{ ...scan, stage: 'secret' }} />);
+    const timeline = screen.getByRole('list', { name: 'Результаты проверок' });
+    const step = (name: string) => within(timeline).getByText(name).closest('li');
+    expect(step('Поиск секретов')).toHaveAttribute('aria-current', 'step');
+    expect(step('Уязвимости')).not.toHaveAttribute('aria-current');
+    expect(step('Уязвимости')).toHaveTextContent('Ожидаем результат');
+
+    const checkpoint = {
+      ...scan,
+      progress: { ...scan.progress!, outcomes: { secret: 'failed' as const }, resolvedChecks: 1 },
+    };
+    view.rerender(<ScanProgressPanel scan={checkpoint} />);
+    expect(step('Поиск секретов')).toHaveTextContent('Ошибка проверки');
+    expect(step('Поиск секретов')).not.toHaveAttribute('data-step-state', 'done');
+    expect(timeline.querySelector('[aria-current]')).toBeNull();
+    expect(screen.getByRole('progressbar')).not.toHaveAttribute('value');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('native running snapshots with no measurable stage stay indeterminate until confirmed completion (4-to-100 reproduction)', () => {
     let now = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => now);

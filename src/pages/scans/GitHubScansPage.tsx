@@ -3,22 +3,24 @@ import { hashKey, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/r
 import {
   ArrowLeft,
   Ban,
-  Check,
   CircleAlert,
   CircleCheck,
+  CircleDot,
   CircleX,
   Clock3,
   GitCommitHorizontal,
-  LoaderCircle,
   Sparkles,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { prepareGitHubReport, ReportPdfButton } from '@/features/report-pdf';
 import { useLiveScanSession, type LiveContext } from '@/features/scans/liveScanContext';
+import { scanElapsedAt } from '@/features/scans/scanProgressPresentation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
+import '@/features/scans/ui/ScanProgressPanel/scan-progress-timeline.css';
 import { requestBrowserSessionCheck } from '@/shared/api/auth/readBrowserSession';
 import { subscribeScanSession } from '@/shared/api/auth/scanSession';
+import { announceLaunch } from '@/features/scan-notifications/events';
 import {
   readLastPendingGitHubCommit,
   releasePendingGitHubCreate,
@@ -89,12 +91,16 @@ const failureMessages: Record<NonNullable<GitHubScan['failureCode']>, string> = 
 };
 
 const scanSteps = [
-  { stage: 'queued', label: 'В очереди' },
-  { stage: 'download', label: 'Загрузка архива' },
-  { stage: 'inspection', label: 'Проверка файлов' },
-  { stage: 'analysis', label: 'Анализ зависимостей' },
-  { stage: 'saving', label: 'Сохранение отчёта' },
-] as const;
+  { stage: 'queued', label: 'Очередь', hint: 'Проверка начнётся, когда её возьмёт обработчик.' },
+  { stage: 'download', label: 'Загрузка архива', hint: 'Загружаем файлы выбранного коммита с GitHub.' },
+  { stage: 'inspection', label: 'Проверка файлов', hint: 'Проверяем архив и выбираем файлы для анализа.' },
+  { stage: 'analysis', label: 'Анализ зависимостей', hint: 'Проверяем зависимости, содержимое файлов и конфигурацию.' },
+  { stage: 'saving', label: 'Сохранение отчёта', hint: 'Ждём подтверждения сохранения отчёта.' },
+] as const satisfies readonly {
+  stage: 'queued' | NonNullable<GitHubScan['stage']>;
+  label: string;
+  hint: string;
+}[];
 
 function requestMessage(error: unknown, fallback: string): string {
   if (!(error instanceof GitHubScanHttpError)) return fallback;
@@ -123,52 +129,43 @@ function ScanTime({ value, withSeconds = false }: { value: string; withSeconds?:
 
 const stateIcons = {
   queued: Clock3,
-  running: LoaderCircle,
+  running: CircleDot,
   completed: CircleCheck,
   partial: CircleAlert,
   failed: CircleX,
   cancelled: Ban,
 } satisfies Record<GitHubScan['state'], typeof CircleCheck>;
 
-function GitHubStateBadge({ scan, stageLabel }: { scan: GitHubScan; stageLabel?: string }) {
+function GitHubStateBadge({ scan }: { scan: GitHubScan }) {
   const Icon = stateIcons[scan.state];
-  const running = scan.state === 'running';
   return (
-    <InlineStatus className="github-scan-status__badge" data-state={scan.state}>
-      <Icon
-        size={16}
-        aria-hidden="true"
-        className={running ? 'github-scan-status__badge-icon github-scan-status__badge-icon--active' : 'github-scan-status__badge-icon'}
-      />
+    <p className="github-scan-status__badge" data-state={scan.state}>
+      <Icon size={16} aria-hidden="true" className="github-scan-status__badge-icon" />
       {stateLabels[scan.state]}
-      {stageLabel ? <span className="sr-only"> · {stageLabel}</span> : null}
-    </InlineStatus>
+    </p>
   );
 }
 
-function GitHubScanSteps({ scan }: { scan: GitHubScan }) {
-  const { stage } = scan;
-  const currentIndex = scanSteps.findIndex((step) => step.stage === stage);
-  if (!stage || currentIndex < 0) return null;
-
+function GitHubScanSteps({ currentIndex, paused }: { currentIndex: number; paused: boolean }) {
+  const currentLabel = paused ? 'Последний подтверждённый этап' : 'Текущий этап';
   return (
-    <ol className="github-scan-steps" aria-label="Этапы проверки" role="list">
+    <ol className="scan-progress-timeline" aria-label="Этапы проверки" role="list">
       {scanSteps.map((step, index) => {
-        const state = index < currentIndex ? 'done' : index === currentIndex ? 'current' : 'todo';
+        const current = index === currentIndex;
+        const passed = index < currentIndex;
         return (
           <li
             key={step.stage}
-            className="github-scan-steps__item"
-            data-state={state}
-            aria-current={state === 'current' ? 'step' : undefined}
+            className="scan-progress-timeline__step"
+            data-step-state={passed ? 'done' : undefined}
+            aria-current={current ? 'step' : undefined}
           >
-            <span className="github-scan-steps__marker" aria-hidden="true">
-              {state === 'done' ? <Check size={14} strokeWidth={3} /> : index + 1}
-            </span>
-            <span className="github-scan-steps__label">{step.label}</span>
-            {state !== 'todo' ? (
-              <span className="sr-only">{state === 'done' ? ' Выполнено.' : ' Текущий этап.'}</span>
-            ) : null}
+            <div className="scan-progress-timeline__copy">
+              <span className="scan-progress-timeline__label">{step.label}</span>
+              <span className="scan-progress-timeline__status">
+                {current ? currentLabel : passed ? 'Пройдено' : 'Далее'}
+              </span>
+            </div>
           </li>
         );
       })}
@@ -411,6 +408,7 @@ function GitHubScanForm({ scope, transport }: SessionProps) {
       const { scanId } = await transport.create({ ...intent, authorized: true }, controller.signal);
       if (!current()) return;
       releasePendingGitHubCreate(session, intent);
+      announceLaunch('github', scanId);
       const { activeElement, body } = form.ownerDocument;
       const handOffFocus = activeElement === body || form.contains(activeElement);
       navigate(`${GITHUB_SCANS}/${scanId}`, {
@@ -638,13 +636,41 @@ function GitHubScanDetail({
     : scan?.report
       ? 'Отчёт по коммиту GitHub'
       : 'Проверка коммита GitHub';
-  const stageLabel = scanSteps.find((step) => step.stage === scan?.stage)?.label;
+  const currentStage = scan?.state === 'queued' ? 'queued' : scan?.stage;
+  const currentStageIndex = scanSteps.findIndex((step) => step.stage === currentStage);
+  const currentStep = scanSteps[currentStageIndex];
+  const stageLabel = scan?.stage ? currentStep?.label : undefined;
+  // createdAt measures queue wait; stageUpdatedAt measures this stage, which can reset on a new attempt.
+  const elapsed = pending
+    ? scanElapsedAt(currentStage === 'queued' ? scan?.createdAt : scan?.stageUpdatedAt, status.dataUpdatedAt)
+    : null;
   const exhausted =
-    status.dataUpdatedAt > 0 && (client.getQueryState(queryKey)?.dataUpdateCount ?? 0) >= MAX_STATUS_READS;
-  const unavailable = status.error instanceof GitHubScanHttpError && status.error.status === 404;
-  useErrorToast(
-    status.error && !unavailable ? requestMessage(status.error, 'Не удалось загрузить статус.') : null,
-  );
+    pending && (client.getQueryState(queryKey)?.dataUpdateCount ?? 0) >= MAX_STATUS_READS;
+  const updatesPaused = exhausted || cancelling;
+  const denied = status.error instanceof GitHubScanHttpError && [401, 403, 404].includes(status.error.status);
+  const statusRequestPending = status.fetchStatus !== 'idle';
+  const canRefreshStatus = !denied &&
+    (status.isError || exhausted || (status.isPending && status.errorUpdateCount > 0));
+  const readError = status.isError
+    ? requestMessage(status.error, 'Не удалось загрузить статус.')
+    : null;
+  const failureMessage = scan?.state === 'failed'
+    ? failureMessages[scan.failureCode ?? 'SOURCE_SCAN_FAILED']
+    : null;
+  const waiting = status.isPending
+    ? 'Загружаем статус…'
+    : pending && !updatesPaused
+      ? currentStep?.hint ?? 'Проверка выполняется. Сервер пока не сообщил текущий этап.'
+      : null;
+  const updateNotice = cancelling
+    ? 'Ждём подтверждения отмены от сервера.'
+    : exhausted || (readError && !denied && isPendingScan(status.data))
+      ? 'Автообновление остановлено. Проверка может продолжаться. Запросите актуальный статус вручную.'
+      : null;
+  const announcement = [
+    readError ?? (scan ? [stateLabels[scan.state], stageLabel, failureMessage].filter(Boolean).join(' · ') : waiting),
+    updateNotice,
+  ].filter(Boolean).join(' ');
   useErrorToast(pending ? cancelError : null);
 
   async function cancel() {
@@ -679,8 +705,6 @@ function GitHubScanDetail({
     }
   }
 
-  const currentStageIndex = scanSteps.findIndex((step) => step.stage === scan?.stage);
-
   return (
     <>
       <GitHubScanDetailHeader
@@ -693,6 +717,9 @@ function GitHubScanDetail({
         aria-labelledby="github-status"
         data-state={scan?.state}
       >
+        <InlineStatus className="sr-only">
+          {announcement ? `Статус проверки: ${announcement}` : null}
+        </InlineStatus>
         <div className="github-scan-status__bar">
           <div className="github-scan-status__lead">
             <h2 id="github-status" ref={statusHeading} tabIndex={-1}>
@@ -700,7 +727,7 @@ function GitHubScanDetail({
             </h2>
             {scan ? (
               <>
-                <GitHubStateBadge scan={scan} stageLabel={stageLabel} />
+                <GitHubStateBadge scan={scan} />
                 <dl className="github-scan-status__facts">
                   <div>
                     <dt>Создана</dt>
@@ -713,6 +740,14 @@ function GitHubScanDetail({
                       <dt>Этап обновлён</dt>
                       <dd>
                         <ScanTime value={scan.stageUpdatedAt} withSeconds />
+                      </dd>
+                    </div>
+                  ) : null}
+                  {elapsed ? (
+                    <div>
+                      <dt>{currentStage === 'queued' ? 'Ожидание в очереди' : 'На этапе'}</dt>
+                      <dd>
+                        <time dateTime={elapsed.dateTime}>{elapsed.label}</time>
                       </dd>
                     </div>
                   ) : null}
@@ -750,50 +785,27 @@ function GitHubScanDetail({
             </div>
           ) : null}
         </div>
-        {status.isPending ? <p role="status">Загружаем статус…</p> : null}
-        {unavailable ? <p>Проверка недоступна.</p> : null}
-        {scan ? (
-          <>
-            {pending ? (
-              currentStageIndex >= 0 && stageLabel ? (
-                <div className="github-scan-status__progress">
-                  <div
-                    className="github-scan-progress"
-                    role="progressbar"
-                    aria-label="Ход проверки"
-                    aria-valuemin={0}
-                    aria-valuemax={scanSteps.length}
-                    aria-valuenow={currentStageIndex}
-                    aria-valuetext={`Выполнено этапов: ${currentStageIndex} из ${scanSteps.length}. Текущий этап: ${stageLabel}.`}
-                  >
-                    <span
-                      className="github-scan-progress__fill"
-                      style={{ width: `${(currentStageIndex / scanSteps.length) * 100}%` }}
-                    />
-                  </div>
-                  <p className="github-scan-status__stage-count">
-                    Этап {currentStageIndex + 1} из {scanSteps.length}
-                    <span aria-hidden="true"> · </span>
-                    {stageLabel}
-                  </p>
-                </div>
-              ) : (
-                <p className="github-scan-status__waiting">Ожидаем начала проверки.</p>
-              )
-            ) : null}
-            {pending && scan.stage ? <GitHubScanSteps scan={scan} /> : null}
-            {scan.failureCode ? (
-              <Alert role="alert" tone="danger">
-                {failureMessages[scan.failureCode]}
-              </Alert>
-            ) : null}
-            {isGitHubReportState(scan.state) && !scan.report ? <p>Отчёт недоступен.</p> : null}
-          </>
+        {waiting ? <p className="github-scan-status__waiting">{waiting}</p> : null}
+        {readError ? <Alert tone={denied ? 'neutral' : 'danger'}>{readError}</Alert> : null}
+        {pending && currentStageIndex >= 0 ? (
+          <GitHubScanSteps currentIndex={currentStageIndex} paused={updatesPaused} />
         ) : null}
-        {pending || cancelling ? (
-          <p className="github-scan-status__hint">
-            {exhausted ? 'Автообновление остановлено.' : 'Статус обновляется автоматически.'}
-          </p>
+        {failureMessage ? <Alert tone="danger">{failureMessage}</Alert> : null}
+        {scan && isGitHubReportState(scan.state) && !scan.report ? <p>Отчёт недоступен.</p> : null}
+        {pending && cancelError ? <Alert tone="danger">{cancelError}</Alert> : null}
+        {updateNotice || pending ? (
+          <p className="github-scan-status__hint">{updateNotice ?? 'Статус обновляется автоматически.'}</p>
+        ) : null}
+        {canRefreshStatus ? (
+          <div className="github-scan-status__actions">
+            <GuardedButton
+              ref={actionRef}
+              aria-disabled={statusRequestPending || cancelling || undefined}
+              onClick={() => void status.refetch({ cancelRefetch: false })}
+            >
+              {statusRequestPending ? 'Получаем статус…' : 'Обновить статус'}
+            </GuardedButton>
+          </div>
         ) : null}
       </section>
       {!pending && scan?.report ? (

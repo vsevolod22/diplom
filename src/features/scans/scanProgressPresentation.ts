@@ -7,6 +7,21 @@ export const scanCheckLabels: Record<ScanCheck, string> = {
   config: 'Конфигурация образа',
 };
 
+export function scanElapsedAt(startedAt: string | undefined, observedAt: number) {
+  if (!startedAt) return null;
+  const elapsed = observedAt - Date.parse(startedAt);
+  if (!Number.isFinite(elapsed) || elapsed < 0) return null;
+
+  const totalSeconds = Math.floor(elapsed / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  const seconds = totalSeconds % 60;
+  const label = [hours ? `${hours} ч` : '', hours || minutes ? `${minutes} мин` : '', `${seconds} с`]
+    .filter(Boolean)
+    .join(' ');
+  return { label, dateTime: `PT${totalSeconds}S` };
+}
+
 /** Only the current snapshot supplies visible counts; remembered estimates are not evidence. */
 export function scanCheckSnapshot(scan: ScanStatus) {
   const requested = [

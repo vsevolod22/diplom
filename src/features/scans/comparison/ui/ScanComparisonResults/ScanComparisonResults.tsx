@@ -3,13 +3,16 @@ import {
   canReassessCve,
   compareCveReassessment,
   compareInventories,
+  compareSavedUser,
   compareVulnerabilities,
   type ScanSnapshot,
   evaluateReleaseDecision,
 } from '../../analysis';
 import { pinnedTarget } from '@/features/saved-report/target';
+import { ScoreChange } from '../ScoreChange/ScoreChange';
 import { CveDelta, type Reassessment } from '../CveDelta/CveDelta';
 import { SbomDelta } from '../SbomDelta/SbomDelta';
+import { ScanChangesSummary } from '../ScanChangesSummary/ScanChangesSummary';
 import { ScanPackageComparison } from '../ScanPackageComparison/ScanPackageComparison';
 import { ScanPassport } from '../ScanPassport/ScanPassport';
 import { ScanReleaseSummary } from '../ScanReleaseSummary/ScanReleaseSummary';
@@ -39,11 +42,20 @@ export function ScanComparisonResults({
   const targetA = pinnedTarget(a.status);
   const targetB = pinnedTarget(b.status);
   const canSwitchMode = !reevaluating && targetA && targetB && targetA.digest !== targetB.digest;
+  const canRenderSecurityScore =
+    canSwitchMode &&
+    a.status.scanId !== b.status.scanId &&
+    targetA.repository === targetB.repository &&
+    targetA.platform === targetB.platform &&
+    [a.status, b.status].every(({ state }) => state === 'completed' || state === 'partial') &&
+    a.status.profile !== undefined &&
+    a.status.profile === b.status.profile;
   const cve = useMemo(
     () => (reevaluating ? compareCveReassessment(a, b) : compareVulnerabilities(a, b)),
     [a, b, reevaluating],
   );
   const inventory = useMemo(() => compareInventories(a, b), [a, b]);
+  const user = compareSavedUser(a.status, b.status);
   const releaseDecision = useMemo(
     () => evaluateReleaseDecision([a, b], cve, inventory, reevaluating),
     [a, b, cve, inventory, reevaluating],
@@ -69,6 +81,20 @@ export function ScanComparisonResults({
           inventory={inventory}
           reports={reports}
           canCopy={canCopyReleaseSummary}
+        />
+      ) : null}
+      {canSwitchMode ? (
+        <ScanChangesSummary
+          cve={cve}
+          inventory={inventory}
+          user={user}
+          reports={reports}
+          detailsId={outputId}
+          securityScore={
+            canRenderSecurityScore && cve.delta && inventory.delta && user.comparable ? (
+              <ScoreChange a={a} b={b} />
+            ) : null
+          }
         />
       ) : null}
       <section className="scan-compare__builds" aria-labelledby="compare-builds">
@@ -102,7 +128,7 @@ export function ScanComparisonResults({
               По пакетам
             </button>
           </div>
-          <div id={outputId}>
+          <div id={outputId} tabIndex={-1}>
             {mode === 'packages' ? (
               <ScanPackageComparison cve={cve} inventory={inventory} reports={reports} />
             ) : (

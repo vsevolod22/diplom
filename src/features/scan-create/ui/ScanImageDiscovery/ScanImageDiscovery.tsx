@@ -4,9 +4,10 @@ import {
   AlertCircle, ArrowLeft, Box, Check, ChevronDown, Inbox, Loader2, Search, Tag, X,
 } from 'lucide-react';
 import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
+import { useWorkspacePreference } from '@/shared/hooks/useWorkspacePreference';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { ListboxMotion } from '@/shared/ui/fields/ListboxMotion';
-import { tagFromReference, validDiscoveryQuery } from '../../model/imageSelection';
+import { repositoryFromReference, tagFromReference, validDiscoveryQuery } from '../../model/imageSelection';
 import type { ScanImageDiscoveryProps } from '../../model/viewTypes';
 import type { ImageSuggestion } from '../../scanCreateSchema';
 import './scan-image-discovery.css';
@@ -15,6 +16,28 @@ type Option = { id: string; label: string; target?: ImageSuggestion };
 
 const listId = 'image-search-options';
 const optionId = (index: number) => `${listId}-${index}`;
+const recentLimit = 5;
+const hubPrefix = 'registry-1.docker.io/';
+const emptyRecent: readonly string[] = [];
+
+function isPublicHubRepository(name: string) {
+  return name.length > 0 && repositoryFromReference(`${hubPrefix}${name}:latest`) === name;
+}
+
+function parseRecentRepositories(raw: unknown): readonly string[] {
+  if (!Array.isArray(raw)) return emptyRecent;
+  const repositories: string[] = [];
+  for (const value of raw) {
+    if (typeof value !== 'string' || repositories.includes(value) || !isPublicHubRepository(value)) continue;
+    repositories.push(value);
+    if (repositories.length === recentLimit) break;
+  }
+  return repositories.length ? repositories : emptyRecent;
+}
+
+function rememberRepository(current: readonly string[], name: string) {
+  return [name, ...current.filter(item => item !== name)].slice(0, recentLimit);
+}
 
 const eligibilityLabels: Record<NonNullable<ImageSuggestion['eligibility']>, string> = {
   'alpine-only': 'Доступность уточним при запуске',
@@ -49,10 +72,13 @@ export function ScanImageDiscovery({
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Option | null>(null);
+  const [recent, setRecent] = useWorkspacePreference('recent-images', demo, emptyRecent, parseRecentRepositories);
   const list = useRef<HTMLUListElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const restart = useRef<HTMLButtonElement>(null);
+  const recentBox = useRef<HTMLDivElement>(null);
+  const pendingRecentFocus = useRef<{ index: number } | 'input' | null>(null);
   const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
   const searchFocusTarget = useCallback(
     () => status.current?.textContent?.trim() ? status.current : pickerInput.current,
@@ -97,7 +123,9 @@ export function ScanImageDiscovery({
   const hasRetainedOptions = retainedResults && options.length > 0;
   const canClear = !disabled && !loading && displayedValue.length > 0;
   const menuVisible = open && !disabled;
-  const emptyState = !options.length && menuVisible
+  const recentVisible = !repository && menuVisible && searchState === 'idle' && !options.length &&
+    !query.trim() && recent.length > 0;
+  const emptyState = !options.length && menuVisible && !recentVisible
     ? invalid ? 'invalid'
       : pageState === 'quota-exhausted' ? 'limit'
         : loading ? 'loading'
@@ -109,6 +137,19 @@ export function ScanImageDiscovery({
   useLayoutEffect(() => {
     restoreFocus(!disabled);
   });
+
+  useLayoutEffect(() => {
+    const pending = pendingRecentFocus.current;
+    if (!pending) return;
+    pendingRecentFocus.current = null;
+    if (pending === 'input' || !recentBox.current) {
+      pickerInput.current?.focus({ preventScroll: true });
+      return;
+    }
+    const buttons = recentBox.current.querySelectorAll<HTMLButtonElement>('.sid__recent-remove');
+    const target = buttons[Math.min(pending.index, buttons.length - 1)];
+    (target ?? pickerInput.current)?.focus({ preventScroll: true });
+  }, [pickerInput, recent]);
 
   useLayoutEffect(() => {
     const box = list.current;
@@ -135,9 +176,34 @@ export function ScanImageDiscovery({
       setChosen(option);
       selectTarget(option.target);
     } else {
+      remember(option.id);
       changeDiscovery(option.id, '', true);
     }
     close();
+  }
+
+  function remember(name: string) {
+    if (!isPublicHubRepository(name)) return;
+    setRecent(current => rememberRepository(current, name));
+  }
+
+  function repeatRecent(name: string) {
+    if (disabled || !isPublicHubRepository(name)) return;
+    remember(name);
+    changeDiscovery(name, '', true);
+    close();
+  }
+
+  function removeRecent(name: string) {
+    const index = recent.indexOf(name);
+    if (index < 0) return;
+    pendingRecentFocus.current = { index };
+    setRecent(current => current.filter(item => item !== name));
+  }
+
+  function clearRecent() {
+    pendingRecentFocus.current = 'input';
+    setRecent(emptyRecent);
   }
 
   function clearOrChange() {
@@ -184,6 +250,13 @@ export function ScanImageDiscovery({
         if (event.currentTarget.contains(event.relatedTarget)) return;
         if (!event.relatedTarget && event.target instanceof HTMLButtonElement && event.target.disabled) return;
         close();
+      }}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || !open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        pickerInput.current?.focus({ preventScroll: true });
       }}
     >
       {repository ? (
@@ -251,6 +324,27 @@ export function ScanImageDiscovery({
           : invalid ? 'До 64 символов: латиница, цифры, точка, дефис и подчёркивание.'
             : 'Регистр тега важен. Начните вводить имя или выберите из списка.'}
       </p> : null}
+
+      {recentVisible ? (
+        <div ref={recentBox} className="sid__recent" role="group" aria-label="Недавние запросы">
+          <div className="sid__recent-head">
+            <span className="sid__recent-title">Недавние</span>
+            <button type="button" className="sid__recent-clear" onClick={clearRecent}>Очистить</button>
+          </div>
+          <ul className="sid__recent-list">
+            {recent.map(name => (
+              <li key={name} className="sid__recent-item">
+                <button type="button" className="sid__recent-query" title={name}
+                  onClick={() => repeatRecent(name)}>{name}</button>
+                <button type="button" className="sid__recent-remove"
+                  aria-label={`Удалить ${name} из недавних`} onClick={() => removeRecent(name)}>
+                  <X size={13} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {emptyState ? (
         <div className="sid__state" data-state={emptyState}>

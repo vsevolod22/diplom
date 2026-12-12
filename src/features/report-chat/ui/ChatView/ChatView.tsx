@@ -18,6 +18,7 @@ import { ChatBubble, ChatThinking } from '../ChatConversation/ChatConversation';
 import './chat-presentation.css';
 import { clarifyCitedPackageNames } from '@/features/report-sources';
 import { SCAN_CHAT_INPUT_BYTE_LIMIT } from '../../model/scanChatInputFeedback';
+import { questionDrafts } from '../../model/questionDrafts';
 import { coverageLabel, coverageReason, readinessMessages } from '../../model/chatPresentation';
 import { ChatConsentDetails, ChatConsentPrompt, ChatSendTerms } from '../ChatConsentPrompt/ChatConsentPrompt';
 import { ChatSourceList } from '../ChatSourceList/ChatSourceList';
@@ -145,6 +146,19 @@ export function ChatView({
               <div className="scan-chat-empty">
                 <MessageCircle size={28} aria-hidden="true" />
                 <h3>{generationAllowed ? 'Напишите первое сообщение' : 'Сообщений пока нет'}</h3>
+                {generationAllowed && !question && available ? (
+                  <div className="scan-chat-drafts" role="group" aria-label="Подготовить вопрос без отправки">
+                    {questionDrafts(snapshot.sources).map(({ label, text }) => (
+                      <button key={label} type="button" onClick={() => {
+                        if (!current()) return;
+                        setQuestion(text);
+                        questionInput.current?.focus();
+                      }}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             ) : null}
             <div className="scan-chat-conversation" aria-label="Переписка">

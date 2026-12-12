@@ -13,9 +13,20 @@ import { scanSession } from '@/shared/api/auth/scanSession';
 import { readPendingCreateIntent, type PendingCreateIntent } from '@/shared/api/scans/pendingCreateIntent';
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
 import { publicImageReference } from '@/shared/api/scans/publicImageProfile';
+import { useWorkspacePreference } from '@/shared/hooks/useWorkspacePreference';
 import { lookupExampleDigest, normalizeDockerHubReference, OLDER_IMAGE_PRESETS } from './model/imageSelection';
 
 const manualExamples = [...OLDER_IMAGE_PRESETS, pinnedExample];
+const emptyCheckTemplate: FormValues['checks'] | null = null;
+
+function parseCheckTemplate(raw: unknown): FormValues['checks'] | null {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > scanChecks.length) return emptyCheckTemplate;
+  const values = raw.filter((value): value is FormValues['checks'][number] =>
+    typeof value === 'string' && (scanChecks as readonly string[]).includes(value));
+  if (values.length !== raw.length) return emptyCheckTemplate;
+  const canonical = scanChecks.filter(check => values.includes(check));
+  return canonical.length === values.length ? canonical : emptyCheckTemplate;
+}
 
 // Remembering a convenient target is optional; storage denial must not disable scan creation.
 function readSavedTarget(key: string): string | null {
@@ -54,6 +65,9 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
   });
   const imageReference = useWatch({ control, name: 'imageReference' });
   const checks = useWatch({ control, name: 'checks' }) ?? [];
+  const [savedCheckTemplate, setSavedCheckTemplate] = useWorkspacePreference(
+    'check-template', demo, emptyCheckTemplate, parseCheckTemplate,
+  );
 
   // The coordinator owns consent and the submission state shared by form edits, owner resets and submit.
   const [confirmed, setConfirmed] = useState(false);
@@ -224,6 +238,12 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     },
     localSelected,
     localCheckSets,
+    savedCheckTemplate,
+    onSaveCheckTemplate: () => {
+      if (busy || !canonicalSelected.length) return;
+      setSavedCheckTemplate([...canonicalSelected]);
+    },
+    onClearCheckTemplate: () => setSavedCheckTemplate(emptyCheckTemplate),
     canonicalSelected,
     checks,
     eligibilityAccessError,
@@ -256,8 +276,12 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
       normalizeManualReference(true);
     },
     onCheckSetChange: set => {
+      const canonical = scanChecks.filter(check => set.includes(check));
+      const identity = canonical.join(',');
+      if (!identity || identity === canonicalSelected.join(',') ||
+        localSelected && !localCheckSets.some(allowed => allowed.join(',') === identity)) return;
       changeChecks();
-      setValue('checks', [...set]);
+      setValue('checks', canonical);
     },
     onConsentChange: event => { ++submissionVersion.current; setConfirmed(event.target.checked); },
   };

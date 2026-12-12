@@ -1,6 +1,7 @@
 import { Box, ChevronRight } from 'lucide-react';
 import type { RefCallback } from 'react';
 import { Link } from 'react-router-dom';
+import { ScanFavoriteButton } from '@/features/scan-favorites';
 import { isActiveScanState } from '@/features/scan-status/state';
 import { scanExecutionLabel } from '@/features/scans/scanProgressPresentation';
 import { stateLabels } from '@/features/scans/scanStateLabels';
@@ -63,7 +64,7 @@ function ScanListRow({
   const phaseInBadge = scan.state === 'queued' || scan.state === 'cancelling';
   const id = encodeURIComponent(scan.scanId);
   return (
-    <li ref={rowRef}>
+    <li ref={rowRef} className="scan-record-item">
       <Link
         className="workbench-v2__record"
         to={`${demo ? '/demo' : ''}/scans/${id}`}
@@ -103,6 +104,12 @@ function ScanListRow({
           <ChevronRight size={19} />
         </span>
       </Link>
+      <ScanFavoriteButton
+        scanId={scan.scanId}
+        kind="docker"
+        demo={demo}
+        label={scan.targetLabel}
+      />
     </li>
   );
 }

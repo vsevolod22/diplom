@@ -28,6 +28,23 @@
   border-top: 1px solid #262730;
 }
 
+/* The favorite star owns its own column outside the row link. */
+.workbench-v2 .scan-records .workbench-v2__records > .scan-record-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 52px;
+  align-items: center;
+}
+
+.workbench-v2 .scan-records .scan-record-item > .workbench-v2__record {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.workbench-v2 .scan-records .scan-record-item > .scan-favorite-button {
+  grid-column: 2;
+  justify-self: center;
+}
+
 .workbench-v2 .scan-records .workbench-v2__record {
   grid-template-rows: auto auto;
   min-height: 0;
@@ -289,6 +306,17 @@
     border-top: 1px solid #262730;
   }
 
+  .workbench-v2 .scan-records .workbench-v2__records > .scan-record-item {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: start;
+  }
+
+  .workbench-v2 .scan-records .scan-record-item > .scan-favorite-button {
+    width: 34px;
+    height: 34px;
+    margin-top: 12px;
+  }
+
   .workbench-v2 .scan-records .workbench-v2__records > li:last-child .workbench-v2__record {
     border-radius: 0 0 14px 14px;
   }
@@ -353,6 +381,18 @@
 
   .workbench-v2 .workbench-v2__empty.scan-records-empty h2 {
     font-size: 17px;
+  }
+}
+
+@media (max-width: 380px) {
+  .workbench-v2 .scan-records .workbench-v2__records > .scan-record-item {
+    grid-template-columns: minmax(0, 1fr) 40px;
+  }
+
+  .workbench-v2 .scan-records .scan-record-item > .scan-favorite-button {
+    width: 32px;
+    height: 32px;
+    margin-top: 11px;
   }
 }
 

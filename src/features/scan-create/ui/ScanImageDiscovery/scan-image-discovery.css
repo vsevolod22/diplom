@@ -290,6 +290,196 @@ html[data-theme='light'] .scan-image-discovery.sid {
   color: var(--ui-warn);
 }
 
+/* Empty focus: recents stay compact instead of consuming the blank-slate hint. */
+.scan-image-discovery.sid .sid__recent {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  padding: 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface);
+  animation: sid-state-in 150ms ease both;
+}
+
+.scan-image-discovery.sid .sid__recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.scan-image-discovery.sid .sid__recent-title {
+  color: var(--ui-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.scan-image-discovery.sid .sid__recent-clear {
+  flex: none;
+  min-block-size: 28px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    border-color 130ms,
+    background-color 130ms,
+    color 130ms;
+}
+
+.scan-image-discovery.sid .sid__recent-clear:hover {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-accent);
+}
+
+.scan-image-discovery.sid .sid__recent-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scan-image-discovery.sid .sid__recent-item {
+  display: inline-flex;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-raised);
+}
+
+.scan-image-discovery.sid .sid__recent-query {
+  min-inline-size: 0;
+  max-inline-size: 220px;
+  min-block-size: 30px;
+  padding: 5px 8px;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 130ms, background-color 130ms;
+}
+
+.scan-image-discovery.sid .sid__recent-query:hover {
+  color: var(--ui-accent);
+}
+
+.scan-image-discovery.sid .sid__recent-remove {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 30px;
+  padding: 0;
+  border: 0;
+  border-inline-start: 1px solid var(--ui-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ui-muted);
+  cursor: pointer;
+  transition: color 130ms, background-color 130ms;
+}
+
+.scan-image-discovery.sid .sid__recent-remove:hover {
+  background: var(--ui-soft);
+  color: var(--ui-accent);
+}
+
+.scan-image-discovery.sid :is(.sid__recent-clear, .sid__recent-query, .sid__recent-remove):focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+
+/* The create form's generic button skin must not inflate the compact recent chips. */
+.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__recent button {
+  justify-self: auto;
+  min-inline-size: 0;
+  min-block-size: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__recent button.sid__recent-clear {
+  min-block-size: 28px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--ui-muted);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__recent button.sid__recent-query {
+  display: block;
+  justify-content: flex-start;
+  max-inline-size: 220px;
+  min-block-size: 30px;
+  padding: 5px 8px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ui-text);
+}
+
+.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__recent button.sid__recent-remove {
+  inline-size: 28px;
+  block-size: 30px;
+  padding: 0;
+  border: 0;
+  border-inline-start: 1px solid var(--ui-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ui-muted);
+}
+
+.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__recent button.sid__recent-clear:hover:not(:disabled) {
+  border-color: var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-accent);
+}
+
+.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__recent button.sid__recent-query:hover:not(:disabled) {
+  border: 0;
+  background: transparent;
+  color: var(--ui-accent);
+}
+
+.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__recent button.sid__recent-remove:hover:not(:disabled) {
+  border: 0;
+  border-inline-start: 1px solid var(--ui-line);
+  background: var(--ui-soft);
+  color: var(--ui-accent);
+}
+
 /* Empty, loading, and failure replace the list instead of inventing rows. */
 .scan-image-discovery.sid .sid__state {
   display: grid;
@@ -630,6 +820,7 @@ html[data-theme='light'] .scan-image-discovery.sid {
 
 @media (prefers-reduced-motion: reduce) {
   .scan-image-discovery.sid .sid__state,
+  .scan-image-discovery.sid .sid__recent,
   .scan-image-discovery.sid .sid__skeleton,
   .scan-image-discovery.sid .sid__spinner > svg {
     animation: none;
@@ -639,6 +830,9 @@ html[data-theme='light'] .scan-image-discovery.sid {
   .scan-image-discovery.sid .sid__option,
   .scan-image-discovery.sid .sid__control,
   .scan-image-discovery.sid .sid__clear,
+  .scan-image-discovery.sid .sid__recent-clear,
+  .scan-image-discovery.sid .sid__recent-query,
+  .scan-image-discovery.sid .sid__recent-remove,
   .scan-image-discovery.sid .sid__back,
   .scan-image-discovery.sid .sid__actions button.sid__action {
     transition: none;

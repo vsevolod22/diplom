@@ -1,13 +1,15 @@
-import { HISTORY, bytes, chatReportSourcesFit, contextLimit, hashValue, type HistoryHead } from './history-contract.js';
+import { HISTORY, bytes, chatReportSourcesFit, contextLimit, hashValue, type HistoryHead, type ReportBinding } from './history-contract.js';
+import { chatRelevance, sameChatReport } from './chat-relevance.js';
 import type { LlmPolicy } from './policy.js';
 import { prepareHistory } from './prepared-request.js';
 import type { ReportContext, SafeFinding } from './report-context.js';
-import { SOURCE_ALL_FINDINGS_LIMIT, SOURCE_ALL_SELECTION_STRATEGY, compareFindings, mandatoryFinding } from './summary-context.js';
+import { SOURCE_ALL_FINDINGS_LIMIT, SOURCE_ALL_SELECTION_STRATEGY, mandatoryFinding } from './summary-context.js';
 
 export type HistoryContext = { version: string; report: ReportContext; history: {
   epoch: string; revision: number; userTurns: unknown[]; decisions: unknown[]; optionalExplanations: unknown[] };
   question: string; omission: { findings: number; explanations: number; selectedFindingIds: string[] } };
-const mandatory = mandatoryFinding;
+const OPTIONAL_FINDINGS = 16;
+const MAX_PREPARATION_MISSES = OPTIONAL_FINDINGS;
 export function selectHistoryContext(report: ReportContext, head: HistoryHead, question: string, policy: LlmPolicy, inputCeiling: number) {
   return selectPreparedHistory(report, head, question, policy.findings, inputCeiling, context => prepareHistory(context, policy));
 }
@@ -15,37 +17,97 @@ export function selectPreparedHistory<T extends { reserve: { input: number } }>(
   question: string, maxFindings: number, inputCeiling: number, prepare: (context: HistoryContext) => T,
     maxCitations: number = HISTORY.citations) {
   const sourceAll = report.sourceSelection === 'all';
-  const required = report.findings.filter(mandatory);
+  const required = report.findings.filter(mandatoryFinding);
   const limit = sourceAll ? Math.min(maxFindings, SOURCE_ALL_FINDINGS_LIMIT) : maxFindings;
-  if (required.length > limit) return contextLimit();
-  const words = question.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter(w => w.length > 2).slice(0, 64);
-  const score = (f: SafeFinding) => words.reduce((n, w) => n + Number(JSON.stringify(f).toLowerCase().includes(w)), 0);
-  const optional = report.findings.filter(f => !mandatory(f)).sort((a, b) => score(b) - score(a) || compareFindings(a, b));
-  let count = Math.min(16, optional.length, limit - required.length), recent = Math.min(4, head.turns.length);
-  for (;;) {
-    const findings = [...required, ...optional.slice(0, count)].sort((a, b) => a.findingId.localeCompare(b.findingId));
-        if (!findings.length) return contextLimit();
-    const selectedReport = report.sourceSelection === 'all' ? { ...report, findings, contextSelection: {
+  if (required.length > limit || !chatReportSourcesFit({ ...report, findings: required }, maxCitations)) return contextLimit();
+  const optionalLimit = Math.min(OPTIONAL_FINDINGS, limit - required.length);
+  const { ranked, explanations } = chatRelevance(report, head, question);
+  const knownTargets = new Set(ranked.filter(row => mandatoryFinding(row.finding)).flatMap(row => [...row.targets]));
+  const focused: SafeFinding[] = [], remaining: SafeFinding[] = [];
+  for (const row of ranked) {
+    if (mandatoryFinding(row.finding)) continue;
+    // Cover distinct explicit targets before using slots on repeated rows for
+    // the same CVE/package. Add cited current rows first for an elliptical turn.
+    const newTarget = [...row.targets].some(target => !knownTargets.has(target));
+    if (newTarget || row.previous) focused.push(row.finding);
+    else remaining.push(row.finding);
+    for (const target of row.targets) knownTargets.add(target);
+  }
+  const sourceState = (binding: ReportBinding) =>
+    sameChatReport(binding, report) ? 'same-report' : 'historical-unresolved';
+  const history = {
+    epoch: head.epoch, revision: head.revision,
+    // Even failed/interrupted user turns can contain decision-bearing text.
+    userTurns: head.turns.map(t => ({ id: t.id, text: t.question, report: t.report,
+      sources: t.reply?.sources ?? [], sourceState: sourceState(t.report) })),
+    decisions: head.decisions.map(d => ({ id: d.id, mutationId: d.mutationId, kind: d.kind, text: d.text, report: d.report,
+      sources: d.sources, sourceState: sourceState(d.report) })),
+  };
+  const replyCount = head.turns.filter(t => t.state === 'completed' && t.reply).length;
+  type Explanation = typeof explanations[number];
+  const tryPrepare = (candidates: SafeFinding[], replies: Explanation[]) => {
+    if (!candidates.length) return undefined;
+    const findings = [...candidates].sort((a, b) => a.findingId.localeCompare(b.findingId));
+    const selectedFindingIds = findings.map(f => f.findingId);
+    const selectedReport = sourceAll ? { ...report, findings, contextSelection: {
       totalFindings: report.findingCount, selectedFindings: findings.length,
       omittedFindings: report.findingCount - findings.length, strategy: SOURCE_ALL_SELECTION_STRATEGY,
-      selectedFindingIds: findings.map(f => f.findingId),
+      selectedFindingIds,
     } } : { ...report, findings };
+    const optionalExplanations = [...replies].sort((a, b) => a.index - b.index).map(reply => reply.entry);
     const context: HistoryContext = { version: HISTORY.version, report: selectedReport, question,
-      history: { epoch: head.epoch, revision: head.revision,
-        // All user content is conservatively decision-bearing. Age never excludes it.
-        userTurns: head.turns.map(t => ({ id: t.id, text: t.question, report: t.report,
-          sources: t.reply?.sources ?? [], sourceState: t.report.reportVersion === report.reportVersion ? 'same-report' : 'historical-unresolved' })),
-        decisions: head.decisions.map(d => ({ ...d, sourceState: d.report.reportVersion === report.reportVersion ? 'same-report' : 'historical-unresolved' })),
-        optionalExplanations: head.turns.slice(-recent || head.turns.length).filter(t => t.reply).map(t => ({ id: t.id, text: t.reply!.text, kind: 'hypothesis' })) },
-      omission: { findings: report.findings.length - findings.length, explanations: head.turns.filter(t => t.reply).length -
-        head.turns.slice(-recent || head.turns.length).filter(t => t.reply).length, selectedFindingIds: findings.map(f => f.findingId) } };
-    let prepared: T | undefined;
-    try { if (chatReportSourcesFit(context.report, maxCitations)) prepared = prepare(context); } catch { /* Remove optional data only. */ }
-    if (prepared && prepared.reserve.input <= inputCeiling) return { context, prepared };
-    if (recent > 0) { recent = 0; continue; }
-    if (count > 0) { count--; continue; }
-    return contextLimit();
+      history: { ...history, optionalExplanations },
+      omission: { findings: (sourceAll ? report.findingCount : report.findings.length) - findings.length,
+        explanations: replyCount - replies.length, selectedFindingIds } };
+    try {
+      const prepared = prepare(context);
+      if (prepared.reserve.input <= inputCeiling) return { context, prepared };
+    } catch { /* Only optional content may be removed. */ }
+    return undefined;
+  };
+
+  const quoteFits = (findings: SafeFinding[]) => chatReportSourcesFit({ ...report, findings }, maxCitations);
+  const ordered = [...focused, ...remaining];
+  const initial = [...required];
+  for (const finding of ordered) {
+    if (initial.length === required.length + optionalLimit) break;
+    if (quoteFits([...initial, finding])) initial.push(finding);
   }
+  const full = tryPrepare(initial, explanations);
+  if (full) return full;
+
+  // Keep the accepted context as a base for each trial, so an oversized optional
+  // finding or reply cannot evict other, smaller useful data.
+  const selected = [...required], replies: Explanation[] = [];
+  let best = tryPrepare(selected, replies);
+  if (required.length && !best) return contextLimit();
+
+  let misses = 0;
+  const addFinding = (finding: SafeFinding) => {
+    if (selected.length >= required.length + optionalLimit || !quoteFits([...selected, finding])) return;
+    const next = tryPrepare([...selected, finding], replies);
+    if (next) { selected.push(finding); best = next; }
+    else misses++;
+  };
+  for (const finding of focused) {
+    if (misses >= MAX_PREPARATION_MISSES) break;
+    addFinding(finding);
+  }
+  // The provider requires at least one current, citable finding, even for a
+  // coverage question or a follow-up whose original sources are historical.
+  let index = 0;
+  while (!best && index < remaining.length && misses < MAX_PREPARATION_MISSES) addFinding(remaining[index++]);
+  const addReply = (reply: Explanation) => {
+    const next = tryPrepare(selected, [...replies, reply]);
+    if (next) { replies.push(reply); best = next; }
+  };
+  for (const reply of explanations.filter(reply => reply.focused)) addReply(reply);
+  for (const finding of remaining.slice(index)) {
+    if (selected.length >= required.length + optionalLimit || misses >= MAX_PREPARATION_MISSES) break;
+    addFinding(finding);
+  }
+  for (const reply of explanations.filter(reply => !reply.focused)) addReply(reply);
+  return best ?? contextLimit();
 }
 function freeze<T>(value: T): T {
   if (value && typeof value === 'object') { Object.freeze(value); for (const child of Object.values(value)) freeze(child); }

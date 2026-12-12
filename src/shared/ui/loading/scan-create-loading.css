@@ -146,6 +146,24 @@
   margin-bottom: 12px;
 }
 
+.create-loading__templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.create-loading__templates > * {
+  height: 44px;
+  width: 60px;
+  border-radius: 12px;
+  background-color: var(--ui-raised);
+}
+.create-loading__templates > :nth-child(2) { width: 100px; }
+.create-loading__templates > :nth-child(3) { width: 130px; }
+.create-loading__templates > :last-child { width: 180px; margin-inline-start: auto; }
+@container (max-width: 380px) {
+  .create-loading__templates > :last-child { margin-inline-start: 0; }
+}
 .create-loading__cards {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

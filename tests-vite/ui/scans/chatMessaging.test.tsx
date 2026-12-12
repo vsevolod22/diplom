@@ -55,6 +55,20 @@ function legacyDecision(api: ReturnType<typeof chatApi>) {
   return structuredClone(api.head.decisions);
 }
 
+it('prepares an editable starter without sending a request or replacing an existing draft', async () => {
+  const api = chatApi();
+  const fetcher = vi.fn(api.fetcher);
+  mount(api, fetcher);
+  const input = await ready();
+  const starter = await screen.findByRole('button', { name: 'С чего начать?' });
+  fetcher.mockClear();
+  fireEvent.click(starter);
+  expect(input).toHaveFocus();
+  expect((input as HTMLTextAreaElement).value).toContain('приоритет');
+  expect(screen.queryByRole('button', { name: 'С чего начать?' })).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 it.each([false, true])('keeps provider terms without decision editing or billing counters: paid policy=%s', async paid => {
   const api = chatApi(), saved = legacyDecision(api);
   if (paid) api.policy.disclosure = { ...moduleApiDisclosureSchema.options[1].parse({ ...lifetimeContext.disclosure,

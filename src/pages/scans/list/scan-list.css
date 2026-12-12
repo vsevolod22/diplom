@@ -104,3 +104,20 @@ html[data-theme='light'] .scan-list .workbench-v2__pagination-actions .scan-butt
     padding-top: 16px;
   }
 }
+.scan-list-example {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+}
+.scan-list-example p {
+  margin: 4px 0 0;
+  color: var(--ui-muted);
+  font-size: 14px;
+}

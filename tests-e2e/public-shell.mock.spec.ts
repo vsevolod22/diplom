@@ -326,6 +326,57 @@ test('workspace uses shared selects and source links without a duplicate footer'
   await expect(docker).toHaveAttribute('aria-current', 'page');
 });
 
+for (const theme of ['dark', 'light'] as const) {
+  test(`live scan timelines fit the viewport in the ${theme} theme`, async ({ page, baseURL }) => {
+    test.setTimeout(60_000);
+    const scanId = '00000000-0000-4000-8000-000000000001';
+    const checks = ['secret', 'sbom', 'vuln', 'config'];
+    const now = Date.now();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript((value) => localStorage.setItem('oci-vision:theme', value), theme);
+    await page.route(`${baseURL}/api/v1/auth/me`, (route) =>
+      route.fulfill({ json: { id: 'timeline-fixture', email: 'timeline@example.test' } }),
+    );
+    await page.route(`${baseURL}/api/v1/browser/scans/${scanId}`, (route) => route.fulfill({
+      json: {
+        scanId, state: 'running', checks, result: null,
+        perCheck: Object.fromEntries(checks.map((check) => [check, null])),
+        progress: { basis: 'durable-outcomes-v1', requestedChecks: checks,
+          outcomes: { secret: 'failed' }, resolvedChecks: 1, checkedChecks: 0 },
+      },
+    }));
+    await page.route(`${baseURL}/api/v1/browser/github-scans/${scanId}`, (route) => route.fulfill({
+      json: {
+        scanId, state: 'running', stage: 'analysis',
+        commitUrl: `https://github.com/timeline-example-owner/long-repository-name/commit/${'a'.repeat(40)}`,
+        createdAt: new Date(now - 60_000).toISOString(),
+        stageUpdatedAt: new Date(now - 5_000).toISOString(),
+      },
+    }));
+
+    await page.goto(`/scans/${scanId}`);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    const dockerSteps = page.getByRole('list', { name: 'Результаты проверок' });
+    await expect(dockerSteps.getByText('Ошибка проверки')).toHaveCSS(
+      'color', theme === 'light' ? 'rgb(168, 35, 45)' : 'rgb(255, 196, 199)',
+    );
+    await expect(page.getByRole('progressbar')).not.toHaveAttribute('value');
+    await expectNoPageOverflow(page);
+
+    await page.goto(`/scans/github/${scanId}`);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    const githubSteps = page.getByRole('list', { name: 'Этапы проверки' });
+    const currentStep = githubSteps.locator('[aria-current="step"]');
+    await expect(currentStep).toContainText('Анализ зависимостей', { timeout: 15_000 });
+    await expect(currentStep.getByText('Анализ зависимостей').locator('..')).toHaveCSS(
+      'background-color', theme === 'light' ? 'rgb(239, 249, 207)' : 'rgb(37, 43, 28)',
+    );
+    await expect(page.getByText('На этапе', { exact: true })).toBeVisible();
+    await expect(page.getByRole('progressbar')).toHaveCount(0);
+    await expectNoPageOverflow(page);
+  });
+}
+
 test('exports GitHub findings and links to the lock-file at the exact saved commit', async ({ page, baseURL }, testInfo) => {
   const scanId = '00000000-0000-4000-8000-000000000001';
   const sha = 'a'.repeat(40);

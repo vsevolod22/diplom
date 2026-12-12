@@ -14,7 +14,8 @@ import { ScanCreateImageSection } from '../ScanCreateImageSection/ScanCreateImag
 export function ScanCreateView({
   sourceNavigation,
   demo, live, busy, imageReference, errors, manualReference, checkRegistrations,
-  localSelected, localCheckSets, canonicalSelected, checks, eligibilityAccessError, eligibilityBusy,
+  localSelected, localCheckSets, savedCheckTemplate, onSaveCheckTemplate, onClearCheckTemplate,
+  canonicalSelected, checks, eligibilityAccessError, eligibilityBusy,
   eligibilityPending, submissionPhase, admissionWaiting, eligibilityWaiting, localEligibility,
   eligibilityError, confirmed, wait, waitLabel, waitSeconds, onSubmit, onLaunch,
   selectTarget, normalizeManualReference, onManualKeyDown, onCheckSetChange, onConsentChange,
@@ -69,6 +70,9 @@ export function ScanCreateView({
             errors={errors}
             localSelected={localSelected}
             localCheckSets={localCheckSets}
+            savedCheckTemplate={savedCheckTemplate}
+            onSaveCheckTemplate={onSaveCheckTemplate}
+            onClearCheckTemplate={onClearCheckTemplate}
             canonicalSelected={canonicalSelected}
             checkRegistrations={checkRegistrations}
             onCheckSetChange={onCheckSetChange}

@@ -885,19 +885,19 @@ test('swap hover keeps dark contrast and does not style a disabled action', asyn
   });
   await page.goto(pair(compareDemoIds.a, compareDemoIds.b, true));
   const swap = page.getByRole('button', { name: 'Поменять A и B' });
-  await expect(swap).toHaveCSS('background-color', 'rgb(41, 38, 60)');
+  await expect(swap).toHaveCSS('background-color', 'rgb(31, 32, 39)');
   await swap.hover();
-  await expect(swap).toHaveCSS('background-color', 'rgb(65, 64, 84)');
-  await expect(swap).toHaveCSS('color', 'rgb(250, 248, 255)');
+  await expect(swap).toHaveCSS('background-color', 'rgb(50, 51, 61)');
+  await expect(swap).toHaveCSS('color', 'rgb(247, 247, 244)');
   await page.getByRole('button', { name: 'Сравнить', exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(swap).toBeFocused();
   await expect(swap).toHaveCSS('outline-style', 'solid');
-  await expect(swap).toHaveCSS('outline-color', 'rgb(209, 255, 94)');
+  await expect(swap).toHaveCSS('outline-color', 'rgb(213, 251, 87)');
   await chooseScan(page, 'B', compareDemoIds.a);
   await expect(swap).toBeDisabled();
   await swap.hover();
-  await expect(swap).toHaveCSS('background-color', 'rgb(41, 38, 60)');
+  await expect(swap).toHaveCSS('background-color', 'rgb(31, 32, 39)');
 });
 
 test.describe('touch interaction', () => {
@@ -915,7 +915,7 @@ test.describe('touch interaction', () => {
     await swap.tap();
     await expect(choice(page, 'A')).toContainText(compareDemoIds.b);
     await expect(page).toHaveURL(pair(compareDemoIds.a, compareDemoIds.b, true));
-    await expect(swap).toHaveCSS('background-color', 'rgb(41, 38, 60)');
+    await expect(swap).toHaveCSS('background-color', 'rgb(31, 32, 39)');
   });
 });
 

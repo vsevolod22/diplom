@@ -10,6 +10,7 @@ import {
 import { stateLabels } from '../../scanStateLabels';
 import { ScanCheckFailure } from '../ScanCheckFailure/ScanCheckFailure';
 import './ScanProgressPanel.css';
+import './scan-progress-timeline.css';
 import '../../scan-journey-motion.css';
 
 type Props = { scan: ScanStatus; compact?: boolean; list?: boolean };
@@ -22,11 +23,20 @@ const outcomeLabels: Record<ScanOutcome, string> = {
   not_authorized: 'Нет разрешения',
 };
 
+function progressHint(scan: ScanStatus, awaitingCompletion: boolean) {
+  if (scan.state === 'queued') return 'Проверка начнётся, когда освободится сканер.';
+  if (scan.state === 'cancelling') return 'Ждём подтверждения отмены от сервера.';
+  if (awaitingCompletion) return 'Ждём итоговый статус от сервера.';
+  if (scan.state === 'running') return 'Результаты появляются по мере сохранения отдельных проверок.';
+  return null;
+}
+
 export function ScanProgressPanel({ scan, compact = false, list = false }: Props) {
   const descriptionId = useId();
   const active = isActiveScanState(scan.state);
   const snapshot = scanCheckSnapshot(scan);
   const { percent, source, awaitingCompletion } = scanProgressPresentation(scan);
+  const hint = progressHint(scan, awaitingCompletion);
   const percentText =
     source === 'completed'
       ? '100% — проверка завершена.'
@@ -78,29 +88,45 @@ export function ScanProgressPanel({ scan, compact = false, list = false }: Props
       <div id={descriptionId} className="scan-progress-panel__description">
         <p>{counts}</p>
         {!terminalList && snapshot.entries.length > 0 ? (
-          <ul className="scan-progress-panel__checks" aria-label="Результаты проверок">
-            {snapshot.entries.map(({ check, outcome, result }) => (
-              <li key={check} className="scan-progress-panel__check" data-outcome={outcome ?? 'unknown'}>
-                <span>{scanCheckLabels[check]}</span>
-                <strong>
-                  {outcome !== null
-                    ? outcomeLabels[outcome]
-                    : !snapshot.known
-                      ? 'Нет данных'
-                      : active
-                        ? 'Ожидаем результат'
-                        : 'Нет результата'}
-                </strong>
-                {outcome === 'failed' ? (
-                  <ScanCheckFailure
-                    detail={result?.failureDetail}
-                    reason={result?.reason ?? result?.errorCode}
-                  />
-                ) : null}
-              </li>
-            ))}
+          <ul className="scan-progress-timeline" aria-label="Результаты проверок" role="list">
+            {snapshot.entries.map(({ check, outcome, result }) => {
+              const current = scan.state === 'running' && scan.stage?.trim() === check && outcome === null;
+              const stepStatus = outcome !== null
+                ? outcomeLabels[outcome]
+                : current
+                  ? 'Текущая проверка'
+                  : !snapshot.known
+                    ? 'Нет данных'
+                    : active
+                      ? 'Ожидаем результат'
+                      : 'Нет результата';
+
+              return (
+                <li
+                  key={check}
+                  className="scan-progress-panel__check scan-progress-timeline__step"
+                  data-outcome={outcome ?? 'unknown'}
+                  data-step-state={outcome === 'checked' ? 'done' : undefined}
+                  aria-current={current ? 'step' : undefined}
+                >
+                  <div className="scan-progress-timeline__copy">
+                    <span className="scan-progress-timeline__label">{scanCheckLabels[check]}</span>
+                    <span className="scan-progress-timeline__status">{stepStatus}</span>
+                    {outcome === 'failed' ? (
+                      <div className="scan-progress-timeline__detail">
+                        <ScanCheckFailure
+                          detail={result?.failureDetail}
+                          reason={result?.reason ?? result?.errorCode}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         ) : null}
+        {hint ? <p>{hint}</p> : null}
         {!terminalList ? (
           <p>{active ? 'Оставшееся время пока неизвестно.' : 'Смотрите результаты отдельных проверок.'}</p>
         ) : null}

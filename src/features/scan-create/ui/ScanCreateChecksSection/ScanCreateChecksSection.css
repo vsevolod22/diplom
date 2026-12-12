@@ -7,6 +7,100 @@
 .workbench-v2 .workbench-v2__checks.scan-checks > legend {
   margin-bottom: 12px;
 }
+/* Compact presets: at 320px the chips and save action take two 34px rows (84px with the gap). */
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  margin-bottom: 12px;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__presets-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__preset-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+.workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: 0;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks .scan-checks__preset-action {
+  background: transparent;
+  color: var(--ui-muted);
+}
+.workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks .scan-checks__preset-action:not(:disabled) {
+  color: var(--ui-text);
+}
+.workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks .scan-checks__preset-clear {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-muted);
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__preset > svg,
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__preset-action > svg,
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__preset-clear > svg {
+  flex: none;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__preset[aria-pressed='true'] {
+  border-color: var(--ui-accent);
+  background: var(--ui-soft);
+  color: var(--ui-accent);
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__preset--saved > svg {
+  color: var(--ui-violet);
+}
+.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__preset--saved[aria-pressed='true'] > svg {
+  color: currentcolor;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear):focus-visible {
+  outline: 2px solid var(--ui-violet);
+  outline-offset: 2px;
+}
+.workbench-v2 .workbench-v2__checks.scan-checks :is(.scan-checks__preset-action, .scan-checks__preset-clear):disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+@media (hover: hover) {
+  .workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear):hover:not(:disabled) {
+    border-color: var(--ui-muted);
+    background: var(--ui-raised);
+    color: var(--ui-text);
+  }
+  .workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks .scan-checks__preset[aria-pressed='true']:hover:not(:disabled) {
+    border-color: var(--ui-accent);
+    background: var(--ui-soft);
+    color: var(--ui-accent);
+  }
+}
 .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -181,9 +275,25 @@
   outline: 2px solid var(--ui-violet);
   outline-offset: 2px;
 }
+@container (max-width: 380px) {
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__preset-tools {
+    margin-inline-start: 0;
+  }
+}
 @container (min-width: 440px) {
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear) {
+    min-height: 36px;
+    gap: 5px;
+    padding: 5px 10px;
+    font-size: 12.5px;
+  }
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__presets,
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__presets-group,
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__preset-tools {
+    gap: 6px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -192,12 +302,14 @@
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark,
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark svg,
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark::after,
+  .workbench-v2 .workbench-v2__checks.scan-checks :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear),
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__next > svg {
     transition: none;
   }
 }
 @media (forced-colors: active) {
-  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked) {
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked),
+  .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__preset[aria-pressed='true'] {
     border-color: Highlight;
   }
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card > .scan-checks__mark {

@@ -50,28 +50,6 @@
   gap: 6px;
 }
 
-.scan-progress-panel__checks {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: 8px;
-  margin: 4px 0;
-  padding: 0;
-  list-style: none;
-}
-.scan-progress-panel__check {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  padding: 8px 10px;
-  border-inline-start: 3px solid currentColor;
-  background: rgb(255 255 255 / 4%);
-}
-.scan-progress-panel__check[data-outcome='checked'] {
-  border-inline-start-color: var(--a1-accent, #d1ff5e);
-}
-.scan-progress-panel__check[data-outcome='unknown'] {
-  border-inline-start-style: dashed;
-}
 .scan-progress-panel__bar:indeterminate::-moz-progress-bar {
   background: transparent;
 }
@@ -116,10 +94,6 @@ html[data-theme='light'] .scan-progress-panel__bar::-webkit-progress-bar,
 html[data-theme='light'] .scan-progress-panel__visual {
   background: var(--ui-raised);
 }
-html[data-theme='light'] .scan-progress-panel__check {
-  background: rgb(25 25 34 / 4%);
-}
-
 @media (forced-colors: active) {
   .scan-progress-panel__track > .scan-progress-panel__bar {
     opacity: 1;

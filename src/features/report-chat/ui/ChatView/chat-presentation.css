@@ -756,3 +756,24 @@ html[data-theme='light'] .scan-a1__chat .scan-chat-terms > :not(summary) {
 html[data-theme='light'] .scan-a1__chat :is(button, textarea, select, input, a, summary):focus-visible {
   outline-color: var(--ui-violet, #6842c2);
 }
+.scan-chat-drafts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.scan-chat-drafts button {
+  border: 1px solid var(--ui-line);
+  border-radius: 16px;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.scan-chat-drafts button:is(:hover, :focus-visible) {
+  background: var(--ui-raised);
+  border-color: var(--ui-violet);
+}

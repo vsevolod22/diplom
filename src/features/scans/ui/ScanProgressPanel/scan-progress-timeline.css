@@ -1,0 +1,120 @@
+.scan-progress-timeline {
+  --scan-timeline-danger: #ffc4c7;
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scan-progress-timeline__step {
+  --scan-timeline-marker: var(--ui-muted);
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.125rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.625rem;
+  min-width: 0;
+  padding-block-end: 0.375rem;
+}
+
+.scan-progress-timeline__step:last-child {
+  padding-block-end: 0;
+}
+
+.scan-progress-timeline__step:not(:last-child)::after {
+  position: absolute;
+  inset-block: 1.625rem -0.875rem;
+  inset-inline-start: 0.5625rem;
+  border-inline-start: 1px solid var(--ui-line);
+  content: '';
+}
+
+.scan-progress-timeline__step::before {
+  z-index: 1;
+  grid-area: 1 / 1;
+  justify-self: center;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-block-start: 0.875rem;
+  border: 2px solid var(--scan-timeline-marker);
+  border-radius: 50%;
+  background: var(--ui-surface);
+  content: '';
+}
+
+.scan-progress-timeline__step[data-step-state='done'] {
+  --scan-timeline-marker: var(--ui-accent);
+}
+
+.scan-progress-timeline__step[data-step-state='done']::before {
+  background: var(--scan-timeline-marker);
+}
+
+.scan-progress-timeline__step[aria-current='step'] {
+  --scan-timeline-marker: var(--ui-accent);
+}
+
+.scan-progress-timeline__step[aria-current='step']::before {
+  outline: 1px solid var(--scan-timeline-marker);
+  outline-offset: 3px;
+}
+
+.scan-progress-timeline__step[data-outcome='failed'] {
+  --scan-timeline-marker: var(--scan-timeline-danger);
+}
+
+.scan-progress-timeline__copy {
+  grid-area: 1 / 2;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: baseline;
+  gap: 0.125rem 0.75rem;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--ui-line);
+  border-radius: 0.625rem;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  overflow-wrap: anywhere;
+}
+
+.scan-progress-timeline__step[aria-current='step'] .scan-progress-timeline__copy {
+  border-color: var(--ui-accent);
+  background: var(--ui-soft);
+}
+
+.scan-progress-timeline__label {
+  font-weight: 650;
+}
+
+.scan-progress-timeline__status {
+  color: var(--ui-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.scan-progress-timeline__step[data-outcome='failed'] .scan-progress-timeline__status {
+  color: var(--scan-timeline-danger);
+}
+
+.scan-progress-timeline__detail {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+html[data-theme='light'] .scan-progress-timeline {
+  --scan-timeline-danger: #a8232d;
+}
+
+@media (forced-colors: active) {
+  .scan-progress-timeline__step::before,
+  .scan-progress-timeline__step:not(:last-child)::after {
+    border-color: CanvasText;
+  }
+
+  .scan-progress-timeline__step[aria-current='step'] .scan-progress-timeline__copy {
+    border-color: Highlight;
+  }
+}

@@ -1,5 +1,6 @@
 import { useCallback, useContext, useId, useMemo, useSyncExternalStore } from 'react';
 import { hashKey, QueryClientContext } from '@tanstack/react-query';
+import { DependencyGraphDisclosure } from '@/features/dependency-graph/DependencyGraphDisclosure/DependencyGraphDisclosure';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 import '@/features/scans/scan-journey-motion.css';
@@ -98,6 +99,9 @@ export function ScanReportSections(props: ReportSectionsProps) {
       {!secretsFirst ? secrets : null}
       {checks.includes('sbom') ? (
         <SbomReport {...props} reportKey={`${identity}:sbom`} dependencySource={dependencySource} />
+      ) : null}
+      {checks.includes('sbom') && props.findingsVisible !== false && dependencySource ? (
+        <DependencyGraphDisclosure source={dependencySource} />
       ) : null}
       {checks.length > 0 && filter === 'cve' && !checks.includes('vuln') ? (
         <p>Проверка уязвимостей не запрашивалась для этого образа.</p>

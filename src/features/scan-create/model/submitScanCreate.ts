@@ -1,6 +1,7 @@
 import type { RefObject } from 'react';
 import type { UseFormGetValues } from 'react-hook-form';
 import { toast } from 'sonner';
+import { announceLaunch } from '@/features/scan-notifications/events';
 import type { LiveContext } from '@/features/scans/liveScanContext';
 import { scanSession } from '@/shared/api/auth/scanSession';
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
@@ -100,6 +101,7 @@ export async function submitScanCreate(values: FormValues, { demo, live, form, e
     // A stale receipt must not consume the intent that a later form could replay.
     if (current()) {
       acknowledgePendingCreateIntent(sentSession, sentIntent.key);
+      announceLaunch('image', receipt.scanId);
       navigate(`/scans/${encodeURIComponent(receipt.scanId)}`);
     }
   } catch (reason) {

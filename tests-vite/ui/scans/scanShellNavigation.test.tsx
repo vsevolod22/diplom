@@ -171,6 +171,10 @@ describe('ScanShell navigation destinations', () => {
       await user.tab();
       expect(newLink).toHaveFocus();
       await user.tab();
+      if (!demo) {
+        expect(screen.getByRole('button', { name: 'Уведомления' })).toHaveFocus();
+        await user.tab();
+      }
       expect(screen.getByRole('button', { name: 'Включить светлую тему' })).toHaveFocus();
       await user.tab();
       if (!demo) {

@@ -312,6 +312,24 @@ html[data-theme='light'] .scan-a1 .scan-shell__header :is(a, button):focus-visib
   }
 }
 
+@media (max-width: 430px), (min-width: 768px) and (max-width: 830px) {
+  .scan-a1 .scan-shell__header .scan-shell__account-links a[href='/account'] span {
+    display: none;
+  }
+  .scan-a1 .scan-shell__header .scan-shell__account-links a[href='/account'] svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+  }
+}
+@media (max-width: 369px) {
+  .scan-a1 .scan-shell__header .scan-shell__top { column-gap: 4px; }
+  .scan-a1 .scan-shell__header .scan-shell__account-links .theme-toggle { width: 32px; }
+  .scan-a1 .scan-shell__header .scan-shell__identity:not(:has(.scan-shell__demo-badge)) .scan-shell__mark {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .scan-a1 .scan-shell__header .scan-shell__mark,
   .scan-a1 .scan-shell__header .scan-nav-link:any-link,

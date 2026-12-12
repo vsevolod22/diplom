@@ -134,17 +134,17 @@ it.each([
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
-it('extends only the three public generation proxy locations and keeps chat delivery at five seconds', () => {
+it('extends only the four public generation proxy locations and keeps both chat deliveries at five seconds', () => {
   const config = readFileSync('server/deploy/public-stand.nginx.conf', 'utf8');
   const generationLocations = config.match(
     /location[^\n]+\/llm\/(?:chat|summary|translation)\$" \{[\s\S]*?\n {8}\}/g,
   );
-  expect(generationLocations).toHaveLength(3);
+  expect(generationLocations).toHaveLength(4);
   for (const location of generationLocations!) expect(location).toContain('proxy_read_timeout 100s;');
-  expect(config.match(/proxy_read_timeout 100s;/g)).toHaveLength(3);
-  expect(generationLocations!.find((location) => location.includes('/llm/chat$'))).toContain(
-    'send_timeout 5s;',
-  );
+  expect(config.match(/proxy_read_timeout 100s;/g)).toHaveLength(4);
+  const chats = generationLocations!.filter((location) => location.includes('/llm/chat$'));
+  expect(chats).toHaveLength(2);
+  for (const chat of chats) expect(chat).toMatch(/\n +send_timeout 5s;/);
   expect(config).toMatch(/\/llm\/translation\/context\$[\s\S]*?proxy_read_timeout 15s;/);
   expect(config).toMatch(/\/llm\/\(\?:context\|usage\|readiness\)\$[\s\S]*?proxy_read_timeout 15s;/);
 });

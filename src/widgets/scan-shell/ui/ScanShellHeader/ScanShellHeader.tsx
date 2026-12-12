@@ -1,6 +1,7 @@
 import { CircleUserRound, ListChecks, LogOut, Plus, ScanLine } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ThemeToggle } from '@/shared/ui/ThemeToggle';
+import { WorkspaceNotifications } from '@/features/scan-notifications/WorkspaceNotifications/WorkspaceNotifications';
 import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { ScanNavLink } from '@/shared/ui/navigation/ScanNavLink';
 import './ScanShellHeader.css';
@@ -41,11 +42,12 @@ export function ScanShellHeader({ demo, pathname, loggingOut, onLogout }: ScanSh
           </ScanNavLink>
         </nav>
         <div className="scan-shell__account-links">
+          {!demo ? <WorkspaceNotifications /> : null}
           <ThemeToggle />
           {!demo ? <Link to={scanWorkspacePaths(true).list}>Демо</Link> : null}
-          <Link to="/account">
+          <Link to="/account" aria-label="Аккаунт">
             <CircleUserRound className="scan-shell__account-icon" size={16} strokeWidth={1.8} aria-hidden="true" />
-            Аккаунт
+            <span>Аккаунт</span>
           </Link>
           {!demo ? <button className="scan-shell__logout" type="button" disabled={loggingOut} onClick={onLogout}>
             <LogOut className="scan-shell__account-icon" size={14} strokeWidth={1.8} aria-hidden="true" />

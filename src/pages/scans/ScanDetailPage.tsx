@@ -6,6 +6,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { ScanChatWidget } from '@/features/report-chat';
+import { SecurityScore } from '@/features/security-score';
+import { ScoreEvidenceContext, useScoreEvidence } from '@/features/security-score/scoreEvidence';
+import { RemediationPlan } from '@/features/remediation-plan';
 import { ImageReportPdfButton } from '@/features/report-pdf';
 import { ScanSummaryPanel } from '@/features/report-summary';
 import {
@@ -97,6 +100,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   );
   const [reportSessionExpired, setReportSessionExpired] = useState(false);
   const snapshot = scan.data;
+  const evidence = useScoreEvidence(snapshot);
   const onReportSessionExpired = useCallback(
     (error: ScanAccessError) => {
       if (demo || live?.transport.kind !== 'live' || !snapshot || snapshotGuard.accessFailure) return;
@@ -267,6 +271,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   ) : null;
 
   return (
+    <ScoreEvidenceContext.Provider value={evidence.capture}>
     <ScanShell demo={demo} compact>
       <section className="scan-a1-detail report-v2" aria-labelledby="scan-detail">
         <ScanDetailHeader
@@ -346,11 +351,28 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
             onValueChange={activateTab}
           >
             <div onClick={handleOverviewLink}>
+              {demo && scanId === 'full-demo' ? (
+                <p className="scan-a1__muted">Учебный пример. Пакеты, находки и время проверки смоделированы.</p>
+              ) : null}
               <ScanReportOverview
                 status={scan.data}
                 onShowFindings={handleOverviewFindings}
                 onShowCoverage={handleOverviewCoverage}
               />
+              {!active && !staleSnapshot && (
+                <>
+                  <SecurityScore status={scan.data} counts={evidence.counts} />
+                  <ReportPageSessionExpiryContext.Provider value={onReportSessionExpired}>
+                    <RemediationPlan
+                      status={scan.data}
+                      transport={transport}
+                      scope={demo ? ['fixture'] : scope}
+                      demo={demo}
+                      onNavigateSource={navigateSource}
+                    />
+                  </ReportPageSessionExpiryContext.Provider>
+                </>
+              )}
             </div>
             {tabbedReport ? (
               <div className="scan-a1__tab-bar">
@@ -386,7 +408,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
                   filter={filter}
                   disabled={staleSnapshot}
                   onFilterChange={changeFilter}
-                  configuration={!demo && scan.data.config ? (
+                  configuration={scan.data.config ? (
                     <ReportImageConfiguration config={scan.data.config} />
                   ) : null}
                 >
@@ -450,5 +472,6 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
         ) : null}
       </section>
     </ScanShell>
+    </ScoreEvidenceContext.Provider>
   );
 }

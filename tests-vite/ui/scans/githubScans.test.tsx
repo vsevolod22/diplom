@@ -793,16 +793,11 @@ it('drops an in-flight report response when the verified owner changes', async (
   expect(screen.queryByText('Отменён', { exact: true })).not.toBeInTheDocument();
 });
 
-it('bounds polling for a pending check without an extra status button', async () => {
-  vi.useFakeTimers();
-  const subject = 'github-fixture-owner';
+function openLiveDetail() {
+  const subject = fixtureOwner.id;
   transitionScanSession(subject, client, true);
   const { generation } = scanSession();
-  const { fetch, unexpected } = mockBrowserApi((path, init) => {
-    if (path !== `${endpoint}/${scanId}` || init?.method !== 'GET') throw new Error('Unexpected request');
-    return json({ scanId, commitUrl, state: 'running', createdAt });
-  });
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`${route}/${scanId}`]}>
         <LiveScanContext.Provider
@@ -815,15 +810,129 @@ it('bounds polling for a pending check without an extra status button', async ()
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+it('bounds polling and reads the confirmed outcome only after a manual refresh', async () => {
+  vi.useFakeTimers();
+  let state: 'running' | 'completed' = 'running';
+  const { fetch, unexpected } = mockBrowserApi((path, init) => {
+    if (path !== `${endpoint}/${scanId}` || init?.method !== 'GET') throw new Error('Unexpected request');
+    return json({ scanId, commitUrl, state, createdAt });
+  });
+  openLiveDetail();
+
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('heading', { level: 1, name: 'Ход проверки' })).toBeVisible();
+  expect(screen.getByText('Проверка выполняется. Сервер пока не сообщил текущий этап.')).toBeVisible();
   expect(screen.queryByRole('list', { name: 'Этапы проверки' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Обновить статус' })).not.toBeInTheDocument();
   await act(async () => vi.advanceTimersByTimeAsync(300_000));
   expect(fetch).toHaveBeenCalledTimes(80);
-  expect(screen.getByText('Автообновление остановлено.', { exact: false })).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Обновить статус' })).not.toBeInTheDocument();
+  expect(screen.getByText(/^Автообновление остановлено\./)).toBeVisible();
+  const refresh = screen.getByRole('button', { name: 'Обновить статус' });
+  state = 'completed';
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
   expect(fetch).toHaveBeenCalledTimes(80);
+  expect(screen.queryByText('Завершён', { exact: true })).not.toBeInTheDocument();
+  refresh.focus();
+  fireEvent.click(refresh);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(fetch).toHaveBeenCalledTimes(81);
+  expect(screen.getByText('Завершён', { exact: true })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Статус проверки' })).toHaveFocus();
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(fetch).toHaveBeenCalledTimes(81);
+  expect(unexpected).toEqual([]);
+});
+
+it('updates elapsed time quietly from the existing polls and clears the old stage on a worker retry', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-10T10:00:27.000Z'));
+  let state: 'queued' | 'running' = 'queued';
+  let stage: 'analysis' | 'download' | undefined;
+  let stageTime = stageUpdatedAt;
+  const { fetch, unexpected } = mockBrowserApi((path, init) => {
+    if (path !== `${endpoint}/${scanId}` || init?.method !== 'GET') throw new Error('Unexpected request');
+    return json({ scanId, commitUrl, state, createdAt, ...(stage ? { stage, stageUpdatedAt: stageTime } : {}) });
+  });
+  openLiveDetail();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+
+  const steps = screen.getByRole('list', { name: 'Этапы проверки' });
+  const currentStep = () => steps.querySelector('[aria-current="step"]');
+  const duration = () => screen.getByText('На этапе').parentElement?.querySelector('time');
+  expect(currentStep()).toHaveTextContent('Очередь');
+  expect(steps.querySelectorAll('[data-step-state="done"]')).toHaveLength(0);
+  expect(screen.getByText('Ожидание в очереди').parentElement?.querySelector('time'))
+    .toHaveAttribute('datetime', 'PT27S');
+  expect(screen.getByText('Проверка начнётся, когда её возьмёт обработчик.')).toBeVisible();
+  state = 'running';
+  stage = 'analysis';
+  await act(async () => vi.advanceTimersByTimeAsync(3000));
+
+  const live = screen.getByRole('status');
+  const announcements: string[] = [];
+  const observer = new MutationObserver(() => announcements.push(live.textContent ?? ''));
+  observer.observe(live, { childList: true, characterData: true, subtree: true });
+  try {
+    expect(currentStep()).toHaveTextContent('Анализ зависимостей');
+    expect(steps.querySelectorAll('[data-step-state="done"]')).toHaveLength(3);
+    expect(duration()).toHaveAttribute('datetime', 'PT1S');
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(duration()).toHaveAttribute('datetime', 'PT4S');
+    expect(announcements).toEqual([]);
+
+    stage = 'download';
+    stageTime = '2026-12-10T10:00:33.000Z';
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(currentStep()).toHaveTextContent('Загрузка архива');
+    expect(steps.querySelectorAll('[data-step-state="done"]')).toHaveLength(1);
+    expect(duration()).toHaveAttribute('datetime', 'PT3S');
+    expect(announcements).toEqual(['Статус проверки: Выполняется · Загрузка архива']);
+
+    stage = undefined;
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(steps).not.toBeInTheDocument();
+    expect(screen.queryByText('На этапе')).not.toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(5);
+  } finally {
+    observer.disconnect();
+  }
+  expect(unexpected).toEqual([]);
+});
+
+it('offers a single in-place retry after a status read error and shows confirmed scan failure separately', async () => {
+  let reads = 0;
+  let finish!: (response: Response) => void;
+  const { unexpected } = mockBrowserApi((path, init) => {
+    if (path !== `${endpoint}/${scanId}` || init?.method !== 'GET') throw new Error('Unexpected request');
+    reads++;
+    if (reads === 1) return json({ scanId, commitUrl, state: 'running', stage: 'saving', createdAt });
+    if (reads === 2) return json({}, 429);
+    return new Promise<Response>((resolve) => { finish = resolve; });
+  });
+  openLiveDetail();
+  await screen.findByRole('list', { name: 'Этапы проверки' });
+  await act(async () => client.refetchQueries({ queryKey: ['live-scans', scanSession().generation, fixtureOwner.id, 'github', 'detail', scanId] }));
+
+  expect(await screen.findByText('Слишком много запросов. Повторите позже.', { exact: true })).toBeVisible();
+  expect(screen.queryByRole('list', { name: 'Этапы проверки' })).not.toBeInTheDocument();
+  const refresh = screen.getByRole('button', { name: 'Обновить статус' });
+  refresh.focus();
+  fireEvent.click(refresh);
+  await waitFor(() => expect(refresh).toHaveAttribute('aria-disabled', 'true'));
+  fireEvent.click(refresh);
+  expect(reads).toBe(3);
+  expect(refresh).toHaveFocus();
+
+  await act(async () => finish(json({ scanId, commitUrl, state: 'failed', failureCode: 'GITHUB_UNAVAILABLE', createdAt })));
+  expect(await screen.findByText('GitHub не ответил на запрос архива.', { exact: true })).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Ошибка · GitHub не ответил на запрос архива.');
+  expect(screen.getByRole('heading', { name: 'Статус проверки' })).toHaveFocus();
+  expect(refresh).not.toBeInTheDocument();
   expect(unexpected).toEqual([]);
 });

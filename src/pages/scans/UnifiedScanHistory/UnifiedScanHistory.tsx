@@ -13,6 +13,11 @@ import {
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { LiveContext } from '@/features/scans/liveScanContext';
 import { stateLabels } from '@/features/scans/scanStateLabels';
+import {
+  ScanFavoriteButton,
+  ScanFavoritesList,
+  scanFavoriteKind,
+} from '@/features/scan-favorites';
 import { requestBrowserSessionCheck } from '@/shared/api/auth/readBrowserSession';
 import { canonicalGitHubCommitUrl } from '@/shared/api/scans/githubScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
@@ -178,6 +183,7 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
         locationKey={locationKey}
         onApply={applyFilters}
       />
+      <ScanFavoritesList demo={false} />
 
       <ScanListAnnouncement
         canAnnounce={!denied}
@@ -411,7 +417,7 @@ function HistoryRow({ scan, id }: { scan: ScanHistoryRow; id: string }) {
   const target = commit ? `${commit.repository} · ${commit.sha.slice(0, 12)}` : imageTarget;
   const fullTarget = commit ? `${commit.repository} · ${commit.sha}` : scan.target;
   return (
-    <li>
+    <li className="scan-record-item">
       <Link
         className="workbench-v2__record"
         to={`${path}/${encodeURIComponent(scan.scanId)}`}
@@ -445,6 +451,12 @@ function HistoryRow({ scan, id }: { scan: ScanHistoryRow; id: string }) {
           <ChevronRight size={19} />
         </span>
       </Link>
+      <ScanFavoriteButton
+        scanId={scan.scanId}
+        kind={scanFavoriteKind(scan.source)}
+        demo={false}
+        label={fullTarget}
+      />
     </li>
   );
 }

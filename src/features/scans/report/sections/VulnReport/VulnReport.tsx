@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { ScoreEvidence } from '@/features/security-score/scoreEvidence';
 import { reportSourceFocusId, reportSourceTargets } from '@/features/report-sources/navigation';
 import { vulnerabilityReportAccessLost } from '@/features/saved-report';
 import { isTerminalScanState } from '@/features/scan-status/state';
@@ -156,6 +157,9 @@ export function VulnReport({ status, transport, reportKey, demo, scope, filter, 
             </div>
           ) : (
             <>
+              {page.nextCursor === null && (!page.page || page.page.offset === 0) ? (
+                <ScoreEvidence status={status} rows={page.findings} />
+              ) : null}
               <div className="report-v2__result-context">
                 <VulnerabilityCoverage os={page.os} node={page.node} />
                 <CveDbFacts page={page} />

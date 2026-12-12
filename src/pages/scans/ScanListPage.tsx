@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { ScanShell } from '@/widgets/scan-shell';
 import { useScanListPages } from '@/features/scan-history';
+import { ScanFavoritesList } from '@/features/scan-favorites';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
 import { readScanHistoryTab, scanWorkspacePaths } from '@/features/scans/navigation';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
@@ -154,6 +155,16 @@ function ScanListSession({
             </div>
           ) : null}
         </header>
+        {demo ? (
+          <div className="scan-list-example">
+            <div>
+              <strong>Разбор сборки example-web</strong>
+              <p>Индекс безопасности, план исправлений и граф зависимостей на учебных данных.</p>
+            </div>
+            <WorkbenchLink to="/demo/scans/full-demo">Открыть пример <ArrowUpRight size={16} aria-hidden="true" /></WorkbenchLink>
+          </div>
+        ) : null}
+        {canList && !denied && !embedded ? <ScanFavoritesList demo={demo} /> : null}
         <ScanListAnnouncement
           canAnnounce={canList && !denied}
           pending={list.pending}
