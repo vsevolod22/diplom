@@ -66,15 +66,21 @@ function matchesSourceToken(token: string, prefix: string, row: SafeFinding) {
 }
 
 export function withoutSourceIdentities(text: string, findings: readonly SafeFinding[]): string {
-  // Keep a package and its advisory/version in the same cited row. Independent
-  // statements can cite different rows; full npm coordinates remain atomic.
-  return text.split(/(?<=[!?;\n])|(?<=\.)(?=\s)/u).map(sentence => {
+  // Keep a comparison's two clauses independent. A comma alone does not
+  // release the current package: "у X, по данным отчёта, исправление в …".
+  return text.split(/(?<=[!?;\n])|(?<!стр\.)(?<=\.)(?=\s)/iu).map(sentence => {
     const tokens = new Set(sentence.match(sourceToken));
-    const named = findings.filter(row => row.packageName && tokens.has(row.packageName));
-    const rows = named.length ? named : findings;
-    const advisories = rows.filter(row => typeof row.advisoryId === 'string' && tokens.has(row.advisoryId));
-    const candidates = advisories.length ? advisories : rows;
+    const subjects = new Map<string, SafeFinding[]>();
+    for (const token of tokens) {
+      const named = findings.filter(row => token === row.ruleId || token === row.packageName ||
+        (row.packageName && token.startsWith(`${row.packageName}@`) && matchesSourceToken(token, '', row)));
+      if (named.length) subjects.set(token, named);
+    }
+    let rows = subjects.values().next().value ?? findings;
     return sentence.replace(sourceToken, (token, offset: number) => {
+      rows = subjects.get(token) ?? rows;
+      const advisories = rows.filter(row => typeof row.advisoryId === 'string' && tokens.has(row.advisoryId));
+      const candidates = advisories.length ? advisories : rows;
       const prefix = sentence.slice(0, offset);
       return candidates.some(row => matchesSourceToken(token, prefix, row)) ? ' ' : token;
     });

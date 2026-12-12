@@ -82,17 +82,24 @@ test('GitHub chat keeps package, advisory, line and version role bound to the ci
   const second = { ...first, findingId: 'advisory-2', advisoryId: 'GHSA-abcd-ef12-gh34',
     packageName: 'other', installedVersion: '3.0.0', fixedVersion: null, fixedVersions: undefined };
   const config = { findingId: 'config-1', ruleId: 'docker-no-user', check: 'config' as const, line: 15, severity: 'UNKNOWN' };
-  const input = { ...report, findings: [first, second, config], findingCount: 3 };
+  const secret = { ...config, findingId: 'secret-1', ruleId: 'private-key', check: 'secret' as const, line: 41 };
+  const input = { ...report, findings: [first, second, config, secret], findingCount: 4 };
   const citations = input.findings.map(row => row.findingId);
   const validate = (text: string) => validateChatReply({ ...reportBinding(input), text, citations }, input, true);
   for (const text of [
     'У other исправление в 1.0.1.', 'У fixture-dependency обнаружена GHSA-abcd-ef12-gh34.',
     'Исправлено в версии 1.0.0.', 'Установленная версия: 2.0.0.', 'Ошибка в строке 999.',
+    'Для other@3.0.0 исправление в 1.0.1.', 'Правило docker-no-user, строка 41.',
+    'У fixture-dependency версия 3.0.0, а у other — 1.0.0.',
+    'У other, по данным отчёта, исправление в 1.0.1.',
   ]) assert.throws(() => validate(text), text);
   for (const text of [
     'Пакет:fixture-dependency, версия:1.0.0.', 'Проверьте [CVE-2099-10001].',
     'Версия [1.0.0].', 'Проверьте настройку в строке 15.',
     'Для fixture-dependency указана версия 1.0.0. У other установлена версия 3.0.0.',
+    'У fixture-dependency версия 1.0.0, а у other — 3.0.0.',
+    'Проверьте docker-no-user на стр. 15, а private-key на строке 41.',
+    'Сопоставьте fixture-dependency@1.0.0 и other@3.0.0.',
   ]) assert.doesNotThrow(() => validate(text), text);
   for (const text of ['Утечка подтверждена. Сервис запущен.', '«Ошибка обработки данных»']) {
     assert.throws(() => validate(text));
