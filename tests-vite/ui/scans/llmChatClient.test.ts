@@ -466,6 +466,21 @@ it.each([
   ).rejects.toThrow();
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+it('classifies EOF after verified intermediate frames as delivery loss, never a reply', async () => {
+  const mutationId = crypto.randomUUID();
+  const lines = productionLines(mutationId);
+  for (const [body, code] of [
+    [lines.slice(0, -1).join(''), 'DELIVERY'],
+    [lines[0] + lines[0], 'INVALID'],
+    [productionLines(crypto.randomUUID())[0], 'INVALID'],
+    ['', 'INVALID'],
+  ] as const) {
+    const fetcher = vi.fn(async () => framedResponse(body));
+    await expect(createChatClient(scanSession(), fetcher).chat(context, 'Вопрос', mutationId, signal()))
+      .rejects.toMatchObject({ code });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  }
+});
 it.each(['line', 'aggregate', 'truncated-line', 'utf8', 'trailing-byte', 'json-success'])(
   'framed bounds %s and requires terminal LF plus clean EOF',
   async (bad) => {

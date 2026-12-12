@@ -227,7 +227,14 @@ export function createChatClient(session = scanSession(), fetcher: typeof fetch 
       if (length !== null && Number(length) !== size) throw new ChatError('INVALID');
       if (frames) {
         if (lineSize) throw new ChatError('DELIVERY');
-        const value = frames.finish();
+        if (!size) throw new ChatError('INVALID');
+        // accept() validated every complete line. finish() rejects only a missing terminal frame.
+        let value: ReturnType<typeof frames.finish>;
+        try {
+          value = frames.finish();
+        } catch {
+          throw new ChatError('DELIVERY');
+        }
         if ('errorCode' in value) throw new ChatError(value.errorCode, value.providerFailure);
         return value;
       }

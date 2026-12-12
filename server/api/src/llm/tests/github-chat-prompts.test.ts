@@ -92,6 +92,9 @@ test('GitHub chat keeps package, advisory, line and version role bound to the ci
     'Для other@3.0.0 исправление в 1.0.1.', 'Правило docker-no-user, строка 41.',
     'У fixture-dependency версия 3.0.0, а у other — 1.0.0.',
     'У other, по данным отчёта, исправление в 1.0.1.',
+    'На строке 41 сработало правило docker-no-user, а на строке 15 — private-key.',
+    'На строке 15 сработало правило docker-no-user, а на строке 15 — private-key.',
+    'Проверьте docker-no-user на стр. 41, а private-key на строке 15.',
   ]) assert.throws(() => validate(text), text);
   for (const text of [
     'Пакет:fixture-dependency, версия:1.0.0.', 'Проверьте [CVE-2099-10001].',
@@ -99,6 +102,8 @@ test('GitHub chat keeps package, advisory, line and version role bound to the ci
     'Для fixture-dependency указана версия 1.0.0. У other установлена версия 3.0.0.',
     'У fixture-dependency версия 1.0.0, а у other — 3.0.0.',
     'Проверьте docker-no-user на стр. 15, а private-key на строке 41.',
+    'На строке 15 сработало правило docker-no-user, а на строке 41 — private-key.',
+    'На строке 41 сработало правило private-key, а на стр. 15 — docker-no-user.',
     'Сопоставьте fixture-dependency@1.0.0 и other@3.0.0.',
   ]) assert.doesNotThrow(() => validate(text), text);
   for (const text of ['Утечка подтверждена. Сервис запущен.', '«Ошибка обработки данных»']) {
@@ -106,6 +111,23 @@ test('GitHub chat keeps package, advisory, line and version role bound to the ci
     assert.throws(() => validateReply({ ...reportBinding(input), hypotheses: [{ text, citations }] }, input, true));
   }
   assert.doesNotThrow(() => validate('Утечка не подтверждена. Проверьте, запущен ли процесс.'));
+});
+
+test('GitHub chat pairs two respective fixes by package position and version role', () => {
+  const first = { ...report.findings[0], packageName: '@demo/alpha', fixedVersion: '1.2.0', fixedVersions: undefined };
+  const second = { ...first, findingId: 'advisory-2', packageName: 'beta', fixedVersion: null, fixedVersions: ['2.3.0', '3.0.0'] };
+  const input = { ...report, findings: [first, second], findingCount: 2 };
+  const citations = [second.findingId, first.findingId];
+  const validate = (text: string) => validateChatReply({ ...reportBinding(input), text, citations }, input, true);
+  assert.doesNotThrow(() => validate('Для @demo/alpha и beta исправления в 1.2.0 и 2.3.0 соответственно.'));
+  for (const text of [
+    'Для @demo/alpha и beta исправления в 2.3.0 и 1.2.0 соответственно.',
+    'Для @demo/alpha и beta исправления в 2.3.0 и 2.3.0 соответственно.',
+    'Для @demo/alpha и beta исправления в 1.0.0 и 2.3.0 соответственно.',
+    'Для @other/alpha и beta исправления в 1.2.0 и 2.3.0 соответственно.',
+    'Для @demo/alpha и beta исправления в 1.2.0 и 2.3.0.',
+    'У @demo/alpha, по данным отчёта, исправление в 2.3.0.',
+  ]) assert.throws(() => validate(text), text);
 });
 
 test('GitHub public chat context binds consent to the exact source prompt sent to ModuleAPI', t => {

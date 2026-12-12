@@ -318,11 +318,19 @@ it.each([
   expect(api.post).not.toHaveBeenCalled();
 });
 
-it('reads back a committed grant after the PUT connection drops without a second write or a chat POST', async () => {
+it.each(['headers', 'body'])('reads back a committed grant after losing PUT %s without another write or POST', async stage => {
   const api = setup();
   api.save.mockImplementationOnce(next => {
     api.setConsent({ ...next, revision: nextGrant });
-    throw new TypeError('connection closed');
+    if (stage === 'headers') throw new TypeError('connection closed');
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"subject":'));
+      },
+      pull(controller) {
+        controller.error(new TypeError('connection closed'));
+      },
+    }));
   });
   await fillDraft();
   await screen.findByRole('checkbox');
@@ -335,14 +343,20 @@ it('reads back a committed grant after the PUT connection drops without a second
   expect(api.post).not.toHaveBeenCalled();
 });
 
-it('does not accept a mismatched save response or resend a draft', async () => {
+it.each(['policy', 'subject', 'syntax'])('rejects invalid PUT response (%s) without recovery or resend', async failure => {
   const api = setup();
-  api.save.mockReturnValueOnce(json({ subject: owner, policyVersion: nextPolicy, revision: nextGrant }));
+  api.save.mockReturnValueOnce(failure === 'syntax' ? new Response('{"subject":') : json({
+    subject: failure === 'subject' ? 'bob' : owner,
+    policyVersion: failure === 'policy' ? nextPolicy : currentPolicy,
+    revision: nextGrant,
+  }));
   await fillDraft();
   await screen.findByRole('checkbox');
   fireEvent.click(checkbox());
   fireEvent.click(acceptButton());
   await findErrorToast('Не удалось сохранить согласие. Вопрос не отправлен.');
+  expect(api.read).toHaveBeenCalledTimes(1);
+  expect(api.save).toHaveBeenCalledTimes(1);
   expect(sendButton()).toBeDisabled();
   expect(input()).toHaveValue(draft);
   expect(api.post).not.toHaveBeenCalled();

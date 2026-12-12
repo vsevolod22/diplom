@@ -52,6 +52,9 @@ const sourceToken = /(?<![\p{L}\p{N}_./@+-])[@a-zA-Z0-9][a-zA-Z0-9._/@+-]*(?<!\.
 const fixLabel = /(?:исправлен[аоы]?|исправление|исправленная версия|обновить|обновите|обновление)\s*(?:(?:в|до|на)\s+)?(?:верси[ияю]\s*)?[:—–\s«[`*]*$/iu;
 const installedLabel = /(?:установлен[аоы]?|установленная версия|текущая версия)\s*(?:версия\s*)?[:—–\s«[`*]*$/iu;
 const lineLabel = /(?:строк[аеуи]|стр\.)\s*[:№]?\s*$/iu;
+const pairedFixes = /^\s*для\s+(\S+)\s+и\s+(\S+)\s+исправления\s+в\s+(\d+(?:\.\d+)+)\s+и\s+(\d+(?:\.\d+)+)\s+соответственно[.!]?\s*$/iu;
+const reverseLine = /(?:^\s*|,\s*а\s+)на\s+(?:строке|стр\.)\s*[:№]?\s*$/iu;
+const followingRule = /^\s+(?:сработало\s+правило\s+|[—–]\s*(?:правило\s+)?)([\w./@+-]+?)(?=[.,!]?$|[,\s])/iu;
 
 function matchesSourceToken(token: string, prefix: string, row: SafeFinding) {
   if (lineLabel.test(prefix) && /^\d+$/u.test(token)) return token === String(row.line);
@@ -69,6 +72,15 @@ export function withoutSourceIdentities(text: string, findings: readonly SafeFin
   // Keep a comparison's two clauses independent. A comma alone does not
   // release the current package: "у X, по данным отчёта, исправление в …".
   return text.split(/(?<=[!?;\n])|(?<!стр\.)(?<=\.)(?=\s)/iu).map(sentence => {
+    const pair = pairedFixes.exec(sentence);
+    if (pair) {
+      const [, first, second, left, right] = pair;
+      const fixed = (name: string, version: string) => findings.some(row =>
+        row.packageName === name && (row.fixedVersion === version ||
+          (Array.isArray(row.fixedVersions) && row.fixedVersions.includes(version))));
+      if (!fixed(first, left) || !fixed(second, right)) return sentence;
+      return sentence.replace(sourceToken, ' ');
+    }
     const tokens = new Set(sentence.match(sourceToken));
     const subjects = new Map<string, SafeFinding[]>();
     for (const token of tokens) {
@@ -82,6 +94,10 @@ export function withoutSourceIdentities(text: string, findings: readonly SafeFin
       const advisories = rows.filter(row => typeof row.advisoryId === 'string' && tokens.has(row.advisoryId));
       const candidates = advisories.length ? advisories : rows;
       const prefix = sentence.slice(0, offset);
+      if (/^\d+$/u.test(token) && reverseLine.test(prefix)) {
+        const rule = followingRule.exec(sentence.slice(offset + token.length))?.[1];
+        if (rule) return findings.some(row => row.ruleId === rule && String(row.line) === token) ? ' ' : token;
+      }
       return candidates.some(row => matchesSourceToken(token, prefix, row)) ? ' ' : token;
     });
   }).join('');

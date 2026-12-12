@@ -104,7 +104,13 @@ async function requestConsent(
       throw new ChatConsentError('request-failed', response.status);
     }
 
-    const data = await response.json().catch(() => null);
+    const data = await response.json().catch((error: unknown) => {
+      current();
+      // Fetch may resolve at headers and then lose the body of an already committed PUT.
+      if (write && (error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError')))
+        throw new ChatConsentError('request-failed');
+      return null;
+    });
     current();
     const result = consentSchema.safeParse(data);
     if (
