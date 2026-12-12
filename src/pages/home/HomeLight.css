@@ -215,10 +215,6 @@ html[data-theme='light'] .home__feature--violet {
   color: #ffffff;
 }
 
-html[data-theme='light'] .home__feature--violet p {
-  opacity: 0.88;
-}
-
 html[data-theme='light'] .home__feature--violet .home__feature-art--rings span {
   border-color: rgba(255, 255, 255, 0.55);
 }

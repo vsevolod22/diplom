@@ -142,6 +142,8 @@ describe('RemediationPlan', () => {
     expect(transport.results).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Показать план' }));
     await screen.findByText(/Сверьте ветку пакета/);
+    expect(screen.getByText(/Общая версия исправления не подтверждена/)).toBeDefined();
+    expect(screen.queryByText(/обновите до указанной сканером версии/)).toBeNull();
     const headings = screen.getAllByRole('heading', { level: 4 }).map(({ textContent }) => textContent);
     expect(headings).toEqual([
       'Проверьте возможные секреты',

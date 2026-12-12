@@ -100,7 +100,6 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
   const filters = readFilters(params);
   const filterKey = filtersToParams(filters).toString();
   const client = useQueryClient();
-  const id = useId();
   const reload = useRef<HTMLButtonElement>(null);
   const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
   const [, generation, subject] = scope;
@@ -218,7 +217,7 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
             </div>
             <ol className="workbench-v2__records" role="list">
               {scans.map((scan) => (
-                <HistoryRow key={scan.scanId} scan={scan} id={`${id}-${scan.scanId}`} />
+                <HistoryRow key={scan.scanId} scan={scan} />
               ))}
             </ol>
           </div>
@@ -405,7 +404,7 @@ function readCommitTarget(target: string) {
   return { repository: `${owner}/${repository}`, sha };
 }
 
-function HistoryRow({ scan, id }: { scan: ScanHistoryRow; id: string }) {
+function HistoryRow({ scan }: { scan: ScanHistoryRow }) {
   const github = scan.source === 'github';
   const Icon = github ? GitCommitHorizontal : Box;
   const path = github ? '/scans/github' : '/scans';
@@ -416,37 +415,38 @@ function HistoryRow({ scan, id }: { scan: ScanHistoryRow; id: string }) {
   const imageTarget = digest ? scan.target.slice(0, -digest.length - 1) : scan.target;
   const target = commit ? `${commit.repository} · ${commit.sha.slice(0, 12)}` : imageTarget;
   const fullTarget = commit ? `${commit.repository} · ${commit.sha}` : scan.target;
+  const identifier = commit?.sha ?? digest;
   return (
     <li className="scan-record-item">
       <Link
         className="workbench-v2__record"
         to={`${path}/${encodeURIComponent(scan.scanId)}`}
-        aria-label={`${action}: ${fullTarget}, ID ${scan.scanId}`}
-        aria-describedby={`${id}-metadata ${id}-state`}
         title={github ? scan.target : undefined}
       >
+        <span className="sr-only">{action}: </span>
         <div className="workbench-v2__target">
           <span className="workbench-v2__image-icon">
             <Icon size={21} aria-hidden="true" />
           </span>
           <h2>{target}</h2>
         </div>
-        <div className="workbench-v2__state" data-state={scan.state} id={`${id}-state`}>
+        <div className="workbench-v2__state" data-state={scan.state}>
           <Badge tone={STATE_TONES[scan.state]}>{stateLabels[scan.state]}</Badge>
         </div>
-        <p className="workbench-v2__metadata scan-history__metadata" id={`${id}-metadata`}>
-          <span>{SOURCE_LABELS[scan.source]}</span>
+        <p className="workbench-v2__metadata scan-history__metadata">
+          <span>{SOURCE_LABELS[scan.source]}</span>{' '}
           {digest ? (
-            <code title={digest} aria-hidden="true">
+            <code title={digest}>
               {digest.slice(0, 19)}…
             </code>
-          ) : null}
+          ) : null}{' '}
           {scan.createdAt ? (
             <time dateTime={scan.createdAt}>{dateFormat.format(new Date(scan.createdAt))}</time>
           ) : (
             <span>Дата неизвестна</span>
           )}
         </p>
+        <span className="sr-only">{identifier ? `${identifier}, ` : ''}ID {scan.scanId}</span>
         <span className="workbench-v2__open" aria-hidden="true">
           <ChevronRight size={19} />
         </span>

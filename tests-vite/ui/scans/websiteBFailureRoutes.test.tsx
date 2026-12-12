@@ -85,7 +85,8 @@ it('B4 titles/route focus/skip update only on pathname, never polling or filter 
   fireEvent.click(screen.getByRole('link', { name: 'Filter' })); expect(input).toHaveFocus();
   fireEvent.click(screen.getByRole('link', { name: 'New' }));
   expect(document.title).toContain('Новая проверка');
-  expect(screen.getByRole('region', { name: 'Новая проверка' })).toHaveFocus();
+  expect(screen.getByRole('group')).toHaveFocus();
+  expect(document.activeElement).toHaveAttribute('aria-description', 'Новая проверка');
   fireEvent.click(screen.getByRole('link', { name: 'Перейти к содержимому' }));
   await act(async () => {}); expect(screen.getByRole('heading', { name: '/scans/new' })).toHaveFocus();
   expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Главная' })).toHaveAttribute('href', '/');
@@ -109,10 +110,11 @@ it('skip ignores hidden responsive focus hooks and uses a visible heading fallba
   expect(screen.getByRole('heading', { name: 'Visible content' })).toHaveFocus();
 });
 
-it('skip falls back to the content region when every heading is hidden', () => {
+it('skip falls back to the content group when every heading is hidden', () => {
   render(<MemoryRouter initialEntries={['/login']}><SiteLayout><main>
     <div style={{ visibility: 'hidden' }}><h1>Hidden title</h1></div>
   </main></SiteLayout></MemoryRouter>);
   fireEvent.click(screen.getByRole('link', { name: 'Перейти к содержимому' }));
-  expect(screen.getByRole('region', { name: 'Вход' })).toHaveFocus();
+  expect(screen.getByRole('group')).toHaveFocus();
+  expect(document.activeElement).toHaveAttribute('aria-description', 'Вход');
 });

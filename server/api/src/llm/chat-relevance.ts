@@ -3,8 +3,8 @@ import type { ReportContext, SafeFinding } from './report-context.js';
 import { compareFindings } from './summary-context.js';
 
 const checkTerms = {
-  config: /^(?:config(?:uration)?|dockerfile|iac|root|uid|конфиг[а-яё]*|настрой[а-яё]*|пользовател[а-яё]*)$/iu,
-  secret: /^(?:secrets?|credentials?|секрет[а-яё]*|утеч[а-яё]*)$/iu,
+  config: /^(?:config(?:uration)?|dockerfile|iac|root|uid|user|конфиг[а-яё]*|настрой[а-яё]*|(?:супер)?пользовател[а-яё]*|привилег[а-яё]*|прав(?:а|ам|ами|ах)?)$/iu,
+  secret: /^(?:secrets?|credentials?|tokens?|passwords?|секрет[а-яё]*|утеч[а-яё]*|ключ[а-яё]*|токен[а-яё]*|парол[а-яё]*)$/iu,
   vuln: /^(?:vuln(?:erabilit(?:y|ies))?|cve|ghsa|dla|cvss|уязвимост[а-яё]*)$/iu,
 };
 const previousAnswer = /(?:^|[^\p{L}\p{N}_])(?:предыдущ[а-яё]*|выше|прошл[а-яё]*\s+(?:ответ[а-яё]*|вопрос[а-яё]*)|эт[а-яё]*\s+(?:находк[а-яё]*|уязвимост[а-яё]*|пакет[а-яё]*|совет[а-яё]*)|ты\s+(?:сказал[аи]?|ответил[аи]?|назвал[аи]?|упомянул[аи]?)|previous|last\s+(?:answer|reply)|earlier|that|those)(?![\p{L}\p{N}_])|^\s*(?:а\s|почему[?!.\s]*$|подробнее[?!.\s]*$|why[?!.\s]*$)/iu;
@@ -37,7 +37,8 @@ function questionFocus(question: string) {
   return {
     terms, folded,
     checks: new Set(Object.entries(checkTerms).filter(([, pattern]) => [...folded].some(term => pattern.test(term))).map(([check]) => check)),
-    previous: previousAnswer.test(question) || unnamedVersion.test(question) && !specificTarget.test(question),
+    previous: previousAnswer.test(question) || !specificTarget.test(question) &&
+      (unnamedVersion.test(question) || /(?:^|\s)(?:это|её|него|неё|этим|теперь|дальше|подробнее|уточни|поясни|почему)(?=$|[\s?.!,])/iu.test(question)),
     versionQuestion,
     fixQuestion: noFix || versionQuestion && /исправ|обнов|fix|upgrad|patch/iu.test(question),
     noFix,
@@ -90,10 +91,12 @@ export function chatRelevance(report: ReportContext, head: HistoryHead, question
   const reference = replies[0];
   const focusedReply = reference && (focus.previous || reference.exact > 0) ? reference : undefined;
   const matches = report.findings.map(finding => ({ finding, ...matchFinding(finding, focus) }));
+  // A newly named check takes precedence over a generic follow-up ("А что с ключами?").
   const usePreviousCitations = focus.previous && !matches.some(match => match.exact > 0);
   const citedHere = new Set((usePreviousCitations ? focusedReply : undefined)?.reply.sources
     .filter(source => sameChatReport(source, binding)).map(source => source.finding.findingId));
-  const ranked = matches.map(match => ({ ...match, previous: citedHere.has(match.finding.findingId) }));
+  const ranked = matches.map(match => ({ ...match, previous: citedHere.has(match.finding.findingId) &&
+    (!focus.checks.size || focus.checks.has(match.finding.check)) }));
   ranked.sort((a, b) => b.exact - a.exact || Number(b.previous) - Number(a.previous) || b.topic - a.topic ||
     Number(b.relevantFix) - Number(a.relevantFix) || compareFindings(a.finding, b.finding));
 

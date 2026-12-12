@@ -45,21 +45,27 @@ export const advisoryIdentifiers = (text: string): string[] =>
 export function groundedIdentifiers(text: string, reference: unknown): boolean {
   return advisoryGroundingWitness(text, reference) === undefined;
 }
-export function sourceReportHumanText(text: string,
+// Only the structured fields of the cited rows identify packages and versions.
+// Scanner summaries are free text and may mention unrelated releases or CVEs.
+export function withoutSourceIdentities(text: string,
   findings: readonly { advisoryId?: unknown; packageName?: unknown; installedVersion?: unknown;
-    fixedVersion?: unknown; fixedVersions?: unknown }[]): boolean {
+    fixedVersion?: unknown; fixedVersions?: unknown; ruleId?: unknown }[]): string {
   const tokens = new Set<string>();
   for (const finding of findings) {
-    for (const value of [finding.advisoryId, finding.packageName, finding.installedVersion,
-      finding.fixedVersion, ...(Array.isArray(finding.fixedVersions) ? finding.fixedVersions : [])])
+    for (const value of [finding.advisoryId, finding.packageName, finding.ruleId])
       if (typeof value === 'string' && value) tokens.add(value);
+    for (const version of [finding.installedVersion, finding.fixedVersion,
+      ...(Array.isArray(finding.fixedVersions) ? finding.fixedVersions : [])]) {
+      if (typeof version !== 'string' || !version) continue;
+      tokens.add(version);
+      // Match npm's name@version as a unit: two distinct cited rows cannot
+      // supply the two halves of one package coordinate.
+      if (typeof finding.packageName === 'string') tokens.add(`${finding.packageName}@${version}`);
+    }
   }
-  let prose = text;
-  for (const token of [...tokens].sort((a, b) => b.length - a.length)) {
-    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    prose = prose.replace(new RegExp(`(?<![\\p{L}\\p{N}_./@:+-])${escaped}(?=$|[\\s.,;:!?«»—–\\-)])`, 'gu'), ' ');
-  }
-  return russianHumanText(prose, JSON.stringify(findings));
+  // Keep the original boundaries intact even after another token is masked.
+  return text.replace(/(?<![\p{L}\p{N}_./@:+-])[@a-zA-Z0-9][a-zA-Z0-9._/@+-]*(?<!\.)(?=$|[\s,;:!?«»—–)`*]|\.(?![\p{L}\p{N}_.]))/gu,
+    token => tokens.has(token) ? ' ' : token);
 }
 
 export function advisoryGroundingWitness(text: string, reference: unknown): GroundingWitness | undefined {

@@ -4,7 +4,7 @@ import type { ReportContext, SafeFinding } from './report-context.js';
 import { PUBLIC_IMAGE_PROFILE } from '../oci/public-image-policy.js';
 import { exact, invalidChatReply, invalidGroundingReply, invalidLanguageReply, object } from './response.js';
 import { safeHistoryFinding } from './history-sources.js';
-import { advisoryGroundingWitness, russianHumanText, sourceReportHumanText } from './russian-text.js';
+import { advisoryGroundingWitness, russianHumanText, withoutSourceIdentities } from './russian-text.js';
 import { remediationGroundingRejection, publicReportLanguageFailure } from './remediation-identifiers.js';
 import { diagnose } from './provider-diagnostic.js';
 import { BadGatewayException } from '@nestjs/common';
@@ -111,10 +111,13 @@ export function validateChatReply(value: unknown, report: ReportContext, require
   const isPublic = report.profile === PUBLIC_IMAGE_PROFILE;
   const groundingFailure = isPublic ? remediationGroundingRejection(text, evidence) : undefined;
   if (groundingFailure) return invalidGroundingReply(groundingFailure.predicate, 0, groundingFailure.witness);
-  const advisoryFailure = requireRussian ? advisoryGroundingWitness(text, evidence) : undefined;
+  const advisoryEvidence = report.sourceSelection === 'all' ? evidence.map(f => f.advisoryId) : evidence;
+  const advisoryFailure = requireRussian ? advisoryGroundingWitness(text, advisoryEvidence) : undefined;
   if (advisoryFailure) return invalidGroundingReply('advisory_identifier', 0, advisoryFailure);
   if (requireRussian && report.sourceSelection === 'all') {
-    if (!sourceReportHumanText(text, evidence))
+    const prose = withoutSourceIdentities(text, evidence);
+    if (/\d+\.\d+/u.test(prose)) return invalidGroundingReply('unmasked_dotted_number', 0);
+    if (!russianHumanText(prose, ''))
       throw diagnose(new BadGatewayException({ errorCode: 'LLM_INVALID_RESPONSE' }), 'language', 'not_russian');
   } else if (requireRussian && isPublic) {
     const languageFailure = publicReportLanguageFailure(text, evidence);

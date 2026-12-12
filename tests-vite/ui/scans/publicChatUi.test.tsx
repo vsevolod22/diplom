@@ -315,7 +315,7 @@ it('reads every public page through the existing cookie transport, preserving CV
   expect(screen.queryByLabelText('Границы отчёта публичного образа в чате')).toBeNull();
   inspectData(() => {
     const scope = within(screen.getByLabelText('Границы отчёта публичного образа в чате'));
-    expect(scope.getByText(/находок всего: 52; CVE: 51; Debian TEMP: 1; Debian DLA: 0/)).toBeVisible();
+    expect(scope.getByText(/находок всего: 52; из них записей об уязвимостях: 52; CVE: 51; Debian TEMP: 1; Debian DLA: 0/)).toBeVisible();
     expect(scope.getByText(/Node.js: не поддерживается · состав пакетов Node.js не установлен/)).toBeVisible();
   });
   expect(screen.queryByLabelText('Текст решения')).toBeNull();

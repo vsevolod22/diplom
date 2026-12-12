@@ -71,6 +71,28 @@ test('Luna GitHub wire selects exact advisory, scoped package and fixed-version 
   }
 });
 
+test('a different advisory mentioned in free text cannot back a claim about a cited package', () => {
+  const report = githubFullSummaryReport(githubScan);
+  const { prepared } = select(report, 'Что известно о CVE-2099-10000?', 4);
+  const reply = { ...reportBinding(report), citations: ['advisory-1'] };
+  for (const text of ['Обнаружена CVE-2099-99999.', 'Установлена версия 1.2.3.']) {
+    assert.throws(() => validateModuleApiPreparedReply(prepared, policy, { ...reply, text }));
+  }
+  assert.doesNotThrow(() => validateModuleApiPreparedReply(prepared, policy,
+    { ...reply, text: 'Обнаружена CVE-2099-10000 в пакете lib-core-extra версии 1.2.30.' }));
+});
+
+test('npm coordinates must match a single cited finding, including scoped names and fix alternatives', () => {
+  const report = githubFullSummaryReport(githubScan);
+  const { prepared } = select(report, 'Сравни @scope/lib-core и lib-core-extra', 5);
+  const value = { ...reportBinding(report), citations: ['advisory-1', 'advisory-21'] };
+  assert.doesNotThrow(() => validateModuleApiPreparedReply(prepared, policy, { ...value,
+    text: 'Установлены @scope/lib-core@1.2.3 и lib-core-extra@1.2.30. Проверьте совместимость с @scope/lib-core@2.0.0.' }));
+  for (const coordinate of ['@scope/lib-core@1.2.30', 'lib-core-extra@2.0.0', 'lib-core-extra@1.2.30.1']) {
+    assert.throws(() => validateModuleApiPreparedReply(prepared, policy, { ...value, text: `Установлен ${coordinate}.` }));
+  }
+});
+
 test('with two optional slots, distinct named advisories are covered before repeated rows for one CVE', () => {
   const source = githubScan.report!;
   const report = githubFullSummaryReport({ ...githubScan, report: { ...source, vulnerabilities: { ...source.vulnerabilities,
@@ -162,6 +184,17 @@ test('elliptical follow-up uses the most recent completed answer and its current
   assert.equal(wire.history.userTurns.length, 8);
   assert.deepEqual(wire.history.optionalExplanations, [{ id: id(3), kind: 'hypothesis', text: head.turns[0].reply!.text }]);
   assert.equal(wire.omission.explanations, 0);
+});
+
+test('a short follow-up keeps the named package, while a topic change overrides its citation', () => {
+  const head = { ...empty(), turns: [turn(3, image, old)], revision: 1 };
+  for (const question of ['Как это проверить?', 'Что с ним делать дальше?', 'Почему именно он?']) {
+    assert.ok(select(image, question, 2, head).context.report.findings.includes(old));
+  }
+  assert.ok(select(image, 'А что с правами суперпользователя?', 2, head).context.report.findings.includes(root));
+  const source = githubFullSummaryReport(githubScan);
+  const prior = { ...empty(), turns: [turn(3, source, source.findings[0])], revision: 1 };
+  assert.ok(select(source, 'А что с ключами?', 4, prior).context.report.findings.some(f => f.check === 'secret'));
 });
 
 test('tight Luna wire keeps the specifically referenced older answer and all history bindings', () => {

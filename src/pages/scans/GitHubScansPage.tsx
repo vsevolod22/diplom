@@ -47,7 +47,7 @@ import { GitHubSourceReportView, type FindingReveal } from './GitHubSourceReport
 import { GitHubLunaAnalysis } from './GitHubLunaAnalysis/GitHubLunaAnalysis';
 import { GitHubReportChat } from './GitHubReportChat/GitHubReportChat';
 import { ScanSourceNavigation } from './ScanSourceNavigation/ScanSourceNavigation';
-import { GitHubRepositoryPicker } from './GitHubRepositoryPicker';
+import { GitHubRepositoryPicker } from './GitHubRepositoryPicker/GitHubRepositoryPicker';
 import { useRepositoryPicker } from './useRepositoryPicker';
 import { gitHubCommitIdentity, isGitHubReportState } from './github-compare/githubComparison';
 import './scan-workbench-v2.css';

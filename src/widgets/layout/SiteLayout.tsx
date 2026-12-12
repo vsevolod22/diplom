@@ -84,8 +84,8 @@ export function SiteLayout({ children, focusKey }: { children: ReactNode; focusK
         id="site-content"
         ref={content}
         tabIndex={-1}
-        role="region"
-        aria-label={title}
+        role="group"
+        aria-description={title}
         className="site-content"
       >
         {children}

@@ -98,10 +98,10 @@ it('shows mixed records and applies source, state and search before asking for a
   const title = await screen.findByRole('heading', { name: 'Мои проверки', level: 1 });
   const history = title.closest('section')!;
   const imageLink = await within(history).findByRole('link', {
-    name: `Ход проверки: ${image.target}, ID ${image.scanId}`,
+    name: /^Ход проверки: registry-1\.docker\.io\/library\/alpine .*Образ/,
   });
   const githubLink = within(history).getByRole('link', {
-    name: `Открыть отчёт: ${githubRepo} · ${githubSha}, ID ${github.scanId}`,
+    name: /^Открыть отчёт: .*Коммит GitHub .*Дата неизвестна/,
   });
   expect(imageLink).toHaveAttribute('href', `/scans/${image.scanId}`);
   expect(imageLink).toHaveTextContent('Образ');
@@ -109,7 +109,9 @@ it('shows mixed records and applies source, state and search before asking for a
   expect(githubLink).toHaveAttribute('href', `/scans/github/${github.scanId}`);
   expect(githubLink).toHaveAttribute('title', github.target);
   expect(githubLink).toHaveTextContent(`${githubRepo} · ${githubSha.slice(0, 12)}`);
-  expect(githubLink).not.toHaveTextContent(githubSha);
+  expect(githubLink.querySelector('h2')).not.toHaveTextContent(githubSha);
+  expect(githubLink).toHaveAccessibleName(expect.stringContaining(`${githubSha}, ID ${github.scanId}`));
+  expect(imageLink).toHaveAccessibleName(expect.stringContaining(`${DIGEST}, ID ${image.scanId}`));
   expect(githubLink).toHaveTextContent('Коммит GitHub');
   expect(githubLink).toHaveTextContent('Дата неизвестна');
   expect(within(history).getByRole('link', { name: 'Новая проверка' })).toHaveAttribute('href', '/scans/new');

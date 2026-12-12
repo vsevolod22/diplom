@@ -26,7 +26,6 @@ import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { Button } from '@/shared/ui/actions/Button';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
-import { Badge } from '@/shared/ui/feedback/Badge';
 import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 import { ScanShell } from '@/widgets/scan-shell';
@@ -334,14 +333,6 @@ function GitHubCompareSelection({ search, transport, reportOptions, summaries, c
                   disabled={options.length === 1}
                   onValueChange={(scanId) => choose(side, scanId)}
                 />
-                {scan ? (
-                  <span className="github-compare__compact-value" aria-hidden="true">
-                    <code>{gitHubCommitIdentity(scan.commitUrl).sha.slice(0, 12)}</code>
-                    <Badge tone={scan.state === 'partial' ? 'warning' : 'neutral'}>
-                      {scan.state === 'partial' ? 'Частично' : stateLabels[scan.state]}
-                    </Badge>
-                  </span>
-                ) : null}
               </div>
             );
           })}

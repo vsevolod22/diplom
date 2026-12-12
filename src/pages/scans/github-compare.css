@@ -29,8 +29,10 @@
   font-weight: 650;
 }
 
-.github-compare__compact-value {
-  display: none;
+/* The timestamp and ID at the end distinguish repeat scans of one commit. */
+.github-compare__choice .scan-select__trigger > span:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .github-compare__commit {
@@ -87,38 +89,6 @@
 .github-compare__findings li > p + p {
   font-size: 14px;
   color: var(--wb-muted);
-}
-
-@media (max-width: 639px) {
-  .github-compare__choice {
-    grid-template-areas: 'label' 'select';
-  }
-
-  .github-compare__choice > label {
-    grid-area: label;
-  }
-
-  .github-compare__choice > .scan-select__trigger,
-  .github-compare__compact-value {
-    grid-area: select;
-  }
-
-  /* Keep the selector's real value available to assistive technology. */
-  .github-compare__choice:has(> .github-compare__compact-value) > .scan-select__trigger > span:first-child {
-    opacity: 0;
-  }
-
-  .github-compare__compact-value {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    align-self: center;
-    gap: 4px 8px;
-    min-width: 0;
-    padding: 6px 44px 6px 13px;
-    font-size: 14px;
-    pointer-events: none;
-  }
 }
 
 /* Light theme */

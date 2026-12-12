@@ -619,6 +619,9 @@ html:has(.home) {
   line-height: 1.55;
   opacity: 0.75;
 }
+.home__feature--violet p {
+  opacity: 0.88;
+}
 .home__feature-art {
   position: relative;
   align-self: center;
@@ -1017,7 +1020,6 @@ html:has(.home) {
 }
 .home__explore-trigger span {
   color: inherit;
-  opacity: 0.75;
   font-family: ui-monospace, SFMono-Regular, monospace;
   font-size: 11px;
 }

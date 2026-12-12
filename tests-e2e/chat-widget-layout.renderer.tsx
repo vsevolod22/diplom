@@ -3,7 +3,6 @@ import { QueryClient } from '@tanstack/react-query';
 import { ScanChatWidget } from '@/features/report-chat';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 import type { ChatClient } from '@/shared/api/scans/llmChatClient';
-import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import '@/app/styles/index.css';
 import '@/features/scans/scan-a1.css';
 import '@/pages/scans/scan-detail-a1.css';
@@ -79,17 +78,14 @@ const client = {
   chat: forbidden,
   decision: forbidden,
 } as unknown as ChatClient;
-const transport = {
-  results: async () => ({ findings: [], nextCursor: null, coverage: [] }),
-} as unknown as ScanTransport;
 transitionScanSession('offline-layout-test', new QueryClient(), true);
 createRoot(document.getElementById('root')!).render(
   <main className="scan-a1">
     <h1>Синтетический отчёт</h1>
     <button id="report-target">Раздел отчёта</button>
     <ScanChatWidget
-      status={{ ...binding, state: 'completed', checks: [], perCheck: {} }}
-      transport={transport}
+      status={{ ...binding, state: 'completed', checks: ['config'] }}
+      loadSources={async () => [{ findingId: 'config-1', check: 'config', label: 'DEFAULT_ROOT' }]}
       client={client}
     />
   </main>,

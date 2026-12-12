@@ -1,7 +1,7 @@
 import { Search, Star } from 'lucide-react';
 import { useRef } from 'react';
 import { Button } from '@/shared/ui/actions/Button';
-import type { useRepositoryPicker } from './useRepositoryPicker';
+import type { useRepositoryPicker } from '../useRepositoryPicker';
 
 type Props = {
   picker: ReturnType<typeof useRepositoryPicker>;

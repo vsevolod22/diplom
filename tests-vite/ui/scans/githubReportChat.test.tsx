@@ -140,6 +140,21 @@ it('opens a GitHub full-report chat with source binding and source consent seman
   expect(calls.some(path => path.endsWith('/llm/chat'))).toBe(false);
 });
 
+it('explains empty evidence before requesting consent or sending a paid question', async () => {
+  const empty = {
+    ...report,
+    vulnerabilities: { ...report.vulnerabilities, findings: [] },
+    secrets: { ...report.secrets, findings: [] },
+    configuration: { ...report.configuration, findings: [] },
+  };
+  render(<GitHubReportChat scan={{ ...scan, report: empty }} report={empty} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть чат по отчёту' }));
+  expect(await screen.findByText('Нет находок для разбора')).toBeVisible();
+  expect(screen.queryByRole('checkbox', { name: /Согласен на передачу/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+  expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+
 it('renders a retained source citation with its package identity', async () => {
   includeTurn = true;
   render(<GitHubReportChat scan={scan} report={report} />);

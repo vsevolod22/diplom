@@ -70,8 +70,9 @@ export function ChatView({
   const disclosure = context?.disclosure;
   const requiresSavedConsent = context?.requiresSavedConsent === true;
   const hasSavedConsent = requiresSavedConsent && consentStatus === 'saved';
-  const showComposerNotice = legacyBlocked || !disclosure || !hasSavedConsent;
-  const noticeId = disclosure || legacyBlocked ? 'scan-chat-send-help' : 'scan-chat-compose-safety';
+  const noEvidence = snapshot?.sources.length === 0;
+  const showComposerNotice = noEvidence || legacyBlocked || !disclosure || !hasSavedConsent;
+  const noticeId = noEvidence || disclosure || legacyBlocked ? 'scan-chat-send-help' : 'scan-chat-compose-safety';
   const operatorNotice = readinessMessages['configuration-required'];
   const connectionText =
     connection === readinessMessages['accounting-configuration-required'] ? operatorNotice : connection;
@@ -146,7 +147,7 @@ export function ChatView({
             {!snapshot.history.turns.length && !outgoingQuestion ? (
               <div className="scan-chat-empty">
                 <MessageCircle size={28} aria-hidden="true" />
-                <h3>{generationAllowed ? 'Напишите первое сообщение' : 'Сообщений пока нет'}</h3>
+                <h3>{noEvidence ? 'Нет находок для разбора' : generationAllowed ? 'Напишите первое сообщение' : 'Сообщений пока нет'}</h3>
                 {generationAllowed && !question && available ? (
                   <div className="scan-chat-drafts" role="group" aria-label="Подготовить вопрос без отправки">
                     {questionDrafts(snapshot.sources).map(({ label, text }) => (
@@ -265,7 +266,11 @@ export function ChatView({
           mutate('chat');
         }}
       >
-        {!showComposerNotice ? null : legacyBlocked ? (
+        {noEvidence ? (
+          <p id="scan-chat-send-help" role="status" className="scan-chat-paid-notice">
+            Для ответа нужна хотя бы одна находка. Проверьте в отчёте, какие этапы завершены.
+          </p>
+        ) : !showComposerNotice ? null : legacyBlocked ? (
           <p id="scan-chat-send-help" className="scan-chat-paid-notice" role="status">
             Чат доступен только для чтения: сервер не поддерживает проверку согласия.
           </p>
@@ -313,7 +318,7 @@ export function ChatView({
               value={pending && operation === 'chat' ? '' : question}
               onChange={setQuestion}
               onSubmit={() => mutate('chat')}
-              disabled={pending && operation !== 'read' && operation !== 'consent'}
+              disabled={noEvidence || (pending && operation !== 'read' && operation !== 'consent')}
               invalid={questionInvalid}
               describedBy={composerDescription}
             />
@@ -383,7 +388,7 @@ export function ChatView({
                     <p>
                       Весь сохранённый отчёт:{' '}
                       {status.identifierCounts
-                        ? `находок всего: ${identifierCountsTotal(status.identifierCounts)}; CVE: ${status.identifierCounts.cve}; Debian TEMP: ${status.identifierCounts.debianTemp}; Debian DLA: ${status.identifierCounts.debianDla ?? 0}`
+                        ? `находок всего: ${context.findingCount}; из них записей об уязвимостях: ${identifierCountsTotal(status.identifierCounts)}; CVE: ${status.identifierCounts.cve}; Debian TEMP: ${status.identifierCounts.debianTemp}; Debian DLA: ${status.identifierCounts.debianDla ?? 0}`
                         : 'число находок и их распределение по типам идентификаторов неизвестно'}
                       . Debian TEMP и бюллетени Debian DLA — не CVE.
                     </p>

@@ -396,7 +396,7 @@ export function useScanChat({ status, transport, client: providedClient, visible
       accepted.context.pending ||
       !current() ||
       (kind === 'chat' &&
-        (!accepted.context.enabled || legacyBlocked ||
+        (!accepted.context.enabled || !accepted.sources.length || legacyBlocked ||
           (needsContextReadiness(publicReport, accepted.context) && !readiness?.localReady) ||
           (needsSavedConsent && (!consentKey || !grantRevision ||
             activeConsent?.checkRevision !== consentRevision.current))))
@@ -556,7 +556,7 @@ export function useScanChat({ status, transport, client: providedClient, visible
   const available = !!snapshot && !pending && !context?.pending && current();
   const requiresSavedConsent = context?.requiresSavedConsent === true;
   const needsReadiness = presentation.needsReadiness || requiresSavedConsent;
-  const generationAllowed = !legacyBlocked && presentation.generationAllowed &&
+  const generationAllowed = !!snapshot?.sources.length && !legacyBlocked && presentation.generationAllowed &&
     (!requiresSavedConsent || (readiness?.localReady === true && consentStatus === 'saved'));
   const connection = preferencesRefreshNeeded && !pending
     ? preferencesSync === 'error' ? 'Настройки отчёта недоступны.' : 'Проверяем настройки отчёта…'

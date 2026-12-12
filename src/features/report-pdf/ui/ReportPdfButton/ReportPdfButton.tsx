@@ -28,8 +28,13 @@ export function ReportPdfButton({ prepare, isCurrent, subscribe, confirm, onErro
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
-    const timeout = setTimeout(() => controller.abort(), 45_000);
     const isAllowed = () => !controller.signal.aborted && isCurrent();
+    const timeout = setTimeout(() => {
+      if (isAllowed()) {
+        toast.error('Не удалось подготовить PDF за 45 секунд. Повторите попытку.', { id: 'report-pdf-export' });
+      }
+      controller.abort();
+    }, 45_000);
     let unsubscribe: (() => void) | undefined;
     try {
       unsubscribe = subscribe?.(() => {

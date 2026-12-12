@@ -70,6 +70,10 @@ test('GitHub chat sends its own bounded prompt and cites exact reported alternat
   assert.equal(reply.value.text, value.text);
   assert.equal(reply.value.sources[0].finding.findingId, 'advisory-1');
   assert.throws(() => validateModuleApiPreparedReply(prepared, policy, { ...value, citations: ['CVE-2099-10001'] }));
+  for (const version of ['9.9.9', '1.0.1.7', '2.0.0-rc.2']) {
+    assert.throws(() => validateModuleApiPreparedReply(prepared, policy,
+      { ...value, text: `В отчёте указана версия ${version}.` }));
+  }
 });
 
 test('GitHub public chat context binds consent to the exact source prompt sent to ModuleAPI', t => {

@@ -13,6 +13,22 @@ function shorten(text: string, limit: number) {
   return characters.length <= limit ? text : `${characters.slice(0, limit - 1).join('')}…`;
 }
 
+// A single column leaves no gaps between columns for routing. Keep overlapping
+// spans on separate rails, reusing a rail once its previous link has ended.
+function singleColumnPath(from: Position, to: Position, rails: [number, number][][]) {
+  const top = Math.min(from.y, to.y);
+  const bottom = Math.max(from.y, to.y);
+  const free = rails.findIndex((spans) => spans.every(([a, b]) => bottom <= a || top >= b));
+  const lane = free < 0 ? rails.length - 1 : free;
+  rails[lane].push([top, bottom]);
+  const right = lane % 2 === 0;
+  const x = from.x + (right ? NODE_WIDTH : 0);
+  const offset = Math.floor(lane / 2);
+  const rail = x + (right ? 1 : -1) * (13 + offset * 4);
+  const dy = (from.y < to.y ? 1 : -1) * (6 + offset * 6);
+  return `M ${x} ${from.y + NODE_HEIGHT / 2 + dy} H ${rail} V ${to.y + NODE_HEIGHT / 2 - dy} H ${x}`;
+}
+
 function edgePath(from: Position, to: Position) {
   const centerX = (position: Position) => position.x + NODE_WIDTH / 2;
   if (from.y === to.y) {
@@ -71,6 +87,7 @@ export function DependencyGraphCanvas({
     return () => observer.disconnect();
   }, [viewportRef]);
   const columns = Math.min(availableColumns, nodes.length);
+  const rails = Array.from({ length: 6 }, (): [number, number][] => []);
   const rows = Math.ceil(nodes.length / columns);
   const width = columns * NODE_WIDTH + (columns - 1) * COLUMN_GAP + PADDING * 2;
   const height = rows * NODE_HEIGHT + (rows - 1) * ROW_GAP + PADDING * 2;
@@ -127,7 +144,11 @@ export function DependencyGraphCanvas({
             <path
               key={`${from}:${to}`}
               className="dependency-graph__edge"
-              d={edgePath(start, end)}
+              d={
+                columns === 1 && Math.abs(start.y - end.y) > NODE_HEIGHT + ROW_GAP
+                  ? singleColumnPath(start, end, rails)
+                  : edgePath(start, end)
+              }
               markerEnd={`url(#${arrowId})`}
             />
           );
