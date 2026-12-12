@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveScanSession } from '@/features/scans/ui/LiveScanSession/LiveScanSession';
+import { prepareGitHubReport } from '@/features/report-pdf/model/githubReportDocument';
 import { GitHubComparePage } from '@/pages/scans/GitHubComparePage';
 import { compareGitHubVulnerabilities } from '@/pages/scans/github-compare/githubComparison';
 import { BROWSER_SESSION_QUERY_KEY } from '@/shared/api/auth/readBrowserSession';
@@ -121,6 +122,34 @@ afterEach(() => {
   client.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('distinguishes nanosecond changes from formatting differences on repeated comparison', async () => {
+  const before = report(baseline);
+  const after = report(candidate);
+  after.vulnerabilities.dbUpdatedAt = '2026-12-10T10:00:00Z';
+  mockReads((path) => {
+    if (path === endpoint) return history([baseline, candidate]);
+    if (path === `${endpoint}/${baselineId}`) return json({ ...baseline, report: before });
+    if (path === `${endpoint}/${candidateId}`) return json({ ...candidate, report: after });
+    throw new Error('Unexpected request');
+  });
+  open(deepLink);
+  fireEvent.click(await screen.findByRole('button', { name: 'Сравнить' }));
+  expect(await screen.findByText('Уязвимостей не найдено.')).toBeVisible();
+  expect(screen.getByText(/База обновлена:/)).toBeVisible();
+  after.vulnerabilities.dbUpdatedAt = '2026-12-10T10:00:00.000000001Z';
+  fireEvent.click(compareButton());
+  expect(await screen.findByRole('note')).toHaveTextContent('Разные даты обновления базы');
+  expect(screen.queryByText('Уязвимостей не найдено.')).toBeNull();
+});
+
+it('does not present missing lockfiles as a clean npm check in PDF', () => {
+  const saved = report(baseline, { dependencies: { outcome: 'checked', lockfiles: [], packages: [] } });
+  const pdf = prepareGitHubReport({ ...baseline, report: saved });
+  expect(pdf.coverage.find(({ label }) => label === 'Уязвимости npm')).toMatchObject({
+    tone: 'warning', result: 'Нет lock-файлов для проверки',
+  });
 });
 
 it('loads a deep-linked pair only on submit, compares stable alert identities, and links both source reports', async () => {

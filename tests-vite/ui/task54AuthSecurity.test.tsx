@@ -261,6 +261,25 @@ it('TASK54 wrong current password keeps verified account/drafts and does not rev
   expect(calls.filter((call) => call.path.endsWith('/me'))).toHaveLength(before);
   expect(posts(calls)).toHaveLength(1);
 });
+it('does not block a different account or show it a late password error', async () => {
+  const showError = vi.spyOn(toast, 'error');
+  const pending = deferred();
+  const calls = api(() => pending.promise);
+  const { client } = mount();
+  await screen.findByText(owner.email);
+  fillAccount();
+  fireEvent.click(screen.getByRole('button', { name: 'Сменить пароль и выйти везде' }));
+  expect(posts(calls)).toHaveLength(1);
+  await act(async () => {
+    client.setQueryData(['demo-auth', 'me'], other);
+    transitionScanSession(other.id, client, true);
+  });
+  await screen.findByText(other.email);
+  expect(screen.getByRole('button', { name: 'Выйти из аккаунта' })).toBeEnabled();
+  await act(async () => pending.resolve(json({ errorCode: 'INVALID_CREDENTIALS' }, 401)));
+  expect(showError).not.toHaveBeenCalled();
+  expect(screen.getByText(other.email)).toBeVisible();
+});
 it('TASK54 uncertain POST hides private UI during fresh/me, restores same-owner draft without duplicate mutation', async () => {
   const showError = vi.spyOn(toast, 'error');
   const pending = deferred();

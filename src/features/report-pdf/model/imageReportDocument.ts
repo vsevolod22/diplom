@@ -75,6 +75,12 @@ export async function prepareImageReport(
   if (!isSavedScan(status)) throw new Error('Scan is not saved');
   const target = pinnedTarget(status);
   const snapshot = scanCheckSnapshot(status);
+  for (const entry of snapshot.entries) {
+    const item = entry.result;
+    if (item?.outcome === 'checked' && (item.reason !== undefined || item.errorCode != null)) {
+      entry.result = undefined;
+    }
+  }
   const vuln = snapshot.entries.find(({ check }) => check === 'vuln')?.result;
   const secret = snapshot.entries.find(({ check }) => check === 'secret')?.result;
   const vulnCount = vuln?.outcome === 'checked' ? vuln.findingCount ?? null : null;

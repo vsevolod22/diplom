@@ -15,6 +15,33 @@ const b = '00000000-0000-4000-8000-0000000000b1';
 const demo = (id: string) => (id === a ? compareDemoIds.a : compareDemoIds.b);
 afterEach(cleanup);
 
+it('distinguishes reopening one report from an independent recheck and flags conflicting coverage', async () => {
+  const get = vi.fn(async (id: string) => {
+    const status = structuredClone(compareDemoStatus(compareDemoIds.a));
+    if (!status.perCheck?.vuln) throw new Error('Missing fixture coverage');
+    status.perCheck.vuln.errorCode = 'SCAN_FAILED';
+    return { ...status, scanId: id };
+  });
+  const transport: LiveContext['transport'] = {
+    ...fixtureScanTransport, kind: 'live', get,
+    async listPage() { return { scans: [], nextCursor: null }; },
+    vuln: (_, ...args) => fixtureScanTransport.vuln(compareDemoIds.a, ...args),
+    sbom: (_, ...args) => fixtureScanTransport.sbom(compareDemoIds.a, ...args),
+  };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={[`/scans/compare?a=${a}&b=${a}`]}>
+        <LiveScanContext.Provider value={{ scope: ['live-scans', 1, 'fixture'], transport }}>
+          <ScanComparePage />
+        </LiveScanContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findByText(/Для A и B выбран один отчёт/);
+  expect(screen.getAllByText('Противоречивые данные проверки')).toHaveLength(2);
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
 it('hides prior passports immediately on owner switch and reads the pair with the new owner', async () => {
   const transport: LiveContext['transport'] = {
     ...fixtureScanTransport,

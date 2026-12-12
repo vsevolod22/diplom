@@ -80,7 +80,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [passwordFocused, setPasswordFocused] = useState(false);
+  const [passwordVisited, setPasswordVisited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [credentialSubmitFocus, setCredentialSubmitFocus] = useState<'email' | 'password' | 'submit' | null>(
     null,
@@ -125,7 +125,20 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   }, []);
   useLayoutEffect(() => {
     if (mode !== 'account') return;
-    const unsubscribe = subscribeScanSession(discardPreferencesSuspension);
+    let lastOwner = scanSession().subject;
+    const unsubscribe = subscribeScanSession(() => {
+      discardPreferencesSuspension();
+      const owner = scanSession().subject;
+      // Revalidation temporarily hides the owner. Retire the UI operation only on a real switch.
+      if (!owner || owner === lastOwner) return;
+      if (lastOwner) {
+        operation.current = null;
+        setBusy(false);
+        setPendingAction(null);
+        setError('');
+      }
+      lastOwner = owner;
+    });
     return () => {
       unsubscribe();
       discardPreferencesSuspension();
@@ -426,9 +439,8 @@ function AuthPageScope({ mode }: { mode: Mode }) {
   }
 
   const guidance = passwordGuidance(password);
-  // Keep the guide mounted while the field has content so its collapse cannot move the submit
-  // button away between pointer-down and pointer-up.
-  const showPasswordGuide = mode === 'register' && (passwordFocused || password.length > 0);
+  // Even an empty field can blur between pointer-down and pointer-up on the submit button.
+  const showPasswordGuide = mode === 'register' && (passwordVisited || password.length > 0);
   const passwordDescription =
     [
       invalidField === 'password' ? 'auth-password-error' : null,
@@ -667,8 +679,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                       value={password}
                       disabled={busy && credentialSubmitFocus !== 'password'}
                       readOnly={busy && credentialSubmitFocus === 'password'}
-                      onFocus={() => setPasswordFocused(true)}
-                      onBlur={() => setPasswordFocused(false)}
+                      onFocus={() => setPasswordVisited(true)}
                       onChange={(event) => {
                         const { value } = event.currentTarget;
                         setPassword(value);

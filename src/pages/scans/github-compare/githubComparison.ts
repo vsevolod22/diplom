@@ -104,6 +104,15 @@ function matchFindings<Finding>(
   return { inBoth, onlyBaseline, onlyCandidate };
 }
 
+export function commonDatabaseDate(baseline: GitHubSourceReport, candidate: GitHubSourceReport) {
+  const before = baseline.vulnerabilities.dbUpdatedAt;
+  const after = candidate.vulnerabilities.dbUpdatedAt;
+  // UTC timestamps may have up to nine fractional digits. Date would discard sub-milliseconds.
+  const normalize = (date: string) =>
+    date.replace(/(?:\.(\d+))?Z$/, (_, digits = '') => `.${digits.padEnd(9, '0')}Z`);
+  return before && after && normalize(before) === normalize(after) ? before : null;
+}
+
 function vulnerabilityCoverageGap(baseline: GitHubSourceReport, candidate: GitHubSourceReport) {
   if (baseline.omittedFiles > 0 || candidate.omittedFiles > 0) {
     return 'В одном из архивов есть пропущенные файлы.';
@@ -115,10 +124,7 @@ function vulnerabilityCoverageGap(baseline: GitHubSourceReport, candidate: GitHu
       report.vulnerabilities.outcome === 'checked',
   );
   if (!bothChecked) return 'Проверка зависимостей или уязвимостей выполнена не полностью.';
-  if (
-    !baseline.vulnerabilities.dbUpdatedAt ||
-    baseline.vulnerabilities.dbUpdatedAt !== candidate.vulnerabilities.dbUpdatedAt
-  ) {
+  if (!commonDatabaseDate(baseline, candidate)) {
     return 'Дата обновления базы уязвимостей различается или неизвестна.';
   }
   return null;

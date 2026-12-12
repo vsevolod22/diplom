@@ -212,7 +212,10 @@ it.each([encodeURIComponent('я'.repeat(129)), 'valid%09text', 'first&q=second']
     expect(searchbox).toHaveValue('');
 
     fireEvent.change(searchbox, { target: { value: 'я'.repeat(129) } });
-    fireEvent.click(screen.getByRole('button', { name: 'Применить' }));
+    const apply = screen.getByRole('button', { name: 'Применить' });
+    apply.focus();
+    fireEvent.click(apply);
+    expect(searchbox).toHaveFocus();
     expect(screen.getByRole('alert')).toHaveTextContent('Введите более короткий поисковый запрос');
     expect(fetch.mock.calls.filter(([path]) => path.startsWith(ENDPOINT))).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Сбросить' }));

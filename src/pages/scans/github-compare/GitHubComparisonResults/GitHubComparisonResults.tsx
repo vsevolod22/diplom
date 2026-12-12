@@ -6,6 +6,7 @@ import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { Alert } from '@/shared/ui/feedback/Alert';
 import { Badge } from '@/shared/ui/feedback/Badge';
 import {
+  commonDatabaseDate,
   compareGitHubStaticFacts,
   compareGitHubVulnerabilities,
   gitHubCommitIdentity,
@@ -107,7 +108,7 @@ function ComparabilityNote({
               <strong>Второй отчёт:</strong> {candidateReasons.join('; ')}.
             </li>
           ) : null}
-          {baselineDb && candidateDb && baselineDb !== candidateDb ? (
+          {baselineDb && candidateDb && !commonDatabaseDate(baseline, candidate) ? (
             <li>
               Разные даты обновления базы уязвимостей: исходный отчёт —{' '}
               <time dateTime={baselineDb}>{baselineDb}</time>; второй —{' '}
@@ -282,10 +283,7 @@ export function GitHubComparisonResults({
   const secrets = compareGitHubStaticFacts(before, after, 'secrets');
   const vulnerabilitiesLimited = vulnerabilities.coverageGap !== null;
   const staticLimited = !configuration.coverageKnown || !secrets.coverageKnown;
-  const commonDb =
-    before.vulnerabilities.dbUpdatedAt === after.vulnerabilities.dbUpdatedAt
-      ? before.vulnerabilities.dbUpdatedAt
-      : null;
+  const commonDb = commonDatabaseDate(before, after);
 
   return (
     <section className="github-scans__report" aria-labelledby="github-compare-results">

@@ -89,8 +89,11 @@ export function scanExecutionLabel(scan: ScanStatus): string {
   const snapshot = scanCheckSnapshot(scan);
   if (snapshot.known && snapshot.resolved === snapshot.requested.length)
     return 'Результаты получены · ожидаем завершения';
-  // Missing outcomes do not establish which check or acquisition step is running.
-  return scan.stage ? scanStageLabel(scan.stage) : 'Проверка продолжается';
+  // A stage can lag behind a saved outcome or belong to a different plan.
+  const stage = scan.stage?.trim();
+  if (snapshot.entries.length && !snapshot.entries.some((item) => item.check === stage && item.outcome === null))
+    return 'Проверка продолжается';
+  return scanStageLabel(stage);
 }
 
 export function scanStageLabel(stage?: string) {

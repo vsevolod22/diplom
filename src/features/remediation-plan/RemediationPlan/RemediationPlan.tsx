@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { hashKey, useQuery, type QueryKey } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { reportSourceTargets, type ReportSourceNavigate } from '@/features/report-sources/navigation';
@@ -7,7 +7,7 @@ import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { coverageLabels, vulnerabilityCoverageLabels } from '@/features/scans/report/coverageLabels';
 import { verifyImageFix } from '@/features/scans/report/model/findingAdvice';
 import { ReportPageSessionExpiryContext } from '@/features/scans/report/pageSession';
-import { scanReasonLabel } from '@/features/scans/scanProgressPresentation';
+import { scanCheckSnapshot, scanReasonLabel } from '@/features/scans/scanProgressPresentation';
 import { isTerminalScanState } from '@/features/scan-status/state';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
@@ -90,7 +90,7 @@ function PackageStep({
   return (
     <>
       <header>
-        <h4>
+        <h4 tabIndex={-1}>
           Пакет <code translate="no">{action.packageName}</code>
         </h4>
         <span className="remediation-plan__badge" data-severity={action.severity}>
@@ -194,7 +194,7 @@ function OtherStep({
     return (
       <>
         <header>
-          <h4>Замените базовый образ с ОС вне поддержки</h4>
+          <h4 tabIndex={-1}>Замените базовый образ с ОС вне поддержки</h4>
         </header>
         <p>
           Проверка отметила окончание поддержки ОС. Выберите поддерживаемую ветку базового образа,
@@ -209,7 +209,7 @@ function OtherStep({
     return (
       <>
         <header>
-          <h4>{advice.title}</h4>
+          <h4 tabIndex={-1}>{advice.title}</h4>
         </header>
         <p>{advice.action}</p>
         <p className="remediation-plan__context">
@@ -230,7 +230,7 @@ function OtherStep({
   return (
     <>
       <header>
-        <h4>Проверьте возможные секреты</h4>
+        <h4 tabIndex={-1}>Проверьте возможные секреты</h4>
         <span className="remediation-plan__badge" data-severity="CRITICAL">
           Сначала
         </span>
@@ -270,6 +270,13 @@ function OtherStep({
   );
 }
 
+function missingCoverage(status: ScanStatus, check: 'vuln' | 'secret' | 'config') {
+  const { requested, entries } = scanCheckSnapshot(status);
+  const outcome = entries.find((entry) => entry.check === check)?.outcome;
+  if (outcome) return outcome === 'checked' ? 'Не хватает подтверждённых данных' : coverageLabels[outcome];
+  return requested.length && !requested.includes(check) ? 'Не запрашивалось' : 'Исход не подтверждён';
+}
+
 function evidenceCoverage(status: ScanStatus, check: 'vuln' | 'secret', evidence: Evidence<unknown>) {
   if (evidence.state === 'complete' || evidence.state === 'limited') {
     return evidence.state === 'limited'
@@ -277,16 +284,19 @@ function evidenceCoverage(status: ScanStatus, check: 'vuln' | 'secret', evidence
       : `Рассмотрено ${evidence.rows.length} из ${evidence.total}`;
   }
   if (evidence.state === 'error') return 'Не удалось подтвердить страницы отчёта';
-  const saved = status.perCheck?.[check];
-  if (saved)
-    return saved.outcome === 'checked' ? 'Не хватает подтверждённых данных' : coverageLabels[saved.outcome];
-  const requested = status.checks ?? (status.check ? [status.check] : []);
-  return requested.length && !requested.includes(check) ? 'Не запрашивалось' : 'Исход не подтверждён';
+  return missingCoverage(status, check);
 }
 
 function PlanContents({ status, transport, demo, scope, onNavigateSource }: RemediationPlanProps) {
   const instance = useId();
   const [visibleCount, setVisibleCount] = useState(ACTIONS_PER_VIEW);
+  const list = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    if (visibleCount > ACTIONS_PER_VIEW) {
+      const firstAdded = list.current?.children.item(visibleCount - ACTIONS_PER_VIEW);
+      firstAdded?.querySelector('h4')?.focus();
+    }
+  }, [visibleCount]);
   const onAccessLost = useContext(ReportPageSessionExpiryContext);
   const report = useQuery({
     queryKey: [...scope, 'remediation-plan', demo, status, instance],
@@ -319,7 +329,7 @@ function PlanContents({ status, transport, demo, scope, onNavigateSource }: Reme
     <>
       {vuln.state === 'complete' ? <ScoreEvidence status={status} rows={vuln.rows} /> : null}
       {actions.length ? (
-        <ol className="remediation-plan__actions">
+        <ol className="remediation-plan__actions" ref={list}>
           {actions.slice(0, visibleCount).map((action) => (
             <li
               key={
@@ -347,7 +357,11 @@ function PlanContents({ status, transport, demo, scope, onNavigateSource }: Reme
           ))}
         </ol>
       ) : (
-        <p>В рассмотренных данных нет находок для плана. Охват проверки указан ниже.</p>
+        <p role="status">
+          {'rows' in vuln || 'rows' in secrets || config?.outcome === 'checked'
+            ? 'В рассмотренных данных нет находок для плана. Охват проверки указан ниже.'
+            : 'Недостаточно данных для плана. Отсутствие находок не подтверждено. Охват проверки указан ниже.'}
+        </p>
       )}
       {actions.length > visibleCount ? (
         <button
@@ -383,7 +397,7 @@ function PlanContents({ status, transport, demo, scope, onNavigateSource }: Reme
                 ? `Рассмотрено ${status.config?.findings.length ?? 0}`
                 : config
                   ? coverageLabels[config.outcome]
-                  : 'Данных нет'}
+                  : missingCoverage(status, 'config')}
             </dd>
           </div>
           {vulnStatus?.outcome === 'checked' || vulnStatus?.os || vulnStatus?.node

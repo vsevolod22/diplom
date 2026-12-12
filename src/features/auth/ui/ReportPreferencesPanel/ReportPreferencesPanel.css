@@ -42,7 +42,7 @@ html[data-theme='light'] .report-preferences {
 }
 
 html[data-theme='light'] .report-preferences select {
-  border-color: var(--ui-line);
+  border-color: #858697;
   border-radius: 10px;
   background: var(--ui-surface);
   color: var(--ui-text);

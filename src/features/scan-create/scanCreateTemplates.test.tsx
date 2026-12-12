@@ -106,6 +106,61 @@ it('clears consent, rechecks eligibility and persists a saved set without launch
   expect(fetcher.mock.calls.some(([path, init]) => path === base && init?.method === 'POST')).toBe(false);
 });
 
+it('clears the empty-check error when a template restores the checks', async () => {
+  vi.stubGlobal('fetch', eligibilityFetcher());
+  mount();
+  fireEvent.click(screen.getByText('Указать адрес вручную'));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Адрес образа в Docker Hub' }), { target: { value: image } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Возможные секреты/ }));
+  fireEvent.submit(screen.getByRole('form', { name: 'Параметры скана' }));
+  await tick();
+  const checks = screen.getByRole('group', { name: '2 Проверки' });
+  expect(checks).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Всё' }));
+  await tick();
+  expect(checks).toHaveAttribute('aria-invalid', 'false');
+  expect(screen.queryByText(/Нужна хотя бы одна проверка/)).toBeNull();
+});
+
+it('counts down the new eligibility limit after a launch cooldown and a template change', async () => {
+  const ready = eligibilityFetcher();
+  let limited = false;
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === base && init?.method === 'POST') {
+      limited = true;
+      return new Response(JSON.stringify({ errorCode: 'SCAN_CAPACITY', retryAfterSeconds: 60 }), {
+        status: 429, headers: { 'Retry-After': '60' },
+      });
+    }
+    if (limited && path === `${base}/images/eligibility`) {
+      return new Response(JSON.stringify({
+        errorCode: 'IMAGE_SEARCH_RATE_LIMITED', limitReason: 'rate', retryAfterSeconds: 5,
+      }), { status: 429, headers: { 'Retry-After': '5' } });
+    }
+    return ready(path, init);
+  }));
+  mount();
+  fireEvent.click(screen.getByText('Указать адрес вручную'));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Адрес образа в Docker Hub' }), { target: { value: image } });
+  await tick(150);
+  const consent = screen.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' });
+  const launch = screen.getByRole('button', { name: 'Запустить проверку' });
+  fireEvent.click(consent);
+  fireEvent.click(launch);
+  await tick();
+  await tick(60_000);
+  const status = screen.getByRole('status', { name: 'Ожидание сервера' });
+  expect(status).toHaveTextContent('Скан не создан. Можно повторить.');
+  fireEvent.click(screen.getByRole('button', { name: 'Всё' }));
+  await tick(150);
+  fireEvent.click(consent);
+  expect(launch).toBeDisabled();
+  expect(status).toHaveTextContent('Слишком много запросов.');
+  await tick(5000);
+  expect(launch).toBeEnabled();
+  expect(status).toHaveTextContent('Можно повторить.');
+});
+
 it('ignores a malformed saved set instead of blocking the checks', async () => {
   localStorage.setItem('oci-vision:v1:user:template-owner:check-template', JSON.stringify(['secret', 'secret', 'config']));
   vi.stubGlobal('fetch', eligibilityFetcher());

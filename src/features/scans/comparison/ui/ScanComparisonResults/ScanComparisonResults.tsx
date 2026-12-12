@@ -102,6 +102,9 @@ export function ScanComparisonResults({
           <h2 id="compare-builds">Сборки A → B</h2>
           {actions}
         </header>
+        {a.status.scanId === b.status.scanId ? (
+          <p role="status">Для A и B выбран один отчёт. Для повторной проверки выберите другой отчёт B.</p>
+        ) : null}
         <div className="scan-compare__columns">
           <ScanPassport side="A" snapshot={a} listPath={listPath} selector={selectors[0]} />
           <ScanPassport side="B" snapshot={b} listPath={listPath} selector={selectors[1]} />

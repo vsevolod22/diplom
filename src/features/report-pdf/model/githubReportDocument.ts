@@ -60,7 +60,9 @@ export function prepareGitHubReport(scan: GitHubScan): ReportDocument {
       ...(vulnerabilities.dbUpdatedAt ? [{ label: 'База уязвимостей', value: `Обновлена ${vulnerabilities.dbUpdatedAt}` }] : []),
     ],
     coverage: [
-      reportCheck('Уязвимости npm', vulnerabilities.outcome, vulnerabilities.findings.length),
+      vulnerabilities.outcome === 'checked' && dependencies.lockfiles.length === 0
+        ? { label: 'Уязвимости npm', result: 'Нет lock-файлов для проверки', tone: 'warning' }
+        : reportCheck('Уязвимости npm', vulnerabilities.outcome, vulnerabilities.findings.length),
       reportCheck('Возможные секреты', secrets.outcome, secrets.findings.length),
       reportCheck('Конфигурация', configuration.outcome, configuration.findings.length),
       reportCheck('Зависимости npm', dependencies.outcome, dependencies.packages.length, true),

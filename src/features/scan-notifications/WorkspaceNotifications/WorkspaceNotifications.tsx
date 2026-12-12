@@ -32,8 +32,14 @@ export function WorkspaceNotifications() {
       if (root !== 'live-scans' || epoch !== generation || owner !== subject) return;
       const data = event.query.state.data;
       if (!data || typeof data !== 'object') return;
-      if (area === 'scan-history' && 'pages' in data && Array.isArray(data.pages)) {
-        receive(data.pages.flatMap((page: { scans: unknown[] }) => page.scans));
+      if (area === 'scan-history' || (area === 'github' && detail === 'list')) {
+        if (!('pages' in data) || !Array.isArray(data.pages)) return;
+        const rows: unknown[] = data.pages.flatMap((page: unknown): unknown[] =>
+          page && typeof page === 'object' && 'scans' in page && Array.isArray(page.scans) ? page.scans : [],
+        );
+        receive(area === 'github'
+          ? rows.map((row) => row && typeof row === 'object' ? { ...row, source: 'github' } : null)
+          : rows);
       } else if (area === 'scan' || area === 'list-pages') {
         receive('scans' in data && Array.isArray(data.scans) ? data.scans : [data]);
       } else if (area === 'github' && detail === 'detail') {

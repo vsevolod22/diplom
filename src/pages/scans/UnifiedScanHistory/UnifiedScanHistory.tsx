@@ -265,18 +265,36 @@ function HistoryFiltersForm({
   const [draft, setDraft] = useState({ locationKey, values: filters, invalidSearch: false });
   const [open, setOpen] = useState(false);
   const filterToggle = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+
+  useLayoutEffect(() => {
+    if (!draft.invalidSearch) return;
+    searchInput.current?.focus();
+    searchInput.current?.scrollIntoView?.({ block: 'center' });
+  }, [draft]);
+
+  useEffect(() => {
+    if (!open) return;
+    function revealFocusedFilter() {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && searchInput.current?.form?.contains(active)) {
+        active.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    window.addEventListener('resize', revealFocusedFilter);
+    return () => window.removeEventListener('resize', revealFocusedFilter);
+  }, [open]);
 
   function collapseFilters() {
-    if (!open) return;
+    if (!open || !filterToggle.current?.offsetParent) return;
     setOpen(false);
-    // Only the compact layout owns the toggle; the desktop panel is always open.
-    if (filterToggle.current?.offsetParent) filterToggle.current.focus({ preventScroll: true });
+    filterToggle.current.focus();
   }
 
   function closeOnEscape(event: KeyboardEvent<HTMLDivElement>) {
     // Selects render their listbox into a portal: React bubbles those key events here,
     // but the target is outside this shell and keeps its own Escape handling.
-    if (!open || event.key !== 'Escape' || event.defaultPrevented) return;
+    if (!open || event.key !== 'Escape' || event.defaultPrevented || !filterToggle.current?.offsetParent) return;
     if (!event.currentTarget.contains(event.target as Node)) return;
     event.preventDefault();
     collapseFilters();
@@ -342,6 +360,15 @@ function HistoryFiltersForm({
             id={formId}
             className="scan-history__filters"
             aria-label="Фильтры проверок"
+            onFocus={() => {
+              // Keep the focused control mounted and visible when zoom switches to compact mode.
+              if (!filterToggle.current?.offsetParent) setOpen(true);
+            }}
+            onBlur={(event) => {
+              if (!filterToggle.current?.offsetParent && !event.currentTarget.contains(event.relatedTarget)) {
+                setOpen(false);
+              }
+            }}
             onSubmit={submitFilters}
             onReset={resetFilters}
           >
@@ -366,6 +393,7 @@ function HistoryFiltersForm({
             <div className="scan-history__field">
               <label htmlFor={`${id}-search`}>Поиск по цели</label>
               <input
+                ref={searchInput}
                 id={`${id}-search`}
                 name="q"
                 type="search"

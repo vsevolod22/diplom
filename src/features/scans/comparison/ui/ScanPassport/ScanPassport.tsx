@@ -54,13 +54,17 @@ export function ScanPassport({
         ) : null}
         <Field label="Платформа">{code(status.platform)}</Field>
         {os ? <Field label="ОС (SBOM)">{`${os.name} ${os.version}`}</Field> : null}
-        {checkTypes.map((check: Check) => (
-          <Field key={check} label={checkNames[check]}>
-            {status.checks && !status.checks.includes(check)
-              ? 'Не запрашивалось'
-              : coverageLabel(status.perCheck?.[check])}
-          </Field>
-        ))}
+        {checkTypes.map((check: Check) => {
+          const item = status.perCheck?.[check];
+          const conflict = item?.outcome === 'checked' && (item.reason !== undefined || item.errorCode != null);
+          return (
+            <Field key={check} label={checkNames[check]}>
+              {status.checks && !status.checks.includes(check)
+                ? 'Не запрашивалось'
+                : conflict ? 'Противоречивые данные проверки' : coverageLabel(item)}
+            </Field>
+          );
+        })}
       </dl>
       <details className="scan-compare__passport-details">
         <summary>Параметры проверки</summary>

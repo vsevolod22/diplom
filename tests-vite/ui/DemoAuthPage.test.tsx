@@ -510,6 +510,8 @@ describe('optional demo account', () => {
     const guide = screen.getByText('Стандарты пароля').closest('.demo-auth__password-guide')!;
     expect(guide).toBeVisible();
     expect(within(guide as HTMLElement).getByRole('status')).toHaveTextContent('Введите пароль');
+    await user.tab();
+    expect(guide).toBeVisible();
     await user.type(password, 'Strong-pass-2026!');
     expect(within(guide as HTMLElement).getByRole('status')).toHaveTextContent('Надёжный пароль');
     const lengthRule = within(guide as HTMLElement)

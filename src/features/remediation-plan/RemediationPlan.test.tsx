@@ -135,6 +135,32 @@ function mount(transport = makeTransport(), viewStatus = status) {
 }
 
 describe('RemediationPlan', () => {
+  it('distinguishes missing evidence from a checked report with no findings', async () => {
+    const transport = makeTransport();
+    mount(transport, await fixtureScanTransport.get('unsupported-demo'));
+    fireEvent.click(screen.getByRole('button', { name: 'Показать план' }));
+    expect(await screen.findByText(/Недостаточно данных для плана/)).toBeDefined();
+    expect(screen.getByText('Не запрашивалось')).toBeDefined();
+    expect(transport.vuln).not.toHaveBeenCalled();
+    expect(transport.results).not.toHaveBeenCalled();
+  });
+
+  it('focuses the first revealed action when the last show-more button disappears', async () => {
+    const rows = Array.from({ length: 10 }, (_, i) => makeFinding(i, { packageName: `pkg-${i}` }));
+    mount(makeTransport(rows), {
+      ...status,
+      perCheck: {
+        ...status.perCheck,
+        vuln: { ...status.perCheck!.vuln!, findingCount: rows.length },
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Показать план' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Показать ещё 5' }));
+    expect(document.activeElement).toBe(screen.getAllByRole('heading', { level: 4 })[5]);
+    fireEvent.click(screen.getByRole('button', { name: 'Показать ещё 2' }));
+    expect(document.activeElement).toBe(screen.getAllByRole('heading', { level: 4 })[10]);
+  });
+
   it('loads on disclosure, ranks concrete actions, and links scrubbed proof and verification', async () => {
     const transport = makeTransport();
     const { onNavigateSource } = mount(transport);

@@ -45,11 +45,12 @@ describe('friendly progress: no invented elapsed-work percentage', () => {
     expect(step('Уязвимости')).toHaveTextContent('Ожидаем результат');
 
     const checkpoint = {
-      ...scan,
+      ...scan, stage: 'secret',
       progress: { ...scan.progress!, outcomes: { secret: 'failed' as const }, resolvedChecks: 1 },
     };
     view.rerender(<ScanProgressPanel scan={checkpoint} />);
     expect(step('Поиск секретов')).toHaveTextContent('Ошибка проверки');
+    expect(screen.getByText('Проверка продолжается')).toBeVisible();
     expect(step('Поиск секретов')).not.toHaveAttribute('data-step-state', 'done');
     expect(timeline.querySelector('[aria-current]')).toBeNull();
     expect(screen.getByRole('progressbar')).not.toHaveAttribute('value');

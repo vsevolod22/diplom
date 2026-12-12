@@ -88,7 +88,9 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
     preview, requestFresh, localEligibility, eligibilityBusy, eligibilityPending, eligibilityAccessError,
     eligibilityError, eligibilityWait, clearPreview, invalidatePreview, consumeReadyPreview, recordAccessDenial,
   } = useCreateEligibility(subject, epoch, demo, resetSubmissionState);
-  const wait = admissionWait ?? eligibilityWait;
+  // Both limits block launch, so the countdown must reach the later deadline.
+  const wait = admissionWait && (!eligibilityWait || admissionWait.until >= eligibilityWait.until)
+    ? admissionWait : eligibilityWait;
   const waitLabel = wait ? {
     admission: 'Скан не создан.',
     capacity: 'Сервис перегружен.',
@@ -281,7 +283,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps {
       if (!identity || identity === canonicalSelected.join(',') ||
         localSelected && !localCheckSets.some(allowed => allowed.join(',') === identity)) return;
       changeChecks();
-      setValue('checks', canonical);
+      setValue('checks', canonical, { shouldValidate: true });
     },
     onConsentChange: event => { ++submissionVersion.current; setConfirmed(event.target.checked); },
   };
