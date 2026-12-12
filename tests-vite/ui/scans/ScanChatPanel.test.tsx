@@ -56,7 +56,9 @@ function mount(api = chatApi(), fetcher: typeof fetch = api.fetcher, onNavigateS
 }
 async function open() {
   await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
-  expect(screen.queryByRole('button', { name: /Обновить историю|Отменить обновление истории|Отменить ожидание чата/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Отменить обновление истории|Отменить ожидание чата/ })).toBeNull();
+  expect(!!screen.queryByRole('button', { name: 'Обновить историю' }))
+    .toBe(!!screen.queryByText('Запрос ещё выполняется. Обновите историю позже.'));
 }
 
 function inspectData(assertions: (dialog: HTMLElement) => void) {
@@ -87,17 +89,47 @@ function send(question = 'Что проверить?') {
   fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: question } });
   fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
 }
-it('recovers a committed answer after an HTML 502 through GETs without repeating the paid POST', async () => {
+it.each(['HTML 502', 'lost connection', 'truncated frame'])('recovers a committed answer after %s through GETs without repeating the paid POST', async fault => {
   const api = chatApi();
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await api.fetcher(input, init);
-    if (String(input).endsWith('/chat')) return new Response('Bad Gateway', { status: 502, headers: { 'content-type': 'text/html' } });
+    if (String(input).endsWith('/chat')) {
+      if (fault === 'lost connection') throw new TypeError('Network error');
+      if (fault === 'truncated frame') return new Response((await response.text()).slice(0, -5), {
+        headers: { 'content-type': 'application/x-ndjson' },
+      });
+      return new Response('Bad Gateway', { status: 502, headers: { 'content-type': 'text/html' } });
+    }
     return response;
   });
   mount(api, fetcher); await open(); send();
   await screen.findByText('Ответ восстановлен из истории без повторной отправки.');
   expect(screen.getByText(/исходную находку/)).toBeVisible();
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('');
+  expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(1);
+});
+
+it.each([false, true])('reconciles a failed verification GET without clearing a newer draft: %s', async edited => {
+  const api = chatApi();
+  let loseVerification = false;
+  const fetcher: typeof fetch = async (input, init) => {
+    if (loseVerification && String(input).endsWith('/history')) {
+      loseVerification = false;
+      throw new TypeError('offline');
+    }
+    const result = await api.fetcher(input, init);
+    if (init?.method === 'POST') loseVerification = true;
+    return result;
+  };
+  mount(api, fetcher);
+  await open();
+  send();
+  const retry = await screen.findByRole('button', { name: 'Повторить загрузку' });
+  const input = screen.getByLabelText('Вопрос чату');
+  if (edited) fireEvent.change(input, { target: { value: 'Новый черновик' } });
+  fireEvent.click(retry);
+  await screen.findByText('Ответ восстановлен из истории без повторной отправки.');
+  expect(input).toHaveValue(edited ? 'Новый черновик' : '');
   expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(1);
 });
 
@@ -842,6 +874,11 @@ it('persisted pending state prevents overlapping chat/decision and is not polled
   const count = api.requests.length;
   await act(async () => {});
   expect(api.requests).toHaveLength(count);
+  api.head = { ...api.head, revision: 2, pending: null,
+    turns: api.head.turns.map(turn => ({ ...turn, state: 'cancelled' as const })) };
+  fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
+  await screen.findByRole('heading', { name: 'Вопрос · отменён' });
+  expect(api.requests.slice(count).every(r => r.init.method === 'GET')).toBe(true);
 });
 it('policy change after completion withholds publication but recovers committed history through error-only GET retry', async () => {
   const api = chatApi();

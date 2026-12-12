@@ -144,7 +144,7 @@ it('authoritative pending is distinct, blocks mutation and never auto-resends on
   expect(send()).toBeDisabled();
   fireEvent.focus(window);
   fireEvent(window, new Event('online'));
-  expect(screen.queryByRole('button', { name: 'Обновить историю' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Обновить историю' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: /Отменить обновление|Остановить/ })).toBeNull();
   reconnect();
   await ready();
@@ -224,8 +224,7 @@ it('stale prior terminal retry action cannot dispatch or replace a draft during 
   const gate = deferred<typeof context>();
   vi.spyOn(client, 'context').mockImplementationOnce(() => gate.promise);
   reconnect();
-  expect(screen.getByRole('button', { name: 'Подготовить повтор вопроса' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Подготовить повтор вопроса' }));
+  expect(screen.queryByRole('button', { name: 'Подготовить повтор вопроса' })).toBeNull();
   expect(input()).toHaveValue(DRAFT);
   expect(send()).toBeDisabled();
   noPosts(api);

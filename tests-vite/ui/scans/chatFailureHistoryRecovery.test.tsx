@@ -183,6 +183,9 @@ it.each([
   expect(screen.getByText(previousAnswer)).toBeVisible();
   expect(screen.getByText(question, { selector: ':not(textarea)' })).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Вопрос · ошибка' })).toBeVisible();
+  const facts = screen.getByText(/^Находки отчёта без ИИ/);
+  fireEvent.click(facts);
+  expect(facts.parentElement).toHaveTextContent('Секреты:');
   expect(await findErrorToast()).toHaveTextContent(originalError);
   expect(screen.queryByText(/Ответ восстановлен из истории/)).not.toBeInTheDocument();
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue(question);

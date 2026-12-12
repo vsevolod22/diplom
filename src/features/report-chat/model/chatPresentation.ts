@@ -30,6 +30,8 @@ export function chatErrorMessage(error: unknown, operation: ChatOperation = 'cha
   }
   if (['TIMEOUT', 'ABORTED', 'LLM_REQUEST_ABORTED', 'LLM_PROVIDER_TIMEOUT'].includes(code))
     return 'Ожидание остановлено. Ответ ещё может сохраниться — обновите историю перед повтором.';
+  if (code === 'DELIVERY')
+    return 'Соединение прервалось. Запрос мог быть учтён. Обновите историю перед повтором.';
   if (['LLM_QUOTA_EXCEEDED', 'LLM_BUDGET_EXCEEDED', 'LLM_CAPACITY'].includes(code))
     return 'Достигнут лимит запросов. Попробуйте позже.';
   if (code === 'LLM_HISTORY_CAPACITY')
@@ -40,7 +42,7 @@ export function chatErrorMessage(error: unknown, operation: ChatOperation = 'cha
   if (code === 'LLM_PROVIDER_RATE_LIMITED') return 'Сервис ответов занят. Попробуйте позже.';
   if (code === 'LLM_PROVIDER_AUTH_FAILED') return 'Чат временно недоступен. Обратитесь к оператору.';
   if (['LLM_PROVIDER_UNAVAILABLE', 'LLM_UNAVAILABLE'].includes(code))
-    return 'Сервис ответов недоступен.';
+    return 'Сервис ответов недоступен. Запрос мог быть учтён. Автоматического повтора нет.';
   if (code === 'LLM_HISTORY_UNAVAILABLE') return 'История временно недоступна. Попробуйте позже.';
   if (['LLM_REPORT_UNAVAILABLE', 'REPORT_UNAVAILABLE'].includes(code))
     return 'Отчёт недоступен для чата. Проверьте права доступа.';

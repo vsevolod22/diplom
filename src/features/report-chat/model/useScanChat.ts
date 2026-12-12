@@ -53,6 +53,8 @@ export function useScanChat({ status, transport, client: providedClient, visible
   const [feedback, setFeedback] = useState<ChatFeedback | null>(null);
   const [receipt, setReceipt] = useState<Extract<ChatResult, { reply: unknown }>['usage'] | null>(null);
   const request = useRef<{ controller: AbortController; kind: Operation; sentMutationId?: string } | null>(null);
+  // Survives a lost POST response or a failed verification GET, but never a session change.
+  const submittedChat = useRef<{ mutationId: string; question: string; context: ChatContext } | null>(null);
   const generation = useRef(0);
   const questionInput = useRef<HTMLElement | null>(null);
   const chatContent = useRef<HTMLDivElement | null>(null);
@@ -222,6 +224,12 @@ export function useScanChat({ status, transport, client: providedClient, visible
           if (error instanceof ChatConsentError && error.status === 409) {
             recheckConsent();
             setMessage('Согласие изменилось. Вопрос не отправлен.');
+          } else if (error instanceof ChatConsentError && error.code === 'request-failed' &&
+              (error.status === undefined || error.status >= 500)) {
+            // A lost PUT response can hide a committed grant. Read it again;
+            // never repeat the write or use the draft as a send intent.
+            recheckConsent();
+            setFeedback({ message: 'Проверяем, сохранилось ли согласие. Вопрос не отправлен.', tone: 'status' });
           } else if (consentKey && activeConsent && 'grantRevision' in activeConsent) {
             setConsent({ key: consentKey, checkRevision: activeConsent.checkRevision,
               status: 'save-error', grantRevision: activeConsent.grantRevision });
@@ -295,6 +303,18 @@ export function useScanChat({ status, transport, client: providedClient, visible
       publish(() => {
         setSnapshot(next);
         setSelectedIds(ids => retainedDecisionSources(previous, next, ids));
+        const attempt = submittedChat.current;
+        if (attempt) {
+          const turn = next.history.turns.find(t => t.mutationId === attempt.mutationId);
+          if (turn?.state === 'completed' && turn.question === attempt.question &&
+              sameChatBinding(turn.report, attempt.context) && policyFence(next.context) === policyFence(attempt.context) &&
+              next.history.epoch === attempt.context.epoch && next.history.revision >= attempt.context.revision + 2 &&
+              verifiedChatSources(turn.reply, next.sources)) {
+            setQuestion(draft => draft === attempt.question ? '' : draft);
+            setFeedback({ message: 'Ответ восстановлен из истории без повторной отправки.', tone: 'status' });
+          }
+          if (turn && turn.state !== 'pending') submittedChat.current = null;
+        }
         if (preserveNotice) {
           setFeedback(currentFeedback =>
             currentFeedback?.interruptedMutationId &&
@@ -332,6 +352,7 @@ export function useScanChat({ status, transport, client: providedClient, visible
     const unsubscribePreferences = subscribeReportPreferences(preferencesChanged);
     const unsubscribe = subscribeScanSession(() => {
       invalidate();
+      submittedChat.current = null;
       setSnapshot(null);
       setReadiness(null);
       setReceipt(null);
@@ -466,7 +487,7 @@ export function useScanChat({ status, transport, client: providedClient, visible
           if (needsSavedConsent && ['LLM_CONSENT_REQUIRED', 'ACCESS'].includes(error.code))
             throw new ChatError('CHAT_AUTHORIZATION_CHANGED');
           const deliveryFailure = ['DELIVERY', 'TIMEOUT'].includes(error.code);
-          const terminalFailure = ['LLM_UNAVAILABLE', 'LLM_PROVIDER_UNAVAILABLE', 'LLM_INVALID_RESPONSE',
+          const terminalFailure = ['LLM_UNAVAILABLE', 'LLM_PROVIDER_UNAVAILABLE', 'LLM_INVALID_RESPONSE', 'LLM_REQUEST_ABORTED',
             'LLM_PROVIDER_TIMEOUT', 'LLM_PROVIDER_RATE_LIMITED', 'LLM_PROVIDER_AUTH_FAILED'].includes(error.code);
           const contextRejected = error.code === 'LLM_CONTEXT_LIMIT';
           if (!deliveryFailure && !terminalFailure && !contextRejected) throw error;
@@ -488,7 +509,7 @@ export function useScanChat({ status, transport, client: providedClient, visible
             recovered.history.epoch !== before.epoch || recovered.history.revision !== before.revision + 2 ||
             !saved || saved.question !== value || !sameChatBinding(saved.report, before)) throw error;
           if (terminalFailure) {
-            if (saved.state !== 'failed') throw error;
+            if (saved.state !== 'failed' && saved.state !== 'cancelled') throw error;
             publish(() => {
               setSnapshot(recovered);
               setSelectedIds(previous => retainedDecisionSources(accepted, recovered, previous));
@@ -507,9 +528,15 @@ export function useScanChat({ status, transport, client: providedClient, visible
         }
       };
       showPhase('answering');
-      if (kind === 'chat' && request.current?.controller.signal === signal) request.current.sentMutationId = mutationId;
+      if (kind === 'chat' && request.current?.controller.signal === signal) {
+        request.current.sentMutationId = mutationId;
+        submittedChat.current = { mutationId, question: value, context: before };
+      }
       const result = await send();
-      if (!result) return;
+      if (!result) {
+        if (submittedChat.current?.mutationId === mutationId) submittedChat.current = null;
+        return;
+      }
       if (signal.aborted || !current()) throw new ChatError('STALE');
       if (
         'reply' in result &&
@@ -546,7 +573,10 @@ export function useScanChat({ status, transport, client: providedClient, visible
       publish(() => {
         setSnapshot(next);
         setSelectedIds(ids => kind === 'decision' ? [] : retainedDecisionSources(accepted, next, ids));
-        if (kind === 'chat') setQuestion('');
+        if (kind === 'chat') {
+          submittedChat.current = null;
+          setQuestion('');
+        }
         else setDecision('');
         if ('reply' in result) setReceipt(result.usage);
         if ('duplicate' in result) setFeedback({ message: 'Запрос уже зарегистрирован. История обновлена.', tone: 'status' });

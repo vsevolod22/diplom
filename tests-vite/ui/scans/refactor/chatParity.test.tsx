@@ -289,6 +289,9 @@ it('keeps retry draft-only and focus stable, preserves scroll opt-out and follow
   fireEvent.change(editor, { target: { value: 'Локальный черновик' } });
   expect(content.scrollTop).toBe(100);
   const reads = [...fixture.trace];
+  expect(screen.queryByRole('button', { name: 'Подготовить повтор вопроса' })).toBeNull();
+  expect(editor).toHaveValue('Локальный черновик');
+  fireEvent.change(editor, { target: { value: '' } });
   const retry = screen.getByRole('button', { name: 'Подготовить повтор вопроса' });
   const send = screen.getByRole('button', { name: 'Отправить вопрос' });
   expect(retry).toHaveAccessibleDescription('Вернуть черновик без отправки.');

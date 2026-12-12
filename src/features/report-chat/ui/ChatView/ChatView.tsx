@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { ArrowUp, MessageCircle } from 'lucide-react';
-import { validChatText } from '@/shared/api/scans/llmChatContract';
+import { sameChatBinding, validChatText } from '@/shared/api/scans/llmChatContract';
 
 import { utf8Bytes } from '@/shared/api/scans/vulnAdvisory';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
@@ -20,7 +20,7 @@ import { clarifyCitedPackageNames } from '@/features/report-sources';
 import { chatAnswerText } from '../../model/chatAnswerText';
 import { SCAN_CHAT_INPUT_BYTE_LIMIT } from '../../model/scanChatInputFeedback';
 import { questionDrafts } from '../../model/questionDrafts';
-import { coverageLabel, coverageReason, readinessMessages } from '../../model/chatPresentation';
+import { checkLabels, coverageLabel, coverageReason, readinessMessages, sourceLabel } from '../../model/chatPresentation';
 import { ChatConsentDetails, ChatConsentPrompt, ChatSendTerms } from '../ChatConsentPrompt/ChatConsentPrompt';
 import { ChatSourceList } from '../ChatSourceList/ChatSourceList';
 import type { useScanChat } from '../../model/useScanChat';
@@ -137,6 +137,7 @@ export function ChatView({
         {feedback?.tone === 'status' ? <p role="status">{feedback.message}</p> : null}
         {feedback?.tone === 'error' && !snapshot && !pending ? (
           <div className="scan-chat-feedback">
+            <p>{feedback.message}</p>
             <Button type="button" variant="secondary" disabled={!current()} onClick={refresh}>
               Повторить загрузку
             </Button>
@@ -164,7 +165,7 @@ export function ChatView({
               </div>
             ) : null}
             <div className="scan-chat-conversation" aria-label="Переписка">
-              {snapshot.history.turns.map((turn) => {
+              {snapshot.history.turns.map((turn, index) => {
                 const replyText =
                   turn.state === 'completed'
                     ? clarifyCitedPackageNames(
@@ -217,9 +218,25 @@ export function ChatView({
                         <p>
                           {turn.state === 'pending'
                             ? 'Запрос ещё выполняется. Обновите историю позже.'
-                            : 'Ответ не подтверждён.'}
+                            : 'Ответ не подтверждён. Запрос мог быть учтён. Повторная отправка — новый запрос.'}
                         </p>
-                        {turn.state !== 'pending' && question !== turn.question ? (
+                        {turn.state !== 'pending' && index === snapshot.history.turns.length - 1 &&
+                          sameChatBinding(turn.report, context) && snapshot.sources.length > 0 ? (
+                          <details className="scan-chat-facts">
+                            <summary>Находки отчёта без ИИ ({snapshot.sources.length})</summary>
+                            <ul>
+                              {snapshot.sources.slice(0, 3).map(source => (
+                                <li key={source.findingId}>{checkLabels[source.check]}: {sourceLabel(source.label)}</li>
+                              ))}
+                            </ul>
+                            {snapshot.sources.length > 3 ? <small>Показаны первые три находки. Остальные — в отчёте.</small> : null}
+                          </details>
+                        ) : null}
+                        {turn.state === 'pending' ? (
+                          <Button type="button" variant="secondary" disabled={pending || !current()} onClick={refresh}>
+                            Обновить историю
+                          </Button>
+                        ) : !question ? (
                           <Button
                             type="button"
                             variant="secondary"
@@ -233,7 +250,7 @@ export function ChatView({
                             Подготовить повтор вопроса
                           </Button>
                         ) : null}
-                        {turn.state !== 'pending' && question !== turn.question ? (
+                        {turn.state !== 'pending' && !question ? (
                           <small id={`chat-draft-${turn.id}`} className="scan-chat-sr-only">
                             Вернуть черновик без отправки.
                           </small>

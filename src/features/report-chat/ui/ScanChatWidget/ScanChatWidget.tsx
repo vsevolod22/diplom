@@ -15,12 +15,14 @@ type Props = Omit<ComponentProps<typeof ScanChatPanel>, 'visible'> & {
 
 export function ScanChatWidget({ controlRef, lazy = false, ...props }: Props) {
   const [open, setOpen] = useState(false);
+  const [openedOnce, setOpenedOnce] = useState(false);
 
   const id = useId();
   const closeWindow = useCallback(() => setOpen(false), []);
   function openFrom(opener?: HTMLElement) {
     if (open) return;
     prepareOpen(opener);
+    setOpenedOnce(true);
     setOpen(true);
   }
   useImperativeHandle(controlRef, () => ({ open: openFrom }));
@@ -46,7 +48,7 @@ export function ScanChatWidget({ controlRef, lazy = false, ...props }: Props) {
             }}><Minus size={21} aria-hidden="true" /></button>
           </header>
           <div className="scan-chat-widget__body">
-            {lazy && !open ? null : (
+            {lazy && !openedOnce ? null : (
               <ScanChatPanel {...props} visible={open} onNavigateSource={props.onNavigateSource ? category => {
                 const navigated = props.onNavigateSource?.(category) ?? false;
                 if (navigated) {

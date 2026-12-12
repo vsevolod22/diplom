@@ -135,6 +135,14 @@ export function createChatClient(session = scanSession(), fetcher: typeof fetch 
       controller.signal.addEventListener('abort', stop, { once: true });
       if (controller.signal.aborted) stop();
     });
+    // Only transport failures qualify for recovery from independent history.
+    // Never treat rejected bindings, malformed frames or invalid receipts as a network error.
+    const networkFailure = (error: unknown): never => {
+      if (!current()) throw new ChatError('SESSION');
+      if (controller.signal.aborted) throw new ChatError(timedOut ? 'TIMEOUT' : 'ABORTED');
+      if (framing && error instanceof TypeError) throw new ChatError('DELIVERY');
+      throw error;
+    };
     const operation = async () => {
       if (controller.signal.aborted) throw new ChatError('ABORTED');
       const response = await fetcher(`${basePath}/${scanId}/llm/${endpoint}`, {
@@ -147,7 +155,7 @@ export function createChatClient(session = scanSession(), fetcher: typeof fetch 
           : undefined,
         body: body ? JSON.stringify(body) : undefined,
         signal: controller.signal,
-      });
+      }).catch(networkFailure);
       if (
         !current() ||
         controller.signal.aborted ||
@@ -194,7 +202,7 @@ export function createChatClient(session = scanSession(), fetcher: typeof fetch 
       let lineSize = 0,
         size = 0;
       for (;;) {
-        const part = await reader.read();
+        const part = await reader.read().catch(networkFailure);
         if (!current() || controller.signal.aborted) throw new ChatError('STALE');
         if (part.done) break;
         size += part.value.byteLength;
@@ -218,7 +226,7 @@ export function createChatClient(session = scanSession(), fetcher: typeof fetch 
       }
       if (length !== null && Number(length) !== size) throw new ChatError('INVALID');
       if (frames) {
-        if (lineSize) throw new ChatError('INVALID');
+        if (lineSize) throw new ChatError('DELIVERY');
         const value = frames.finish();
         if ('errorCode' in value) throw new ChatError(value.errorCode, value.providerFailure);
         return value;

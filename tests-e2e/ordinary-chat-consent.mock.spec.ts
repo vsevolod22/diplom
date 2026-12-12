@@ -394,7 +394,7 @@ for (const paidModel of [null, MODULEAPI_MODEL, MODULEAPI_LUNA_MODEL] as const) 
       await send.click();
       await expect(outgoing.getByText(question, { exact: true })).toBeVisible();
       await expect(sendStatus).toBeVisible();
-      await expect(sendStatus).toHaveText('ИИ готовит ответ');
+      await expect(sendStatus).toHaveText('Проверяем доступ к чату…');
       await expect(typingDots).toHaveCount(3);
       await expect(typingDots.first()).toBeVisible();
       await expect(typingDots.first()).toHaveCSS('animation-name', 'none');

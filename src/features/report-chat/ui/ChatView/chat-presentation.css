@@ -338,6 +338,21 @@
   font-size: 13px;
   line-height: 1.5;
 }
+.scan-a1__chat .scan-chat-facts {
+  flex-basis: 100%;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.scan-a1__chat .scan-chat-facts summary {
+  padding-block: 6px;
+  cursor: pointer;
+}
+.scan-a1__chat .scan-chat-facts summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 .scan-a1__chat .scan-chat-turn-status button {
   min-height: 44px;
   padding: 8px 12px;

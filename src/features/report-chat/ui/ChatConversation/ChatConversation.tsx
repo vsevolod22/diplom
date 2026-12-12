@@ -28,7 +28,7 @@ export function ChatThinking({ phase }: { phase: ChatRequestPhase }) {
           <TypingIndicator content="" />
         </span>
       )}
-      <span>{isVerifying ? 'Сверяем переписку…' : 'ИИ готовит ответ'}</span>
+      <span>{isVerifying ? 'Сверяем переписку…' : phase === 'checking' ? 'Проверяем доступ к чату…' : 'ИИ готовит ответ'}</span>
     </div>
   );
 }

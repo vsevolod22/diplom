@@ -318,6 +318,23 @@ it.each([
   expect(api.post).not.toHaveBeenCalled();
 });
 
+it('reads back a committed grant after the PUT connection drops without a second write or a chat POST', async () => {
+  const api = setup();
+  api.save.mockImplementationOnce(next => {
+    api.setConsent({ ...next, revision: nextGrant });
+    throw new TypeError('connection closed');
+  });
+  await fillDraft();
+  await screen.findByRole('checkbox');
+  fireEvent.click(checkbox());
+  fireEvent.click(acceptButton());
+  await waitFor(() => expect(sendButton()).toBeEnabled());
+  expect(input()).toHaveValue(draft);
+  expect(api.save).toHaveBeenCalledTimes(1);
+  expect(api.read).toHaveBeenCalledTimes(2);
+  expect(api.post).not.toHaveBeenCalled();
+});
+
 it('does not accept a mismatched save response or resend a draft', async () => {
   const api = setup();
   api.save.mockReturnValueOnce(json({ subject: owner, policyVersion: nextPolicy, revision: nextGrant }));

@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import './mockChatEditor';
 import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -138,6 +139,20 @@ it('opens a GitHub full-report chat with source binding and source consent seman
   expect(calls).toContain(`/api/v1/browser/github-scans/${scanId}/llm/chat/context`);
   expect(calls).toContain(`/api/v1/browser/github-scans/${scanId}/llm/history`);
   expect(calls.some(path => path.endsWith('/llm/chat'))).toBe(false);
+});
+
+it('loads GitHub history lazily once and keeps the draft across minimize and reopen', async () => {
+  render(<GitHubReportChat scan={scan} report={report} />);
+  expect(fetch).not.toHaveBeenCalled();
+  const open = screen.getByRole('button', { name: 'Открыть чат по отчёту' });
+  fireEvent.click(open);
+  const input = await screen.findByLabelText('Вопрос чату');
+  fireEvent.change(input, { target: { value: 'Проверить версию' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Свернуть чат' }));
+  fireEvent.click(open);
+  expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Проверить версию');
+  await screen.findByText('Сообщений пока нет');
+  expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/history'))).toHaveLength(1);
 });
 
 it('explains empty evidence before requesting consent or sending a paid question', async () => {
