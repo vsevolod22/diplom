@@ -71,6 +71,9 @@ describe('HomePage', () => {
     const example = within(screen.getByRole('region', { name: /Проверка до сборки/i }));
     expect(example.getByText('compose.yaml')).toBeVisible();
     expect(example.getByRole('mark')).toHaveTextContent('privileged: true');
+    expect(example.getByText(/все возможности ядра и все устройства/)).toBeVisible();
+    expect(example.getByText(/Если nginx только раздаёт статические файлы/).closest('p'))
+      .toHaveTextContent('через devices');
     expect(example.getByRole('link', { name: 'Проверить коммит' })).toHaveAttribute('href', '/scans/github');
     const faq = within(screen.getByRole('region', { name: 'Вопросы о проверке' }));
     expect(faq.getByText(/Укажите ссылку на коммит публичного репозитория/)).toBeInTheDocument();
@@ -105,6 +108,10 @@ describe('HomePage', () => {
       'Как ключ попадает в образ?',
     );
     expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent(/COPY \. \..*\.env/);
+    expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent(
+      'Секрет попадает в образ, если он оказался в контексте сборки',
+    );
+    expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent('.dockerignore');
     expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
     expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveAccessibleDescription(
       'Схема: возможный секрет',

@@ -16,7 +16,6 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
             <span className="home__text-line">В ОБРАЗЕ</span>
           </HomeTextReveal>
         </div>
-        <p>Выберите нужные проверки для публичного образа Docker Hub. Поддерживаем Linux amd64.</p>
       </div>
       <div className="home__features">
         <article className="home__feature home__feature--lime">
