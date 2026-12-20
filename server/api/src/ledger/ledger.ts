@@ -594,14 +594,16 @@ type ClaimRow = {
   attempts: number;
 };
 
-export function parallelArchiveCandidate(row: ClaimRow, digest: string): boolean {
+export function parallelArchiveCandidate(row: ClaimRow): boolean {
+  const checks = canonicalChecks(row.checks);
+
   return (
     row.scope === 'image' &&
     row.registry === 'registry-1.docker.io' &&
     row.platform === 'linux/amd64' &&
-    /^sha256:[a-f0-9]{64}$/.test(digest) &&
-    row.digest === digest &&
-    canonicalChecks(row.checks)?.includes('vuln') === true
+    /^sha256:[a-f0-9]{64}$/.test(row.digest) &&
+    !!checks &&
+    (row.repository !== 'library/alpine' || checks.includes('vuln'))
   );
 }
 
@@ -1279,7 +1281,7 @@ export class ScanLedger {
     now = Date.now(),
     leaseMs = 60_000,
     archiveLeaseMs?: number,
-    requiredHeadScope?: typeof GITHUB_SCAN_SCOPE | { readonly publicArchiveDigest: string },
+    requiredHeadScope?: typeof GITHUB_SCAN_SCOPE | 'public-archive',
     publicImagePolicy = false,
   ): Job | undefined {
     if (
@@ -1302,17 +1304,14 @@ export class ScanLedger {
 
       // Check the head inside the same transaction. A GitHub batch cannot skip
       // an older image or acquire its lease before the scanner is available.
-      if (!row || (typeof requiredHeadScope === 'string' && row.scope !== requiredHeadScope)) {
+      if (!row || (requiredHeadScope === GITHUB_SCAN_SCOPE && row.scope !== requiredHeadScope)) {
         return undefined;
       }
 
-      // Only a pinned, operator-sized image using the isolated archive runner can
-      // join a batch. Never lease (or skip over) an incompatible FIFO head.
+      // Never lease (or skip over) an incompatible FIFO head.
       if (
-        typeof requiredHeadScope === 'object' &&
-        (!publicImagePolicy ||
-          !parallelArchiveCandidate(row, requiredHeadScope.publicArchiveDigest) ||
-          this.executionProfile(row.scanId))
+        requiredHeadScope === 'public-archive' &&
+        (!publicImagePolicy || !parallelArchiveCandidate(row) || this.executionProfile(row.scanId))
       ) {
         return undefined;
       }

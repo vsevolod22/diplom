@@ -1,9 +1,6 @@
 # Last overlay for an already provisioned oci-vision VPS. Never initialize new data.
 services:
   worker:
-    environment:
-      # Small, pinned linux/amd64 Alpine 3.22 manifest. Empty disables batching.
-      SCAN_PUBLIC_PARALLEL_DIGEST: ${SCAN_PUBLIC_PARALLEL_DIGEST-sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63}
     volumes:
       - type: bind
         source: /opt/oci-vision/resources/trivy/java-db

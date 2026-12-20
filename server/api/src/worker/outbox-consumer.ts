@@ -27,7 +27,7 @@ type Options = {
   configLoader?: ConfigLoader;
   archivePolicy?: 'local' | 'proof';
   publicImagePolicy?: boolean;
-  parallelArchiveDigest?: string;
+  imageConcurrency?: number;
   vuln?: Omit<VulnScanOptions, 'timeoutMs' | 'signal'>;
 };
 type Check = CombinedOutcome['check'] | 'config';
@@ -80,7 +80,7 @@ export async function consumeOne(
   }
 
   const leaseMs = 3 * options.timeoutMs + 27_000;
-  const digest = options.parallelArchiveDigest;
+  const concurrency = options.imageConcurrency ?? 1;
   const first = ledger.claim(now, leaseMs, 627_000, undefined, options.publicImagePolicy);
 
   if (!first) {
@@ -96,29 +96,43 @@ export async function consumeOne(
     options.publicImagePolicy &&
     !options.archivePolicy &&
     !first.executionProfile &&
-    digest &&
-    parallelArchiveCandidate(first, digest)
+    Number.isInteger(concurrency) &&
+    concurrency > 1 &&
+    concurrency <= 5 &&
+    parallelArchiveCandidate(first)
   ) {
-    // Start work immediately. Allow slightly staggered HTTP completions to join
-    // without holding the first job back or claiming a sixth lease.
+    // Keep slots available throughout the scan. Stop claiming on shutdown or
+    // failure and drain every outstanding lease before closing the ledger.
     const failures: unknown[] = [];
-    const track = (job: Job) =>
-      run(job).catch((error: unknown) => {
-        failures.push(error);
-      });
-    const batch = [track(first)];
+    const active = new Set<Promise<void>>();
+    const start = (job: Job) => {
+      const task = run(job)
+        .then(() => undefined, (error: unknown) => {
+          failures.push(error);
+        })
+        .finally(() => {
+          active.delete(task);
+        });
+      active.add(task);
+    };
+    start(first);
     try {
-      for (let i = 0; i < 20 && batch.length < 5 && !failures.length && !options.signal?.aborted; i++) {
-        const next = ledger.claim(Date.now(), leaseMs, 627_000, { publicArchiveDigest: digest }, true);
+      while (active.size && !failures.length && !options.signal?.aborted) {
+        if (active.size === concurrency) {
+          await Promise.race(active);
+          continue;
+        }
+
+        const next = ledger.claim(Date.now(), leaseMs, 627_000, 'public-archive', true);
 
         if (next) {
-          batch.push(track(next));
+          start(next);
         } else {
-          await delay(100);
+          await delay(300);
         }
       }
     } finally {
-      await Promise.all(batch);
+      await Promise.all(active);
     }
 
     if (failures.length) {

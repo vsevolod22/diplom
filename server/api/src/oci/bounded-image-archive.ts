@@ -23,9 +23,12 @@ import {
   type PublicImageTarget,
 } from './public-image-policy.js';
 import { ArchiveAttemptBudget } from './archive-budget.js';
+import { ArchiveCapacity } from './archive-capacity.js';
 import { decodePublicLayer } from './public-layer-decoder.js';
 import { publicLayerEncoding } from './public-image-policy.js';
 import { imageFailureDetail } from './image-failure.js';
+
+const publicCapacity = new ArchiveCapacity();
 
 export const NGINX_ARCHIVE_TARGET = Object.freeze({
   registry: 'registry-1.docker.io',
@@ -280,7 +283,14 @@ export async function prepareBoundedImageArchive(
   }
   const directory = `${root}/${randomUUID()}`;
   await mkdir(directory, { mode: 0o700 });
-  const cleanup = () => rm(directory, { recursive: true, force: true });
+  let release: (() => void) | undefined;
+  const cleanup = async () => {
+    try {
+      await rm(directory, { recursive: true, force: true });
+    } finally {
+      release?.();
+    }
+  };
   const budget = new ArchiveAttemptBudget(undefined, profile);
   let stickyFailure = false;
   let active:
@@ -416,6 +426,12 @@ export async function prepareBoundedImageArchive(
       diffIds.some((value) => typeof value !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(value))
     ) {
       fail();
+    }
+
+    if (profile === PUBLIC_IMAGE_PROFILE) {
+      const compressedBytes = candidate.layers.reduce((total, layer) => total + layer.size, 0);
+      release = await publicCapacity.acquire(compressedBytes, signal);
+      signal.throwIfAborted();
     }
 
     const tarBudget: TarBudget = { bytes: 0, entries: 0, paxRecords: 0 };

@@ -240,7 +240,7 @@ export async function runWorker(
           vuln,
           archivePolicy,
           publicImagePolicy,
-          parallelArchiveDigest: publicImagePolicy ? process.env.SCAN_PUBLIC_PARALLEL_DIGEST : undefined,
+          imageConcurrency: publicImagePolicy ? Number(process.env.SCAN_PUBLIC_WORKERS ?? 1) : 1,
           signal: controller.signal,
         });
       }

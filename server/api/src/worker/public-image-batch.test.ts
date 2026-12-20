@@ -4,15 +4,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { ScanLedger } from '../ledger/ledger.js';
+import { ArchiveCapacity } from '../oci/archive-capacity.js';
 import { consumeOne } from './outbox-consumer.js';
 import { publicReport, publicTarget } from './public-image-test-fixtures.js';
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'public-batch-'));
   const ledger = new ScanLedger(join(dir, 'ledger.sqlite'));
-  const enqueue = (subject: string, checks = '["secret","vuln"]') => {
+  const enqueue = (
+    subject: string,
+    checks = '["secret","vuln"]',
+    repository: string = publicTarget.repository,
+  ) => {
     const { scanId } = ledger.enqueue({
       ...publicTarget,
+      repository,
       subject,
       idempotencyKey: `batch-${subject}`,
       scope: 'image',
@@ -42,7 +48,7 @@ test('five public archive runners overlap with separate leases; sixth stays queu
   const signals = new Set<AbortSignal>();
   const batch = consumeOne(
     f.ledger,
-    { timeoutMs: 1000, dbDir: '/unused', publicImagePolicy: true, parallelArchiveDigest: publicTarget.digest },
+    { timeoutMs: 1000, dbDir: '/unused', publicImagePolicy: true, imageConcurrency: 5 },
     undefined,
     Date.now(),
     undefined,
@@ -70,19 +76,48 @@ test('five public archive runners overlap with separate leases; sixth stays queu
   }
 });
 
-test('a parallel lease cannot skip a different digest or select a non-archive job', () => {
+test('large images have exclusive scratch access and abort unblocks the next waiter', async () => {
+  const capacity = new ArchiveCapacity();
+  const signal = new AbortController().signal;
+  const slots = await Promise.all(Array.from({ length: 5 }, () => capacity.acquire(1000, signal)));
+  const order: string[] = [];
+  const large = capacity.acquire(33 * 1024 ** 2, signal).then((release) => {
+    order.push('large');
+
+    return release;
+  });
+  const small = capacity.acquire(1000, signal).then((release) => {
+    order.push('small');
+
+    return release;
+  });
+  slots.slice(1).forEach((release) => release());
+  await Promise.resolve();
+  assert.deepEqual(order, []);
+  slots[0]();
+  const releaseLarge = await large;
+  assert.deepEqual(order, ['large']);
+  releaseLarge();
+  const releaseSmall = await small;
+  const controller = new AbortController();
+  const waiting = capacity.acquire(64 * 1024 ** 2, controller.signal);
+  const next = capacity.acquire(1000, signal);
+  controller.abort();
+  await assert.rejects(waiting, { name: 'AbortError' });
+  (await next)();
+  releaseSmall();
+});
+
+test('a parallel lease requires public composition and cannot skip a non-archive job', () => {
   const f = fixture();
   try {
     const first = f.enqueue('first');
-    const pin = { publicArchiveDigest: publicTarget.digest };
-    const other = { publicArchiveDigest: `sha256:${'b'.repeat(64)}` };
     const now = Date.now();
-    assert.equal(f.ledger.claim(now, 1000, 627_000, other, true), undefined);
-    assert.equal(f.ledger.claim(now, 1000, 627_000, pin, false), undefined);
+    assert.equal(f.ledger.claim(now, 1000, 627_000, 'public-archive', false), undefined);
     assert.equal(first(), 'queued');
-    assert.ok(f.ledger.claim(now, 1000, 627_000, pin, true));
-    const second = f.enqueue('second', '["secret"]');
-    assert.equal(f.ledger.claim(Date.now(), 1000, 627_000, pin, true), undefined);
+    assert.ok(f.ledger.claim(now, 1000, 627_000, 'public-archive', true));
+    const second = f.enqueue('second', '["secret"]', 'library/alpine');
+    assert.equal(f.ledger.claim(Date.now(), 1000, 627_000, 'public-archive', true), undefined);
     assert.equal(second(), 'queued');
   } finally {
     f.close();

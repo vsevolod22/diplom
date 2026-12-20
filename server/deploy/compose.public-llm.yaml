@@ -1,6 +1,11 @@
 {
   "services": {
     "web": { "build": { "dockerfile": "server/deploy/public-stand.Dockerfile" } },
+    "worker": {
+      "environment": {
+        "SCAN_PUBLIC_WORKERS": "${SCAN_PUBLIC_WORKERS-${AUTH_ORIGIN:+5}}"
+      }
+    },
     "api": {
       "environment": {
         "SCAN_BROWSER_REGISTERED_ORIGIN": "${SCAN_BROWSER_REGISTERED_ORIGIN-https://diplomchik-doker.ru}",
