@@ -38,15 +38,17 @@ const repository = /^[a-z0-9]+(?:[._-][a-z0-9]+)*\/[a-z0-9]+(?:[._-][a-z0-9]+)*$
 /** Explicit composition only: no user parameter or environment flag broadens AppModule. */
 export class PublicImageScansService extends ScansService {
   private readonly anchor: DbTrustAnchor;
-  // Process-wide, at most two entries; not a replacement for durable admission or auth limits.
+  // Process-wide preparation slots, independent of durable queue and worker limits.
   private static readonly creating = new Set<string>();
   protected override imageFailureDetailsEnabled(): boolean {
     return true;
   }
   protected override acquireCreatePermit(subject: string): () => void {
     const active = PublicImageScansService.creating;
+    const configured = process.env.SCAN_PUBLIC_CREATE_LIMIT ?? '';
+    const limit = /^(?:[1-9]|1\d|20)$/.test(configured) ? Number(configured) : 2;
 
-    if (active.size >= 2 || active.has(subject)) {
+    if (active.size >= limit || active.has(subject)) {
       throw new AdmissionLimited();
     }
 

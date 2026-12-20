@@ -146,6 +146,32 @@ export class ScansService {
     return PRODUCTION_DB_TRUST_ANCHOR;
   }
 
+  // Join only a currently running verification of the same operator release.
+  // User permissions, image resolution, freshness at enqueue and worker checks
+  // stay independent. No successful or failed result survives settlement.
+  private readonly pendingDbChecks = new Map<string, Promise<Readonly<VerifiedDbIdentity> | boolean>>();
+
+  private checkCurrentDb() {
+    const release = JSON.stringify([
+      process.env.SCAN_VULN_RELEASE_DIR,
+      process.env.SCAN_VULN_MANIFEST_DIGEST,
+      process.env.SCAN_VULN_ARTIFACT_SHA256,
+      this.dbTrustAnchor(),
+    ]);
+    const pending = this.pendingDbChecks.get(release);
+
+    if (pending) {
+      return pending;
+    }
+
+    const check = this.vulnDbReady().finally(() => {
+      this.pendingDbChecks.delete(release);
+    });
+    this.pendingDbChecks.set(release, check);
+
+    return check;
+  }
+
   // Historical subclasses may still return boolean; true is NOT authenticated v2 authority.
   protected async vulnDbReady(): Promise<Readonly<VerifiedDbIdentity> | boolean> {
     const directory = process.env.SCAN_VULN_RELEASE_DIR;
@@ -246,7 +272,7 @@ export class ScansService {
       ledger.checkAdmission(identity.subject);
       ledger.reserveAttempt(identity.subject);
       // Charge admission before hashing the operator's DB release (up to 2 GiB).
-      const db = request.checks.includes('vuln') ? await this.vulnDbReady() : undefined;
+      const db = request.checks.includes('vuln') ? await this.checkCurrentDb() : undefined;
 
       if (request.checks.includes('vuln') && (!db || typeof db !== 'object')) {
         reject('UNSUPPORTED');
@@ -448,7 +474,7 @@ export class ScansService {
         return result(false, 'DB_UNAVAILABLE');
       }
 
-      const db = request.checks.includes('vuln') ? await this.vulnDbReady() : undefined;
+      const db = request.checks.includes('vuln') ? await this.checkCurrentDb() : undefined;
       signal.throwIfAborted();
 
       if (request.checks.includes('vuln') && (!db || typeof db !== 'object')) {

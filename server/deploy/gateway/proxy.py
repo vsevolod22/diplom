@@ -191,6 +191,9 @@ class PublicImageV2Handler(Handler):
 
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
+    # Readiness probes and registry connections can arrive together on a burst.
+    # Keep the existing separate limit on active tunnels.
+    request_queue_size = MAX_CONNECTIONS
     daemon_threads = True
     shutdown_timeout = 5.0
 

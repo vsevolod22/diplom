@@ -3,7 +3,8 @@
     "web": { "build": { "dockerfile": "server/deploy/public-stand.Dockerfile" } },
     "api": {
       "environment": {
-        "SCAN_BROWSER_REGISTERED_ORIGIN": "${SCAN_BROWSER_REGISTERED_ORIGIN-https://diplomchik-doker.ru}"
+        "SCAN_BROWSER_REGISTERED_ORIGIN": "${SCAN_BROWSER_REGISTERED_ORIGIN-https://diplomchik-doker.ru}",
+        "SCAN_PUBLIC_CREATE_LIMIT": "${SCAN_PUBLIC_CREATE_LIMIT-${AUTH_ORIGIN:+20}}"
       },
       "networks": { "llm_internal": null },
       "depends_on": { "llm-egress": { "condition": "service_started" } }

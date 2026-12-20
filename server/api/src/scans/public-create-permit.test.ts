@@ -89,6 +89,72 @@ function setup(inspect: PublicImageInspector) {
   };
 }
 
+test('twenty simultaneous owners share only in-flight DB verification, each gets a separate scan', async () => {
+  const previous = process.env;
+  process.env = { ...previous, SCAN_PUBLIC_CREATE_LIMIT: '20', SCAN_VULN_ENABLED: 'true' };
+  const blocked = gate();
+  const f = setup(async () => {
+    await blocked.promise;
+
+    return target;
+  });
+  const service = f.service();
+  const create = (user: string) => service.create(identity(user), request(user, ['vuln']));
+  const pending = Array.from({ length: 20 }, (_, i) => create(`owner-${i}`));
+  try {
+    await assert.rejects(create('overflow'), status(429));
+    assert.equal(f.counts().admissions, 20);
+    assert.equal(f.counts().reservations, 20);
+    assert.equal(f.counts().dbChecks, 1);
+    blocked.release();
+    const receipts = await Promise.all(pending);
+    assert.equal(new Set(receipts.map((item) => item.scanId)).size, 20);
+    assert.equal(f.ledger.pending().length, 20);
+    assert.ok((await create('overflow')).scanId);
+    assert.equal(f.counts().dbChecks, 2);
+  } finally {
+    blocked.release();
+    await Promise.allSettled(pending);
+    process.env = previous;
+    f.close();
+  }
+});
+
+test('failed verification is shared only within one release and retried after settlement', async () => {
+  const previous = process.env;
+  process.env = {
+    ...previous,
+    SCAN_PUBLIC_CREATE_LIMIT: '20',
+    SCAN_VULN_ENABLED: 'true',
+    SCAN_VULN_RELEASE_DIR: '/first-release',
+  };
+  const f = setup(async () => target);
+  try {
+    const service = f.service();
+    let attempts = 0;
+    Object.defineProperty(service, 'vulnDbReady', {
+      value: async () => {
+        attempts++;
+
+        return attempts > 1 ? publicDb() : false;
+      },
+    });
+    const create = (user: string) => service.create(identity(user), request(user, ['vuln']));
+    const failed = [assert.rejects(create('alice'), status(503)), assert.rejects(create('bob'), status(503))];
+    process.env.SCAN_VULN_RELEASE_DIR = '/different-release';
+    const changed = create('carol');
+    await Promise.all(failed);
+    assert.ok((await changed).scanId);
+    assert.equal(attempts, 2);
+    process.env.SCAN_VULN_RELEASE_DIR = '/first-release';
+    assert.ok((await create('alice')).scanId);
+    assert.equal(attempts, 3);
+  } finally {
+    process.env = previous;
+    f.close();
+  }
+});
+
 test('shared public permit is 2 global/1 owner before admission, reserve, DB hashing and inspection; committed replay bypasses it', async () => {
   const entered = gate(),
     blocked = gate();
