@@ -13,6 +13,7 @@ import {
 } from './cve-db-policy.mjs';
 import { scanNginxArchive, scanPublicImageArchive } from './archive-scan-worker.js';
 import { validPublicTarget } from '../oci/public-image-policy.js';
+import { MAX_PUBLIC_ARCHIVES } from '../oci/archive-capacity.js';
 import { NGINX_ARCHIVE_CANDIDATES } from '../oci/bounded-image-archive.js';
 import { runImageConfig } from './image-config-runner.js';
 import type { ConfigLoader } from '../oci/pinned-image-config.js';
@@ -98,7 +99,7 @@ export async function consumeOne(
     !first.executionProfile &&
     Number.isInteger(concurrency) &&
     concurrency > 1 &&
-    concurrency <= 5 &&
+    concurrency <= MAX_PUBLIC_ARCHIVES &&
     parallelArchiveCandidate(first)
   ) {
     // Keep slots available throughout the scan. Stop claiming on shutdown or

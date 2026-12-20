@@ -100,6 +100,7 @@ function gatewayReady(): Promise<boolean> {
 export function publicResourceEnvelope(
   read = (name: string) => readFileSync(`/sys/fs/cgroup/${name}`, 'utf8').trim(),
   scratch = () => ({ info: lstatSync('/tmp/trivy'), fs: statfsSync('/tmp/trivy') }),
+  cpuLimit = process.env.SCAN_PUBLIC_WORKER_CPUS ?? '1',
 ): boolean {
   const { info, fs } = scratch();
 
@@ -107,7 +108,8 @@ export function publicResourceEnvelope(
   return (
     read('memory.max') === '4294967296' &&
     read('memory.swap.max') === '0' &&
-    read('cpu.max') === '100000 100000' &&
+    ((cpuLimit === '1' && read('cpu.max') === '100000 100000') ||
+      (cpuLimit === '1.5' && read('cpu.max') === '150000 100000')) &&
     read('pids.max') === '128' &&
     info.isDirectory() &&
     !info.isSymbolicLink() &&
@@ -171,6 +173,7 @@ export async function runWorker(
     throw new Error('Scanner binary unavailable');
   }
 
+  const imageConcurrency = publicImagePolicy ? Number(process.env.SCAN_PUBLIC_WORKERS || 1) : 1;
   const vuln = buildVulnConfig(archivePolicy, anchor, publicImagePolicy),
     ledger = new ScanLedger(file),
     controller = new AbortController();
@@ -240,7 +243,7 @@ export async function runWorker(
           vuln,
           archivePolicy,
           publicImagePolicy,
-          imageConcurrency: publicImagePolicy ? Number(process.env.SCAN_PUBLIC_WORKERS ?? 1) : 1,
+          imageConcurrency,
           signal: controller.signal,
         });
       }

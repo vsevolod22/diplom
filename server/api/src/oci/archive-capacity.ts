@@ -1,3 +1,5 @@
+export const MAX_PUBLIC_ARCHIVES = 10;
+
 type Waiter = {
   slots: number;
   start: () => void;
@@ -6,12 +8,13 @@ type Waiter = {
 // Compressed size is a scheduling hint only. The per-layer, expanded-byte,
 // archive and physical tmpfs limits are still enforced independently.
 export class ArchiveCapacity {
-  private available = 5;
+  private available = MAX_PUBLIC_ARCHIVES;
   private readonly waiting = new Set<Waiter>();
 
   acquire(compressedBytes: number, signal: AbortSignal): Promise<() => void> {
     signal.throwIfAborted();
-    const slots = compressedBytes <= 32 * 1024 ** 2 ? 1 : 5;
+    // Keep the five-way limit for medium images and exclusive use for large ones.
+    const slots = compressedBytes <= 8 * 1024 ** 2 ? 1 : compressedBytes <= 32 * 1024 ** 2 ? 2 : MAX_PUBLIC_ARCHIVES;
 
     return new Promise((resolve, reject) => {
       const cancel = () => {

@@ -14,6 +14,7 @@ function envelope(
   bytes = 2304 * 1024 ** 2,
   type = 0x01021994,
   link = false,
+  cpuLimit = '1',
 ) {
   const scratch = () => ({
     info: { isDirectory: () => true, isSymbolicLink: () => link },
@@ -23,8 +24,17 @@ function envelope(
   return publicResourceEnvelope(
     (name) => values[name],
     scratch as unknown as NonNullable<Parameters<typeof publicResourceEnvelope>[1]>,
+    cpuLimit,
   );
 }
+
+test('higher public CPU quota requires an explicit matching deployment setting', () => {
+  const higher = { ...kernel, 'cpu.max': '150000 100000' };
+  assert.equal(envelope(higher), false);
+  assert.equal(envelope(higher, undefined, undefined, false, '1.5'), true);
+  assert.equal(envelope(kernel, undefined, undefined, false, '1.5'), false);
+  assert.equal(envelope({ ...kernel, 'cpu.max': '200000 100000' }, undefined, undefined, false, '2'), false);
+});
 
 test('public resource composition requires explicit finite memory/CPU/PID and physical tmpfs bounds', () => {
   assert.equal(envelope(), true);

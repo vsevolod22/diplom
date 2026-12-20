@@ -2,8 +2,10 @@
   "services": {
     "web": { "build": { "dockerfile": "server/deploy/public-stand.Dockerfile" } },
     "worker": {
+      "cpus": "${SCAN_PUBLIC_WORKER_CPUS:-1${AUTH_ORIGIN:+.5}}",
       "environment": {
-        "SCAN_PUBLIC_WORKERS": "${SCAN_PUBLIC_WORKERS-${AUTH_ORIGIN:+5}}"
+        "SCAN_PUBLIC_WORKER_CPUS": "${SCAN_PUBLIC_WORKER_CPUS:-1${AUTH_ORIGIN:+.5}}",
+        "SCAN_PUBLIC_WORKERS": "${SCAN_PUBLIC_WORKERS-${AUTH_ORIGIN:+10}}"
       }
     },
     "api": {

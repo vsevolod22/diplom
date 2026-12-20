@@ -6,7 +6,7 @@ import { runArchiveProcess } from './archive-process.js';
 const archive = '/tmp/trivy/jobs/00000000-0000-4000-8000-000000000000/image.tar';
 const directory = archive.slice(0, archive.lastIndexOf('/'));
 type Launch = NonNullable<NonNullable<Parameters<typeof runArchiveProcess>[4]>['launch']>;
-function launchCode(code: string): Launch {
+function launchCode(code: string, singleThread = false): Launch {
   return (binary, args, options) => {
     assert.equal(binary, '/usr/local/bin/trivy');
     assert.ok(Array.isArray(args));
@@ -16,6 +16,7 @@ function launchCode(code: string): Launch {
       PATH: '/usr/local/bin:/usr/bin:/bin',
       HOME: directory,
       TMPDIR: directory,
+      ...(singleThread ? { GOMAXPROCS: '1' } : {}),
     });
     assert.deepEqual(options?.stdio, ['ignore', 'pipe', 'ignore']);
 
@@ -24,6 +25,22 @@ function launchCode(code: string): Launch {
 }
 
 const signal = () => new AbortController().signal;
+test('ten-way archive scans limit Go scheduling without inheriting parent environment', async () => {
+  const previous = process.env.SCAN_PUBLIC_WORKERS;
+  process.env.SCAN_PUBLIC_WORKERS = '10';
+  try {
+    await runArchiveProcess('secret', archive, directory, signal(), {
+      launch: launchCode('process.stdout.write("{}")', true),
+    });
+  } finally {
+    if (previous === undefined) {
+      delete process.env.SCAN_PUBLIC_WORKERS;
+    } else {
+      process.env.SCAN_PUBLIC_WORKERS = previous;
+    }
+  }
+});
+
 test('archive process fixed argv/environment and exact byte cap accept bounded valid JSON', async () => {
   const value = await runArchiveProcess('secret', archive, directory, signal(), {
     launch: launchCode('process.stdout.write(JSON.stringify("a".repeat(999998)))'),

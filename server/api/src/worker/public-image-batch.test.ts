@@ -38,9 +38,9 @@ function fixture() {
   };
 }
 
-test('five public archive runners overlap with separate leases; sixth stays queued', async () => {
+async function checkConcurrency(limit: number, expected: number) {
   const f = fixture();
-  const states = Array.from({ length: 6 }, (_, i) => f.enqueue(`owner-${i}`));
+  const states = Array.from({ length: expected + 1 }, (_, i) => f.enqueue(`owner-${i}`));
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -48,7 +48,7 @@ test('five public archive runners overlap with separate leases; sixth stays queu
   const signals = new Set<AbortSignal>();
   const batch = consumeOne(
     f.ledger,
-    { timeoutMs: 1000, dbDir: '/unused', publicImagePolicy: true, imageConcurrency: 5 },
+    { timeoutMs: 1000, dbDir: '/unused', publicImagePolicy: true, imageConcurrency: limit },
     undefined,
     Date.now(),
     undefined,
@@ -63,16 +63,41 @@ test('five public archive runners overlap with separate leases; sixth stays queu
   );
   try {
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(signals.size, 5);
-    assert.equal(states.filter((state) => state() === 'running').length, 5);
+    assert.equal(signals.size, expected);
+    assert.equal(states.filter((state) => state() === 'running').length, expected);
     assert.equal(states.filter((state) => state() === 'queued').length, 1);
     release();
     assert.equal(await batch, true);
-    assert.equal(states.filter((state) => state() === 'partial').length, 5);
+    assert.equal(states.filter((state) => state() === 'partial').length, expected);
   } finally {
     release();
     await Promise.allSettled([batch]);
     f.close();
+  }
+}
+
+test('public archive runners have separate leases and leave overflow queued', async () => {
+  await checkConcurrency(5, 5);
+  await checkConcurrency(10, 10);
+  await checkConcurrency(11, 1);
+});
+
+test('scratch admits ten small or five medium images, then waits for a release', async () => {
+  for (const [bytes, max] of [[8 * 1024 ** 2, 10], [8 * 1024 ** 2 + 1, 5], [32 * 1024 ** 2, 5]]) {
+    const capacity = new ArchiveCapacity();
+    const signal = new AbortController().signal;
+    const releases = await Promise.all(Array.from({ length: max }, () => capacity.acquire(bytes, signal)));
+    let started = false;
+    const next = capacity.acquire(1, signal).then((release) => {
+      started = true;
+      release();
+    });
+    await Promise.resolve();
+    assert.equal(started, false);
+    releases[0]();
+    await next;
+    assert.equal(started, true);
+    releases.slice(1).forEach((release) => release());
   }
 });
 

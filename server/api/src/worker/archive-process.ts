@@ -50,6 +50,8 @@ export async function runArchiveProcess(
           PATH: '/usr/local/bin:/usr/bin:/bin',
           HOME: directory,
           TMPDIR: directory,
+          // Ten independent Go runtimes share the same CPU and PID quotas.
+          ...(Number(process.env.SCAN_PUBLIC_WORKERS) > 5 ? { GOMAXPROCS: '1' } : {}),
         },
       },
     );
