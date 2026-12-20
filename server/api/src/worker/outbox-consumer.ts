@@ -1,4 +1,5 @@
-import type { CombinedOutcome, Job, ScanLedger } from '../ledger/ledger.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { parallelArchiveCandidate, type CombinedOutcome, type Job, type ScanLedger } from '../ledger/ledger.js';
 import { scanPinned, type ScanResult } from './scan-worker.js';
 import { scanSbomPinned, type SbomScanResult } from './sbom-worker.js';
 import { scanVulnPinned, type VulnScanOptions, type VulnScanResult } from './vuln-worker.js';
@@ -26,6 +27,7 @@ type Options = {
   configLoader?: ConfigLoader;
   archivePolicy?: 'local' | 'proof';
   publicImagePolicy?: boolean;
+  parallelArchiveDigest?: string;
   vuln?: Omit<VulnScanOptions, 'timeoutMs' | 'signal'>;
 };
 type Check = CombinedOutcome['check'] | 'config';
@@ -78,12 +80,69 @@ export async function consumeOne(
   }
 
   const leaseMs = 3 * options.timeoutMs + 27_000;
-  const job = ledger.claim(now, leaseMs, 627_000, undefined, options.publicImagePolicy);
+  const digest = options.parallelArchiveDigest;
+  const first = ledger.claim(now, leaseMs, 627_000, undefined, options.publicImagePolicy);
 
-  if (!job) {
+  if (!first) {
     return false;
   }
 
+  const run = (job: Job) =>
+    consumeClaimed(
+      ledger, job, options, now, leaseMs, runner, sbomRunner, vulnRunner, archiveRunner, publicArchiveRunner,
+    );
+
+  if (
+    options.publicImagePolicy &&
+    !options.archivePolicy &&
+    !first.executionProfile &&
+    digest &&
+    parallelArchiveCandidate(first, digest)
+  ) {
+    // Start work immediately. Allow slightly staggered HTTP completions to join
+    // without holding the first job back or claiming a sixth lease.
+    const failures: unknown[] = [];
+    const track = (job: Job) =>
+      run(job).catch((error: unknown) => {
+        failures.push(error);
+      });
+    const batch = [track(first)];
+    try {
+      for (let i = 0; i < 20 && batch.length < 5 && !failures.length && !options.signal?.aborted; i++) {
+        const next = ledger.claim(Date.now(), leaseMs, 627_000, { publicArchiveDigest: digest }, true);
+
+        if (next) {
+          batch.push(track(next));
+        } else {
+          await delay(100);
+        }
+      }
+    } finally {
+      await Promise.all(batch);
+    }
+
+    if (failures.length) {
+      throw failures[0];
+    }
+
+    return true;
+  }
+
+  return run(first);
+}
+
+async function consumeClaimed(
+  ledger: ScanLedger,
+  job: Job,
+  options: Options,
+  now: number,
+  leaseMs: number,
+  runner: NonNullable<Parameters<typeof consumeOne>[2]>,
+  sbomRunner: NonNullable<Parameters<typeof consumeOne>[4]>,
+  vulnRunner: NonNullable<Parameters<typeof consumeOne>[5]>,
+  archiveRunner: typeof scanNginxArchive,
+  publicArchiveRunner: typeof scanPublicImageArchive,
+): Promise<boolean> {
   if (job.scope === GITHUB_SCAN_SCOPE) {
     if (options.publicImagePolicy && options.dbDir === '/tmp/trivy') {
       await consumeGitHubBatch(

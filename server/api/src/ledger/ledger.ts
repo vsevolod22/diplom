@@ -594,6 +594,17 @@ type ClaimRow = {
   attempts: number;
 };
 
+export function parallelArchiveCandidate(row: ClaimRow, digest: string): boolean {
+  return (
+    row.scope === 'image' &&
+    row.registry === 'registry-1.docker.io' &&
+    row.platform === 'linux/amd64' &&
+    /^sha256:[a-f0-9]{64}$/.test(digest) &&
+    row.digest === digest &&
+    canonicalChecks(row.checks)?.includes('vuln') === true
+  );
+}
+
 function storedGitHubCommitUrl(target: ScanIdentity & { checks: string }): string {
   const url = `https://${target.registry}/${target.repository}/commit/${target.digest}`;
 
@@ -1268,7 +1279,7 @@ export class ScanLedger {
     now = Date.now(),
     leaseMs = 60_000,
     archiveLeaseMs?: number,
-    requiredHeadScope?: typeof GITHUB_SCAN_SCOPE,
+    requiredHeadScope?: typeof GITHUB_SCAN_SCOPE | { readonly publicArchiveDigest: string },
     publicImagePolicy = false,
   ): Job | undefined {
     if (
@@ -1291,7 +1302,18 @@ export class ScanLedger {
 
       // Check the head inside the same transaction. A GitHub batch cannot skip
       // an older image or acquire its lease before the scanner is available.
-      if (!row || (requiredHeadScope !== undefined && row.scope !== requiredHeadScope)) {
+      if (!row || (typeof requiredHeadScope === 'string' && row.scope !== requiredHeadScope)) {
+        return undefined;
+      }
+
+      // Only a pinned, operator-sized image using the isolated archive runner can
+      // join a batch. Never lease (or skip over) an incompatible FIFO head.
+      if (
+        typeof requiredHeadScope === 'object' &&
+        (!publicImagePolicy ||
+          !parallelArchiveCandidate(row, requiredHeadScope.publicArchiveDigest) ||
+          this.executionProfile(row.scanId))
+      ) {
         return undefined;
       }
 
