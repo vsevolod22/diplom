@@ -4,12 +4,46 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestDeploymentStatus(t *testing.T) {
+	h := receiver{snapshot: t.TempDir() + "/snapshot.json"}
+	id := strings.Repeat("a", 40)
+	for _, tc := range []struct {
+		status, commit, checkout string
+		age                      int64
+		want                     int
+	}{
+		{"done", id, id, 0, 200},
+		{"done", id, id, 200, 503},
+		{"done", id, strings.Repeat("b", 40), 0, 503},
+		{"running", id, "", 0, 200},
+		{"error", id, "", 0, 200},
+		{"cancelled", id, "", 0, 200},
+		{"done", "invalid", "invalid", 0, 503},
+		{"unknown", id, id, 0, 503},
+	} {
+		data := fmt.Sprintf(`{"time":%d,"checkout":%q,"deployments":[{"status":%q,"sha":%q,"ts":"private"}],"metrics":"private"}`, time.Now().Unix()-tc.age, tc.checkout, tc.status, tc.commit)
+		if err := os.WriteFile(h.snapshot, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/hooks/github/oci-vision", nil))
+		if w.Code != tc.want || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%+v: HTTP %d", tc, w.Code)
+		}
+		if w.Code == 200 && w.Body.String() != fmt.Sprintf("{\"sha\":%q,\"status\":%q}\n", id, tc.status) {
+			t.Fatalf("unexpected public response: %s", w.Body)
+		}
+	}
+}
 
 func TestSignedPush(t *testing.T) {
 	calls := 0

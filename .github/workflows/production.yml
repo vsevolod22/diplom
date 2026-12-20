@@ -1,0 +1,141 @@
+name: OCI Vision
+
+on:
+  push:
+    branches: [feat/dip-task-30-21st-components]
+  pull_request:
+    branches: [feat/dip-task-30-21st-components]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.11.1
+      - run: npm install --global pnpm@10.10.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm api:check
+      - name: Test reports and history
+        run: >-
+          pnpm test --maxWorkers=2
+          ScanFailureSummary.test scanDetailStaleSnapshot.test scanState.test
+          scanSbomWatch.test unifiedScanHistory.test publicChatUi.test
+      - run: pnpm build
+        env:
+          VITE_GITHUB_SCAN_ENABLED: 'true'
+      - run: pnpm build:admin
+
+  api:
+    name: API and scanners
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.11.1
+      - run: npm install --global pnpm@10.10.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @diplom/scan-api typecheck
+      - name: Test image workers and archive processing
+        working-directory: server/api
+        run: node --import tsx --test --test-concurrency=2 src/worker/*.test.ts src/archive/*.test.ts
+
+  infra:
+    name: Deployment checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: server/deploy/dokploy/go.mod
+          cache: false
+      - run: go test ./...
+        working-directory: server/deploy/dokploy
+      - run: python3 -m unittest server/deploy/test_dockerfile_closure.py
+
+  deploy:
+    name: Deploy to Dokploy
+    needs: [web, api, infra]
+    if: >-
+      github.repository == 'vsevolod22/diplom' &&
+      github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/feat/dip-task-30-21st-components'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: oci-vision-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://diplomchik-doker.ru
+    permissions:
+      contents: write
+    steps:
+      # Only this step can advance production. Never check out or run project code here.
+      - name: Promote the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          refs="repos/$GITHUB_REPOSITORY/git"
+          latest=$(gh api "$refs/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "::error::This run is no longer at the head of the source branch."
+            exit 1
+          fi
+          if [[ "$(gh api "$refs/ref/heads/production" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            gh api --method PATCH "$refs/refs/heads/production" -f sha="$GITHUB_SHA" -F force=false --silent
+          fi
+      - name: Verify Dokploy revision and live HTTPS endpoints
+        shell: python
+        run: |
+          import json, os, time, urllib.error, urllib.request
+
+          site = "https://diplomchik-doker.ru"
+          sha = os.environ["GITHUB_SHA"]
+
+          def get(path, status=200):
+              url = site + path
+              try:
+                  response = urllib.request.urlopen(url, timeout=10)
+              except urllib.error.HTTPError as error:
+                  response = error
+              with response:
+                  if response.status != status or response.url != url:
+                      raise OSError(f"{path}: HTTP {response.status}")
+                  return response.read(4096)
+
+          deadline = time.monotonic() + 720
+          while time.monotonic() < deadline:
+              try:
+                  release = json.loads(get("/hooks/github/oci-vision"))
+                  if release["sha"] == sha:
+                      if release["status"] in ("error", "cancelled"):
+                          raise SystemExit("Dokploy deployment failed or was cancelled")
+                      if release["status"] == "done":
+                          get("/")
+                          get("/docs/openapi.json")
+                          get("/api/v1/auth/me", 401)
+                          print(f"Verified production: {sha}")
+                          break
+              except (OSError, ValueError, KeyError) as error:
+                  print(f"Waiting for production: {error}", flush=True)
+              time.sleep(15)
+          else:
+              raise SystemExit(f"Could not confirm deployment of {sha}")

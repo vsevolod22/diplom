@@ -2,25 +2,32 @@
 
 На VPS настроен проект `OCI / VISION`, окружение `production`, режим **Docker Compose**.
 Имя Compose-проекта — `oci-vision`. В Dokploy выбран Git URL
-`https://github.com/vsevolod22/diplom.git` и ветка `feat/dip-task-30-21st-components`.
+`https://github.com/vsevolod22/diplom.git` и ветка `production`.
 Репозиторий публичный, для клонирования токен не нужен.
 
 ## Как выпустить обновление
 
-1. Проверьте изменения и тесты перед push. Право записи в эту ветку даёт возможность
-   запустить код на VPS. Не давайте его посторонним. Для миграций данных, изменений
+1. Отправьте изменения в `feat/dip-task-30-21st-components`. Право записи в эту ветку
+   даёт возможность запустить код на VPS. Для миграций данных, изменений
    томов или сетей сначала выключите Auto Deploy и подготовьте отдельный план перехода.
-2. Push вызывает `POST /hooks/github/oci-vision`. Служба `oci-github-hook`
-   проверяет HMAC-SHA256 исходного тела запроса, ID и имя репозитория, тип события,
-   ветку и SHA. Подписанный push пересылается на внутренний URL Dokploy. Остальные
-   ветки, удаление ветки и ping не запускают сборку. Повторные доставки того же тела
-   подавляются на 24 часа в памяти процесса.
-3. В `/admin` выберите Dokploy → Projects → OCI / VISION → production →
-   OCI / VISION → Deployments. Сверьте SHA и статус. Ответ вебхука `202` означает
-   постановку в очередь. Dokploy клонирует актуальную вершину ветки при запуске задачи;
-   несколько быстрых push могут привести к сборке последней версии несколько раз.
-4. Если GitHub не доставил событие, проверьте Settings → Webhooks → Recent Deliveries.
-   Повторить сборку актуальной ветки можно кнопкой Deploy. Не выбирайте Fresh Volumes.
+2. В GitHub → Actions → OCI Vision проверьте `Web`, `API and scanners` и
+   `Deployment checks`. Они запускаются также для pull request без публикации.
+   Ветка `production` требует эти три проверки от GitHub Actions, запрещает force push
+   и удаление. Окружение `production` разрешает деплой только из основной ветки.
+3. `Deploy to Dokploy` сверяет вершину основной ветки и продвигает `production`
+   до проверенного SHA без force через временный `GITHUB_TOKEN`. Только у этого задания
+   есть `contents: write`. Секреты VPS и Dokploy в GitHub не нужны.
+4. GitHub отправляет `POST /hooks/github/oci-vision`. Служба `oci-github-hook`
+   проверяет HMAC-SHA256 тела, ID и имя репозитория, тип события, ветку и SHA.
+   Только push в `production` пересылается на внутренний URL Dokploy. Повторные доставки
+   того же тела подавляются на 24 часа в памяти процесса. Ответ `202` означает постановку
+   в очередь, `204` — событие пропущено.
+5. Actions ждёт до 12 минут, пока `GET /hooks/github/oci-vision` подтвердит `done`
+   для нужного SHA, затем проверяет сайт, OpenAPI и отказ API без авторизации.
+   При ошибке откройте `/admin` → Dokploy → Projects → OCI / VISION → production →
+   OCI / VISION → Deployments. Проверьте также Settings → Webhooks → Recent Deliveries.
+   Если ветка уже продвинута, повторный запуск Actions только сверит результат.
+   При необходимости запустите Deploy в Dokploy вручную. Не выбирайте Fresh Volumes.
 
 ## Конфигурация
 
@@ -66,8 +73,16 @@ worker после замены каталога. Подписанная база
 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o github-hook .`.
 Служба получает через systemd LoadCredential закрытый JSON с полями `secret`
 (секрет GitHub Webhook), `token` (токен внутреннего URL Compose), `repository`,
-`branch`, `id` (числовой ID GitHub). После ротации обновите файл на VPS и
+`branch` (`production`), `id` (числовой ID GitHub). После ротации обновите файл на VPS и
 перезапустите `oci-github-hook`. Фрагмент `hook.caddy` находится в блоке основного домена.
+
+Для GET служба читает `/run/oci-watch-input/snapshot.json`. Локальный сборщик
+`oci-watch-collect` раз в минуту записывает `time` (Unix, секунды), `checkout`
+(`git rev-parse HEAD` в каталоге Compose) и `deployments` от новых к старым.
+Для каждой записи нужны `status` и `sha` из `Commit: <40 hex>` в поле `description`.
+Наружу возвращаются только `sha` и `status` последнего деплоя. Снимок старше
+150 секунд или несовпадение `done` с checkout даёт `503`. Сборщик и приёмник
+обновляются на VPS отдельно от контейнеров приложения.
 
 Для возврата приложения к совместимой версии используйте `git revert` и push.
 Автоматический откат схемы БД и автоматическое восстановление данных не включены.

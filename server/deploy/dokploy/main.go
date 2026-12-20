@@ -35,6 +35,7 @@ type event struct {
 type receiver struct {
 	cfg      config
 	endpoint string
+	snapshot string
 	client   http.Client
 	mu       sync.Mutex
 	seen     map[string]time.Time
@@ -42,8 +43,42 @@ type receiver struct {
 
 var sha = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+// Only publish the commit and state. The local collector also records private metrics.
+func (h *receiver) status(w http.ResponseWriter) {
+	var s struct {
+		Time        int64
+		Checkout    string
+		Deployments []struct {
+			SHA    string `json:"sha"`
+			Status string `json:"status"`
+		}
+	}
+	data, err := os.ReadFile(h.snapshot)
+	now := time.Now().Unix()
+	if err != nil || json.Unmarshal(data, &s) != nil || s.Time > now || now-s.Time > 150 || len(s.Deployments) == 0 {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	d := s.Deployments[0]
+	if !sha.MatchString(d.SHA) || (d.Status == "done" && s.Checkout != d.SHA) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	switch d.Status {
+	case "running", "done", "cancelled", "error":
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(d)
+	default:
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}
+}
+
 func (h *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == "GET" && r.URL.RequestURI() == "/hooks/github/oci-vision" {
+		h.status(w)
+		return
+	}
 	if r.Method != "POST" || r.URL.RequestURI() != "/hooks/github/oci-vision" || len(r.Header.Values("X-Hub-Signature-256")) != 1 {
 		http.NotFound(w, r)
 		return
@@ -110,7 +145,7 @@ func main() {
 	if err != nil || json.Unmarshal(b, &c) != nil || c.ID <= 0 || c.Repository == "" || c.Branch == "" || len(c.Secret) < 32 || !regexp.MustCompile(`^[a-zA-Z0-9_-]{18,64}$`).MatchString(c.Token) {
 		log.Fatal("Missing webhook configuration")
 	}
-	h := &receiver{cfg: c, endpoint: "http://127.0.0.1:3000/api/deploy/compose/" + c.Token, seen: map[string]time.Time{}, client: http.Client{Timeout: 7 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	h := &receiver{cfg: c, snapshot: "/run/oci-watch-input/snapshot.json", endpoint: "http://127.0.0.1:3000/api/deploy/compose/" + c.Token, seen: map[string]time.Time{}, client: http.Client{Timeout: 7 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	srv := http.Server{Addr: "127.0.0.1:17641", Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, MaxHeaderBytes: 32768}
 	log.Fatal(srv.ListenAndServe())
 }
