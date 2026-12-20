@@ -20,6 +20,23 @@ export type BrowserScanLocalOrigin = 'http://127.0.0.1:8080' | 'http://127.0.0.1
 // Composition authority only: never populated from request data or environment.
 export const BROWSER_SCAN_LOCAL_ORIGIN = Symbol('BROWSER_SCAN_LOCAL_ORIGIN');
 
+// Only the public application can opt in. Never infer enrollment from request
+// headers, an email address, or the loopback development switch.
+function registeredAccountAccess(localOrigin: BrowserScanLocalOrigin): boolean {
+  const origin = process.env.SCAN_BROWSER_REGISTERED_ORIGIN;
+
+  return (
+    localOrigin === 'http://127.0.0.1:8081' &&
+    process.env.SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS === 'false' &&
+    process.env.AUTH_ALLOW_INSECURE_LOCAL_HTTP === 'false' &&
+    origin !== undefined &&
+    origin === process.env.AUTH_ORIGIN &&
+    origin.startsWith('https://') &&
+    URL.canParse(origin) &&
+    new URL(origin).origin === origin
+  );
+}
+
 // Shared cookie bridge: private JWT scopes and existing browser gates remain independent.
 export function browserIdentity(
   store: AuthStore,
@@ -37,8 +54,9 @@ export function browserIdentity(
     process.env.AUTH_ALLOW_INSECURE_LOCAL_HTTP === 'true' &&
     process.env.AUTH_ORIGIN === localOrigin;
   const allowed = process.env.SCAN_BROWSER_ALLOWED_USER_IDS;
+  const registered = registeredAccountAccess(localOrigin);
 
-  if ((localDemoRequested && !localDemo) || (!localDemo && !allowed)) {
+  if ((localDemoRequested && !localDemo) || (!localDemo && !registered && !allowed)) {
     throw new ForbiddenException({ errorCode: 'SCAN_ACCESS_DISABLED' });
   }
 
@@ -54,6 +72,7 @@ export function browserIdentity(
 
   if (
     !localDemo &&
+    !registered &&
     !allowed
       ?.split(',')
       .map((id) => id.trim())

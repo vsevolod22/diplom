@@ -2,6 +2,9 @@
   "services": {
     "web": { "build": { "dockerfile": "server/deploy/public-stand.Dockerfile" } },
     "api": {
+      "environment": {
+        "SCAN_BROWSER_REGISTERED_ORIGIN": "${SCAN_BROWSER_REGISTERED_ORIGIN-https://diplomchik-doker.ru}"
+      },
       "networks": { "llm_internal": null },
       "depends_on": { "llm-egress": { "condition": "service_started" } }
     },

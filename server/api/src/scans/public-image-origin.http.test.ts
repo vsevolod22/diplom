@@ -23,14 +23,16 @@ const intent = { imageReference: 'registry-1.docker.io/library/node:22', checks:
 async function withHttp(
   publicComposition: boolean,
   run: (app: NestExpressApplication, base: string) => Promise<void>,
+  httpsOrigin?: string,
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'public-origin-'));
   const env = {
     AUTH_DB_PATH: join(directory, 'auth.sqlite'),
     SCAN_LEDGER_PATH: join(directory, 'ledger.sqlite'),
-    AUTH_ORIGIN: publicOrigin,
-    AUTH_ALLOW_INSECURE_LOCAL_HTTP: 'true',
-    SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS: 'true',
+    AUTH_ORIGIN: httpsOrigin ?? publicOrigin,
+    AUTH_ALLOW_INSECURE_LOCAL_HTTP: httpsOrigin ? 'false' : 'true',
+    SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS: httpsOrigin ? 'false' : 'true',
+    SCAN_BROWSER_REGISTERED_ORIGIN: httpsOrigin ?? '',
     SCAN_BROWSER_ALLOWED_USER_IDS: '',
   };
   const previous = Object.keys(env).map((key) => process.env[key]);
@@ -63,13 +65,18 @@ async function withHttp(
 
 const request = (url: string, init: RequestInit = {}) =>
   fetch(url, { ...init, signal: AbortSignal.timeout(5000) });
-async function register(base: string, name: string) {
+async function register(base: string, name: string, origin = publicOrigin) {
   const response = await request(`${base}/auth/register`, {
     method: 'POST',
-    headers: { origin: publicOrigin, 'content-type': 'application/json' },
+    headers: { origin, 'content-type': 'application/json' },
     body: JSON.stringify({ email: `${name}@example.com`, password: 'disposable-origin-1234' }),
   });
   assert.equal(response.status, 201);
+
+  if (origin.startsWith('https:')) {
+    assert.match(response.headers.get('set-cookie') ?? '', /;\s*Secure/i);
+  }
+
   const cookie = response.headers.get('set-cookie')?.split(';')[0];
   assert.ok(cookie);
 
@@ -81,35 +88,84 @@ async function denied(response: Response, status: number, code: string) {
   assert.equal(((await response.json()) as { errorCode: string }).errorCode, code);
 }
 
+function mockInspector(app: NestExpressApplication) {
+  const service = app.get(ScansService);
+  let inspections = 0;
+  Object.defineProperty(service, 'readiness', { value: async () => true });
+  Object.defineProperty(service, 'inspect', {
+    value: async (ref: ImageReference) => {
+      inspections++;
+
+      return {
+        registry: ref.registry,
+        repository: ref.repository,
+        digest: `sha256:${'a'.repeat(64)}`,
+        configDigest: `sha256:${'b'.repeat(64)}`,
+        platform: 'linux/amd64',
+        layers: [
+          {
+            digest: `sha256:${'c'.repeat(64)}`,
+            size: 100,
+            mediaType: 'application/vnd.oci.image.layer.v1.tar+gzip',
+          },
+        ],
+      };
+    },
+  });
+
+  return () => inspections;
+}
+
+test('HTTPS registration admits signed-in users to their own scans only', async () => {
+  const origin = 'https://scan.example.com';
+  await withHttp(
+    true,
+    async (app, base) => {
+      mockInspector(app);
+      const a = await register(base, 'first', origin);
+      const b = await register(base, 'second', origin);
+      const path = `${base}/browser/scans`;
+      const get = (cookie: string, suffix = '') => request(path + suffix, { headers: { cookie } });
+      const create = (from: string) =>
+        request(path, {
+          method: 'POST',
+          headers: { cookie: a.cookie, origin: from, 'content-type': 'application/json' },
+          body: JSON.stringify({ ...intent, scope: 'image', idempotencyKey: 'https-account-test' }),
+        });
+      await denied(await request(path), 401, 'UNAUTHORIZED');
+      await denied(await create('https://other.example.com'), 403, 'INVALID_ORIGIN');
+      const created = await create(origin);
+      assert.equal(created.status, 202);
+      const { scanId } = (await created.json()) as { scanId: string };
+      assert.equal((await get(a.cookie, `/${scanId}`)).status, 200);
+      assert.equal((await get(b.cookie, `/${scanId}`)).status, 404);
+      const history = await get(b.cookie);
+      assert.equal(history.status, 200);
+      assert.deepEqual(((await history.json()) as { scans: unknown[] }).scans, []);
+      assert.equal((await get(b.cookie, `/${scanId}/llm/context`)).status, 404);
+
+      const req = { headers: { cookie: a.cookie }, socket: {} };
+      const auth = app.get(AuthStore);
+      assert.throws(() => browserIdentity(auth, req), HttpException);
+      for (const bad of ['', '*', 'http://scan.example.com', origin + '/', 'https://other.example.com']) {
+        process.env.SCAN_BROWSER_REGISTERED_ORIGIN = bad;
+        await denied(await get(a.cookie), 403, 'SCAN_ACCESS_DISABLED');
+      }
+      process.env.SCAN_BROWSER_REGISTERED_ORIGIN = origin;
+      process.env.AUTH_ALLOW_INSECURE_LOCAL_HTTP = 'true';
+      await denied(await get(a.cookie), 403, 'SCAN_ACCESS_DISABLED');
+    },
+    origin,
+  );
+});
+
 // Do not weaken the existing default-composition guard test to cover this opt-in.
 test(
   'public composition alone selects exact 8081 local-account trust; cookie, origin and enrollment guards remain',
   { timeout: 30000 },
   () =>
     withHttp(true, async (app, base) => {
-      const service = app.get(ScansService);
-      let inspections = 0;
-      Object.defineProperty(service, 'readiness', { value: async () => true });
-      Object.defineProperty(service, 'inspect', {
-        value: async (ref: ImageReference) => {
-          inspections++;
-
-          return {
-            registry: ref.registry,
-            repository: ref.repository,
-            digest: `sha256:${'a'.repeat(64)}`,
-            configDigest: `sha256:${'b'.repeat(64)}`,
-            platform: 'linux/amd64',
-            layers: [
-              {
-                digest: `sha256:${'c'.repeat(64)}`,
-                size: 100,
-                mediaType: 'application/vnd.oci.image.layer.v1.tar+gzip',
-              },
-            ],
-          };
-        },
-      });
+      const inspections = mockInspector(app);
       const owner = await register(base, 'owner'),
         other = await register(base, 'other');
       const path = `${base}/browser/scans`;
@@ -126,7 +182,7 @@ test(
       const eligibility = await post();
       assert.equal(eligibility.status, 200);
       assert.equal(((await eligibility.json()) as { eligible: boolean }).eligible, true);
-      assert.equal(inspections, 1);
+      assert.equal(inspections(), 1);
       const creation = await post(
         publicOrigin,
         { ...intent, scope: 'image', idempotencyKey: 'public-origin-proof' },
@@ -134,7 +190,7 @@ test(
       );
       assert.equal(creation.status, 202);
       const scanId = ((await creation.json()) as { scanId: string }).scanId;
-      assert.equal(inspections, 2);
+      assert.equal(inspections(), 2);
       assert.equal((await request(`${path}/${scanId}`, { headers: { cookie: owner.cookie } })).status, 200);
       assert.equal((await request(`${path}/${scanId}`, { headers: { cookie: other.cookie } })).status, 404);
 
@@ -163,7 +219,7 @@ test(
         ).status,
         415,
       );
-      assert.equal(inspections, 2); // rejected requests never reached the controlled inspector
+      assert.equal(inspections(), 2); // rejected requests never reached the controlled inspector
       assert.equal((await request(`${base}/scans`, { headers: { cookie: owner.cookie } })).status, 401);
 
       const req = { headers: { cookie: owner.cookie }, socket: { remoteAddress: '127.0.0.1' } };

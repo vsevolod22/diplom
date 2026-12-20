@@ -49,6 +49,13 @@ jobs:
       - run: npm install --global pnpm@10.10.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @diplom/scan-api typecheck
+      - name: Test registered access, report isolation and AI budget
+        working-directory: server/api
+        run: >-
+          node --import tsx --test --test-concurrency=2
+          src/scans/public-image-origin.http.test.ts
+          src/auth/account-llm-usage.controller.test.ts
+          src/llm/tests/moduleapi-core-lifetime.test.ts
       - name: Test image workers and archive processing
         working-directory: server/api
         run: node --import tsx --test --test-concurrency=2 src/worker/*.test.ts src/archive/*.test.ts

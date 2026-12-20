@@ -51,6 +51,7 @@ export function browserAccessFingerprint(): string {
         'AUTH_ALLOW_INSECURE_LOCAL_HTTP',
         'SCAN_BROWSER_ALLOWED_USER_IDS',
         'SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS',
+        'SCAN_BROWSER_REGISTERED_ORIGIN',
       ].map((key) => process.env[key] ?? null),
     ),
   );
