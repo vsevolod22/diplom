@@ -32,7 +32,7 @@ import {
   type DbPolicyReceipt,
 } from './cve-db-policy.mjs';
 import { runArchiveProcess } from './archive-process.js';
-import { auditArchiveScratch } from './archive-scratch.js';
+import { auditArchiveScratch, JAVA_INDEX } from './archive-scratch.js';
 
 import { imageFailureDetail, type ImageFailureDetail } from '../oci/image-failure.js';
 
@@ -292,6 +292,15 @@ async function scanArchiveChecks(
           ? { reason: 'DEADLINE_EXCEEDED', stage: 'scan' }
           : undefined,
     );
+  let javaIndex: typeof JAVA_INDEX | undefined;
+  const audit = () =>
+    lifecycle.audit(
+      archive.directory,
+      options.vuln ? `${options.vuln.cacheDir}/db` : undefined,
+      undefined,
+      limits,
+      javaIndex,
+    );
   const monitor = setInterval(() => {
     if (monitoring) {
       return;
@@ -299,12 +308,7 @@ async function scanArchiveChecks(
 
     monitoring = true;
     void (async () => {
-      const bytes = await lifecycle.audit(
-        archive.directory,
-        options.vuln ? `${options.vuln.cacheDir}/db` : undefined,
-        undefined,
-        limits,
-      );
+      const bytes = await audit();
       scratchPeak = Math.max(scratchPeak, bytes);
     })()
       .catch((error: unknown) => {
@@ -327,6 +331,31 @@ async function scanArchiveChecks(
 
     if (options.vuln) {
       await symlink(`${options.vuln.cacheDir}/db`, `${archive.directory}/cache/db`);
+    }
+
+    // Trivy also needs its Java index for CycloneDX, even on SBOM-only jobs.
+    if (publicImage && checks.some((check) => check !== 'secret')) {
+      const mount = await lstat(JAVA_INDEX).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') {
+          throw error;
+        }
+      });
+
+      if (mount) {
+        if (!mount.isDirectory() || mount.uid !== 0 || mount.mode & 0o022) {
+          throw new Error('Invalid Java index mount');
+        }
+
+        for (const file of ['metadata.json', 'trivy-java.db']) {
+          const info = await lstat(`${JAVA_INDEX}/${file}`);
+
+          if (!info.isFile() || info.uid !== 0 || info.mode & 0o022 || !info.size) {
+            throw new Error('Invalid Java index file');
+          }
+        }
+        javaIndex = JAVA_INDEX;
+        await symlink(javaIndex, `${archive.directory}/cache/java-db`);
+      }
     }
 
     for (const check of checks) {
@@ -483,12 +512,7 @@ async function scanArchiveChecks(
             await new Promise((resolve) => setTimeout(resolve, 10));
           }
           try {
-            const bytes = await lifecycle.audit(
-              archive.directory,
-              options.vuln ? `${options.vuln.cacheDir}/db` : undefined,
-              undefined,
-              limits,
-            );
+            const bytes = await audit();
             scratchPeak = Math.max(scratchPeak, bytes);
 
             if (bytes > limits.scratchBytes) {
@@ -542,12 +566,7 @@ async function scanArchiveChecks(
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     try {
-      const finalBytes = await lifecycle.audit(
-        archive.directory,
-        options.vuln ? `${options.vuln.cacheDir}/db` : undefined,
-        undefined,
-        limits,
-      );
+      const finalBytes = await audit();
       scratchPeak = Math.max(scratchPeak, finalBytes);
 
       if (finalBytes > limits.scratchBytes) {

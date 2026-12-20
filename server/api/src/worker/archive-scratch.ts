@@ -7,12 +7,16 @@ const scratchFilesystem = { lstat, readdir, readlink, statfs };
 const disappeared = (error: unknown): boolean =>
   !!error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT';
 
-// Never follow scanner-created links. Only our exact cache/db RO link is exempt.
+// The Java index is separate from the signed CVE release and outside writable scratch.
+export const JAVA_INDEX = '/opt/trivy-java-db';
+
+// Never follow scanner-created links. Allow only the runner's exact cache mounts.
 export async function auditArchiveScratch(
   directory: string,
   dbTarget?: string,
   filesystem: typeof scratchFilesystem = scratchFilesystem,
   limits: Readonly<{ scratchBytes: number; entries: number }> = ARCHIVE_LIMITS,
+  javaIndex?: typeof JAVA_INDEX,
 ): Promise<number> {
   let entries = 0,
     bytes = 0;
@@ -49,7 +53,14 @@ export async function auditArchiveScratch(
 
       const child = `${path}/${entry.name}`;
 
-      if (entry.isSymbolicLink() && (!dbTarget || child !== `${directory}/cache/db`)) {
+      const expectedLink =
+        child === `${directory}/cache/db`
+          ? dbTarget
+          : child === `${directory}/cache/java-db` && javaIndex === JAVA_INDEX
+            ? JAVA_INDEX
+            : undefined;
+
+      if (entry.isSymbolicLink() && !expectedLink) {
         fail();
       }
 
@@ -65,12 +76,12 @@ export async function auditArchiveScratch(
       }
 
       if (info.isSymbolicLink()) {
-        if (!dbTarget || child !== `${directory}/cache/db`) {
+        if (!expectedLink) {
           fail();
         }
 
         try {
-          if ((await filesystem.readlink(child)) !== dbTarget) {
+          if ((await filesystem.readlink(child)) !== expectedLink) {
             fail();
           }
         } catch (error) {

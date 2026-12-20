@@ -13,7 +13,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { auditArchiveScratch } from './archive-scratch.js';
+import { auditArchiveScratch, JAVA_INDEX } from './archive-scratch.js';
 import { ARCHIVE_LIMITS } from '../oci/layer-tar-validator.js';
 
 test('scratch counts archive/cache writes and exempts only exact trusted DB link', async () => {
@@ -30,6 +30,26 @@ test('scratch counts archive/cache writes and exempts only exact trusted DB link
     await assert.rejects(auditArchiveScratch(root, '/trusted/read-only/db'), {
       message: 'Invalid archive scratch',
     });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+test('Java index must be explicitly enabled, at the exact cache path and bound to the fixed mount', async () => {
+  const root = await mkdtemp(`${tmpdir()}/archive-java-`);
+  const link = `${root}/cache/java-db`;
+  const audit = () => auditArchiveScratch(root, undefined, undefined, ARCHIVE_LIMITS, JAVA_INDEX);
+  try {
+    await mkdir(`${root}/cache`);
+    await writeFile(`${root}/image.tar`, 'image');
+    await symlink(JAVA_INDEX, link);
+    await assert.rejects(auditArchiveScratch(root), { message: 'Invalid archive scratch' });
+    assert.equal(await audit(), 5);
+    await rm(link);
+    await symlink('/opt/other', link);
+    await assert.rejects(audit(), { message: 'Invalid archive scratch' });
+    await rm(link);
+    await symlink(JAVA_INDEX, `${root}/java-db`);
+    await assert.rejects(audit(), { message: 'Invalid archive scratch' });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

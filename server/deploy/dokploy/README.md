@@ -48,6 +48,16 @@ docker compose --parallel 1 -p oci-vision \
 копии `llm.env` и `preserve.yaml` из этого каталога (файлы 0600). При обновлении
 подписанных баз, конфигурации HTTPS и переменных синхронизируйте эти копии.
 Секреты не помещаются в репозиторий или поля окружения проекта в панели.
+Для офлайн-проверок Trivy с Java-архивами заранее подготовьте индекс той же версией
+Trivy (`image --download-java-db-only --cache-dir <временный-каталог>`). Проверьте
+`java-db/metadata.json` и целостность SQLite `java-db/trivy-java.db` через
+`PRAGMA quick_check`. Размещайте проверенный каталог в `/opt/oci-vision/resources/trivy/java-db`
+(root, 0555, обычные файлы 0444). `preserve.yaml` монтирует его только для чтения
+в `/opt/trivy-java-db` у worker. Архивный обработчик видит тот же индекс в своём
+каталоге ресурсов. Синхронизируйте `preserve.yaml` с копией в `/etc/dokploy/oci-config/`
+перед деплоем. Обновляйте индекс вне активных заданий и пересоздавайте контейнер
+worker после замены каталога. Подписанная база CVE обновляется отдельно.
+
 Ключ ИИ остаётся в отдельном Docker volume. Не добавляйте Domains, Isolated Deployment
 или общую сеть Dokploy: HTTPS и маршрутизацией управляет Caddy.
 

@@ -1,4 +1,13 @@
 # Last overlay for an already provisioned oci-vision VPS. Never initialize new data.
+services:
+  worker:
+    volumes:
+      - type: bind
+        source: /opt/oci-vision/resources/trivy/java-db
+        target: /opt/trivy-java-db
+        read_only: true
+        bind:
+          create_host_path: false
 volumes: !override
   auth_accounts: {external: true, name: dip-public-images_auth_accounts}
   scan_ledger: {external: true, name: dip-public-images_scan_ledger}
