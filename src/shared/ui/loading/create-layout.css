@@ -7,9 +7,15 @@
   align-items: start;
   gap: 16px;
 }
-.create-loading__image { grid-area: image; }
-.create-loading__checks { grid-area: checks; }
-.create-loading__confirmation { grid-area: confirmation; }
+.create-loading__image {
+  grid-area: image;
+}
+.create-loading__checks {
+  grid-area: checks;
+}
+.create-loading__confirmation {
+  grid-area: confirmation;
+}
 .workbench-v2.scan-create-page .workbench-v2__form > .workbench-v2__section,
 .create-loading .create-loading__form > .create-loading__section {
   min-width: 0;

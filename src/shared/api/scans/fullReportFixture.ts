@@ -1,9 +1,15 @@
-import { compareDemoDependencies, compareDemoIds, comparisonFixture } from './scanComparisonFixture';
+import {
+  compareDemoDependencies,
+  compareDemoIds,
+  comparisonFixture,
+  isCompareDemoId,
+} from './scanComparisonFixture';
 import { parseCurrentSbom, parseCurrentStatus, parseCurrentVuln, type ScanResults } from './scanTransport';
 import { scanChecks } from './types';
-import { normalizeReportQuery, type VulnReportQuery } from './reportView';
+import { normalizeReportQuery, type SbomReportQuery, type VulnReportQuery } from './reportView';
 
 export const fullDemoId = 'full-demo';
+export const isComparableDemoReport = (id: string) => id === fullDemoId || isCompareDemoId(id);
 
 // The standalone training example has a simulated clock. Keep it fixed across
 // all pages of this visit, independent of the historical comparison fixtures.
@@ -11,9 +17,13 @@ const clock = Math.floor(Date.now() / 60_000) * 60_000;
 const stamp = (minutes: number) =>
   new Date(clock + minutes * 60_000).toISOString().replace('.000Z', '.000000000Z');
 
-export function fullReportFixture(query?: VulnReportQuery) {
+export function fullReportFixture(query?: VulnReportQuery, sbomQuery?: SbomReportQuery) {
   const { status, sbom, vuln } = comparisonFixture(compareDemoIds.a);
-  if (!('db' in vuln)) throw new Error('В примере отсутствует база CVE');
+
+  if (!('db' in vuln)) {
+    throw new Error('В примере отсутствует база CVE');
+  }
+
   const checkedAt = new Date(clock).toISOString();
   const metadata = {
     checkedAt,
@@ -45,6 +55,7 @@ export function fullReportFixture(query?: VulnReportQuery) {
       },
     ],
   };
+
   return {
     status: parseCurrentStatus({
       ...status,
@@ -77,7 +88,25 @@ export function fullReportFixture(query?: VulnReportQuery) {
       },
       query,
     ),
-    sbom: parseCurrentSbom({ ...sbom, checkedAt }),
+    sbom: parseCurrentSbom(
+      {
+        ...sbom,
+        checkedAt,
+        ...(sbomQuery
+          ? {
+              page: {
+                version: 1,
+                ...normalizeReportQuery('sbom', sbomQuery),
+                offset: 0,
+                returnedCount: sbom.componentCount,
+                totalCount: sbom.componentCount,
+                matchedCount: sbom.componentCount,
+              },
+            }
+          : {}),
+      },
+      sbomQuery,
+    ),
     dependencies: { ...compareDemoDependencies(compareDemoIds.a), scanId: fullDemoId },
   };
 }

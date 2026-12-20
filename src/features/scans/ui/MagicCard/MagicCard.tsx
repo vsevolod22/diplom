@@ -34,8 +34,10 @@ export function MagicCard({
       event.pointerType !== 'mouse' ||
       reducedMotion ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    )
+    ) {
       return;
+    }
+
     const rect = event.currentTarget.getBoundingClientRect();
     mouseX.set(event.clientX - rect.left);
     mouseY.set(event.clientY - rect.top);

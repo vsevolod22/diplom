@@ -41,6 +41,7 @@ const css = readFileSync('src/features/scans/scan-journey-motion.css', 'utf8');
 function mount(children: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   clients.push(client);
+
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>{children}</MemoryRouter>
@@ -58,7 +59,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  for (const client of clients.splice(0)) client.clear();
+  for (const client of clients.splice(0)) {
+    client.clear();
+  }
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -132,7 +135,10 @@ describe('scan journey: motion never supplies evidence', () => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
       expect(view.container.querySelector('.scan-progress-panel__track')).toBeNull();
       expect(screen.getByRole('group')).toHaveTextContent('Нет результата');
-      if (state !== 'completed') expect(screen.getByRole('group')).not.toHaveTextContent('100%');
+
+      if (state !== 'completed') {
+        expect(screen.getByRole('group')).not.toHaveTextContent('100%');
+      }
     },
   );
 });
@@ -206,7 +212,7 @@ describe('stable interactive scan surfaces', () => {
     expect(form.querySelector('.scan-create-page__spinner')).toBeNull();
     const launch = within(form).getByRole('button', { name: 'Запуск недоступен' });
     expect(launch).toBeDisabled();
-    expect(launch).not.toHaveAccessibleDescription();
+    expect(launch).toHaveAccessibleDescription(/В демо нельзя запустить/);
     const summary = screen.getByText('Указать адрес вручную', { selector: 'summary' });
     // jsdom does not implement native summary's Enter default action; the browser check does.
     await user.click(summary);

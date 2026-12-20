@@ -106,6 +106,45 @@ body {
   background: #e2e8f0;
   color: #475569;
 }
+:is(
+    .scan-bulletin,
+    .scan-release-verification,
+    .scan-pair-note,
+    .preference-leave,
+    .preference-save,
+    .scan-compare__delta
+  )
+  .scan-button {
+  font-size: 14px;
+  border-radius: 10px;
+}
+:is(.scan-bulletin, .scan-release-verification, .scan-pair-note, .preference-leave) .scan-button--primary {
+  background: var(--ui-lime);
+  color: #191922;
+}
+:is(.scan-bulletin, .scan-release-verification, .scan-pair-note, .preference-leave)
+  .scan-button--primary:not(:disabled):hover {
+  background: #c7ef49;
+}
+:is(.scan-bulletin, .scan-release-verification, .scan-pair-note, .preference-leave, .scan-compare__delta)
+  .scan-button--secondary {
+  color: var(--ui-text);
+  background: var(--ui-raised);
+  border-color: var(--ui-line);
+}
+:is(.scan-bulletin, .scan-release-verification, .scan-pair-note, .preference-leave, .scan-compare__delta)
+  .scan-button--secondary:not(:disabled):hover {
+  background: var(--ui-surface);
+  border-color: var(--ui-muted);
+}
+:is(.scan-pair-note, .preference-save, .scan-bulletin) .scan-button--ghost {
+  color: var(--ui-muted);
+}
+.preference-save .scan-button--ghost {
+  color: var(--ui-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .scan-alert {
   border: 1px solid;
   border-radius: 1rem;

@@ -24,7 +24,10 @@ export function useScanStatusHints({
   );
 
   useEffect(() => {
-    if (demo || !active || !transport.capabilities.events || !transport.subscribeEvents) return;
+    if (demo || !active || !transport.capabilities.events || !transport.subscribeEvents) {
+      return;
+    }
+
     let mounted = true;
     let refreshing = false;
     let pending = false;
@@ -33,13 +36,25 @@ export function useScanStatusHints({
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     setRealtime('connecting');
     const refresh = () => {
+      if (document.visibilityState === 'hidden') {
+        return;
+      }
+
       pending = true;
-      if (refreshing || refreshTimer || !mounted) return;
+
+      if (refreshing || refreshTimer || !mounted) {
+        return;
+      }
+
       refreshTimer = setTimeout(
         async () => {
           refreshTimer = undefined;
-          if (!mounted) return;
           pending = false;
+
+          if (!mounted || document.visibilityState === 'hidden') {
+            return;
+          }
+
           refreshing = true;
           lastRefresh = Date.now();
           try {
@@ -48,7 +63,12 @@ export function useScanStatusHints({
               { queryKey: [...scope, 'scan', scanId] },
               { cancelRefetch: false },
             );
-            if (mounted && queryClient.getQueryState([...scope, 'scan', scanId])?.status === 'success')
+
+            if (
+              mounted &&
+              !document.hidden &&
+              queryClient.getQueryState([...scope, 'scan', scanId])?.status === 'success'
+            ) {
               await Promise.all([
                 queryClient.invalidateQueries(
                   { queryKey: [...scope, 'results', scanId] },
@@ -63,9 +83,13 @@ export function useScanStatusHints({
                   { cancelRefetch: false },
                 ),
               ]);
+            }
           } finally {
             refreshing = false;
-            if (pending && mounted) refresh();
+
+            if (pending && mounted) {
+              refresh();
+            }
           }
         },
         Math.max(0, 1000 - (Date.now() - lastRefresh)),
@@ -77,14 +101,22 @@ export function useScanStatusHints({
         scanId,
         refresh,
         () => {
-          if (!mounted) return;
+          if (!mounted) {
+            return;
+          }
+
           setRealtime('reconnecting');
           reconnectTimer ??= setTimeout(() => {
-            if (mounted) setRealtime('polling');
+            if (mounted) {
+              setRealtime('polling');
+            }
           }, 15_000);
         },
         () => {
-          if (!mounted) return;
+          if (!mounted) {
+            return;
+          }
+
           clearTimeout(reconnectTimer);
           reconnectTimer = undefined;
           setRealtime('connected');
@@ -94,8 +126,10 @@ export function useScanStatusHints({
     } catch {
       // Invalid ID or unavailable EventSource: keep polling the GET snapshot.
       setRealtime('polling');
+
       return;
     }
+
     return () => {
       mounted = false;
       clearTimeout(refreshTimer);

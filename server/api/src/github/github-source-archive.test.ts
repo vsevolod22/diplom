@@ -28,6 +28,7 @@ function member(
   const checksum = header.reduce((sum, byte) => sum + byte, 0);
   header.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148);
   const padding = (BLOCK - (bytes.length % BLOCK)) % BLOCK;
+
   return Buffer.concat([header, bytes, Buffer.alloc(padding)]);
 }
 
@@ -43,6 +44,7 @@ function paxRecord(key: string, value: string): string {
   while (length !== Buffer.byteLength(`${length}${body}`)) {
     length = Buffer.byteLength(`${length}${body}`);
   }
+
   return `${length}${body}`;
 }
 
@@ -81,8 +83,15 @@ test('decodes an offline git archive with global commit metadata and local PAX p
     ],
     trackedFiles: 5,
     omittedFiles: 2,
-    omissions: { nonRegular: 2, excludedDirectory: 0, unsupportedText: 0, perFileLimit: 0, totalTextLimit: 0 },
+    omissions: {
+      nonRegular: 2,
+      excludedDirectory: 0,
+      unsupportedText: 0,
+      perFileLimit: 0,
+      totalTextLimit: 0,
+    },
     missedChecks: { dependencies: false, secrets: false, configuration: false },
+    missedCounts: { dependencies: 0, secrets: 0, configuration: 0 },
   });
 });
 
@@ -129,8 +138,15 @@ test('keeps only text bytes and counts omitted non-directory members', () => {
     ],
     trackedFiles: 10,
     omittedFiles: 8,
-    omissions: { nonRegular: 3, excludedDirectory: 3, unsupportedText: 2, perFileLimit: 0, totalTextLimit: 0 },
+    omissions: {
+      nonRegular: 3,
+      excludedDirectory: 3,
+      unsupportedText: 2,
+      perFileLimit: 0,
+      totalTextLimit: 0,
+    },
     missedChecks: { dependencies: false, secrets: true, configuration: false },
+    missedCounts: { dependencies: 0, secrets: 2, configuration: 0 },
   });
 });
 
@@ -151,7 +167,11 @@ test('tracks both text limits and fits more complete files within the same total
   assert.equal(result.trackedFiles, 69);
   assert.equal(result.omittedFiles, 2);
   assert.deepEqual(result.omissions, {
-    nonRegular: 0, excludedDirectory: 0, unsupportedText: 0, perFileLimit: 1, totalTextLimit: 1,
+    nonRegular: 0,
+    excludedDirectory: 0,
+    unsupportedText: 0,
+    perFileLimit: 1,
+    totalTextLimit: 1,
   });
   assert.deepEqual(result.missedChecks, { dependencies: false, secrets: true, configuration: false });
   assert.equal(
@@ -198,7 +218,11 @@ test('prioritizes scanner lockfiles, configs, and credential files over earlier 
   assert.equal(result.trackedFiles, 64 + priorityFiles.length + 3);
   assert.equal(result.omittedFiles, 64 - retainedOrdinary + 3);
   assert.deepEqual(result.omissions, {
-    nonRegular: 0, excludedDirectory: 1, unsupportedText: 1, perFileLimit: 1, totalTextLimit: 64 - retainedOrdinary,
+    nonRegular: 0,
+    excludedDirectory: 1,
+    unsupportedText: 1,
+    perFileLimit: 1,
+    totalTextLimit: 64 - retainedOrdinary,
   });
   assert.deepEqual(result.missedChecks, { dependencies: true, secrets: true, configuration: false });
   assert.equal(result.files[0]?.path, '0.txt');
@@ -212,7 +236,7 @@ test('prioritizes inspectable text ahead of config files too large for either st
     member('project/.env', 'PORT=3000\n'),
   );
   const result = readGitHubSourceArchive(gzipSync(input));
-  assert.ok(result.files.some(file => file.path === '.env'));
+  assert.ok(result.files.some((file) => file.path === '.env'));
   assert.equal(result.omissions.totalTextLimit, 1);
   assert.deepEqual(result.missedChecks, { dependencies: false, secrets: true, configuration: true });
 });

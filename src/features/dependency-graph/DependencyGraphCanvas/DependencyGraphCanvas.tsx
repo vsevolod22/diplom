@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type RefObject } from 'react';
+import { useClickGuard } from '@/shared/hooks/useClickGuard';
 import type { GraphEdge, GraphNode } from '../dependencyGraphModel';
 
 const NODE_WIDTH = 174;
@@ -10,6 +11,7 @@ type Position = { col: number; x: number; y: number };
 
 function shorten(text: string, limit: number) {
   const characters = Array.from(text);
+
   return characters.length <= limit ? text : `${characters.slice(0, limit - 1).join('')}…`;
 }
 
@@ -26,33 +28,49 @@ function singleColumnPath(from: Position, to: Position, rails: [number, number][
   const offset = Math.floor(lane / 2);
   const rail = x + (right ? 1 : -1) * (13 + offset * 4);
   const dy = (from.y < to.y ? 1 : -1) * (6 + offset * 6);
+
   return `M ${x} ${from.y + NODE_HEIGHT / 2 + dy} H ${rail} V ${to.y + NODE_HEIGHT / 2 - dy} H ${x}`;
 }
 
 function edgePath(from: Position, to: Position) {
   const centerX = (position: Position) => position.x + NODE_WIDTH / 2;
+
   if (from.y === to.y) {
     if (Math.abs(to.col - from.col) === 1) {
       const right = from.x < to.x;
       const y = from.y + NODE_HEIGHT / 2 + (right ? -6 : 6);
+
       return `M ${from.x + (right ? NODE_WIDTH : 0)} ${y} H ${to.x + (right ? 0 : NODE_WIDTH)}`;
     }
+
     // Route past the middle node for longer links in a row.
-    const down = from.x < to.x;
+    const down = from.y === PADDING ? from.x > to.x : from.x < to.x;
     const y = from.y + (down ? NODE_HEIGHT : 0);
+
     return `M ${centerX(from)} ${y} V ${y + (down ? 16 : -16)} H ${centerX(to)} V ${y}`;
   }
+
   const down = from.y < to.y;
   const startX = centerX(from) + (down ? 7 : -7);
   const endX = centerX(to) + (down ? 7 : -7);
   const startY = from.y + (down ? NODE_HEIGHT : 0);
   const endY = to.y + (down ? 0 : NODE_HEIGHT);
+
   if (Math.abs(from.y - to.y) === NODE_HEIGHT + ROW_GAP) {
-    return `M ${startX} ${startY} V ${(startY + endY) / 2} H ${endX} V ${endY}`;
+    // Offset the ports and curve each diagonal independently. A shared
+    // horizontal rail makes two parallel diagonals look like a vertical edge.
+    const shift = Math.sign(to.x - from.x) * 40;
+    const x1 = startX + shift;
+    const x2 = endX - shift;
+    const mid = (startY + endY) / 2;
+
+    return `M ${x1} ${startY} C ${x1} ${mid} ${x2} ${mid} ${x2} ${endY}`;
   }
+
   const startLane = startY + (down ? 12 : -12);
   const endLane = endY + (down ? -12 : 12);
   const rail = from.x + (down ? NODE_WIDTH + 12 : -12);
+
   return `M ${startX} ${startY} V ${startLane} H ${rail} V ${endLane} H ${endX} V ${endY}`;
 }
 
@@ -72,11 +90,16 @@ export function DependencyGraphCanvas({
   viewportRef: RefObject<HTMLDivElement | null>;
 }) {
   const arrowId = useId();
+  const guard = useClickGuard();
   const labelClipId = useId();
   const [availableColumns, setAvailableColumns] = useState(3);
   useEffect(() => {
     const viewport = viewportRef.current;
-    if (!viewport || typeof ResizeObserver === 'undefined') return;
+
+    if (!viewport || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+
     const observer = new ResizeObserver(([entry]) => {
       const fitting = Math.floor(
         (entry.contentRect.width - PADDING * 2 + COLUMN_GAP) / (NODE_WIDTH + COLUMN_GAP),
@@ -84,6 +107,7 @@ export function DependencyGraphCanvas({
       setAvailableColumns(Math.max(1, Math.min(3, fitting)));
     });
     observer.observe(viewport);
+
     return () => observer.disconnect();
   }, [viewportRef]);
   const columns = Math.min(availableColumns, nodes.length);
@@ -94,6 +118,7 @@ export function DependencyGraphCanvas({
   const positions = new Map(
     nodes.map(({ id }, index) => {
       const col = index % columns;
+
       return [
         id,
         {
@@ -104,6 +129,7 @@ export function DependencyGraphCanvas({
       ];
     }),
   );
+
   return (
     <div
       className="dependency-graph__viewport"
@@ -111,6 +137,7 @@ export function DependencyGraphCanvas({
       aria-label="Область прокрутки графа"
       tabIndex={0}
       ref={viewportRef}
+      onClickCapture={guard}
     >
       <svg
         className="dependency-graph__canvas"
@@ -139,7 +166,11 @@ export function DependencyGraphCanvas({
         {edges.map(([from, to]) => {
           const start = positions.get(from);
           const end = positions.get(to);
-          if (!start || !end) return null;
+
+          if (!start || !end) {
+            return null;
+          }
+
           return (
             <path
               key={`${from}:${to}`}
@@ -155,12 +186,17 @@ export function DependencyGraphCanvas({
         })}
         {nodes.map(({ id, name, detail }) => {
           const position = positions.get(id);
-          if (!position) return null;
+
+          if (!position) {
+            return null;
+          }
+
           return (
             <g
               key={id}
               className="dependency-graph__node"
               data-selected={id === selected}
+              data-click-key={`graph-node-${id}`}
               transform={`translate(${position.x} ${position.y})`}
               onClick={() => onSelect(id)}
             >

@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { webcrypto } from 'node:crypto';
 import { StrictMode } from 'react';
+import { toast } from 'sonner';
 import {
   readReportPreferences,
   REPORT_AUTOMATION_REVISION,
@@ -55,7 +56,11 @@ const context: SummaryContext = {
   },
 };
 const openRouterDisclosure = context.disclosure;
-if (openRouterDisclosure?.provider !== 'OpenRouter') throw new Error('Expected OpenRouter fixture');
+
+if (openRouterDisclosure?.provider !== 'OpenRouter') {
+  throw new Error('Expected OpenRouter fixture');
+}
+
 const reply: SummaryReply = {
   ...tuple,
   hypotheses: [{ kind: 'hypothesis', text: 'Проверьте исходную находку', citations: ['secret-0-1'] }],
@@ -86,6 +91,7 @@ function transport(): ScanTransport {
     })),
   } as unknown as ScanTransport;
 }
+
 const json = (value: unknown, httpStatus = 200) =>
   new Response(JSON.stringify(value), {
     status: httpStatus,
@@ -102,34 +108,50 @@ function mockApi(
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
       requests.push({ path, init });
-      if (path.endsWith('/summary') && init?.method === 'GET') return existing();
-      if (path.endsWith('/usage'))
+
+      if (path.endsWith('/summary') && init?.method === 'GET') {
+        return existing();
+      }
+
+      if (path.endsWith('/usage')) {
         return json(getUsage?.() ?? { ...usage, ...tuple, integrationEnabled: true, quotaEnabled: true });
+      }
+
       return path.endsWith('/context') ? json(getContext()) : summary();
     }),
   );
 }
+
 const navigateSource = vi.fn(() => true);
 function mount(sourceTransport = transport(), value = status) {
   return render(
     <>
       <p>Исходный отчёт · checked не означает безопасность</p>
-      <ScanSummaryPanel key={JSON.stringify(value)} status={value} transport={sourceTransport} onNavigateSource={navigateSource} />
+      <ScanSummaryPanel
+        key={JSON.stringify(value)}
+        status={value}
+        transport={sourceTransport}
+        onNavigateSource={navigateSource}
+      />
     </>,
   );
 }
+
 const posts = () => requests.filter((request) => request.init?.method === 'POST');
 async function generate() {
   await waitFor(() => expect(posts()).toHaveLength(1));
 }
+
 function openExplanation() {
   const toggle = screen.getByText('Прочитать объяснение и проверить его источники');
   const details = toggle.closest('details')!;
   expect(details.open).toBe(false);
   fireEvent.click(toggle);
   expect(details.open).toBe(true);
+
   return details;
 }
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -137,8 +159,10 @@ function deferred<T>() {
     resolve = done;
     reject = fail;
   });
+
   return { promise, resolve, reject };
 }
+
 function expectProgress(phase: string, label: string) {
   const progress = screen.getByRole('progressbar', { name: 'Подготовка ИИ-отчёта' });
   expect(progress).not.toHaveAttribute('value');
@@ -149,6 +173,7 @@ function expectProgress(phase: string, label: string) {
   expect(screen.queryByText('ИИ-разбор готов')).not.toBeInTheDocument();
   expect(screen.queryByText('Проверьте исходную находку')).not.toBeInTheDocument();
 }
+
 beforeEach(() => {
   mountAiToasts();
   vi.stubGlobal('crypto', webcrypto);
@@ -169,154 +194,304 @@ afterEach(() => {
 it.each([
   { status: 403, errorCode: 'LLM_CONSENT_REQUIRED', message: 'Согласие на ИИ-разбор не подтверждено' },
   { status: 400, errorCode: 'LLM_INVALID_REQUEST', message: 'Не удалось получить разбор ИИ' },
-])('does not downgrade a public POST rejected with $errorCode; a manual retry has explicit intent', async ({ status, errorCode, message }) => {
-  mockApi(() => ({ ...context, summaryResultRead: true }), () =>
-    posts().length === 1 ? json({ errorCode }, status) : json(reply),
-  );
-  mount();
-  expect(await findErrorToast()).toHaveTextContent(message);
-  fireEvent(window, new Event('online'));
-  await act(async () => {});
-  const consent = { accepted: true, policyVersion: context.policyVersion };
-  const body = () => posts().map(({ init }) => JSON.parse(String(init?.body)));
-  expect(body()).toEqual([{ reportVersion: tuple.reportVersion, consent, intent: 'automatic' }]);
-  fireEvent.click(screen.getByRole('button', { name: 'Создать ИИ-разбор' }));
-  expect(await screen.findByText('ИИ-разбор готов')).toBeVisible();
-  expect(body()).toEqual([
-    { reportVersion: tuple.reportVersion, consent, intent: 'automatic' },
-    { reportVersion: tuple.reportVersion, consent, intent: 'explicit' },
-  ]);
-});
+])(
+  'does not downgrade a public POST rejected with $errorCode; a manual retry has explicit intent',
+  async ({ status, errorCode, message }) => {
+    mockApi(
+      () => ({ ...context, summaryResultRead: true }),
+      () => (posts().length === 1 ? json({ errorCode }, status) : json(reply)),
+    );
+    mount();
+    expect(await findErrorToast()).toHaveTextContent(message);
+    fireEvent(window, new Event('online'));
+    await act(async () => {});
+    const consent = { accepted: true, policyVersion: context.policyVersion };
+    const body = () => posts().map(({ init }) => JSON.parse(String(init?.body)));
+    expect(body()).toEqual([{ reportVersion: tuple.reportVersion, consent, intent: 'automatic' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Создать ИИ-разбор' }));
+    expect(await screen.findByText('ИИ-разбор готов')).toBeVisible();
+    expect(body()).toEqual([
+      { reportVersion: tuple.reportVersion, consent, intent: 'automatic' },
+      { reportVersion: tuple.reportVersion, consent, intent: 'explicit' },
+    ]);
+  },
+);
 
-it.each([false, true])('B2 recovered summary context selection is visible and legacy never implies coverage: metadata=%s', async metadata => {
-  saveReportPreferences({ language: 'original', autoSummary: false });
-  const unknown = { outcome: 'unknown', reason: 'CHECK_NOT_REQUESTED' };
-  const meta = { findingCount: 2, findingCounts: {
-    byCheck: { secret: 2, sbom: null, vuln: null, config: null },
-    bySeverity: { UNKNOWN: 1, LOW: 1, MEDIUM: 0, HIGH: 0, CRITICAL: 0 },
-  }, coverage: { secret: { outcome: 'checked', scope: 'image', reason: null, errorCode: null, findingCount: 2,
-    os: unknown, node: unknown, db: unknown }, sbom: unknown, vuln: unknown, config: unknown } };
-  const existing = vi.fn(async () => json({ ...reply, ...(metadata ? { ...meta, scannerFacts: [{ ...reply.scannerFacts[0], ruleId: 'rule-0000000000000000', line: null, evidenceRef: 'result-0-secret-1' }], contextSelection: {
-    totalFindings: 2, selectedFindings: 1, omittedFindings: 1,
-    strategy: 'all-critical-and-unknown-then-severity', selectedFindingIds: ['secret-0-1'],
-  } } : {}) }));
-  mockApi(() => ({ ...context, summaryResultRead: true }), undefined, existing);
-  const view = mount();
-  await screen.findByText('ИИ-разбор готов');
-  const copy = metadata ? 'В контексте: 1 из 2 находок.' : /Объём контекста модели неизвестен/;
-  expect(screen.getByText(copy)).toBeVisible();
-  const full = screen.getByRole('link', { name: 'Полный отчёт сканеров · находки и исправления' });
-  expect(full).toHaveAttribute('href', '#scan-a1-findings');
-  expect(screen.getByText('Прочитать объяснение и проверить его источники').closest('details')).not.toHaveAttribute('open');
-  expect(posts()).toHaveLength(0);
-  view.unmount();
-  mount();
-  await screen.findByText('ИИ-разбор готов'); expect(posts()).toHaveLength(0); expect(existing).toHaveBeenCalledTimes(2);
-});
+it.each([false, true])(
+  'B2 recovered summary context selection is visible and legacy never implies coverage: metadata=%s',
+  async (metadata) => {
+    saveReportPreferences({ language: 'original', autoSummary: false });
+    const unknown = { outcome: 'unknown', reason: 'CHECK_NOT_REQUESTED' };
+    const meta = {
+      findingCount: 2,
+      findingCounts: {
+        byCheck: { secret: 2, sbom: null, vuln: null, config: null },
+        bySeverity: { UNKNOWN: 1, LOW: 1, MEDIUM: 0, HIGH: 0, CRITICAL: 0 },
+      },
+      coverage: {
+        secret: {
+          outcome: 'checked',
+          scope: 'image',
+          reason: null,
+          errorCode: null,
+          findingCount: 2,
+          os: unknown,
+          node: unknown,
+          db: unknown,
+        },
+        sbom: unknown,
+        vuln: unknown,
+        config: unknown,
+      },
+    };
+    const existing = vi.fn(async () =>
+      json({
+        ...reply,
+        ...(metadata
+          ? {
+              ...meta,
+              scannerFacts: [
+                {
+                  ...reply.scannerFacts[0],
+                  ruleId: 'rule-0000000000000000',
+                  line: null,
+                  evidenceRef: 'result-0-secret-1',
+                },
+              ],
+              contextSelection: {
+                totalFindings: 2,
+                selectedFindings: 1,
+                omittedFindings: 1,
+                strategy: 'all-critical-and-unknown-then-severity',
+                selectedFindingIds: ['secret-0-1'],
+              },
+            }
+          : {}),
+      }),
+    );
+    mockApi(() => ({ ...context, summaryResultRead: true }), undefined, existing);
+    const view = mount();
+    await screen.findByText('ИИ-разбор готов');
+    const copy = metadata ? 'В контексте: 1 из 2 находок.' : /Объём контекста модели неизвестен/;
+    expect(screen.getByText(copy)).toBeVisible();
+    const full = screen.getByRole('link', { name: 'Полный отчёт сканеров · находки и исправления' });
+    expect(full).toHaveAttribute('href', '#scan-a1-findings');
+    expect(
+      screen.getByText('Прочитать объяснение и проверить его источники').closest('details'),
+    ).not.toHaveAttribute('open');
+    expect(posts()).toHaveLength(0);
+    view.unmount();
+    mount();
+    await screen.findByText('ИИ-разбор готов');
+    expect(posts()).toHaveLength(0);
+    expect(existing).toHaveBeenCalledTimes(2);
+  },
+);
 
-it.each(['unsaved', 'off', 'disabled-policy'] as const)('legacy capability=true restores via passive GET with %s and no consent/POST/translation', async setting => {
-  if (setting === 'off') saveReportPreferences({ language: 'ru', autoSummary: false });
-  else localStorage.clear();
-  const capable: SummaryContext = setting === 'disabled-policy'
-    ? { ...context, enabled: false, policyVersion: null, disclosure: null, summaryResultRead: true }
-    : { ...context, summaryResultRead: true };
-  mockApi(() => capable, undefined, () => json(reply));
-  const source = transport(); const originalStatus = JSON.stringify(status);
-  mount(source, status);
-  await screen.findByText('Проверьте исходную находку');
-  expect(status.profile).toBeUndefined(); expect(JSON.stringify(status)).toBe(originalStatus);
-  expect(source.results).toHaveBeenCalledTimes(2);
-  expect(requests.filter(request => request.path.endsWith('/summary') && request.init?.method === 'GET')).toHaveLength(1);
-  expect(requests.filter(request => request.path.endsWith('/context'))).toHaveLength(2);
-  expect(posts()).toHaveLength(0);
-  expect(requests.some(request => /translation|usage/.test(request.path))).toBe(false);
-  expect(screen.queryByRole('button', { name: 'Включить авторазбор' })).toBeNull();
-  expect(screen.getByText('Исходный отчёт · checked не означает безопасность')).toBeVisible();
-  expect(readReportPreferences().autoSummary).toBe(false);
-});
+it.each(['unsaved', 'off', 'disabled-policy'] as const)(
+  'legacy capability=true restores via passive GET with %s and no consent/POST/translation',
+  async (setting) => {
+    if (setting === 'off') {
+      saveReportPreferences({ language: 'ru', autoSummary: false });
+    } else {
+      localStorage.clear();
+    }
+
+    const capable: SummaryContext =
+      setting === 'disabled-policy'
+        ? { ...context, enabled: false, policyVersion: null, disclosure: null, summaryResultRead: true }
+        : { ...context, summaryResultRead: true };
+    mockApi(
+      () => capable,
+      undefined,
+      () => json(reply),
+    );
+    const source = transport();
+    const originalStatus = JSON.stringify(status);
+    mount(source, status);
+    await screen.findByText('Проверьте исходную находку');
+    expect(status.profile).toBeUndefined();
+    expect(JSON.stringify(status)).toBe(originalStatus);
+    expect(source.results).toHaveBeenCalledTimes(2);
+    expect(
+      requests.filter((request) => request.path.endsWith('/summary') && request.init?.method === 'GET'),
+    ).toHaveLength(1);
+    expect(requests.filter((request) => request.path.endsWith('/context'))).toHaveLength(2);
+    expect(posts()).toHaveLength(0);
+    expect(requests.some((request) => /translation|usage/.test(request.path))).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Включить авторазбор' })).toBeNull();
+    expect(screen.getByText('Исходный отчёт · checked не означает безопасность')).toBeVisible();
+    expect(readReportPreferences().autoSummary).toBe(false);
+  },
+);
 
 it.each([
-  { profile: 'legacy', capability: false }, { profile: 'public', capability: false },
+  { profile: 'legacy', capability: false },
+  { profile: 'public', capability: false },
   { profile: 'legacy', capability: undefined },
-] as const)('recovery gate honors explicit false and absent legacy contract: $profile / $capability', async ({ profile, capability }) => {
-  localStorage.clear();
-  mockApi(() => ({ ...context, ...(capability === undefined ? {} : { summaryResultRead: capability }) }), undefined, () => json(reply));
-  mount(transport(), profile === 'public' ? publicStatus : status);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Включить авторазбор' })).toBeEnabled());
-  expect(requests.filter(request => request.path.endsWith('/summary'))).toHaveLength(0);
-  expect(posts()).toHaveLength(0); expect(screen.queryByText('Проверьте исходную находку')).toBeNull();
-});
+] as const)(
+  'recovery gate honors explicit false and absent legacy contract: $profile / $capability',
+  async ({ profile, capability }) => {
+    localStorage.clear();
+    mockApi(
+      () => ({ ...context, ...(capability === undefined ? {} : { summaryResultRead: capability }) }),
+      undefined,
+      () => json(reply),
+    );
+    mount(transport(), profile === 'public' ? publicStatus : status);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Включить авторазбор' })).toBeEnabled());
+    expect(requests.filter((request) => request.path.endsWith('/summary'))).toHaveLength(0);
+    expect(posts()).toHaveLength(0);
+    expect(screen.queryByText('Проверьте исходную находку')).toBeNull();
+  },
+);
 
 it('legacy missing cache permits exactly one POST only with current opt-in, not on focus/reconnect', async () => {
   mockApi(() => ({ ...context, summaryResultRead: true }));
   mount();
   await screen.findByText('Проверьте исходную находку');
-  expect(requests.filter(request => request.path.endsWith('/summary') && request.init?.method === 'GET')).toHaveLength(1);
+  expect(
+    requests.filter((request) => request.path.endsWith('/summary') && request.init?.method === 'GET'),
+  ).toHaveLength(1);
   expect(posts()).toHaveLength(1);
-  expect(JSON.parse(String(posts()[0].init?.body))).toEqual({ intent: 'automatic', reportVersion: tuple.reportVersion, consent: { accepted: true, policyVersion: context.policyVersion } });
-  fireEvent.focus(window); fireEvent(window, new Event('online')); await act(async () => {});
+  expect(JSON.parse(String(posts()[0].init?.body))).toEqual({
+    intent: 'automatic',
+    reportVersion: tuple.reportVersion,
+    consent: { accepted: true, policyVersion: context.policyVersion },
+  });
+  fireEvent.focus(window);
+  fireEvent(window, new Event('online'));
+  await act(async () => {});
   expect(posts()).toHaveLength(1);
 });
 
-it.each(['off', 'unsaved'] as const)('legacy exact cache miss with %s consent never grants generation', async setting => {
-  if (setting === 'off') saveReportPreferences({ language: 'original', autoSummary: false }); else localStorage.clear();
-  mockApi(() => ({ ...context, summaryResultRead: true })); mount();
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Включить авторазбор' })).toBeEnabled());
-  expect(requests.filter(request => request.path.endsWith('/summary') && request.init?.method === 'GET')).toHaveLength(1);
-  expect(posts()).toHaveLength(0);
-});
+it.each(['off', 'unsaved'] as const)(
+  'legacy exact cache miss with %s consent never grants generation',
+  async (setting) => {
+    if (setting === 'off') {
+      saveReportPreferences({ language: 'original', autoSummary: false });
+    } else {
+      localStorage.clear();
+    }
 
-it.each([[404, 'SCAN_NOT_FOUND'], [403, 'FORBIDDEN'], [404, 'LLM_SUMMARY_MISSING_EXTRA']] as const)(
-  'legacy capability=true denial %s/%s never becomes a generation cache miss', async (code, errorCode) => {
-    mockApi(() => ({ ...context, summaryResultRead: true }), undefined, () => json({ errorCode }, code)); mount();
-    await findErrorToast(); expect(posts()).toHaveLength(0);
+    mockApi(() => ({ ...context, summaryResultRead: true }));
+    mount();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Включить авторазбор' })).toBeEnabled());
+    expect(
+      requests.filter((request) => request.path.endsWith('/summary') && request.init?.method === 'GET'),
+    ).toHaveLength(1);
+    expect(posts()).toHaveLength(0);
+  },
+);
+
+it.each([
+  [404, 'SCAN_NOT_FOUND'],
+  [403, 'FORBIDDEN'],
+  [404, 'LLM_SUMMARY_MISSING_EXTRA'],
+] as const)(
+  'legacy capability=true denial %s/%s never becomes a generation cache miss',
+  async (code, errorCode) => {
+    mockApi(
+      () => ({ ...context, summaryResultRead: true }),
+      undefined,
+      () => json({ errorCode }, code),
+    );
+    mount();
+    await findErrorToast();
+    expect(posts()).toHaveLength(0);
     expect(screen.queryByText('Проверьте исходную находку')).toBeNull();
     expect(screen.queryByText('Сохранённого ИИ-разбора пока нет.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Проверить доступность разбора' })).toBeEnabled();
   },
 );
 
-it.each(['context', 'http', 'generation'] as const)('unsupported legacy report from %s shows specific message without opt-in/retry, keeps original results', async from => {
-  if (from !== 'generation') localStorage.clear();
-  const unsupported: SummaryContext = { ...context, enabled: false, policyVersion: null, disclosure: null, summaryResultRead: false, unavailableReason: 'LLM_SUMMARY_UNSUPPORTED_REPORT' };
-  if (from === 'context') mockApi(() => unsupported);
-  else if (from === 'generation') mockApi(undefined, () => json({ errorCode: 'LLM_SUMMARY_UNSUPPORTED_REPORT' }, 409));
-  else mockApi(() => ({ ...context, summaryResultRead: true }), undefined, () => json({ errorCode: 'LLM_SUMMARY_UNSUPPORTED_REPORT' }, 409));
-  mount();
-  expect(await screen.findByText('ИИ-разбор недоступен для этого формата. Откройте «Находки и исправления».')).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Включить авторазбор' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Создать ИИ-разбор' })).toBeNull();
-  expect(screen.getByText('Исходный отчёт · checked не означает безопасность')).toBeVisible();
-  expect(posts()).toHaveLength(from === 'generation' ? 1 : 0);
-  fireEvent.focus(window); fireEvent(window, new Event('online')); await act(async () => {});
-  expect(posts()).toHaveLength(from === 'generation' ? 1 : 0);
-});
+it.each(['context', 'http', 'generation'] as const)(
+  'unsupported legacy report from %s shows specific message without opt-in/retry, keeps original results',
+  async (from) => {
+    if (from !== 'generation') {
+      localStorage.clear();
+    }
+
+    const unsupported: SummaryContext = {
+      ...context,
+      enabled: false,
+      policyVersion: null,
+      disclosure: null,
+      summaryResultRead: false,
+      unavailableReason: 'LLM_SUMMARY_UNSUPPORTED_REPORT',
+    };
+
+    if (from === 'context') {
+      mockApi(() => unsupported);
+    } else if (from === 'generation') {
+      mockApi(undefined, () => json({ errorCode: 'LLM_SUMMARY_UNSUPPORTED_REPORT' }, 409));
+    } else {
+      mockApi(
+        () => ({ ...context, summaryResultRead: true }),
+        undefined,
+        () => json({ errorCode: 'LLM_SUMMARY_UNSUPPORTED_REPORT' }, 409),
+      );
+    }
+
+    mount();
+    expect(
+      await screen.findByText('ИИ-разбор недоступен для этого формата. Откройте «Находки и исправления».'),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Включить авторазбор' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Создать ИИ-разбор' })).toBeNull();
+    expect(screen.getByText('Исходный отчёт · checked не означает безопасность')).toBeVisible();
+    expect(posts()).toHaveLength(from === 'generation' ? 1 : 0);
+    fireEvent.focus(window);
+    fireEvent(window, new Event('online'));
+    await act(async () => {});
+    expect(posts()).toHaveLength(from === 'generation' ? 1 : 0);
+  },
+);
 
 it('disabled legacy configuration without unsupported reason stays neutral', async () => {
   localStorage.clear();
-  mockApi(() => ({ ...context, enabled: false, policyVersion: null, disclosure: null, summaryResultRead: false }));
+  mockApi(() => ({
+    ...context,
+    enabled: false,
+    policyVersion: null,
+    disclosure: null,
+    summaryResultRead: false,
+  }));
   mount();
   expect(await screen.findByText('ИИ-разбор сейчас недоступен.')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Включить авторазбор' })).not.toBeInTheDocument();
-  expect(screen.queryByText(/для этого формата/)).toBeNull(); expect(posts()).toHaveLength(0);
+  expect(screen.queryByText(/для этого формата/)).toBeNull();
+  expect(posts()).toHaveLength(0);
 });
 
-it.each(['bob', 'alice'] as const)('legacy passive recovery cannot publish after owner/generation switch to %s', async owner => {
-  localStorage.clear(); mockApi(() => ({ ...context, summaryResultRead: true }));
-  const client = createSummaryClient(scanSession()); const pending = deferred<SummaryReply | null>();
-  const existing = vi.spyOn(client, 'existing').mockImplementation(() => pending.promise);
-  render(<ScanSummaryPanel status={status} transport={transport()} client={client} />);
-  await waitFor(() => expect(existing).toHaveBeenCalledTimes(1));
-  act(() => transitionScanSession(owner, new QueryClient(), true));
-  expect(existing.mock.calls[0][1].aborted).toBe(true);
-  await act(async () => pending.resolve(reply));
-  expect(screen.queryByText('Проверьте исходную находку')).toBeNull(); expect(posts()).toHaveLength(0);
-});
+it.each(['bob', 'alice'] as const)(
+  'legacy passive recovery cannot publish after owner/generation switch to %s',
+  async (owner) => {
+    localStorage.clear();
+    mockApi(() => ({ ...context, summaryResultRead: true }));
+    const client = createSummaryClient(scanSession());
+    const pending = deferred<SummaryReply | null>();
+    const existing = vi.spyOn(client, 'existing').mockImplementation(() => pending.promise);
+    render(<ScanSummaryPanel status={status} transport={transport()} client={client} />);
+    await waitFor(() => expect(existing).toHaveBeenCalledTimes(1));
+    act(() => transitionScanSession(owner, new QueryClient(), true));
+    expect(existing.mock.calls[0][1].aborted).toBe(true);
+    await act(async () => pending.resolve(reply));
+    expect(screen.queryByText('Проверьте исходную находку')).toBeNull();
+    expect(posts()).toHaveLength(0);
+  },
+);
 
 it('legacy capability does not relax stale-report verification or fall back to POST', async () => {
-  mockApi(() => ({ ...context, summaryResultRead: true }), undefined, () => json({ ...reply, reportVersion: 'f'.repeat(64) }));
-  mount(); await findErrorToast();
-  expect(screen.queryByText('Проверьте исходную находку')).toBeNull(); expect(posts()).toHaveLength(0);
+  mockApi(
+    () => ({ ...context, summaryResultRead: true }),
+    undefined,
+    () => json({ ...reply, reportVersion: 'f'.repeat(64) }),
+  );
+  mount();
+  await findErrorToast();
+  expect(screen.queryByText('Проверьте исходную находку')).toBeNull();
+  expect(posts()).toHaveLength(0);
 });
 
 it('reports real deferred context, recovery, generation and verification without premature success', async () => {
@@ -392,8 +567,9 @@ it.each(['invalid-citation', 'unknown-source-error'] as const)(
     await waitFor(() => expect(source.results).toHaveBeenCalledTimes(1));
     expectProgress('verification', 'Проверяем источники');
     await act(async () => {
-      if (failure === 'unknown-source-error') page.reject(new Error('private-source-token internal.example'));
-      else
+      if (failure === 'unknown-source-error') {
+        page.reject(new Error('private-source-token internal.example'));
+      } else {
         page.resolve({
           findings: [
             {
@@ -406,13 +582,15 @@ it.each(['invalid-citation', 'unknown-source-error'] as const)(
           nextCursor: '1',
           coverage: [{ check: 'Secrets', status: 'checked', findingCount: 2 }],
         });
+      }
     });
     const alert = await findErrorToast();
     expect(alert).not.toHaveTextContent(/private-source-token|internal\.example/);
-    if (failure === 'invalid-citation')
-      expect(alert).toHaveTextContent(
-        'Ответ ИИ не прошёл проверку.',
-      );
+
+    if (failure === 'invalid-citation') {
+      expect(alert).toHaveTextContent('Ответ ИИ не прошёл проверку.');
+    }
+
     expect(screen.queryByText('ИИ-разбор готов')).not.toBeInTheDocument();
     expect(screen.queryByText('Проверьте исходную находку')).not.toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
@@ -483,7 +661,9 @@ it('cancel during source verification aborts delivery and never publishes a late
   expect(screen.queryByText('ИИ-разбор готов')).not.toBeInTheDocument();
   expect(screen.queryByText('Проверьте исходную находку')).not.toBeInTheDocument();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveTextContent('Ожидание остановлено. Запрос уже мог быть отправлен.');
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Ожидание остановлено. Запрос уже мог быть отправлен.',
+  );
   expect(posts()).toHaveLength(1);
 });
 
@@ -498,10 +678,11 @@ it.each(['LLM_INVALID_RESPONSE', 'PRIVATE_PROVIDER_ERROR'])(
     );
     mount();
     const alert = await findErrorToast();
-    if (code === 'LLM_INVALID_RESPONSE')
-      expect(alert).toHaveTextContent(
-        'Ответ ИИ не прошёл проверку.',
-      );
+
+    if (code === 'LLM_INVALID_RESPONSE') {
+      expect(alert).toHaveTextContent('Ответ ИИ не прошёл проверку.');
+    }
+
     expect(alert).not.toHaveTextContent(
       /secret-provider-token|internal\.example|stack trace|PRIVATE_PROVIDER_ERROR/,
     );
@@ -515,21 +696,35 @@ it.each(['LLM_INVALID_RESPONSE', 'PRIVATE_PROVIDER_ERROR'])(
     failing = false;
     fireEvent.click(screen.getByRole('button', { name: 'Создать ИИ-разбор' }));
     await screen.findByText('Проверьте исходную находку');
-  openExplanation();
-  expect(screen.getByText('Проверьте исходную находку')).toBeVisible();
+    openExplanation();
+    expect(screen.getByText('Проверьте исходную находку')).toBeVisible();
     expect(posts()).toHaveLength(2);
     expect(screen.getByRole('status')).toHaveTextContent('ИИ-разбор готов');
   },
 );
 
 it('original summary POST diagnostics are safe, passive to expand and scoped to the session', async () => {
-  mockApi(undefined, () => new Response(JSON.stringify({
-    errorCode: 'LLM_PROVIDER_UNAVAILABLE', message: 'private-summary-message-never-display',
-  }), { status: 502, headers: {
-    'Content-Type': 'application/json', 'X-LLM-Failure-Phase': 'headers', 'X-LLM-Failure-Reason': 'http_error',
-    'X-LLM-Provider-Status': '400', 'X-LLM-Provider-Error-Code': 'invalid_json_schema',
-    'X-LLM-Provider-Error-Param': 'response_format.json_schema.schema',
-  } }));
+  mockApi(
+    undefined,
+    () =>
+      new Response(
+        JSON.stringify({
+          errorCode: 'LLM_PROVIDER_UNAVAILABLE',
+          message: 'private-summary-message-never-display',
+        }),
+        {
+          status: 502,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-LLM-Failure-Phase': 'headers',
+            'X-LLM-Failure-Reason': 'http_error',
+            'X-LLM-Provider-Status': '400',
+            'X-LLM-Provider-Error-Code': 'invalid_json_schema',
+            'X-LLM-Provider-Error-Param': 'response_format.json_schema.schema',
+          },
+        },
+      ),
+  );
   const view = mount(transport(), publicStatus);
   await findErrorToast();
   const toggle = screen.getByText('Технические сведения запроса summary');
@@ -571,39 +766,53 @@ it.each([
   ['LLM_STALE_REPORT', 'Версия отчёта изменилась'],
   ['LLM_CONTEXT_LIMIT', 'не помещаются в контекст модели'],
   ['LLM_NO_EVIDENCE', 'недостаточно находок'],
-])('HTTP 409 exposes its finite server code and useful cause without retrying: %s', async (errorCode, explanation) => {
-  mockApi(undefined, () => json({ errorCode, message: 'private-server-message' }, 409));
-  const view = mount(transport(), publicStatus);
-  const alert = await findErrorToast();
-  expect(alert).toHaveTextContent(explanation);
-  expect(alert).not.toHaveTextContent(/бюджет|оплат|списан|Автоматического повтора нет/i);
-  const toggle = screen.getByText('Технические сведения запроса summary');
-  const details = toggle.closest('details')!;
-  const count = requests.length;
-  fireEvent.click(toggle);
-  expect(within(details).getByText('Ответ на POST /llm/summary: HTTP 409')).toBeVisible();
-  expect(within(details).getByText(`Код сервера: ${errorCode}`)).toBeVisible();
-  expect(within(details).queryByText(/^HTTP провайдера:/)).not.toBeInTheDocument();
-  expect(details).toHaveTextContent('Запрос уже мог быть обработан. Браузер не повторяет отправку автоматически.');
-  expect(document.body.textContent).not.toContain('private-server-message');
-  expect(requests).toHaveLength(count);
-  fireEvent.focus(window);
-  fireEvent(window, new Event('online'));
-  view.unmount();
-  mount(transport(), publicStatus);
-  expect(await findErrorToast()).toHaveTextContent(explanation);
-  expect(screen.getByText('Технические сведения запроса summary').closest('details'))
-    .toHaveTextContent(`Код сервера: ${errorCode}`);
-  expect(posts()).toHaveLength(1);
-  expect(requests.filter(request => request.path.endsWith('/summary') && request.init?.method === 'GET'))
-    .toHaveLength(errorCode === 'LLM_HISTORY_CONFLICT' ? 3 : 2);
-});
+])(
+  'HTTP 409 exposes its finite server code and useful cause without retrying: %s',
+  async (errorCode, explanation) => {
+    mockApi(undefined, () => json({ errorCode, message: 'private-server-message' }, 409));
+    const view = mount(transport(), publicStatus);
+    const alert = await findErrorToast();
+    expect(alert).toHaveTextContent(explanation);
+    expect(alert).not.toHaveTextContent(/бюджет|оплат|списан|Автоматического повтора нет/i);
+    const toggle = screen.getByText('Технические сведения запроса summary');
+    const details = toggle.closest('details')!;
+    const count = requests.length;
+    fireEvent.click(toggle);
+    expect(within(details).getByText('Ответ на POST /llm/summary: HTTP 409')).toBeVisible();
+    expect(within(details).getByText(`Код сервера: ${errorCode}`)).toBeVisible();
+    expect(within(details).queryByText(/^HTTP провайдера:/)).not.toBeInTheDocument();
+    expect(details).toHaveTextContent(
+      'Запрос уже мог быть обработан. Браузер не повторяет отправку автоматически.',
+    );
+    expect(document.body.textContent).not.toContain('private-server-message');
+    expect(requests).toHaveLength(count);
+    fireEvent.focus(window);
+    fireEvent(window, new Event('online'));
+    view.unmount();
+    mount(transport(), publicStatus);
+    expect(await findErrorToast()).toHaveTextContent(explanation);
+    expect(screen.getByText('Технические сведения запроса summary').closest('details')).toHaveTextContent(
+      `Код сервера: ${errorCode}`,
+    );
+    expect(posts()).toHaveLength(1);
+    expect(
+      requests.filter((request) => request.path.endsWith('/summary') && request.init?.method === 'GET'),
+    ).toHaveLength(errorCode === 'LLM_HISTORY_CONFLICT' ? 3 : 2);
+  },
+);
 
 it('real ModuleAPI 502/provider-unavailable content/invalid_json explains the format failure without claiming a corrective attempt occurred', async () => {
-  mockApi(undefined, () => new Response(JSON.stringify({ errorCode: 'LLM_PROVIDER_UNAVAILABLE', message: 'private-model-output' }), {
-    status: 502,
-    headers: { 'X-LLM-Failure-Phase': 'content', 'X-LLM-Failure-Reason': 'invalid_json' },
-  }));
+  mockApi(
+    undefined,
+    () =>
+      new Response(
+        JSON.stringify({ errorCode: 'LLM_PROVIDER_UNAVAILABLE', message: 'private-model-output' }),
+        {
+          status: 502,
+          headers: { 'X-LLM-Failure-Phase': 'content', 'X-LLM-Failure-Reason': 'invalid_json' },
+        },
+      ),
+  );
   mount(transport(), publicStatus);
   expect(await findErrorToast()).toHaveTextContent('Ответ модели не удалось разобрать как JSON');
   const toggle = screen.getByText('Технические сведения запроса summary');
@@ -620,7 +829,9 @@ it('real ModuleAPI 502/provider-unavailable content/invalid_json explains the fo
 });
 
 it('unknown server code is absent from technical UI and HTTP 409 alone does not identify the cause', async () => {
-  mockApi(undefined, () => json({ errorCode: 'PRIVATE_SERVER_TEXT', message: 'private-server-message' }, 409));
+  mockApi(undefined, () =>
+    json({ errorCode: 'PRIVATE_SERVER_TEXT', message: 'private-server-message' }, 409),
+  );
   mount(transport(), publicStatus);
   expect(await findErrorToast()).toHaveTextContent('Точная причина неизвестна');
   const toggle = screen.getByText('Технические сведения запроса summary');
@@ -637,15 +848,26 @@ it.each(['saved', 'missing'] as const)(
   async (outcome) => {
     const checked = deferred<Response>();
     let failing = true;
-    const existing = vi.fn<() => Response | Promise<Response>>(
-      () => json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404),
-    ).mockReturnValueOnce(json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404)).mockReturnValueOnce(checked.promise);
-    mockApi(undefined, () => {
-      if (!failing) return json(reply);
-      // A transport error has no POST diagnostic; it still allows a safe saved-result check.
-      if (outcome === 'saved') throw new TypeError('Network request failed');
-      return json({ errorCode: 'LLM_REQUEST_ABORTED' }, 502);
-    }, () => existing());
+    const existing = vi
+      .fn<() => Response | Promise<Response>>(() => json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404))
+      .mockReturnValueOnce(json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404))
+      .mockReturnValueOnce(checked.promise);
+    mockApi(
+      undefined,
+      () => {
+        if (!failing) {
+          return json(reply);
+        }
+
+        // A transport error has no POST diagnostic; it still allows a safe saved-result check.
+        if (outcome === 'saved') {
+          throw new TypeError('Network request failed');
+        }
+
+        return json({ errorCode: 'LLM_REQUEST_ABORTED' }, 502);
+      },
+      () => existing(),
+    );
     mount(transport(), publicStatus);
     await waitFor(() => expect(existing).toHaveBeenCalledTimes(2));
     expect(posts()).toHaveLength(1);
@@ -661,9 +883,12 @@ it.each(['saved', 'missing'] as const)(
     } else {
       expect(await findErrorToast()).toHaveTextContent('Ответ ИИ не пришёл вовремя.');
       expect(screen.queryByRole('button', { name: 'Проверить сохранённый разбор' })).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Создать ИИ-разбор' })).toHaveAccessibleDescription(/может отправить новый запрос/);
+      expect(screen.getByRole('button', { name: 'Создать ИИ-разбор' })).toHaveAccessibleDescription(
+        /может отправить новый запрос/,
+      );
       expect(screen.getByText('Код сервера: LLM_REQUEST_ABORTED')).toBeInTheDocument();
     }
+
     const reads = requests.slice(requestCount);
     expect(reads.map(({ path }) => path.split('/').pop())).toEqual(
       outcome === 'saved' ? ['context', 'summary', 'context'] : ['context', 'summary'],
@@ -688,8 +913,11 @@ it.each(['saved', 'missing'] as const)(
 
 it('does not offer a saved-result check after generation fails when the context denies that read', async () => {
   const existing = vi.fn();
-  mockApi(() => ({ ...context, summaryResultRead: false }),
-    () => json({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' }, 502), existing);
+  mockApi(
+    () => ({ ...context, summaryResultRead: false }),
+    () => json({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' }, 502),
+    existing,
+  );
   mount(transport(), publicStatus);
   await findErrorToast();
   expect(screen.queryByRole('button', { name: 'Проверить сохранённый разбор' })).not.toBeInTheDocument();
@@ -702,8 +930,11 @@ it('does not offer a saved-result check after generation fails when the context 
 
 it('manual retry after a conflict recovers a saved result with GET instead of repeating POST', async () => {
   let saved = false;
-  mockApi(undefined, () => json({ errorCode: 'LLM_HISTORY_CONFLICT' }, 409),
-    () => saved ? json(reply) : json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404));
+  mockApi(
+    undefined,
+    () => json({ errorCode: 'LLM_HISTORY_CONFLICT' }, 409),
+    () => (saved ? json(reply) : json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404)),
+  );
   mount(transport(), publicStatus);
   expect(await findErrorToast()).toHaveTextContent('Разбор не сохранён');
   saved = true;
@@ -711,25 +942,39 @@ it('manual retry after a conflict recovers a saved result with GET instead of re
   await screen.findByText('ИИ-разбор готов');
   expect(screen.queryByText('Технические сведения запроса summary')).not.toBeInTheDocument();
   expect(posts()).toHaveLength(1);
-  expect(requests.filter(request => request.path.endsWith('/summary') && request.init?.method === 'GET'))
-    .toHaveLength(3);
+  expect(
+    requests.filter((request) => request.path.endsWith('/summary') && request.init?.method === 'GET'),
+  ).toHaveLength(3);
 });
 
 it.each([undefined, 'rate_limit_exceeded', 'insufficient_quota', 'private-provider-code'])(
-  'provider 429 with fits admission explains the service limit and requires manual retry: %s', async (providerErrorCode) => {
+  'provider 429 with fits admission explains the service limit and requires manual retry: %s',
+  async (providerErrorCode) => {
     let failing = true;
-    mockApi(undefined, () => failing ? new Response(JSON.stringify({
-      errorCode: 'LLM_PROVIDER_UNAVAILABLE', message: 'private-provider-body',
-    }), { status: 502, headers: {
-      'Content-Type': 'application/json',
-      'X-LLM-Failure-Phase': 'headers', 'X-LLM-Failure-Reason': 'http_error',
-      'X-LLM-Provider-Status': '429',
-      ...(providerErrorCode ? { 'X-LLM-Provider-Error-Code': providerErrorCode } : {}),
-    } }) : json(reply));
+    mockApi(undefined, () =>
+      failing
+        ? new Response(
+            JSON.stringify({
+              errorCode: 'LLM_PROVIDER_UNAVAILABLE',
+              message: 'private-provider-body',
+            }),
+            {
+              status: 502,
+              headers: {
+                'Content-Type': 'application/json',
+                'X-LLM-Failure-Phase': 'headers',
+                'X-LLM-Failure-Reason': 'http_error',
+                'X-LLM-Provider-Status': '429',
+                ...(providerErrorCode ? { 'X-LLM-Provider-Error-Code': providerErrorCode } : {}),
+              },
+            },
+          )
+        : json(reply),
+    );
     const view = mount(transport(), publicStatus);
     const alert = await findErrorToast();
     expect(usage).toHaveProperty('admission.status', 'fits');
-    expect(requests.some(request => request.path.endsWith('/usage'))).toBe(true);
+    expect(requests.some((request) => request.path.endsWith('/usage'))).toBe(true);
     expect(alert).toHaveTextContent('Провайдер ИИ ограничил запрос.');
     expect(alert).toHaveTextContent('не означает, что бюджет аккаунта исчерпан');
     expect(alert).not.toHaveTextContent(/HTTP 429|Код провайдера:/);
@@ -742,9 +987,13 @@ it.each([undefined, 'rate_limit_exceeded', 'insufficient_quota', 'private-provid
     fireEvent.click(screen.getByText('Технические сведения запроса summary'));
     expect(within(details).getByText('Ответ на POST /llm/summary: HTTP 502')).toBeVisible();
     expect(within(details).getByText('HTTP провайдера: 429')).toBeVisible();
-    if (providerErrorCode && providerErrorCode !== 'private-provider-code')
+
+    if (providerErrorCode && providerErrorCode !== 'private-provider-code') {
       expect(details).toHaveTextContent(`Код провайдера: ${providerErrorCode}`);
-    else expect(details).not.toHaveTextContent('Код провайдера:');
+    } else {
+      expect(details).not.toHaveTextContent('Код провайдера:');
+    }
+
     expect(within(details).queryByText(/^Параметр запроса:/)).toBeNull();
     fireEvent(window, new Event('focus'));
     fireEvent(window, new Event('online'));
@@ -753,12 +1002,15 @@ it.each([undefined, 'rate_limit_exceeded', 'insufficient_quota', 'private-provid
     expect(await findErrorToast()).toHaveTextContent('Провайдер ИИ ограничил запрос.');
     expect(posts()).toHaveLength(1);
     failing = false;
-    const recoveryReads = requests.filter(request => request.path.endsWith('/summary') && request.init?.method === 'GET').length;
+    const recoveryReads = requests.filter(
+      (request) => request.path.endsWith('/summary') && request.init?.method === 'GET',
+    ).length;
     fireEvent.click(screen.getByRole('button', { name: 'Создать ИИ-разбор' }));
     await screen.findByText('ИИ-разбор готов');
     expect(posts()).toHaveLength(2);
-    expect(requests.filter(request => request.path.endsWith('/summary') && request.init?.method === 'GET'))
-      .toHaveLength(recoveryReads + 1);
+    expect(
+      requests.filter((request) => request.path.endsWith('/summary') && request.init?.method === 'GET'),
+    ).toHaveLength(recoveryReads + 1);
     expect(screen.queryByRole('button', { name: 'Создать ИИ-разбор' })).toBeNull();
     expect(screen.getByText('Исходный отчёт · checked не означает безопасность')).toBeVisible();
   },
@@ -770,17 +1022,21 @@ it.each([
   { status: true, code: true, param: false },
   { status: true, code: false, param: true },
 ])('summary provider diagnostics render only present fields: %j', async ({ status, code, param }) => {
-  mockApi(undefined, () => new Response(JSON.stringify({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' }), {
-    status: 502,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-LLM-Failure-Phase': 'headers',
-      'X-LLM-Failure-Reason': 'http_error',
-      ...(status ? { 'X-LLM-Provider-Status': '400' } : {}),
-      ...(code ? { 'X-LLM-Provider-Error-Code': 'invalid_json_schema' } : {}),
-      ...(param ? { 'X-LLM-Provider-Error-Param': 'response_format.json_schema.schema' } : {}),
-    },
-  }));
+  mockApi(
+    undefined,
+    () =>
+      new Response(JSON.stringify({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' }), {
+        status: 502,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-LLM-Failure-Phase': 'headers',
+          'X-LLM-Failure-Reason': 'http_error',
+          ...(status ? { 'X-LLM-Provider-Status': '400' } : {}),
+          ...(code ? { 'X-LLM-Provider-Error-Code': 'invalid_json_schema' } : {}),
+          ...(param ? { 'X-LLM-Provider-Error-Param': 'response_format.json_schema.schema' } : {}),
+        },
+      }),
+  );
   mount(transport(), publicStatus);
   await findErrorToast();
   const toggle = screen.getByText('Технические сведения запроса summary');
@@ -797,15 +1053,27 @@ it.each([
 });
 
 it('summary provider diagnostics omit unsafe code and param without displaying raw provider text', async () => {
-  mockApi(undefined, () => new Response(JSON.stringify({
-    errorCode: 'LLM_PROVIDER_UNAVAILABLE', message: 'private-provider-body',
-  }), { status: 502, headers: {
-    'Content-Type': 'application/json',
-    'X-LLM-Failure-Phase': 'headers', 'X-LLM-Failure-Reason': 'http_error',
-    'X-LLM-Provider-Status': '400',
-    'X-LLM-Provider-Error-Code': '<script>private-provider-code</script>',
-    'X-LLM-Provider-Error-Param': 'https://private-provider-param.example',
-  } }));
+  mockApi(
+    undefined,
+    () =>
+      new Response(
+        JSON.stringify({
+          errorCode: 'LLM_PROVIDER_UNAVAILABLE',
+          message: 'private-provider-body',
+        }),
+        {
+          status: 502,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-LLM-Failure-Phase': 'headers',
+            'X-LLM-Failure-Reason': 'http_error',
+            'X-LLM-Provider-Status': '400',
+            'X-LLM-Provider-Error-Code': '<script>private-provider-code</script>',
+            'X-LLM-Provider-Error-Param': 'https://private-provider-param.example',
+          },
+        },
+      ),
+  );
   mount(transport(), publicStatus);
   await findErrorToast();
   const toggle = screen.getByText('Технические сведения запроса summary');
@@ -821,15 +1089,25 @@ it('summary provider diagnostics omit unsafe code and param without displaying r
 });
 
 it('summary diagnostics never display unknown header values or treat GET missing as a POST failure', async () => {
-  mockApi(undefined, () => new Response('{', { status: 502, headers: {
-    'X-LLM-Failure-Phase': 'private-header-never-display', 'X-LLM-Failure-Reason': 'private-reason-never-display',
-  } }));
+  mockApi(
+    undefined,
+    () =>
+      new Response('{', {
+        status: 502,
+        headers: {
+          'X-LLM-Failure-Phase': 'private-header-never-display',
+          'X-LLM-Failure-Reason': 'private-reason-never-display',
+        },
+      }),
+  );
   mount(transport(), publicStatus);
   await findErrorToast();
   const details = screen.getByText('Технические сведения запроса summary').closest('details')!;
   expect(details).toHaveTextContent('Ответ на POST /llm/summary: HTTP 502');
   expect(within(details).queryByText(/^Код сервера:/)).not.toBeInTheDocument();
-  expect(document.body.textContent).not.toMatch(/private-header-never-display|private-reason-never-display|LLM_SUMMARY_MISSING/);
+  expect(document.body.textContent).not.toMatch(
+    /private-header-never-display|private-reason-never-display|LLM_SUMMARY_MISSING/,
+  );
   expect(posts()).toHaveLength(1);
 });
 
@@ -843,7 +1121,9 @@ it('one opt-in click persists the existing language and generates once; later re
   expect(button).toHaveAccessibleDescription(/Условия OpenRouter · \$0/);
   fireEvent.click(screen.getByText('Условия OpenRouter · $0', { selector: 'summary' }));
   expect(screen.getByRole('heading', { name: /OpenRouter → atlas-cloud\/fp8/ })).toBeVisible();
-  expect(button).toHaveAccessibleDescription(/очищенные находки.*имена пакетов.*хранение возможно.*указанных провайдера и версии условий/);
+  expect(button).toHaveAccessibleDescription(
+    /очищенные находки.*имена пакетов.*хранение возможно.*указанных провайдера и версии условий/,
+  );
   fireEvent.click(button);
   await screen.findByText('Проверьте исходную находку');
   expect(readReportPreferences()).toMatchObject({
@@ -898,7 +1178,11 @@ it.each(['unsaved', 'off'] as const)(
   'a failed opt-in save from %s never generates or grants in-memory consent',
   async (setting) => {
     localStorage.clear();
-    if (setting === 'off') saveReportPreferences({ language: 'ru', autoSummary: false });
+
+    if (setting === 'off') {
+      saveReportPreferences({ language: 'ru', autoSummary: false });
+    }
+
     mockApi();
     mount();
     const button = await screen.findByRole('button', { name: 'Включить авторазбор' });
@@ -950,7 +1234,7 @@ it('renders only actual model paragraphs, with sources collapsed and no duplicat
   const details = output.querySelector('details')!;
   expect(details.open).toBe(false);
   const blocks = [...details.querySelectorAll(':scope > div')];
-  expect(blocks.map(block => block.querySelector(':scope > p')?.textContent)).toEqual(paragraphs);
+  expect(blocks.map((block) => block.querySelector(':scope > p')?.textContent)).toEqual(paragraphs);
   openExplanation();
   for (const [index, block] of blocks.entries()) {
     const sources = within(block as HTMLElement).getByLabelText(`Источники абзаца ${index + 1}`);
@@ -961,7 +1245,9 @@ it('renders only actual model paragraphs, with sources collapsed and no duplicat
     fireEvent.click(link);
     expect(navigateSource).toHaveBeenLastCalledWith('secret');
   }
-  expect(within(output).getByLabelText('Объём контекста модели')).toHaveTextContent('По числу цитат нельзя определить охват');
+  expect(within(output).getByLabelText('Объём контекста модели')).toHaveTextContent(
+    'По числу цитат нельзя определить охват',
+  );
   expect(screen.queryByRole('region', { name: 'Чат по отчёту' })).toBeNull();
   expect(document.body.textContent).not.toMatch(
     /OpenRouter|dots-studio|atlas-cloud|маршрутизация|политика|бюджет|квота|receipt|Пункт 1/i,
@@ -975,7 +1261,10 @@ it('shows honest failure without generated fallback text and retries initial con
   const client = {
     ...real,
     context: vi.fn((scanId: string, signal: AbortSignal) => {
-      if (failing) return Promise.reject(new Error('PRIVATE_PROVIDER_DIAGNOSTIC'));
+      if (failing) {
+        return Promise.reject(new Error('PRIVATE_PROVIDER_DIAGNOSTIC'));
+      }
+
       return real.context(scanId, signal);
     }),
   };
@@ -993,6 +1282,54 @@ it('shows honest failure without generated fallback text and retries initial con
   expect(posts()).toHaveLength(1);
 });
 
+it('retries a cancelled lookup with automation off without starting generation', async () => {
+  saveReportPreferences({ language: 'original', autoSummary: false });
+  const first = deferred<SummaryReply>();
+  const client: SummaryClient = {
+    current: () => true,
+    context: async () => ({ ...context, summaryResultRead: true }),
+    existing: vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(null),
+    summary: vi.fn(),
+  };
+  render(<ScanSummaryPanel status={status} transport={transport()} client={client} />);
+  await waitFor(() => expect(client.existing).toHaveBeenCalledOnce());
+  const cancel = screen.getByRole('button', { name: 'Отменить поиск' });
+  cancel.focus();
+  fireEvent.click(cancel);
+  const retry = screen.getByRole('button', { name: 'Проверить сохранённый разбор' });
+  expect(retry).toHaveFocus();
+  fireEvent.click(retry);
+  expect(await screen.findByText('Сохранённого ИИ-разбора пока нет.')).toBeVisible();
+  await act(async () => first.resolve(reply));
+  expect(client.existing).toHaveBeenCalledTimes(2);
+  expect(client.summary).not.toHaveBeenCalled();
+  expect(readReportPreferences().autoSummary).toBe(false);
+  expect(screen.queryByText('ИИ-разбор готов')).toBeNull();
+});
+
+it('announces a failed context read only once across tab changes and again after a new failure', async () => {
+  const errors = vi.spyOn(toast, 'error');
+  const client: SummaryClient = {
+    current: () => true,
+    context: vi.fn().mockRejectedValue(new Error()),
+    summary: vi.fn(),
+  };
+  const panel = (visible: boolean) => (
+    <ScanSummaryPanel status={status} transport={transport()} client={client} visible={visible} />
+  );
+  const view = render(panel(false));
+  const check = await screen.findByRole('button', { name: 'Проверить доступность разбора' });
+  expect(errors).not.toHaveBeenCalled();
+  for (const visible of [true, false, true, false, true]) {
+    view.rerender(panel(visible));
+  }
+  expect(errors).toHaveBeenCalledOnce();
+  expect(client.context).toHaveBeenCalledOnce();
+  fireEvent.click(check);
+  await waitFor(() => expect(errors).toHaveBeenCalledTimes(2));
+  expect(client.summary).not.toHaveBeenCalled();
+});
+
 it.each(['cancel', 'recover', 'move focus away'] as const)(
   'keeps keyboard focus predictable when retrying a failed summary: %s',
   async (outcome) => {
@@ -1001,7 +1338,10 @@ it.each(['cancel', 'recover', 'move focus away'] as const)(
     const client: SummaryClient = {
       current: () => true,
       context: vi.fn(async () => ({ ...context, summaryResultRead: true })),
-      existing: vi.fn().mockRejectedValueOnce(new Error('Recovery unavailable')).mockReturnValue(recovery.promise),
+      existing: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Recovery unavailable'))
+        .mockReturnValue(recovery.promise),
       summary: vi.fn().mockRejectedValue(new Error('Unexpected generation')),
     };
     const fetch = vi.fn().mockRejectedValue(new Error('Unexpected network request'));
@@ -1025,15 +1365,18 @@ it.each(['cancel', 'recover', 'move focus away'] as const)(
       expect(screen.getByRole('button', { name: 'Создать ИИ-разбор' })).toHaveFocus();
     } else {
       const nextSection = screen.getByRole('button', { name: 'Следующий раздел' });
+
       if (outcome === 'move focus away') {
         await user.tab();
         expect(nextSection).toHaveFocus();
       }
+
       recovery.resolve(reply);
       const explanation = await screen.findByText('Прочитать объяснение и проверить его источники');
       expect(explanation.closest('details')).not.toHaveAttribute('open');
       expect(outcome === 'recover' ? explanation : nextSection).toHaveFocus();
     }
+
     expect(client.summary).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   },
@@ -1063,7 +1406,7 @@ it.each([403, 404])(
 it('shows a confirmed miss without a check action and loads a later saved summary on reopen with GET only', async () => {
   saveReportPreferences({ language: 'original', autoSummary: false });
   let saved = false;
-  const existing = vi.fn(() => saved ? json(reply) : json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404));
+  const existing = vi.fn(() => (saved ? json(reply) : json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404)));
   mockApi(() => ({ ...context, summaryResultRead: true }), undefined, existing);
   const view = mount();
   expect(await screen.findByText('Сохранённого ИИ-разбора пока нет.')).toBeVisible();
@@ -1177,11 +1520,17 @@ it.each(['before-post', 'before-publication'] as const)(
     const read = client.context;
     let reads = 0;
     vi.spyOn(client, 'context').mockImplementation(async (id, signal) => {
-      if (++reads === 2 && phase === 'before-post') revoke(signal);
+      if (++reads === 2 && phase === 'before-post') {
+        revoke(signal);
+      }
+
       return read(id, signal);
     });
     const summary = vi.spyOn(client, 'summary').mockImplementation(async (_context, signal) => {
-      if (phase === 'before-publication') revoke(signal);
+      if (phase === 'before-publication') {
+        revoke(signal);
+      }
+
       return reply;
     });
     render(<ScanSummaryPanel status={status} transport={transport()} client={client} />);
@@ -1211,6 +1560,7 @@ it('fresh preference equality blocks POST even before another-tab storage event 
         }),
       );
     }
+
     return fetcher(input, init);
   });
   mount();
@@ -1272,18 +1622,32 @@ it('same report/policy identity never sends again if disclosure changes without 
 it.each(['unsaved', 'off', 'anonymous'] as const)(
   'does not generate when authorization is %s; account link is not a generation prerequisite',
   async (mode) => {
-    if (mode === 'unsaved') localStorage.clear();
-    if (mode === 'off') saveReportPreferences({ language: 'original', autoSummary: false });
-    if (mode === 'anonymous') transitionScanSession(null, new QueryClient(), true);
+    if (mode === 'unsaved') {
+      localStorage.clear();
+    }
+
+    if (mode === 'off') {
+      saveReportPreferences({ language: 'original', autoSummary: false });
+    }
+
+    if (mode === 'anonymous') {
+      transitionScanSession(null, new QueryClient(), true);
+    }
+
     mockApi();
     mount();
+
     if (mode === 'anonymous') {
       expect(screen.queryByRole('button', { name: 'Включить авторазбор' })).not.toBeInTheDocument();
     } else {
       fireEvent.click(await screen.findByText('Условия OpenRouter · $0', { selector: 'summary' }));
-      expect(screen.getByRole('link', { name: 'настройках аккаунта' })).toHaveAttribute('href', '/account');
+      expect(screen.getByRole('link', { name: 'настройках аккаунта' })).toHaveAttribute(
+        'href',
+        '/account#report-preferences-summary',
+      );
       expect(screen.getAllByRole('button', { name: 'Включить авторазбор' })).toHaveLength(1);
     }
+
     await act(async () => {});
     expect(posts()).toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Получить сводку' })).toBeNull();
@@ -1334,6 +1698,7 @@ it('reload/fresh-login recovery reads the owner cache before the retained tab ma
     undefined,
     () => {
       cached = reply;
+
       return json(reply);
     },
     () => (cached ? json(cached) : json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404)),
@@ -1368,8 +1733,12 @@ it('a server-cache miss after process restart or eviction never bypasses the tab
 it.each(['off', 'unsaved'] as const)(
   'passive recovery with %s automation reads sources and fresh context but never requests quota or consent',
   async (setting) => {
-    if (setting === 'off') saveReportPreferences({ language: 'original', autoSummary: false });
-    else localStorage.clear();
+    if (setting === 'off') {
+      saveReportPreferences({ language: 'original', autoSummary: false });
+    } else {
+      localStorage.clear();
+    }
+
     mockApi(undefined, undefined, () => json(reply));
     const source = transport();
     mount(source, publicStatus);
@@ -1434,6 +1803,7 @@ it('a policy changed while reading the server cache withholds recovery and does 
     undefined,
     () => {
       current = { ...context, policyVersion: 'f'.repeat(64) };
+
       return json(reply);
     },
   );
@@ -1463,9 +1833,13 @@ it.each(['cancel', 'preferences', 'owner', 'same-owner'] as const)(
     render(<ScanSummaryPanel status={publicStatus} transport={source} client={client} />);
     await waitFor(() => expect(existing).toHaveBeenCalledTimes(1));
     await act(async () => {
-      if (kind === 'cancel') fireEvent.click(screen.getByRole('button', { name: 'Отменить поиск' }));
-      else if (kind === 'preferences') saveReportPreferences({ language: 'original', autoSummary: false });
-      else transitionScanSession(kind === 'owner' ? 'bob' : 'alice', new QueryClient(), true);
+      if (kind === 'cancel') {
+        fireEvent.click(screen.getByRole('button', { name: 'Отменить поиск' }));
+      } else if (kind === 'preferences') {
+        saveReportPreferences({ language: 'original', autoSummary: false });
+      } else {
+        transitionScanSession(kind === 'owner' ? 'bob' : 'alice', new QueryClient(), true);
+      }
     });
     await waitFor(() => expect(existing.mock.calls[0][1].aborted).toBe(true));
     await act(async () => finish(reply));
@@ -1489,6 +1863,7 @@ it('fresh preference identity fences recovery publication even before storage no
         autoSummary: false,
       }),
     );
+
     return reply;
   });
   render(<ScanSummaryPanel status={publicStatus} transport={transport()} client={client} />);
@@ -1527,9 +1902,18 @@ it.each(['policy', 'report', 'digest'] as const)(
   async (changed) => {
     let reads = 0;
     mockApi(() => {
-      if (++reads === 1) return context;
-      if (changed === 'policy') return { ...context, policyVersion: 'f'.repeat(64) };
-      if (changed === 'report') return { ...context, reportVersion: 'f'.repeat(64) };
+      if (++reads === 1) {
+        return context;
+      }
+
+      if (changed === 'policy') {
+        return { ...context, policyVersion: 'f'.repeat(64) };
+      }
+
+      if (changed === 'report') {
+        return { ...context, reportVersion: 'f'.repeat(64) };
+      }
+
       return { ...context, digest: `sha256:${'f'.repeat(64)}` };
     });
     mount();
@@ -1544,6 +1928,7 @@ it('post-response policy change withholds generated text', async () => {
     () => current,
     () => {
       current = { ...context, policyVersion: 'f'.repeat(64) };
+
       return json(reply);
     },
   );
@@ -1577,29 +1962,34 @@ it('unknown or exhausted quota never grants automatic generation', async () => {
   expect(posts()).toHaveLength(0);
 });
 
-it.each(['ready', 'warning'] as const)('exact admission unavailable with %s counters never grants generation', async reason => {
-  const unknown = usageSchema.parse({ ...usage, reason, admission: { status: 'unavailable' } });
-  mockApi(undefined, undefined, undefined, () => unknown);
-  const source = transport();
-  mount(source, publicStatus);
+it.each(['ready', 'warning'] as const)(
+  'exact admission unavailable with %s counters never grants generation',
+  async (reason) => {
+    const unknown = usageSchema.parse({ ...usage, reason, admission: { status: 'unavailable' } });
+    mockApi(undefined, undefined, undefined, () => unknown);
+    const source = transport();
+    mount(source, publicStatus);
 
-  const alert = await findErrorToast();
-  expect(alert).toHaveTextContent('Не удалось проверить учёт ИИ. Остаток неизвестен.');
-  expect(posts()).toHaveLength(0);
-  expect(source.results).not.toHaveBeenCalled();
-  expect(screen.queryByRole('button', { name: 'Проверить сохранённый разбор' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Проверить доступность разбора' })).toBeEnabled();
-  expect(screen.queryByRole('button', { name: /^Создать (?:платный )?ИИ-разбор$/ })).not.toBeInTheDocument();
-  expect(screen.queryByText('Технические сведения запроса summary')).not.toBeInTheDocument();
-  expect(screen.queryByText('ИИ-разбор готов')).not.toBeInTheDocument();
-  expect(screen.getByText('Исходный отчёт · checked не означает безопасность')).toBeVisible();
+    const alert = await findErrorToast();
+    expect(alert).toHaveTextContent('Не удалось проверить учёт ИИ. Остаток неизвестен.');
+    expect(posts()).toHaveLength(0);
+    expect(source.results).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Проверить сохранённый разбор' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Проверить доступность разбора' })).toBeEnabled();
+    expect(
+      screen.queryByRole('button', { name: /^Создать (?:платный )?ИИ-разбор$/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Технические сведения запроса summary')).not.toBeInTheDocument();
+    expect(screen.queryByText('ИИ-разбор готов')).not.toBeInTheDocument();
+    expect(screen.getByText('Исходный отчёт · checked не означает безопасность')).toBeVisible();
 
-  fireEvent.focus(window);
-  fireEvent(window, new Event('online'));
-  await act(async () => {});
-  expect(posts()).toHaveLength(0);
-  expect(requests.filter(r => r.path.endsWith('/usage'))).toHaveLength(1);
-});
+    fireEvent.focus(window);
+    fireEvent(window, new Event('online'));
+    await act(async () => {});
+    expect(posts()).toHaveLength(0);
+    expect(requests.filter((r) => r.path.endsWith('/usage'))).toHaveLength(1);
+  },
+);
 
 it('exact admission unavailable on a passive quota recheck never offers a create action', async () => {
   let currentUsage = summaryOutputQuotaUsage(true);
@@ -1613,8 +2003,11 @@ it('exact admission unavailable on a passive quota recheck never offers a create
   fireEvent.click(screen.getByRole('button', { name: 'Проверить доступность разбора' }));
   expect(await findErrorToast('Не удалось проверить учёт ИИ. Остаток неизвестен.')).toBeVisible();
 
-  expect(requests.slice(beforeRecheck).map(r => [r.path.split('/').at(-1), r.init?.method]))
-    .toEqual([['context', 'GET'], ['summary', 'GET'], ['usage', 'GET']]);
+  expect(requests.slice(beforeRecheck).map((r) => [r.path.split('/').at(-1), r.init?.method])).toEqual([
+    ['context', 'GET'],
+    ['summary', 'GET'],
+    ['usage', 'GET'],
+  ]);
   expect(posts()).toHaveLength(0);
   expect(source.results).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: /^Создать (?:платный )?ИИ-разбор$/ })).not.toBeInTheDocument();
@@ -1633,6 +2026,7 @@ function summaryOutputQuotaUsage(blocked: boolean): LlmUsage {
     warning: false,
     exhausted: false,
   };
+
   return usageSchema.parse({
     ...usage,
     ...tuple,
@@ -1664,7 +2058,10 @@ async function expectBlockedSummaryQuota() {
   const panel = screen.getByRole('region', { name: 'Объяснение ИИ' });
   expect(await findErrorToast(/локальная квота/i)).toBeVisible();
   expect(panel).not.toHaveTextContent(/выходные токены|учтено 0|перенос неопределённого расхода 32768/i);
-  expect(within(panel).getByRole('link', { name: 'Лимиты ИИ — в аккаунте' })).toHaveAttribute('href', '/account#account-ai-limits');
+  expect(within(panel).getByRole('link', { name: 'Лимиты ИИ — в аккаунте' })).toHaveAttribute(
+    'href',
+    '/account#account-ai-limits',
+  );
   expect(panel).not.toHaveTextContent(/(?:израсходовано|потрачено|использовано|учтено)\s*[:—-]?\s*32768/i);
   expect(panel).not.toHaveTextContent(
     /попробуйте завтра|квота (?:сбросится|восстановится)|(?:завтра|через 24 часа).*(?:сбросится|восстановится)/i,
@@ -1684,34 +2081,46 @@ it('carried output quota blocks initial generation and keeps quota rechecks GET-
     available: false,
     reason: 'unavailable',
   });
-  mockApi(undefined, undefined, undefined, () =>
-    scanSession().subject === 'alice' ? blocked : unavailable,
-  );
+  mockApi(undefined, undefined, undefined, () => (scanSession().subject === 'alice' ? blocked : unavailable));
   const source = transport();
   mount(source, publicStatus);
 
   await screen.findByRole('button', { name: 'Проверить доступность разбора' });
   await expectBlockedSummaryQuota();
-  expect(requests.filter(r => /\/(summary|usage)$/.test(r.path)).map(r => [r.path.split('/').at(-1), r.init?.method]))
-    .toEqual([['summary', 'GET'], ['usage', 'GET']]);
+  expect(
+    requests
+      .filter((r) => /\/(summary|usage)$/.test(r.path))
+      .map((r) => [r.path.split('/').at(-1), r.init?.method]),
+  ).toEqual([
+    ['summary', 'GET'],
+    ['usage', 'GET'],
+  ]);
   expect(posts()).toHaveLength(0);
   expect(source.results).not.toHaveBeenCalled();
 
   const beforeRecheck = requests.length;
   fireEvent.click(screen.getByRole('button', { name: 'Проверить доступность разбора' }));
-  await waitFor(() => expect(requests.filter(r => r.path.endsWith('/usage'))).toHaveLength(2));
+  await waitFor(() => expect(requests.filter((r) => r.path.endsWith('/usage'))).toHaveLength(2));
   await screen.findByRole('button', { name: 'Проверить доступность разбора' });
   await expectBlockedSummaryQuota();
-  expect(requests.slice(beforeRecheck).every(r => r.init?.method === 'GET')).toBe(true);
-  expect(requests.filter(r => /\/(summary|usage)$/.test(r.path)).map(r => [r.path.split('/').at(-1), r.init?.method]))
-    .toEqual([['summary', 'GET'], ['usage', 'GET'], ['summary', 'GET'], ['usage', 'GET']]);
+  expect(requests.slice(beforeRecheck).every((r) => r.init?.method === 'GET')).toBe(true);
+  expect(
+    requests
+      .filter((r) => /\/(summary|usage)$/.test(r.path))
+      .map((r) => [r.path.split('/').at(-1), r.init?.method]),
+  ).toEqual([
+    ['summary', 'GET'],
+    ['usage', 'GET'],
+    ['summary', 'GET'],
+    ['usage', 'GET'],
+  ]);
   expect(posts()).toHaveLength(0);
   expect(source.results).not.toHaveBeenCalled();
 
   fireEvent.focus(window);
   fireEvent(window, new Event('online'));
   await act(async () => {});
-  expect(requests.filter(r => r.path.endsWith('/usage'))).toHaveLength(2);
+  expect(requests.filter((r) => r.path.endsWith('/usage'))).toHaveLength(2);
   expect(posts()).toHaveLength(0);
 
   act(() => transitionScanSession('bob', new QueryClient(), true));
@@ -1732,26 +2141,31 @@ it('carried output quota becoming fits keeps the recheck GET-only and requires a
   await screen.findByRole('button', { name: 'Проверить доступность разбора' });
   await expectBlockedSummaryQuota();
   expect(posts()).toHaveLength(0);
-  expect(requests.filter(r => r.path.endsWith('/usage'))).toHaveLength(1);
+  expect(requests.filter((r) => r.path.endsWith('/usage'))).toHaveLength(1);
 
   currentUsage = fittingUsage;
   fireEvent.focus(window);
   fireEvent(window, new Event('online'));
   await act(async () => {});
   expect(posts()).toHaveLength(0);
-  expect(requests.filter(r => r.path.endsWith('/usage'))).toHaveLength(1);
+  expect(requests.filter((r) => r.path.endsWith('/usage'))).toHaveLength(1);
 
   const beforeRecheck = requests.length;
   fireEvent.click(screen.getByRole('button', { name: 'Проверить доступность разбора' }));
   const create = await screen.findByRole('button', { name: 'Создать ИИ-разбор' });
   expect(create).toBeVisible();
   expect(create).toBeEnabled();
-  expect(requests.slice(beforeRecheck).every(r => r.init?.method === 'GET')).toBe(true);
-  expect(requests.filter(r => /\/(summary|usage)$/.test(r.path)).map(r => [r.path.split('/').at(-1), r.init?.method]))
-    .toEqual([
-      ['summary', 'GET'], ['usage', 'GET'],
-      ['summary', 'GET'], ['usage', 'GET'],
-    ]);
+  expect(requests.slice(beforeRecheck).every((r) => r.init?.method === 'GET')).toBe(true);
+  expect(
+    requests
+      .filter((r) => /\/(summary|usage)$/.test(r.path))
+      .map((r) => [r.path.split('/').at(-1), r.init?.method]),
+  ).toEqual([
+    ['summary', 'GET'],
+    ['usage', 'GET'],
+    ['summary', 'GET'],
+    ['usage', 'GET'],
+  ]);
   expect(posts()).toHaveLength(0);
   expect(source.results).not.toHaveBeenCalled();
   expect(screen.queryByText('ИИ-разбор готов')).not.toBeInTheDocument();
@@ -1761,20 +2175,20 @@ it('carried output quota becoming fits keeps the recheck GET-only and requires a
   fireEvent(window, new Event('online'));
   await act(async () => {});
   expect(posts()).toHaveLength(0);
-  expect(requests.filter(r => r.path.endsWith('/usage'))).toHaveLength(2);
+  expect(requests.filter((r) => r.path.endsWith('/usage'))).toHaveLength(2);
 
   fireEvent.click(create);
   await screen.findByText('ИИ-разбор готов');
   expect(posts()).toHaveLength(1);
   expect(source.results).toHaveBeenCalled();
-  const usageReadsAfterCreate = requests.filter(r => r.path.endsWith('/usage')).length;
+  const usageReadsAfterCreate = requests.filter((r) => r.path.endsWith('/usage')).length;
   expect(usageReadsAfterCreate).toBeGreaterThan(2);
 
   fireEvent.focus(window);
   fireEvent(window, new Event('online'));
   await act(async () => {});
   expect(posts()).toHaveLength(1);
-  expect(requests.filter(r => r.path.endsWith('/usage'))).toHaveLength(usageReadsAfterCreate);
+  expect(requests.filter((r) => r.path.endsWith('/usage'))).toHaveLength(usageReadsAfterCreate);
 });
 
 it('passive quota recheck fences a policy change during usage before publishing counts or a create action', async () => {
@@ -1782,11 +2196,20 @@ it('passive quota recheck fences a policy change during usage before publishing 
   let usageReads = 0;
   const blocked = summaryOutputQuotaUsage(true);
   const fitting = summaryOutputQuotaUsage(false);
-  mockApi(() => currentContext, undefined, undefined, () => {
-    if (++usageReads === 1) return blocked;
-    currentContext = { ...context, policyVersion: 'f'.repeat(64) };
-    return fitting;
-  });
+  mockApi(
+    () => currentContext,
+    undefined,
+    undefined,
+    () => {
+      if (++usageReads === 1) {
+        return blocked;
+      }
+
+      currentContext = { ...context, policyVersion: 'f'.repeat(64) };
+
+      return fitting;
+    },
+  );
   const source = transport();
   mount(source, publicStatus);
 
@@ -1800,12 +2223,20 @@ it('passive quota recheck fences a policy change during usage before publishing 
   expect(await findErrorToast('Отчёт или условия разбора изменились.')).toBeVisible();
 
   expect(usageReads).toBe(2);
-  expect(requests.slice(beforeRecheck).map(r => [r.path.split('/').at(-1), r.init?.method]))
-    .toEqual([['context', 'GET'], ['summary', 'GET'], ['usage', 'GET'], ['context', 'GET']]);
+  expect(requests.slice(beforeRecheck).map((r) => [r.path.split('/').at(-1), r.init?.method])).toEqual([
+    ['context', 'GET'],
+    ['summary', 'GET'],
+    ['usage', 'GET'],
+    ['context', 'GET'],
+  ]);
   const panel = screen.getByRole('region', { name: 'Объяснение ИИ' });
-  expect(within(panel).queryByRole('button', { name: /^Создать (?:платный )?ИИ-разбор$/ })).not.toBeInTheDocument();
+  expect(
+    within(panel).queryByRole('button', { name: /^Создать (?:платный )?ИИ-разбор$/ }),
+  ).not.toBeInTheDocument();
   expect(within(panel).queryByRole('button', { name: /сохранённый разбор/i })).not.toBeInTheDocument();
-  expect(within(panel).queryAllByText(/учтено \d+; резерв \d+; перенос неопределённого расхода \d+/i)).toHaveLength(0);
+  expect(
+    within(panel).queryAllByText(/учтено \d+; резерв \d+; перенос неопределённого расхода \d+/i),
+  ).toHaveLength(0);
   expect(panel).not.toHaveTextContent(/Осталось (?:0|32768) из 32768/i);
   expect(panel).not.toHaveTextContent(/требуется 4096, осталось 0/i);
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
@@ -1830,13 +2261,17 @@ it.each(['original', 'off', 'owner', 'reauth'] as const)(
     await generate();
     const signal = posts()[0].init!.signal!;
     await act(async () => {
-      if (change === 'owner') transitionScanSession('bob', new QueryClient(), true);
-      else if (change === 'reauth') transitionScanSession('alice', new QueryClient(), true);
-      else
+      if (change === 'owner') {
+        transitionScanSession('bob', new QueryClient(), true);
+      } else if (change === 'reauth') {
+        transitionScanSession('alice', new QueryClient(), true);
+      } else {
         saveReportPreferences({
           language: change === 'original' ? 'ru' : 'original',
           autoSummary: change !== 'off',
         });
+      }
+
       finish();
     });
     expect(signal.aborted).toBe(true);
@@ -2000,7 +2435,9 @@ it('already aborted requests do not start a POST', async () => {
   const client = createSummaryClient(scanSession());
   const controller = new AbortController();
   controller.abort();
-  await expect(client.summary(context, controller.signal, 'explicit')).rejects.toMatchObject({ code: 'ABORTED' });
+  await expect(client.summary(context, controller.signal, 'explicit')).rejects.toMatchObject({
+    code: 'ABORTED',
+  });
   expect(requests).toHaveLength(0);
 });
 it('config hash citation resolves only its paragraph-local source details', async () => {

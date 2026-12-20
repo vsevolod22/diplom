@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AnalystReview, AnalystReviewCommand, AnalystReviewTarget } from './analystReview';
 import { fixtureScanTransport, unavailableScanTransport } from './fixtureScanTransport';
-import { createAuthorizedScanTransport, ScanAccessError, ScanHttpError, ScanNotFoundError } from './httpScanTransport';
+import {
+  createAuthorizedScanTransport,
+  ScanAccessError,
+  ScanHttpError,
+  ScanNotFoundError,
+} from './httpScanTransport';
 
 const scanId = '00000000-0000-4000-8000-000000000001';
 const findingId = `vuln-${'a'.repeat(64)}`;
@@ -55,7 +60,11 @@ function setup(currentSubject: () => string | null = () => 'alice') {
   const fetchMock = vi.fn<typeof fetch>();
   vi.stubGlobal('fetch', fetchMock);
   const { analystReview } = createAuthorizedScanTransport({ subject: 'alice', currentSubject });
-  if (!analystReview) throw new Error('Review must be available on the authorized transport');
+
+  if (!analystReview) {
+    throw new Error('Review must be available on the authorized transport');
+  }
+
   return { analystReview, fetchMock, signal: new AbortController().signal };
 }
 
@@ -72,33 +81,51 @@ describe('browser analyst review transport', () => {
     fetchMock.mockResolvedValueOnce(Response.json(unreviewed));
     await expect(analystReview.read(scanId, findingId, signal)).resolves.toEqual(unreviewed);
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(path, {
-      method: 'GET', headers: undefined, body: undefined, signal,
-      cache: 'no-store', credentials: 'same-origin', redirect: 'error',
+      method: 'GET',
+      headers: undefined,
+      body: undefined,
+      signal,
+      cache: 'no-store',
+      credentials: 'same-origin',
+      redirect: 'error',
     });
   });
 
   it('sends only command fields with Origin and projects only public review fields at every level', async () => {
     const { analystReview, fetchMock, signal } = setup();
     const input = { ...command, owner: 'private' };
-    fetchMock.mockResolvedValueOnce(Response.json({
-      ...reviewed,
-      owner: 'private',
-      target: { ...target, rawFinding: 'private' },
-      history: [firstEntry, { ...latestEntry, actor: 'private' }],
-    }));
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        ...reviewed,
+        owner: 'private',
+        target: { ...target, rawFinding: 'private' },
+        history: [firstEntry, { ...latestEntry, actor: 'private' }],
+      }),
+    );
     await expect(analystReview.save(scanId, findingId, input, signal)).resolves.toEqual(reviewed);
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(path, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: window.location.origin },
-      body: JSON.stringify(command), signal, cache: 'no-store', credentials: 'same-origin', redirect: 'error',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: window.location.origin },
+      body: JSON.stringify(command),
+      signal,
+      cache: 'no-store',
+      credentials: 'same-origin',
+      redirect: 'error',
     });
   });
 
   it('rejects invalid route IDs and malformed commands before fetch', async () => {
     const { analystReview, fetchMock, signal } = setup();
     await expect(analystReview.read('not-a-uuid', findingId, signal)).rejects.toThrow('Недопустимый адрес');
-    await expect(analystReview.save(scanId, `${findingId}/extra`, command, signal)).rejects.toThrow('Недопустимый адрес');
-    await expect(analystReview.save(scanId, findingId, { ...command, reviewOn: '2026-02-29' }, signal)).rejects.toThrow('Недопустимые данные');
-    await expect(analystReview.save(scanId, findingId, { ...command, expectedRevision: -1 }, signal)).rejects.toThrow('Недопустимые данные');
+    await expect(analystReview.save(scanId, `${findingId}/extra`, command, signal)).rejects.toThrow(
+      'Недопустимый адрес',
+    );
+    await expect(
+      analystReview.save(scanId, findingId, { ...command, reviewOn: '2026-02-29' }, signal),
+    ).rejects.toThrow('Недопустимые данные');
+    await expect(
+      analystReview.save(scanId, findingId, { ...command, expectedRevision: -1 }, signal),
+    ).rejects.toThrow('Недопустимые данные');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -115,27 +142,40 @@ describe('browser analyst review transport', () => {
     ['state contradicts history', { state: 'unreviewed' }],
     ['invalid review date', { history: [firstEntry, { ...latestEntry, reviewOn: '2026-12-10T00:00:00Z' }] }],
     ['recorded before check', { history: [{ ...firstEntry, recordedAt: checkedAt - 1 }, latestEntry] }],
-    ['out-of-order records', { history: [firstEntry, { ...latestEntry, recordedAt: firstEntry.recordedAt - 1 }] }],
-    ['recorded after evaluation', { history: [firstEntry, { ...latestEntry, recordedAt: reviewed.evaluatedAt + 1 }] }],
+    [
+      'out-of-order records',
+      { history: [firstEntry, { ...latestEntry, recordedAt: firstEntry.recordedAt - 1 }] },
+    ],
+    [
+      'recorded after evaluation',
+      { history: [firstEntry, { ...latestEntry, recordedAt: reviewed.evaluatedAt + 1 }] },
+    ],
   ])('rejects an inconsistent GET response: %s', async (_label, fields) => {
     const { analystReview, fetchMock, signal } = setup();
     fetchMock.mockResolvedValueOnce(Response.json({ ...reviewed, ...fields }));
     await expect(analystReview.read(scanId, findingId, signal)).rejects.toThrow();
   });
 
-  it.each([
-    { target: { ...target, snapshotKey: 'd'.repeat(64) } },
-    { revision: 1, history: [firstEntry] },
-  ])('rejects a successful POST that does not confirm the requested snapshot and next revision', async (fields) => {
-    const { analystReview, fetchMock, signal } = setup();
-    fetchMock.mockResolvedValueOnce(Response.json({ ...reviewed, ...fields }));
-    await expect(analystReview.save(scanId, findingId, command, signal)).rejects.toThrow('не соответствует снимку');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
+  it.each([{ target: { ...target, snapshotKey: 'd'.repeat(64) } }, { revision: 1, history: [firstEntry] }])(
+    'rejects a successful POST that does not confirm the requested snapshot and next revision',
+    async (fields) => {
+      const { analystReview, fetchMock, signal } = setup();
+      fetchMock.mockResolvedValueOnce(Response.json({ ...reviewed, ...fields }));
+      await expect(analystReview.save(scanId, findingId, command, signal)).rejects.toThrow(
+        'не соответствует снимку',
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it.each([
     ['raw 409', () => new Response('conflict', { status: 409 }), 409, null],
-    ['coded 503', () => Response.json({ errorCode: 'ANALYST_REVIEW_UNAVAILABLE' }, { status: 503 }), 503, 'ANALYST_REVIEW_UNAVAILABLE'],
+    [
+      'coded 503',
+      () => Response.json({ errorCode: 'ANALYST_REVIEW_UNAVAILABLE' }, { status: 503 }),
+      503,
+      'ANALYST_REVIEW_UNAVAILABLE',
+    ],
   ])('preserves %s as a ScanHttpError without retrying', async (_label, response, status, code) => {
     const { analystReview, fetchMock, signal } = setup();
     fetchMock.mockResolvedValueOnce(response());
@@ -150,7 +190,10 @@ describe('browser analyst review transport', () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status }));
     const outcome = analystReview.read(scanId, findingId, signal);
     await expect(outcome).rejects.toBeInstanceOf(status === 404 ? ScanNotFoundError : ScanAccessError);
-    if (status !== 404) await expect(outcome).rejects.toMatchObject({ status });
+
+    if (status !== 404) {
+      await expect(outcome).rejects.toMatchObject({ status });
+    }
   });
 
   it('does not send a request from a stale session', async () => {
@@ -165,10 +208,14 @@ describe('browser analyst review transport', () => {
     const response = Response.json(reviewed);
     const json = vi.spyOn(response, 'json').mockImplementation(async () => {
       subject = 'bob';
+
       return reviewed;
     });
     fetchMock.mockImplementationOnce(async () => {
-      if (stage === 'headers') subject = 'bob';
+      if (stage === 'headers') {
+        subject = 'bob';
+      }
+
       return response;
     });
     await expect(analystReview.save(scanId, findingId, command, signal)).rejects.toThrow('Сессия изменилась');
@@ -178,10 +225,15 @@ describe('browser analyst review transport', () => {
   it('passes cancellation through to the underlying fetch', async () => {
     const { analystReview, fetchMock } = setup();
     const controller = new AbortController();
-    fetchMock.mockImplementationOnce((_path, options) => new Promise((_resolve, reject) => {
-      options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true });
-    }));
-    const result = expect(analystReview.read(scanId, findingId, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    fetchMock.mockImplementationOnce(
+      (_path, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true });
+        }),
+    );
+    const result = expect(analystReview.read(scanId, findingId, controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
     controller.abort();
     await result;
     expect(fetchMock).toHaveBeenCalledTimes(1);

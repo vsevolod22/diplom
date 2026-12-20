@@ -134,9 +134,7 @@ export function HomeImageWorkspace() {
           </div>
           <ImageCutaway />
         </div>
-        <p className="home-image-workspace__disclaimer">
-          Вымышленный пример, не результат проверки
-        </p>
+        <p className="home-image-workspace__disclaimer">Вымышленный пример, не результат проверки</p>
       </div>
     </section>
   );

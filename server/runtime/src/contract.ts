@@ -15,24 +15,40 @@ export function invalid(): never {
   throw new Error('INVALID_RUNTIME_INPUT');
 }
 export function object(v: unknown): Record<string, unknown> {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return invalid();
+  if (!v || typeof v !== 'object' || Array.isArray(v)) {
+    return invalid();
+  }
+
   return v as Record<string, unknown>;
 }
 export function exact(v: unknown, keys: string[]): Record<string, unknown> {
   const o = object(v);
-  if (Object.keys(o).length !== keys.length || keys.some((k) => !Object.hasOwn(o, k))) invalid();
+
+  if (Object.keys(o).length !== keys.length || keys.some((k) => !Object.hasOwn(o, k))) {
+    invalid();
+  }
+
   return o;
 }
 export function str(v: unknown, pattern: RegExp): string {
-  if (typeof v !== 'string' || !pattern.test(v)) return invalid();
+  if (typeof v !== 'string' || !pattern.test(v)) {
+    return invalid();
+  }
+
   return v;
 }
 export function integer(v: unknown, min = 0): number {
-  if (!Number.isSafeInteger(v) || Number(v) < min) return invalid();
+  if (!Number.isSafeInteger(v) || Number(v) < min) {
+    return invalid();
+  }
+
   return v as number;
 }
 export function one<T extends string>(v: unknown, choices: readonly T[]): T {
-  if (typeof v !== 'string' || !choices.includes(v as T)) return invalid();
+  if (typeof v !== 'string' || !choices.includes(v as T)) {
+    return invalid();
+  }
+
   return v as T;
 }
 export function timestamp(v: unknown): string {
@@ -41,23 +57,37 @@ export function timestamp(v: unknown): string {
     !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v) ||
     !Number.isFinite(Date.parse(v)) ||
     new Date(v).toISOString() !== v
-  )
+  ) {
     return invalid();
+  }
+
   return v;
 }
 export function canonical(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
-  if (v && typeof v === 'object')
+  if (Array.isArray(v)) {
+    return `[${v.map(canonical).join(',')}]`;
+  }
+
+  if (v && typeof v === 'object') {
     return `{${Object.keys(v)
       .sort()
       .map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`)
       .join(',')}}`;
+  }
+
   const text = JSON.stringify(v);
-  if (text === undefined) return invalid();
+
+  if (text === undefined) {
+    return invalid();
+  }
+
   return text;
 }
 const flag = (v: unknown): boolean => {
-  if (typeof v !== 'boolean') return invalid();
+  if (typeof v !== 'boolean') {
+    return invalid();
+  }
+
   return v;
 };
 const resource = (v: unknown) => (v === 'unknown' ? v : integer(v));
@@ -102,54 +132,103 @@ export function snapshot(v: unknown): Snapshot {
   flag(f.readonlyRootfs);
   for (const name of ['capAdd', 'capDrop']) {
     const a = f[name];
-    if (a === 'unknown') continue;
+
+    if (a === 'unknown') {
+      continue;
+    }
+
     if (
       !Array.isArray(a) ||
       a.length > 64 ||
       new Set(a).size !== a.length ||
       a.some((c) => typeof c !== 'string' || !caps.has(c)) ||
       canonical(a) !== canonical([...a].sort())
-    )
+    ) {
       invalid();
+    }
   }
   const security = exact(f.security, ['seccomp', 'apparmor']);
-  for (const mode of Object.values(security)) one(mode, ['unknown', 'default', 'custom', 'unconfined']);
+  for (const mode of Object.values(security)) {
+    one(mode, ['unknown', 'default', 'custom', 'unconfined']);
+  }
   const namespaces = exact(f.namespaces, ['network', 'pid', 'ipc', 'user']);
-  for (const mode of Object.values(namespaces)) one(mode, ['unknown', 'private', 'host', 'shared-container']);
-  if (namespaces.user !== 'unknown' && namespaces.user !== 'host') invalid();
+  for (const mode of Object.values(namespaces)) {
+    one(mode, ['unknown', 'private', 'host', 'shared-container']);
+  }
+
+  if (namespaces.user !== 'unknown' && namespaces.user !== 'host') {
+    invalid();
+  }
+
   const mounts = exact(f.mounts, ['groups', 'socketPresent']);
-  if (mounts.socketPresent !== 'unknown') flag(mounts.socketPresent);
+
+  if (mounts.socketPresent !== 'unknown') {
+    flag(mounts.socketPresent);
+  }
+
   if (mounts.groups !== 'unknown') {
-    if (!Array.isArray(mounts.groups) || mounts.groups.length > 18) invalid();
+    if (!Array.isArray(mounts.groups) || mounts.groups.length > 18) {
+      invalid();
+    }
+
     const keys = new Set<string>();
     for (const raw of mounts.groups as unknown[]) {
       const g = exact(raw, ['type', 'readOnly', 'count']);
       one(g.type, ['bind', 'volume', 'tmpfs', 'npipe', 'cluster', 'unknown']);
-      if (g.readOnly !== 'unknown') flag(g.readOnly);
+
+      if (g.readOnly !== 'unknown') {
+        flag(g.readOnly);
+      }
+
       integer(g.count, 1);
-      if (Number(g.count) > 256) invalid();
+
+      if (Number(g.count) > 256) {
+        invalid();
+      }
+
       const key = `${g.type}:${g.readOnly}`;
-      if (keys.has(key)) invalid();
+
+      if (keys.has(key)) {
+        invalid();
+      }
+
       keys.add(key);
     }
   }
+
   if (f.ports !== 'unknown') {
-    if (!Array.isArray(f.ports) || f.ports.length > 256) invalid();
+    if (!Array.isArray(f.ports) || f.ports.length > 256) {
+      invalid();
+    }
+
     const keys = new Set<string>();
     for (const raw of f.ports as unknown[]) {
       const p = exact(raw, ['port', 'protocol', 'published']);
       integer(p.port, 1);
-      if (Number(p.port) > 65535) invalid();
+
+      if (Number(p.port) > 65535) {
+        invalid();
+      }
+
       one(p.protocol, ['tcp', 'udp', 'sctp']);
       flag(p.published);
       const key = `${p.port}/${p.protocol}`;
-      if (keys.has(key)) invalid();
+
+      if (keys.has(key)) {
+        invalid();
+      }
+
       keys.add(key);
     }
   }
+
   const resources = exact(f.resources, ['memory', 'nanoCpus', 'pids', 'cpuQuota', 'cpuPeriod']);
   Object.values(resources).forEach(resource);
-  if (new TextEncoder().encode(canonical(s)).length > 32768) invalid();
+
+  if (new TextEncoder().encode(canonical(s)).length > 32768) {
+    invalid();
+  }
+
   return structuredClone(s) as Snapshot;
 }
 export type Capture = {
@@ -184,16 +263,29 @@ export function capture(v: unknown): Capture {
   integer(binding.authorityEpoch, 1);
   const start = timestamp(c.startedAt);
   const end = timestamp(c.endedAt);
+
   if (
     Date.parse(start) > Date.parse(end) ||
     Date.parse(end) - Date.parse(start) > 5000 ||
     (c.snapshot as Snapshot).observedAt !== end
-  )
+  ) {
     invalid();
-  if (c.running !== 'unknown') flag(c.running);
+  }
+
+  if (c.running !== 'unknown') {
+    flag(c.running);
+  }
+
   one(c.imageSemantics, ['docker-config-sha256-v1', 'unknown']);
-  if (c.imageConfigDigest !== null) str(c.imageConfigDigest, DIGEST);
-  if ((c.imageConfigDigest === null) !== (c.imageSemantics === 'unknown')) invalid();
+
+  if (c.imageConfigDigest !== null) {
+    str(c.imageConfigDigest, DIGEST);
+  }
+
+  if ((c.imageConfigDigest === null) !== (c.imageSemantics === 'unknown')) {
+    invalid();
+  }
+
   return structuredClone(c) as Capture;
 }
 export type Mode = 'imported-historical' | 'broker-capture';
@@ -223,6 +315,7 @@ export function target(v: unknown): Target {
   integer(t.version, 1);
   flag(t.importAllowed);
   flag(t.liveAllowed);
+
   return t as Target;
 }
 export type ImportPayload = {
@@ -257,6 +350,7 @@ export function payload(v: unknown): ImportPayload {
   str(p.signerId, ID);
   one(p.sourceVersion, ['operator-runtime-v1']);
   capture(p.capture);
+
   return p as ImportPayload;
 }
 export const REASONS = [
@@ -314,19 +408,35 @@ export function link(v: unknown): ImageLink {
     const o = exact(l[k], ['outcome', 'reason', 'scannerVersion', 'checkedAt', 'dbEvidenceHash']);
     one(o.outcome, ['checked', 'unsupported', 'not_authorized', 'failed', 'skipped']);
     one(o.reason, REASONS);
-    if ((o.outcome === 'checked') !== (o.reason === 'READY')) invalid();
-    if (o.scannerVersion !== null) str(o.scannerVersion, /^[0-9][a-zA-Z0-9.+-]{0,63}$/);
-    if (o.checkedAt !== null) timestamp(o.checkedAt);
-    if (o.dbEvidenceHash !== null) str(o.dbEvidenceHash, HEX);
+
+    if ((o.outcome === 'checked') !== (o.reason === 'READY')) {
+      invalid();
+    }
+
+    if (o.scannerVersion !== null) {
+      str(o.scannerVersion, /^[0-9][a-zA-Z0-9.+-]{0,63}$/);
+    }
+
+    if (o.checkedAt !== null) {
+      timestamp(o.checkedAt);
+    }
+
+    if (o.dbEvidenceHash !== null) {
+      str(o.dbEvidenceHash, HEX);
+    }
+
     if (
       (o.outcome === 'checked' && (!o.scannerVersion || !o.checkedAt)) ||
       (o.outcome !== 'checked' &&
         (o.scannerVersion !== null || o.checkedAt !== null || o.dbEvidenceHash !== null))
-    )
+    ) {
       invalid();
+    }
   }
+
   return l as ImageLink;
 }
+
 export type Report = {
   captureId: string;
   subject: string;
@@ -344,6 +454,19 @@ export type Report = {
   links: ImageLink[];
   exclusions: typeof EXCLUSIONS;
 };
+
+function reasonMatchesState(state: Report['state'], reason: Report['reason']) {
+  if (state === 'running' || state === 'completed') {
+    return reason === 'READY';
+  }
+
+  if (state === 'cancelled') {
+    return reason === 'CANCELLED';
+  }
+
+  return reason !== 'READY' && reason !== 'CANCELLED';
+}
+
 export function report(v: unknown): Report {
   const r = exact(v, [
     'captureId',
@@ -366,25 +489,30 @@ export function report(v: unknown): Report {
   str(r.subject, /^[A-Za-z0-9:_-]{1,128}$/);
   target(r.target);
   one(r.mode, ['imported-historical', 'broker-capture']);
-  one(r.state, ['running', 'completed', 'failed', 'cancelled']);
-  one(r.reason, REASONS);
-  if (
-    r.state === 'running' || r.state === 'completed'
-      ? r.reason !== 'READY'
-      : r.state === 'cancelled'
-        ? r.reason !== 'CANCELLED'
-        : r.reason === 'READY' || r.reason === 'CANCELLED'
-  )
+  const state = one(r.state, ['running', 'completed', 'failed', 'cancelled']);
+  const reason = one(r.reason, REASONS);
+
+  if (!reasonMatchesState(state, reason)) {
     invalid();
+  }
+
   timestamp(r.createdAt);
   str(r.consentId, ID);
   one(r.checksVersion, ['runtime-config-v1']);
   one(r.resourcePolicyVersion, ['runtime-host-policy-v1']);
-  if (canonical(r.exclusions) !== canonical(EXCLUSIONS)) invalid();
-  if (r.receivedAt !== null) timestamp(r.receivedAt);
+
+  if (canonical(r.exclusions) !== canonical(EXCLUSIONS)) {
+    invalid();
+  }
+
+  if (r.receivedAt !== null) {
+    timestamp(r.receivedAt);
+  }
+
   if (r.evidence !== null) {
     const c = capture(r.evidence);
     const t = r.target as Target;
+
     if (
       c.binding.consentId !== r.consentId ||
       c.snapshot.containerId !== t.containerId ||
@@ -393,27 +521,47 @@ export function report(v: unknown): Report {
       r.state !== 'completed' ||
       r.reason !== 'READY' ||
       r.receivedAt === null
-    )
+    ) {
       invalid();
-    if (r.mode === 'broker-capture' && c.running !== true) invalid();
-  } else if (r.state === 'completed' || r.receivedAt !== null || r.provenance !== null) invalid();
+    }
+
+    if (r.mode === 'broker-capture' && c.running !== true) {
+      invalid();
+    }
+  } else if (r.state === 'completed' || r.receivedAt !== null || r.provenance !== null) {
+    invalid();
+  }
+
   if (r.mode === 'imported-historical' && r.evidence !== null) {
     const p = exact(r.provenance, ['signerId', 'sourceVersion']);
     str(p.signerId, ID);
     one(p.sourceVersion, ['operator-runtime-v1']);
-  } else if (r.provenance !== null) invalid();
-  if (!Array.isArray(r.links) || r.links.length > 8) invalid();
+  } else if (r.provenance !== null) {
+    invalid();
+  }
+
+  if (!Array.isArray(r.links) || r.links.length > 8) {
+    invalid();
+  }
+
   const linkIds = new Set<string>();
   for (const raw of r.links as unknown[]) {
     const l = link(raw);
-    if (linkIds.has(l.imageScanId)) invalid();
+
+    if (linkIds.has(l.imageScanId)) {
+      invalid();
+    }
+
     linkIds.add(l.imageScanId);
+
     if (
       !r.evidence ||
       l.captureHash !== (r.evidence as Capture).hash ||
       l.configDigest !== (r.evidence as Capture).imageConfigDigest
-    )
+    ) {
       invalid();
+    }
   }
+
   return structuredClone(r) as Report;
 }

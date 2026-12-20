@@ -21,26 +21,37 @@ const refuse = () =>
 // renderer selects fixed enums and bounded nonsecret timestamp/digest fields.
 export function publicStatus(raw) {
   const s = JSON.parse(raw);
+
   if (
     s?.version !== 1 ||
     !['running', 'completed', 'failed'].includes(s.state) ||
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s.startedAt)
-  )
+  ) {
     throw refuse();
+  }
+
   const result = { version: 1, state: s.state, startedAt: s.startedAt };
+
   if (s.state !== 'running') {
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s.finishedAt)) throw refuse();
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s.finishedAt)) {
+      throw refuse();
+    }
+
     result.finishedAt = s.finishedAt;
   }
+
   if (s.state === 'completed') {
     if (
       !['unchanged', 'activated', 'deferred-busy', 'deferred-stopped'].includes(s.outcome) ||
       !/^sha256:[a-f0-9]{64}(?![\s\S])/.test(s.manifest)
-    )
+    ) {
       throw refuse();
+    }
+
     result.outcome = s.outcome;
     result.manifest = s.manifest;
   }
+
   if (s.state === 'failed') {
     const allowed = [
       'preflight',
@@ -59,10 +70,15 @@ export function publicStatus(raw) {
       'readiness',
       'cleanup',
     ];
-    if (!allowed.includes(s.phase) || typeof s.hold !== 'boolean') throw refuse();
+
+    if (!allowed.includes(s.phase) || typeof s.hold !== 'boolean') {
+      throw refuse();
+    }
+
     result.phase = s.phase;
     result.hold = s.hold;
   }
+
   return JSON.stringify(result);
 }
 export function publicCveScheduler({ integration = createPublicCveBridge() } = {}) {
@@ -92,6 +108,7 @@ export const {
   scheduledRun,
   scheduleCve: schedulePublicCve,
 } = publicCveScheduler();
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   schedulePublicCve(process.argv.slice(2)).catch(() => {
     console.error(refuse().message);

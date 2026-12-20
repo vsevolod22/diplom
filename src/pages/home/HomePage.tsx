@@ -1,5 +1,6 @@
 import { ArrowUpRight, ScanLine } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { useLayoutEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { ThemeToggle } from '@/shared/ui/ThemeToggle';
 import { HomeHero } from './ui/HomeHero/HomeHero';
 import { useHomeReducedMotion } from './homeMotion';
@@ -19,6 +20,13 @@ import './HomeScanMotion.css';
 export function HomePage() {
   const reducedMotion = useHomeReducedMotion();
   const githubEnabled = import.meta.env.VITE_GITHUB_SCAN_ENABLED === 'true';
+  const { hash } = useLocation();
+
+  useLayoutEffect(() => {
+    if (hash === '#approach' || hash === '#faq') {
+      document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    }
+  }, [hash]);
 
   return (
     <main className="home" id="home-top" tabIndex={-1}>

@@ -14,11 +14,19 @@ export function requestBrowserSessionCheck(client: QueryClient) {
 export async function readBrowserSession(client: QueryClient, signal: AbortSignal) {
   try {
     const user = await currentDemoUser(signal);
-    if (signal.aborted) throw new Error('Проверка сессии отменена');
+
+    if (signal.aborted) {
+      throw new Error('Проверка сессии отменена');
+    }
+
     transitionScanSession(user?.id ?? null, client);
+
     return user;
   } catch (error) {
-    if (!signal.aborted) transitionScanSession(null, client, false, 'unverified');
+    if (!signal.aborted) {
+      transitionScanSession(null, client, false, 'unverified');
+    }
+
     throw error;
   }
 }

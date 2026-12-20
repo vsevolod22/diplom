@@ -44,7 +44,11 @@ export class Broker {
   #last: number;
   constructor(options: BrokerOptions) {
     this.bound = limits(options.limits);
-    if (options.audit.capacity > this.bound.auditRecords) throw new Error('audit_capacity_exceeds_limit');
+
+    if (options.audit.capacity > this.bound.auditRecords) {
+      throw new Error('audit_capacity_exceeds_limit');
+    }
+
     this.#options = { ...options, barriers: { ...options.barriers } };
     this.#clock = options.clock ?? clock;
     this.#tokens = this.bound.burst;
@@ -60,14 +64,20 @@ export class Broker {
       this.#tokens + (Math.max(0, now - this.#last) * this.bound.ratePerMinute) / 60_000,
     );
     this.#last = Math.max(this.#last, now);
-    if (this.#tokens < 1) return false;
+
+    if (this.#tokens < 1) {
+      return false;
+    }
+
     this.#tokens--;
+
     return true;
   }
   deny(reason: Reason = 'invalid_request'): Reply {
     this.#options.audit.deny(
       record(correlation(), this.#clock.wall(), undefined, 'admission', 'not_authorized', reason, false),
     );
+
     return { status: 'not_authorized' };
   }
   async handle(
@@ -90,7 +100,11 @@ export class Broker {
     const abort = () => controller.abort();
     const timer = setTimeout(abort, this.bound.totalMs);
     disconnect.addEventListener('abort', abort, { once: true });
-    if (disconnect.aborted) abort();
+
+    if (disconnect.aborted) {
+      abort();
+    }
+
     const live = () => !controller.signal.aborted && this.#clock.mono() - start < this.bound.totalMs;
     const final = (status: Status, reason: Reason, snapshot?: Reply['snapshot']): Reply => {
       const entry = record(
@@ -114,6 +128,7 @@ export class Broker {
             };
       // Complete bounded serialization BEFORE the last authorization/time check.
       let preparedBody = canonical(reply);
+
       // No await between final audit, current state/time check and the actual response commit.
       if (snapshot && (!live() || !pin || !policy.recheck(target, this.#clock.wall(), pin))) {
         reply = { status: live() ? 'not_authorized' : 'failed' };
@@ -130,50 +145,90 @@ export class Broker {
           ),
         );
       }
-      if (reply.status !== status) preparedBody = canonical(reply);
-      if (!disconnect.aborted) publish(reply, preparedBody);
+
+      if (reply.status !== status) {
+        preparedBody = canonical(reply);
+      }
+
+      if (!disconnect.aborted) {
+        publish(reply, preparedBody);
+      }
+
       return reply;
     };
     try {
-      if (!this.#rate() || this.#active >= this.bound.active) return final('not_authorized', 'overload');
-      if (!this.#options.enabled) return final('not_authorized', 'disabled');
+      if (!this.#rate() || this.#active >= this.bound.active) {
+        return final('not_authorized', 'overload');
+      }
+
+      if (!this.#options.enabled) {
+        return final('not_authorized', 'disabled');
+      }
+
       pin = policy.authorize(target, this.#clock.wall());
-      if (!pin) return final('not_authorized', 'authorization');
-      if (pin.context.transport !== 'unix') return final('unsupported', 'unsupported');
-      if (!boundaryCurrent(boundary, pin.context.endpoint)) return final('not_authorized', 'disabled');
+
+      if (!pin) {
+        return final('not_authorized', 'authorization');
+      }
+
+      if (pin.context.transport !== 'unix') {
+        return final('unsupported', 'unsupported');
+      }
+
+      if (!boundaryCurrent(boundary, pin.context.endpoint)) {
+        return final('not_authorized', 'disabled');
+      }
+
       this.#active++;
       admitted = true;
       // Barriers never create an unbounded wait: abort/deadline races every asynchronous step.
       await interruptible(barriers?.beforeDispatch?.() ?? Promise.resolve(), controller.signal);
-      if (!live()) return final('failed', 'deadline');
+
+      if (!live()) {
+        return final('failed', 'deadline');
+      }
+
       if (
         !boundaryCurrent(boundary, pin.context.endpoint) ||
         !policy.recheck(target, this.#clock.wall(), pin)
-      )
+      ) {
         return final('not_authorized', 'authorization');
+      }
+
       ticket = audit.reserve(
         record(correlationId, this.#clock.wall(), pin, 'admission', 'allowed', 'allowed', false),
       );
-      if (!ticket) return final('not_authorized', 'audit_unavailable');
+
+      if (!ticket) {
+        return final('not_authorized', 'audit_unavailable');
+      }
+
       // Audit admission may invalidate the measured boundary; recheck before transport without yielding.
       if (
         !live() ||
         !boundaryCurrent(boundary, pin.context.endpoint) ||
         !policy.recheck(target, this.#clock.wall(), pin)
-      )
+      ) {
         return final('not_authorized', 'authorization');
+      }
+
       const body = await interruptible(
         engine.inspect(pin, controller.signal, this.bound, () => {
           dispatched = true;
         }),
         controller.signal,
       );
-      if (!live()) return final('failed', 'deadline');
+
+      if (!live()) {
+        return final('failed', 'deadline');
+      }
+
       let snapshot: Reply['snapshot'];
       try {
         const parsed = strictJson(body, this.bound);
         snapshot = project(parsed, pin, this.#clock.wall(), this.bound);
-        if (runtime)
+
+        if (runtime) {
           runtimeCapture = projectRuntime(
             parsed,
             snapshot,
@@ -181,17 +236,31 @@ export class Broker {
             startedAt,
             runtime.imageConfigSemantics,
           );
+        }
       } catch (error) {
         // This read returned, but its closed runtime projection was invalid; dispatch remains audited.
-        if (runtime && error instanceof SafeFailure) runtimeReason = 'INVALID_RUNTIME_INPUT';
+        if (runtime && error instanceof SafeFailure) {
+          runtimeReason = 'INVALID_RUNTIME_INPUT';
+        }
+
         throw error;
       }
       await interruptible(barriers?.beforePublication?.() ?? Promise.resolve(), controller.signal);
-      if (!live()) return final('failed', 'deadline');
-      if (!policy.recheck(target, this.#clock.wall(), pin)) return final('not_authorized', 'authorization');
+
+      if (!live()) {
+        return final('failed', 'deadline');
+      }
+
+      if (!policy.recheck(target, this.#clock.wall(), pin)) {
+        return final('not_authorized', 'authorization');
+      }
+
       return final('checked', 'allowed', snapshot);
     } catch (error) {
-      if (runtime && error instanceof RuntimeProjectionFailure) runtimeReason = error.runtimeReason;
+      if (runtime && error instanceof RuntimeProjectionFailure) {
+        runtimeReason = error.runtimeReason;
+      }
+
       return final(
         'failed',
         disconnect.aborted
@@ -206,18 +275,24 @@ export class Broker {
       controller.abort();
       clearTimeout(timer);
       disconnect.removeEventListener('abort', abort);
-      if (admitted) this.#active--;
+
+      if (admitted) {
+        this.#active--;
+      }
     }
   }
 }
 function interruptible<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const abort = () => reject(new SafeFailure('deadline'));
+
     if (signal.aborted) {
       promise.catch(() => {});
       abort();
+
       return;
     }
+
     signal.addEventListener('abort', abort, { once: true });
     promise.then(
       (v) => {

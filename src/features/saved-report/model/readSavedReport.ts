@@ -1,7 +1,13 @@
 import { cveMetadataIdentity } from '@/shared/api/scans/cveDbMetadata';
 import { countVulnerabilityIdentifiers } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import { normalizeReportQuery, type ReportKind, type ReportPage } from '@/shared/api/scans/reportView';
-import type { ScanCoverage, ScanFinding, ScanStatus, ScanTransport, VulnFinding } from '@/shared/api/scans/scanTransport';
+import type {
+  ScanCoverage,
+  ScanFinding,
+  ScanStatus,
+  ScanTransport,
+  VulnFinding,
+} from '@/shared/api/scans/scanTransport';
 import { sbomRowKey } from '../sbom-row';
 import { isSavedScan, pinnedTarget } from './savedTarget';
 import type {
@@ -21,7 +27,9 @@ const stableCounts = (counts: CheckedVuln['identifierCounts']) =>
   counts && [counts.cve, counts.debianTemp, counts.debianDla ?? 0].join(':');
 
 function assertComplete(condition: unknown): asserts condition {
-  if (!condition) throw new Error('Inconsistent saved report');
+  if (!condition) {
+    throw new Error('Inconsistent saved report');
+  }
 }
 
 async function collect<Row, Metadata>(options: {
@@ -70,10 +78,13 @@ async function collect<Row, Metadata>(options: {
       ids.add(key);
       rows.push(row);
     }
+
     if (rows.length === expected) {
       assertComplete(nextCursor === null);
+
       return { metadata: firstMetadata, rows };
     }
+
     assertComplete(nextCursor && nextCursor.length <= 512 && !cursors.has(nextCursor));
     cursors.add(nextCursor);
     cursor = nextCursor;
@@ -102,7 +113,11 @@ export async function loadSavedVulnerabilityReport(
 ) {
   signal.throwIfAborted();
   const coverage = status.perCheck?.vuln;
-  if (!isSavedScan(status) || !pinnedTarget(status) || coverage?.outcome !== 'checked') return null;
+
+  if (!isSavedScan(status) || !pinnedTarget(status) || coverage?.outcome !== 'checked') {
+    return null;
+  }
+
   const result = await collect<VulnFinding, VulnMetadata>({
     check: 'vuln',
     expected: coverage.findingCount ?? -1,
@@ -110,6 +125,7 @@ export async function loadSavedVulnerabilityReport(
     identity: (row) => row.findingId,
     metadataIdentity: (metadata) => {
       const { identifierCounts, ...rest } = metadata;
+
       return `${JSON.stringify(rest)}:${stableCounts(identifierCounts)}`;
     },
     async read(cursor) {
@@ -123,21 +139,28 @@ export async function loadSavedVulnerabilityReport(
       const { findings: rows, page, nextCursor, ...metadata } = report;
       // Analyst review keys describe only the items on this page.
       delete metadata.analystReviewKeys;
+
       return { rows, page, nextCursor, metadata };
     },
   });
+
   if (status.identifierCounts) {
     assertComplete(
       stableCounts(countVulnerabilityIdentifiers(result.rows)) === stableCounts(status.identifierCounts),
     );
   }
+
   return result;
 }
 
 export async function loadSavedSbomReport(transport: ScanTransport, status: ScanStatus, signal: AbortSignal) {
   signal.throwIfAborted();
   const coverage = status.perCheck?.sbom;
-  if (!isSavedScan(status) || !pinnedTarget(status) || coverage?.outcome !== 'checked') return null;
+
+  if (!isSavedScan(status) || !pinnedTarget(status) || coverage?.outcome !== 'checked') {
+    return null;
+  }
+
   return collect<SbomRow, SbomMetadata>({
     check: 'sbom',
     expected: coverage.componentCount ?? -1,
@@ -148,28 +171,43 @@ export async function loadSavedSbomReport(transport: ScanTransport, status: Scan
       assertComplete(report.outcome === 'checked' && report.componentCount === coverage.componentCount);
       assertPinned(status, coverage, report);
       const { components: rows, page, nextCursor, ...metadata } = report;
+
       return { rows, page, nextCursor, metadata };
     },
   });
 }
 
-export async function loadSavedSecretFindings(transport: ScanTransport, status: ScanStatus, signal: AbortSignal) {
+export async function loadSavedSecretFindings(
+  transport: ScanTransport,
+  status: ScanStatus,
+  signal: AbortSignal,
+) {
   signal.throwIfAborted();
   const result = status.perCheck?.secret;
   const count = result?.findingCount;
-  if (!isSavedScan(status) || result?.check !== 'secret' || result.outcome !== 'checked' || count == null) return null;
+
+  if (!isSavedScan(status) || result?.check !== 'secret' || result.outcome !== 'checked' || count == null) {
+    return null;
+  }
+
   assertComplete(Number.isSafeInteger(count) && count >= 0 && count <= MAX_SAVED_REPORT_ROWS);
-  if (count === 0) return [];
+
+  if (count === 0) {
+    return [];
+  }
 
   if (transport.kind === 'fixture') {
     const report = await transport.results(status.scanId, undefined, signal);
     signal.throwIfAborted();
     const coverage = report.coverage.find(({ check }) => check === 'Secrets');
     assertComplete(
-      report.nextCursor === null && report.findings.length === count &&
+      report.nextCursor === null &&
+        report.findings.length === count &&
         new Set(report.findings.map(({ findingId }) => findingId)).size === count &&
-        coverage?.status === 'checked' && coverage.findingCount === count,
+        coverage?.status === 'checked' &&
+        coverage.findingCount === count,
     );
+
     return report.findings;
   }
 
@@ -179,15 +217,23 @@ export async function loadSavedSecretFindings(transport: ScanTransport, status: 
     signal,
     identity: (row) => row.findingId,
     async read(cursor) {
-      const { coverage, findings: rows, page, nextCursor } = await transport.results(status.scanId, cursor, signal, QUERY);
+      const {
+        coverage,
+        findings: rows,
+        page,
+        nextCursor,
+      } = await transport.results(status.scanId, cursor, signal, QUERY);
       const metadata = coverage.find(({ check }) => check === 'Secrets');
       assertComplete(
-        metadata?.status === 'checked' && metadata.findingCount === count &&
+        metadata?.status === 'checked' &&
+          metadata.findingCount === count &&
           (result.scannerVersion == null || metadata.scannerVersion === result.scannerVersion) &&
           (result.checkedAt === undefined || metadata.checkedAt === result.checkedAt),
       );
+
       return { metadata, rows, page, nextCursor };
     },
   });
+
   return saved.rows;
 }

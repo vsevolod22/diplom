@@ -1,0 +1,30 @@
+target-version = "py39"
+line-length = 110
+force-exclude = true
+extend-exclude = [
+  "пример хорошего проекта фронта",
+  ".agents",
+  ".local-*",
+  "docs",
+  "review",
+  "test-results",
+  # Deployment and recovery verify these helpers by their original SHA-256.
+  "server/deploy/proof/cve14-combined-proof.py",
+  "server/deploy/proof/test_nginx_db_path.py",
+  "server/deploy/trust/diagnose_holder_qualification.py",
+  "server/deploy/trust/discover_preservation_holder.py",
+  "server/deploy/trust/extract_old_image_sources.py",
+  "server/deploy/trust/recreate_openrouter_key.py",
+  "server/deploy/trust/stand_composition.py",
+  "server/deploy/trust/test_diagnose_holder_qualification.py",
+  "server/deploy/trust/test_discover_preservation_holder.py",
+  "server/deploy/trust/test_recreate_openrouter_key.py",
+  "server/deploy/trust/test_verify_preservation_release.py",
+  "server/deploy/trust/verify_preservation_release.py",
+  # The qualifier includes this test verbatim in a packet (64 KiB per file).
+  "server/deploy/trust/test_qualify_compose_render.py",
+]
+
+[format]
+quote-style = "preserve"
+line-ending = "lf"

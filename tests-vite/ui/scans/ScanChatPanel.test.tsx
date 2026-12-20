@@ -42,38 +42,67 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-function mount(api = chatApi(), fetcher: typeof fetch = api.fetcher, onNavigateSource?: ReportSourceNavigate) {
+function mount(
+  api = chatApi(),
+  fetcher: typeof fetch = api.fetcher,
+  onNavigateSource?: ReportSourceNavigate,
+) {
   const transport = sourceTransport();
   const client = createChatClient(scanSession(), fetcher);
-  const element = (injected = client) => <>
-    <p>Исходный отчёт · UNKNOWN coverage · findings сохранны</p>
-    <ScanChatPanel status={status} transport={transport} client={injected} onNavigateSource={onNavigateSource} />
-  </>;
+  const element = (injected = client) => (
+    <>
+      <p>Исходный отчёт · UNKNOWN coverage · findings сохранны</p>
+      <ScanChatPanel
+        status={status}
+        transport={transport}
+        client={injected}
+        onNavigateSource={onNavigateSource}
+      />
+    </>
+  );
   const view = render(element());
   // Same mounted scope, real GET effect and real cleanup abort; not a restored UI control.
   const reconnect = () => view.rerender(element({ ...client }));
+
   return { api, client, transport, view, reconnect };
 }
+
 async function open() {
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
-  expect(screen.queryByRole('button', { name: /Отменить обновление истории|Отменить ожидание чата/ })).toBeNull();
-  expect(!!screen.queryByRole('button', { name: 'Обновить историю' }))
-    .toBe(!!screen.queryByText('Запрос ещё выполняется. Обновите историю позже.'));
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'),
+  );
+  expect(
+    screen.queryByRole('button', { name: /Отменить обновление истории|Отменить ожидание чата/ }),
+  ).toBeNull();
+  expect(!!screen.queryByRole('button', { name: 'Обновить историю' })).toBe(
+    !!screen.queryByText('Запрос ещё выполняется. Обновите историю позже.'),
+  );
 }
 
 function inspectData(assertions: (dialog: HTMLElement) => void) {
   fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
   const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
-  try { assertions(dialog); } finally { fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' })); }
+  try {
+    assertions(dialog);
+  } finally {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
+  }
 }
+
 async function receipt() {
   await open();
   expect(await screen.findByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeVisible();
   noReceipt();
 }
+
 function noReceipt() {
-  inspectData(dialog => expect(dialog).not.toHaveTextContent(/Последний ответ|остаток входных токенов|стоимост|Платный запрос|Бесплатный профиль/));
+  inspectData((dialog) =>
+    expect(dialog).not.toHaveTextContent(
+      /Последний ответ|остаток входных токенов|стоимост|Платный запрос|Бесплатный профиль/,
+    ),
+  );
 }
+
 function sources() {
   const list = screen.getByLabelText('Источники ответа');
   expect(list.tagName).toBe('DETAILS');
@@ -83,91 +112,223 @@ function sources() {
   expect(item).not.toHaveAttribute('open');
   fireEvent.click(item.querySelector(':scope > summary')!);
   expect(item).toBeVisible();
+
   return list;
 }
+
 function send(question = 'Что проверить?') {
   fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: question } });
   fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
 }
-it.each(['HTML 502', 'lost connection', 'truncated frame'])('recovers a committed answer after %s through GETs without repeating the paid POST', async fault => {
+
+it('restores an unsent report draft on return only within the same login and report', async () => {
   const api = chatApi();
-  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const response = await api.fetcher(input, init);
-    if (String(input).endsWith('/chat')) {
-      if (fault === 'lost connection') throw new TypeError('Network error');
-      if (fault === 'truncated frame') return new Response((await response.text()).slice(0, -5), {
-        headers: { 'content-type': 'application/x-ndjson' },
-      });
-      return new Response('Bad Gateway', { status: 502, headers: { 'content-type': 'text/html' } });
-    }
-    return response;
-  });
-  mount(api, fetcher); await open(); send();
-  await screen.findByText('Ответ восстановлен из истории без повторной отправки.');
-  expect(screen.getByText(/исходную находку/)).toBeVisible();
-  expect(screen.getByLabelText('Вопрос чату')).toHaveValue('');
-  expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(1);
+  function visit(scope: string) {
+    return render(
+      <ScanChatPanel
+        draftScope={scope}
+        status={status}
+        transport={sourceTransport()}
+        client={createChatClient(scanSession(), api.fetcher)}
+      />,
+    );
+  }
+
+  const first = visit('image');
+  fireEvent.change(await screen.findByLabelText('Вопрос чату'), { target: { value: 'Сверить версию' } });
+  first.unmount();
+  const other = visit('source');
+  expect(await screen.findByLabelText('Вопрос чату')).toHaveValue('');
+  other.unmount();
+  const back = visit('image');
+  expect(await screen.findByLabelText('Вопрос чату')).toHaveValue('Сверить версию');
+  back.unmount();
+  act(() => transitionScanSession('alice', new QueryClient(), true));
+  visit('image');
+  expect(await screen.findByLabelText('Вопрос чату')).toHaveValue('');
+  expect(api.requests.some((request) => request.init.method === 'POST')).toBe(false);
 });
 
-it.each([false, true])('reconciles a failed verification GET without clearing a newer draft: %s', async edited => {
-  const api = chatApi();
-  let loseVerification = false;
-  const fetcher: typeof fetch = async (input, init) => {
-    if (loseVerification && String(input).endsWith('/history')) {
-      loseVerification = false;
-      throw new TypeError('offline');
+it.each(['exact', 'another question', 'another mutation', 'another revision'] as const)(
+  'checks pending turns after a lost response without retrying the POST: %s',
+  async (match) => {
+    const api = chatApi();
+    let posts = 0;
+    mount(api, async (input, init) => {
+      if (init?.method !== 'POST') {
+        return api.fetcher(input, init);
+      }
+
+      posts++;
+      const body = JSON.parse(String(init.body));
+      api.head = {
+        ...history,
+        revision: match === 'another revision' ? 3 : 1,
+        pending: { turnId, state: 'pending' },
+        turns: [
+          {
+            id: turnId,
+            mutationId: match === 'another mutation' ? crypto.randomUUID() : body.mutationId,
+            question: match === 'another question' ? 'Иной вопрос' : body.question,
+            report: binding,
+            createdAt: 1,
+            state: 'pending',
+          },
+        ],
+      };
+      throw new TypeError('Network error');
+    });
+    await open();
+    send();
+
+    if (match === 'exact') {
+      await screen.findByText('Запрос ещё выполняется. Обновите историю позже.');
+      expect(screen.getByRole('button', { name: 'Обновить историю' })).toBeEnabled();
+      expect(screen.queryByRole('button', { name: 'Повторить загрузку' })).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Вопрос чату')).toHaveValue('');
+    } else {
+      await screen.findByRole('button', { name: 'Повторить загрузку' });
+      expect(screen.queryByText('Запрос ещё выполняется. Обновите историю позже.')).toBeNull();
+      expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Что проверить?');
     }
-    const result = await api.fetcher(input, init);
-    if (init?.method === 'POST') loseVerification = true;
-    return result;
-  };
-  mount(api, fetcher);
+
+    expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+    expect(posts).toBe(1);
+  },
+);
+
+it('validates HTTP addresses as questions for the editor and submit together', async () => {
+  mount();
   await open();
-  send();
-  const retry = await screen.findByRole('button', { name: 'Повторить загрузку' });
-  const input = screen.getByLabelText('Вопрос чату');
-  if (edited) fireEvent.change(input, { target: { value: 'Новый черновик' } });
-  fireEvent.click(retry);
-  await screen.findByText('Ответ восстановлен из истории без повторной отправки.');
-  expect(input).toHaveValue(edited ? 'Новый черновик' : '');
-  expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(1);
+  const field = screen.getByLabelText('Вопрос чату');
+  fireEvent.change(field, { target: { value: 'Где искать? https://example.org/guide' } });
+  expect(field).toHaveAttribute('aria-invalid', 'false');
+  expect(field.getAttribute('aria-describedby')).not.toContain('scan-chat-input-error');
+  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeEnabled();
 });
+it.each(['HTML 502', 'lost connection', 'truncated frame'])(
+  'recovers a committed answer after %s through GETs without repeating the paid POST',
+  async (fault) => {
+    const api = chatApi();
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await api.fetcher(input, init);
+
+      if (String(input).endsWith('/chat')) {
+        if (fault === 'lost connection') {
+          throw new TypeError('Network error');
+        }
+
+        if (fault === 'truncated frame') {
+          return new Response((await response.text()).slice(0, -5), {
+            headers: { 'content-type': 'application/x-ndjson' },
+          });
+        }
+
+        return new Response('Bad Gateway', { status: 502, headers: { 'content-type': 'text/html' } });
+      }
+
+      return response;
+    });
+    mount(api, fetcher);
+    await open();
+    send();
+    await screen.findByText('Ответ восстановлен из истории без повторной отправки.');
+    expect(screen.getByText(/исходную находку/)).toBeVisible();
+    expect(screen.getByLabelText('Вопрос чату')).toHaveValue('');
+    expect(api.requests.filter((request) => request.init.method === 'POST')).toHaveLength(1);
+  },
+);
+
+it.each([false, true])(
+  'reconciles a failed verification GET without clearing a newer draft: %s',
+  async (edited) => {
+    const api = chatApi();
+    let loseVerification = false;
+    const fetcher: typeof fetch = async (input, init) => {
+      if (loseVerification && String(input).endsWith('/history')) {
+        loseVerification = false;
+        throw new TypeError('offline');
+      }
+
+      const result = await api.fetcher(input, init);
+
+      if (init?.method === 'POST') {
+        loseVerification = true;
+      }
+
+      return result;
+    };
+    mount(api, fetcher);
+    await open();
+    send();
+    const retry = await screen.findByRole('button', { name: 'Повторить загрузку' });
+    const input = screen.getByLabelText('Вопрос чату');
+
+    if (edited) {
+      fireEvent.change(input, { target: { value: 'Новый черновик' } });
+    }
+
+    fireEvent.click(retry);
+    await screen.findByText('Ответ восстановлен из истории без повторной отправки.');
+    expect(input).toHaveValue(edited ? 'Новый черновик' : '');
+    expect(api.requests.filter((request) => request.init.method === 'POST')).toHaveLength(1);
+  },
+);
 
 it('does not recover another mutation after uncertain delivery and never resends', async () => {
   const api = chatApi();
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await api.fetcher(input, init);
+
     if (String(input).endsWith('/chat')) {
-      api.head = { ...api.head, turns: api.head.turns.map(turn => ({ ...turn, mutationId: crypto.randomUUID() })) };
+      api.head = {
+        ...api.head,
+        turns: api.head.turns.map((turn) => ({ ...turn, mutationId: crypto.randomUUID() })),
+      };
+
       return new Response('Bad Gateway', { status: 502, headers: { 'content-type': 'text/html' } });
     }
+
     return response;
   });
-  mount(api, fetcher); await open(); send();
+  mount(api, fetcher);
+  await open();
+  send();
   await open();
   expect(screen.queryByText(/Ответ восстановлен из истории/)).not.toBeInTheDocument();
   expect(screen.queryByText(/исходную находку/)).not.toBeInTheDocument();
-  expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(1);
+  expect(api.requests.filter((request) => request.init.method === 'POST')).toHaveLength(1);
 });
 
 it('shows an honest thinking indicator while the explicit chat request is pending', async () => {
   const api = chatApi();
   let releasePost!: () => void;
   let releaseHistory!: () => void;
-  const post = new Promise<void>(resolve => { releasePost = resolve; });
-  const verifyHistory = new Promise<void>(resolve => { releaseHistory = resolve; });
+  const post = new Promise<void>((resolve) => {
+    releasePost = resolve;
+  });
+  const verifyHistory = new Promise<void>((resolve) => {
+    releaseHistory = resolve;
+  });
   let postReturned = false;
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === 'POST') {
       await post;
       const response = await api.fetcher(input, init);
       postReturned = true;
+
       return response;
     }
-    if (postReturned && String(input).endsWith('/history')) await verifyHistory;
+
+    if (postReturned && String(input).endsWith('/history')) {
+      await verifyHistory;
+    }
+
     return api.fetcher(input, init);
   });
-  mount(api, fetcher); await open(); send();
+  mount(api, fetcher);
+  await open();
+  send();
   const outgoing = screen.getByRole('article', { name: 'Текущий вопрос' });
   expect(within(outgoing).getByText('Что проверить?')).toBeVisible();
   await within(outgoing).findByText('ИИ готовит ответ');
@@ -176,41 +337,54 @@ it('shows an honest thinking indicator while the explicit chat request is pendin
   expect(within(outgoing).getByRole('status')).toHaveTextContent('Сверяем переписку…');
   expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
   await act(async () => releaseHistory());
-  await waitFor(() => expect(screen.queryByRole('article', { name: 'Текущий вопрос' })).not.toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.queryByRole('article', { name: 'Текущий вопрос' })).not.toBeInTheDocument(),
+  );
   expect(screen.getAllByText('Что проверить?')).toHaveLength(1);
 });
 
-it.each(['partial', 'failed', 'cancelled'] as const)('B2 %s keeps the non-safe AI warning without claiming unchecked results are safe', async state => {
-  const api = chatApi();
-  render(<ScanChatPanel status={{ ...status, state }} transport={sourceTransport()} client={createChatClient(scanSession(), api.fetcher)} />);
-  await open();
-  expect(screen.getByText('ИИ может ошибаться. Проверяйте ответы по источникам и отчёту.')).toBeVisible();
-  expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toBeVisible();
-  expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(0);
-});
+it.each(['partial', 'failed', 'cancelled'] as const)(
+  'B2 %s keeps the non-safe AI warning without claiming unchecked results are safe',
+  async (state) => {
+    const api = chatApi();
+    render(
+      <ScanChatPanel
+        status={{ ...status, state }}
+        transport={sourceTransport()}
+        client={createChatClient(scanSession(), api.fetcher)}
+      />,
+    );
+    await open();
+    expect(screen.getByText('ИИ может ошибаться. Проверяйте ответы по источникам и отчёту.')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toBeVisible();
+    expect(api.requests.filter((request) => request.init.method === 'POST')).toHaveLength(0);
+  },
+);
 
 it.each([
-  ['я'.repeat(1025), 'Текст слишком длинный. Сократите его минимум на 2 байта.'],
-  ['Ссылка https://example.test', 'Уберите ссылки'],
+  ['я'.repeat(1025), 'Текст слишком длинный. Уберите 1 символ с конца.'],
+  ['Ссылка file://example.test', 'Используйте ссылки HTTP или HTTPS'],
   ['<script>пример</script>', 'Уберите угловые скобки'],
   ['token=synthetic', 'Уберите конструкции с паролями'],
   ['A'.repeat(40), 'Уберите длинные непрерывные последовательности'],
   ['CANARY', 'Уберите служебный маркер'],
   ['Вопрос\u202e', 'Уберите управляющие или повреждённые символы'],
 ])('B2 invalid question explains rejection, keeps draft and sends no POST: %s', async (draft, message) => {
-  const { api } = mount(); await open();
+  const { api } = mount();
+  await open();
   const input = screen.getByLabelText('Вопрос чату');
   fireEvent.change(input, { target: { value: draft } });
-  expect(input).toHaveValue(draft); expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(input).toHaveValue(draft);
+  expect(input).toHaveAttribute('aria-invalid', 'true');
   const descriptionIds = input.getAttribute('aria-describedby')!.split(' ');
-  expect(descriptionIds.every(id => document.getElementById(id))).toBe(true);
+  expect(descriptionIds.every((id) => document.getElementById(id))).toBe(true);
   expect(document.getElementById('scan-chat-input-error')).toHaveTextContent(message);
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(screen.queryByLabelText('Текст решения')).toBeNull();
-  expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(0);
+  expect(api.requests.filter((request) => request.init.method === 'POST')).toHaveLength(0);
   fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: 'я'.repeat(1024) } });
   expect(screen.getByLabelText('Вопрос чату')).toHaveAttribute('aria-invalid', 'false');
-  expect(document.getElementById('scan-chat-input-count')).toHaveTextContent('2048 / 2048 байт UTF-8');
+  expect(document.getElementById('scan-chat-input-count')).toBeNull();
 });
 
 it('cross-tab preference replacement aborts an explicit POST preflight synchronously, not only during React cleanup', async () => {
@@ -237,6 +411,7 @@ it('cross-tab preference replacement aborts an explicit POST preflight synchrono
     );
     abortedImmediately = signal.aborted;
     observedRevision = readReportPreferences().revision;
+
     return context;
   });
   send();
@@ -244,7 +419,12 @@ it('cross-tab preference replacement aborts an explicit POST preflight synchrono
   expect(abortedImmediately).toBe(true);
   expect(observedRevision).toBe(accepted.revision);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeEnabled());
-  expect(api.requests.slice(reads).map(request => request.init.method)).toEqual(['GET', 'GET', 'GET', 'GET']);
+  expect(api.requests.slice(reads).map((request) => request.init.method)).toEqual([
+    'GET',
+    'GET',
+    'GET',
+    'GET',
+  ]);
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Что проверить?');
 });
 
@@ -253,10 +433,13 @@ it('after a dispatched question, a preference change rereads the committed turn 
   await open();
   const sendQuestion = client.chat;
   let release!: () => void;
-  const held = new Promise<void>(resolve => { release = resolve; });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const sendOnce = vi.spyOn(client, 'chat').mockImplementation(async (...args) => {
     const result = await sendQuestion(...args);
     await held;
+
     return result;
   });
   send();
@@ -268,10 +451,10 @@ it('after a dispatched question, a preference change rereads the committed turn 
   expect(await screen.findByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeVisible();
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('');
   expect(screen.queryByText('Вопрос уже мог быть отправлен.')).not.toBeInTheDocument();
-  expect(api.requests.slice(before).every(request => request.init.method === 'GET')).toBe(true);
+  expect(api.requests.slice(before).every((request) => request.init.method === 'GET')).toBe(true);
   await act(async () => release());
   expect(sendOnce).toHaveBeenCalledTimes(1);
-  expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(1);
+  expect(api.requests.filter((request) => request.init.method === 'POST')).toHaveLength(1);
 });
 
 it('opens history and composer automatically, exposes disclosure and never dispatches a question on mount or focus', async () => {
@@ -288,16 +471,13 @@ it('opens history and composer automatically, exposes disclosure and never dispa
   expect(screen.queryByLabelText('Текст решения')).toBeNull();
   expect(screen.queryByText(/остаток входных токенов 9850/)).toBeNull();
   expect(screen.queryByText(new RegExp(binding.scanId))).toBeNull();
-  expect(document.getElementById('scan-chat-input-count')).not.toBeVisible();
-  const notice = document.getElementById('scan-chat-send-help');
-  expect(notice?.querySelector('summary')).toBeVisible();
-  expect(notice).not.toHaveAttribute('open');
-  expect(notice).toHaveTextContent('Отправка кнопкой или Enter — согласие на передачу провайдеру OpenRouter (novita/bf16)');
-  expect(notice).toHaveTextContent('история сообщений пользователя и принятые решения');
-  expect(notice).toHaveTextContent('Отсутствие хранения и обучения заявлено, но не подтверждено.');
-  expect(notice).toHaveTextContent('Тариф провайдера — $0.');
-  expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toHaveAccessibleDescription(/Отправка в OpenRouter · \$0/);
-  inspectData(dialog => {
+  expect(document.getElementById('scan-chat-input-count')).toBeNull();
+  expect(document.getElementById('scan-chat-send-help')).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toHaveAccessibleDescription(/Shift\+Enter/);
+  expect(screen.getByRole('region', { name: 'Чат по отчёту' })).not.toHaveTextContent(
+    /Отправка кнопкой|согласие на передачу|Тариф провайдера|Условия запроса|Отправка в OpenRouter/,
+  );
+  inspectData((dialog) => {
     expect(within(dialog).getByText(/apodex\/apodex-1.1-mini:free/)).toBeVisible();
     expect(dialog).not.toHaveTextContent('novita/bf16');
     expect(dialog).toHaveTextContent(binding.scanId);
@@ -305,9 +485,9 @@ it('opens history and composer automatically, exposes disclosure and never dispa
     expect(dialog).toHaveTextContent(context.policyVersion!);
     expect(dialog).toHaveTextContent('без автоматического срока удаления');
     expect(dialog).not.toHaveTextContent('Отсутствие хранения и обучения заявлено');
-    expect(dialog).toHaveTextContent('Согласие действует для указанного провайдера и версии условий.');
+    expect(dialog).not.toHaveTextContent(/Согласие|Лимиты ИИ|Условия/);
   });
-  expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
+  expect(screen.queryByRole('checkbox')).toBeNull();
   expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(true);
 });
 it('supports a labelled keyboard composer; pending draft survives a dependency reconnect that aborts its single send', async () => {
@@ -338,7 +518,7 @@ it('supports a labelled keyboard composer; pending draft survives a dependency r
   expect(screen.getByLabelText('Вопрос чату')).toBe(input);
   expect(input).toHaveValue(pendingDraft);
   expect(chat).toHaveBeenCalledTimes(1);
-  expect(api.requests.every(request => request.init.method === 'GET')).toBe(true);
+  expect(api.requests.every((request) => request.init.method === 'GET')).toBe(true);
 });
 
 it('uses the current question without a consent checkbox, submits once, verifies late-page citations and rereads durable completion', async () => {
@@ -358,9 +538,14 @@ it('uses the current question without a consent checkbox, submits once, verifies
   expect(list.querySelectorAll(':scope > ul > li')).toHaveLength(1);
   expect(list.contains(row)).toBe(true);
   expect(row).toBeVisible();
-  if (source.finding.check !== 'secret') throw new Error('Expected secret source fixture');
-  expect([...row.querySelectorAll('code')].map(code => code.textContent)).toEqual([
-    source.finding.ruleId, source.finding.evidenceRef,
+
+  if (source.finding.check !== 'secret') {
+    throw new Error('Expected secret source fixture');
+  }
+
+  expect([...row.querySelectorAll('code')].map((code) => code.textContent)).toEqual([
+    source.finding.ruleId,
+    source.finding.evidenceRef,
   ]);
   expect(row).toHaveTextContent(`Строка: ${source.finding.line}`);
   expect(screen.getByText('Подтверждено текущим отчётом, не текстом ИИ.')).toBeVisible();
@@ -377,15 +562,17 @@ it('does not resend after an error or refreshed context; a new send builds fresh
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     if (init?.method === 'POST' && fail) {
       fail = false;
+
       return json({ errorCode: 'LLM_PROVIDER_UNAVAILABLE' }, 503);
     }
+
     return api.fetcher(input, init);
   });
   mount(api, fetcher);
   await open();
   send('Что подтверждено отчётом?');
   const alert = await findErrorToast();
-  expect(alert.textContent).toContain('Сервис ответов недоступен');
+  expect(alert.textContent).toContain('Чат временно недоступен.');
   expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
   const postBodies = () =>
     fetcher.mock.calls
@@ -403,7 +590,7 @@ it('does not resend after an error or refreshed context; a new send builds fresh
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Что подтверждено отчётом?');
   expect(postBodies()).toHaveLength(1);
   const sendButton = screen.getByRole('button', { name: 'Отправить вопрос' });
-  expect(sendButton).toHaveAccessibleDescription(/Отправка в OpenRouter · \$0/);
+  expect(sendButton).toHaveAccessibleDescription(/Shift\+Enter/);
   for (const id of sendButton.getAttribute('aria-describedby')!.split(/\s+/)) {
     expect(document.getElementById(id)).toBeInTheDocument();
   }
@@ -413,7 +600,7 @@ it('does not resend after an error or refreshed context; a new send builds fresh
   expect(postBodies()).toHaveLength(2);
   expect(postBodies()[1].consent).toEqual({ accepted: true, policyVersion: api.policy.policyVersion });
   expect(postBodies()[1].mutationId).not.toBe(postBodies()[0].mutationId);
-  expect(screen.getByRole('heading', { name: 'Вопрос · ответ сохранён' })).toBeTruthy();
+  expect(screen.getAllByRole('heading', { name: 'Вопрос' })).toHaveLength(1);
   expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toBeVisible();
 });
 
@@ -466,7 +653,13 @@ it('keeps the legacy decision client/CAS contract with zero chat calls while its
   expect(screen.queryByRole('button', { name: 'Сохранить решение' })).toBeNull();
   const signal = new AbortController().signal;
   const accepted = await client.context(status.scanId, signal);
-  await client.decision(accepted, 'Сначала проверить конфигурацию', ['secret-0-1'], crypto.randomUUID(), signal);
+  await client.decision(
+    accepted,
+    'Сначала проверить конфигурацию',
+    ['secret-0-1'],
+    crypto.randomUUID(),
+    signal,
+  );
   const posts = api.requests.filter((r) => r.init.method === 'POST');
   expect(posts).toHaveLength(1);
   expect(posts[0].path.endsWith('/history/decision')).toBe(true);
@@ -482,11 +675,19 @@ for (const change of ['revision', 'epoch', 'report', 'policy', 'disabled'] as co
     const api = chatApi();
     mount(api);
     await open();
-    if (change === 'revision') api.head = { ...api.head, revision: 1 };
-    else if (change === 'epoch') api.head = { ...api.head, epoch: turnId };
-    else if (change === 'report') api.policy = { ...api.policy, reportVersion: 'd'.repeat(64) };
-    else if (change === 'policy') api.policy = { ...api.policy, policyVersion: 'd'.repeat(64) };
-    else api.policy = { ...context, enabled: false, policyVersion: null, disclosure: null };
+
+    if (change === 'revision') {
+      api.head = { ...api.head, revision: 1 };
+    } else if (change === 'epoch') {
+      api.head = { ...api.head, epoch: turnId };
+    } else if (change === 'report') {
+      api.policy = { ...api.policy, reportVersion: 'd'.repeat(64) };
+    } else if (change === 'policy') {
+      api.policy = { ...api.policy, policyVersion: 'd'.repeat(64) };
+    } else {
+      api.policy = { ...context, enabled: false, policyVersion: null, disclosure: null };
+    }
+
     send();
     await findErrorToast();
     expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(0);
@@ -536,7 +737,10 @@ it.each([429, 503, 401])(
     const auth = providerStatus === 401;
     const errorCode = auth ? 'LLM_PROVIDER_AUTH_FAILED' : 'LLM_PROVIDER_RATE_LIMITED';
     const fetcher = vi.fn<typeof fetch>(async (input, init) => {
-      if (init?.method !== 'POST') return api.fetcher(input, init);
+      if (init?.method !== 'POST') {
+        return api.fetcher(input, init);
+      }
+
       const body = JSON.parse(String(init.body));
       api.head = {
         ...history,
@@ -552,6 +756,7 @@ it.each([429, 503, 401])(
           },
         ],
       };
+
       return new Response(
         encodeDelivery({
           ...binding,
@@ -577,10 +782,10 @@ it.each([429, 503, 401])(
     await open();
     send();
     const alert = await findErrorToast();
-    expect(alert.textContent).toContain(auth ? 'Чат временно недоступен' : 'Сервис ответов занят');
+    expect(alert.textContent).toContain(auth ? 'Чат временно недоступен' : 'Сервис занят. Попробуйте позже.');
     expect(alert.textContent).not.toMatch(/HTTP|LLM_|квот|receipt|0 с/);
     expect(screen.queryByText('Ответ · проверьте по источникам')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Вопрос · ошибка' })).toBeVisible();
+    expect(screen.getByText('Не удалось получить ответ.')).toBeVisible();
     expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(
       false,
     );
@@ -592,7 +797,7 @@ it.each([429, 503, 401])(
     vi.useRealTimers();
     reconnect();
     await open();
-    await screen.findByText('Вопрос · ошибка');
+    await screen.findByText('Не удалось получить ответ.');
     expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
     expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(
       false,
@@ -633,10 +838,12 @@ it('discard invalid current-report citation; historical sources are marked unres
   expect(within(historical).getByText(/Исторический источник/)).toBeVisible();
   expect(historical).not.toHaveTextContent('Подтверждено текущим отчётом, не текстом ИИ.');
   expect(within(historical).queryByRole('link')).toBeNull();
-  const unavailable = within(historical).getByText('Открыть раздел «Возможные секреты» · переход сейчас недоступен');
+  const unavailable = within(historical).getByText(
+    'Открыть раздел «Возможные секреты» · переход сейчас недоступен',
+  );
   fireEvent.click(unavailable);
   expect(onNavigateSource).not.toHaveBeenCalled();
-  expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(0);
+  expect(api.requests.filter((request) => request.init.method === 'POST')).toHaveLength(0);
   view.unmount();
   api.head = {
     ...history,
@@ -652,7 +859,14 @@ it('discard invalid current-report citation; historical sources are marked unres
       },
     ],
   };
-  render(<ScanChatPanel status={status} transport={transport} client={client} onNavigateSource={onNavigateSource} />);
+  render(
+    <ScanChatPanel
+      status={status}
+      transport={transport}
+      client={client}
+      onNavigateSource={onNavigateSource}
+    />,
+  );
   await findErrorToast();
   expect(screen.queryByText('Исторический вопрос')).toBeNull();
   expect(onNavigateSource).not.toHaveBeenCalled();
@@ -662,15 +876,32 @@ it('dependency reconnect aborts the pending request and suppresses its late resp
   let resolve!: (value: Response) => void;
   let requestSignal: AbortSignal | null | undefined;
   const fetcher = vi.fn<typeof fetch>((input, init) => {
-    if (init?.method !== 'POST') return api.fetcher(input, init);
+    if (init?.method !== 'POST') {
+      return api.fetcher(input, init);
+    }
+
     requestSignal = init.signal;
     const body = JSON.parse(String(init.body));
     // A dispatched server operation can remain pending after this client stops waiting.
-    api.head = { ...history, revision: 1, pending: { turnId, state: 'pending' }, turns: [{
-      id: turnId, mutationId: body.mutationId, state: 'pending', question: body.question,
-      report: binding, createdAt: 0,
-    }] };
-    return new Promise<Response>(done => { resolve = done; });
+    api.head = {
+      ...history,
+      revision: 1,
+      pending: { turnId, state: 'pending' },
+      turns: [
+        {
+          id: turnId,
+          mutationId: body.mutationId,
+          state: 'pending',
+          question: body.question,
+          report: binding,
+          createdAt: 0,
+        },
+      ],
+    };
+
+    return new Promise<Response>((done) => {
+      resolve = done;
+    });
   });
   const { reconnect } = mount(api, fetcher);
   await open();
@@ -686,10 +917,24 @@ it('dependency reconnect aborts the pending request and suppresses its late resp
   expect(screen.getByRole('status', { name: 'Состояние подключения чата' })).toBeEmptyDOMElement();
   expect(screen.getByText('Запрос ещё выполняется. Обновите историю позже.')).toBeVisible();
   expect(screen.queryByRole('article', { name: 'Текущий вопрос' })).toBeNull();
-  await act(async () => resolve(json({
-    ...binding, epoch: context.epoch, revision: 2, turnId, deliveryMode: 'completed-response', reply,
-    usage: { input: 1, output: 1, costMicros: 0, source: 'server-validated-provider-reported-not-invoice' },
-  })));
+  await act(async () =>
+    resolve(
+      json({
+        ...binding,
+        epoch: context.epoch,
+        revision: 2,
+        turnId,
+        deliveryMode: 'completed-response',
+        reply,
+        usage: {
+          input: 1,
+          output: 1,
+          costMicros: 0,
+          source: 'server-validated-provider-reported-not-invoice',
+        },
+      }),
+    ),
+  );
   noReceipt();
   expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
@@ -714,7 +959,7 @@ it('whole chat operation is bounded at 120 seconds even when an injected client 
   expect(chat.mock.calls[0][3].aborted).toBe(true);
   expect(chat).toHaveBeenCalledTimes(1);
   await act(async () => vi.advanceTimersByTimeAsync(10));
-  expect(getErrorToast().textContent).toContain('Ожидание остановлено');
+  expect(getErrorToast().textContent).toContain('Не удалось получить ответ. Обновите историю.');
   expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText(/Исходный отчёт/)).toBeTruthy();
 });
@@ -726,15 +971,19 @@ it('preflight and postflight reads share the same 120-second generation budget',
   let reads = 0;
   let finish!: (value: ChatContext) => void;
   vi.spyOn(client, 'context').mockImplementation(async (id, signal) => {
-    if (++reads > 1)
+    if (++reads > 1) {
       return new Promise((resolve) => {
         finish = resolve;
       });
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 10_000));
+
     return read(id, signal);
   });
   const chat = vi.spyOn(client, 'chat').mockImplementation(async (...args) => {
     await new Promise((resolve) => setTimeout(resolve, 100_000));
+
     return generate(...args);
   });
   vi.useFakeTimers();
@@ -748,7 +997,7 @@ it('preflight and postflight reads share the same 120-second generation budget',
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(chat.mock.calls[0][3].aborted).toBe(true);
   await act(async () => vi.advanceTimersByTimeAsync(10));
-  expect(getErrorToast().textContent).toContain('обновите историю перед повтором');
+  expect(getErrorToast().textContent).toContain('Не удалось получить ответ. Обновите историю.');
   await act(async () => finish({ ...context, revision: 2 }));
   expect(screen.queryByText('**Проверьте** исходную находку')).toBeNull();
   expect(chat).toHaveBeenCalledTimes(1);
@@ -769,10 +1018,10 @@ it('passive dependency reconnect still stops at 45 seconds without losing its pe
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(read.mock.calls[0][1].aborted).toBe(true);
   await act(async () => vi.advanceTimersByTimeAsync(10));
-  expect(getErrorToast()).toHaveTextContent('Новый вопрос не отправлялся');
+  expect(getErrorToast()).toHaveTextContent('Загрузка остановлена.');
   expect(input).toHaveValue('Не отправлять черновик');
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
-  expect(api.requests.filter(request => request.init.method === 'POST')).toHaveLength(0);
+  expect(api.requests.filter((request) => request.init.method === 'POST')).toHaveLength(0);
 });
 
 it('scan A→B→A, owner switch and same-owner reauth never carry draft, consent or late answer', async () => {
@@ -810,12 +1059,13 @@ it('a dependency-aborted noncooperative snapshot cannot overwrite a newer reconn
   const next = { ...context, epoch: turnId };
   client.context = vi
     .fn()
-    .mockImplementationOnce(
-      (_id: string, signal: AbortSignal) => {
-        oldSignal = signal;
-        return new Promise<ChatContext>((r) => { resolve = r; });
-      },
-    )
+    .mockImplementationOnce((_id: string, signal: AbortSignal) => {
+      oldSignal = signal;
+
+      return new Promise<ChatContext>((r) => {
+        resolve = r;
+      });
+    })
     .mockResolvedValueOnce(next)
     .mockResolvedValueOnce(next)
     .mockResolvedValueOnce(context);
@@ -834,6 +1084,7 @@ it('a dependency-aborted noncooperative snapshot cannot overwrite a newer reconn
         },
       ],
     };
+
     return captured.epoch === next.epoch ? { ...history, epoch: next.epoch } : old;
   });
   const transport = sourceTransport();
@@ -846,7 +1097,7 @@ it('a dependency-aborted noncooperative snapshot cannot overwrite a newer reconn
   await act(async () => {});
   expect(screen.queryByText('Старый снимок')).toBeNull();
   expect(client.history).toHaveBeenCalledTimes(2);
-  inspectData(dialog => expect(dialog).toHaveTextContent(`поколение ${next.epoch}`));
+  inspectData((dialog) => expect(dialog).toHaveTextContent(`поколение ${next.epoch}`));
 });
 it('persisted pending state prevents overlapping chat/decision and is not polled or resent', async () => {
   const api = chatApi();
@@ -874,17 +1125,25 @@ it('persisted pending state prevents overlapping chat/decision and is not polled
   const count = api.requests.length;
   await act(async () => {});
   expect(api.requests).toHaveLength(count);
-  api.head = { ...api.head, revision: 2, pending: null,
-    turns: api.head.turns.map(turn => ({ ...turn, state: 'cancelled' as const })) };
+  api.head = {
+    ...api.head,
+    revision: 2,
+    pending: null,
+    turns: api.head.turns.map((turn) => ({ ...turn, state: 'cancelled' as const })),
+  };
   fireEvent.click(screen.getByRole('button', { name: 'Обновить историю' }));
-  await screen.findByRole('heading', { name: 'Вопрос · отменён' });
-  expect(api.requests.slice(count).every(r => r.init.method === 'GET')).toBe(true);
+  await screen.findByText('Запрос отменён.');
+  expect(api.requests.slice(count).every((r) => r.init.method === 'GET')).toBe(true);
 });
 it('policy change after completion withholds publication but recovers committed history through error-only GET retry', async () => {
   const api = chatApi();
   const fetcher: typeof fetch = vi.fn(async (input, init) => {
     const result = await api.fetcher(input, init);
-    if (init?.method === 'POST') api.policy = { ...api.policy, policyVersion: 'd'.repeat(64) };
+
+    if (init?.method === 'POST') {
+      api.policy = { ...api.policy, policyVersion: 'd'.repeat(64) };
+    }
+
     return result;
   });
   mount(api, fetcher);
@@ -905,7 +1164,11 @@ it('framed panel keeps partial nested fence inert/unpublished until done, EOF an
     done = '';
   const fetcher: typeof fetch = vi.fn(async (input, init) => {
     const response = await api.fetcher(input, init);
-    if (init?.method !== 'POST') return response;
+
+    if (init?.method !== 'POST') {
+      return response;
+    }
+
     const frames = (await response.text())
       .trimEnd()
       .split('\n')
@@ -917,6 +1180,7 @@ it('framed panel keeps partial nested fence inert/unpublished until done, EOF an
       ...api.head,
       turns: api.head.turns.map((t) => (t.state === 'completed' ? { ...t, reply: { ...t.reply, text } } : t)),
     };
+
     return new Response(
       new ReadableStream<Uint8Array>({
         start(controller) {
@@ -951,8 +1215,9 @@ it('framed panel keeps partial nested fence inert/unpublished until done, EOF an
   expect(view.container.querySelector('pre')?.textContent).toBe(text);
   for (const markdown of view.container.querySelectorAll('.scan-chat-conversation .scan-markdown')) {
     expect(markdown.querySelector('script,img,iframe')).toBeNull();
-    for (const svg of markdown.querySelectorAll('svg'))
+    for (const svg of markdown.querySelectorAll('svg')) {
       expect(svg.closest('button.scan-markdown__copy')).not.toBeNull();
+    }
   }
   expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(1);
   expect(screen.getByText(/Исходный отчёт/)).toBeTruthy();
@@ -963,6 +1228,7 @@ it.each(['reply', 'source', 'question', 'revision'])(
     const api = chatApi();
     const fetcher: typeof fetch = vi.fn(async (input, init) => {
       const response = await api.fetcher(input, init);
+
       if (init?.method === 'POST') {
         api.head = {
           ...api.head,
@@ -985,6 +1251,7 @@ it.each(['reply', 'source', 'question', 'revision'])(
           ),
         };
       }
+
       return response;
     });
     mount(api, fetcher);
@@ -1007,10 +1274,20 @@ it.each(['reconnect', 'scan', 'session', 'error'])(
     let readGate: Promise<void> | undefined;
     let resumeRead!: () => void;
     const fetcher: typeof fetch = vi.fn(async (input, init) => {
-      if (String(input).endsWith('/chat/context') && readGate) await readGate;
-      if (init?.method === 'POST') postSignal = init.signal;
+      if (String(input).endsWith('/chat/context') && readGate) {
+        await readGate;
+      }
+
+      if (init?.method === 'POST') {
+        postSignal = init.signal;
+      }
+
       const response = await api.fetcher(input, init);
-      if (init?.method !== 'POST') return response;
+
+      if (init?.method !== 'POST') {
+        return response;
+      }
+
       const frames = (await response.text())
         .trimEnd()
         .split('\n')
@@ -1025,6 +1302,7 @@ it.each(['reconnect', 'scan', 'session', 'error'])(
           errorCode: 'LLM_UNAVAILABLE',
           receipt: 'accepted',
         }) + '\n';
+
       return new Response(
         new ReadableStream<Uint8Array>({
           start(controller) {
@@ -1046,11 +1324,14 @@ it.each(['reconnect', 'scan', 'session', 'error'])(
     await open();
     send();
     await waitFor(() => expect(writer).toBeTruthy());
+
     if (mode === 'reconnect') {
       const draft = screen.getByLabelText('Вопрос чату');
       expect(draft).toHaveValue('');
       expect(screen.getByRole('article', { name: 'Текущий вопрос' })).toHaveTextContent('Что проверить?');
-      readGate = new Promise<void>(resolve => { resumeRead = resolve; });
+      readGate = new Promise<void>((resolve) => {
+        resumeRead = resolve;
+      });
       reconnect();
       expect(postSignal?.aborted).toBe(true);
       expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'true');
@@ -1059,23 +1340,29 @@ it.each(['reconnect', 'scan', 'session', 'error'])(
       expect(draft).toHaveValue('Что проверить?');
       expect(screen.queryByRole('article', { name: 'Текущий вопрос' })).toBeNull();
       await act(async () => resumeRead());
-    }
-    else if (mode === 'scan') {
+    } else if (mode === 'scan') {
       view.rerender(
         <ScanChatPanel status={{ ...status, scanId: turnId }} transport={transport} client={client} />,
       );
       view.rerender(<ScanChatPanel status={status} transport={transport} client={client} />);
-    } else if (mode === 'session') act(() => transitionScanSession('alice', new QueryClient(), true));
-    else
+    } else if (mode === 'session') {
+      act(() => transitionScanSession('alice', new QueryClient(), true));
+    } else {
       await act(async () => {
         writer.enqueue(new TextEncoder().encode(errorFrame));
         writer.close();
       });
+    }
+
     await act(async () => {});
+
     if (mode === 'scan' || mode === 'reconnect') {
       // Returning to the report automatically recovers independently validated durable history.
       await screen.findByRole('heading', { name: 'Ответ · проверьте по источникам' });
-    } else expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
+    } else {
+      expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
+    }
+
     noReceipt();
     expect(api.head.turns).toHaveLength(1);
     expect(api.head.turns[0].state).toBe('completed');

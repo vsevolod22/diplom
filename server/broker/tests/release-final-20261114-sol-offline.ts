@@ -12,8 +12,12 @@ export function offlineUnixOnly(t: TestContext) {
   const brokerRoot = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
   const allowed = (args: unknown[]) => {
     const first = Array.isArray(args[0]) ? args[0][0] : args[0];
-    const path = typeof first === 'string' ? first :
-      first && typeof first === 'object' && 'path' in first ? first.path : undefined;
+    const path =
+      typeof first === 'string'
+        ? first
+        : first && typeof first === 'object' && 'path' in first
+          ? first.path
+          : undefined;
     assert.equal(typeof path, 'string', 'release-final forbids TCP/non-path sockets');
     const socket = path as string;
     const root = dirname(socket);
@@ -29,13 +33,17 @@ export function offlineUnixOnly(t: TestContext) {
   const listen = net.Server.prototype.listen;
   t.mock.method(net.Socket.prototype, 'connect', function (this: net.Socket, ...args: unknown[]) {
     allowed(args);
+
     return Reflect.apply(connect, this, args);
   });
   t.mock.method(net.Server.prototype, 'listen', function (this: net.Server, ...args: unknown[]) {
     allowed(args);
+
     return Reflect.apply(listen, this, args);
   });
-  const denied = () => { throw new Error('release-final forbids DNS/fetch'); };
+  const denied = () => {
+    throw new Error('release-final forbids DNS/fetch');
+  };
   t.mock.method(dns, 'lookup', denied);
   t.mock.method(dns, 'resolve', denied);
   t.mock.method(dns.promises, 'lookup', denied);

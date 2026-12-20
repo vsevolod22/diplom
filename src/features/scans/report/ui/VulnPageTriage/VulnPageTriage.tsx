@@ -4,16 +4,18 @@ import { vulnerabilityQueues, vulnerabilityTriage } from '../../model/vulnerabil
 const title = 'Приоритет разбора · текущая страница';
 
 export function VulnPageTriage({ findings }: { findings: readonly VulnFinding[] }) {
-  if (findings.length === 0) return null;
+  if (findings.length === 0) {
+    return null;
+  }
 
   const counts = { conflict: 0, highWithFix: 0, needsData: 0, otherWithFix: 0 };
-  for (const finding of findings) counts[vulnerabilityTriage(finding).queue]++;
+  for (const finding of findings) {
+    counts[vulnerabilityTriage(finding).queue]++;
+  }
 
   return (
-    <section aria-label={title} className="report-v2__result-context">
-      <p className="report-v2__whole-count">
-        <strong>{title}</strong>
-      </p>
+    <section aria-label={title} className="report-details-dialog__section">
+      <h4>{title}</h4>
       <div className="scan-report-section__coverage">
         {Object.entries(counts).map(([queue, count]) => (
           <p key={queue}>

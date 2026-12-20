@@ -2,18 +2,34 @@ import { useCallback } from 'react';
 import { reportSourceFocusId, reportSourceTargets } from '@/features/report-sources/navigation';
 import { isTerminalScanState } from '@/features/scan-status/state';
 import { SecretReportControls } from '../../controls';
-import { coverageLabels } from '../../coverageLabels';
+import { coverageLabels, reportCheckReason } from '../../coverageLabels';
 import { ScanCheckFailure } from '@/features/scans/ui/ScanCheckFailure/ScanCheckFailure';
 import { CursorReportPager, ReportIdentityError, type PageDescription } from '../../pagination';
-import { scanReasonLabel } from '@/features/scans/scanProgressPresentation';
-import { normalizeReportQuery, ReportViewContractError, reportViewIdentity } from '@/shared/api/scans/reportView';
+import {
+  normalizeReportQuery,
+  ReportViewContractError,
+  reportViewIdentity,
+} from '@/shared/api/scans/reportView';
 import type { SecretReportQuery } from '@/shared/api/scans/reportView';
 import type { ScanResults } from '@/shared/api/scans/scanTransport';
 
-import { imageSecretHiddenPath, imageSecretRule, reviewSecret } from '../../model/findingAdvice';
-import { usePendingReportLoad, useReportSelection, viewRowFingerprint, type SectionProps } from '../../model/reportSectionModel';
+import { imageSecretHiddenPath, imageSecretRule } from '../../model/findingAdvice';
+import {
+  usePendingReportLoad,
+  useReportSelection,
+  viewRowFingerprint,
+  type SectionProps,
+} from '../../model/reportSectionModel';
 
-export function SecretReport({ status, transport, reportKey, demo, scope, filter, onResetFilter }: SectionProps) {
+export function SecretReport({
+  status,
+  transport,
+  reportKey,
+  demo,
+  scope,
+  filter,
+  onResetFilter,
+}: SectionProps) {
   const [query, setQuery, revision] = useReportSelection<SecretReportQuery>({
     view: 'report-v1',
     limit: 25,
@@ -31,9 +47,13 @@ export function SecretReport({ status, transport, reportKey, demo, scope, filter
   const [loadPage, pending] = usePendingReportLoad(`${reportKey}:${revision}:${JSON.stringify(query)}`, load);
   const describe = useCallback(
     (page: ScanResults): PageDescription => {
-      if (supported && !page.page) throw new ReportViewContractError();
+      if (supported && !page.page) {
+        throw new ReportViewContractError();
+      }
+
       const coverage = page.coverage.find((item) => item.check === 'Secrets');
       const result = status.perCheck?.secret;
+
       if (
         !demo &&
         (coverage?.status !== result?.outcome ||
@@ -43,12 +63,18 @@ export function SecretReport({ status, transport, reportKey, demo, scope, filter
           (result?.outcome === 'checked' &&
             ((result.findingCount != null && result.findingCount !== coverage?.findingCount) ||
               (result.scannerVersion != null && result.scannerVersion !== coverage?.scannerVersion))))
-      )
+      ) {
         throw new ReportIdentityError();
-      if (!demo && coverage?.status === 'checked' && !isTerminalScanState(status.state))
+      }
+
+      if (!demo && coverage?.status === 'checked' && !isTerminalScanState(status.state)) {
         throw new ReportIdentityError();
+      }
+
       return {
         checked: coverage?.status === 'checked',
+        uncheckedStatus:
+          coverage && coverage.status !== 'checked' ? coverageLabels[coverage.status] : undefined,
         identity: JSON.stringify([coverage, reportViewIdentity(page.page)]),
         rowIds: coverage?.status === 'checked' ? page.findings.map((item) => item.findingId) : [],
         rowFingerprint: viewRowFingerprint(coverage?.status === 'checked' ? page.findings : [], !!page.page),
@@ -60,6 +86,7 @@ export function SecretReport({ status, transport, reportKey, demo, scope, filter
     },
     [status, demo, supported],
   );
+
   return (
     <section
       id={reportSourceTargets.secret}
@@ -99,15 +126,11 @@ export function SecretReport({ status, transport, reportKey, demo, scope, filter
             coverage?.status === 'checked'
               ? page.findings.filter((item) => !demo || filter === 'all' || item.category === filter)
               : [];
+
           return (
             <>
-              {coverage && coverage.status !== 'checked' && coverage.status !== 'failed' ? (
-                <p>
-                  {coverageLabels[coverage.status]}
-                  {coverage.reason
-                    ? ` · ${scanReasonLabel(coverage.reason) === coverage.reason ? 'причина не описана' : scanReasonLabel(coverage.reason)}`
-                    : ''}
-                </p>
+              {coverage?.reason && coverage.status !== 'checked' && coverage.status !== 'failed' ? (
+                <p>{reportCheckReason(coverage.reason)?.label ?? 'Причина не описана'}.</p>
               ) : null}
               {coverage?.status === 'failed' ? (
                 <ScanCheckFailure detail={coverage.failureDetail} reason={coverage.reason} />
@@ -119,30 +142,34 @@ export function SecretReport({ status, transport, reportKey, demo, scope, filter
               ) : null}
               {findings.some((finding) => finding.category === 'secret') ? (
                 <p className="report-v2__secret-guidance">
-                  Сканер указал совпадение по правилу поиска; действительность секрета не проверялась.{' '}
-                  {reviewSecret} Пересоберите образ без него.
+                  Возможный секрет. Проверьте исходники и Dockerfile.
                 </p>
               ) : null}
               {findings.length ? (
                 <ul className="scan-report-inventory report-v2__secret-findings">
                   {findings.map((finding, index) => {
                     const rule = imageSecretRule(finding.ruleId);
+
                     return (
                       <li key={finding.findingId}>
                         <strong>
-                          {finding.category === 'secret' ? 'Возможный секрет' : 'Уязвимость'} · №{' '}
-                          {index + 1} на этой странице
+                          {finding.category === 'secret' ? 'Возможный секрет' : 'Уязвимость'} · № {index + 1}{' '}
+                          на этой странице
                         </strong>
                         <div className="report-v2__secret-location">
                           <span>
                             {finding.line == null ? 'Номер строки неизвестен' : `Строка ${finding.line}`}
                           </span>
-                          <span>{rule.label}: <code>{rule.value}</code></span>
+                          <span>
+                            {rule.label}: <code>{rule.value}</code>
+                          </span>
                         </div>
                         <p className="report-v2__secret-path">{imageSecretHiddenPath}</p>
                         <details>
                           <summary>Подробности · правило и место находки</summary>
-                          <p>Правило: {rule.value} · категория: {finding.category}</p>
+                          <p>
+                            Правило: {rule.value} · категория: {finding.category}
+                          </p>
                           <p>ID: {finding.findingId}</p>
                         </details>
                       </li>

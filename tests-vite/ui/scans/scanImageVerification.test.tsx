@@ -31,6 +31,7 @@ function disclosure() {
 
 function inputs() {
   const form = within(screen.getByRole('form', { name: 'Сверка образа' }));
+
   return {
     referenceField: form.getByRole('textbox', { name: 'Ссылка на манифест указанной платформы' }),
     platformField: form.getByRole('textbox', { name: 'Платформа' }),
@@ -47,6 +48,7 @@ async function compare(reference: string, enteredPlatform: string) {
   await user.type(referenceField, reference);
   await user.type(platformField, enteredPlatform);
   await user.click(submit);
+
   return { user, referenceField, platformField, feedback };
 }
 
@@ -111,7 +113,8 @@ describe('local image verification in a saved report', () => {
   it('treats a tag as insufficient evidence, labels the error, and lets the user correct it', async () => {
     const tag = `${repository}:stable`;
     const { user, referenceField, platformField, feedback } = await compare(tag, platform);
-    expect(feedback).toHaveTextContent('Недостаточно данных.');
+    expect(feedback).toBeEmptyDOMElement();
+    expect(screen.getByRole('alert')).toHaveTextContent('SHA-256');
     expect(referenceField).toHaveFocus();
     expect(referenceField).toHaveValue(tag);
     expect(referenceField).toBeInvalid();
@@ -128,7 +131,8 @@ describe('local image verification in a saved report', () => {
       `registry.example/synthetic/image@${digest}`,
       'amd64',
     );
-    expect(feedback).toHaveTextContent('Недостаточно данных.');
+    expect(feedback).toBeEmptyDOMElement();
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
     expect(referenceField).toBeInvalid();
     expect(platformField).toBeInvalid();
     expect(platformField).toHaveAccessibleDescription(/Укажите ОС и архитектуру/);

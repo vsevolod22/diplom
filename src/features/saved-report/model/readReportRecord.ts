@@ -16,18 +16,29 @@ export async function loadScanReportEvidence(
   try {
     const status = await transport.get(scanId, signal);
     signal.throwIfAborted();
-    if (status.scanId !== scanId) return null;
+
+    if (status.scanId !== scanId) {
+      return null;
+    }
+
     if (target.kind === 'vuln') {
       const report = await loadSavedVulnerabilityReport(transport, status, signal);
       const row = report?.rows.find((item) => item.findingId === target.findingId);
+
       return row ? { kind: 'vuln' as const, row, status } : null;
     }
+
     const report = await loadSavedSbomReport(transport, status, signal);
     const row = report?.rows.find((item) => sameSbomRow(item, target.row));
+
     return row ? { kind: 'sbom' as const, row, status } : null;
   } catch (error) {
     signal.throwIfAborted();
-    if (isUnavailable(error)) return null;
+
+    if (isUnavailable(error)) {
+      return null;
+    }
+
     throw error;
   }
 }

@@ -1,0 +1,20 @@
+/* The panel lives inside the history workbench and follows its light/dark tokens. */
+.scan-sbom-watch {
+  padding: 16px;
+  border: 1px solid var(--wb-line, var(--ui-line));
+  border-radius: 16px;
+  background: var(--wb-surface, var(--ui-surface));
+  color: var(--wb-text, var(--ui-text));
+}
+
+.scan-sbom-watch .scan-button--secondary {
+  border-color: var(--wb-control, var(--ui-line));
+  background: var(--wb-raised, var(--ui-raised));
+  color: var(--wb-text, var(--ui-text));
+}
+
+.scan-sbom-watch .scan-button--secondary:hover:not(:disabled) {
+  border-color: var(--wb-accent, var(--ui-violet));
+  background: color-mix(in srgb, var(--wb-accent, var(--ui-violet)) 14%, var(--wb-raised, var(--ui-raised)));
+  color: var(--wb-text, var(--ui-text));
+}

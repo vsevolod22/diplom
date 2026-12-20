@@ -10,23 +10,42 @@ import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
 
 const clients: QueryClient[] = [];
-afterEach(() => { cleanup(); clients.forEach(client => client.clear()); clients.length = 0; vi.restoreAllMocks(); });
+afterEach(() => {
+  cleanup();
+  clients.forEach((client) => client.clear());
+  clients.length = 0;
+  vi.restoreAllMocks();
+});
 function page(path: string, route: string, element: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
-  return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}>
-    <Routes><Route path={route} element={element} /></Routes>
-  </MemoryRouter></QueryClientProvider>);
+
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path={route} element={element} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
 }
 
 it('traps forward/backward focus, closes with Escape and returns focus without submitting its parent form', async () => {
   const submit = vi.fn();
   const user = userEvent.setup();
-  render(<form onSubmit={event => { event.preventDefault(); submit(); }}>
-    <ScanInfoDialog title="Ограничения проверки" description="Дополнительные сведения, без запуска.">
-      <a href="#limits">Границы проверки</a>
-    </ScanInfoDialog>
-  </form>);
+  render(
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <ScanInfoDialog title="Ограничения проверки" description="Дополнительные сведения, без запуска.">
+        <a href="#limits">Границы проверки</a>
+      </ScanInfoDialog>
+    </form>,
+  );
   const trigger = screen.getByRole('button', { name: 'Ограничения проверки' });
   await user.click(trigger);
   const dialog = screen.getByRole('dialog', { name: 'Ограничения проверки' });
@@ -54,7 +73,9 @@ it('shows compact history with one action and status per row, without decorative
   expect(links).toHaveLength(4);
   expect(container.querySelector('.scan-shell--compact')).toBeInTheDocument();
   expect(container.querySelector('.scan-a1__scene, .scan-a1__index')).toBeNull();
-  for (const link of links) expect(link.querySelectorAll('.scan-badge')).toHaveLength(1);
+  for (const link of links) {
+    expect(link.querySelectorAll('.scan-badge')).toHaveLength(1);
+  }
 });
 
 it('keeps launch blockers visible and test presets collapsed; the limits dialog never sends a request', async () => {
@@ -71,8 +92,8 @@ it('keeps launch blockers visible and test presets collapsed; the limits dialog 
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Ограничения проверки' }));
   expect(screen.getByRole('dialog')).toHaveAttribute('data-presentation', 'sheet');
-  expect(screen.getByRole('dialog')).toHaveTextContent('число слоёв');
-  expect(screen.getByRole('dialog')).toHaveTextContent('Перед передачей данных внешнему провайдеру запросим согласие.');
+  expect(screen.getByRole('dialog')).toHaveTextContent('Результаты поиска могут быть неточными');
+  expect(screen.getByRole('link', { name: 'Условия проверок' })).toHaveAttribute('href', '/agreement#scans');
   expect(screen.getByRole('dialog')).not.toHaveTextContent('запрос может быть платным');
   expect(screen.getByRole('dialog')).not.toHaveTextContent('отдельный сценарий');
   expect(screen.queryByText('Отдельная проверка работающего контейнера')).toBeNull();
@@ -84,7 +105,9 @@ it('keeps launch blockers visible and test presets collapsed; the limits dialog 
 it('puts full scan identity in a dialog while partial results and coverage remain on the report', async () => {
   page('/demo/scans/partial-demo', '/demo/scans/:scanId', <ScanDetailPage demo />);
   const trigger = await screen.findByRole('button', { name: 'Данные проверки' });
-  expect(screen.getAllByText(/частичн/i).some(element => element.closest('[role="dialog"]') === null)).toBe(true);
+  expect(screen.getAllByText(/частичн/i).some((element) => element.closest('[role="dialog"]') === null)).toBe(
+    true,
+  );
   fireEvent.click(trigger);
   const dialog = screen.getByRole('dialog', { name: 'Данные проверки' });
   expect(dialog).toHaveTextContent('partial-demo');

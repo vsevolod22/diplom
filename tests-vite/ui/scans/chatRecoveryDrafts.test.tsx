@@ -25,13 +25,18 @@ import { findErrorToast, getErrorToast, mountAiToasts, queryErrorToast } from '.
 
 // Legacy decision-state regressions exercise the real keyed controller through an
 // explicit test-only probe, not a claim that these removed controls exist in ChatView.
-vi.mock('@/features/report-chat/ui/ChatView/ChatView', async importOriginal => {
+vi.mock('@/features/report-chat/ui/ChatView/ChatView', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/features/report-chat/ui/ChatView/ChatView')>();
   const { LegacyDecisionController } = await import('./legacyDecisionController');
-  return { ChatView: (props: Parameters<typeof original.ChatView>[0]) => <>
-    <original.ChatView {...props} />
-    <LegacyDecisionController {...props} />
-  </> };
+
+  return {
+    ChatView: (props: Parameters<typeof original.ChatView>[0]) => (
+      <>
+        <original.ChatView {...props} />
+        <LegacyDecisionController {...props} />
+      </>
+    ),
+  };
 });
 
 const savedQuestion = 'Сохранённый вопрос о проверке образа';
@@ -89,25 +94,36 @@ function paidHistory(profile: 'public' | 'legacy') {
   const client = createChatClient(scanSession(), api.fetcher);
   const value: ScanStatus =
     profile === 'public' ? { ...status, profile: PUBLIC_IMAGE_PROFILE, checks: [], perCheck: {} } : status;
+
   return {
     api,
     client,
     mount: () => render(<ScanChatPanel status={value} transport={sourceTransport()} client={client} />),
   };
 }
+
 async function settled() {
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'),
+  );
 }
+
 function question() {
   fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: 'Как проверить исправление?' } });
 }
+
 function details() {
   const toggle = screen.getByTestId('legacy-decision-controller').querySelector('summary')!;
-  if (!toggle.closest('details')!.open) fireEvent.click(toggle);
+
+  if (!toggle.closest('details')!.open) {
+    fireEvent.click(toggle);
+  }
 }
+
 function selectedSource() {
   return screen.getByRole('checkbox', { name: sourceName });
 }
+
 async function draftPanel() {
   const api = chatApi();
   const client = createChatClient(scanSession(), api.fetcher);
@@ -121,9 +137,12 @@ async function draftPanel() {
   expect(selectedSource()).toBeChecked();
   // Reconnect the injected dependency inside the same mounted report scope.
   // This preserves real drafts/selections; it is not a user-facing refresh control.
-  const reconnect = () => view.rerender(<ScanChatPanel status={status} transport={transport} client={{ ...client }} />);
+  const reconnect = () =>
+    view.rerender(<ScanChatPanel status={status} transport={transport} client={{ ...client }} />);
+
   return { api, client, transport, view, reconnect };
 }
+
 const posts = (api: ReturnType<typeof chatApi>) =>
   api.requests.filter((request) => request.init.method === 'POST');
 
@@ -138,19 +157,30 @@ it.each(['public', 'legacy'] as const)(
     expect(readiness).toHaveBeenCalledTimes(1);
     expect(read).toHaveBeenCalledTimes(1);
     expect(screen.getByText(savedQuestion)).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Вопрос · ошибка' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Вопрос' })).toBeVisible();
+    expect(screen.getByText('Не удалось получить ответ.')).toBeVisible();
     expect(queryErrorToast()).not.toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Состояние подключения чата' })).toHaveTextContent(
       'Не удалось проверить готовность чата',
     );
     question();
-    expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+    const send = screen.getByRole('button', { name: 'Отправить вопрос' });
+
+    if (profile === 'public') {
+      // This snapshot has no usable findings.
+      expect(send).toBeDisabled();
+    } else {
+      fireEvent.click(send);
+      expect(await findErrorToast()).toHaveTextContent('Чат временно недоступен.');
+      expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Как проверить исправление?');
+    }
+
     fireEvent.submit(screen.getByRole('form', { name: 'Отправка вопроса по отчёту' }));
     expect(posts(api)).toHaveLength(0);
     details();
     fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
     const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
-    expect(within(dialog).getByText(/Готовность генерации неизвестна/)).toBeVisible();
+    expect(within(dialog).getByText(/Настройки подключения не подтверждены/)).toBeVisible();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
     expect(screen.getByLabelText('Текст решения')).toBeEnabled();
   },
@@ -162,7 +192,11 @@ it.each([false, true])(
     const { api, reconnect } = await draftPanel();
     const draft = screen.getByLabelText('Текст решения');
     draft.focus();
-    if (advanced) api.head = { ...api.head, revision: api.head.revision + 1 };
+
+    if (advanced) {
+      api.head = { ...api.head, revision: api.head.revision + 1 };
+    }
+
     reconnect();
     expect(screen.getByRole('button', { name: 'Сохранить решение' })).toBeDisabled();
     expect(screen.getByLabelText('Текст решения')).toBe(draft);
@@ -229,6 +263,7 @@ it.each(['public', 'legacy'] as const)(
     let readinessSignal!: AbortSignal;
     const readiness = vi.spyOn(client, 'readiness').mockImplementation((_id, signal) => {
       readinessSignal = signal;
+
       return new Promise((_, reject) => {
         rejectReadiness = reject;
       });
@@ -243,7 +278,10 @@ it.each(['public', 'legacy'] as const)(
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(readinessSignal.aborted).toBe(true);
     await act(async () => vi.advanceTimersByTimeAsync(10));
-    expect(getErrorToast()).toHaveTextContent('Обновление истории остановлено');
+    expect(getErrorToast()).toHaveTextContent('Загрузка остановлена.');
+    const inline = getErrorToast();
+    expect(inline).toHaveTextContent('Загрузка остановлена.');
+    expect(inline).toHaveAttribute('data-title');
     expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false');
     expect(screen.getByRole('button', { name: 'Повторить загрузку' })).toBeEnabled();
     await act(async () => rejectReadiness(new ChatError('TIMEOUT')));
@@ -259,6 +297,7 @@ it.each(['refresh', 'chat'] as const)(
   'failed %s revokes selected source authorization even after a later successful refresh',
   async (operation) => {
     const { api, client, reconnect } = await draftPanel();
+
     if (operation === 'refresh') {
       vi.spyOn(client, 'history').mockRejectedValueOnce(new ChatError('INVALID'));
       reconnect();
@@ -267,6 +306,7 @@ it.each(['refresh', 'chat'] as const)(
       question();
       fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
     }
+
     await settled();
     expect(await findErrorToast()).toBeVisible();
     expect(screen.queryByRole('checkbox', { name: sourceName })).not.toBeInTheDocument();
@@ -290,8 +330,13 @@ it.each(['epoch', 'policy'] as const)(
   'successful refresh with changed %s does not retain private source authorization',
   async (changed) => {
     const { api, reconnect } = await draftPanel();
-    if (changed === 'epoch') api.head = { ...api.head, epoch: crypto.randomUUID() };
-    else api.policy = { ...api.policy, policyVersion: 'd'.repeat(64) };
+
+    if (changed === 'epoch') {
+      api.head = { ...api.head, epoch: crypto.randomUUID() };
+    } else {
+      api.policy = { ...api.policy, policyVersion: 'd'.repeat(64) };
+    }
+
     reconnect();
     await settled();
     expect(queryErrorToast()).not.toBeInTheDocument();
@@ -309,6 +354,7 @@ it('same-policy refresh drops a selected finding absent from the newly verified 
   const results = vi.mocked(transport.results).getMockImplementation()!;
   vi.mocked(transport.results).mockImplementation(async (...args) => {
     const page = await results(...args);
+
     return {
       ...page,
       findings: page.findings.map((finding) =>
@@ -365,7 +411,14 @@ it('public readiness timeout on refresh preserves a decision selection after unc
       client={client}
     />,
   );
-  const reconnect = () => view.rerender(<ScanChatPanel status={{ ...status, profile: PUBLIC_IMAGE_PROFILE }} transport={transport} client={{ ...client }} />);
+  const reconnect = () =>
+    view.rerender(
+      <ScanChatPanel
+        status={{ ...status, profile: PUBLIC_IMAGE_PROFILE }}
+        transport={transport}
+        client={{ ...client }}
+      />,
+    );
   await settled();
   expect(readiness).toHaveBeenCalledTimes(1);
   expect(api.requests.filter((request) => request.path.endsWith('/readiness'))).toHaveLength(1);
@@ -389,7 +442,8 @@ it('public readiness timeout on refresh preserves a decision selection after unc
   expect(queryErrorToast()).not.toBeInTheDocument();
   expect(screen.getByLabelText('Текст решения')).toHaveValue(decisionDraft);
   expect(selectedSource()).toBeChecked();
-  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
+  expect(await findErrorToast()).toHaveTextContent('Чат временно недоступен.');
   expect(screen.getByRole('status', { name: 'Состояние подключения чата' })).toHaveTextContent(
     'Не удалось проверить готовность чата',
   );
@@ -406,7 +460,9 @@ it('public readiness timeout on refresh preserves a decision selection after unc
   expect(api.head.decisions[0]).toMatchObject({ text: decisionDraft, sources: [source] });
   expect(screen.getByLabelText('Текст решения')).toHaveValue('');
   expect(selectedSource()).not.toBeChecked();
-  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
+  expect(await findErrorToast()).toHaveTextContent('Чат временно недоступен.');
+  expect(posts(api)).toHaveLength(1);
 });
 
 it('same-ID source content change revokes the selected finding without losing the decision draft', async () => {
@@ -414,6 +470,7 @@ it('same-ID source content change revokes the selected finding without losing th
   const results = vi.mocked(transport.results).getMockImplementation()!;
   vi.mocked(transport.results).mockImplementation(async (...args) => {
     const page = await results(...args);
+
     return {
       ...page,
       findings: page.findings.map((finding) =>

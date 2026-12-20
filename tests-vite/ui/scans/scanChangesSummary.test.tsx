@@ -37,7 +37,10 @@ function renderPair(
 }
 
 function addFindings({ status, vuln }: ScanSnapshot, ...rows: VulnRow[]) {
-  if (!vuln || !status.perCheck?.vuln) throw new Error('Expected CVE fixture');
+  if (!vuln || !status.perCheck?.vuln) {
+    throw new Error('Expected CVE fixture');
+  }
+
   vuln.rows.push(...rows);
   status.perCheck.vuln.findingCount = vuln.metadata.findingCount = vuln.rows.length;
 }
@@ -72,7 +75,11 @@ it('shows the A/B distribution, package evidence and CVE turnover even with equa
 
 it('prioritizes observed regressions and keeps ambiguous rows and unsupported severity changes out of that list', async () => {
   const [a, b] = await loadPair();
-  if (!a.vuln || !b.vuln) throw new Error('Expected CVE fixture');
+
+  if (!a.vuln || !b.vuln) {
+    throw new Error('Expected CVE fixture');
+  }
+
   const evidence: NonNullable<VulnRow['severityEvidence']> = {
     sources: ['npm'],
     advisoryState: 'unavailable',

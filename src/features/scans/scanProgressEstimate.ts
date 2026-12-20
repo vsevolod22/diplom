@@ -27,15 +27,16 @@ export function estimateScanProgress(
   void previous;
   const snapshot = scanCheckSnapshot(scan);
   const entries = [...snapshot.entries].sort((a, b) => a.check.localeCompare(b.check));
+
   return {
     scanId: scan.scanId,
-    plan: entries.length ? JSON.stringify(entries.map(item => item.check)) : null,
+    plan: entries.length ? JSON.stringify(entries.map((item) => item.check)) : null,
     state: scan.state,
     observationPaused: !snapshot.known,
     lastAt: Number.isFinite(now) ? now : 0,
     runningMs: 0,
     evidenceMs: 0,
-    evidence: JSON.stringify(entries.map(item => item.outcome)),
+    evidence: JSON.stringify(entries.map((item) => item.outcome)),
     durableOutcomes: scan.progress ? { ...scan.progress.outcomes } : undefined,
     observedCheckedCount: snapshot.checked,
     percent: scanProgressPresentation(scan).percent,

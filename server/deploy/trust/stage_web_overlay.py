@@ -69,9 +69,13 @@ def stable(info):
 
 
 def owned_file(info, limit):
-    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-            or info.st_nlink != 1 or info.st_mode & 0o022
-            or not 0 <= info.st_size <= limit):
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_uid != os.getuid()
+        or info.st_nlink != 1
+        or info.st_mode & 0o022
+        or not 0 <= info.st_size <= limit
+    ):
         raise Refused("FILE_METADATA")
 
 
@@ -99,8 +103,10 @@ class Tree:
 
     def verify(self):
         for parent, name, child, expected in self.edges:
-            if (identity(os.fstat(child)) != expected
-                    or identity(os.stat(name, dir_fd=parent, follow_symlinks=False)) != expected):
+            if (
+                identity(os.fstat(child)) != expected
+                or identity(os.stat(name, dir_fd=parent, follow_symlinks=False)) != expected
+            ):
                 raise Refused("DIRECTORY_REBOUND")
 
     def close(self):
@@ -128,8 +134,10 @@ def subdir(parent, name):
         if info.st_uid != os.getuid() or info.st_mode & 0o022:
             raise Refused("DIRECTORY_METADATA")
         yield fd
-        if (identity(os.fstat(fd)) != initial
-                or identity(os.stat(name, dir_fd=parent, follow_symlinks=False)) != initial):
+        if (
+            identity(os.fstat(fd)) != initial
+            or identity(os.stat(name, dir_fd=parent, follow_symlinks=False)) != initial
+        ):
             raise Refused("DIRECTORY_REBOUND")
     finally:
         os.close(fd)
@@ -148,8 +156,11 @@ def read_file(parent, name, limit):
                 raise Refused("FILE_CHANGED")
             blocks.append(block)
             remaining -= len(block)
-        if (os.read(fd, 1) or stable(os.fstat(fd)) != stable(before)
-                or stable(os.stat(name, dir_fd=parent, follow_symlinks=False)) != stable(before)):
+        if (
+            os.read(fd, 1)
+            or stable(os.fstat(fd)) != stable(before)
+            or stable(os.stat(name, dir_fd=parent, follow_symlinks=False)) != stable(before)
+        ):
             raise Refused("FILE_CHANGED")
         return b"".join(blocks)
     finally:
@@ -184,15 +195,19 @@ PUBLIC_DOTTED_ASSETS = frozenset({"assets/cytoscape.esm-BnkdMOzK.js", "assets/me
 
 
 def public_path(path):
-    if (not isinstance(path, str) or len(path) > 160
-            or any(word in path.lower() for word in ("notice", "license", "shadcn", "private", ".env"))
-            or not (path in ("index.html", "admin.html") or path in PUBLIC_DOTTED_ASSETS or ASSET.fullmatch(path))):
+    if (
+        not isinstance(path, str)
+        or len(path) > 160
+        or any(word in path.lower() for word in ("notice", "license", "shadcn", "private", ".env"))
+        or not (path in ("index.html", "admin.html") or path in PUBLIC_DOTTED_ASSETS or ASSET.fullmatch(path))
+    ):
         raise Refused("MANIFEST_PATH")
 
 
 def manifest(data, profile):
     if digest(data) != profile.manifest_sha256:
         raise Refused("MANIFEST_PIN")
+
     def pairs(items):
         result = {}
         for key, value in items:
@@ -200,13 +215,18 @@ def manifest(data, profile):
                 raise Refused("MANIFEST_DUPLICATE_KEY")
             result[key] = value
         return result
+
     try:
         value = json.loads(data, object_pairs_hook=pairs)
     except (ValueError, UnicodeError):
         raise Refused("MANIFEST_JSON") from None
-    if (not isinstance(value, dict) or set(value) != {"format", "files"}
-            or value["format"] != "public-built-assets-v1" or not isinstance(value["files"], list)
-            or not len(value["files"]) == profile.count <= MAX_FILES):
+    if (
+        not isinstance(value, dict)
+        or set(value) != {"format", "files"}
+        or value["format"] != "public-built-assets-v1"
+        or not isinstance(value["files"], list)
+        or not len(value["files"]) == profile.count <= MAX_FILES
+    ):
         raise Refused("MANIFEST_SHAPE")
     rows = value["files"]
     paths = []
@@ -214,12 +234,19 @@ def manifest(data, profile):
         if not isinstance(row, dict) or set(row) != {"path", "bytes", "sha256"}:
             raise Refused("MANIFEST_ROW")
         public_path(row["path"])
-        if (type(row["bytes"]) is not int or not 0 <= row["bytes"] <= MAX_FILE_BYTES
-                or not isinstance(row["sha256"], str) or not SHA.fullmatch(row["sha256"])):
+        if (
+            type(row["bytes"]) is not int
+            or not 0 <= row["bytes"] <= MAX_FILE_BYTES
+            or not isinstance(row["sha256"], str)
+            or not SHA.fullmatch(row["sha256"])
+        ):
             raise Refused("MANIFEST_ROW")
         paths.append(row["path"])
-    if (paths != sorted(set(paths)) or not {"index.html", "admin.html"} <= set(paths)
-            or not sum(row["bytes"] for row in rows) == profile.total <= MAX_TOTAL_BYTES):
+    if (
+        paths != sorted(set(paths))
+        or not {"index.html", "admin.html"} <= set(paths)
+        or not sum(row["bytes"] for row in rows) == profile.total <= MAX_TOTAL_BYTES
+    ):
         raise Refused("MANIFEST_INVENTORY")
     return rows
 
@@ -228,7 +255,10 @@ def check_sources(root, profile):
     for path, expected in profile.source_pins:
         if digest(read_relative(root, path, MAX_FILE_BYTES)) != expected:
             raise Refused("SOURCE_PIN")
-    if digest(read_relative(root, "server/deploy/stand.Dockerfile", MAX_FILE_BYTES)) != profile.dockerfile_sha256:
+    if (
+        digest(read_relative(root, "server/deploy/stand.Dockerfile", MAX_FILE_BYTES))
+        != profile.dockerfile_sha256
+    ):
         raise Refused("WEB_ROOT_SOURCE_PIN")
 
 
@@ -258,14 +288,17 @@ def verify_dist(dist, assets, rows):
 def generated(rows):
     dockerfile = f"FROM {BASE_IMAGE}\nCOPY dist/ {WWW_ROOT}\n".encode()
     # Re-deny children after reopening each directory; only exact files reopen.
-    ignore = ("**\n!Dockerfile\n!.dockerignore\n!dist/\ndist/*\n!dist/assets/\ndist/assets/*\n"
-              + "".join("!dist/" + row["path"] + "\n" for row in rows)).encode()
+    ignore = (
+        "**\n!Dockerfile\n!.dockerignore\n!dist/\ndist/*\n!dist/assets/\ndist/assets/*\n"
+        + "".join("!dist/" + row["path"] + "\n" for row in rows)
+    ).encode()
     return dockerfile, ignore
 
 
 def write_exclusive(fd, name, data, mode):
-    output = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                     mode, dir_fd=fd)
+    output = os.open(
+        name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, mode, dir_fd=fd
+    )
     try:
         os.fchmod(output, mode)
         view = memoryview(data)
@@ -300,20 +333,30 @@ def prepare(profile=PROFILE, *, stage=False):
             verify_dist(dist, assets, rows)
             dockerfile, ignore = generated(rows)
             context_rows = [{**row, "path": "dist/" + row["path"]} for row in rows]
-            context_rows += [{"path": name, "bytes": len(data), "sha256": digest(data)}
-                             for name, data in [("Dockerfile", dockerfile), (".dockerignore", ignore)]]
+            context_rows += [
+                {"path": name, "bytes": len(data), "sha256": digest(data)}
+                for name, data in [("Dockerfile", dockerfile), (".dockerignore", ignore)]
+            ]
             context_rows.sort(key=lambda row: row["path"])
-            receipt = {"format": "closed-web-overlay-v1", "mode": "staged" if stage else "inventory-only",
-                       "baseImage": BASE_IMAGE, "wwwRoot": WWW_ROOT, "context": profile.context,
-                       "sourceManifestSHA256": profile.manifest_sha256,
-                       "assetFiles": len(rows), "assetBytes": profile.total,
-                       "assetsAggregateSHA256": digest(encoded(rows)),
-                       "sourcePins": dict(profile.source_pins),
-                       "standDockerfileSHA256": profile.dockerfile_sha256,
-                       "buildContextAggregateSHA256": digest(encoded(context_rows)),
-                       "buildContextFiles": context_rows, "dockerExecuted": False,
-                       "servingQualified": False, "stagedContextObserved": stage,
-                                              "publishedNoticeContentInspected": False}
+            receipt = {
+                "format": "closed-web-overlay-v1",
+                "mode": "staged" if stage else "inventory-only",
+                "baseImage": BASE_IMAGE,
+                "wwwRoot": WWW_ROOT,
+                "context": profile.context,
+                "sourceManifestSHA256": profile.manifest_sha256,
+                "assetFiles": len(rows),
+                "assetBytes": profile.total,
+                "assetsAggregateSHA256": digest(encoded(rows)),
+                "sourcePins": dict(profile.source_pins),
+                "standDockerfileSHA256": profile.dockerfile_sha256,
+                "buildContextAggregateSHA256": digest(encoded(context_rows)),
+                "buildContextFiles": context_rows,
+                "dockerExecuted": False,
+                "servingQualified": False,
+                "stagedContextObserved": stage,
+                "publishedNoticeContentInspected": False,
+            }
             if stage:
                 parent_path, name = profile.context.rsplit("/", 1)
                 with tree(parent_path) as parent:
@@ -325,8 +368,12 @@ def prepare(profile=PROFILE, *, stage=False):
                             with subdir(copied, "assets") as copied_assets:
                                 for row in rows:
                                     target = copied_assets if row["path"].startswith("assets/") else copied
-                                    write_exclusive(target, row["path"].split("/")[-1],
-                                                    asset_bytes(dist, assets, row), 0o644)
+                                    write_exclusive(
+                                        target,
+                                        row["path"].split("/")[-1],
+                                        asset_bytes(dist, assets, row),
+                                        0o644,
+                                    )
                                 verify_dist(copied, copied_assets, rows)
                                 os.fsync(copied_assets)
                             os.fsync(copied)
@@ -338,7 +385,10 @@ def prepare(profile=PROFILE, *, stage=False):
                         names_match(output, {"dist", "Dockerfile", ".dockerignore"})
                         verify_dist(dist, assets, rows)
                         check_sources(repo.fd, profile)
-                        if digest(read_file(package.fd, "public-assets-manifest.json", MAX_MANIFEST_BYTES)) != profile.manifest_sha256:
+                        if (
+                            digest(read_file(package.fd, "public-assets-manifest.json", MAX_MANIFEST_BYTES))
+                            != profile.manifest_sha256
+                        ):
                             raise Refused("MANIFEST_PIN")
                         package.verify()
                         repo.verify()
@@ -347,7 +397,10 @@ def prepare(profile=PROFILE, *, stage=False):
                     os.fsync(parent.fd)
             else:
                 check_sources(repo.fd, profile)
-                if digest(read_file(package.fd, "public-assets-manifest.json", MAX_MANIFEST_BYTES)) != profile.manifest_sha256:
+                if (
+                    digest(read_file(package.fd, "public-assets-manifest.json", MAX_MANIFEST_BYTES))
+                    != profile.manifest_sha256
+                ):
                     raise Refused("MANIFEST_PIN")
             return receipt
 
@@ -361,11 +414,16 @@ def main(argv=None):
     parser.add_argument("--context", default=CONTEXT)
     parser.add_argument("--manifest-sha256", required=True)
     args = parser.parse_args(argv)
-    if (args.context != CONTEXT or args.manifest_sha256 != MANIFEST_SHA256
-            or args.stage != args.authorize_reviewed_stage):
+    if (
+        args.context != CONTEXT
+        or args.manifest_sha256 != MANIFEST_SHA256
+        or args.stage != args.authorize_reviewed_stage
+    ):
         parser.error("fixed context/manifest and explicit reviewed-stage authority required")
+
     def deadline(_signum, _frame):
         raise Refused("DEADLINE")
+
     previous = signal.signal(signal.SIGALRM, deadline)
     signal.alarm(30)
     try:
@@ -376,8 +434,13 @@ def main(argv=None):
         return 0
     except (Refused, OSError) as error:
         code = str(error) if isinstance(error, Refused) else "FILESYSTEM_REFUSAL"
-        print(encoded({"ok": False, "code": code, "dockerExecuted": False,
-                       "partialOwnContextMayRemain": args.stage}).decode(), end="", file=sys.stderr)
+        print(
+            encoded(
+                {"ok": False, "code": code, "dockerExecuted": False, "partialOwnContextMayRemain": args.stage}
+            ).decode(),
+            end="",
+            file=sys.stderr,
+        )
         return 1
     finally:
         signal.alarm(0)

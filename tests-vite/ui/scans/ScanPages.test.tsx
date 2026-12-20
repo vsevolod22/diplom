@@ -31,7 +31,12 @@ class TestIntersectionObserver implements IntersectionObserver {
   }
 }
 vi.stubGlobal('IntersectionObserver', TestIntersectionObserver);
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.stubGlobal('IntersectionObserver', TestIntersectionObserver); });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.stubGlobal('IntersectionObserver', TestIntersectionObserver);
+});
 
 function page(path: string, element: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -47,8 +52,10 @@ function page(path: string, element: React.ReactNode) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+
   return { ...view, client };
 }
+
 const reportStatus = () => document.querySelector('.scan-a1__summary > .scan-badge');
 
 describe('list-level active scan polling', () => {
@@ -56,15 +63,31 @@ describe('list-level active scan polling', () => {
   afterEach(() => vi.useRealTimers());
 
   const scan = (state: ScanStatus['state'], scanId = 'list-scan'): ScanSummary => ({
-    scanId, state, targetLabel: `image/${scanId}`, percent: null,
+    scanId,
+    state,
+    targetLabel: `image/${scanId}`,
+    percent: null,
   });
   const advance = async (ms: number) => {
-    await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
   };
-  function mountList(list: ScanTransport['list'], demo = false, get: ScanTransport['get'] = vi.fn(async id => ({ ...scan('completed', id), targetLabel: `image/${id}` }))) {
+  function mountList(
+    list: ScanTransport['list'],
+    demo = false,
+    get: ScanTransport['get'] = vi.fn(async (id) => ({
+      ...scan('completed', id),
+      targetLabel: `image/${id}`,
+    })),
+  ) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
     const transport: ScanTransport = {
-      ...fixtureScanTransport, kind: 'live', list, listPage: undefined, get,
+      ...fixtureScanTransport,
+      kind: 'live',
+      list,
+      listPage: undefined,
+      get,
     };
     const content = (current = transport) => (
       <QueryClientProvider client={client}>
@@ -75,6 +98,7 @@ describe('list-level active scan polling', () => {
         </LiveScanContext.Provider>
       </QueryClientProvider>
     );
+
     return { ...render(content()), client, transport, content };
   }
 
@@ -82,8 +106,12 @@ describe('list-level active scan polling', () => {
     const intervals = vi.spyOn(window, 'setInterval');
 
     let finish!: (status: ScanStatus) => void;
-    const pending = new Promise<ScanStatus>(resolve => { finish = resolve; });
-    const list = vi.fn<ScanTransport['list']>().mockResolvedValue([scan('completed', 'saved'), scan('running')]);
+    const pending = new Promise<ScanStatus>((resolve) => {
+      finish = resolve;
+    });
+    const list = vi
+      .fn<ScanTransport['list']>()
+      .mockResolvedValue([scan('completed', 'saved'), scan('running')]);
     const get = vi.fn<ScanTransport['get']>().mockReturnValueOnce(pending);
     const { transport } = mountList(list, false, get);
     await advance(1);
@@ -127,59 +155,98 @@ describe('list-level active scan polling', () => {
     expect(transport.get).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['queued', 'cancelling'] as const)('polls only a %s item after a terminal row and stops after a manual empty-list reload', async state => {
-    const list = vi.fn<ScanTransport['list']>()
-      .mockResolvedValueOnce([scan('completed', 'saved'), scan(state)])
-      .mockResolvedValue([]);
-    const get = vi.fn<ScanTransport['get']>().mockResolvedValue(scan('completed'));
-    mountList(list, false, get);
-    await advance(1);
-    const link = screen.getByRole('link', { name: 'Ход проверки: image/list-scan, ID list-scan' });
-    expect(link.querySelector('.workbench-v2__state-detail')).toHaveTextContent(state === 'queued' ? /^В очереди$/ : /^Отменяем проверку$/);
-    expect(within(link).queryByRole('progressbar')).toBeNull();
-    await advance(2001);
-    expect(get).toHaveBeenCalledTimes(1);
-    expect(get).toHaveBeenCalledWith('list-scan', expect.any(AbortSignal));
-    fireEvent.click(screen.getByRole('button', { name: 'Обновить список' }));
-    await advance(1);
-    expect(screen.getByText(/Проверок пока нет/)).toBeTruthy();
-    await advance(60_000);
-    expect(list).toHaveBeenCalledTimes(2);
-    expect(get).toHaveBeenCalledTimes(1);
-  });
-
-  it.each(['completed', 'partial', 'failed', 'cancelled'] as const)('does not poll a terminal-only %s list', async state => {
-    const list = vi.fn<ScanTransport['list']>().mockResolvedValue([scan(state)]);
+  it('pauses image history status reads while hidden and refreshes the loaded row on return', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const list = vi.fn<ScanTransport['list']>().mockResolvedValue([scan('queued')]);
     const { transport } = mountList(list);
-    await advance(1);
-    const labels = { completed: 'Завершён', partial: 'Частичный результат', failed: 'Ошибка', cancelled: 'Отменён' };
-    const link = screen.getByRole('link', { name: 'Открыть отчёт: image/list-scan, ID list-scan' });
-    expect(within(link).getByText(labels[state])).toBeVisible();
-    expect(within(link).queryByRole('progressbar')).toBeNull();
-    expect(link).not.toHaveTextContent(/\d+%/);
-    await advance(60_000);
-    expect(list).toHaveBeenCalledTimes(1);
+    await advance(30_000);
     expect(transport.get).not.toHaveBeenCalled();
-  });
+    const row = screen.getByRole('link', { name: 'Ход проверки: image/list-scan, ID list-scan' });
+    expect(row).toHaveTextContent('В очереди');
 
-  it.each([401, 403] as const)('stops polling after HTTP %s even with a cached running snapshot', async status => {
-    const showError = vi.spyOn(toast, 'error');
-    const list = vi.fn<ScanTransport['list']>().mockResolvedValue([scan('running')]);
-    const get = vi.fn<ScanTransport['get']>().mockRejectedValue(new ScanAccessError(status));
-    const { transport } = mountList(list, false, get);
-    await advance(1);
-    const name = 'Ход проверки: image/list-scan, ID list-scan';
-    expect(within(screen.getByRole('link', { name })).getByText('Выполняется')).toBeVisible();
-    await advance(2001);
-    expect(showError.mock.calls.map(([message]) => message)).toEqual([
-      status === 401 ? 'Не удалось загрузить проверки' : 'Нет доступа к проверкам',
-    ]);
-    expect(screen.queryByRole('link', { name })).toBeNull();
-    expect(screen.queryByRole('progressbar')).toBeNull();
-    await advance(60_000);
+    visibility.mockReturnValue('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(1);
+    });
     expect(list).toHaveBeenCalledTimes(1);
     expect(transport.get).toHaveBeenCalledTimes(1);
+    expect(row).toHaveTextContent('Завершён');
+    expect(screen.getByText(/^История обновлена/)).toBeVisible();
+    await advance(10_000);
+    expect(transport.get).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['queued', 'cancelling'] as const)(
+    'polls only a %s item after a terminal row and stops after a manual empty-list reload',
+    async (state) => {
+      const list = vi
+        .fn<ScanTransport['list']>()
+        .mockResolvedValueOnce([scan('completed', 'saved'), scan(state)])
+        .mockResolvedValue([]);
+      const get = vi.fn<ScanTransport['get']>().mockResolvedValue(scan('completed'));
+      mountList(list, false, get);
+      await advance(1);
+      const link = screen.getByRole('link', { name: 'Ход проверки: image/list-scan, ID list-scan' });
+      expect(link.querySelector('.workbench-v2__state-detail')).toHaveTextContent(
+        state === 'queued' ? /^В очереди$/ : /^Отменяем проверку$/,
+      );
+      expect(within(link).queryByRole('progressbar')).toBeNull();
+      await advance(2001);
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(get).toHaveBeenCalledWith('list-scan', expect.any(AbortSignal));
+      fireEvent.click(screen.getByRole('button', { name: 'Обновить список' }));
+      await advance(1);
+      expect(screen.getByText(/Проверок пока нет/)).toBeTruthy();
+      await advance(60_000);
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(get).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(['completed', 'partial', 'failed', 'cancelled'] as const)(
+    'does not poll a terminal-only %s list',
+    async (state) => {
+      const list = vi.fn<ScanTransport['list']>().mockResolvedValue([scan(state)]);
+      const { transport } = mountList(list);
+      await advance(1);
+      const labels = {
+        completed: 'Завершён',
+        partial: 'Частичный результат',
+        failed: 'Ошибка',
+        cancelled: 'Отменён',
+      };
+      const link = screen.getByRole('link', { name: 'Открыть отчёт: image/list-scan, ID list-scan' });
+      expect(within(link).getByText(labels[state])).toBeVisible();
+      expect(within(link).queryByRole('progressbar')).toBeNull();
+      expect(link).not.toHaveTextContent(/\d+%/);
+      await advance(60_000);
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(transport.get).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([401, 403] as const)(
+    'stops polling after HTTP %s even with a cached running snapshot',
+    async (status) => {
+      const showError = vi.spyOn(toast, 'error');
+      const list = vi.fn<ScanTransport['list']>().mockResolvedValue([scan('running')]);
+      const get = vi.fn<ScanTransport['get']>().mockRejectedValue(new ScanAccessError(status));
+      const { transport } = mountList(list, false, get);
+      await advance(1);
+      const name = 'Ход проверки: image/list-scan, ID list-scan';
+      expect(within(screen.getByRole('link', { name })).getByText('Выполняется')).toBeVisible();
+      await advance(2001);
+      expect(showError.mock.calls.map(([message]) => message)).toEqual([
+        status === 401 ? 'Не удалось загрузить проверки' : 'Нет доступа к проверкам',
+      ]);
+      expect(screen.queryByRole('link', { name })).toBeNull();
+      expect(screen.queryByRole('progressbar')).toBeNull();
+      await advance(60_000);
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(transport.get).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('stops polling and removes cached running cards when list access becomes unavailable', async () => {
     const list = vi.fn<ScanTransport['list']>().mockResolvedValue([scan('running')]);
@@ -187,7 +254,9 @@ describe('list-level active scan polling', () => {
     await advance(1);
     const name = 'Ход проверки: image/list-scan, ID list-scan';
     expect(within(screen.getByRole('link', { name })).getByText('Выполняется')).toBeVisible();
-    view.rerender(view.content({ ...view.transport, capabilities: { ...view.transport.capabilities, list: false } }));
+    view.rerender(
+      view.content({ ...view.transport, capabilities: { ...view.transport.capabilities, list: false } }),
+    );
     expect(screen.getByText('Проверки недоступны')).toBeTruthy();
     expect(screen.queryByRole('link', { name })).toBeNull();
     expect(screen.queryByRole('progressbar')).toBeNull();
@@ -220,8 +289,8 @@ describe('scan UI fixture versus unavailable production', () => {
   });
   it('labels every fixture and never claims 0 CVE or 100% for partial scan', async () => {
     page('/demo/scans/partial-demo', <ScanDetailPage demo />);
-    expect(await screen.findByText(/Сканер недоступен/)).toBeTruthy();
-    expect(screen.getByText('Выполнено')).toBeTruthy();
+    const overview = await screen.findByRole('region', { name: 'Итоги проверки' });
+    expect(within(overview).getByText(/Сканер недоступен/)).toBeVisible();
     expect(screen.getByRole('link', { name: 'Что осталось непроверенным' })).toBeVisible();
     expect(screen.queryByText(/«Выполнено» означает завершение проверки/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Выполнено \(не гарантия безопасности\)/)).toBeNull();
@@ -230,10 +299,13 @@ describe('scan UI fixture versus unavailable production', () => {
     expect(terminal.closest('details')).not.toHaveAttribute('open');
     fireEvent.click(terminal);
     const progress = screen.getByRole('group', { name: 'Ход сканирования partial-demo' });
+    expect(within(progress).getByText('Выполнено успешно')).toBeVisible();
     expect(within(progress).getByText('Смотрите результаты отдельных проверок.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Данные проверки' }));
     const dialog = screen.getByRole('dialog', { name: 'Данные проверки' });
-    expect(within(dialog).getByText('Закреплённая цель').nextElementSibling).toHaveTextContent(/^Ещё не подтверждено$/);
+    expect(within(dialog).getByText('Закреплённая цель').nextElementSibling).toHaveTextContent(
+      /^Ещё не подтверждено$/,
+    );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
     expect(screen.queryByRole('button', { name: 'Отменить скан' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Отменить скан' })).toBeNull();
@@ -254,13 +326,21 @@ describe('scan UI fixture versus unavailable production', () => {
     const coverage = await screen.findByRole('list', { name: 'Исходы проверок' });
     expect(within(coverage).getByText('Не поддерживается')).toBeVisible();
     const skippedSecrets = screen.getByRole('region', { name: 'Возможные секреты' });
-    expect(await within(skippedSecrets).findByText('Пропущено · Проверка не была включена')).toBeVisible();
-    expect(within(skippedSecrets).getByRole('status')).toHaveTextContent('Итог неизвестен');
+    expect(await within(skippedSecrets).findByText('Проверка не была включена.')).toBeVisible();
+    expect(within(skippedSecrets).getByRole('status')).toHaveTextContent('Пропущено');
   });
   it('keeps an empty checked demo unknown without an explicit count and the rest unsupported', async () => {
-    vi.spyOn(fixtureScanTransport, 'get').mockResolvedValue({ scanId: 'empty-demo', state: 'completed', checks: ['secret'],
-      perCheck: { secret: { check: 'secret', coverage: 'image', outcome: 'checked' } } });
-    vi.spyOn(fixtureScanTransport, 'results').mockResolvedValue({ findings: [], nextCursor: null, coverage: [{ check: 'Secrets', status: 'checked' }] });
+    vi.spyOn(fixtureScanTransport, 'get').mockResolvedValue({
+      scanId: 'empty-demo',
+      state: 'completed',
+      checks: ['secret'],
+      perCheck: { secret: { check: 'secret', coverage: 'image', outcome: 'checked' } },
+    });
+    vi.spyOn(fixtureScanTransport, 'results').mockResolvedValue({
+      findings: [],
+      nextCursor: null,
+      coverage: [{ check: 'Secrets', status: 'checked' }],
+    });
     page('/demo/scans/empty-demo', <ScanDetailPage demo />);
     const secrets = await screen.findByRole('region', { name: 'Возможные секреты' });
     expect(await within(secrets).findByText('Итог Возможные секреты неизвестен')).toBeVisible();
@@ -278,7 +358,11 @@ describe('scan UI fixture versus unavailable production', () => {
     page('/demo/scans', <ScanListPage demo />);
     await screen.findByRole('heading', { name: 'library/alpine:latest' });
     const list = document.querySelector<HTMLElement>('.workbench-v2__records');
-    if (!list) throw new Error('Missing scan records');
+
+    if (!list) {
+      throw new Error('Missing scan records');
+    }
+
     const records = [...list.querySelectorAll<HTMLElement>(':scope > li')];
     expect(records.length).toBeGreaterThan(1);
     for (const record of records) {
@@ -290,10 +374,16 @@ describe('scan UI fixture versus unavailable production', () => {
       expect(link.getAttribute('aria-label')).toContain(within(record).getByRole('heading').textContent);
       expect(link.classList.contains('workbench-v2__record')).toBe(true);
       expect(within(link).getByRole('heading')).toBeTruthy();
-      expect(link.querySelector('.workbench-v2__state > .scan-badge')).toHaveTextContent(/^(Частичный результат|Завершён|Выполняется)$/);
+      expect(link.querySelector('.workbench-v2__state > .scan-badge')).toHaveTextContent(
+        /^(Частичный результат|Завершён|Выполняется)$/,
+      );
       expect(within(record).getAllByRole('link')).toHaveLength(1);
-      expect(link.querySelector('a, button, input, select, textarea, details, summary, [tabindex]')).toBeNull();
-      expect(link.querySelector('.workbench-v2__metadata')).toHaveTextContent(/ID (partial|empty|unsupported|running)-demo/);
+      expect(
+        link.querySelector('a, button, input, select, textarea, details, summary, [tabindex]'),
+      ).toBeNull();
+      expect(link.querySelector('.workbench-v2__metadata')).toHaveTextContent(
+        /ID (partial|empty|unsupported|running)-demo/,
+      );
       expect(within(link).queryByRole('progressbar')).toBeNull();
       expect(link).not.toHaveTextContent(/\d+%/);
       expect(record).not.toHaveTextContent('Вымышленные данные');
@@ -302,11 +392,19 @@ describe('scan UI fixture versus unavailable production', () => {
     expect(list.querySelector('[style*="opacity: 0"]')).toBeNull();
   });
   it.each(['title', 'state', 'keyboard'])('opens the whole record via %s', async (activation) => {
-    vi.stubGlobal('matchMedia', vi.fn((media: string) => ({
-      matches: false, media, onchange: null,
-      addListener: vi.fn(), removeListener: vi.fn(),
-      addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
-    })));
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((media: string) => ({
+        matches: false,
+        media,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
     const user = userEvent.setup();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -319,21 +417,29 @@ describe('scan UI fixture versus unavailable production', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    const link = await screen.findByRole('link', { name: 'Открыть отчёт: library/alpine:latest, ID partial-demo' });
+    const link = await screen.findByRole('link', {
+      name: 'Открыть отчёт: library/alpine:latest, ID partial-demo',
+    });
+
     if (activation === 'keyboard') {
       link.focus();
       expect(document.activeElement).toBe(link);
       await user.keyboard('{Enter}');
     } else {
-      await user.click(activation === 'title'
-        ? within(link).getByRole('heading')
-        : within(link).getByText('Частичный результат'));
+      await user.click(
+        activation === 'title'
+          ? within(link).getByRole('heading')
+          : within(link).getByText('Частичный результат'),
+      );
     }
+
     expect(await screen.findByText('Открыта запись скана')).toBeTruthy();
   });
   it('leaves modified and middle clicks to native link handling', async () => {
     page('/demo/scans', <ScanListPage demo />);
-    const link = await screen.findByRole('link', { name: 'Открыть отчёт: library/alpine:latest, ID partial-demo' });
+    const link = await screen.findByRole('link', {
+      name: 'Открыть отчёт: library/alpine:latest, ID partial-demo',
+    });
     const preventedByRouter: boolean[] = [];
     const observeNavigation = (event: MouseEvent) => {
       preventedByRouter.push(event.defaultPrevented);
@@ -345,7 +451,9 @@ describe('scan UI fixture versus unavailable production', () => {
     try {
       for (const modifier of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) {
         fireEvent.click(within(link).getByRole('heading'), { [modifier]: true });
-        expect(screen.getByRole('link', { name: 'Открыть отчёт: library/alpine:latest, ID partial-demo' })).toBe(link);
+        expect(
+          screen.getByRole('link', { name: 'Открыть отчёт: library/alpine:latest, ID partial-demo' }),
+        ).toBe(link);
       }
       fireEvent(link, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
       expect(preventedByRouter).toEqual([false, false, false, false, false]);
@@ -365,17 +473,26 @@ describe('scan UI fixture versus unavailable production', () => {
       ['skipped', 'Пропущено'],
     ];
     vi.spyOn(fixtureScanTransport, 'results').mockResolvedValue({
-      findings: [], nextCursor: null,
+      findings: [],
+      nextCursor: null,
       coverage: outcomes.map(([status]) => ({
-        check: status, status, reason: `Причина ${status}`,
-        ...(status === 'checked' ? {
-          scannerVersion: 'scanner-test', dbVersion: 'db-test',
-          checksVersion: 'checks-test', resourcePolicyVersion: 'policy-test',
-        } : {}),
+        check: status,
+        status,
+        reason: `Причина ${status}`,
+        ...(status === 'checked'
+          ? {
+              scannerVersion: 'scanner-test',
+              dbVersion: 'db-test',
+              checksVersion: 'checks-test',
+              resourcePolicyVersion: 'policy-test',
+            }
+          : {}),
       })),
     });
     page('/demo/scans/partial-demo', <ScanDetailPage demo />);
-    expect((await screen.findByText('Исходы и ограничения проверок', { selector: 'summary' })).closest('details')).toHaveAttribute('open');
+    expect(
+      (await screen.findByText('Исходы и ограничения проверок', { selector: 'summary' })).closest('details'),
+    ).toHaveAttribute('open');
     const coverage = await screen.findByRole('list', { name: 'Исходы проверок' });
     const tiles = within(coverage).getAllByRole('listitem');
     expect(tiles).toHaveLength(outcomes.length);
@@ -402,7 +519,9 @@ describe('scan UI fixture versus unavailable production', () => {
   it('keeps unavailable coverage unknown instead of inferring completed checks', async () => {
     vi.spyOn(fixtureScanTransport, 'results').mockRejectedValue(new Error('Report unavailable'));
     const { client } = page('/demo/scans/partial-demo', <ScanDetailPage demo />);
-    await waitFor(() => expect(client.getQueryState(['scan-results', 'fixture', 'partial-demo'])?.status).toBe('error'));
+    await waitFor(() =>
+      expect(client.getQueryState(['scan-results', 'fixture', 'partial-demo'])?.status).toBe('error'),
+    );
     const coverage = screen.getByRole('complementary', { name: 'Границы отчёта' });
     const vulnerabilityCoverage = within(coverage).getByRole('region', {
       name: 'Покрытие системных пакетов и пакетов приложения',
@@ -422,7 +541,26 @@ describe('scan UI fixture versus unavailable production', () => {
     const coverage = await screen.findByRole('list', { name: 'Исходы проверок', hidden: true });
     expect(coverage.closest('details')).toHaveAttribute('open');
     expect(screen.getByText('Исходы и ограничения проверок', { selector: 'summary' })).toBeVisible();
-    expect(within(coverage).getByText(/Сканер недоступен/).closest('details')?.open).toBe(true);
+    expect(
+      within(coverage)
+        .getByText(/Сканер недоступен/)
+        .closest('details')?.open,
+    ).toBe(true);
+  });
+  it('distinguishes unrequested vulnerabilities from a secret search with zero results in Alpine', async () => {
+    const user = userEvent.setup();
+    page('/demo/scans/empty-demo', <ScanDetailPage demo />);
+    const select = await screen.findByLabelText('Показать находки');
+    const secrets = await screen.findByRole('region', { name: 'Возможные секреты' });
+    await user.click(select);
+    expect(await screen.findByRole('option', { name: 'Уязвимости пакетов' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await user.keyboard('{Escape}');
+    await chooseScanSelect(select, 'Возможные секреты', user);
+    expect(secrets).toBeVisible();
+    expect(screen.queryByText(/Проверка уязвимостей не запрашивалась/)).toBeNull();
   });
   it('keeps the themed category filter keyboard-accessible and retains focus/selection across filtering', async () => {
     const user = userEvent.setup();
@@ -447,7 +585,9 @@ describe('scan UI fixture versus unavailable production', () => {
     const view = page('/demo/scans/running-demo', <ScanDetailPage demo />);
     await screen.findByRole('group', { name: 'Ход сканирования running-demo' });
     const key = ['scan', 'fixture', 'running-demo'];
-    const region = document.querySelector('.scan-a1-detail > [aria-live="polite"][aria-atomic="true"]') as HTMLElement;
+    const region = document.querySelector(
+      '.scan-a1-detail > [aria-live="polite"][aria-atomic="true"]',
+    ) as HTMLElement;
     expect(region.textContent).toBe('');
     const select = screen.getByLabelText('Показать находки');
     await user.click(select);
@@ -464,7 +604,8 @@ describe('scan UI fixture versus unavailable production', () => {
     act(() => view.client.setQueryData<ScanStatus>(key, (old) => ({ ...old!, percent: 99 })));
     expect(region.textContent).toBe('Этап скана: Проверка продолжается');
     act(() => view.client.setQueryData<ScanStatus>(key, (old) => ({ ...old!, state: 'partial' })));
-    const currentAnnouncement = () => document.querySelector('.scan-a1-detail > [aria-live="polite"][aria-atomic="true"]');
+    const currentAnnouncement = () =>
+      document.querySelector('.scan-a1-detail > [aria-live="polite"][aria-atomic="true"]');
     await screen.findByRole('link', { name: 'Что осталось непроверенным' });
     expect(currentAnnouncement()).not.toBeNull();
     await waitFor(() => expect(currentAnnouncement()?.textContent).toBe('Итог скана: Частичный результат'));
@@ -498,16 +639,25 @@ describe('scan UI fixture versus unavailable production', () => {
     ).toBe('/demo/scans/new');
     cleanup();
     page('/demo/scans/new', <ScanCreatePage demo />);
-    expect(screen.getByRole('combobox', { name: 'Репозиторий Docker Hub' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('combobox', { name: 'Репозиторий Docker Hub' }).hasAttribute('disabled')).toBe(
+      true,
+    );
     await user.click(screen.getByText('Тестовые образы', { selector: 'summary' }));
     await user.click(screen.getByRole('button', { name: /Alpine 3.16/ }));
-    await user.click(screen.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' }));
+    expect(screen.queryByRole('checkbox', { name: /Подтверждаю/ })).toBeNull();
     const launch = screen.getByRole('button', { name: 'Запуск недоступен' });
     expect(launch).toBeDisabled();
-    expect(launch).not.toHaveAccessibleDescription();
-    expect(within(screen.getByRole('form', { name: 'Параметры скана' })).getByRole('link', { name: /Посмотреть пример отчёта/ }).getAttribute('href')).toBe(
-      '/demo/scans/partial-demo',
+    expect(launch).toHaveAccessibleDescription(/В демо нельзя запустить/);
+    expect(screen.getByRole('link', { name: 'Открыть форму в аккаунте' })).toHaveAttribute(
+      'href',
+      '/scans/new',
     );
+    expect(screen.getByRole('button', { name: 'Сохранить только в демо' })).toBeEnabled();
+    expect(
+      within(screen.getByRole('form', { name: 'Параметры скана' }))
+        .getByRole('link', { name: /Посмотреть пример отчёта/ })
+        .getAttribute('href'),
+    ).toBe('/demo/scans/partial-demo');
   });
   it('shows one confirmation summary and keeps technical scope in the limits dialog without enabling demo launch', async () => {
     const fetchMock = vi.fn();
@@ -518,14 +668,15 @@ describe('scan UI fixture versus unavailable production', () => {
     expect(screen.queryByText(/Linux amd64/)).not.toBeInTheDocument();
     await user.click(screen.getByText('Тестовые образы', { selector: 'summary' }));
     await user.click(screen.getByRole('button', { name: /Alpine 3.16/ }));
-    const reference = 'registry-1.docker.io/library/alpine@sha256:0db9d004361b106932f8c7632ae54d56e92c18281e2dd203127d77405020abf6';
+    const reference =
+      'registry-1.docker.io/library/alpine@sha256:0db9d004361b106932f8c7632ae54d56e92c18281e2dd203127d77405020abf6';
     expect(screen.getByText('Выбранный образ').nextElementSibling).toHaveTextContent(reference);
     expect(screen.getAllByText(reference)).toHaveLength(1);
     const confirmation = screen.getByRole('region', { name: '3 Подтверждение' });
-    expect(within(confirmation).getByText('Выбранные проверки').nextElementSibling).toHaveTextContent('Поиск секретов');
-    expect(within(confirmation).getByRole('checkbox')).not.toBeChecked();
-    expect(within(confirmation).getByRole('checkbox')).not.toHaveAccessibleName(/registry-1/);
-    expect(within(confirmation).getByRole('checkbox')).toHaveAccessibleDescription(`Выбранный образ ${reference} Выбранные проверки Поиск секретов`);
+    expect(within(confirmation).getByText('Выбранные проверки').nextElementSibling).toHaveTextContent(
+      'Поиск секретов',
+    );
+    expect(within(confirmation).queryByRole('checkbox')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'К подтверждению' }));
     expect(within(confirmation).getByRole('heading')).toHaveFocus();
     expect(screen.getByRole('note')).toHaveTextContent(/^Демо$/);
@@ -535,13 +686,18 @@ describe('scan UI fixture versus unavailable production', () => {
     const dialog = screen.getByRole('dialog', { name: 'Ограничения проверки' });
     expect(dialog).toBeVisible();
     expect(dialog).toHaveAccessibleDescription('Проверяем публичные образы Docker Hub для Linux (amd64).');
-    expect(dialog).toHaveTextContent('Действуют лимиты на размер образа, число слоёв и время обработки.');
-    expect(dialog).toHaveTextContent('Работающий контейнер и сервер вне проверки.');
-    expect(dialog).toHaveTextContent('Перед передачей данных внешнему провайдеру запросим согласие');
+    expect(dialog).toHaveTextContent('Результаты поиска могут быть неточными');
+    expect(within(dialog).getByRole('link', { name: 'Условия проверок' })).toHaveAttribute(
+      'href',
+      '/agreement#scans',
+    );
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Ограничения проверки' })).toBeNull();
     expect(trigger).toHaveFocus();
-    expect(screen.getByRole('checkbox', { name: 'УязвимостиПроверка по базе CVE' })).toHaveAttribute('value', 'vuln');
+    expect(screen.getByRole('checkbox', { name: 'УязвимостиПроверка по базе CVE' })).toHaveAttribute(
+      'value',
+      'vuln',
+    );
     expect(screen.getByRole('button', { name: 'Запуск недоступен' }).hasAttribute('disabled')).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -562,7 +718,9 @@ describe('scan UI fixture versus unavailable production', () => {
     await user.click(trigger);
     const dialog = screen.getByRole('dialog', { name: 'Данные проверки' });
     expect(dialog).toBeVisible();
-    expect(within(dialog).getByText('ID сканирования').nextElementSibling).toHaveTextContent(/^partial-demo$/);
+    expect(within(dialog).getByText('ID сканирования').nextElementSibling).toHaveTextContent(
+      /^partial-demo$/,
+    );
     expect(within(dialog).getByText('Статус').nextElementSibling).toHaveTextContent(/^Частичный результат$/);
     await user.keyboard('{Escape}');
     expect(trigger).toHaveFocus();
@@ -587,13 +745,21 @@ describe('scan UI fixture versus unavailable production', () => {
       expect(field.getAttribute('aria-invalid')).toBe('true');
       const errorId = field === input ? 'image-reference-error' : 'scan-checks-error';
       expect(field.getAttribute('aria-describedby')?.split(' ')).toContain(errorId);
-      if (field === checks) expect(field.getAttribute('aria-errormessage')).toBe(errorId);
+
+      if (field === checks) {
+        expect(field.getAttribute('aria-errormessage')).toBe(errorId);
+      }
+
       const error = document.getElementById(errorId);
       expect(error?.getAttribute('role')).toBe('alert');
       expect(error?.textContent?.length).toBeGreaterThan(0);
     }
-    expect(document.getElementById(checks.getAttribute('aria-describedby')!)?.textContent).toBe('Выберите хотя бы одну проверку');
-    expect(screen.getByRole('group', { name: 'Выбор репозитория' }).hasAttribute('aria-describedby')).toBe(false);
+    expect(document.getElementById(checks.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Выберите хотя бы одну проверку',
+    );
+    expect(screen.getByRole('group', { name: 'Выбор репозитория' }).hasAttribute('aria-describedby')).toBe(
+      false,
+    );
     expect(screen.getByRole('combobox').getAttribute('aria-invalid')).toBe('false');
     fireEvent.change(input, { target: { value: 'registry-1.docker.io/library/alpine:3.21' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Возможные секретыПоиск ключей и паролей' }));
@@ -608,22 +774,35 @@ describe('scan UI fixture versus unavailable production', () => {
     expect(document.getElementById('image-reference-error')?.hasAttribute('role')).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it('confirms live cancellation, waits for authoritative GET and never publishes intermediate results', async () => {
+  it('shows a validated cancellation immediately but waits for the GET before publishing results', async () => {
     const id = '00000000-0000-4000-8000-000000000001';
     const user = userEvent.setup();
     let resolveCancel!: (value: unknown) => void;
-    const pendingCancel = new Promise<unknown>((resolve) => { resolveCancel = resolve; });
+    const pendingCancel = new Promise<unknown>((resolve) => {
+      resolveCancel = resolve;
+    });
     let statusReads = 0;
     let resolveSnapshot!: (value: Response) => void;
-    const pendingSnapshot = new Promise<Response>(resolve => { resolveSnapshot = resolve; });
-    const snapshot = (state: string) => new Response(JSON.stringify({ scanId: id, state, checks: ['secret'], perCheck: { secret: null }, result: null }));
+    const pendingSnapshot = new Promise<Response>((resolve) => {
+      resolveSnapshot = resolve;
+    });
+    const snapshot = (state: string) =>
+      new Response(
+        JSON.stringify({ scanId: id, state, checks: ['secret'], perCheck: { secret: null }, result: null }),
+      );
     const fetchMock = vi.fn((path: string, init?: RequestInit) => {
       if (path === `/api/v1/browser/scans/${id}/cancel`) {
         expect(init?.method).toBe('POST');
+
         return pendingCancel;
       }
-      if (path !== `/api/v1/browser/scans/${id}`) throw new Error(`Unexpected request: ${path}`);
+
+      if (path !== `/api/v1/browser/scans/${id}`) {
+        throw new Error(`Unexpected request: ${path}`);
+      }
+
       statusReads++;
+
       return statusReads === 1 ? Promise.resolve(snapshot('running')) : pendingSnapshot;
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -631,8 +810,17 @@ describe('scan UI fixture versus unavailable production', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
-        <LiveScanContext.Provider value={{ transport: createAuthorizedScanTransport({ subject: 'alice', currentSubject: () => 'alice' }), scope: ['live-scans', 1, 'alice'] }}>
-          <MemoryRouter initialEntries={[`/scans/${id}`]}><Routes><Route path="/scans/:scanId" element={<ScanDetailPage />} /></Routes></MemoryRouter>
+        <LiveScanContext.Provider
+          value={{
+            transport: createAuthorizedScanTransport({ subject: 'alice', currentSubject: () => 'alice' }),
+            scope: ['live-scans', 1, 'alice'],
+          }}
+        >
+          <MemoryRouter initialEntries={[`/scans/${id}`]}>
+            <Routes>
+              <Route path="/scans/:scanId" element={<ScanDetailPage />} />
+            </Routes>
+          </MemoryRouter>
         </LiveScanContext.Provider>
       </QueryClientProvider>,
     );
@@ -661,94 +849,199 @@ describe('scan UI fixture versus unavailable production', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(fetchMock.mock.calls.some(([path]) => path.endsWith('/cancel'))).toBe(false);
     await user.click(trigger);
-    await user.dblClick(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Подтвердить отмену' }));
+    await user.dblClick(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Подтвердить отмену' }),
+    );
     expect(screen.queryByRole('alertdialog')).toBeNull();
     const pending = screen.getByRole('button', { name: 'Отменяем…' });
-    expect(pending.hasAttribute('disabled')).toBe(true);
+    expect(pending).toHaveAttribute('aria-disabled', 'true');
     await user.click(pending);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(fetchMock.mock.calls.filter(([path]) => path.endsWith('/cancel'))).toHaveLength(1);
     expect(reportStatus()).toHaveTextContent(/^Выполняется$/);
-    await act(async () => { resolveCancel({ ok: true, json: async () => ({ scanId: id, state: 'cancelled' }) }); });
+    await act(async () => {
+      resolveCancel({ ok: true, json: async () => ({ scanId: id, state: 'cancelled' }) });
+    });
     await waitFor(() => expect(statusReads).toBe(2));
-    expect(reportStatus()).toHaveTextContent(/^Выполняется$/);
-    await act(async () => { resolveSnapshot(snapshot('cancelled')); });
+    await waitFor(() => expect(reportStatus()).toHaveTextContent(/^Отменён$/));
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByText('Загружаем результаты…')).toBeVisible();
+    await act(async () => {
+      resolveSnapshot(snapshot('cancelled'));
+    });
+    await waitFor(() => expect(screen.queryByText('Загружаем результаты…')).toBeNull());
     await waitFor(() => expect(reportStatus()).toHaveTextContent(/^Отменён$/));
     expect(screen.queryByRole('button', { name: 'Отменить скан' })).toBeNull();
     expect(screen.queryByText('Отмена недоступна в текущем состоянии.')).toBeNull();
     expect(fetchMock.mock.calls.some(([path]) => /\/(results|sbom|vuln)\?/.test(path))).toBe(false);
     expect(screen.queryByText(/0 находок|100%/)).toBeNull();
     expect(fetchMock.mock.calls.filter(([path]) => path.endsWith('/cancel'))).toHaveLength(1);
-
   });
-  it.each(['cancelled', 'running'] as const)('batch4 regression: lost cancel response followed by authoritative GET %s never retries POST or keeps a false terminal error', async finalState => {
-    const id = '00000000-0000-4000-8000-000000000077';
-    const user = userEvent.setup();
-    const showError = vi.spyOn(toast, 'error');
-    let reads = 0;
-    let rejectCancel!: (error: Error) => void;
-    let resolveStatus!: (value: 'cancelled' | 'running') => void;
-    const pendingCancel = new Promise<Response>((_resolve, reject) => { rejectCancel = reject; });
-    const pendingStatus = new Promise<'cancelled' | 'running'>(resolve => { resolveStatus = resolve; });
-    const snapshot = (state: string) => new Response(JSON.stringify({ scanId: id, state, checks: ['secret'], perCheck: { secret: null }, result: null }), { headers: { 'Content-Type': 'application/json' } });
-    const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
-      if (path === `/api/v1/browser/scans/${id}/cancel`) {
-        expect(init?.method).toBe('POST'); return pendingCancel;
-      }
-      if (path === `/api/v1/browser/scans/${id}`) return snapshot(++reads === 1 ? 'running' : await pendingStatus);
-      throw new Error(`Unexpected controlled cancel route: ${path}`);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const scope = ['live-scans', 1, 'alice'] as const;
-    render(<QueryClientProvider client={client}><LiveScanContext.Provider value={{ transport: createAuthorizedScanTransport({ subject: 'alice', currentSubject: () => 'alice' }), scope }}><MemoryRouter initialEntries={[`/scans/${id}`]}><Routes><Route path="/scans/:scanId" element={<ScanDetailPage />} /></Routes></MemoryRouter></LiveScanContext.Provider></QueryClientProvider>);
-    await user.click(await screen.findByRole('button', { name: 'Отменить скан' }));
-    await user.click(within(screen.getByRole('alertdialog', { name: 'Отменить скан?' })).getByRole('button', { name: 'Подтвердить отмену' }));
-    expect(fetchMock.mock.calls.filter(([path]) => path.endsWith('/cancel'))).toHaveLength(1);
-    await act(async () => { rejectCancel(new TypeError('Controlled response lost after server dispatch')); });
-    // The failed POST starts an authoritative read. No final state or error is shown before it settles.
-    await waitFor(() => expect(reads).toBe(2));
-    expect(reportStatus()).toHaveTextContent(/^Выполняется$/);
-    expect(screen.getByRole('button', { name: 'Отменяем…' })).toBeDisabled();
-    expect(showError).not.toHaveBeenCalled();
-    await act(async () => { resolveStatus(finalState); });
-    await waitFor(() => expect(reportStatus()).toHaveTextContent(finalState === 'cancelled' ? /^Отменён$/ : /^Выполняется$/));
-    if (finalState === 'cancelled') {
+  it.each(['cancelled', 'running'] as const)(
+    'batch4 regression: lost cancel response followed by authoritative GET %s never retries POST or keeps a false terminal error',
+    async (finalState) => {
+      const id = '00000000-0000-4000-8000-000000000077';
+      const user = userEvent.setup();
+      const showError = vi.spyOn(toast, 'error');
+      let reads = 0;
+      let rejectCancel!: (error: Error) => void;
+      let resolveStatus!: (value: 'cancelled' | 'running') => void;
+      const pendingCancel = new Promise<Response>((_resolve, reject) => {
+        rejectCancel = reject;
+      });
+      const pendingStatus = new Promise<'cancelled' | 'running'>((resolve) => {
+        resolveStatus = resolve;
+      });
+      const snapshot = (state: string) =>
+        new Response(
+          JSON.stringify({ scanId: id, state, checks: ['secret'], perCheck: { secret: null }, result: null }),
+          { headers: { 'Content-Type': 'application/json' } },
+        );
+      const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
+        if (path === `/api/v1/browser/scans/${id}/cancel`) {
+          expect(init?.method).toBe('POST');
+
+          return pendingCancel;
+        }
+
+        if (path === `/api/v1/browser/scans/${id}`) {
+          return snapshot(++reads === 1 ? 'running' : await pendingStatus);
+        }
+
+        throw new Error(`Unexpected controlled cancel route: ${path}`);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const scope = ['live-scans', 1, 'alice'] as const;
+      render(
+        <QueryClientProvider client={client}>
+          <LiveScanContext.Provider
+            value={{
+              transport: createAuthorizedScanTransport({ subject: 'alice', currentSubject: () => 'alice' }),
+              scope,
+            }}
+          >
+            <MemoryRouter initialEntries={[`/scans/${id}`]}>
+              <Routes>
+                <Route path="/scans/:scanId" element={<ScanDetailPage />} />
+              </Routes>
+            </MemoryRouter>
+          </LiveScanContext.Provider>
+        </QueryClientProvider>,
+      );
+      await user.click(await screen.findByRole('button', { name: 'Отменить скан' }));
+      await user.click(
+        within(screen.getByRole('alertdialog', { name: 'Отменить скан?' })).getByRole('button', {
+          name: 'Подтвердить отмену',
+        }),
+      );
+      expect(fetchMock.mock.calls.filter(([path]) => path.endsWith('/cancel'))).toHaveLength(1);
+      await act(async () => {
+        rejectCancel(new TypeError('Controlled response lost after server dispatch'));
+      });
+      // The failed POST starts an authoritative read. No final state or error is shown before it settles.
+      await waitFor(() => expect(reads).toBe(2));
+      expect(reportStatus()).toHaveTextContent(/^Выполняется$/);
+      const pending = screen.getByRole('button', { name: 'Отменяем…' });
+      expect(pending).toHaveAttribute('aria-disabled', 'true');
+      await waitFor(() => expect(pending).toHaveFocus());
+      await user.keyboard('{Enter}');
+      expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(showError).not.toHaveBeenCalled();
-      expect(screen.queryByRole('button', { name: 'Отменить скан' })).toBeNull();
-      expect(screen.getByText('Результат поиска секретов не сохранён.')).toBeVisible();
-    } else {
-      await waitFor(() => expect(showError.mock.calls.map(([message]) => message)).toEqual(['Отмена не подтверждена.']));
-      expect(screen.getByRole('button', { name: 'Отменить скан' })).toBeEnabled();
-    }
-    fireEvent.focus(window); fireEvent.online(window);
-    await act(async () => { await client.invalidateQueries({ queryKey: [...scope, 'scan', id] }); });
-    expect(fetchMock.mock.calls.filter(([path]) => path.endsWith('/cancel'))).toHaveLength(1);
-    expect(fetchMock.mock.calls.some(([path]) => /\/(?:results|sbom|vuln)(?:\?|$)/.test(path))).toBe(false);
-    client.clear();
-  });
+      await act(async () => {
+        resolveStatus(finalState);
+      });
+      await waitFor(() =>
+        expect(reportStatus()).toHaveTextContent(finalState === 'cancelled' ? /^Отменён$/ : /^Выполняется$/),
+      );
 
-  it.each([409, 404])('shows a safe message on live cancel HTTP %i without optimistic state', async (status) => {
-    const user = userEvent.setup();
-    const showError = vi.spyOn(toast, 'error');
+      if (finalState === 'cancelled') {
+        expect(showError).not.toHaveBeenCalled();
+        expect(screen.queryByRole('button', { name: 'Отменить скан' })).toBeNull();
+        expect(screen.getByText('Результат поиска секретов не сохранён.')).toBeVisible();
+      } else {
+        await waitFor(() =>
+          expect(showError.mock.calls.map(([message]) => message)).toEqual(['Отмена не подтверждена.']),
+        );
+        expect(screen.getByRole('button', { name: 'Отменить скан' })).toHaveFocus();
+        expect(pending).toBeEnabled();
+        expect(pending).not.toHaveAttribute('aria-disabled');
+      }
 
-    const fetchMock = vi.fn((path: string) => Promise.resolve(path.endsWith('/cancel')
-      ? { ok: false, status, json: async () => ({ secret: 'private' }) }
-      : path.includes('/results')
-        ? { ok: true, json: async () => ({ findings: [], nextCursor: null, coverage: { findingCount: 0, check: 'secret', coverage: 'image', outcome: 'unsupported', errorCode: null, scannerVersion: null } }) }
-        : { ok: true, json: async () => ({ scanId: 'abc', state: 'running', result: null }) }));
-    vi.stubGlobal('fetch', fetchMock);
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(<QueryClientProvider client={client}><LiveScanContext.Provider value={{ transport: createAuthorizedScanTransport({ subject: 'alice', currentSubject: () => 'alice' }), scope: ['live-scans', 1, 'alice'] }}><MemoryRouter initialEntries={['/scans/abc']}><Routes><Route path="/scans/:scanId" element={<ScanDetailPage />} /></Routes></MemoryRouter></LiveScanContext.Provider></QueryClientProvider>);
-    await user.click(await screen.findByRole('button', { name: 'Отменить скан' }));
-    await user.click(within(screen.getByRole('alertdialog', { name: 'Отменить скан?' })).getByRole('button', { name: 'Подтвердить отмену' }));
-    await waitFor(() => expect(showError.mock.calls.map(([message]) => message)).toEqual([
-      status === 409 ? 'Отмена отклонена.' : 'Отмена не подтверждена.',
-    ]));
-    expect(reportStatus()).toHaveTextContent(/^Выполняется$/);
-    expect(document.body.textContent).not.toContain('private');
-    expect(screen.getByRole('button', { name: 'Отменить скан' }).hasAttribute('disabled')).toBe(false);
+      fireEvent.focus(window);
+      fireEvent.online(window);
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: [...scope, 'scan', id] });
+      });
+      expect(fetchMock.mock.calls.filter(([path]) => path.endsWith('/cancel'))).toHaveLength(1);
+      expect(fetchMock.mock.calls.some(([path]) => /\/(?:results|sbom|vuln)(?:\?|$)/.test(path))).toBe(false);
+      client.clear();
+    },
+  );
 
-  });
+  it.each([409, 404])(
+    'shows a safe message on live cancel HTTP %i without optimistic state',
+    async (status) => {
+      const user = userEvent.setup();
+      const showError = vi.spyOn(toast, 'error');
+
+      const fetchMock = vi.fn((path: string) =>
+        Promise.resolve(
+          path.endsWith('/cancel')
+            ? { ok: false, status, json: async () => ({ secret: 'private' }) }
+            : path.includes('/results')
+              ? {
+                  ok: true,
+                  json: async () => ({
+                    findings: [],
+                    nextCursor: null,
+                    coverage: {
+                      findingCount: 0,
+                      check: 'secret',
+                      coverage: 'image',
+                      outcome: 'unsupported',
+                      errorCode: null,
+                      scannerVersion: null,
+                    },
+                  }),
+                }
+              : { ok: true, json: async () => ({ scanId: 'abc', state: 'running', result: null }) },
+        ),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={client}>
+          <LiveScanContext.Provider
+            value={{
+              transport: createAuthorizedScanTransport({ subject: 'alice', currentSubject: () => 'alice' }),
+              scope: ['live-scans', 1, 'alice'],
+            }}
+          >
+            <MemoryRouter initialEntries={['/scans/abc']}>
+              <Routes>
+                <Route path="/scans/:scanId" element={<ScanDetailPage />} />
+              </Routes>
+            </MemoryRouter>
+          </LiveScanContext.Provider>
+        </QueryClientProvider>,
+      );
+      await user.click(await screen.findByRole('button', { name: 'Отменить скан' }));
+      await user.click(
+        within(screen.getByRole('alertdialog', { name: 'Отменить скан?' })).getByRole('button', {
+          name: 'Подтвердить отмену',
+        }),
+      );
+      await waitFor(() =>
+        expect(showError.mock.calls.map(([message]) => message)).toEqual([
+          status === 409 ? 'Отмена отклонена.' : 'Отмена не подтверждена.',
+        ]),
+      );
+      expect(reportStatus()).toHaveTextContent(/^Выполняется$/);
+      expect(document.body.textContent).not.toContain('private');
+      expect(screen.getByRole('button', { name: 'Отменить скан' }).hasAttribute('disabled')).toBe(false);
+    },
+  );
   it('never sends network requests from demo create even when SBOM is selected and confirmed', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
@@ -759,17 +1052,21 @@ describe('scan UI fixture versus unavailable production', () => {
     expect(sbom).toHaveAttribute('value', 'sbom');
     fireEvent.click(sbom);
     expect(sbom).toBeChecked();
-    const consent = screen.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' });
-    fireEvent.click(consent);
-    expect(consent).toBeChecked();
+    expect(screen.queryByRole('checkbox', { name: /Подтверждаю/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Запуск недоступен' }).hasAttribute('disabled')).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
   it('does not enable launch for fixture or unconfigured browser auth', () => {
     page('/demo/scans/new', <ScanCreatePage demo />);
     expect(screen.getByRole('button', { name: 'Запуск недоступен' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('checkbox', { name: 'УязвимостиПроверка по базе CVE' })).toHaveAttribute('value', 'vuln');
-    expect(screen.getByRole('checkbox', { name: 'Состав образаСписок пакетов и версий' })).toHaveAttribute('value', 'sbom');
+    expect(screen.getByRole('checkbox', { name: 'УязвимостиПроверка по базе CVE' })).toHaveAttribute(
+      'value',
+      'vuln',
+    );
+    expect(screen.getByRole('checkbox', { name: 'Состав образаСписок пакетов и версий' })).toHaveAttribute(
+      'value',
+      'sbom',
+    );
     expect(screen.queryByRole('checkbox', { name: /Host|хост/i })).toBeNull();
     expect(screen.getByRole('note')).toHaveTextContent(/^Демо$/);
   });

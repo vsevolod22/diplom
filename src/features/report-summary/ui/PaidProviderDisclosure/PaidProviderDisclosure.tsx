@@ -32,7 +32,10 @@ export function PaidSummaryTerms({ disclosure, showConsent = false }: Props & { 
           {showConsent ? (
             <p>
               Авторазбор применяется и к новым проверкам. Его можно отключить в{' '}
-              <a href="/account" className="underline">настройках аккаунта</a>.
+              <a href="/account#report-preferences-summary" className="underline">
+                настройках аккаунта
+              </a>
+              .
             </p>
           ) : null}
           <AgreementLink />
@@ -46,7 +49,9 @@ export function PaidSummaryTerms({ disclosure, showConsent = false }: Props & { 
 export function PaidProviderDisclosureContent({ disclosure, chat = false }: Props & { chat?: boolean }) {
   return (
     <div className="scan-ai-disclosure" aria-label={`Условия ${disclosure.provider}`}>
-      <div className="scan-ai-disclosure__heading">{disclosure.provider} · {disclosure.model}</div>
+      <div className="scan-ai-disclosure__heading">
+        {disclosure.provider} · {disclosure.model}
+      </div>
       <p className="scan-ai-disclosure__data">
         Передаются очищенные находки и покрытие проверок
         {disclosure.data === LEGACY_SCANNER_DISCLOSURE

@@ -8,15 +8,23 @@ export function questionDrafts(sources: SummarySource[]) {
     },
   ];
   for (const { check, finding, label } of sources) {
-    if (check !== 'vuln') continue;
+    if (check !== 'vuln') {
+      continue;
+    }
+
     const id = finding?.check === 'vuln' ? finding.cveId : label.split(' · ', 1)[0];
-    if (!/^(?:CVE-\d{4}-\d{4,}|GHSA-[a-z0-9-]{14})$/i.test(id)) continue;
+
+    if (!/^(?:CVE-\d{4}-\d{4,}|GHSA-[a-z0-9-]{14})$/i.test(id)) {
+      continue;
+    }
+
     questions.push({
       label: `Разобрать ${id}`,
       text: `Какой пакет и версия связаны с ${id}? Есть ли в отчёте версия с исправлением и что проверить после обновления?`,
     });
     break;
   }
+
   if (sources.some(({ check }) => check === 'secret')) {
     questions.push({
       label: 'Как проверить возможный секрет?',
@@ -28,5 +36,6 @@ export function questionDrafts(sources: SummarySource[]) {
       text: 'Какое замечание к настройкам есть в отчёте? Что можно изменить и как проверить результат?',
     });
   }
+
   return questions;
 }

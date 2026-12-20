@@ -8,5 +8,12 @@ export function AgreementRoute() {
   const returnTo = safeAgreementReturnTo(requested);
   // Do not forward state to a destination the raw value did not actually authorize.
   const returnState: unknown = returnTo === requested ? location.state?.returnState : undefined;
-  return <SiteAgreementPage returnTo={returnTo} returnState={returnState} />;
+
+  return (
+    <SiteAgreementPage
+      returnTo={returnTo}
+      returnState={returnState}
+      returnToPreviousEntry={returnTo === requested && location.state?.fromLink === true}
+    />
+  );
 }

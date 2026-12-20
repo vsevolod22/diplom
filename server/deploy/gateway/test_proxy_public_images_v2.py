@@ -1,4 +1,5 @@
 """No listeners/DNS/dials: real CONNECT transfer loop with mocked I/O."""
+
 import os
 import sys
 import unittest
@@ -16,10 +17,10 @@ class PublicImagesV2Tests(unittest.TestCase):
         self.assertEqual(legacy.default_policy.hosts, proxy.HOSTS)
         self.assertEqual(current.default_policy.hosts, proxy.HOSTS | {'codeload.github.com'})
         for host in proxy.HOSTS:
-            self.assertEqual(legacy.byte_limit(host), 64 * 1024 ** 2)
+            self.assertEqual(legacy.byte_limit(host), 64 * 1024**2)
             expected = 272 if host in {'registry-1.docker.io', 'production.cloudfront.docker.com'} else 64
-            self.assertEqual(current.byte_limit(host), expected * 1024 ** 2)
-        self.assertEqual(current.byte_limit('codeload.github.com'), 64 * 1024 ** 2)
+            self.assertEqual(current.byte_limit(host), expected * 1024**2)
+        self.assertEqual(current.byte_limit('codeload.github.com'), 64 * 1024**2)
         self.assertEqual(proxy.PublicImageV2Handler.tunnel_idle_timeout, 30)
         self.assertEqual(proxy.PublicImageV2Handler.tunnel_socket_timeout, 35)
 
@@ -32,9 +33,14 @@ class PublicImagesV2Tests(unittest.TestCase):
             (proxy.PublicImageV2Handler, 'codeload.github.com.example:443'),
             (proxy.PublicImageV2Handler, 'github.com:443'),
         ):
-            with self.subTest(handler=handler.__name__, authority=authority), patch.object(proxy, 'dial') as dial:
+            with (
+                self.subTest(handler=handler.__name__, authority=authority),
+                patch.object(proxy, 'dial') as dial,
+            ):
                 request = Mock()
-                request.recv.return_value = f'CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n'.encode()
+                request.recv.return_value = (
+                    f'CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n'.encode()
+                )
                 handler(request, ('synthetic', 0), SimpleNamespace())
                 dial.assert_not_called()
                 self.assertIn(b'403 Forbidden', request.sendall.call_args.args[0])
@@ -50,7 +56,9 @@ class PublicImagesV2Tests(unittest.TestCase):
                     with self.subTest(handler=handler.__name__, host=host, from_client=from_client):
                         limit = object.__new__(handler).byte_limit(host)
                         request, upstream = Mock(), Mock()
-                        request.recv.return_value = f'CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n'.encode()
+                        request.recv.return_value = (
+                            f'CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n'.encode()
+                        )
                         source, target = (request, upstream) if from_client else (upstream, request)
                         received, sent, selects = 0, 0, 0
 
@@ -77,13 +85,17 @@ class PublicImagesV2Tests(unittest.TestCase):
                             self.assertEqual(timeout, 30)
                             if from_client:
                                 source.recv.side_effect = recv
-                            return [(SimpleNamespace(fileobj=source, data=target), proxy.selectors.EVENT_READ)]
+                            return [
+                                (SimpleNamespace(fileobj=source, data=target), proxy.selectors.EVENT_READ)
+                            ]
 
                         if not from_client:
                             source.recv.side_effect = recv
                         selector.select.side_effect = select
-                        with patch.object(proxy, 'dial', return_value=upstream) as dial, \
-                                patch.object(proxy.selectors, 'DefaultSelector') as factory:
+                        with (
+                            patch.object(proxy, 'dial', return_value=upstream) as dial,
+                            patch.object(proxy.selectors, 'DefaultSelector') as factory,
+                        ):
                             factory.return_value.__enter__.return_value = selector
                             handler(request, ('synthetic', 0), SimpleNamespace())
                         self.assertEqual(sent, limit)
@@ -97,7 +109,11 @@ class PublicImagesV2Tests(unittest.TestCase):
 
     def test_total_is_shared_between_client_and_server(self):
         request, upstream = Mock(), Mock()
-        request.recv.side_effect = [b'CONNECT auth.docker.io:443 HTTP/1.1\r\nHost: auth.docker.io:443\r\n\r\n', b'abc', b'!']
+        request.recv.side_effect = [
+            b'CONNECT auth.docker.io:443 HTTP/1.1\r\nHost: auth.docker.io:443\r\n\r\n',
+            b'abc',
+            b'!',
+        ]
         upstream.recv.return_value = b'def'
         selector = MagicMock()
         selector.select.side_effect = [
@@ -105,9 +121,11 @@ class PublicImagesV2Tests(unittest.TestCase):
             [(SimpleNamespace(fileobj=upstream, data=request), 1)],
             [(SimpleNamespace(fileobj=request, data=upstream), 1)],
         ]
-        with patch.object(proxy.PublicImageV2Handler, 'byte_limit', return_value=6), \
-                patch.object(proxy, 'dial', return_value=upstream), \
-                patch.object(proxy.selectors, 'DefaultSelector') as factory:
+        with (
+            patch.object(proxy.PublicImageV2Handler, 'byte_limit', return_value=6),
+            patch.object(proxy, 'dial', return_value=upstream),
+            patch.object(proxy.selectors, 'DefaultSelector') as factory,
+        ):
             factory.return_value.__enter__.return_value = selector
             proxy.PublicImageV2Handler(request, ('synthetic', 0), SimpleNamespace())
         self.assertEqual(upstream.sendall.call_count, 1)
@@ -117,19 +135,27 @@ class PublicImagesV2Tests(unittest.TestCase):
     def test_cli_is_explicit_exact_and_does_not_bind_in_test(self):
         for argv, expected in (([], proxy.Handler), (['--public-images-v2'], proxy.PublicImageV2Handler)):
             installed = {}
+
             def install(sig, handler):
                 installed[sig] = handler
                 return 'previous-handler'
-            with patch.object(proxy, 'Server') as server, \
-                    patch.object(proxy.signal, 'signal', side_effect=install) as signals, \
-                    patch.object(proxy.threading, 'Thread') as thread:
+
+            with (
+                patch.object(proxy, 'Server') as server,
+                patch.object(proxy.signal, 'signal', side_effect=install) as signals,
+                patch.object(proxy.threading, 'Thread') as thread,
+            ):
                 active = server.return_value.__enter__.return_value
                 active.finish_shutdown.return_value = True
-                thread.return_value.start.side_effect = lambda: installed[proxy.signal.SIGTERM](proxy.signal.SIGTERM, None)
+                thread.return_value.start.side_effect = lambda: installed[proxy.signal.SIGTERM](
+                    proxy.signal.SIGTERM, None
+                )
                 thread.return_value.is_alive.return_value = False
                 proxy.main(argv)
                 server.assert_called_once_with(('0.0.0.0', 8080), expected)
-                thread.assert_called_once_with(target=active.serve_forever, kwargs={'poll_interval': 0.1}, daemon=True)
+                thread.assert_called_once_with(
+                    target=active.serve_forever, kwargs={'poll_interval': 0.1}, daemon=True
+                )
                 active.finish_shutdown.assert_called_once_with()
                 thread.return_value.join.assert_called_once_with(timeout=1)
                 self.assertEqual(signals.call_args_list[-2].args, (proxy.signal.SIGTERM, 'previous-handler'))

@@ -1,0 +1,7 @@
+# Last overlay for an already provisioned oci-vision VPS. Never initialize new data.
+volumes: !override
+  auth_accounts: {external: true, name: dip-public-images_auth_accounts}
+  scan_ledger: {external: true, name: dip-public-images_scan_ledger}
+  archive_reports: {external: true, name: oci-vision_archive_reports}
+  archive_socket: {external: true, name: oci-vision_archive_socket}
+  moduleapi-secrets: {external: true, name: moduleapi-secrets}

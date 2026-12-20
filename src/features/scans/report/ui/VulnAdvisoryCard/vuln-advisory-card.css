@@ -1,0 +1,25 @@
+.scan-vuln-row__notices {
+  display: grid;
+  gap: 3px;
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-left: 2px solid #f1d18c;
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, #f1d18c 8%, transparent);
+  color: var(--a1-muted, var(--ui-muted, #b6b7c1));
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.scan-vuln-row .scan-vuln-row__notices p {
+  margin: 0;
+}
+
+.scan-vuln-row__details-link {
+  margin-top: 4px;
+}
+
+html[data-theme='light'] .scan-vuln-row__notices {
+  border-left-color: #a3670d;
+  background: #fdf3e3;
+}

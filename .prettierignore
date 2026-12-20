@@ -1,2 +1,57 @@
-# Verified byte-for-byte by pnpm api:check.
-/src/shared/api/generated/browser/
+# Generated sources, OpenAPI input, package manager output.
+/src/shared/api/generated/
+/contracts/
+pnpm-lock.yaml
+
+# Reference material, historical evidence and third-party notices.
+/пример хорошего проекта фронта/
+/.agents/
+/docs/
+/review/
+**/*.md
+/server/host/docs/
+/server/deploy/proof/*.json
+/tests-e2e/**/*.json
+!/tests-e2e/**/*.tsconfig.json
+
+# Compose files are inputs to deployment and qualification checks.
+/server/**/compose*.yaml
+
+# Exact paths below are also excluded from ESLint style fixes. Their bytes
+# are checked by deployment, recovery or independent qualification code.
+vite.config.ts
+server/api/src/llm/history-init.ts
+server/api/src/worker/cve-db-policy.mjs
+server/api/src/worker/vuln-db-bundle.ts
+server/api/src/worker/vuln-db-trust.ts
+server/deploy/proof/nginx-db-browser.mjs
+server/deploy/proof/nginx-db-fixtures.mjs
+server/deploy/trust/sqlite_state_snapshot.mjs
+server/deploy/trust/sqlite_state_snapshot.test.mjs
+scripts/deploy-authority.mjs
+scripts/deploy-compensate-af1327-cli.mjs
+scripts/deploy-compensate-af1327-keeper-fixture.mjs
+scripts/deploy-compensate-af1327-runtime-endpoints.test.mjs
+scripts/deploy-compensate-af1327.mjs
+scripts/deploy-supervisor.mjs
+scripts/public-cve-bridge.mjs
+scripts/public-cve-forward-b712-proof.mjs
+scripts/public-cve-forward-b712-stop-ack-cli.mjs
+scripts/public-cve-forward-b712-stop-ack.fixture.mjs
+scripts/public-cve-forward-b712-stop-ack.mjs
+scripts/public-cve-forward-b712-stop-ack.test.mjs
+scripts/public-cve-forward-b712.fixture.mjs
+scripts/public-images-v6-restore-03abeabc.mjs
+scripts/public-images-v6-terminalize-03abeabc.mjs
+scripts/task2-qualification-run.ts
+
+# Local data and build products, including when invoked from an editor.
+**/.local-*/
+**/.venv/
+**/.vitest/
+**/dist/
+**/dist-admin/
+**/coverage/
+**/test-results/
+**/playwright-report/
+**/node_modules/

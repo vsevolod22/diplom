@@ -2,6 +2,7 @@ import type { ReportDocument } from './reportDocument';
 
 export function createReportPdf(report: ReportDocument, signal: AbortSignal) {
   signal.throwIfAborted();
+
   return new Promise<Blob>((resolve, reject) => {
     const worker = new Worker(new URL('./renderReportPdf.worker.ts', import.meta.url), { type: 'module' });
     const release = () => {
@@ -18,7 +19,10 @@ export function createReportPdf(report: ReportDocument, signal: AbortSignal) {
     };
     signal.addEventListener('abort', abort, { once: true });
     worker.onmessage = ({ data }: MessageEvent<Blob | null>) => {
-      if (!data) return failed();
+      if (!data) {
+        return failed();
+      }
+
       release();
       resolve(data);
     };

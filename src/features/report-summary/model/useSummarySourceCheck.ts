@@ -88,6 +88,7 @@ export function useSummarySourceCheck(
   async function check(paragraph: number, source: SummarySource) {
     const proof = read();
     const cited = saved?.citedCves.get(source.findingId);
+
     if (
       !available ||
       !proof ||
@@ -99,8 +100,9 @@ export function useSummarySourceCheck(
       !client.current() ||
       source.check !== 'vuln' ||
       !saved.reply.hypotheses[paragraph - 1]?.citations.includes(source.findingId)
-    )
+    ) {
       return;
+    }
 
     request.current?.abort();
     const controller = new AbortController();
@@ -109,31 +111,50 @@ export function useSummarySourceCheck(
     const key = { paragraph, findingId: source.findingId, proof, transport, context, saved, client };
     const current = () => !signal.aborted && client.current() && read() === proof;
     const unsubscribe = subscribe(() => {
-      if (read() !== proof) controller.abort();
+      if (read() !== proof) {
+        controller.abort();
+      }
     });
     signal.addEventListener('abort', unsubscribe, { once: true });
     setSelection({ ...key, result: { kind: 'loading' } });
     const deadline = window.setTimeout(() => {
-      if (current()) setSelection({ ...key, result: { kind: 'unavailable' } });
+      if (current()) {
+        setSelection({ ...key, result: { kind: 'unavailable' } });
+      }
+
       controller.abort();
     }, 45_000);
     try {
       // Report pages are pinned to the status snapshot, but do not themselves carry the summary reportVersion.
       const sameContext = async () =>
         contextFence(await client.context(status.scanId, signal)) === contextFence(context);
-      if (!(await sameContext()) || !current()) throw new Error('Unconfirmed summary');
+
+      if (!(await sameContext()) || !current()) {
+        throw new Error('Unconfirmed summary');
+      }
+
       const report = await loadSavedVulnerabilityReport(transport, status, signal);
       const row = report?.rows.find((item) => item.findingId === source.findingId);
-      if (!current() || !row || !sameSummaryFinding(row, cited) || !(await sameContext()))
+
+      if (!current() || !row || !sameSummaryFinding(row, cited) || !(await sameContext())) {
         throw new Error('Unconfirmed citation');
-      if (current()) setSelection({ ...key, result: { kind: 'ready', row } });
+      }
+
+      if (current()) {
+        setSelection({ ...key, result: { kind: 'ready', row } });
+      }
     } catch {
-      if (current()) setSelection({ ...key, result: { kind: 'unavailable' } });
+      if (current()) {
+        setSelection({ ...key, result: { kind: 'unavailable' } });
+      }
     } finally {
       window.clearTimeout(deadline);
       unsubscribe();
       signal.removeEventListener('abort', unsubscribe);
-      if (request.current === controller) request.current = null;
+
+      if (request.current === controller) {
+        request.current = null;
+      }
     }
   }
 

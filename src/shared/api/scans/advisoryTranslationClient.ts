@@ -36,46 +36,71 @@ export class TranslationError extends Error {
 }
 export function translationErrorMessage(error: unknown, operation: 'read' | 'translate' = 'translate') {
   const code = error instanceof TranslationError ? error.code : '';
-  if (code === 'SESSION') return 'Сессия изменилась. Войдите заново.';
-  if (code === 'ACCESS') return 'Доступ к переводу не подтверждён. Проверьте права на отчёт.';
-  if (code === 'LLM_CONSENT_REQUIRED')
+
+  if (code === 'SESSION') {
+    return 'Сессия изменилась. Войдите заново.';
+  }
+
+  if (code === 'ACCESS') {
+    return 'Доступ к переводу не подтверждён. Проверьте права на отчёт.';
+  }
+
+  if (code === 'LLM_CONSENT_REQUIRED') {
     return 'Согласие на перевод не подтверждено. Текст уже мог быть отправлен.';
-  if (['STALE', 'LLM_STALE_REPORT', 'LLM_STALE_POLICY', 'LLM_STALE_SOURCE'].includes(code))
+  }
+
+  if (['STALE', 'LLM_STALE_REPORT', 'LLM_STALE_POLICY', 'LLM_STALE_SOURCE'].includes(code)) {
     return 'Отчёт, источник или условия изменились. Нужно новое подтверждение.';
+  }
+
   if (operation === 'read') {
-    if (['TIMEOUT', 'ABORTED', 'LLM_REQUEST_ABORTED'].includes(code))
+    if (['TIMEOUT', 'ABORTED', 'LLM_REQUEST_ABORTED'].includes(code)) {
       return 'Не удалось проверить условия вовремя. Запрос на перевод не отправлен.';
+    }
+
     return 'Не удалось проверить условия перевода.';
   }
-  if (code === 'LLM_CONFIGURATION_UNAVAILABLE')
+
+  if (code === 'LLM_CONFIGURATION_UNAVAILABLE') {
     return 'Перевод не настроен. Обратитесь к оператору.';
+  }
+
   const providerDetails =
     error instanceof TranslationError ? providerFailureDetails(error.providerFailure) : '';
-  if (code === 'LLM_PROVIDER_RATE_LIMITED')
-    return (
-      'Провайдер ограничил запрос. Попробуйте позже.' +
-      providerDetails +
-      ' Возврат квоты не гарантирован.'
-    );
-  if (code === 'LLM_PROVIDER_AUTH_FAILED')
-    return (
-      'Провайдер отклонил серверный ключ. Обратитесь к оператору.' + providerDetails
-    );
-  if (code === 'LLM_PROVIDER_UNAVAILABLE')
-    return (
-      'Провайдер не вернул проверенный перевод.' + providerDetails
-    );
-  if (code === 'LLM_CAPACITY') return 'Сервис перевода занят. Попробуйте позже.';
-  if (['LLM_QUOTA_EXCEEDED', 'LLM_BUDGET_EXCEEDED'].includes(code))
+
+  if (code === 'LLM_PROVIDER_RATE_LIMITED') {
+    const seconds = error instanceof TranslationError ? error.providerFailure?.retryAfterSeconds : undefined;
+
+    return `Перевод временно недоступен. Попробуйте ${seconds ? `через ${seconds} с` : 'позже'}.`;
+  }
+
+  if (code === 'LLM_PROVIDER_AUTH_FAILED') {
+    return 'Провайдер отклонил серверный ключ. Обратитесь к оператору.' + providerDetails;
+  }
+
+  if (code === 'LLM_PROVIDER_UNAVAILABLE') {
+    return 'Провайдер не вернул проверенный перевод.' + providerDetails;
+  }
+
+  if (code === 'LLM_CAPACITY') {
+    return 'Сервис перевода занят. Попробуйте позже.';
+  }
+
+  if (['LLM_QUOTA_EXCEEDED', 'LLM_BUDGET_EXCEEDED'].includes(code)) {
     return 'Достигнут лимит перевода. Попробуйте позже.';
-  if (['TIMEOUT', 'ABORTED', 'LLM_REQUEST_ABORTED', 'LLM_PROVIDER_TIMEOUT'].includes(code))
+  }
+
+  if (['TIMEOUT', 'ABORTED', 'LLM_REQUEST_ABORTED', 'LLM_PROVIDER_TIMEOUT'].includes(code)) {
     return 'Ожидание перевода остановлено. Текст уже мог быть отправлен; возврат квоты не гарантирован.';
+  }
+
   return 'Не удалось получить проверенный перевод.';
 }
 
 export function createAdvisoryTranslationClient(session = scanSession(), fetcher: typeof fetch = fetch) {
   const current = () => {
     const now = scanSession();
+
     return !!session.subject && now.subject === session.subject && now.generation === session.generation;
   };
   async function request(
@@ -84,15 +109,25 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
     signal: AbortSignal,
     body?: object,
   ): Promise<unknown> {
-    if (!chatBindingSchema.shape.scanId.safeParse(scanId).success) throw new TranslationError('INVALID');
-    if (!current()) throw new TranslationError('SESSION');
+    if (!chatBindingSchema.shape.scanId.safeParse(scanId).success) {
+      throw new TranslationError('INVALID');
+    }
+
+    if (!current()) {
+      throw new TranslationError('SESSION');
+    }
+
     const controller = new AbortController();
     let timedOut = false;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const abort = () => controller.abort();
     const unsubscribe = subscribeScanSession(abort);
     signal.addEventListener('abort', abort, { once: true });
-    if (signal.aborted) abort();
+
+    if (signal.aborted) {
+      abort();
+    }
+
     const timer = setTimeout(
       () => {
         timedOut = true;
@@ -106,10 +141,16 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
         reject(new TranslationError(!current() ? 'SESSION' : timedOut ? 'TIMEOUT' : 'ABORTED'));
       };
       controller.signal.addEventListener('abort', stop, { once: true });
-      if (controller.signal.aborted) stop();
+
+      if (controller.signal.aborted) {
+        stop();
+      }
     });
     const operation = async () => {
-      if (controller.signal.aborted) throw new TranslationError('ABORTED');
+      if (controller.signal.aborted) {
+        throw new TranslationError('ABORTED');
+      }
+
       const response = await fetcher(`${BROWSER_SCANS_PATH}/${scanId}/llm/${endpoint}`, {
         method: body ? 'POST' : 'GET',
         credentials: 'same-origin',
@@ -119,7 +160,9 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
         body: body ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
-      const translationForbidden = response.status === 403 && endpoint === 'translation' && body !== undefined;
+      const translationForbidden =
+        response.status === 403 && endpoint === 'translation' && body !== undefined;
+
       if (
         !current() ||
         controller.signal.aborted ||
@@ -138,8 +181,10 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
                   : 'STALE',
         );
       }
+
       const limit = response.ok && endpoint !== 'translation/readiness' ? 65536 : 8192;
       const length = response.headers.get('content-length');
+
       if (
         response.redirected ||
         !/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '') ||
@@ -148,19 +193,39 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
         void response.body?.cancel().catch(() => {});
         throw new TranslationError('INVALID');
       }
+
       reader = response.body?.getReader();
-      if (!reader) throw new TranslationError('INVALID');
+
+      if (!reader) {
+        throw new TranslationError('INVALID');
+      }
+
       const chunks: Uint8Array[] = [];
       let size = 0;
       for (;;) {
         const part = await reader.read();
-        if (!current() || controller.signal.aborted) throw new TranslationError('SESSION');
-        if (part.done) break;
+
+        if (!current() || controller.signal.aborted) {
+          throw new TranslationError('SESSION');
+        }
+
+        if (part.done) {
+          break;
+        }
+
         size += part.value.byteLength;
-        if (size > limit) throw new TranslationError('INVALID');
+
+        if (size > limit) {
+          throw new TranslationError('INVALID');
+        }
+
         chunks.push(part.value);
       }
-      if (length !== null && Number(length) !== size) throw new TranslationError('INVALID');
+
+      if (length !== null && Number(length) !== size) {
+        throw new TranslationError('INVALID');
+      }
+
       const bytes = new Uint8Array(size);
       let offset = 0;
       for (const chunk of chunks) {
@@ -169,22 +234,31 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
       }
       const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
       assertPlainWire(value);
-      if (!current() || controller.signal.aborted) throw new TranslationError('SESSION');
+
+      if (!current() || controller.signal.aborted) {
+        throw new TranslationError('SESSION');
+      }
+
       if (!response.ok) {
         // Only the exact translation POST rejection is more specific than an access denial.
         if (translationForbidden) {
           const error = translationConsentErrorSchema.safeParse(value);
           throw new TranslationError(error.success ? error.data.errorCode : 'ACCESS');
         }
+
         const error = llmJsonErrorSchema.safeParse(value);
+
         if (
           !error.success ||
           error.data.errorCode === 'LLM_CONSENT_REQUIRED' ||
           !validLlmErrorStatus(error.data, response.status)
-        )
+        ) {
           throw new TranslationError('INVALID');
+        }
+
         throw new TranslationError(error.data.errorCode, error.data.providerFailure);
       }
+
       return value;
     };
     try {
@@ -199,6 +273,7 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
       void reader?.cancel().catch(() => {});
     }
   }
+
   return {
     current,
     async readiness(scanId: string, signal: AbortSignal) {
@@ -206,7 +281,11 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
         const value = translationReadinessSchema.parse(
           await request(scanId, 'translation/readiness', signal),
         );
-        if (value.scanId !== scanId) throw new TranslationError('STALE');
+
+        if (value.scanId !== scanId) {
+          throw new TranslationError('STALE');
+        }
+
         return value;
       } catch (error) {
         throw error instanceof TranslationError ? error : new TranslationError('INVALID');
@@ -221,12 +300,15 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
       const value = translationContextSchema.parse(
         await request(scanId, `translation/context?${query}`, signal),
       );
+
       if (
         value.scanId !== scanId ||
         value.findingId !== selected.findingId ||
         value.assessmentIndex !== selected.assessmentIndex
-      )
+      ) {
         throw new TranslationError('STALE');
+      }
+
       return value;
     },
     async translate(
@@ -236,8 +318,11 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
       signal: AbortSignal,
     ) {
       const accepted = translationContextSchema.parse(context);
-      if (!accepted.enabled || !accepted.policyVersion || consent.policyVersion !== accepted.policyVersion)
+
+      if (!accepted.enabled || !accepted.policyVersion || consent.policyVersion !== accepted.policyVersion) {
         throw new TranslationError('LLM_CONFIGURATION_UNAVAILABLE');
+      }
+
       const body = translationRequestSchema.parse({
         reportVersion: accepted.reportVersion,
         findingId: accepted.findingId,
@@ -250,12 +335,15 @@ export function createAdvisoryTranslationClient(session = scanSession(), fetcher
       const result = translationReplySchema.parse(
         await request(accepted.scanId, 'translation', signal, body),
       );
+
       if (
         !sameTranslationBinding(result, accepted) ||
         result.model !== accepted.disclosure?.model ||
         result.provider !== accepted.disclosure.provider
-      )
+      ) {
         throw new TranslationError('STALE');
+      }
+
       return result;
     },
   };

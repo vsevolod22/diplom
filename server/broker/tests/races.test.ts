@@ -16,21 +16,33 @@ for (const stage of ['dispatch', 'publication'] as const) {
         const response = h.ask();
         await gate.entered;
         const state = fixtureState(h.endpoint);
-        if (change === 'expiry') h.advanceWall(60_000);
-        else if (change === 'unavailable') h.policy.unavailable();
-        else {
-          if (change === 'revocation') state.grants[0].revoked = true;
-          if (change === 'consent') state.consents[0].approved = false;
+
+        if (change === 'expiry') {
+          h.advanceWall(60_000);
+        } else if (change === 'unavailable') {
+          h.policy.unavailable();
+        } else {
+          if (change === 'revocation') {
+            state.grants[0].revoked = true;
+          }
+
+          if (change === 'consent') {
+            state.consents[0].approved = false;
+          }
+
           if (change === 'policy') {
             state.version++;
             state.grants[0].policyVersion++;
           }
+
           if (change === 'context') {
             state.contexts[0].version++;
             state.grants[0].contextVersion++;
           }
+
           h.policy.replace(state);
         }
+
         gate.release();
         const reply = await response;
         assert.equal(reply.status, 'not_authorized');
@@ -52,7 +64,11 @@ test('root invalidated during audit reservation denies before dispatch and relea
   class ChangingBoundaryAudit extends AuditBuffer {
     override reserve(entry: AuditRecord) {
       const ticket = super.reserve(entry);
-      if (ticket) invalidate();
+
+      if (ticket) {
+        invalidate();
+      }
+
       return ticket;
     }
   }
@@ -96,16 +112,22 @@ test('audit full or unavailable denies dispatch; final failure suppresses succes
     const gate = barrier();
     const h = await harness({ audit, barriers: { beforePublication: gate.wait } });
     try {
-      if (scenario === 'unavailable') audit.available(false);
+      if (scenario === 'unavailable') {
+        audit.available(false);
+      }
+
       if (scenario === 'full') {
         h.broker.deny();
       }
+
       const pending = h.ask();
+
       if (scenario === 'final') {
         await gate.entered;
         audit.available(false);
         gate.release();
       }
+
       const reply = await pending;
       assert.equal(reply.status, scenario === 'final' ? 'failed' : 'not_authorized');
       assert.equal(reply.snapshot, undefined);
@@ -125,7 +147,9 @@ test('denied records cannot steal final reservation; drain retains reservation',
     const pending = h.ask();
     await gate.entered;
     assert.equal(h.audit.reservations, 1);
-    for (let i = 0; i < 5; i++) h.broker.deny();
+    for (let i = 0; i < 5; i++) {
+      h.broker.deny();
+    }
     assert.equal(h.audit.size, 1);
     assert.equal(h.audit.drain().length, 1);
     assert.equal(h.audit.reservations, 1);
@@ -147,7 +171,9 @@ test('N/N+1 no queue, rate burst/refill; slots recover', async () => {
     await gate.entered;
     const second = h.ask();
     // Deterministic barrier entry for both requests, no sleep race.
-    while (h.broker.active < 2) await new Promise<void>((resolve) => setImmediate(resolve));
+    while (h.broker.active < 2) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
     assert.equal((await h.ask()).status, 'not_authorized');
     assert.equal(h.engine.dispatches, 0);
     assert.equal(h.broker.active, 2);

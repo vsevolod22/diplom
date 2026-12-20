@@ -43,7 +43,7 @@
   gap: 7px;
 }
 .scan-a1__chat .scan-chat-bubble.cs-message--incoming .scan-chat-message-head > h5::before {
-  content: "";
+  content: '';
   flex: none;
   width: 3px;
   height: 11px;
@@ -122,10 +122,13 @@
   background: transparent;
   color: #898a96;
   cursor: pointer;
-  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+  transition:
+    color 140ms ease,
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
 .scan-a1__chat .scan-chat-message-head .scan-markdown__copy-action > button.scan-markdown__copy::after {
-  content: "";
+  content: '';
   position: absolute;
   inset: -6px;
   border-radius: 10px;
@@ -134,12 +137,18 @@
   background: #292a33;
   color: #f7f7f4;
 }
-.scan-a1__chat .scan-chat-message-head .scan-markdown__copy-action[data-copy-status='copied'] > button.scan-markdown__copy {
+.scan-a1__chat
+  .scan-chat-message-head
+  .scan-markdown__copy-action[data-copy-status='copied']
+  > button.scan-markdown__copy {
   border-color: #46523a;
   background: #1f2619;
   color: #d5fb57;
 }
-.scan-a1__chat .scan-chat-message-head .scan-markdown__copy-action > button.scan-markdown__copy:focus-visible {
+.scan-a1__chat
+  .scan-chat-message-head
+  .scan-markdown__copy-action
+  > button.scan-markdown__copy:focus-visible {
   outline: 2px solid #d5fb57;
   outline-offset: 2px;
 }
@@ -157,6 +166,17 @@
   color: #b6b7c1;
   font-size: 13px;
   line-height: 1.5;
+}
+
+.scan-chat-cited-facts {
+  margin-block: 0.75rem;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 2px solid currentColor;
+  overflow-wrap: anywhere;
+  font-size: 0.9em;
+}
+.scan-chat-cited-facts p {
+  margin-block: 0.25rem;
 }
 
 /* Sources: a quiet disclosure row that becomes a distinct list when open. */
@@ -180,13 +200,15 @@
   font-weight: 550;
   cursor: pointer;
   list-style: none;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
 }
 .scan-a1__chat .scan-chat-sources > summary::-webkit-details-marker {
   display: none;
 }
 .scan-a1__chat .scan-chat-sources > summary::before {
-  content: "";
+  content: '';
   flex: none;
   width: 6px;
   height: 6px;
@@ -225,10 +247,12 @@
   color: #e9e9e4;
   cursor: pointer;
   overflow-wrap: anywhere;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
 }
 .scan-a1__chat .scan-chat-source > summary::after {
-  content: "";
+  content: '';
   flex: none;
   align-self: center;
   width: 5px;
@@ -318,6 +342,39 @@
   border-color: #3a3b46;
   background: #23242c;
   color: #f7f7f4;
+}
+
+.scan-a1__chat .scan-chat-error-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-left: 2px solid #e15d53;
+  border-radius: 0 8px 8px 0;
+  background: #e15d5314;
+}
+.scan-a1__chat .scan-chat-error-row .scan-chat-error {
+  flex: 1 1 180px;
+}
+.scan-a1__chat .scan-chat-error {
+  margin: 0;
+  color: #ff9b92;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.scan-a1__chat .scan-chat-error-row > button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-color: #3a3b46;
+  background: #23242c;
+  color: #f7f7f4;
+}
+.scan-a1__chat .scan-chat-status {
+  margin: 0 0 12px;
+  color: #b6b7c1;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 /* Unconfirmed / failed turn: visible status without a second card. */
@@ -438,7 +495,9 @@
   font-size: 13px;
   font-weight: 650;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
 .scan-a1__chat .scan-chat-consent > .scan-button:not(:disabled):hover {
   border-color: #e4ff8a;
@@ -474,7 +533,7 @@
   display: none;
 }
 .scan-a1__chat .scan-chat-terms > summary::before {
-  content: "";
+  content: '';
   flex: none;
   width: 5px;
   height: 5px;
@@ -555,7 +614,11 @@ html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .cs-message__custom-co
 html[data-theme='light'] .scan-a1__chat .scan-chat-bubble.cs-message--outgoing .scan-chat-message-head > h5 {
   color: #57603f;
 }
-html[data-theme='light'] .scan-a1__chat .scan-chat-bubble.cs-message--incoming .scan-chat-message-head > h5::before {
+html[data-theme='light']
+  .scan-a1__chat
+  .scan-chat-bubble.cs-message--incoming
+  .scan-chat-message-head
+  > h5::before {
   background: var(--ui-violet, #6842c2);
 }
 
@@ -576,7 +639,11 @@ html[data-theme='light'] .scan-a1__chat .scan-chat-bubble.cs-message--outgoing .
 html[data-theme='light'] .scan-a1__chat .scan-chat-bubble.cs-message--outgoing .scan-markdown :is(p, li, td) {
   color: var(--ui-text, #191922);
 }
-html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .scan-markdown :is(strong, [data-streamdown='strong']) {
+html[data-theme='light']
+  .scan-a1__chat
+  .scan-chat-bubble
+  .scan-markdown
+  :is(strong, [data-streamdown='strong']) {
   color: #0d0d12;
 }
 html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .scan-markdown :is(a, code) {
@@ -591,21 +658,37 @@ html[data-theme='light'] .scan-a1__chat .scan-chat-bubble .scan-markdown pre cod
   border-color: transparent;
 }
 
-html[data-theme='light'] .scan-a1__chat .scan-chat-message-head .scan-markdown__copy-action > button.scan-markdown__copy {
+html[data-theme='light']
+  .scan-a1__chat
+  .scan-chat-message-head
+  .scan-markdown__copy-action
+  > button.scan-markdown__copy {
   color: #6b6c7a;
   border-color: transparent;
   background: transparent;
 }
-html[data-theme='light'] .scan-a1__chat .scan-chat-message-head .scan-markdown__copy-action > button.scan-markdown__copy:hover {
+html[data-theme='light']
+  .scan-a1__chat
+  .scan-chat-message-head
+  .scan-markdown__copy-action
+  > button.scan-markdown__copy:hover {
   background: var(--ui-raised, #f0eff7);
   color: var(--ui-text, #191922);
 }
-html[data-theme='light'] .scan-a1__chat .scan-chat-message-head .scan-markdown__copy-action[data-copy-status='copied'] > button.scan-markdown__copy {
+html[data-theme='light']
+  .scan-a1__chat
+  .scan-chat-message-head
+  .scan-markdown__copy-action[data-copy-status='copied']
+  > button.scan-markdown__copy {
   border-color: #8fb99a;
   background: #e7f6ea;
   color: #1f6b3a;
 }
-html[data-theme='light'] .scan-a1__chat .scan-chat-message-head .scan-markdown__copy-action > button.scan-markdown__copy:focus-visible {
+html[data-theme='light']
+  .scan-a1__chat
+  .scan-chat-message-head
+  .scan-markdown__copy-action
+  > button.scan-markdown__copy:focus-visible {
   outline-color: var(--ui-violet, #6842c2);
 }
 
@@ -697,6 +780,22 @@ html[data-theme='light'] .scan-a1__chat .scan-chat-consent-status button {
   border-color: var(--ui-line, #d7d8e2);
   background: var(--ui-surface, #fff);
   color: var(--ui-text, #191922);
+}
+
+html[data-theme='light'] .scan-a1__chat .scan-chat-error-row {
+  border-left-color: #b42318;
+  background: #fef3f2;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-error {
+  color: #b42318;
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-error-row > button {
+  border-color: var(--ui-line, #d7d8e2);
+  background: var(--ui-surface, #fff);
+  color: var(--ui-text, #191922);
+}
+html[data-theme='light'] .scan-a1__chat .scan-chat-status {
+  color: var(--ui-muted, #555568);
 }
 
 html[data-theme='light'] .scan-a1__chat .scan-chat-turn-status {

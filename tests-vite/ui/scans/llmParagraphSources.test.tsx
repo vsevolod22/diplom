@@ -31,7 +31,7 @@ import {
   sourceTransport,
   turnId,
 } from './llmChatFixtures';
-import { findErrorToast, mountAiToasts } from './aiToasts';
+import { findErrorToast, mountAiToasts, queryErrorToast } from './aiToasts';
 
 function vulnerability(letter: string, name: string, fixed: string | null) {
   const value = publicSafeFinding.parse({
@@ -80,9 +80,14 @@ function vulnerability(letter: string, name: string, fixed: string | null) {
       },
     ],
   });
-  if (value.check !== 'vuln') throw new Error('Expected vulnerability');
+
+  if (value.check !== 'vuln') {
+    throw new Error('Expected vulnerability');
+  }
+
   return value;
 }
+
 const first = vulnerability('a', 'libssl3', '1:3.0.2-1+deb12u2');
 const second = vulnerability('b', 'libcrypto3', null);
 const uncited = vulnerability('c', 'not-cited-package', '4.0.0-1');
@@ -95,7 +100,11 @@ const secret = (() => {
     line: 73,
     evidenceRef: 'result-0-secret-1',
   });
-  if (value.check !== 'secret') throw new Error('Expected secret fact');
+
+  if (value.check !== 'secret') {
+    throw new Error('Expected secret fact');
+  }
+
   return value;
 })();
 const config = (() => {
@@ -109,7 +118,11 @@ const config = (() => {
     manifestDigest: binding.digest,
     location: '/config/User',
   });
-  if (value.check !== 'config') throw new Error('Expected config fact');
+
+  if (value.check !== 'config') {
+    throw new Error('Expected config fact');
+  }
+
   return value;
 })();
 const configReport = imageConfigReport.parse({
@@ -188,6 +201,7 @@ function transport(vulnerabilities = [first, second, uncited]): ScanTransport {
     })),
   };
 }
+
 const prose = [
   'Сначала проверьте подтверждённые находки и ограничьте доступ.',
   'Сопоставьте состояние пакета и настройки пользователя образа.',
@@ -204,10 +218,14 @@ const reply: SummaryReply = summaryReplySchema.parse({
   scannerFacts: facts,
 });
 function context(provider: 'OpenAI' | 'OpenRouter'): SummaryContext {
-  if (freeContext.disclosure?.provider !== 'OpenRouter') throw new Error('Expected OpenRouter fixture');
+  if (freeContext.disclosure?.provider !== 'OpenRouter') {
+    throw new Error('Expected OpenRouter fixture');
+  }
+
   const disclosure = Object.fromEntries(
     Object.entries(freeContext.disclosure).filter(([key]) => !['sentData', 'localRetention'].includes(key)),
   );
+
   return summaryContextSchema.parse({
     ...binding,
     enabled: true,
@@ -233,19 +251,32 @@ function context(provider: 'OpenAI' | 'OpenRouter'): SummaryContext {
           },
   });
 }
+
 function summaryApi(provider: 'OpenAI' | 'OpenRouter', value: unknown = reply) {
   const calls: Array<{ path: string; method: string }> = [];
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input),
       method = init?.method ?? 'GET';
     calls.push({ path, method });
-    if (method !== 'GET') throw new Error('Unexpected generation in recovery-only test');
-    if (path === `/api/v1/browser/scans/${binding.scanId}/llm/context`) return json(context(provider));
-    if (path === `/api/v1/browser/scans/${binding.scanId}/llm/summary`) return json(value);
+
+    if (method !== 'GET') {
+      throw new Error('Unexpected generation in recovery-only test');
+    }
+
+    if (path === `/api/v1/browser/scans/${binding.scanId}/llm/context`) {
+      return json(context(provider));
+    }
+
+    if (path === `/api/v1/browser/scans/${binding.scanId}/llm/summary`) {
+      return json(value);
+    }
+
     throw new Error(`Unexpected controlled route: ${path}`);
   });
+
   return { calls, fetcher };
 }
+
 const navigateSource = vi.fn(() => true);
 function mountSummary(provider: 'OpenAI' | 'OpenRouter', value: unknown = reply, report = transport()) {
   const api = summaryApi(provider, value);
@@ -257,15 +288,23 @@ function mountSummary(provider: 'OpenAI' | 'OpenRouter', value: unknown = reply,
       onNavigateSource={navigateSource}
     />,
   );
+
   return { api, view };
 }
+
 function paragraphDetails(index: number) {
   const sources = screen.getByLabelText(`Источники абзаца ${index + 1}`);
   const details = sources.closest('details');
-  if (!details) throw new Error('Expected collapsed explanation with paragraph-local sources');
+
+  if (!details) {
+    throw new Error('Expected collapsed explanation with paragraph-local sources');
+  }
+
   const label = within(details).getByText('Прочитать объяснение и проверить его источники');
+
   return { label, details, sources, block: sources.parentElement! };
 }
+
 function chatReply(): ChatReply {
   return {
     ...binding,
@@ -274,6 +313,7 @@ function chatReply(): ChatReply {
     sources: facts.map((finding) => ({ ...binding, finding })),
   };
 }
+
 function storedChat(value = chatReply()) {
   const api = chatApi();
   api.head = {
@@ -290,8 +330,10 @@ function storedChat(value = chatReply()) {
       },
     ],
   };
+
   return api;
 }
+
 beforeEach(() => {
   mountAiToasts();
   localStorage.clear();
@@ -384,8 +426,13 @@ it('restores the report spelling in a chat reply without rewriting the user ques
     sources: [perl, zlib].map((finding) => ({ ...binding, finding })),
   });
   api.head = { ...api.head, turns: api.head.turns.map((turn) => ({ ...turn, question: 'Что такое пэрл?' })) };
-  render(<ScanChatPanel status={status} transport={transport([perl, zlib, uncited])}
-    client={createChatClient(scanSession(), api.fetcher)} />);
+  render(
+    <ScanChatPanel
+      status={status}
+      transport={transport([perl, zlib, uncited])}
+      client={createChatClient(scanSession(), api.fetcher)}
+    />,
+  );
   await screen.findByText('perl', { selector: '.scan-markdown code' });
   expect(screen.getByText('zlib', { selector: '.scan-markdown code' })).toBeVisible();
   expect(screen.getByText('Что такое пэрл?')).toBeVisible();
@@ -397,8 +444,9 @@ it('verification preserves full validated server findings rather than only poole
   expect(sources.every((source) => source.finding === undefined)).toBe(true);
   const verified = verifiedSummarySources(summaryReplySchema.parse(reply), sources);
   expect(verified).toHaveLength(4);
-  for (const fact of facts)
+  for (const fact of facts) {
     expect(verified.find((source) => source.findingId === fact.findingId)?.finding).toEqual(fact);
+  }
   expect(verified.some((source) => source.findingId === uncited.findingId)).toBe(false);
 });
 
@@ -433,15 +481,27 @@ it.each([
   ['foreign-scan', 'Отчёт или условия разбора изменились.'],
 ] as const)('summary %s never publishes prose/details or falls back to POST', async (kind, message) => {
   const raw = structuredClone(reply);
-  if (kind === 'unknown-citation') raw.hypotheses[0].citations = [uncited.findingId];
-  if (kind === 'wrong-check')
+
+  if (kind === 'unknown-citation') {
+    raw.hypotheses[0].citations = [uncited.findingId];
+  }
+
+  if (kind === 'wrong-check') {
     raw.scannerFacts = raw.scannerFacts.map((fact) =>
       fact.findingId === first.findingId
         ? { findingId: first.findingId, check: 'secret', severity: 'UNKNOWN' }
         : fact,
     );
-  if (kind === 'duplicate-facts') raw.scannerFacts.push(raw.scannerFacts[0]);
-  if (kind === 'foreign-scan') raw.scanId = '00000000-0000-4000-8000-000000000099';
+  }
+
+  if (kind === 'duplicate-facts') {
+    raw.scannerFacts.push(raw.scannerFacts[0]);
+  }
+
+  if (kind === 'foreign-scan') {
+    raw.scanId = '00000000-0000-4000-8000-000000000099';
+  }
+
   const wire: unknown =
     kind === 'model-fact-in-paragraph'
       ? { ...raw, hypotheses: [{ ...raw.hypotheses[0], packageName: 'model-invented-package' }] }
@@ -479,17 +539,25 @@ it('OpenRouter chat retains whole-answer attribution without inventing paragraph
     expect(sourceDetails).not.toHaveAttribute('open');
     fireEvent.click(sourceDetails.querySelector('summary')!);
     expect(sourceDetails).toHaveAttribute('open');
-    expect(row!.querySelector('.scan-chat-source__provenance'))
-      .toHaveTextContent('Подтверждено текущим отчётом, не текстом ИИ.');
+    expect(row!.querySelector('.scan-chat-source__provenance')).toHaveTextContent(
+      'Подтверждено текущим отчётом, не текстом ИИ.',
+    );
+
     if (fact.check === 'vuln') {
       expect(within(row!).getByText(fact.packageName!, { selector: 'code' })).toBeVisible();
       expect(row).toHaveTextContent(fact.installedVersion!);
-      expect(within(row!).getByRole('link', { name: 'Открыть раздел «Уязвимости пакетов»' })).toHaveAttribute('href', '#scan-report-vulnerabilities');
+      expect(within(row!).getByRole('link', { name: 'Открыть раздел «Уязвимости пакетов»' })).toHaveAttribute(
+        'href',
+        '#scan-report-vulnerabilities',
+      );
       expect(row).not.toHaveTextContent(/Подходящий тег|гарантированно безопасная версия/);
     } else {
       const category = fact.check === 'secret' ? 'Возможные секреты' : 'Настройки образа';
       const link = within(row!).getByRole('link', { name: `Открыть раздел «${category}»` });
-      expect(link).toHaveAttribute('href', fact.check === 'secret' ? '#scan-report-secrets' : '#scan-report-config');
+      expect(link).toHaveAttribute(
+        'href',
+        fact.check === 'secret' ? '#scan-report-secrets' : '#scan-report-config',
+      );
       fireEvent.click(link);
       expect(navigateSource).toHaveBeenLastCalledWith(fact.check);
     }
@@ -514,16 +582,26 @@ it.each(['unknown-owned-finding', 'foreign-source-report', 'model-field-in-sourc
   'chat %s refuses retained reply instead of presenting it as current scanner facts',
   async (kind) => {
     const raw = chatReply();
-    if (kind === 'unknown-owned-finding')
+
+    if (kind === 'unknown-owned-finding') {
       raw.sources[0] = { ...binding, finding: { ...first, findingId: `vuln-${'9'.repeat(64)}` } };
-    if (kind === 'foreign-source-report')
+    }
+
+    if (kind === 'foreign-source-report') {
       raw.sources[0] = { ...raw.sources[0], reportVersion: 'f'.repeat(64) };
+    }
+
     const api = storedChat(raw);
     const fetcher = vi.fn<typeof fetch>(async (input, init) => {
       const response = await api.fetcher(input, init);
-      if (kind !== 'model-field-in-source' || !String(input).endsWith('/history')) return response;
+
+      if (kind !== 'model-field-in-source' || !String(input).endsWith('/history')) {
+        return response;
+      }
+
       const value = await response.json();
       value.turns[0].reply.sources[0].finding.modelExplanation = 'Выдуманное поле модели';
+
       return json(value);
     });
     render(
@@ -533,10 +611,14 @@ it.each(['unknown-owned-finding', 'foreign-source-report', 'model-field-in-sourc
         client={createChatClient(scanSession(), fetcher)}
       />,
     );
-    expect(await findErrorToast('Не удалось проверить сохранённую историю. Новый вопрос не отправлялся.'))
-      .toBeVisible();
+    const inline = await findErrorToast();
+    expect(inline).toHaveTextContent('Не удалось загрузить чат.');
+    expect(inline).toHaveAttribute('data-title');
+    expect(await findErrorToast('Не удалось загрузить чат.')).toBeVisible();
+    expect(queryErrorToast()).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Ответ · проверьте по источникам' })).toBeNull();
     expect(screen.queryByText('Источники (4)')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
     expect(api.requests.every((request) => request.init.method === 'GET')).toBe(true);
   },
 );

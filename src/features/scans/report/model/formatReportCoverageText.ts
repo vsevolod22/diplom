@@ -6,16 +6,23 @@ import { coverageLabels, vulnerabilityCoverageLabels } from '../coverageLabels';
 
 export function formatReportCoverageText(status: ScanStatus, demo: boolean): string | null {
   const target = pinnedTarget(status);
+
   // Export only the platform and digest supported by the saved report contract, not the image reference.
-  if (!isSavedScan(status) || target?.platform !== 'linux/amd64') return null;
+  if (!isSavedScan(status) || target?.platform !== 'linux/amd64') {
+    return null;
+  }
 
   const { entries, requested } = scanCheckSnapshot(status);
-  if (!requested.length || requested.some((check) => !scanChecks.includes(check))) return null;
+
+  if (!requested.length || requested.some((check) => !scanChecks.includes(check))) {
+    return null;
+  }
 
   const outcomes: string[] = [];
   const unproven: string[] = [];
   for (const { check, result } of entries) {
     const label = scanCheckLabels[check];
+
     // Durable progress alone is not a published check result.
     if (!result) {
       unproven.push(label);
@@ -23,15 +30,25 @@ export function formatReportCoverageText(status: ScanStatus, demo: boolean): str
     }
 
     outcomes.push(`${label}: ${coverageLabels[result.outcome]}`);
-    if (check !== 'vuln' || (result.outcome !== 'checked' && !result.os && !result.node)) continue;
+
+    if (check !== 'vuln' || (result.outcome !== 'checked' && !result.os && !result.node)) {
+      continue;
+    }
 
     for (const part of ['os', 'node'] as const) {
       const evidence = result[part];
       const partLabel = vulnerabilityCoverageLabels[part];
-      if (evidence) outcomes.push(`${partLabel}: ${coverageLabels[evidence.outcome]}`);
-      else unproven.push(partLabel);
+
+      if (evidence) {
+        outcomes.push(`${partLabel}: ${coverageLabels[evidence.outcome]}`);
+      } else {
+        unproven.push(partLabel);
+      }
     }
-    if (result.node?.outcome !== 'checked') unproven.push('Отсутствие пакетов Node.js');
+
+    if (result.node?.outcome !== 'checked') {
+      unproven.push('Отсутствие пакетов Node.js');
+    }
   }
   const notRequested = scanChecks.filter((check) => !requested.includes(check));
 

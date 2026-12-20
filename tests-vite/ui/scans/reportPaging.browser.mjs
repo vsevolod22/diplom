@@ -48,7 +48,8 @@ const status = {
 };
 function report(kind, index) {
   const nextCursor = index < 2 ? index + 1 : null;
-  if (kind === 'results')
+
+  if (kind === 'results') {
     return {
       findings: [
         {
@@ -61,6 +62,8 @@ function report(kind, index) {
       nextCursor,
       coverage: coverage('secret'),
     };
+  }
+
   const base = {
     outcome: 'checked',
     coverage: 'image',
@@ -70,13 +73,16 @@ function report(kind, index) {
     checkedAt,
     nextCursor,
   };
-  if (kind === 'sbom')
+
+  if (kind === 'sbom') {
     return {
       ...base,
       componentCount: 3,
       os: { name: 'alpine', version: '3.21' },
       components: [{ ecosystem: 'apk', name: `synthetic-component-${index}`, version: '1.0' }],
     };
+  }
+
   return {
     ...base,
     findingCount: 3,
@@ -127,25 +133,52 @@ try {
     page.on('pageerror', (error) => errors.push(error.message));
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
-      if (url.origin !== origin) return route.abort();
-      if (!url.pathname.startsWith('/api/')) return route.continue();
+
+      if (url.origin !== origin) {
+        return route.abort();
+      }
+
+      if (!url.pathname.startsWith('/api/')) {
+        return route.continue();
+      }
+
       const method = route.request().method();
       requests.push({ path: url.pathname, cursor: url.searchParams.get('cursor'), method });
-      if (method !== 'GET') return route.abort();
+
+      if (method !== 'GET') {
+        return route.abort();
+      }
+
       const respond = (data, statusCode = 200) =>
         route.fulfill({ status: statusCode, contentType: 'application/json', body: JSON.stringify(data) });
-      if (url.pathname === '/api/v1/auth/me')
+
+      if (url.pathname === '/api/v1/auth/me') {
         return respond({ id: 'synthetic-alice', email: 'fixture@example.invalid' });
-      if (url.pathname.endsWith('/llm/context')) return respond({ errorCode: 'SUMMARY_DISABLED' }, 503);
-      if (url.pathname === `/api/v1/browser/scans/${scanId}`) return respond(status);
+      }
+
+      if (url.pathname.endsWith('/llm/context')) {
+        return respond({ errorCode: 'SUMMARY_DISABLED' }, 503);
+      }
+
+      if (url.pathname === `/api/v1/browser/scans/${scanId}`) {
+        return respond(status);
+      }
+
       const kind = ['results', 'vuln', 'sbom'].find((kind) => url.pathname.endsWith(`/${kind}`));
-      if (!kind) return respond({ errorCode: 'FIXTURE_ROUTE_ONLY' }, 404);
+
+      if (!kind) {
+        return respond({ errorCode: 'FIXTURE_ROUTE_ONLY' }, 404);
+      }
+
       const index = Number(url.searchParams.get('cursor') ?? '0');
+
       if (kind === 'vuln' && index === 1 && failNext) {
         failNext = false;
         await new Promise((resolve) => setTimeout(resolve, 200));
+
         return respond({ errorCode: 'SCAN_UNAVAILABLE' }, 503);
       }
+
       return respond(report(kind, index));
     });
     await page.goto(`${origin}/scans/${scanId}`);
@@ -192,6 +225,7 @@ try {
     await expect(secrets.getByText('Строки 2–2')).toBeVisible();
     await sbom.getByRole('button', { name: 'Далее · SBOM' }).click();
     await expect(sbom.getByText('Строки 2–2')).toBeVisible();
+
     if (width < 640) {
       const trigger = page.getByRole('button', { name: 'Фильтры' });
       await trigger.click();
@@ -208,6 +242,7 @@ try {
       await expect(cve).toBeHidden();
       await page.getByLabel('Категория').selectOption('all');
     }
+
     await expect(cve.getByText('Страница 2', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     expect(

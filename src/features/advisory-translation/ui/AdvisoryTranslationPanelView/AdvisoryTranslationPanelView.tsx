@@ -1,4 +1,8 @@
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import type { TranslationReply } from '@/shared/api/scans/advisoryTranslationContract';
+import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
+import { Button } from '@/shared/ui/actions/Button';
+import './advisory-translation.css';
 
 type ResultProps = {
   reply: TranslationReply;
@@ -13,7 +17,7 @@ type Props = {
   manual: (() => void) | null;
   unavailableMessage: string | null;
   waiting: { message: string; onCancel: () => void } | null;
-  cancellation: string | null;
+  notice: string | null;
   result: ResultProps | null;
 };
 
@@ -22,33 +26,47 @@ export function AdvisoryTranslationPanelView({
   manual,
   unavailableMessage,
   waiting,
-  cancellation,
+  notice,
   result,
 }: Props) {
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
+  const trackCancel = useCallback(
+    (button: HTMLButtonElement | null) => trackRemoval(button, () => refreshButton.current),
+    [trackRemoval],
+  );
+  useLayoutEffect(() => restoreFocus(!waiting));
+
   return (
-    <>
+    <div className="advisory-translation">
       {refresh ? (
-        <button type="button" className="scan-a1__link" disabled={refresh.disabled} onClick={refresh.onClick}>
+        <Button
+          ref={refreshButton}
+          type="button"
+          variant="secondary"
+          disabled={refresh.disabled}
+          onClick={refresh.onClick}
+        >
           Обновить условия перевода
-        </button>
+        </Button>
       ) : null}
       {manual ? (
-        <button type="button" className="scan-a1__link" onClick={manual}>
+        <Button type="button" variant="secondary" onClick={manual}>
           Перевести
-        </button>
+        </Button>
       ) : null}
       {unavailableMessage !== null ? <p role="status">{unavailableMessage}</p> : null}
       {waiting ? (
         <>
           <p role="status">{waiting.message}</p>
-          <button type="button" className="scan-a1__link" onClick={waiting.onCancel}>
+          <Button ref={trackCancel} type="button" variant="secondary" onClick={waiting.onCancel}>
             Отменить ожидание перевода
-          </button>
+          </Button>
         </>
       ) : null}
-      {cancellation !== null ? <p role="status">{cancellation}</p> : null}
+      {notice !== null ? <p role="status">{notice}</p> : null}
       {result ? <TranslationResult {...result} /> : null}
-    </>
+    </div>
   );
 }
 
@@ -62,23 +80,23 @@ function TranslationResult({
   return (
     <div>
       <p>Машинный перевод. Сверяйте с оригиналом.</p>
-      <div role="group" aria-label="Отображение перевода">
-        <button
+      <div role="group" aria-label="Отображение перевода" className="advisory-translation__switch">
+        <Button
           type="button"
-          className="scan-a1__link"
+          variant={showTranslation ? 'secondary' : 'primary'}
           aria-pressed={!showTranslation}
           onClick={() => onShowTranslationChange(false)}
         >
           Оригинал
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="scan-a1__link"
+          variant={showTranslation ? 'primary' : 'secondary'}
           aria-pressed={showTranslation}
           onClick={() => onShowTranslationChange(true)}
         >
           Перевод
-        </button>
+        </Button>
       </div>
       {showTranslation ? (
         <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
@@ -99,12 +117,8 @@ function TranslationResult({
           </p>
         </div>
       ) : null}
-      {showTruncatedWarning ? (
-        <p>Исходный текст сокращён.</p>
-      ) : null}
-      {showRedactedWarning ? (
-        <p>Скрытые поля не переводились.</p>
-      ) : null}
+      {showTruncatedWarning ? <p>Исходный текст сокращён.</p> : null}
+      {showRedactedWarning ? <p>Скрытые поля не переводились.</p> : null}
     </div>
   );
 }

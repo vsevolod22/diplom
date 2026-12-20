@@ -41,14 +41,21 @@ function route(kind = 'register', body, options = {}) {
     status: () => options.status ?? 201,
     headers: () => ({ 'content-type': options.responseType ?? 'application/json' }),
     body: async () => {
-      if (options.bodyFailure) throw Error('PRIVATE-body');
+      if (options.bodyFailure) {
+        throw Error('PRIVATE-body');
+      }
+
       return Buffer.from(typeof reply === 'string' ? reply : JSON.stringify(reply));
     },
     dispose: async () => {
       trace.push('dispose');
-      if (options.disposeFailure) throw Error('PRIVATE-dispose');
+
+      if (options.disposeFailure) {
+        throw Error('PRIVATE-dispose');
+      }
     },
   };
+
   return {
     trace,
     fetchOptions,
@@ -65,14 +72,23 @@ function route(kind = 'register', body, options = {}) {
     fetch: async (value) => {
       trace.push('fetch');
       fetchOptions.push(value);
-      if (options.fetchFailure) throw Error('PRIVATE-reset');
+
+      if (options.fetchFailure) {
+        throw Error('PRIVATE-reset');
+      }
+
       await options.duringFetch?.();
+
       return result;
     },
     fulfill: async (value) => {
       assert.deepEqual(value, { response: result });
       trace.push('fulfill');
-      if (options.fulfillFailure) throw Error('PRIVATE-fulfill');
+
+      if (options.fulfillFailure) {
+        throw Error('PRIVATE-fulfill');
+      }
+
       await options.duringFulfill?.();
     },
     abort: async () => {
@@ -83,11 +99,12 @@ function route(kind = 'register', body, options = {}) {
     },
   };
 }
+
 async function setup(account = freshAccount(), clock) {
   const gate = new AccountGate(account, clock);
   const handlers = {},
     sockets = {};
-  for (const label of ['first', 'second'])
+  for (const label of ['first', 'second']) {
     await installRoutes(
       {
         route: async (_, fn) => {
@@ -100,15 +117,20 @@ async function setup(account = freshAccount(), clock) {
       gate,
       label,
     );
+  }
+
   return { account, gate, handlers, sockets };
 }
+
 const registration = (a) => ({ email: a.email, password: a.old });
 async function register(f) {
   f.gate.arm('register');
   const r = route('register', registration(f.account), { reply: user(f.account) });
   await f.handlers.first(r);
+
   return r;
 }
+
 async function syntheticJourney(f, failAt) {
   const order = [];
   async function send(label, kind, body, status = 204) {
@@ -124,6 +146,7 @@ async function syntheticJourney(f, failAt) {
     assert.equal(r.trace.includes('fulfill'), true);
     order.push(`${label}:${kind}:${status}`);
   }
+
   let secondEstablishedBeforeChange = false,
     secondEstablishedAfterChange = false,
     changed = false,
@@ -134,14 +157,22 @@ async function syntheticJourney(f, failAt) {
     logout: () => send('first', 'logout', {}),
     async login(label, password, status) {
       if (label === 'second') {
-        if (!changed) secondEstablishedBeforeChange = true;
-        else secondEstablishedAfterChange = true;
+        if (!changed) {
+          secondEstablishedBeforeChange = true;
+        } else {
+          secondEstablishedAfterChange = true;
+        }
       }
+
       await send(label, 'login', { email: f.account.email, password: f.account[password] }, status);
     },
     async changePassword() {
       assert.equal(secondEstablishedBeforeChange, true);
-      if (failAt === 'change') throw Error('PRIVATE-password-current');
+
+      if (failAt === 'change') {
+        throw Error('PRIVATE-password-current');
+      }
+
       await send('first', 'change-password', { currentPassword: f.account.old, newPassword: f.account.new });
       changed = true;
     },
@@ -156,6 +187,7 @@ async function syntheticJourney(f, failAt) {
     },
   };
   await journey(io, f.gate);
+
   return order;
 }
 
@@ -181,8 +213,9 @@ test('default and import are inert; exact new GO, retention acknowledgment and r
       review,
       '--retry',
     ],
-  ])
+  ]) {
     assert.throws(() => parseArgs(args), /CLI/);
+  }
   const process = spawnSync('node', ['tests-e2e/batch34-account-native.mjs'], {
     encoding: 'utf8',
     timeout: 10000,
@@ -198,8 +231,9 @@ test('runOnce rejects missing GO, serialized credentials/factory/path override a
     { ...parsed('a'.repeat(64)), credentials: {} },
     { ...parsed('a'.repeat(64)), factory: () => {} },
     { ...parsed('a'.repeat(64)), origin: ORIGIN },
-  ])
+  ]) {
     await assert.rejects(runOnce(value), /CLI/);
+  }
   await assert.rejects(runOnce(parsed('a'.repeat(64))), /REVIEW/);
 });
 test('capture environment preflight matches the existing shared policy without importing its Playwright graph', async () => {
@@ -208,13 +242,16 @@ test('capture environment preflight matches the existing shared policy without i
   assert.ok(match, 'the reviewed shared policy must still exist as a standalone function');
   const shared = runInNewContext(`(${match[0].replace(/^export /, '')})`, {
     need(value, code) {
-      if (!value) throw Error(code);
+      if (!value) {
+        throw Error(code);
+      }
     },
   });
   const marker = 'SYNTHETIC_CREDENTIAL_MARKER_34';
   const outcome = (check, environment) => {
     try {
       check(environment);
+
       return 'allowed';
     } catch (cause) {
       return cause.message;
@@ -224,8 +261,11 @@ test('capture environment preflight matches the existing shared policy without i
     for (const value of [undefined, '', '0', '1', 'http', 'pw:api', ' ', marker]) {
       const environment = value === undefined ? {} : { [key]: value };
       assert.equal(outcome(assertNoCaptureEnvironment, environment), outcome(shared, environment));
-      if (value && value !== '0')
+
+      if (value && value !== '0') {
         assert.equal(outcome(assertNoCaptureEnvironment, environment), 'CAPTURE_DEBUG_ENABLED');
+      }
+
       assert.equal(environment[key], value, 'preflight must not delete or rewrite diagnostic settings');
     }
   }
@@ -315,10 +355,11 @@ for (const [url, method] of [
   [`${ORIGIN}/api/v1/browser/scans`, 'POST'],
   [`${ORIGIN}/api/v1/scans/id/llm/chat`, 'POST'],
   [`${ORIGIN}/api/v1/auth/me`, 'HEAD'],
-])
+]) {
   test(`closed route classification refuses ${method} ${url.replace(ORIGIN, '')}`, () => {
     assert.equal(classify(url, method), null);
   });
+}
 test('closed classification admits only exact auth methods and public built assets; rejects redirects', () => {
   assert.equal(classify(`${ORIGIN}/account`, 'GET'), 'document');
   assert.equal(classify(`${ORIGIN}/assets/index-a1.js`, 'GET'), 'asset');
@@ -446,8 +487,9 @@ test('expired before transport cannot consume a POST; remaining time includes wh
 });
 test('auth GET and asset request budgets are independent of mutation allowances', async () => {
   const f = await setup();
-  for (let n = 0; n <= LIMITS.me; n++)
+  for (let n = 0; n <= LIMITS.me; n++) {
     await f.handlers.first(route('me', undefined, { status: 401, reply: { errorCode: 'UNAUTHORIZED' } }));
+  }
   assert.equal(f.gate.log.failure, 'BUDGET');
   assert.equal(f.gate.log.budgetFailure, 'AUTH_ME');
   assert.equal(f.gate.log.me, 41);
@@ -460,10 +502,11 @@ test('auth GET and asset request budgets are independent of mutation allowances'
     'revoke-all': 0,
   });
   const g = await setup();
-  for (let n = 0; n <= LIMITS.assets; n++)
+  for (let n = 0; n <= LIMITS.assets; n++) {
     await g.handlers.first(
       route('asset', undefined, { url: `${ORIGIN}/assets/index-a1.js`, method: 'GET', status: 200 }),
     );
+  }
   assert.equal(g.gate.log.failure, 'BUDGET');
   assert.equal(g.gate.log.budgetFailure, 'ASSETS');
   assert.equal(g.gate.log.requestCounts.asset, 351);
@@ -472,16 +515,19 @@ test('auth GET and asset request budgets are independent of mutation allowances'
 
 test('400 total ceiling and document cap stay independent, with the rejected request counted but not sent', async () => {
   const f = await setup();
-  for (let n = 0; n < LIMITS.assets; n++)
+  for (let n = 0; n < LIMITS.assets; n++) {
     await f.handlers.first(
       route('asset', undefined, { url: `${ORIGIN}/assets/chunk-${n}.js`, method: 'GET', status: 200 }),
     );
-  for (let n = 0; n < LIMITS.documents; n++)
+  }
+  for (let n = 0; n < LIMITS.documents; n++) {
     await f.handlers.second(
       route('document', undefined, { url: `${ORIGIN}/account`, method: 'GET', status: 200 }),
     );
-  for (let n = 0; n < 10; n++)
+  }
+  for (let n = 0; n < 10; n++) {
     await f.handlers.first(route('me', undefined, { status: 401, reply: { errorCode: 'UNAUTHORIZED' } }));
+  }
   assert.equal(f.gate.log.requests, 400);
   assert.equal(f.gate.log.failure, null);
   const overflow = route('me', undefined, { status: 401, reply: { errorCode: 'UNAUTHORIZED' } });
@@ -495,10 +541,11 @@ test('400 total ceiling and document cap stay independent, with the rejected req
     400,
   );
   const g = await setup();
-  for (let n = 0; n <= LIMITS.documents; n++)
+  for (let n = 0; n <= LIMITS.documents; n++) {
     await g.handlers.second(
       route('document', undefined, { url: `${ORIGIN}/login`, method: 'GET', status: 200 }),
     );
+  }
   assert.equal(g.gate.log.budgetFailure, 'DOCUMENTS');
   assert.equal(g.gate.log.transportCounts.document, 40);
 });
@@ -569,8 +616,9 @@ test('full actual orchestrator + installed guards qualifies both PRE-change and 
   f.gate.log.cleanup = true;
   assert.equal(aggregate(f.gate).status, 'NATIVE_AUTH_PASS');
   const serialized = JSON.stringify(aggregate(f.gate));
-  for (const secret of [f.account.email, f.account.old, f.account.new, user(f.account).id])
+  for (const secret of [f.account.email, f.account.old, f.account.new, user(f.account).id]) {
     assert.equal(serialized.includes(secret), false);
+  }
   assert.equal(aggregate(f.gate).accountRetained, true);
   assert.equal(aggregate(f.gate).deletionAttempted, false);
 });
@@ -588,7 +636,7 @@ for (const [coldChunks, failPrivateHeading] of [
   [0, false],
   [12, false],
   [12, true],
-])
+]) {
   test(`actual browser adapter with ${coldChunks} cold chunks and private-heading fault=${failPrivateHeading}`, async () => {
     const account = freshAccount(),
       gate = new AccountGate(account),
@@ -614,21 +662,28 @@ for (const [coldChunks, failPrivateHeading] of [
           r.fetch = async (options) => {
             assert.equal(options.maxRedirects, 0);
             assert.equal(options.maxRetries, 0);
+
             if (kind === 'me') {
               status = state.valid ? 200 : 401;
               reply = state.valid ? user(account) : { errorCode: 'UNAUTHORIZED' };
             }
+
             if (kind === 'register') {
               status = 201;
               state.valid = true;
               reply = user(account);
             }
+
             if (kind === 'login') {
               status = body.password === password ? 200 : 401;
               state.valid = status === 200;
               reply = state.valid ? user(account) : { errorCode: 'INVALID_CREDENTIALS' };
             }
-            if (kind === 'logout') state.valid = false;
+
+            if (kind === 'logout') {
+              state.valid = false;
+            }
+
             if (kind === 'change-password') {
               assert.equal(contexts[1].valid, true, 'second OLD session must exist before mutation');
               assert.equal(fields.get('#account-change-confirmation'), true);
@@ -638,6 +693,7 @@ for (const [coldChunks, failPrivateHeading] of [
                 context.valid = false;
               });
             }
+
             if (kind === 'revoke-all') {
               assert.equal(contexts[1].valid, true, 'second NEW session must exist before mutation');
               assert.equal(fields.get('#account-revoke-confirmation'), true);
@@ -646,6 +702,7 @@ for (const [coldChunks, failPrivateHeading] of [
                 context.valid = false;
               });
             }
+
             return {
               status: () => status,
               url: () => `${ORIGIN}/api/v1/auth/${kind}`,
@@ -658,12 +715,17 @@ for (const [coldChunks, failPrivateHeading] of [
             if (kind !== 'me') {
               actions.push(`${label}:${kind}:${status}`);
               alert = kind === 'login' && status === 401;
-              if (status === 204) url = `${ORIGIN}/login`;
+
+              if (status === 204) {
+                url = `${ORIGIN}/login`;
+              }
+
               const response = {
                 url: () => `${ORIGIN}/api/v1/auth/${kind}`,
                 status: () => status,
                 request: () => ({ method: () => 'POST' }),
               };
+
               if (waiting?.predicate(response)) {
                 waiting.resolve(response);
                 waiting = null;
@@ -673,6 +735,7 @@ for (const [coldChunks, failPrivateHeading] of [
           await handler(r);
           gate.live();
         }
+
         const node = (selector) => ({
           selector,
           state,
@@ -685,25 +748,39 @@ for (const [coldChunks, failPrivateHeading] of [
             fields.set(selector, true);
           },
           async click() {
-            if (selector === '#account-password-section' || selector === '#account-revoke-section') return;
-            if (selector === 'Создать аккаунт')
+            if (selector === '#account-password-section' || selector === '#account-revoke-section') {
+              return;
+            }
+
+            if (selector === 'Создать аккаунт') {
               return transport('register', {
                 email: fields.get('#demo-auth-email'),
                 password: fields.get('#demo-auth-password'),
               });
-            if (selector === 'Войти')
+            }
+
+            if (selector === 'Войти') {
               return transport('login', {
                 email: fields.get('#demo-auth-email'),
                 password: fields.get('#demo-auth-password'),
               });
-            if (selector === 'Выйти из аккаунта') return transport('logout', {});
-            if (selector === '#account-change-submit')
+            }
+
+            if (selector === 'Выйти из аккаунта') {
+              return transport('logout', {});
+            }
+
+            if (selector === '#account-change-submit') {
               return transport('change-password', {
                 currentPassword: fields.get('#account-current-password'),
                 newPassword: fields.get('#account-new-password'),
               });
-            if (selector === '#account-revoke-submit')
+            }
+
+            if (selector === '#account-revoke-submit') {
               return transport('revoke-all', { currentPassword: fields.get('#account-revoke-password') });
+            }
+
             throw Error('unexpected UI action');
           },
         });
@@ -723,6 +800,7 @@ for (const [coldChunks, failPrivateHeading] of [
           }
           await transport('me', undefined);
         }
+
         const page = {
           state,
           url: () => url,
@@ -744,6 +822,7 @@ for (const [coldChunks, failPrivateHeading] of [
             });
           },
         };
+
         return {
           route: async (_, fn) => {
             handler = fn;
@@ -763,16 +842,22 @@ for (const [coldChunks, failPrivateHeading] of [
         assert.equal(target.state.valid, false);
       },
       async toBeVisible() {
-        if (failPrivateHeading && gate.log.phase === 'changeRevokedFirst' && target.role === 'heading')
+        if (failPrivateHeading && gate.log.phase === 'changeRevokedFirst' && target.role === 'heading') {
           throw Error('PRIVATE_SYNTHETIC_HEADING_FAILURE');
-        if (target.role === 'alert') assert.equal(target.alert(), true);
-        else assert.equal(target.state.valid, false);
+        }
+
+        if (target.role === 'alert') {
+          assert.equal(target.alert(), true);
+        } else {
+          assert.equal(target.state.valid, false);
+        }
       },
       async toHaveURL(value) {
         assert.equal(target.url(), value);
       },
     });
     const operation = journey(browserIo(fakeBrowser, expect, gate, account), gate);
+
     if (failPrivateHeading) {
       await assert.rejects(operation, /PRIVATE_SYNTHETIC_HEADING_FAILURE/);
       gate.fail('UI');
@@ -798,8 +883,10 @@ for (const [coldChunks, failPrivateHeading] of [
       assert.equal(result.checks.changeRevokedSecond, false);
       assert.equal(result.checks.allRevoked, false);
       assert.doesNotMatch(JSON.stringify(result), /PRIVATE_SYNTHETIC_HEADING_FAILURE/);
+
       return;
     }
+
     await operation;
     assert.deepEqual(actions, [
       'first:register:201',
@@ -832,14 +919,17 @@ for (const [coldChunks, failPrivateHeading] of [
     assert.equal(gate.log.requests, coldChunks * 23 + 55);
     assert.equal(gate.log.requestCountsByContext.first.asset, coldChunks * 15);
     assert.equal(gate.log.requestCountsByContext.second.asset, coldChunks * 8);
+
     if (coldChunks) {
       assert.ok(gate.log.requests > 150);
       assert.equal(gate.log.requests, 331);
     }
+
     assert.equal(LIMITS.me, 40);
     assert.equal(LIMITS.wholeMs, 120000);
     gate.finish();
   });
+}
 
 test('runner source has no persistence/capture/private-credential imports; normal UI selectors and hard watchdog remain wired', async () => {
   const source = await readFile(new URL('./batch34-account-native.mjs', import.meta.url), 'utf8');
@@ -854,8 +944,9 @@ test('runner source has no persistence/capture/private-credential imports; norma
     '#account-change-submit',
     '#account-revoke-confirmation',
     '#account-revoke-submit',
-  ])
+  ]) {
     assert.ok(source.includes(selector));
+  }
   assert.doesNotMatch(source, /delete process\.env|process\.env\.(?:DEBUG|PWDEBUG)\s*=/);
   assert.ok(
     source.indexOf('assertNoCaptureEnvironment(process.env)') <

@@ -49,8 +49,9 @@ class OverlayTests(unittest.TestCase):
 
     def stage(self, plan=None):
         plan = plan or self.plan()
-        return module.stage(str(self.repo), plan['inventory'], plan['inventory_sha256'],
-                            str(self.output('context')))
+        return module.stage(
+            str(self.repo), plan['inventory'], plan['inventory_sha256'], str(self.output('context'))
+        )
 
     def test_inventory_is_deterministic_and_has_exact_two_roots(self):
         first, _ = module.collect(str(self.repo))
@@ -69,15 +70,24 @@ class OverlayTests(unittest.TestCase):
         self.assertNotIn('server/api/src/worker/config.json', names)
 
     def test_exclusions_happen_before_content_reads(self):
-        excluded = ['server/api/src/.env', 'server/api/src/.env.ts',
-                    'server/api/src/private-key.ts', 'server/api/src/key.pem',
-                    'server/api/src/state.sqlite', 'server/api/src/x.test.ts',
-                    'server/api/src/x.spec.mjs', 'server/api/src/x.seed.ts',
-                    'server/api/src/nginx-proof.main.ts',
-                    'server/api/src/tests/a.ts', 'server/api/src/fixtures/a.ts',
-                    'server/api/src/testfixtures/a.ts', 'server/api/src/test-harness/a.ts',
-                    'server/api/src/init-tools/a.ts', 'server/api/src/assets/a.ts',
-                    'server/runtime/src/proofoutputs/a.ts']
+        excluded = [
+            'server/api/src/.env',
+            'server/api/src/.env.ts',
+            'server/api/src/private-key.ts',
+            'server/api/src/key.pem',
+            'server/api/src/state.sqlite',
+            'server/api/src/x.test.ts',
+            'server/api/src/x.spec.mjs',
+            'server/api/src/x.seed.ts',
+            'server/api/src/nginx-proof.main.ts',
+            'server/api/src/tests/a.ts',
+            'server/api/src/fixtures/a.ts',
+            'server/api/src/testfixtures/a.ts',
+            'server/api/src/test-harness/a.ts',
+            'server/api/src/init-tools/a.ts',
+            'server/api/src/assets/a.ts',
+            'server/runtime/src/proofoutputs/a.ts',
+        ]
         for name in excluded + list(module.EXCLUDED_FILES):
             self.source(name, 'synthetic excluded data')
         opened = []
@@ -177,9 +187,11 @@ class OverlayTests(unittest.TestCase):
             module.inventory(str(self.repo), str(parent))
 
     def test_output_parent_symlink_and_traversal_refuse(self):
-        for output in ['/tmp/dip-public-source-overlay-plan-x',
-                       '/private/tmp/../tmp/dip-public-source-overlay-plan-x',
-                       '/private/tmp/other-name']:
+        for output in [
+            '/tmp/dip-public-source-overlay-plan-x',
+            '/private/tmp/../tmp/dip-public-source-overlay-plan-x',
+            '/private/tmp/other-name',
+        ]:
             with self.subTest(output=output), self.assertRaises(module.Refusal):
                 module.output_name(output, 'plan')
         link = Path(self.temp.name) / 'parent-link'
@@ -190,8 +202,7 @@ class OverlayTests(unittest.TestCase):
     def test_tampered_inventory_pin_refuses(self):
         plan = self.plan()
         with self.assertRaises(module.Refusal):
-            module.stage(str(self.repo), plan['inventory'], '0' * 64,
-                         str(self.output('context')))
+            module.stage(str(self.repo), plan['inventory'], '0' * 64, str(self.output('context')))
 
     def test_arbitrary_inventory_file_is_not_opened(self):
         with mock.patch.object(module, 'read_regular') as read:
@@ -223,8 +234,17 @@ class OverlayTests(unittest.TestCase):
         result = self.stage(plan)
         output = Path(result['context'])
         files = {p.relative_to(output).as_posix() for p in output.rglob('*') if p.is_file()}
-        self.assertEqual(files, set(module.ENTRYPOINTS) | {'server/runtime/src/contract.ts',
-            'Dockerfile.api', 'Dockerfile.worker', '.dockerignore', 'overlay-manifest.json'})
+        self.assertEqual(
+            files,
+            set(module.ENTRYPOINTS)
+            | {
+                'server/runtime/src/contract.ts',
+                'Dockerfile.api',
+                'Dockerfile.worker',
+                '.dockerignore',
+                'overlay-manifest.json',
+            },
+        )
         receipt = json.loads((output / 'overlay-manifest.json').read_bytes())
         self.assertEqual(receipt['context_sha256'], result['context_sha256'])
         self.assertEqual(receipt['source_sha256'], plan['source_sha256'])
@@ -237,8 +257,13 @@ class OverlayTests(unittest.TestCase):
             lines = module.dockerfile(image).decode().splitlines()
             self.assertEqual(lines[0], 'FROM ' + image)
             self.assertEqual(lines[1], 'WORKDIR /app/server/api')
-            self.assertEqual(lines[2:], ['COPY server/api/src /app/server/api/src',
-                                        'COPY server/runtime/src /app/server/runtime/src'])
+            self.assertEqual(
+                lines[2:],
+                [
+                    'COPY server/api/src /app/server/api/src',
+                    'COPY server/runtime/src /app/server/runtime/src',
+                ],
+            )
             self.assertNotIn('RUN', {line.split()[0] for line in lines})
             for directive in ('ENV', 'ARG', 'USER', 'CMD', 'ENTRYPOINT'):
                 self.assertNotIn(directive, {line.split()[0] for line in lines})

@@ -3,7 +3,7 @@ import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
 import type { VulnFinding } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/actions/Button';
 import { ExpandRegion } from '@/shared/ui/ExpandRegion/ExpandRegion';
-import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
+import { useSummaryErrorToast } from '../../model/useSummaryErrorToast';
 import type { useSummarySourceCheck } from '../../model/useSummarySourceCheck';
 
 const conflictLabels = {
@@ -21,7 +21,11 @@ function FindingEvidence({ row }: { row: VulnFinding }) {
     assessments.flatMap(({ fixedVersion }) => (fixedVersion ? [fixedVersion] : [])),
   );
   const conflicts = new Set(advisory?.conflicts);
-  if (knownVersions.size > 1) conflicts.add('fixedVersion');
+
+  if (knownVersions.size > 1) {
+    conflicts.add('fixedVersion');
+  }
+
   const comparableSources = new Set(
     assessments.map(({ source }) => source).filter((source) => source !== 'unknown'),
   );
@@ -29,6 +33,7 @@ function FindingEvidence({ row }: { row: VulnFinding }) {
     advisory?.conflictState !== 'unknown' &&
     comparableSources.size >= 2 &&
     assessments.every(({ source, fixedVersion }) => source !== 'unknown' && fixedVersion !== null);
+
   return (
     <div className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
       <p>
@@ -65,8 +70,8 @@ function FindingEvidence({ row }: { row: VulnFinding }) {
         <p>В сохранённых оценках расхождения не отмечены.</p>
       ) : null}
       <p>
-        Указаны версии пакета. Если версия исправления неизвестна, исправление всё равно может быть.
-        Цитата подтверждает связь с находкой, а не вывод ИИ.
+        Указаны версии пакета. Если версия исправления неизвестна, исправление всё равно может быть. Цитата
+        подтверждает связь с находкой, а не вывод ИИ.
       </p>
     </div>
   );
@@ -90,7 +95,8 @@ export function SummarySourceCheck({
   const result =
     active?.paragraph === paragraph && active.findingId === source.findingId ? active.result : null;
   const expanded = !!result && result.kind !== 'unavailable';
-  useErrorToast(visible && result?.kind === 'unavailable' ? 'Не удалось подтвердить источник.' : null);
+  useSummaryErrorToast(result?.kind === 'unavailable' ? 'Не удалось подтвердить источник.' : null, visible);
+
   return (
     <div className="mt-2 grid min-w-0 justify-items-start gap-2 [overflow-wrap:anywhere]">
       {available ? (
@@ -101,14 +107,21 @@ export function SummarySourceCheck({
           aria-expanded={expanded}
           aria-controls={id}
           onClick={(event) => {
-            if (event.currentTarget.closest('[hidden], [inert], details:not([open])')) return;
-            if (expanded) close();
-            else void check(paragraph, source);
+            if (event.currentTarget.closest('[hidden], [inert], details:not([open])')) {
+              return;
+            }
+
+            if (expanded) {
+              close();
+            } else {
+              void check(paragraph, source);
+            }
           }}
         >
           {expanded ? 'Скрыть сверку' : 'Сверить с источниками'}
           <span className="sr-only">
-            : {source.label}, абзац {paragraph}
+            : {source.label}
+            {source.packageName ? `, пакет ${source.packageName}` : ''}, абзац {paragraph}
           </span>
         </Button>
       ) : (

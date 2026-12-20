@@ -21,9 +21,16 @@ export const LIMITS = Object.freeze({
 export type Limits = Readonly<Record<keyof typeof LIMITS, number>>;
 export function limits(overrides: Partial<Limits> = {}): Limits {
   for (const [key, value] of Object.entries(overrides)) {
-    if (!(key in LIMITS) || !Number.isSafeInteger(value) || value <= 0 || value > LIMITS[key as keyof Limits])
+    if (
+      !(key in LIMITS) ||
+      !Number.isSafeInteger(value) ||
+      value <= 0 ||
+      value > LIMITS[key as keyof Limits]
+    ) {
       throw new Error('invalid_limits');
+    }
   }
+
   return Object.freeze({ ...LIMITS, ...overrides });
 }
 export interface Clock {

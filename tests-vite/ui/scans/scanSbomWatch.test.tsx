@@ -2,11 +2,17 @@ import '@testing-library/jest-dom/vitest';
 import { focusManager, onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
-import { readSbomWatch, SBOM_WATCH_LIMIT, sbomWatchStatus, setSbomWatch } from '@/features/scan-sbom-watch/scanSbomWatch';
+import {
+  readSbomWatch,
+  SBOM_WATCH_LIMIT,
+  sbomWatchStatus,
+  setSbomWatch,
+} from '@/features/scan-sbom-watch/scanSbomWatch';
 import { unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import {
   createAuthorizedScanTransport,
@@ -76,6 +82,7 @@ function mount(path: string, context: LiveContext) {
       </LiveScanContext.Provider>
     </QueryClientProvider>
   );
+
   return { ...render(content()), content };
 }
 
@@ -101,7 +108,9 @@ beforeEach(() =>
 );
 afterEach(() => {
   cleanup();
-  for (const client of clients.splice(0)) client.clear();
+  for (const client of clients.splice(0)) {
+    client.clear();
+  }
   focusManager.setFocused(undefined);
   onlineManager.setOnline(true);
   vi.restoreAllMocks();
@@ -114,12 +123,16 @@ it('stores only validated, bounded scan IDs under the owner key and removes the 
   expect(readSbomWatch(owner)).toEqual([id]);
   expect(readSbomWatch('other-owner')).toEqual([]);
   expect(setSbomWatch(owner, '../scans', true)).toBe('unavailable');
-  for (let n = 2; n <= SBOM_WATCH_LIMIT; n++) expect(setSbomWatch(owner, scanId(n), true)).toBe('saved');
+  for (let n = 2; n <= SBOM_WATCH_LIMIT; n++) {
+    expect(setSbomWatch(owner, scanId(n), true)).toBe('saved');
+  }
   expect(setSbomWatch(owner, scanId(SBOM_WATCH_LIMIT + 1), true)).toBe('full');
   const ids = readSbomWatch(owner);
   expect(ids).toHaveLength(SBOM_WATCH_LIMIT);
   expect(localStorage.getItem(storageKey)).toBe(JSON.stringify(ids));
-  for (const watchedId of ids ?? []) expect(setSbomWatch(owner, watchedId, false)).toBe('saved');
+  for (const watchedId of ids ?? []) {
+    expect(setSbomWatch(owner, watchedId, false)).toBe('saved');
+  }
   expect(localStorage.getItem(storageKey)).toBeNull();
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new Error('Storage disabled');
@@ -142,16 +155,27 @@ it('marks a scan in detail, checks it outside the loaded history, then opens the
   let status: ScanStatus = running;
   const fetchRequest = vi.fn(async (path: string, init?: RequestInit) => {
     expect(init?.method).toBe('GET');
-    if (path === `${base}?limit=50`) return json({ scans: [], nextCursor: null });
-    if (path === `${base}/${id}`) return json({ ...status, result: null });
+
+    if (path === `${base}?limit=50`) {
+      return json({ scans: [], nextCursor: null });
+    }
+
+    if (path === `${base}/${id}`) {
+      return json({ ...status, result: null });
+    }
+
     throw new Error(`Unexpected request: ${path}`);
   });
   vi.stubGlobal('fetch', fetchRequest);
   const transport = createAuthorizedScanTransport({ subject: owner, currentSubject: () => owner });
+  const showSuccess = vi.spyOn(toast, 'success');
   mount(`/scans/${id}`, { scope: ['live-scans', 1, owner], transport });
   const mark = await screen.findByRole('button', { name: 'Жду SBOM', pressed: false });
   fireEvent.click(mark);
   expect(mark).toHaveAttribute('aria-pressed', 'true');
+  expect(showSuccess).toHaveBeenCalledWith('Отметка сохранена.', { id: `sbom-watch:${id}` });
+  expect(screen.queryByText(/Отметка хранится/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/автоматические уведомления/)).not.toBeInTheDocument();
   expect(localStorage.getItem(storageKey)).toBe(JSON.stringify([id]));
 
   fireEvent.click(
@@ -180,18 +204,92 @@ it('marks a scan in detail, checks it outside the loaded history, then opens the
   expect(fetchRequest.mock.calls.filter(([path]) => path === `${base}/${id}`)).toHaveLength(3);
   fireEvent.click(report);
   expect(await screen.findByRole('heading', { name: 'Отчёт по образу' })).toBeVisible();
-  await screen.findByRole('button', { name: 'Жду SBOM', pressed: true });
+  const remove = await screen.findByRole('button', { name: 'Снять отметку «Жду SBOM»' });
+  fireEvent.click(remove);
+  const dialog = screen.getByRole('alertdialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+  expect(readSbomWatch(owner)).toEqual([id]);
+  fireEvent.click(remove);
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Снять отметку' }));
+  expect(readSbomWatch(owner)).toEqual([]);
+  expect(remove).not.toBeInTheDocument();
   expect(fetchRequest.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
+});
+
+it('publishes the finished watch when the list refreshes, without guessing readiness from state', async () => {
+  setSbomWatch(owner, id, true);
+  let status: ScanStatus = running;
+  const get = vi.fn(async () => status);
+  const transport = {
+    ...transportWith(get),
+    listPage: async () => ({
+      scans: [{ scanId: id, state: status.state, targetLabel: image }],
+      nextCursor: null,
+    }),
+  };
+  mount('/scans', { scope: ['live-scans', 1, owner], transport });
+  await watch().findByText('Ожидаем SBOM.');
+  status = published;
+  fireEvent.click(screen.getByRole('button', { name: 'Обновить список' }));
+  expect(await watch().findByRole('link')).toHaveAttribute('href', `/scans/${id}`);
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
+it('renders each watch independently, aborts removed reads and guards the next row from a double click', async () => {
+  setSbomWatch(owner, id, true);
+  setSbomWatch(owner, scanId(2), true);
+  let delayed: AbortSignal | undefined;
+  const transport = transportWith(async (requested, signal) => {
+    if (requested === id) {
+      return published;
+    }
+
+    delayed = signal;
+
+    return new Promise<ScanStatus>(() => {});
+  });
+  mount('/scans', { scope: ['live-scans', 1, owner], transport });
+  expect(await watch().findByRole('link')).toHaveAttribute('href', `/scans/${id}`);
+  expect(watch().getByText('Проверяем статус SBOM…')).toBeVisible();
+  const [first, second] = watch().getAllByRole('button', { name: 'Снять отметку' });
+  fireEvent.click(first, { detail: 1, clientX: 90, clientY: 210 });
+  fireEvent.click(second, { detail: 2, clientX: 90, clientY: 210 });
+  expect(delayed?.aborted).toBe(true);
+  expect(readSbomWatch(owner)).toEqual([id]);
+  expect(watch().getByRole('link')).toHaveAttribute('href', `/scans/${id}`);
+});
+
+it('updates the visible set when another tab removes or adds an owner watch', async () => {
+  setSbomWatch(owner, id, true);
+  mount('/scans', { scope: ['live-scans', 1, owner], transport: transportWith(async () => published) });
+  await watch().findByRole('link');
+  localStorage.removeItem(storageKey);
+  fireEvent(window, new StorageEvent('storage', { key: storageKey, newValue: null }));
+  expect(watch().queryByRole('button')).toBeNull();
+  expect(watch().getByText('Отмеченных сканов больше нет.')).toBeVisible();
+  localStorage.setItem(storageKey, JSON.stringify([id]));
+  fireEvent(window, new StorageEvent('storage', { key: storageKey, newValue: JSON.stringify([id]) }));
+  expect(await watch().findByRole('link')).toHaveAttribute('href', `/scans/${id}`);
 });
 
 it('keeps negative and unknown results distinct, including 404, transport failure and a mismatched scan ID', async () => {
   const ids = Array.from({ length: 4 }, (_, n) => scanId(n + 1));
-  for (const item of ids) setSbomWatch(owner, item, true);
+  for (const item of ids) {
+    setSbomWatch(owner, item, true);
+  }
   const get = vi.fn<ScanTransport['get']>(async (requested) => {
-    if (requested === ids[0])
+    if (requested === ids[0]) {
       return { scanId: requested, state: 'partial', checks: ['sbom'], perCheck: { sbom: null } };
-    if (requested === ids[1]) throw new ScanNotFoundError();
-    if (requested === ids[2]) throw new TypeError('Network failure');
+    }
+
+    if (requested === ids[1]) {
+      throw new ScanNotFoundError();
+    }
+
+    if (requested === ids[2]) {
+      throw new TypeError('Network failure');
+    }
+
     return published;
   });
   mount('/scans', { scope: ['live-scans', 1, owner], transport: transportWith(get) });
@@ -203,11 +301,13 @@ it('keeps negative and unknown results distinct, including 404, transport failur
     .getAllByRole('listitem')
     .find((item) => item.textContent?.includes(id))!;
   const remove = within(row).getByRole('button', { name: 'Снять отметку' });
+  const showSuccess = vi.spyOn(toast, 'success');
   remove.focus();
   fireEvent.click(remove);
   expect(watch().getByRole('heading')).toHaveFocus();
   expect(watch().queryByText(id)).toBeNull();
   expect(readSbomWatch(owner)).not.toContain(id);
+  expect(showSuccess).toHaveBeenCalledWith('Отметка снята.', { id: `sbom-watch:${id}` });
   expect(get).toHaveBeenCalledTimes(4);
 });
 
@@ -215,7 +315,10 @@ it('does not expose a ready link if the same visit hits an authorization failure
   setSbomWatch(owner, id, true);
   setSbomWatch(owner, scanId(2), true);
   const transport = transportWith(async (requested) => {
-    if (requested === id) return published;
+    if (requested === id) {
+      return published;
+    }
+
     throw new ScanAccessError(403);
   });
   mount('/scans', { scope: ['live-scans', 1, owner], transport });

@@ -1,4 +1,5 @@
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
+import { useComparisonState } from '../../model/useComparisonState';
 import {
   canReassessCve,
   compareCveReassessment,
@@ -7,8 +8,10 @@ import {
   compareVulnerabilities,
   type ScanSnapshot,
   evaluateReleaseDecision,
+  userComparisonAnchor,
 } from '../../analysis';
 import { pinnedTarget } from '@/features/saved-report/target';
+import { useHashTargetFocus } from '../../model/useHashTargetFocus';
 import { ScoreChange } from '../ScoreChange/ScoreChange';
 import { CveDelta, type Reassessment } from '../CveDelta/CveDelta';
 import { SbomDelta } from '../SbomDelta/SbomDelta';
@@ -26,6 +29,7 @@ export function ScanComparisonResults({
   followup,
   supplement,
   canCopyReleaseSummary,
+  onRetryInventory,
 }: {
   snapshots: readonly [ScanSnapshot, ScanSnapshot];
   listPath: string;
@@ -35,13 +39,16 @@ export function ScanComparisonResults({
   followup?: ReactNode;
   supplement?: ReactNode;
   canCopyReleaseSummary?: () => boolean;
+  onRetryInventory?: () => void;
 }) {
-  const [mode, setMode] = useState<'categories' | 'packages'>('categories');
-  const outputId = useId();
+  const [mode, setMode] = useComparisonState<'categories' | 'packages'>('mode', 'categories');
+  const outputId = 'compare-details';
   const reevaluating = reassessment.active;
   const targetA = pinnedTarget(a.status);
   const targetB = pinnedTarget(b.status);
   const canSwitchMode = !reevaluating && targetA && targetB && targetA.digest !== targetB.digest;
+  useHashTargetFocus(canSwitchMode ? outputId : null);
+  useHashTargetFocus(supplement ? userComparisonAnchor : null, supplement);
   const canRenderSecurityScore =
     canSwitchMode &&
     a.status.scanId !== b.status.scanId &&
@@ -68,7 +75,7 @@ export function ScanComparisonResults({
   const categories = (
     <div className="scan-compare__columns">
       <CveDelta result={cve} reassessment={reassessment} offerReassessment={offerReassessment} />
-      <SbomDelta result={inventory} />
+      <SbomDelta result={inventory} onRetry={onRetryInventory} />
     </div>
   );
 

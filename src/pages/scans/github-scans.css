@@ -18,8 +18,36 @@
 
 .github-picker__results {
   display: grid;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
+}
+
+.github-picker__status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  width: 100%;
+}
+
+.github-picker__status:has(> p:empty:only-child) {
+  display: none;
+}
+
+.github-scans .github-picker__status #github-url-help {
+  margin: 0;
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+.github-picker__status #github-url-help:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 1px;
+}
+
+.github-scans :is(.github-picker__row, .github-picker__status, .github-picker__results) .scan-button {
+  gap: 8px;
 }
 
 .github-picker__results > button {
@@ -64,6 +92,20 @@
 }
 
 /* Global light button variants are unreadable on the dark report surface. */
+.github-scans .scan-button--ghost {
+  color: var(--wb-text);
+}
+
+.github-scans .scan-button--ghost:not(:disabled):hover:not([aria-disabled='true']) {
+  background: var(--wb-raised);
+  color: var(--wb-accent);
+}
+
+.github-scans .scan-button--ghost:disabled,
+.github-scans .scan-button--ghost[aria-disabled='true'] {
+  color: var(--wb-muted);
+}
+
 .github-scans .scan-button--secondary {
   border-color: var(--wb-control);
   background: var(--wb-raised);
@@ -146,6 +188,26 @@
   border-color: #ffabae;
 }
 
+.github-scans #github-url-help[data-invalid='true'],
+.github-scans #github-permission-error {
+  color: #ffabae;
+  font-size: 14px;
+  margin: 0;
+}
+
+.github-scans__pending {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.github-scans__pending .scan-button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .github-scans__consent {
   display: flex;
   align-items: flex-start;
@@ -164,6 +226,15 @@
 
 .github-scans--create .workbench-v2__primary {
   min-height: 48px;
+}
+
+.github-scans--create .workbench-v2__primary[aria-disabled='true'],
+.github-scans--create .workbench-v2__primary[aria-disabled='true']:hover:not(:disabled) {
+  border-color: var(--wb-control);
+  background: var(--wb-raised);
+  color: var(--wb-muted);
+  opacity: 1;
+  cursor: not-allowed;
 }
 
 .github-scans__examples,
@@ -214,8 +285,6 @@
   position: relative;
   display: grid;
   min-width: 0;
-  border-radius: 20px;
-  background: radial-gradient(520px 220px at 4% -18%, rgb(172 150 255 / 17%), transparent 72%);
 }
 
 .github-scans__title {
@@ -593,7 +662,10 @@
   line-height: 1.35;
   text-align: center;
   text-decoration: none;
-  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease;
 }
 
 .github-scans .github-scan-status__actions .github-scan-status__analysis {
@@ -660,6 +732,7 @@
   display: flex;
   align-items: center;
   min-height: 44px;
+  margin-bottom: 8px;
 }
 
 .github-scans summary {
@@ -711,10 +784,6 @@
 
   .github-scans--detail .scan-a1__lead {
     padding-bottom: 14px;
-  }
-
-  .github-scans__detail-header {
-    background: radial-gradient(240px 140px at 0% -10%, rgb(172 150 255 / 12%), transparent 72%);
   }
 
   .github-scans__title {
@@ -885,6 +954,11 @@ html[data-theme='light'] .github-scans input[aria-invalid='true'] {
   border-color: #b02a33;
 }
 
+html[data-theme='light'] .github-scans #github-url-help[data-invalid='true'],
+html[data-theme='light'] .github-scans #github-permission-error {
+  color: #b02a33;
+}
+
 html[data-theme='light'] .github-scans__consent input {
   accent-color: var(--ui-accent);
 }
@@ -901,7 +975,9 @@ html[data-theme='light'] .github-scans--create .workbench-v2__primary {
   color: var(--ui-text);
 }
 
-html[data-theme='light'] .github-scans--create .workbench-v2__primary:hover:not(:disabled) {
+html[data-theme='light']
+  .github-scans--create
+  .workbench-v2__primary:hover:not(:disabled, [aria-disabled='true']) {
   border-color: #c9f245;
   background: #c9f245;
   color: var(--ui-text);
@@ -912,10 +988,6 @@ html[data-theme='light'] .github-scans--create .workbench-v2__primary[aria-disab
   border-color: var(--ui-line);
   background: var(--ui-raised);
   color: var(--ui-muted);
-}
-
-html[data-theme='light'] .github-scans__detail-header {
-  background: radial-gradient(520px 220px at 4% -18%, rgb(104 66 194 / 8%), transparent 72%);
 }
 
 html[data-theme='light'] .github-scans__title-icon {
@@ -961,6 +1033,16 @@ html[data-theme='light'] .github-scans__reference code {
 
 html[data-theme='light'] .github-scans a:hover {
   color: var(--ui-accent);
+}
+
+/* The form alerts use a light surface even in the dark workbench. */
+.github-scans .github-scans__panel .scan-alert a:any-link {
+  color: inherit;
+  font-weight: 600;
+}
+
+.github-scans .github-scans__panel .scan-alert a:hover {
+  text-decoration-thickness: 2px;
 }
 
 html[data-theme='light'] .github-scans .workbench-v2__text-link:hover,
@@ -1116,10 +1198,4 @@ html[data-theme='light'] .github-scans .scan-select__trigger:focus-visible {
 html[data-theme='light'] .github-scans .scan-select__icon,
 html[data-theme='light'] .github-scans .scan-select__check {
   color: var(--ui-accent);
-}
-
-@media (max-width: 639px) {
-  html[data-theme='light'] .github-scans__detail-header {
-    background: radial-gradient(240px 140px at 0% -10%, rgb(104 66 194 / 7%), transparent 72%);
-  }
 }

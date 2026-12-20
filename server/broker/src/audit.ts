@@ -23,49 +23,72 @@ export class AuditBuffer {
   #available = true;
   readonly capacity: number;
   constructor(capacity: number = LIMITS.auditRecords) {
-    if (!Number.isSafeInteger(capacity) || capacity < 2 || capacity > LIMITS.auditRecords)
+    if (!Number.isSafeInteger(capacity) || capacity < 2 || capacity > LIMITS.auditRecords) {
       throw new Error('invalid_audit_capacity');
+    }
+
     this.capacity = capacity;
   }
   available(value: boolean): void {
     this.#available = value;
   }
   #accept(record: AuditRecord): boolean {
-    if (!this.#available || !valid(record)) return false;
+    if (!this.#available || !valid(record)) {
+      return false;
+    }
+
     this.#records.push(Object.freeze({ ...record }));
+
     return true;
   }
   deny(record: AuditRecord): boolean {
     return this.#records.length + this.#reserved.size < this.capacity && this.#accept(record);
   }
   reserve(record: AuditRecord): AuditTicket | undefined {
-    if (this.#records.length + this.#reserved.size + 2 > this.capacity || !this.#accept(record)) return;
+    if (this.#records.length + this.#reserved.size + 2 > this.capacity || !this.#accept(record)) {
+      return;
+    }
+
     const key = Symbol();
     this.#reserved.add(key);
+
     return { key };
   }
   finish(ticket: AuditTicket, record: AuditRecord): boolean {
-    if (!this.#reserved.delete(ticket.key)) return false;
+    if (!this.#reserved.delete(ticket.key)) {
+      return false;
+    }
+
     return this.#accept(record);
   }
   correctPublication(correlationId: string, record: AuditRecord): boolean {
-    if (!this.#available || !valid(record)) return false;
+    if (!this.#available || !valid(record)) {
+      return false;
+    }
+
     let index = -1;
     for (let i = this.#records.length - 1; i >= 0; i--) {
       const record = this.#records[i];
+
       if (record.correlationId === correlationId && record.stage === 'publication') {
         index = i;
         break;
       }
     }
-    if (index < 0) return false;
+
+    if (index < 0) {
+      return false;
+    }
+
     this.#records[index] = Object.freeze({ ...record });
+
     return true;
   }
   // Trusted operator only; no network route. Reserved final records survive a drain.
   drain(): readonly AuditRecord[] {
     const records = this.#records;
     this.#records = [];
+
     return records;
   }
   get size(): number {
@@ -89,6 +112,7 @@ function valid(r: AuditRecord): boolean {
     'reason',
     'dispatched',
   ];
+
   return (
     !!r &&
     Object.keys(r).length === keys.length &&
@@ -118,6 +142,7 @@ function valid(r: AuditRecord): boolean {
     Buffer.byteLength(JSON.stringify(r)) <= 1024
   );
 }
+
 export const correlation = () => randomUUID();
 export function record(
   correlationId: string,

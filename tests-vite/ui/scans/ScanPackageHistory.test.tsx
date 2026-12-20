@@ -2,10 +2,11 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanTimelinePage } from '@/pages/scans/ScanTimelinePage';
+import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
 import { parseScanReportEvidence } from '@/features/saved-report/evidence';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
@@ -50,6 +51,7 @@ function session(page: ScanListPage, owner = 'alice') {
     sbom,
   };
   const live: LiveContext = { scope: ['live-scans', 1, owner], transport };
+
   return { live, get, sbom, listPage, otherReads, writes };
 }
 
@@ -65,6 +67,7 @@ function mount(live: LiveContext | null, demo = false) {
     </QueryClientProvider>
   );
   const view = render(tree(live));
+
   return { owner: (value: LiveContext) => view.rerender(tree(value)), unmount: view.unmount };
 }
 
@@ -98,7 +101,11 @@ function savedSboms(
   const reports = new Map(records.map((record) => [record.entry.scanId, record]));
   service.get.mockImplementation(async (scanId) => {
     const record = reports.get(scanId);
-    if (!record) throw new Error('Unexpected scan');
+
+    if (!record) {
+      throw new Error('Unexpected scan');
+    }
+
     return statusFor(
       record.entry,
       record.versions && {
@@ -115,11 +122,16 @@ function savedSboms(
   });
   service.sbom.mockImplementation(async (scanId, cursor, _signal, query) => {
     const record = reports.get(scanId);
-    if (!record?.versions || cursor !== undefined || !query) throw new Error('Unexpected SBOM');
+
+    if (!record?.versions || cursor !== undefined || !query) {
+      throw new Error('Unexpected SBOM');
+    }
+
     const components = [
       { ecosystem: 'gem' as const, name, version },
       ...record.versions.map((version) => ({ ecosystem: 'npm' as const, name, version })),
     ];
+
     return {
       outcome: 'checked',
       coverage: 'image',
@@ -148,10 +160,54 @@ function deferred<T>() {
   const promise = new Promise<T>((done) => {
     resolve = done;
   });
+
   return { promise, resolve };
 }
 
 afterEach(cleanup);
+
+it('restores a completed lookup on Back only for the same sample and query', async () => {
+  const user = userEvent.setup();
+  const client = new QueryClient();
+  transitionScanSession('alice', client, true);
+  const entry = scan(1);
+  const service = session({ scans: [entry], nextCursor: null });
+  service.live.scope = ['live-scans', scanSession().generation, 'alice'];
+  savedSboms(service, [{ entry }]);
+  function Report() {
+    const navigate = useNavigate();
+
+    return (
+      <button type="button" onClick={() => navigate(-1)}>
+        Назад
+      </button>
+    );
+  }
+
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/scans/timeline']}>
+        <LiveScanContext.Provider value={service.live}>
+          <Routes>
+            <Route path="/scans/timeline" element={<ScanTimelinePage />} />
+            <Route path="/scans/:scanId" element={<Report />} />
+          </Routes>
+        </LiveScanContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await fill(user);
+  await user.click(button());
+  await user.click(within((await rows())[0]).getByRole('link'));
+  await user.click(screen.getByRole('button', { name: 'Назад' }));
+  await screen.findByRole('list', { name: 'Версия пакета по сборкам' });
+  expect(panel().getByRole('status')).toHaveTextContent(/^Достоверных SBOM: 0 из 1\.$/);
+  expect(panel().getByRole('textbox', { name: 'Точная версия' })).toHaveValue(version);
+  expect(service.get).toHaveBeenCalledTimes(1);
+  await user.selectOptions(panel().getByLabelText('Экосистема'), 'apk');
+  expect(resultList()).not.toBeInTheDocument();
+  transitionScanSession(null, client);
+});
 
 it('reads only on explicit submit, preserves history order, and keeps the last terminal SBOM gap instead of falling back', async () => {
   const missing = scan(1, 1, { createdAt: undefined });
@@ -180,7 +236,7 @@ it('reads only on explicit submit, preserves history order, and keeps the last t
   await fill(user);
   expect(service.get).not.toHaveBeenCalled();
   expect(service.sbom).not.toHaveBeenCalled();
-  expect(panel().getByText(/Незагруженные ранние страницы/)).toBeVisible();
+  expect(panel().getByText(/Выборка неполная · Сборок: 6/)).toBeVisible();
   button().focus();
   await user.keyboard('{Enter}');
   const result = await rows();
@@ -189,8 +245,9 @@ it('reads only on explicit submit, preserves history order, and keeps the last t
   );
   expect(service.sbom.mock.calls.map(([scanId]) => scanId)).not.toContain(lastRepeat.scanId);
   expect(service.listPage).toHaveBeenCalledTimes(1);
-  for (const method of Object.values({ ...service.otherReads, ...service.writes }))
+  for (const method of Object.values({ ...service.otherReads, ...service.writes })) {
     expect(method).not.toHaveBeenCalled();
+  }
   expect(result).toHaveLength(6);
   expect(result[0]).toHaveTextContent('Нет достоверного SBOM');
   expect(result[0]).toHaveTextContent('Дата записи в истории: недоступна');
@@ -220,7 +277,7 @@ it('reads only on explicit submit, preserves history order, and keeps the last t
   });
   expect(result[5]).toHaveTextContent('Точная версия найдена');
   expect(result[5]).not.toHaveTextContent('впервые обнаружена');
-  expect(panel().getByRole('status')).toHaveTextContent('Достоверных SBOM: 4 из 6. Пробелов: 2.');
+  expect(panel().getByRole('status')).toHaveTextContent(/^Достоверных SBOM: 4 из 6\.$/);
   expect(panel().getByText(/по порядку записей в хронологии, а не по дате SBOM/)).toBeVisible();
   expect(button()).toHaveFocus();
 });
@@ -243,13 +300,20 @@ it('limits the latest unique digest for the selected group, and does not re-run 
   await fill(user, 'two words');
   await user.click(button());
   expect(panel().getByRole('alert')).toHaveTextContent('без пробелов внутри');
+  await user.selectOptions(panel().getByLabelText('Экосистема'), 'deb');
+  expect(panel().getByRole('textbox', { name: 'Имя пакета' })).toHaveAccessibleDescription(
+    /без пробелов внутри/,
+  );
+  expect(panel().getByRole('textbox', { name: 'Точная версия' })).not.toBeInvalid();
+  await user.selectOptions(panel().getByLabelText('Экосистема'), 'npm');
   expect(service.get).not.toHaveBeenCalled();
   const nameInput = panel().getByRole('textbox', { name: 'Имя пакета' });
   await user.clear(nameInput);
   await user.type(nameInput, name);
+  expect(panel().queryByRole('alert')).not.toBeInTheDocument();
   await user.click(button());
   expect(await rows()).toHaveLength(PACKAGE_LOOKUP_LIMIT);
-  expect(panel().getByText(/За пределами лимита: 2 digest/)).toBeVisible();
+  expect(panel().getByText(/Выборка неполная · Сборок: 12/)).toBeVisible();
   expect(service.get.mock.calls.map(([scanId]) => scanId)).toEqual(
     group
       .slice(0, PACKAGE_LOOKUP_LIMIT)
@@ -260,7 +324,7 @@ it('limits the latest unique digest for the selected group, and does not re-run 
   expect(service.listPage).toHaveBeenCalledTimes(1);
   service.listPage.mockResolvedValueOnce({ scans: [scan(50), scan(51, 3)], nextCursor: null });
   await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
-  expect(await panel().findByText(/За пределами лимита: 3 digest/)).toBeVisible();
+  expect(await panel().findByText(/Выборка неполная · Сборок: 12/)).toBeVisible();
   expect(resultList()).not.toBeInTheDocument();
   expect(nameInput).toHaveValue(name);
   expect(panel().getByRole('status')).toHaveTextContent('Запустите поиск заново');
@@ -274,7 +338,9 @@ it('aborts pending reads on platform, repository and owner changes and unmount; 
   const other = scan(3, 3, { targetLabel: `${otherRepository}@${digest(3)}` });
   const service = session({ scans: [base, arm, other], nextCursor: null });
   const pending = [deferred<ScanStatus>(), deferred<ScanStatus>(), deferred<ScanStatus>()];
-  for (const request of pending) service.get.mockReturnValueOnce(request.promise);
+  for (const request of pending) {
+    service.get.mockReturnValueOnce(request.promise);
+  }
   const nextOwner = session({ scans: [scan(4)], nextCursor: null }, 'bob');
   const nextPending = deferred<ScanStatus>();
   nextOwner.get.mockReturnValue(nextPending.promise);
@@ -288,6 +354,10 @@ it('aborts pending reads on platform, repository and owner changes and unmount; 
   expect(service.get).toHaveBeenCalledTimes(1);
   await chooseScanSelect(screen.getByRole('combobox', { name: 'Платформа' }), otherPlatform, user);
   expect(service.get.mock.calls[0][1]?.aborted).toBe(true);
+  await chooseScanSelect(screen.getByRole('combobox', { name: 'Платформа' }), platform, user);
+  expect(panel().getByRole('status')).toHaveTextContent('Поиск прерван');
+  expect(button()).not.toHaveAttribute('aria-disabled');
+  await chooseScanSelect(screen.getByRole('combobox', { name: 'Платформа' }), otherPlatform, user);
   expect(service.get).toHaveBeenCalledTimes(1);
   await user.click(button());
   expect(service.get.mock.calls[1][0]).toBe(arm.scanId);
@@ -319,10 +389,15 @@ it('aborts an in-flight SBOM read when editing the exact version, without applyi
   const service = session({ scans: [entry], nextCursor: null });
   savedSboms(service, [{ entry, versions: [version] }]);
   const readSbom = service.sbom.getMockImplementation();
-  if (!readSbom) throw new Error('Missing saved report fixture');
+
+  if (!readSbom) {
+    throw new Error('Missing saved report fixture');
+  }
+
   const pending = deferred<void>();
   service.sbom.mockImplementationOnce(async (...args) => {
     await pending.promise;
+
     return readSbom(...args);
   });
   const user = userEvent.setup();

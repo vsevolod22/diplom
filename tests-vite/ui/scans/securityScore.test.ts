@@ -7,6 +7,22 @@ import { asOf, checkedAt, completeSecurityScan, dbExpiry, publicationDeadline } 
 const zeroSeverities = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
 
 describe('calculateSecurityScore', () => {
+  it('caps the subtotal after both HIGH and root deductions', () => {
+    const status = completeSecurityScan({ vulnerabilities: 2, root: true });
+    const result = calculateSecurityScore(status, {
+      asOf,
+      vulnerabilitySeverityCounts: {
+        CRITICAL: 0,
+        HIGH: 1,
+        MEDIUM: 1,
+        LOW: 0,
+        UNKNOWN: 0,
+      },
+    });
+
+    expect(result).toMatchObject({ state: 'scored', subtotal: 72, score: 69 });
+  });
+
   it('only gives 100 for current checked zeroes and a positive SBOM across all four checks', () => {
     const status = completeSecurityScan();
     const result = calculateSecurityScore(status, { asOf });

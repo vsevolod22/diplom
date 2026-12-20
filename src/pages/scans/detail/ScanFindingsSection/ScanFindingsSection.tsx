@@ -5,6 +5,7 @@ import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 
 export function ScanFindingsSection({
   demo,
+  vulnerabilitiesUnavailable,
   filter,
   disabled,
   onFilterChange,
@@ -12,6 +13,7 @@ export function ScanFindingsSection({
   children,
 }: {
   demo: boolean;
+  vulnerabilitiesUnavailable?: boolean;
   filter: string;
   disabled: boolean;
   onFilterChange: (value: string) => void;
@@ -36,14 +38,18 @@ export function ScanFindingsSection({
             onValueChange={onFilterChange}
             options={[
               { value: 'all', label: 'Все категории' },
-              { value: demo ? 'vulnerability' : 'cve', label: 'Уязвимости пакетов' },
+              {
+                value: demo ? 'vulnerability' : 'cve',
+                label: 'Уязвимости пакетов',
+                disabled: vulnerabilitiesUnavailable,
+              },
               { value: 'secret', label: 'Возможные секреты' },
             ]}
           />
         </div>
         {children}
       </fieldset>
-      {configuration}
+      {filter === 'all' ? configuration : null}
     </section>
   );
 }

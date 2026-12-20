@@ -32,7 +32,11 @@ const resultTypes: Record<string, string> = {
   'yarn.lock': 'yarn',
   'bun.lock': 'bun',
 };
-const lockedPackage = { Name: packageName, Version: version, Identifier: { PURL: 'pkg:npm/%40example/widget@1.2.3' } };
+const lockedPackage = {
+  Name: packageName,
+  Version: version,
+  Identifier: { PURL: 'pkg:npm/%40example/widget@1.2.3' },
+};
 
 const finding = {
   VulnerabilityID: 'ghsa-ABCD-EFGH-1234',
@@ -74,10 +78,18 @@ function scanner(run?: (call: Invocation) => ChildProcess) {
     const mode = args[0] === '--version' ? 'version' : args.includes('vuln') ? 'vuln' : 'sbom';
     const call: Invocation = { binary, mode, cwd, files: readdirSync(cwd), args, options };
     calls.push(call);
-    if (run) return run(call);
-    if (mode === 'version') return writeOutput(call, 'Version: 0.69.3\n');
+
+    if (run) {
+      return run(call);
+    }
+
+    if (mode === 'version') {
+      return writeOutput(call, 'Version: 0.69.3\n');
+    }
+
     return writeOutput(call, JSON.stringify(reportForMode(call)));
   };
+
   return { calls, launch };
 }
 
@@ -141,22 +153,36 @@ async function signedDb(t: TestContext, ageInDays: number) {
       expectedManifestDigest: manifestDigest,
     },
   };
+
   return { options, updatedAt: descriptor.updatedAt };
 }
 
 test('stages only fixed lockfiles and binds normalized inventory and advisories to each original manifest', async (t) => {
   const db = await signedDb(t, 3); // Usable by current policy; too old for the legacy policy.
-  const files = ['packages/app/package-lock.json', 'other/pnpm-lock.yaml', 'workspace/yarn.lock', 'scripts/bun.lock'];
+  const files = [
+    'packages/app/package-lock.json',
+    'other/pnpm-lock.yaml',
+    'workspace/yarn.lock',
+    'scripts/bun.lock',
+  ];
   const mounted: string[] = [];
   const fake = scanner((call) => {
-    if (call.mode === 'version') return writeOutput(call, 'Version: 0.69.3\n');
+    if (call.mode === 'version') {
+      return writeOutput(call, 'Version: 0.69.3\n');
+    }
+
     if (call.mode === 'vuln') {
       const cache = call.args[call.args.indexOf('--cache-dir') + 1];
       mounted.push(readlinkSync(join(cache, 'db')));
+
       if (call.files.includes('bun.lock')) {
-        return writeOutput(call, JSON.stringify(scanReport(call, [{ ...finding, FixedVersion: '2.0.0, 1.2.4' }])));
+        return writeOutput(
+          call,
+          JSON.stringify(scanReport(call, [{ ...finding, FixedVersion: '2.0.0, 1.2.4' }])),
+        );
       }
     }
+
     return writeOutput(call, JSON.stringify(reportForMode(call)));
   });
   const result = await inspectGitHubDependencies(
@@ -204,7 +230,10 @@ test('stages only fixed lockfiles and binds normalized inventory and advisories 
   const [versionCall, ...scans] = fake.calls;
   assert.deepEqual(versionCall.args, ['--version']);
   const stagedFiles = [['package-lock.json'], ['pnpm-lock.yaml'], ['yarn.lock'], ['bun.lock']];
-  assert.deepEqual(scans.map((call) => call.files), [...stagedFiles, ...stagedFiles]);
+  assert.deepEqual(
+    scans.map((call) => call.files),
+    [...stagedFiles, ...stagedFiles],
+  );
   assert.notEqual(scans[0].cwd, scans[1].cwd);
   for (const call of scans) {
     assert.equal(call.binary, '/usr/local/bin/trivy');
@@ -238,16 +267,39 @@ test('stages only fixed lockfiles and binds normalized inventory and advisories 
 test('advisory impact prefers sanitized Title and falls back to a bounded Description excerpt', async (t) => {
   const db = await signedDb(t, 0);
   const fake = scanner((call) => {
-    if (call.mode === 'version') return writeOutput(call, 'Version: 0.69.3\n');
-    if (call.mode === 'sbom') return writeOutput(call, JSON.stringify(scanReport(call)));
-    return writeOutput(call, JSON.stringify(scanReport(call, [
-      { ...finding, VulnerabilityID: 'CVE-2025-7777', Title: '  Impact https://example.test \u0000 text  ',
-        Description: 'fallback must not win' },
-      { ...finding, VulnerabilityID: 'CVE-2025-7778', Title: undefined,
-        Description: 'Fallback impact summary. '.repeat(40) },
-    ])));
+    if (call.mode === 'version') {
+      return writeOutput(call, 'Version: 0.69.3\n');
+    }
+
+    if (call.mode === 'sbom') {
+      return writeOutput(call, JSON.stringify(scanReport(call)));
+    }
+
+    return writeOutput(
+      call,
+      JSON.stringify(
+        scanReport(call, [
+          {
+            ...finding,
+            VulnerabilityID: 'CVE-2025-7777',
+            Title: '  Impact https://example.test \u0000 text  ',
+            Description: 'fallback must not win',
+          },
+          {
+            ...finding,
+            VulnerabilityID: 'CVE-2025-7778',
+            Title: undefined,
+            Description: 'Fallback impact summary. '.repeat(40),
+          },
+        ]),
+      ),
+    );
   });
-  const result = await inspectGitHubDependencies([source('package-lock.json')], { signal: signal(), vuln: db.options }, fake);
+  const result = await inspectGitHubDependencies(
+    [source('package-lock.json')],
+    { signal: signal(), vuln: db.options },
+    fake,
+  );
   assert.equal(result.vulnerabilities.outcome, 'checked');
   assert.equal(result.vulnerabilities.findings[0].summary, 'Impact text');
   assert.match(result.vulnerabilities.findings[1].summary ?? '', /^Fallback impact summary\./);
@@ -281,12 +333,19 @@ test('missing, expired or unbound DBs do not prevent an independent inventory', 
 test('discards vulnerability results if the worker cache changes during scanning', async (t) => {
   const db = await signedDb(t, 0);
   const fake = scanner((call) => {
-    if (call.mode === 'version') return writeOutput(call, 'Version: 0.69.3\n');
-    if (call.mode === 'sbom') return writeOutput(call, JSON.stringify(scanReport(call)));
+    if (call.mode === 'version') {
+      return writeOutput(call, 'Version: 0.69.3\n');
+    }
+
+    if (call.mode === 'sbom') {
+      return writeOutput(call, JSON.stringify(scanReport(call)));
+    }
+
     const cacheFile = join(db.options.cacheDir, 'db', 'trivy.db');
     const bytes = readFileSync(cacheFile);
     unlinkSync(cacheFile);
     writeFileSync(cacheFile, bytes);
+
     return writeOutput(call, JSON.stringify(scanReport(call, [finding])));
   });
   const result = await inspectGitHubDependencies(
@@ -303,11 +362,20 @@ test('does not publish findings from an unbound scanner artifact or another lock
   const db = await signedDb(t, 0);
   for (const wrongField of ['artifact', 'target', 'type']) {
     const fake = scanner((call) => {
-      if (call.mode === 'version') return writeOutput(call, 'Version: 0.69.3\n');
+      if (call.mode === 'version') {
+        return writeOutput(call, 'Version: 0.69.3\n');
+      }
+
       const document = reportForMode(call);
-      if (wrongField === 'artifact') document.ArtifactName += '-different';
-      else if (wrongField === 'target') document.Results[0].Target = '../yarn.lock';
-      else document.Results[0].Type = 'npm';
+
+      if (wrongField === 'artifact') {
+        document.ArtifactName += '-different';
+      } else if (wrongField === 'target') {
+        document.Results[0].Target = '../yarn.lock';
+      } else {
+        document.Results[0].Type = 'npm';
+      }
+
       return writeOutput(call, JSON.stringify(document));
     });
     const result = await inspectGitHubDependencies(
@@ -327,15 +395,20 @@ test('does not publish findings from an unbound scanner artifact or another lock
 test('unsafe rows yield partial results with only representable evidence', async (t) => {
   const db = await signedDb(t, 0);
   const fake = scanner((call) => {
-    if (call.mode === 'version') return writeOutput(call, 'Version: 0.69.3\n');
+    if (call.mode === 'version') {
+      return writeOutput(call, 'Version: 0.69.3\n');
+    }
+
     if (call.mode === 'sbom') {
       const document = scanReport(call);
       document.Results[0].Packages = [
         ...document.Results[0].Packages,
         { ...lockedPackage, Identifier: { PURL: 'pkg:npm/different@1.2.3' } },
       ];
+
       return writeOutput(call, JSON.stringify(document));
     }
+
     return writeOutput(
       call,
       JSON.stringify(
@@ -351,7 +424,11 @@ test('unsafe rows yield partial results with only representable evidence', async
       ),
     );
   });
-  const result = await inspectGitHubDependencies([source('apps/package-lock.json')], { signal: signal(), vuln: db.options }, fake);
+  const result = await inspectGitHubDependencies(
+    [source('apps/package-lock.json')],
+    { signal: signal(), vuln: db.options },
+    fake,
+  );
   assert.deepEqual(result.dependencies, {
     outcome: 'partial',
     lockfiles: ['apps/package-lock.json'],
@@ -386,7 +463,10 @@ test('unscannable formats and unsafe paths make coverage partial without staging
     assert.equal(result.dependencies.packages.length, 1);
     assert.equal(result.vulnerabilities.outcome, 'partial');
     assert.equal(result.vulnerabilities.findings.length, 1);
-    assert.deepEqual(fake.calls.slice(1).map((call) => call.files), [['yarn.lock'], ['yarn.lock']]);
+    assert.deepEqual(
+      fake.calls.slice(1).map((call) => call.files),
+      [['yarn.lock'], ['yarn.lock']],
+    );
   }
 });
 
@@ -401,7 +481,10 @@ test('Yarn aliases and non-registry dependencies never produce false checked res
   ];
   for (const stanza of stanzas) {
     const fake = scanner();
-    const yarn = { path: 'yarn.lock', bytes: Buffer.from(`"ordinary@npm:1.2.3":\n  version: 1.2.3\n\n${stanza}\n`) };
+    const yarn = {
+      path: 'yarn.lock',
+      bytes: Buffer.from(`"ordinary@npm:1.2.3":\n  version: 1.2.3\n\n${stanza}\n`),
+    };
     const result = await inspectGitHubDependencies([yarn], { signal: signal() }, fake);
     assert.equal(result.dependencies.outcome, 'unsupported', stanza);
     assert.equal(result.vulnerabilities.outcome, 'unsupported', stanza);
@@ -412,10 +495,17 @@ test('Yarn aliases and non-registry dependencies never produce false checked res
 test('a successful process with no evidence of the lockfile is never a clean scan', async (t) => {
   const db = await signedDb(t, 0);
   const fake = scanner((call) => {
-    if (call.mode === 'version') return writeOutput(call, 'Version: 0.69.3\n');
+    if (call.mode === 'version') {
+      return writeOutput(call, 'Version: 0.69.3\n');
+    }
+
     return writeOutput(call, JSON.stringify({ ...scanReport(call), Results: [] }));
   });
-  const result = await inspectGitHubDependencies([source('bun.lock')], { signal: signal(), vuln: db.options }, fake);
+  const result = await inspectGitHubDependencies(
+    [source('bun.lock')],
+    { signal: signal(), vuln: db.options },
+    fake,
+  );
   assert.deepEqual(result.dependencies, { outcome: 'partial', lockfiles: ['bun.lock'], packages: [] });
   assert.deepEqual(result.vulnerabilities, { outcome: 'partial', dbUpdatedAt: db.updatedAt, findings: [] });
 });
@@ -447,7 +537,10 @@ test('empty unsupported input avoids starting Trivy and the wrong version cannot
 test('both report row truncation and subprocess output limits prevent checked results', async () => {
   for (const overflow of ['rows', 'stdout']) {
     const fake = scanner((call) => {
-      if (call.mode === 'version') return writeOutput(call, 'Version: 0.69.3\n');
+      if (call.mode === 'version') {
+        return writeOutput(call, 'Version: 0.69.3\n');
+      }
+
       const program =
         overflow === 'rows'
           ? `const document = JSON.parse(process.argv[1]);
@@ -459,6 +552,7 @@ test('both report row truncation and subprocess output limits prevent checked re
           }
           process.stdout.write(JSON.stringify(document));`
           : 'process.stdout.write("x".repeat(8_000_001));';
+
       return spawn(process.execPath, ['-e', program, JSON.stringify(scanReport(call))], call.options);
     });
     const result = await inspectGitHubDependencies([source('package-lock.json')], { signal: signal() }, fake);
@@ -473,10 +567,17 @@ test('subprocess timeout and caller cancellation kill the process before deletin
     const controller = new AbortController();
     let active: ChildProcess | undefined;
     const fake = scanner((call) => {
-      if (call.mode === 'version') return writeOutput(call, 'Version: 0.69.3\n');
+      if (call.mode === 'version') {
+        return writeOutput(call, 'Version: 0.69.3\n');
+      }
+
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], call.options);
       active = child;
-      if (cause === 'cancel') queueMicrotask(() => controller.abort());
+
+      if (cause === 'cancel') {
+        queueMicrotask(() => controller.abort());
+      }
+
       return child;
     });
     const result = await inspectGitHubDependencies(

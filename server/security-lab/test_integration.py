@@ -1,4 +1,5 @@
 """Opt-in Docker/Trivy smoke tests; run with python3 -m unittest discover -s server/security-lab -p 'test_*.py'."""
+
 import json
 import pathlib
 import subprocess
@@ -34,18 +35,46 @@ class ScannerBoundaryTests(unittest.TestCase):
             raise AssertionError("Cannot start security lab containers")
 
     def scan(self, image, *env):
-        raw = docker(*BASE, "run", "-T", "--rm", *env, "scanner", "image",
-                     "--image-src", "remote", "--scanners", "secret", "--platform", "linux/amd64",
-                                          "--insecure", "--timeout", "10s", image,
-                     timeout=45)
+        raw = docker(
+            *BASE,
+            "run",
+            "-T",
+            "--rm",
+            *env,
+            "scanner",
+            "image",
+            "--image-src",
+            "remote",
+            "--scanners",
+            "secret",
+            "--platform",
+            "linux/amd64",
+            "--insecure",
+            "--timeout",
+            "10s",
+            image,
+            timeout=45,
+        )
         # The raw stderr can contain signed blob URLs; expose only safe booleans.
-        return ScanResult(raw.returncode, "Forbidden" in raw.stderr,
-                          "remote error" in raw.stderr,
-                          "production.cloudfront.docker.com" in raw.stderr)
+        return ScanResult(
+            raw.returncode,
+            "Forbidden" in raw.stderr,
+            "remote error" in raw.stderr,
+            "production.cloudfront.docker.com" in raw.stderr,
+        )
 
     def fixture(self, mode):
-        result = docker(*BASE, "exec", "-T", "registry", "python", "-c",
-                        "from pathlib import Path; Path('/tmp/mode').write_text(" + repr(mode) + "); Path('/tmp/hits').write_text('')")
+        result = docker(
+            *BASE,
+            "exec",
+            "-T",
+            "registry",
+            "python",
+            "-c",
+            "from pathlib import Path; Path('/tmp/mode').write_text("
+            + repr(mode)
+            + "); Path('/tmp/hits').write_text('')",
+        )
         self.assertEqual(result.returncode, 0, scanner_failure(result.returncode))
 
     def hits(self):
@@ -62,16 +91,27 @@ class ScannerBoundaryTests(unittest.TestCase):
         self.fixture("tag-removed")
         self.assertNotEqual(self.scan("registry.lab.test/demo:stable").returncode, 0)
         self.fixture("tag-removed")
-        pinned = docker(*BASE, "exec", "-T", "registry", "python", "-c",
-                        "from registry import digest, manifest; print(digest(manifest))").stdout.strip()
+        pinned = docker(
+            *BASE,
+            "exec",
+            "-T",
+            "registry",
+            "python",
+            "-c",
+            "from registry import digest, manifest; print(digest(manifest))",
+        ).stdout.strip()
         self.assertRegex(pinned, r"^sha256:[0-9a-f]{64}$")
         result = self.scan("registry.lab.test/demo@" + pinned)
         self.assertEqual(result.returncode, 0, scanner_failure(result.returncode))
         self.assertTrue(any("/blobs/" in hit for hit in self.hits()))
 
     def test_malicious_manifest_blob_token_redirects(self):
-        for mode, expected in (("manifest", "/manifests/"), ("blob", "/blobs/"),
-                               ("token", "/v2/"), ("token-host", "/v2/")):
+        for mode, expected in (
+            ("manifest", "/manifests/"),
+            ("blob", "/blobs/"),
+            ("token", "/v2/"),
+            ("token-host", "/v2/"),
+        ):
             with self.subTest(mode=mode):
                 self.fixture(mode)
                 result = self.scan("registry.lab.test/demo:stable")
@@ -94,15 +134,23 @@ class ScannerBoundaryTests(unittest.TestCase):
             docker(*BASE, "exec", "-T", "egress", "rm", "-f", "/tmp/rebind")
 
     def test_daemon_socket_not_mounted(self):
-        result = docker(*BASE, "run", "-T", "--rm", "--entrypoint", "/bin/sh", "scanner",
-                        "-c", "test ! -e /var/run/docker.sock && test -z \"$DOCKER_HOST\"")
+        result = docker(
+            *BASE,
+            "run",
+            "-T",
+            "--rm",
+            "--entrypoint",
+            "/bin/sh",
+            "scanner",
+            "-c",
+            "test ! -e /var/run/docker.sock && test -z \"$DOCKER_HOST\"",
+        )
         self.assertEqual(result.returncode, 0, scanner_failure(result.returncode))
         network = docker("docker", "network", "inspect", "dip-security-lab_scanner")
         self.assertTrue(json.loads(network.stdout)[0]["Internal"])
 
     def test_direct_scanner_connection_cannot_bypass_proxy(self):
-        result = self.scan("registry.lab.test/demo:stable",
-                           "-e", "HTTP_PROXY=", "-e", "HTTPS_PROXY=")
+        result = self.scan("registry.lab.test/demo:stable", "-e", "HTTP_PROXY=", "-e", "HTTPS_PROXY=")
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue(result.remote_error)
 

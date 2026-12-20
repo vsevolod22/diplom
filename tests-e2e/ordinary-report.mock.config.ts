@@ -9,7 +9,10 @@ export default defineConfig({
   outputDir: '../test-results/ordinary-report-mock',
   workers: 1,
   use: {
-    baseURL: origin, browserName: 'chromium', serviceWorkers: 'block', reducedMotion: 'reduce',
+    baseURL: origin,
+    browserName: 'chromium',
+    serviceWorkers: 'block',
+    reducedMotion: 'reduce',
     storageState: acceptedSiteAgreement(origin),
   },
   webServer: {

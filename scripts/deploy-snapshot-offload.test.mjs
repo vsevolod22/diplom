@@ -5,30 +5,39 @@ import { spawnSync } from 'node:child_process';
 import { join, relative } from 'node:path';
 import { namespaceMetadata, nonce, sha, write } from './current-namespace-test.fixture.mjs';
 import { PROJECT, acquireLock } from './public-image-stand.mjs';
-import { captureBuildHistory, evidenceIndex, offloadReceipt, SNAPSHOT_OFFLOADS } from './deploy-history-leaf.mjs';
+import {
+  captureBuildHistory,
+  evidenceIndex,
+  offloadReceipt,
+  SNAPSHOT_OFFLOADS,
+} from './deploy-history-leaf.mjs';
 import { runSnapshotOffload } from './deploy-snapshot-offload.mjs';
 
-const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
-const ids = entries => entries.map(entry => entry.nonce);
-const mkdir = path => fs.mkdirSync(path, { mode: 0o700, recursive: true });
-const exists = path => fs.existsSync(path);
+const read = (path) => JSON.parse(fs.readFileSync(path, 'utf8'));
+const ids = (entries) => entries.map((entry) => entry.nonce);
+const mkdir = (path) => fs.mkdirSync(path, { mode: 0o700, recursive: true });
+const exists = (path) => fs.existsSync(path);
 
 function fixture(t) {
   const base = namespaceMetadata(t, { adapter: false });
   const { root, stand } = base.f;
   const history = () => captureBuildHistory(root, null, base.legacyReferences);
-  const plan = archive => runSnapshotOffload({ root, archive });
+  const plan = (archive) => runSnapshotOffload({ root, archive });
   const receipts = join(stand, SNAPSHOT_OFFLOADS);
   const staging = join(stand, 'snapshot-offload-staging-v1');
   const entry = (id, day, published = {}, extraFile, outcome = 'published') => {
     const tag = `dip-deploy-api:candidate-${nonce(id)}`;
-    const completion = base.completion(nonce(id), { outcome, references: [{ name: 'api', tag, image: base.image('api', tag, String(id)).Id }] });
+    const completion = base.completion(nonce(id), {
+      outcome,
+      references: [{ name: 'api', tag, image: base.image('api', tag, String(id)).Id }],
+    });
     const { dir, record } = completion;
     const snapshots = join(dir, 'snapshots');
     const files = [];
     for (const phase of ['after-api', 'before-api', 'fenced']) {
       for (const group of ['core', 'llm']) {
-        const directory = join(snapshots, phase, group); mkdir(directory);
+        const directory = join(snapshots, phase, group);
+        mkdir(directory);
         for (const name of ['auth.sqlite', 'ledger.sqlite', 'private-manifest.json']) {
           const path = join(directory, name);
           write(path, `test-only:${id}:${phase}:${group}:${name}`);
@@ -38,19 +47,40 @@ function fixture(t) {
     }
     const completedAt = new Date(Date.UTC(2026, 10, day)).toISOString();
     write(join(dir, 'recovery.json'), { nonce: nonce(id) });
-    write(join(dir, 'published.json'), { version: 2, project: PROJECT, nonce: nonce(id), mode: 'app',
-      healthy: true, migration: false, historyMigration: 'none', completedAt, ...published });
-    if (extraFile) write(join(dir, extraFile), {});
+    write(join(dir, 'published.json'), {
+      version: 2,
+      project: PROJECT,
+      nonce: nonce(id),
+      mode: 'app',
+      healthy: true,
+      migration: false,
+      historyMigration: 'none',
+      completedAt,
+      ...published,
+    });
+
+    if (extraFile) {
+      write(join(dir, extraFile), {});
+    }
+
     record.evidence = evidenceIndex(dir);
     const complete = join(dir, 'complete.json');
     write(complete, record);
+
     return { ...completion, snapshots, files, complete, receipt: join(receipts, nonce(id) + '.json') };
   };
   // Make nonce order disagree with completion order, as with production random nonces.
-  const old = entry(9, 1), recent = entry(3, 2), latest = entry(2, 3);
+  const old = entry(9, 1),
+    recent = entry(3, 2),
+    latest = entry(2, 3);
   const zip = (paths, change = {}) => {
     const archive = join(root, 'backup.zip');
-    const result = spawnSync('python3', ['-I', '-c', `
+    const result = spawnSync(
+      'python3',
+      [
+        '-I',
+        '-c',
+        `
 import json, os, sys, warnings, zipfile
 files, change = json.load(sys.stdin)
 os.umask(0o077)
@@ -62,19 +92,25 @@ with zipfile.ZipFile(sys.argv[1], 'w', compression=zipfile.ZIP_DEFLATED) as z:
         z.writestr(file, (b'x' + data[1:]) if file == change.get('modified') else data)
     for file in change.get('directories', []):
         z.writestr(file + '/', b'')
-`, archive], { cwd: root, input: JSON.stringify([paths, change]), encoding: 'utf8', timeout: 5000 });
+`,
+        archive,
+      ],
+      { cwd: root, input: JSON.stringify([paths, change]), encoding: 'utf8', timeout: 5000 },
+    );
     assert.equal(result.status, 0, result.stderr);
+
     return archive;
   };
   const stageReceipt = (item, archive) => {
     mkdir(receipts);
-    const completion = history().completions.find(row => row.nonce === item.nonce);
+    const completion = history().completions.find((row) => row.nonce === item.nonce);
     write(item.receipt, offloadReceipt(completion, sha(fs.readFileSync(archive))));
   };
+
   return { root, stand, history, plan, receipts, staging, entry, old, recent, latest, zip, stageReceipt };
 }
 
-test('plan retains two by publication time, never writes, and excludes migrations / exact recovery payloads', t => {
+test('plan retains two by publication time, never writes, and excludes migrations / exact recovery payloads', (t) => {
   const h = fixture(t);
   const pinned = h.entry(8, 1);
   mkdir(join(h.root, 'scripts'));
@@ -97,29 +133,56 @@ test('plan retains two by publication time, never writes, and excludes migration
   assert(exists(h.old.snapshots) && !exists(h.receipts) && !exists(h.staging));
 });
 
-for (const fault of ['partial', 'directory-only', 'modified', 'duplicate', 'unexpected']) test(`${fault} ZIP leaves the entire batch unchanged`, t => {
-  const h = fixture(t), older = h.entry(10, 1);
-  const files = [...h.old.files, ...older.files];
-  const change = {};
-  if (fault === 'partial') files.pop();
-  if (fault === 'directory-only') {
-    files.splice(h.old.files.length);
-    change.directories = [relative(h.root, older.snapshots)];
-  }
-  if (fault === 'modified') change.modified = files.at(-1);
-  if (fault === 'duplicate') files.push(files.at(-1));
-  if (fault === 'unexpected') files.push(relative(h.root, join(older.snapshots, 'unexpected.sqlite')));
-  if (fault === 'unexpected') write(join(h.root, files.at(-1)), 'extra');
-  const archive = h.zip(files, change);
-  if (fault === 'unexpected') fs.unlinkSync(join(h.root, files.at(-1)));
-  assert.throws(() => h.plan(archive), /SNAPSHOT_ARCHIVE_VERIFICATION_FAILED/);
-  assert(exists(h.old.snapshots) && exists(older.snapshots));
-  assert(!exists(h.receipts) && !exists(h.staging) && !exists(join(h.stand, '.operation.lock')));
-});
+for (const fault of ['partial', 'directory-only', 'modified', 'duplicate', 'unexpected']) {
+  test(`${fault} ZIP leaves the entire batch unchanged`, (t) => {
+    const h = fixture(t),
+      older = h.entry(10, 1);
+    const files = [...h.old.files, ...older.files];
+    const change = {};
 
-test('verified ZIP offloads only complete matching old trees; custody and original records are unchanged', t => {
-  const h = fixture(t), notInZip = h.entry(10, 1);
-  const archived = h.zip([...h.old.files, ...h.recent.files], { directories: [relative(h.root, h.old.snapshots)] });
+    if (fault === 'partial') {
+      files.pop();
+    }
+
+    if (fault === 'directory-only') {
+      files.splice(h.old.files.length);
+      change.directories = [relative(h.root, older.snapshots)];
+    }
+
+    if (fault === 'modified') {
+      change.modified = files.at(-1);
+    }
+
+    if (fault === 'duplicate') {
+      files.push(files.at(-1));
+    }
+
+    if (fault === 'unexpected') {
+      files.push(relative(h.root, join(older.snapshots, 'unexpected.sqlite')));
+    }
+
+    if (fault === 'unexpected') {
+      write(join(h.root, files.at(-1)), 'extra');
+    }
+
+    const archive = h.zip(files, change);
+
+    if (fault === 'unexpected') {
+      fs.unlinkSync(join(h.root, files.at(-1)));
+    }
+
+    assert.throws(() => h.plan(archive), /SNAPSHOT_ARCHIVE_VERIFICATION_FAILED/);
+    assert(exists(h.old.snapshots) && exists(older.snapshots));
+    assert(!exists(h.receipts) && !exists(h.staging) && !exists(join(h.stand, '.operation.lock')));
+  });
+}
+
+test('verified ZIP offloads only complete matching old trees; custody and original records are unchanged', (t) => {
+  const h = fixture(t),
+    notInZip = h.entry(10, 1);
+  const archived = h.zip([...h.old.files, ...h.recent.files], {
+    directories: [relative(h.root, h.old.snapshots)],
+  });
   const complete = fs.readFileSync(h.old.complete);
   const before = h.history();
   const result = h.plan(archived);
@@ -130,14 +193,15 @@ test('verified ZIP offloads only complete matching old trees; custody and origin
   assert.equal(fs.statSync(h.old.receipt).mode & 0o7777, 0o600);
   assert.equal(read(h.old.receipt).archiveSha256, sha(fs.readFileSync(archived)));
   assert.throws(before.verify);
-  const after = h.history(); after.verify();
+  const after = h.history();
+  after.verify();
   assert.deepEqual(after.references, before.references);
   assert.deepEqual(after.allReferences, before.allReferences);
   assert.deepEqual(ids(h.plan().candidates), [notInZip.nonce]);
   assert.deepEqual(h.plan(archived).offloaded, []);
 });
 
-test('without a receipt, or with the wrong receipt, missing snapshots are rejected', t => {
+test('without a receipt, or with the wrong receipt, missing snapshots are rejected', (t) => {
   const h = fixture(t);
   const archive = h.zip(h.old.files);
   h.stageReceipt(h.old, archive);
@@ -153,19 +217,22 @@ test('without a receipt, or with the wrong receipt, missing snapshots are reject
   assert.throws(h.history, /ADAPTER_HISTORY_EVIDENCE_CHANGED/);
 });
 
-test('even a matching receipt cannot remove a hot snapshot', t => {
-  const h = fixture(t), archive = h.zip(h.latest.files);
+test('even a matching receipt cannot remove a hot snapshot', (t) => {
+  const h = fixture(t),
+    archive = h.zip(h.latest.files);
   assert.deepEqual(h.plan(archive).offloaded, []);
   h.stageReceipt(h.latest, archive);
   fs.renameSync(h.latest.snapshots, join(h.root, 'hot-snapshots'));
   assert.throws(h.history, /SNAPSHOT_HOT_COPY_MISSING/);
 });
 
-test('receipt before rename leaves the local tree in use and refuses to replace its archive proof', t => {
-  const h = fixture(t), archive = h.zip(h.old.files);
+test('receipt before rename leaves the local tree in use and refuses to replace its archive proof', (t) => {
+  const h = fixture(t),
+    archive = h.zip(h.old.files);
   h.stageReceipt(h.old, archive);
   h.history().verify();
-  const receipt = read(h.old.receipt), original = fs.readFileSync(archive);
+  const receipt = read(h.old.receipt),
+    original = fs.readFileSync(archive);
   h.zip([...h.old.files].reverse());
   assert.throws(() => h.plan(archive), /SNAPSHOT_OFFLOAD_ARCHIVE_MISMATCH/);
   assert.deepEqual(read(h.old.receipt), receipt);
@@ -175,8 +242,9 @@ test('receipt before rename leaves the local tree in use and refuses to replace 
   assert.deepEqual(read(h.old.receipt), receipt);
 });
 
-test('post-rename staging is retained until reviewed; returning the complete tree restores normal evidence', t => {
-  const h = fixture(t), archive = h.zip(h.old.files);
+test('post-rename staging is retained until reviewed; returning the complete tree restores normal evidence', (t) => {
+  const h = fixture(t),
+    archive = h.zip(h.old.files);
   h.stageReceipt(h.old, archive);
   mkdir(h.staging);
   const staged = join(h.staging, h.old.nonce);
@@ -191,12 +259,16 @@ test('post-rename staging is retained until reviewed; returning the complete tre
   assert.deepEqual(ids(h.plan().candidates), [h.old.nonce]);
 });
 
-test('apply respects the existing operation lock and dry run does not acquire it', t => {
-  const h = fixture(t), archive = h.zip(h.old.files), lock = acquireLock(h.root);
+test('apply respects the existing operation lock and dry run does not acquire it', (t) => {
+  const h = fixture(t),
+    archive = h.zip(h.old.files),
+    lock = acquireLock(h.root);
   try {
     assert.deepEqual(ids(h.plan().candidates), [h.old.nonce]);
     assert.throws(() => h.plan(archive), /operation locked/);
     lock.verify();
     assert(exists(h.old.snapshots) && !exists(h.receipts));
-  } finally { lock.release(); }
+  } finally {
+    lock.release();
+  }
 });

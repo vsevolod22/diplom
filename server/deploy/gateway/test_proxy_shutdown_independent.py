@@ -1,4 +1,5 @@
 """Independent lifecycle tests: no bound listeners, DNS, or real network I/O."""
+
 import os
 import select
 import subprocess
@@ -25,18 +26,25 @@ class ShutdownTests(unittest.TestCase):
     def test_term_and_int_request_bounded_shutdown_and_restore_handlers(self):
         for sig in (proxy.signal.SIGTERM, proxy.signal.SIGINT):
             installed = {}
+
             def install(number, handler):
                 installed[number] = handler
                 return 'old'
-            with self.subTest(signal=sig), patch.object(proxy, 'Server') as factory, \
-                    patch.object(proxy.signal, 'signal', side_effect=install) as signals, \
-                    patch.object(proxy.threading, 'Thread') as thread:
+
+            with (
+                self.subTest(signal=sig),
+                patch.object(proxy, 'Server') as factory,
+                patch.object(proxy.signal, 'signal', side_effect=install) as signals,
+                patch.object(proxy.threading, 'Thread') as thread,
+            ):
                 active = factory.return_value.__enter__.return_value
                 active.finish_shutdown.return_value = True
+
                 # Repeated signals only change a boolean; no signal-handler locks.
                 def start():
                     installed[sig](sig, None)
                     installed[sig](sig, None)
+
                 thread.return_value.start.side_effect = start
                 thread.return_value.is_alive.return_value = False
                 proxy.main([])
@@ -48,12 +56,17 @@ class ShutdownTests(unittest.TestCase):
     def test_cli_unclean_deadline_or_live_listener_is_failure_not_clean_exit(self):
         for clean, alive in ((False, False), (True, True)):
             installed = {}
+
             def install(number, handler):
                 installed[number] = handler
                 return 'old'
-            with self.subTest(clean=clean, alive=alive), patch.object(proxy, 'Server') as factory, \
-                    patch.object(proxy.signal, 'signal', side_effect=install) as signals, \
-                    patch.object(proxy.threading, 'Thread') as thread:
+
+            with (
+                self.subTest(clean=clean, alive=alive),
+                patch.object(proxy, 'Server') as factory,
+                patch.object(proxy.signal, 'signal', side_effect=install) as signals,
+                patch.object(proxy.threading, 'Thread') as thread,
+            ):
                 active = factory.return_value.__enter__.return_value
                 active.finish_shutdown.return_value = clean
                 thread.return_value.start.side_effect = lambda: installed[proxy.signal.SIGINT](0, None)
@@ -64,8 +77,11 @@ class ShutdownTests(unittest.TestCase):
                 self.assertEqual(signals.call_args_list[-1].args, (proxy.signal.SIGINT, 'old'))
 
     def test_listener_death_does_not_claim_requested_shutdown(self):
-        with patch.object(proxy, 'Server') as factory, patch.object(proxy.signal, 'signal') as signals, \
-                patch.object(proxy.threading, 'Thread') as thread:
+        with (
+            patch.object(proxy, 'Server') as factory,
+            patch.object(proxy.signal, 'signal') as signals,
+            patch.object(proxy.threading, 'Thread') as thread,
+        ):
             thread.return_value.is_alive.return_value = False
             with self.assertRaisesRegex(SystemExit, 'listener stopped unexpectedly'):
                 proxy.main([])
@@ -76,22 +92,28 @@ class ShutdownTests(unittest.TestCase):
         active = server()
         entered, closed = threading.Event(), threading.Event()
         request, upstream = Mock(), Mock()
-        request.recv.return_value = b'CONNECT registry-1.docker.io:443 HTTP/1.1\r\nHost: registry-1.docker.io:443\r\n\r\n'
+        request.recv.return_value = (
+            b'CONNECT registry-1.docker.io:443 HTTP/1.1\r\nHost: registry-1.docker.io:443\r\n\r\n'
+        )
         request.shutdown.side_effect = lambda _how: closed.set()
         upstream.shutdown.side_effect = lambda _how: closed.set()
         selector = MagicMock()
+
         def select(timeout):
             self.assertEqual(timeout, 30)
             entered.set()
             if not closed.wait(2):
                 raise AssertionError('shutdown never reached active tunnel')
             raise OSError('synthetic closed selector')
+
         selector.select.side_effect = select
         active.finish_request = lambda req, addr: proxy.Handler(req, addr, active)
         active.shutdown_request = Mock()
         active.handle_error = Mock()
-        with patch.object(proxy, 'dial', return_value=upstream), \
-                patch.object(proxy.selectors, 'DefaultSelector') as factory:
+        with (
+            patch.object(proxy, 'dial', return_value=upstream),
+            patch.object(proxy.selectors, 'DefaultSelector') as factory,
+        ):
             factory.return_value.__enter__.return_value = selector
             active.process_request(request, ('synthetic', 0))
             self.assertTrue(entered.wait(2))
@@ -149,9 +171,13 @@ print('CLEAN', flush=True)
 '''
         for sig in (proxy.signal.SIGTERM, proxy.signal.SIGINT):
             with self.subTest(signal=sig):
-                child = subprocess.Popen([sys.executable, '-B', '-u', '-c', code, os.path.dirname(__file__)],
-                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                         env={'PATH': os.environ.get('PATH', ''), 'PYTHONDONTWRITEBYTECODE': '1'})
+                child = subprocess.Popen(
+                    [sys.executable, '-B', '-u', '-c', code, os.path.dirname(__file__)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    env={'PATH': os.environ.get('PATH', ''), 'PYTHONDONTWRITEBYTECODE': '1'},
+                )
                 try:
                     readable, _, _ = select.select([child.stdout], [], [], 3)
                     self.assertTrue(readable, 'bounded child startup')
@@ -176,8 +202,10 @@ print('CLEAN', flush=True)
         connection = Mock()
         active.track_connection(connection)
         self.assertEqual(active.shutdown_timeout, 5.0)
-        with patch.object(proxy.time, 'monotonic', side_effect=[100.0, 104.0, 105.0]), \
-                patch.object(active._condition, 'wait') as wait:
+        with (
+            patch.object(proxy.time, 'monotonic', side_effect=[100.0, 104.0, 105.0]),
+            patch.object(active._condition, 'wait') as wait,
+        ):
             self.assertFalse(active.finish_shutdown())
             wait.assert_called_once_with(1.0)
         connection.shutdown.assert_called_once_with(proxy.socket.SHUT_RDWR)
@@ -192,7 +220,11 @@ print('CLEAN', flush=True)
         connection.close.assert_called_once_with()
         other = server()
         request = Mock()
-        with patch.object(proxy.socketserver.ThreadingTCPServer, 'process_request', side_effect=RuntimeError('thread start refused')):
+        with patch.object(
+            proxy.socketserver.ThreadingTCPServer,
+            'process_request',
+            side_effect=RuntimeError('thread start refused'),
+        ):
             with self.assertRaisesRegex(RuntimeError, 'thread start refused'):
                 other.process_request(request, ('synthetic', 0))
         self.assertEqual(other._active_handlers, 0)

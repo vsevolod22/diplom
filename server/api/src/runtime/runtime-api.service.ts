@@ -39,6 +39,7 @@ export class RuntimeApiService implements OnModuleDestroy {
   }
   capabilities() {
     const liveCapture = !!this.store && !!this.live?.available();
+
     return {
       schemaVersion: 'runtime-capabilities-v1',
       historicalImport: !!this.store,
@@ -50,9 +51,14 @@ export class RuntimeApiService implements OnModuleDestroy {
   }
   consents(subject: string, body: unknown) {
     const c = exact(body, ['targetId', 'mode', 'confirmed']);
-    if (c.confirmed !== true) fault('NOT_AUTHORIZED', 403);
+
+    if (c.confirmed !== true) {
+      fault('NOT_AUTHORIZED', 403);
+    }
+
     const mode = one(c.mode, ['imported-historical', 'broker-capture']);
     const a = this.database().consent(subject, str(c.targetId, ID), mode);
+
     return {
       consentId: a.consentId,
       nonce: a.nonce,
@@ -64,6 +70,7 @@ export class RuntimeApiService implements OnModuleDestroy {
   }
   async revoke(subject: string, id: string) {
     const result = this.database().revoke(subject, str(id, ID));
+
     if (result.changed && this.live) {
       try {
         await this.live.revoke(result.fence);
@@ -71,6 +78,7 @@ export class RuntimeApiService implements OnModuleDestroy {
         fault('INDETERMINATE', 503);
       }
     }
+
     return { revoked: true, changed: result.changed };
   }
   private schedule(
@@ -124,17 +132,32 @@ export class RuntimeApiService implements OnModuleDestroy {
     const envelope = exact(b.package, ['payload', 'hash', 'signature']);
     str(envelope.hash, HEX);
     str(envelope.signature, /^[A-Za-z0-9_-]{86}$/);
-    if (digest(closed, 'runtime-import-v1') !== envelope.hash) fault('INVALID_RUNTIME_INPUT');
-    if (closed.subject !== subject) fault('NOT_AUTHORIZED', 403);
+
+    if (digest(closed, 'runtime-import-v1') !== envelope.hash) {
+      fault('INVALID_RUNTIME_INPUT');
+    }
+
+    if (closed.subject !== subject) {
+      fault('NOT_AUTHORIZED', 403);
+    }
+
     const prior = store.replay(subject, key, digest(closed, 'runtime-import-intent-v1'));
-    if (prior) return { captureId: prior.captureId, created: false };
+
+    if (prior) {
+      return { captureId: prior.captureId, created: false };
+    }
+
     const a = store.authority(subject, str(p.consentId, ID), 'imported-historical', true);
     const enrollment = store.enrollment(subject, a.target.targetId)!;
     const checked = verifyImport(b.package, enrollment, a, store.clock());
     const result = store.begin(subject, key, checked.fingerprint, a.consentId, 'imported-historical');
-    if (result.created)
+
+    if (result.created) {
       this.schedule(result.captureId, subject, result.attempt, async (signal) => {
-        if (signal.aborted) return;
+        if (signal.aborted) {
+          return;
+        }
+
         store.commit(
           subject,
           result.captureId,
@@ -144,6 +167,8 @@ export class RuntimeApiService implements OnModuleDestroy {
           checked.payload.nonce,
         );
       });
+    }
+
     return { captureId: result.captureId, created: result.created };
   }
   capture(subject: string, body: unknown): { captureId: string; created: boolean } {
@@ -154,12 +179,24 @@ export class RuntimeApiService implements OnModuleDestroy {
       key = str(b.idempotencyKey, ID);
     const fingerprint = digest({ targetId, consentId, mode: 'broker-capture' }, 'runtime-live-intent-v1');
     const prior = store.replay(subject, key, fingerprint);
-    if (prior) return { captureId: prior.captureId, created: false };
+
+    if (prior) {
+      return { captureId: prior.captureId, created: false };
+    }
+
     const a = store.authority(subject, consentId, 'broker-capture', true);
-    if (a.target.targetId !== targetId) fault('NOT_AUTHORIZED', 403);
-    if (!this.live?.available()) fault('QUALIFICATION_MISSING', 403);
+
+    if (a.target.targetId !== targetId) {
+      fault('NOT_AUTHORIZED', 403);
+    }
+
+    if (!this.live?.available()) {
+      fault('QUALIFICATION_MISSING', 403);
+    }
+
     const result = store.begin(subject, key, fingerprint, a.consentId, 'broker-capture');
-    if (result.created)
+
+    if (result.created) {
       this.schedule(result.captureId, subject, result.attempt, async (signal) => {
         const port = this.live!;
         const permitted = () =>
@@ -167,6 +204,7 @@ export class RuntimeApiService implements OnModuleDestroy {
           (() => {
             try {
               store.authority(subject, a.consentId, 'broker-capture');
+
               return true;
             } catch {
               return false;
@@ -179,12 +217,16 @@ export class RuntimeApiService implements OnModuleDestroy {
           (evidence: Capture) => store.commit(subject, result.captureId, result.attempt, evidence, null),
         );
       });
+    }
+
     return { captureId: result.captureId, created: result.created };
   }
   async cancel(subject: string, id: string) {
     const result = this.database().cancel(subject, str(id, ID));
+
     if (result.changed) {
       this.active.get(id)?.abort();
+
       if (this.live && result.fence) {
         try {
           await this.live.revoke(result.fence);
@@ -193,6 +235,7 @@ export class RuntimeApiService implements OnModuleDestroy {
         }
       }
     }
+
     return { changed: result.changed, cancelled: result.cancelled, state: result.state };
   }
   async imageLink(subject: string, id: string, body: unknown) {
@@ -200,22 +243,42 @@ export class RuntimeApiService implements OnModuleDestroy {
     const store = this.database();
     const r = store.read(subject, str(id, ID));
     const imageScanId = str(b.imageScanId, /^[a-f0-9-]{36}$/);
-    if (r.state !== 'completed' || !r.evidence?.imageConfigDigest) fault('IMAGE_LINK_UNAVAILABLE', 409);
+
+    if (r.state !== 'completed' || !r.evidence?.imageConfigDigest) {
+      fault('IMAGE_LINK_UNAVAILABLE', 409);
+    }
+
     const prior = r.links.find((l) => l.imageScanId === imageScanId);
-    if (prior) return prior;
-    if (r.links.length >= 8) fault('RUNTIME_CAPACITY', 429);
+
+    if (prior) {
+      return prior;
+    }
+
+    if (r.links.length >= 8) {
+      fault('RUNTIME_CAPACITY', 429);
+    }
+
     const key = canonical([subject, id, imageScanId]);
     const running = this.links.get(key);
-    if (running) return running.result;
-    if (this.links.size >= 2 || [...this.links.values()].some((l) => l.subject === subject))
+
+    if (running) {
+      return running.result;
+    }
+
+    if (this.links.size >= 2 || [...this.links.values()].some((l) => l.subject === subject)) {
       fault('RUNTIME_CAPACITY', 429);
+    }
+
     store.admit(subject);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const work = Promise.resolve()
       .then(() => this.images.resolve(subject, imageScanId, r.evidence!, controller.signal))
       .then((association) => {
-        if (controller.signal.aborted) fault('IMAGE_LINK_UNAVAILABLE', 409);
+        if (controller.signal.aborted) {
+          fault('IMAGE_LINK_UNAVAILABLE', 409);
+        }
+
         return store.associate(subject, id, association);
       })
       .finally(() => {
@@ -233,10 +296,15 @@ export class RuntimeApiService implements OnModuleDestroy {
       }),
     ]);
     this.links.set(key, { subject, controller, result });
+
     return result;
   }
   onModuleDestroy(): void {
-    for (const a of this.active.values()) a.abort();
-    for (const l of this.links.values()) l.controller.abort();
+    for (const a of this.active.values()) {
+      a.abort();
+    }
+    for (const l of this.links.values()) {
+      l.controller.abort();
+    }
   }
 }

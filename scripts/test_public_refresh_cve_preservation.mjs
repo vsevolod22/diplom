@@ -26,6 +26,7 @@ function snapshots(t) {
     snapshot: async () => {
       const auth = new Database(paths.auth, { readonly: true, fileMustExist: true }),
         ledger = new Database(paths.ledger, { readonly: true, fileMustExist: true });
+
       return {
         auth,
         ledger,
@@ -42,6 +43,7 @@ function snapshots(t) {
     db.exec(sql);
     db.close();
   };
+
   return { capture, context, change, paths, closes: () => closes };
 }
 
@@ -72,6 +74,7 @@ for (const [role, sql] of [
     await assert.rejects(guard.verify({ ...f.context, phase: 'before-api' }), (error) => {
       assert.equal(error.message, 'PUBLIC CVE preservation refused; details withheld.');
       assert.equal(error.cause, undefined);
+
       return true;
     });
     assert.equal(f.closes(), 2);
@@ -112,6 +115,7 @@ test('concrete data comparator integrates into offline public workflow, not a tr
     snapshot: async () => {
       const auth = new Database(data.paths.auth, { readonly: true }),
         ledger = new Database(data.paths.ledger, { readonly: true });
+
       return {
         auth,
         ledger,

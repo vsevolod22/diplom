@@ -10,7 +10,9 @@ const bySeverity = (a: VulnRow, b: VulnRow) =>
 type PriorityFinding = { key: string; row: VulnRow; before?: VulnRow };
 
 export function summarizeCveChanges({ delta, excluded }: ReturnType<typeof compareVulnerabilities>) {
-  if (!delta) return null;
+  if (!delta) {
+    return null;
+  }
 
   const counts = severityLevels.map((severity) => ({ severity, A: 0, B: 0 }));
   const count = (row: VulnRow, side: 'A' | 'B') => {
@@ -21,8 +23,12 @@ export function summarizeCveChanges({ delta, excluded }: ReturnType<typeof compa
   const priorities: PriorityFinding[] = added.filter(({ row }) => isHigh(row));
   let unrankedIncreases = 0;
 
-  for (const { row } of added) count(row, 'B');
-  for (const { row } of removed) count(row, 'A');
+  for (const { row } of added) {
+    count(row, 'B');
+  }
+  for (const { row } of removed) {
+    count(row, 'A');
+  }
   for (const { before, after } of delta.unchanged) {
     count(before, 'A');
     count(after, 'B');
@@ -30,9 +36,13 @@ export function summarizeCveChanges({ delta, excluded }: ReturnType<typeof compa
   for (const { key, before, after } of delta.changed) {
     count(before, 'A');
     count(after, 'B');
-    if (!isHigh(after) || bySeverity(after, before) >= 0) continue;
+
+    if (!isHigh(after) || bySeverity(after, before) >= 0) {
+      continue;
+    }
 
     const sources = compareSeverityEvidence(before.severityEvidence, after.severityEvidence).sources;
+
     if (
       before.severity === 'UNKNOWN' ||
       sources !== 'same' ||
@@ -42,11 +52,16 @@ export function summarizeCveChanges({ delta, excluded }: ReturnType<typeof compa
       unrankedIncreases++;
       continue;
     }
+
     priorities.push({ key, row: after, before });
   }
   for (const { before, after } of delta.ambiguous) {
-    for (const row of before) count(row, 'A');
-    for (const row of after) count(row, 'B');
+    for (const row of before) {
+      count(row, 'A');
+    }
+    for (const row of after) {
+      count(row, 'B');
+    }
   }
 
   return {
@@ -61,9 +76,12 @@ export function summarizeCveChanges({ delta, excluded }: ReturnType<typeof compa
 }
 
 export function summarizeInventoryChanges({ delta }: ReturnType<typeof compareInventories>) {
-  if (!delta) return null;
+  if (!delta) {
+    return null;
+  }
 
   const paired = delta.changed.length + delta.unchanged.length;
+
   return {
     before: delta.ambiguous.reduce(
       (count, item) => count + item.before.length,

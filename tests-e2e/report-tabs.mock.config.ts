@@ -10,7 +10,10 @@ export default defineConfig({
   outputDir: '../test-results/report-tabs-mock',
   workers: 1,
   use: {
-    baseURL, channel: 'chrome', serviceWorkers: 'block', reducedMotion: 'reduce',
+    baseURL,
+    channel: 'chrome',
+    serviceWorkers: 'block',
+    reducedMotion: 'reduce',
     storageState: acceptedSiteAgreement(baseURL),
   },
   webServer: {

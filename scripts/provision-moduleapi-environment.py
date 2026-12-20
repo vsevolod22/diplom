@@ -18,6 +18,7 @@ in Compose environment/env_file. Any future API-only transfer/bootstrap requires
 separately reviewed integration. No provider calls, billing/consent changes,
 privacy guarantees, model equivalence or generation success are established.
 """
+
 import getpass
 import os
 from pathlib import Path
@@ -36,8 +37,7 @@ REFUSED = 'ModuleAPI ENV provisioning refused; no secret output. Check terminal,
 
 
 def provision():
-    if (sys.gettrace() is not None or sys.getprofile() is not None
-            or sys.flags.debug or sys.flags.inspect):
+    if sys.gettrace() is not None or sys.getprofile() is not None or sys.flags.debug or sys.flags.inspect:
         raise ValueError('debugging refused')
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise ValueError('interactive terminal required')
@@ -58,8 +58,7 @@ def provision():
     payload = None
     try:
         info = os.fstat(home_fd)
-        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
-                or info.st_mode & 0o022):
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
             raise ValueError('unsafe home')
         try:
             os.mkdir(DIRECTORY, mode=0o700, dir_fd=home_fd)
@@ -67,8 +66,11 @@ def provision():
             pass
         directory_fd = os.open(DIRECTORY, directory_flags, dir_fd=home_fd)
         info = os.fstat(directory_fd)
-        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
-                or stat.S_IMODE(info.st_mode) != 0o700):
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700
+        ):
             raise ValueError('unsafe directory')
         # Inspect metadata only; even dangling symlinks/FIFOs count as occupied.
         try:
@@ -84,12 +86,17 @@ def provision():
             raise ValueError('invalid credential')
         payload = bytearray((PREFIX + key + '\n').encode('ascii'))
         del key
-        file_fd = os.open(FILENAME, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                          0o600, dir_fd=directory_fd)
+        file_fd = os.open(
+            FILENAME, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd
+        )
         created = True
         info = os.fstat(file_fd)
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+        ):
             raise ValueError('unsafe file')
         written = 0
         while written < len(payload):
@@ -127,7 +134,9 @@ def main(argv=None):
     except BaseException:
         print(REFUSED, file=sys.stderr)
         return 1
-    print('Created ~/.diplom-moduleapi/server.env (0600). ModuleAPI remains disabled; no deployment performed.')
+    print(
+        'Created ~/.diplom-moduleapi/server.env (0600). ModuleAPI remains disabled; no deployment performed.'
+    )
     return 0
 
 

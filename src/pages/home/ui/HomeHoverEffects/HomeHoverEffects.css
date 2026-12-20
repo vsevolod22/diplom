@@ -71,7 +71,9 @@
       display: block;
       border: 2px solid transparent;
       border-radius: 50%;
-      mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0);
+      mask:
+        linear-gradient(#000 0 0) padding-box,
+        linear-gradient(#000 0 0);
       mask-composite: exclude;
       opacity: 0;
       pointer-events: none;

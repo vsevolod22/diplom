@@ -1,5 +1,5 @@
 import { ThemeToggle } from '@/shared/ui/ThemeToggle';
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { usePasswordResetReadiness } from '@/features/auth/model/usePasswordResetReadiness';
@@ -8,7 +8,6 @@ import {
   confirmPasswordReset,
   EMAIL_HINT,
   normalizeAuthEmail,
-  PASSWORD_HINT,
   requestPasswordReset,
   securityErrorMessage,
   shouldRecheckSession,
@@ -25,6 +24,12 @@ import { EmailField } from '@/shared/ui/fields/EmailField';
 import { NewPasswordField } from '@/shared/ui/fields/NewPasswordField';
 import { Button } from '@/shared/ui/actions/Button';
 import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
+import { isSameTabLinkClick } from '@/shared/ui/navigation/agreementNavigation';
+import { bindGuestEmail, guestEmail, rememberGuestEmail, updateLinkedEmail } from './guestEmail';
+import { useRateLimitWait, type RateLimitWait } from '@/features/auth/model/useRateLimitWait';
+import { passwordLength } from './passwordGuidance';
+import { PasswordLengthFeedback } from './ui/PasswordLengthFeedback/PasswordLengthFeedback';
+import { PasswordChangeDialog } from './ui/PasswordChangeDialog/PasswordChangeDialog';
 import './demo-auth.css';
 
 type Mode = 'request' | 'confirm';
@@ -49,15 +54,27 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   const signInLink = useRef<HTMLAnchorElement>(null);
   const receipt = useRef<HTMLParagraphElement>(null);
   const [hasToken, setHasToken] = useState(false);
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() =>
+    mode === 'request' ? guestEmail(client, 'recovery', location.key) : '',
+  );
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [fieldError, setFieldError] = useState<FieldError | null>(null);
+  const [passwordBlurred, setPasswordBlurred] = useState(false);
+  const [confirmForm, setConfirmForm] = useState<HTMLFormElement | null>(null);
   const [finished, setFinished] = useState(false);
+  const [rateLimit, setRateLimit] = useState<RateLimitWait | null>(null);
+  const rateLimitWait = useRateLimitWait(rateLimit, busy);
+  useLayoutEffect(() => {
+    if (mode === 'request') {
+      bindGuestEmail(client, 'recovery', location.key);
+    }
+  }, [client, location.key, mode]);
   useLayoutEffect(() => {
     mounted.current = true;
+
     return () => {
       mounted.current = false;
       operation.current = null;
@@ -66,8 +83,10 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   useLayoutEffect(() => {
     if (!location.hash && !location.search && scrubbing.current) {
       scrubbing.current = false;
+
       return;
     }
+
     // Neither query tokens nor extra fragment fields are accepted. Never echo the input.
     const candidate =
       mode === 'confirm' && !location.search && /^#token=[A-Za-z0-9_-]{43}$/.test(location.hash)
@@ -79,10 +98,14 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
     submitFocus.current = null;
     setBusy(false);
     setPassword('');
+    setConfirmForm(null);
     setConfirmation('');
     setError('');
     setFieldError(null);
+    setPasswordBlurred(false);
     setFinished(false);
+    setRateLimit(null);
+
     if (location.hash || location.search) {
       scrubbing.current = true;
       navigate(location.pathname, { replace: true, state: { returnTo } });
@@ -95,32 +118,46 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   const readiness = usePasswordResetReadiness({ active: showAvailability, busy });
   const checkingAvailability = showAvailability && (readiness.isPending || readiness.isFetching);
   const ready = readiness.isSuccess && !readiness.isFetching && readiness.data.available;
-  let availabilityError = '';
+  // Availability is a status with a manual check action, never a false send error before submission.
+  let availabilityIssue: string | null = null;
+
   if (showAvailability && !checkingAvailability) {
-    if (readiness.isError) availabilityError = 'Не удалось проверить доступность восстановления.';
-    else if (readiness.data?.available === false) {
-      availabilityError =
+    if (readiness.isError) {
+      availabilityIssue = 'Не удалось проверить доступность восстановления.';
+    } else if (readiness.data?.available === false) {
+      availabilityIssue =
         readiness.data.reason === 'AUTH_UNAVAILABLE'
           ? 'Сервис аккаунтов временно недоступен.'
           : 'Отправка писем для восстановления недоступна.';
-      if (mode === 'request') availabilityError += ' Письмо не отправлено.';
     }
   }
-  useErrorToast(error || (busy ? null : availabilityError));
 
+  const showAvailabilityBlock = showAvailability && Boolean(checkingAvailability || availabilityIssue);
+  useErrorToast(error && !rateLimit ? error : null);
   useLayoutEffect(() => {
-    if (!fieldError) return;
+    if (!fieldError) {
+      return;
+    }
+
     const field = fieldError.field === 'confirmation' ? confirmationField : firstField;
     field.current?.focus();
   }, [fieldError]);
 
   useLayoutEffect(() => {
     const trigger = submitFocus.current;
-    if (!trigger) return;
+
+    if (!trigger) {
+      return;
+    }
+
     if (!busy) {
       submitFocus.current = null;
+
       // Only hand off when the control has gone away or become unavailable, and focus has not moved.
-      if (document.activeElement !== trigger && document.activeElement !== document.body) return;
+      if (document.activeElement !== trigger && document.activeElement !== document.body) {
+        return;
+      }
+
       const target = accepted
         ? receipt.current
         : needsResetLink
@@ -129,6 +166,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
             ? signInLink.current
             : null;
       target?.focus();
+
       return;
     }
 
@@ -136,11 +174,14 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
       submitFocus.current = null;
     };
     const onFocus = (event: FocusEvent) => {
-      if (event.target !== trigger) release();
+      if (event.target !== trigger) {
+        release();
+      }
     };
     document.addEventListener('focusin', onFocus, true);
     document.addEventListener('pointerdown', release, true);
     window.addEventListener('blur', release);
+
     return () => {
       document.removeEventListener('focusin', onFocus, true);
       document.removeEventListener('pointerdown', release, true);
@@ -153,31 +194,63 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
     setFieldError({ field, message });
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!ready || operation.current || !mounted.current || finished) return;
-    if (mode === 'request' && (firstField.current?.validity.typeMismatch || !normalizeAuthEmail(email))) {
-      showFieldError('email', EMAIL_HINT);
+  const length = passwordLength(password);
+
+  async function submit(form: HTMLFormElement, confirmed = false) {
+    if (!ready || operation.current || !mounted.current || finished) {
       return;
     }
+
+    if (rateLimit && rateLimit.retryAt > Date.now()) {
+      rateLimitWait.showWaitToast();
+
+      return;
+    }
+
+    if (rateLimit) {
+      setRateLimit(null);
+    }
+
+    if (mode === 'request' && (firstField.current?.validity.typeMismatch || !normalizeAuthEmail(email))) {
+      showFieldError('email', EMAIL_HINT);
+
+      return;
+    }
+
     if (mode === 'confirm') {
-      if (!secret.current) return;
-      if (!validAuthPassword(password)) {
-        showFieldError('password', PASSWORD_HINT);
+      if (!secret.current) {
         return;
       }
+
+      if (length.error) {
+        showFieldError('password', length.error);
+
+        return;
+      }
+
       if (password !== confirmation) {
         showFieldError('confirmation', 'Пароль и его повтор не совпадают.');
+
+        return;
+      }
+
+      if (!confirmed) {
+        setConfirmForm(form);
+
         return;
       }
     }
+
     const token = Symbol();
     operation.current = token;
     const current = () => mounted.current && operation.current === token;
     const initial = scanSession();
     const active = document.activeElement;
-    submitFocus.current =
-      active instanceof HTMLElement && event.currentTarget.contains(active) ? active : null;
+    submitFocus.current = confirmed
+      ? form.querySelector<HTMLButtonElement>('button[type="submit"]')
+      : active instanceof HTMLElement && form.contains(active)
+        ? active
+        : null;
     setBusy(true);
     setError('');
     setFieldError(null);
@@ -185,11 +258,17 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
     try {
       if (mode === 'request') {
         await requestPasswordReset(email);
-        if (current()) setFinished(true);
+
+        if (current()) {
+          setFinished(true);
+        }
+
         return;
       }
+
       await confirmPasswordReset(secret.current, password);
       completed = true;
+
       if (current()) {
         setFinished(true);
         secret.current = '';
@@ -197,10 +276,12 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
         setPassword('');
         setConfirmation('');
       }
+
       const invalidated =
         current() && scanSession().generation === initial.generation
           ? await invalidateConfirmedBrowserSession(client)
           : false;
+
       if (current() && invalidated) {
         navigate('/login', {
           replace: true,
@@ -214,23 +295,40 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
         await revalidateBrowserSession(client);
       }
     } catch (reason) {
-      if (!completed && mode === 'confirm' && shouldRecheckSession(reason)) {
-        try {
-          await revalidateBrowserSession(client);
-        } catch {
-          // Keep the specific reset error.
-        }
-      }
+      const code = reason instanceof AuthSecurityError ? reason.code : 'UNKNOWN';
+
       if (current() && !completed) {
-        if (reason instanceof AuthSecurityError && reason.code === 'INVALID_RESET_TOKEN') {
+        if (code === 'INVALID_RESET_TOKEN') {
           secret.current = '';
           setHasToken(false);
+          setPassword('');
+          setConfirmation('');
         }
-        setError(securityErrorMessage(reason));
-        if (reason instanceof AuthSecurityError && reason.code === 'PASSWORD_RESET_UNAVAILABLE') {
-          // Recheck the read-only capability before another explicit submission.
-          await readiness.refetch({ cancelRefetch: false });
+
+        const message = securityErrorMessage(reason);
+
+        if (code !== 'RATE_LIMITED') {
+          setError(mode === 'confirm' && code !== 'UNKNOWN' ? `Пароль не сохранён. ${message}` : message);
         }
+
+        if (reason instanceof AuthSecurityError && reason.code === 'RATE_LIMITED') {
+          const now = Date.now();
+          setRateLimit(
+            reason.retryAt !== null
+              ? { retryAt: Math.max(now, reason.retryAt), deadlineKnown: true }
+              : { retryAt: now + 60_000, deadlineKnown: false },
+          );
+        }
+      }
+
+      if (!completed) {
+        // These are independent read-only checks; render the submission outcome while they run.
+        await Promise.allSettled([
+          mode === 'confirm' && shouldRecheckSession(reason) ? revalidateBrowserSession(client) : undefined,
+          current() && code === 'PASSWORD_RESET_UNAVAILABLE'
+            ? readiness.refetch({ cancelRefetch: false })
+            : undefined,
+        ]);
       }
     } finally {
       if (current()) {
@@ -241,7 +339,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
   }
 
   const invalidEmail = ready && fieldError?.field === 'email';
-  const invalidPassword = ready && fieldError?.field === 'password';
+  const passwordError = passwordBlurred || fieldError?.field === 'password' ? length.error : '';
   const invalidConfirmation = ready && fieldError?.field === 'confirmation';
 
   return (
@@ -255,10 +353,29 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
         </header>
         <section className="demo-auth__panel demo-auth__recovery" aria-labelledby="recovery-title">
           <h1 id="recovery-title">{mode === 'request' ? 'Восстановить доступ' : 'Задать новый пароль'}</h1>
-          {checkingAvailability ? (
-            <p role="status" className="demo-auth__hint">
-              Проверяем восстановление…
-            </p>
+          {showAvailabilityBlock ? (
+            <div id="recovery-availability" className="demo-auth__availability">
+              {availabilityIssue ? (
+                <p role="status">{availabilityIssue}</p>
+              ) : (
+                <p role="status" className="demo-auth__hint">
+                  Проверяем восстановление…
+                </p>
+              )}
+              <Button
+                type="button"
+                variant="account-secondary"
+                className="demo-auth__availability-check"
+                aria-disabled={checkingAvailability || busy || undefined}
+                onClick={() => {
+                  if (!checkingAvailability && !busy) {
+                    void readiness.refetch({ cancelRefetch: false });
+                  }
+                }}
+              >
+                Проверить доступность
+              </Button>
+            </div>
           ) : null}
           {needsResetLink ? (
             <>
@@ -272,7 +389,11 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
             </>
           ) : null}
           <p aria-live="polite" className="sr-only">
-            {busy ? (mode === 'request' ? 'Запрашиваем восстановление…' : 'Сохраняем новый пароль…') : ''}
+            {busy && !error
+              ? mode === 'request'
+                ? 'Запрашиваем восстановление…'
+                : 'Сохраняем новый пароль…'
+              : ''}
           </p>
           {accepted ? (
             <p ref={receipt} tabIndex={-1} role="status">
@@ -283,9 +404,11 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
           ) : !needsResetLink && !finished ? (
             <form
               noValidate
-              onSubmit={submit}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submit(event.currentTarget);
+              }}
               aria-busy={busy}
-              aria-describedby={mode === 'confirm' ? 'recovery-help' : undefined}
             >
               <fieldset disabled={!ready}>
                 <legend className="sr-only">
@@ -301,13 +424,22 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
                       spellCheck={false}
                       readOnly={busy}
                       aria-invalid={invalidEmail || undefined}
-                      aria-describedby={invalidEmail ? 'recovery-email-error' : 'recovery-help'}
+                      aria-describedby={
+                        invalidEmail
+                          ? 'recovery-email-error'
+                          : availabilityIssue
+                            ? 'recovery-availability'
+                            : 'recovery-help'
+                      }
                       value={email}
                       onChange={(event) => {
                         const { value, validity } = event.currentTarget;
                         setEmail(value);
-                        if (invalidEmail && !validity.typeMismatch && normalizeAuthEmail(value))
+                        updateLinkedEmail(client, 'recovery', location.key, value);
+
+                        if (invalidEmail && !validity.typeMismatch && normalizeAuthEmail(value)) {
                           setFieldError(null);
+                        }
                       }}
                     />
                     {invalidEmail ? (
@@ -315,9 +447,11 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
                         {fieldError.message}
                       </p>
                     ) : null}
-                    <p id="recovery-help" className="demo-auth__hint">
-                      {EMAIL_ACCESS_HINT}
-                    </p>
+                    {!availabilityIssue ? (
+                      <p id="recovery-help" className="demo-auth__hint">
+                        {EMAIL_ACCESS_HINT}
+                      </p>
+                    ) : null}
                   </>
                 ) : (
                   <>
@@ -327,27 +461,33 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
                       label="Новый пароль"
                       name="newPassword"
                       readOnly={busy}
-                      aria-invalid={invalidPassword || undefined}
-                      aria-describedby={
-                        invalidPassword ? 'recovery-password-error' : 'recovery-password-hint'
-                      }
+                      aria-invalid={Boolean(passwordError) || undefined}
+                      aria-describedby={passwordError ? 'recovery-password-error' : undefined}
                       value={password}
+                      onBlur={() => {
+                        if (password) {
+                          setPasswordBlurred(true);
+                        }
+                      }}
                       onChange={(event) => {
                         const { value } = event.currentTarget;
                         setPassword(value);
-                        if (invalidPassword && validAuthPassword(value)) setFieldError(null);
-                        if (invalidConfirmation && value === confirmation) setFieldError(null);
+                        setPasswordBlurred(false);
+
+                        if (fieldError?.field === 'password' && validAuthPassword(value)) {
+                          setFieldError(null);
+                        }
+
+                        if (invalidConfirmation && value === confirmation) {
+                          setFieldError(null);
+                        }
                       }}
                     />
-                    {invalidPassword ? (
-                      <p id="recovery-password-error" role="alert" className="demo-auth__error">
-                        {fieldError.message}
-                      </p>
-                    ) : (
-                      <p id="recovery-password-hint" className="demo-auth__hint">
-                        {PASSWORD_HINT}
-                      </p>
-                    )}
+                    <PasswordLengthFeedback
+                      id="recovery-password"
+                      invalid={Boolean(password && length.error)}
+                      error={passwordError}
+                    />
                     <NewPasswordField
                       ref={confirmationField}
                       id="recovery-confirmation"
@@ -360,7 +500,10 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
                       onChange={(event) => {
                         const { value } = event.currentTarget;
                         setConfirmation(value);
-                        if (invalidConfirmation && value === password) setFieldError(null);
+
+                        if (invalidConfirmation && value === password) {
+                          setFieldError(null);
+                        }
                       }}
                     />
                     {invalidConfirmation ? (
@@ -374,19 +517,27 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
                   {mode === 'request' ? 'Запросить восстановление' : 'Сохранить новый пароль'}
                 </Button>
               </fieldset>
-              {mode === 'confirm' ? (
-                <details className="demo-auth__action-help">
-                  <summary>Что произойдёт</summary>
-                  <p id="recovery-help">
-                    Все сеансы аккаунта завершатся. В этом браузере будет выполнен выход, даже если
-                    открыт другой аккаунт.
-                  </p>
-                </details>
-              ) : null}
             </form>
           ) : null}
+          {confirmForm && mode === 'confirm' && hasToken && !finished ? (
+            <PasswordChangeDialog
+              form={confirmForm}
+              recovery
+              onCancel={() => setConfirmForm(null)}
+              onConfirm={() => void submit(confirmForm, true)}
+            />
+          ) : null}
           <p>
-            <Link ref={signInLink} to="/login" state={{ returnTo }}>
+            <Link
+              ref={signInLink}
+              to="/login"
+              state={{ returnTo }}
+              onClick={(event) => {
+                if (mode === 'request' && isSameTabLinkClick(event)) {
+                  rememberGuestEmail(client, 'recovery', location.key, email, 'login');
+                }
+              }}
+            >
               Вернуться ко входу
             </Link>
           </p>

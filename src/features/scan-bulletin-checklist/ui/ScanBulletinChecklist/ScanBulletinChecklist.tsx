@@ -1,5 +1,8 @@
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
+import { CheckCircle2, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { toast } from 'sonner';
+import { scanSession } from '@/shared/api/auth/scanSession';
 import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { Button } from '@/shared/ui/actions/Button';
 import '@/shared/ui/dialogs/scan-info-dialog.css';
@@ -9,12 +12,16 @@ import {
   decodeBulletinSheet,
   indexBulletinHistory,
   makeBulletinSheet,
+  mergeBulletinEdits,
   resolveBulletinSource,
+  sameSheet,
+  sameTarget,
   type BulletinDraft,
+  type BulletinEdits,
   type BulletinSheet,
   type BulletinTarget,
 } from '../../scanBulletinChecklistModel';
-import { lookupSavedPackages } from '@/features/saved-package-lookup';
+import { lookupSavedPackages, type PackageSource } from '@/features/saved-package-lookup';
 import { type PackageQuery } from '@/features/saved-package-lookup/query';
 import { BulletinRowEditor, type CheckedRow } from '../ScanBulletinRowEditor/ScanBulletinRowEditor';
 import './scan-bulletin-checklist.css';
@@ -26,21 +33,35 @@ type Props = {
   transport: ScanTransport;
   scope: readonly unknown[];
   draft: BulletinDraft | null;
+  edits?: BulletinEdits | null;
+  onEditsChange?: (edits: BulletinEdits | null) => void;
+  onImported?: () => void;
 };
 
-type LocalSheet = { sheet: BulletinSheet | null; problem?: string };
-type Verification = 'pending' | 'failed' | ReadonlyMap<number, CheckedRow> | null;
+type LocalSheet = { sheet: BulletinSheet | null; problem?: string; malformed?: string };
+type Verification = 'pending' | ReadonlyMap<number, CheckedRow> | null;
+type Conflict = { latest: LocalSheet; rows: number[] };
+const reportKey = (source: PackageSource) => JSON.stringify([source.scanId, source.image, source.platform]);
 
 function readSheet(key: string | null): LocalSheet {
-  if (!key || typeof window === 'undefined') return { sheet: null };
+  if (!key || typeof window === 'undefined') {
+    return { sheet: null };
+  }
+
   try {
     const raw = window.localStorage.getItem(key);
-    if (raw === null) return { sheet: null };
+
+    if (raw === null) {
+      return { sheet: null };
+    }
+
     const sheet = decodeBulletinSheet(raw);
+
     return sheet
       ? { sheet }
       : {
           sheet: null,
+          malformed: raw,
           problem: 'Формат сохранённого листа не распознан. Удалите запись или сохраните новый лист.',
         };
   } catch {
@@ -58,6 +79,14 @@ function PackageLabel({ query }: { query: PackageQuery }) {
       <code>{query.version}</code>
     </p>
   );
+}
+
+function assignmentLabel(target?: BulletinTarget | null) {
+  if (!target) {
+    return 'нет назначения';
+  }
+
+  return `${target.image.split('@')[1]}${target.scanId ? ` · проверка ${target.scanId}` : ' · вручную'}`;
 }
 
 function StorageAction({
@@ -78,11 +107,25 @@ function StorageAction({
   variant?: 'primary' | 'secondary' | 'ghost';
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
+
   return (
     <AlertDialog.Root>
       <AlertDialog.Trigger ref={trigger} asChild>
-        <Button variant={variant} type="button">
-          {label}
+        <Button
+          variant={variant}
+          type="button"
+          className={variant === 'ghost' ? 'scan-bulletin__remove' : undefined}
+          aria-label={variant === 'ghost' ? label : undefined}
+          title={variant === 'ghost' ? label : undefined}
+        >
+          {variant === 'ghost' ? (
+            <Trash2 size={17} aria-hidden="true" />
+          ) : (
+            <>
+              <Save size={16} aria-hidden="true" />
+              {label}
+            </>
+          )}
         </Button>
       </AlertDialog.Trigger>
       <AlertDialog.Portal>
@@ -118,19 +161,27 @@ function StorageAction({
 
 function BulletinSession({
   storageKey,
+  scope,
   demo,
   scans,
   transport,
   draft,
-}: Omit<Props, 'owner' | 'scope'> & { storageKey: string | null }) {
+  edits,
+  onEditsChange,
+  onImported,
+}: Omit<Props, 'owner'> & { storageKey: string | null }) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const request = useRef<AbortController | null>(null);
-  const [local, setLocal] = useState(() => readSheet(storageKey));
-  const [sheet, setSheet] = useState(local.sheet);
+  const [local, setLocal] = useState<LocalSheet>(() =>
+    edits ? { sheet: edits.base } : readSheet(storageKey),
+  );
+  const [sheet, setSheet] = useState(edits?.sheet ?? local.sheet);
   const [revision, setRevision] = useState(0);
   const [handledDraft, setHandledDraft] = useState<BulletinDraft | null>(null);
-  const [feedback, setFeedback] = useState<{ message: string; error?: boolean } | null>(null);
+  const [postponed, setPostponed] = useState<BulletinDraft | null>(null);
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const activeSave = useRef<symbol | null>(null);
   const [verification, setVerification] = useState<Verification>(null);
   const incoming = draft && handledDraft !== draft ? draft : null;
   const preview = useMemo(() => (incoming ? makeBulletinSheet(incoming) : null), [incoming]);
@@ -139,15 +190,17 @@ function BulletinSession({
     () =>
       (sheet?.rows ?? []).map((row) => {
         const candidates = bulletinCandidates(history, row.original);
+
         return { row, candidates, source: resolveBulletinSource(row.target, candidates) };
       }),
     [history, sheet],
   );
   const sources = rows.flatMap(({ source }, index) => (source ? [{ source, index }] : []));
-  const dirty = sheet !== local.sheet;
+  const dirty = !sameSheet(sheet, local.sheet);
   const pending = verification === 'pending';
   const shownResults = rows.map(({ source }, index) => {
     const checked = verification instanceof Map ? verification.get(index) : undefined;
+
     return checked &&
       source &&
       checked.source.scanId === source.scanId &&
@@ -158,12 +211,31 @@ function BulletinSession({
   });
   const verifiedCount = shownResults.filter((row) => row?.result.kind === 'verified').length;
 
+  // A queued lock can outlive the dialog, the current edits or the whole session.
+  useLayoutEffect(
+    () => () => {
+      activeSave.current = null;
+    },
+    [sheet, incoming, transport],
+  );
+
   useLayoutEffect(() => {
-    if (incoming) heading.current?.focus();
+    onEditsChange?.(dirty && sheet && local.sheet ? { base: local.sheet, sheet } : null);
+  }, [dirty, sheet, local.sheet, onEditsChange]);
+
+  const previousDraft = useRef(draft);
+  useLayoutEffect(() => {
+    if (incoming && previousDraft.current !== incoming) {
+      toast.dismiss('bulletin-storage');
+      heading.current?.focus();
+    }
+
+    previousDraft.current = incoming;
   }, [incoming]);
 
   useLayoutEffect(() => {
     setVerification(null);
+
     return () => {
       request.current?.abort();
       request.current = null;
@@ -177,12 +249,38 @@ function BulletinSession({
   }
 
   function editTarget(index: number, target: BulletinTarget | null) {
-    resetVerification();
-    setFeedback(null);
+    if (!sheet) {
+      return;
+    }
+
+    const previous = sheet.rows[index].target;
+
+    if (sameTarget(previous, target)) {
+      return;
+    }
+
+    toast.dismiss('bulletin-storage');
+
+    if (request.current) {
+      resetVerification();
+    } else {
+      setVerification((current) => {
+        if (!(current instanceof Map)) {
+          return null;
+        }
+
+        const remaining = new Map(current);
+        remaining.delete(index);
+
+        return remaining.size ? remaining : null;
+      });
+    }
+
     setSheet((current) => {
-      if (!current) return null;
-      const previous = current.rows[index].target;
-      if (previous?.image === target?.image && previous?.scanId === target?.scanId) return current;
+      if (!current) {
+        return null;
+      }
+
       return {
         ...current,
         rows: current.rows.map((row, position) => (position === index ? { ...row, target } : row)),
@@ -190,76 +288,242 @@ function BulletinSession({
     });
   }
 
-  function save(next: BulletinSheet, imported = false) {
-    try {
-      if (storageKey) window.localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      setFeedback({
-        error: true,
-        message: 'Не удалось сохранить лист в браузере. Данные остались на экране; попробуйте ещё раз.',
-      });
-      return;
-    }
-    if (imported) {
-      resetVerification();
-      setHandledDraft(incoming);
-      setRevision((current) => current + 1);
-    }
-    setLocal({ sheet: next });
-    setSheet(next);
-    setFeedback({
-      message: demo ? 'Лист сохранён до выхода с этой страницы.' : 'Лист сохранён в этом браузере.',
-    });
+  function loadLatest(latest: LocalSheet) {
+    resetVerification();
+    setLocal(latest);
+    setSheet(latest.sheet);
+    setRevision((current) => current + 1);
+    setConflict(null);
   }
 
-  function remove() {
-    try {
-      if (storageKey) window.localStorage.removeItem(storageKey);
-    } catch {
-      setFeedback({
-        error: true,
-        message: 'Не удалось удалить лист из хранилища браузера. Попробуйте ещё раз.',
-      });
-      return;
+  async function save(next: BulletinSheet | null, imported = false, approved?: LocalSheet) {
+    const operation = Symbol();
+    activeSave.current = operation;
+    function commit() {
+      if (activeSave.current !== operation) {
+        return;
+      }
+
+      const session = scanSession();
+
+      if (scope[0] === 'live-scans' && (scope[1] !== session.generation || scope[2] !== session.subject)) {
+        return;
+      }
+
+      const latest = storageKey ? readSheet(storageKey) : local;
+
+      if (latest.problem && latest.malformed === undefined) {
+        toast.error('Не удалось прочитать лист. Повторите попытку.');
+
+        return;
+      }
+
+      let updated = next;
+
+      if (!sameSheet(local.sheet, latest.sheet) || latest.malformed !== local.malformed) {
+        const merge =
+          !imported && next && local.sheet && latest.sheet
+            ? mergeBulletinEdits({ base: local.sheet, sheet: next }, latest.sheet)
+            : null;
+
+        if (!merge || (merge.conflicts.length && !sameSheet(approved?.sheet ?? null, latest.sheet))) {
+          setConflict({ latest, rows: merge?.conflicts ?? [] });
+
+          return;
+        }
+
+        updated = merge.merged;
+      }
+
+      if (storageKey) {
+        if (updated) {
+          window.localStorage.setItem(storageKey, JSON.stringify(updated));
+        } else {
+          window.localStorage.removeItem(storageKey);
+        }
+      }
+
+      if (imported) {
+        setHandledDraft(incoming);
+        onImported?.();
+      }
+
+      if (imported || !updated || !sameSheet(updated, next)) {
+        loadLatest({ sheet: updated });
+      } else {
+        setLocal({ sheet: updated });
+        setSheet(updated);
+        setConflict(null);
+      }
+
+      toast.success(
+        !updated ? 'Лист удалён.' : demo ? 'Лист сохранён до выхода с этой страницы.' : 'Лист сохранён.',
+        { id: 'bulletin-storage' },
+      );
     }
-    resetVerification();
-    setLocal({ sheet: null });
-    setSheet(null);
-    setFeedback({ message: 'Лист удалён.' });
+
+    try {
+      // Serialize the read/compare/write across tabs when Web Locks are available.
+      if (storageKey && navigator.locks) {
+        await navigator.locks.request(storageKey, commit);
+      } else {
+        commit();
+      }
+    } catch {
+      if (activeSave.current === operation) {
+        toast.error(next ? 'Не удалось сохранить лист.' : 'Не удалось удалить лист.');
+      }
+    } finally {
+      if (activeSave.current === operation) {
+        activeSave.current = null;
+      }
+    }
   }
 
   async function recheck() {
-    if (!sheet || !sources.length || request.current) return;
+    if (!sheet || !sources.length || request.current) {
+      return;
+    }
+
     const controller = new AbortController();
     request.current = controller;
     setVerification('pending');
     try {
+      const unique = new Map(sources.map(({ source }) => [reportKey(source), source]));
       const results = await lookupSavedPackages(
         transport,
-        sources.map(({ source }) => source),
+        [...unique.values()],
         sheet.query,
         controller.signal,
       );
-      if (request.current !== controller) return;
+
+      if (request.current !== controller) {
+        return;
+      }
+
+      const byReport = new Map([...unique.keys()].map((key, index) => [key, results[index]]));
       const checked = new Map<number, CheckedRow>();
-      sources.forEach(({ source, index }, position) => {
-        const result = results[position];
-        if (result) checked.set(index, { source, result });
+      sources.forEach(({ source, index }) => {
+        const result = byReport.get(reportKey(source));
+
+        if (result) {
+          checked.set(index, { source, result });
+        }
       });
       setVerification(checked);
     } catch {
-      if (request.current === controller) setVerification('failed');
+      if (request.current === controller) {
+        setVerification(null);
+        toast.error('Не удалось завершить перепроверку. Проверьте доступ к отчётам.');
+      }
     } finally {
-      if (request.current === controller) request.current = null;
+      if (request.current === controller) {
+        request.current = null;
+      }
     }
+  }
+
+  if (!sheet && !incoming && !local.problem) {
+    return null;
   }
 
   return (
     <section className="scan-bulletin" aria-labelledby={`${id}-heading`}>
-      <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>
-        Лист перепроверки пакета
-      </h2>
-      {incoming ? (
+      <header className="scan-bulletin__heading">
+        <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>
+          Лист перепроверки пакета
+        </h2>
+        {sheet || local.problem ? (
+          <StorageAction
+            label="Удалить лист"
+            question="Удалить лист?"
+            description="Запрос и все назначения будут удалены. Сохранённые отчёты не изменятся."
+            confirm="Подтвердить удаление"
+            onConfirm={() => void save(null)}
+            fallback={heading}
+            variant="ghost"
+          />
+        ) : null}
+      </header>
+      {conflict ? (
+        <AlertDialog.Root
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setConflict(null);
+            }
+          }}
+        >
+          <AlertDialog.Portal>
+            <AlertDialog.Overlay className="scan-info-overlay" />
+            <AlertDialog.Content className="scan-info-dialog scan-bulletin-dialog">
+              <AlertDialog.Title className="scan-info-dialog__title">
+                Лист изменён в другой вкладке
+              </AlertDialog.Title>
+              <AlertDialog.Description>
+                {conflict.latest.sheet
+                  ? `Сейчас сохранён ${conflict.latest.sheet.query.name} ${conflict.latest.sheet.query.version}.`
+                  : (conflict.latest.problem ?? 'Лист уже удалён.')}
+                {conflict.rows.length ? ` Конфликт назначений в строках: ${conflict.rows.join(', ')}.` : null}
+                {dirty ? ' При загрузке сохранённой версии ваши правки будут потеряны.' : null}
+              </AlertDialog.Description>
+              {conflict.rows.map((number) => (
+                <div key={number}>
+                  <strong>Строка {number}</strong>
+                  <p>
+                    Сохранено: <code>{assignmentLabel(conflict.latest.sheet?.rows[number - 1].target)}</code>
+                  </p>
+                  <p>
+                    Ваш выбор: <code>{assignmentLabel(sheet?.rows[number - 1].target)}</code>
+                  </p>
+                </div>
+              ))}
+              <div className="scan-bulletin__actions">
+                <AlertDialog.Cancel asChild>
+                  <Button type="button" variant="secondary">
+                    Отмена
+                  </Button>
+                </AlertDialog.Cancel>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    const latest = readSheet(storageKey);
+
+                    if (latest.problem && latest.malformed === undefined) {
+                      toast.error('Не удалось прочитать лист.');
+                    } else {
+                      loadLatest(latest);
+                    }
+                  }}
+                >
+                  Загрузить сохранённую версию
+                </Button>
+                {conflict.rows.length ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => void save(sheet, false, conflict.latest)}
+                  >
+                    Сохранить мои назначения
+                  </Button>
+                ) : null}
+              </div>
+            </AlertDialog.Content>
+          </AlertDialog.Portal>
+        </AlertDialog.Root>
+      ) : null}
+      {incoming && postponed === incoming ? (
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => {
+            setPostponed(null);
+            heading.current?.focus();
+          }}
+        >
+          Открыть черновик: {incoming.query.name} {incoming.query.version}
+        </Button>
+      ) : incoming ? (
         <section className="scan-bulletin__panel" aria-labelledby={`${id}-draft`}>
           <h3 id={`${id}-draft`}>Черновик из проверки состава релиза</h3>
           {preview ? (
@@ -293,8 +557,11 @@ function BulletinSession({
                   type="button"
                   variant="ghost"
                   onClick={(event) => {
-                    if (document.activeElement === event.currentTarget) heading.current?.focus();
-                    setHandledDraft(incoming);
+                    if (document.activeElement === event.currentTarget) {
+                      heading.current?.focus();
+                    }
+
+                    setPostponed(incoming);
                   }}
                 >
                   Отложить черновик
@@ -330,18 +597,22 @@ function BulletinSession({
                 demo={demo}
                 pending={pending}
                 onTarget={(target) => editTarget(index, target)}
-                onEdit={resetVerification}
+                onEdit={() => {
+                  if (pending && source) {
+                    resetVerification();
+                  }
+                }}
               />
             ))}
           </ol>
-          <div className="scan-bulletin__actions">
+          <div className="scan-bulletin__actions scan-bulletin__footer">
             <Button
               type="button"
               aria-disabled={pending || sources.length === 0 || undefined}
               aria-describedby={`${id}-verify-status`}
               onClick={() => void recheck()}
             >
-              Перепроверить SBOM
+              <RefreshCw size={16} aria-hidden="true" /> Перепроверить SBOM
             </Button>
             {dirty ? (
               <StorageAction
@@ -350,53 +621,42 @@ function BulletinSession({
                 description={
                   demo
                     ? 'Назначения сохранятся до выхода с этой страницы. Результаты перепроверки не сохраняются.'
-                    : 'Текущий лист заменит запись в этом браузере. Результаты перепроверки не сохраняются.'
+                    : 'Назначения сохранятся в этом браузере. Результаты перепроверки не сохраняются.'
                 }
                 confirm="Подтвердить сохранение"
                 onConfirm={() => save(sheet)}
                 fallback={heading}
               />
             ) : null}
+            <p id={`${id}-verify-status`} className="scan-bulletin__hint" role="status">
+              {pending ? (
+                'Перепроверяем сохранённые SBOM…'
+              ) : verification ? (
+                verifiedCount === rows.length ? (
+                  <span className="scan-bulletin__verified">
+                    <CheckCircle2 size={16} aria-hidden="true" />
+                    {rows.length === 1 ? 'Состав подтверждён' : 'Состав всех образов подтверждён'}
+                  </span>
+                ) : (
+                  `Подтверждён состав образов: ${verifiedCount} из ${rows.length}.`
+                )
+              ) : !sources.length ? (
+                'Для перепроверки назначьте хотя бы один образ с точным отчётом в загруженной истории.'
+              ) : null}
+            </p>
           </div>
-          <p id={`${id}-verify-status`} className="scan-bulletin__hint" role="status">
-            {pending
-              ? 'Перепроверяем сохранённые SBOM…'
-              : verification === 'failed'
-                ? 'Не удалось завершить перепроверку. Проверьте доступ к отчётам и повторите попытку.'
-                : verification
-                  ? `Подтверждённых SBOM: ${verifiedCount} из ${rows.length}.`
-                  : !sources.length
-                    ? 'Для перепроверки назначьте хотя бы один образ с точным отчётом в загруженной истории.'
-                    : null}
-          </p>
         </section>
-      ) : !incoming ? (
-        <p>Пока нет листа. Передайте точный запрос и исходные образы из проверки состава релиза.</p>
       ) : null}
       {local.problem ? (
         <p className="scan-bulletin__error" role="alert">
           {local.problem}
         </p>
       ) : null}
-      {sheet || local.problem ? (
-        <div className="scan-bulletin__actions">
-          <StorageAction
-            label="Удалить лист"
-            question="Удалить лист?"
-            description="Запрос и все назначения будут удалены. Сохранённые отчёты не изменятся."
-            confirm="Подтвердить удаление"
-            onConfirm={remove}
-            fallback={heading}
-            variant="ghost"
-          />
-        </div>
+      {dirty ? (
+        <p className="scan-bulletin__hint" role="status">
+          Есть несохранённые назначения.
+        </p>
       ) : null}
-      <p
-        className={feedback?.error ? 'scan-bulletin__error' : 'scan-bulletin__hint'}
-        role={feedback?.error ? 'alert' : 'status'}
-      >
-        {feedback?.message ?? (dirty ? 'Есть несохранённые назначения.' : null)}
-      </p>
     </section>
   );
 }
@@ -404,15 +664,21 @@ function BulletinSession({
 export function ScanBulletinChecklist({ owner, scope, demo, draft, ...props }: Props) {
   const key = JSON.stringify([owner, demo, scope]);
   const [delivery, setDelivery] = useState({ key, draft, accepted: true });
+
   if (delivery.key !== key || delivery.draft !== draft) {
     // Do not carry an unconsumed draft across a session change while the parent resets its props.
     setDelivery({ key, draft, accepted: delivery.draft !== draft });
   }
-  if (!owner.trim()) return null;
+
+  if (!owner.trim()) {
+    return null;
+  }
+
   return (
     <BulletinSession
       key={key}
       {...props}
+      scope={scope}
       demo={demo}
       storageKey={demo ? null : bulletinStorageKey(owner)}
       draft={delivery.key === key && delivery.accepted ? draft : null}

@@ -92,7 +92,11 @@ async function mount({
   const { generation } = scanSession();
   const scope = ['live-scans', generation, owner] as const;
   const statusKey = [...scope, 'scan', scanId];
-  if (confirmed) client.setQueryData(statusKey, snapshot);
+
+  if (confirmed) {
+    client.setQueryData(statusKey, snapshot);
+  }
+
   const transport = createAuthorizedScanTransport({
     subject: owner,
     currentSubject: () => (scanSession().generation === generation ? scanSession().subject : null),
@@ -114,11 +118,23 @@ async function mount({
   const getContext = vi.fn(async (): Promise<Response> => json(context));
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(String(input), 'http://localhost');
-    if (init?.method !== 'GET' || !url.pathname.startsWith(`/api/v1/browser/scans/${scanId}/`))
+
+    if (init?.method !== 'GET' || !url.pathname.startsWith(`/api/v1/browser/scans/${scanId}/`)) {
       throw new Error('Unexpected request');
-    if (url.pathname.endsWith('/llm/context')) return getContext();
-    if (url.pathname.endsWith('/llm/summary')) return json(reply);
-    if (url.pathname.endsWith('/vuln')) return url.searchParams.has('view') ? report() : json(page);
+    }
+
+    if (url.pathname.endsWith('/llm/context')) {
+      return getContext();
+    }
+
+    if (url.pathname.endsWith('/llm/summary')) {
+      return json(reply);
+    }
+
+    if (url.pathname.endsWith('/vuln')) {
+      return url.searchParams.has('view') ? report() : json(page);
+    }
+
     throw new Error('Unexpected read');
   });
   vi.stubGlobal('fetch', fetcher);
@@ -132,14 +148,17 @@ async function mount({
   const user = userEvent.setup();
   await user.click(await screen.findByText('Прочитать объяснение и проверить его источники'));
   expect(report).not.toHaveBeenCalled();
+
   return { client, statusKey, report, getContext, full, user, fetcher };
 }
+
 const button = () => screen.getByRole('button', { name: /Сверить с источниками/ });
 function deferredResponse() {
   let resolve!: (value: Response) => void;
   const promise = new Promise<Response>((done) => {
     resolve = done;
   });
+
   return { promise, resolve };
 }
 
@@ -156,6 +175,7 @@ it('verifies a legacy citation by exact finding ID, not prose, image tag or anot
   getContext.mockResolvedValueOnce(json(context)).mockReturnValueOnce(last.promise);
   fetcher.mockClear();
   const toggle = button();
+  expect(toggle).toHaveAccessibleName(/пакет cited-package, абзац 1/);
   toggle.focus();
   await user.keyboard('{Enter}');
   expect(report).toHaveBeenCalledTimes(1);
@@ -187,15 +207,20 @@ it.each(['findingId', 'reusedId', 'assessment', 'snapshot', 'version', 'denied']
   'does not publish unconfirmed evidence: %s',
   async (failure) => {
     const view = await mount();
-    if (failure === 'findingId')
+
+    if (failure === 'findingId') {
       view.report.mockResolvedValueOnce(
         json({ ...view.full, findings: [decoy, { ...cited, findingId: 'other-id' }] }),
       );
-    if (failure === 'reusedId')
+    }
+
+    if (failure === 'reusedId') {
       view.report.mockResolvedValueOnce(
         json({ ...view.full, findings: [decoy, { ...cited, installedVersion: '99.0' }] }),
       );
-    if (failure === 'assessment')
+    }
+
+    if (failure === 'assessment') {
       view.report.mockResolvedValueOnce(
         json({
           ...view.full,
@@ -208,13 +233,22 @@ it.each(['findingId', 'reusedId', 'assessment', 'snapshot', 'version', 'denied']
           ],
         }),
       );
-    if (failure === 'snapshot')
+    }
+
+    if (failure === 'snapshot') {
       view.report.mockResolvedValueOnce(json({ ...view.full, checkedAt: '2026-03-01T00:00:00Z' }));
-    if (failure === 'version')
+    }
+
+    if (failure === 'version') {
       view.getContext
         .mockResolvedValueOnce(json(context))
         .mockResolvedValueOnce(json({ ...context, reportVersion: 'c'.repeat(64) }));
-    if (failure === 'denied') view.report.mockResolvedValueOnce(json({}, 403));
+    }
+
+    if (failure === 'denied') {
+      view.report.mockResolvedValueOnce(json({}, 403));
+    }
+
     await view.user.click(button());
     expect(await findErrorToast('Не удалось подтвердить источник.')).toBeVisible();
     expect(button()).toHaveAttribute('aria-expanded', 'false');
@@ -231,8 +265,11 @@ it.each(['owner', 'snapshot'] as const)('rejects a late response after the %s ch
   await view.user.click(button());
   await waitFor(() => expect(view.report).toHaveBeenCalledTimes(1));
   act(() => {
-    if (change === 'owner') transitionScanSession(null, view.client);
-    else void view.client.invalidateQueries({ queryKey: view.statusKey, refetchType: 'none' });
+    if (change === 'owner') {
+      transitionScanSession(null, view.client);
+    } else {
+      void view.client.invalidateQueries({ queryKey: view.statusKey, refetchType: 'none' });
+    }
   });
   await act(async () => pending.resolve(json(view.full)));
   expect(screen.queryByText('cited-package')).not.toBeInTheDocument();

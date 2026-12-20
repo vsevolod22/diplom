@@ -76,6 +76,7 @@ function fixture(t) {
     writeFileSync(join(repo, 'contracts/browser/openapi.json'), JSON.stringify(value));
   setConfig(config);
   setSchema(schema);
+
   return {
     output: join(repo, 'src/shared/api/generated/browser'),
     setConfig,
@@ -89,6 +90,7 @@ function fixture(t) {
       });
       assert.ifError(result.error);
       assert.deepEqual(readdirSync(temp), [], 'temporary checkouts should be removed');
+
       return result;
     },
   };
@@ -100,10 +102,12 @@ function ok(result) {
 
 function fails(result, ...messages) {
   assert.equal(result.status, 1, `${result.stdout}\n${result.stderr}`);
-  for (const message of messages) assert.match(`${result.stdout}\n${result.stderr}`, message);
+  for (const message of messages) {
+    assert.match(`${result.stdout}\n${result.stderr}`, message);
+  }
 }
 
-test('requires exactly the two allowlisted paths before invoking pnpm', (t) => {
+test('requires exactly the two allowlisted paths before invoking Kubb', (t) => {
   const repo = fixture(t);
   const scans = schema.paths[scansRoute];
   const status = schema.paths[passwordResetStatusRoute];
@@ -117,10 +121,13 @@ test('requires exactly the two allowlisted paths before invoking pnpm', (t) => {
   repo.setSchema({ ...schema, paths: { [passwordResetStatusRoute]: status } });
   fails(repo.run('check', withoutPnpm), /expected exactly 2 allowlisted paths/);
   repo.setSchema({ ...schema, paths: { [scansRoute]: scans, [extraRoute]: status } });
-  fails(repo.run('check', withoutPnpm), /expected only GET \/api\/v1\/auth\/password-reset\/status with operationId getPasswordResetStatus/);
+  fails(
+    repo.run('check', withoutPnpm),
+    /expected only GET \/api\/v1\/auth\/password-reset\/status with operationId getPasswordResetStatus/,
+  );
 });
 
-test('requires only GET with the exact operationId on each path before invoking pnpm', (t) => {
+test('requires only GET with the exact operationId on each path before invoking Kubb', (t) => {
   const repo = fixture(t);
   const withoutPnpm = '';
   for (const [route, { get }] of Object.entries(schema.paths)) {
@@ -132,7 +139,7 @@ test('requires only GET with the exact operationId on each path before invoking 
   }
 });
 
-test('rejects invalid snapshots and external sources before invoking pnpm', (t) => {
+test('rejects invalid snapshots and external sources before invoking Kubb', (t) => {
   const repo = fixture(t);
   const withoutPnpm = '';
   repo.setSchema({ ...schema, openapi: '3.1.0' });

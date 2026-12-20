@@ -1,11 +1,7 @@
 import { z } from 'zod';
 import { advisorySource, provenanceRef, utf8Bytes } from './vulnAdvisory';
 import { chatBindingSchema, sameChatBinding, validChatText } from './llmChatContract';
-import {
-  freeProfileSchema,
-  publicReadinessShape,
-  readinessBlockerSchema,
-} from './llmPublicContract';
+import { freeProfileSchema, publicReadinessShape, readinessBlockerSchema } from './llmPublicContract';
 import type { AdvisoryV1 } from './vulnAdvisory';
 
 // Dedicated operation DTO: a summary/chat readiness response is never translation authority.
@@ -20,19 +16,39 @@ export const translationReadinessSchema = z
       publicReadinessShape.provider.options[2].extend({ name: z.literal('OpenRouter') }),
     ]),
     blockers: z
-      .array(z.union([readinessBlockerSchema.exclude(['history-store-unavailable']), z.literal('quota-policy-incompatible')]))
+      .array(
+        z.union([
+          readinessBlockerSchema.exclude(['history-store-unavailable']),
+          z.literal('quota-policy-incompatible'),
+        ]),
+      )
       .max(5)
       .refine((values) => new Set(values).size === values.length),
   })
   .refine((value) => {
     // History is informational, not an operational dependency of translation.
     const expected: typeof value.blockers = [];
-    if (value.provider.status !== 'catalog-listed-unprobed') expected.push('configuration-required');
-    if (value.credential !== 'metadata-valid')
+
+    if (value.provider.status !== 'catalog-listed-unprobed') {
+      expected.push('configuration-required');
+    }
+
+    if (value.credential !== 'metadata-valid') {
       expected.push(value.credential === 'unsafe' ? 'public-key-unsafe' : 'public-key-required');
-    if (value.quota !== 'available') expected.push('quota-store-unavailable');
-    if (value.provider.status !== 'catalog-listed-unprobed') expected.push('provider-profile-unavailable');
-    if (value.blockers.includes('quota-policy-incompatible')) expected.push('quota-policy-incompatible');
+    }
+
+    if (value.quota !== 'available') {
+      expected.push('quota-store-unavailable');
+    }
+
+    if (value.provider.status !== 'catalog-listed-unprobed') {
+      expected.push('provider-profile-unavailable');
+    }
+
+    if (value.blockers.includes('quota-policy-incompatible')) {
+      expected.push('quota-policy-incompatible');
+    }
+
     return (
       JSON.stringify(expected) === JSON.stringify(value.blockers) &&
       value.localReady === (value.blockers.length === 0) &&
@@ -152,6 +168,7 @@ export async function translationSourceVersion(vulnerabilityId: string, assessme
     JSON.stringify(['selected-advisory-ru-v1', vulnerabilityId, assessment]),
   );
   const hash = await crypto.subtle.digest('SHA-256', bytes);
+
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 export function sameTranslationBinding(

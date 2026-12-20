@@ -181,7 +181,9 @@ test('empty input, unsupported types, and binary bytes are accounted for separat
 test('unrelated files do not consume either section’s inspection attempts', () => {
   const files = Array.from({ length: 1_025 }, (_, index) => sourceFile(`${index}.dat`, ''));
   assert.deepEqual(inspectGitHubSourceFiles(files).configuration, {
-    outcome: 'unsupported', inspectedFiles: 0, findings: [],
+    outcome: 'unsupported',
+    inspectedFiles: 0,
+    findings: [],
   });
   files[512] = sourceFile('visible/Dockerfile', `FROM scratch\nUSER root\n# ${githubCanary}`);
   files[1_024] = sourceFile('beyond/Dockerfile', 'FROM scratch\nUSER root');
@@ -196,7 +198,9 @@ test('unrelated files do not consume either section’s inspection attempts', ()
 });
 
 test('caps recognized attempts independently and prioritizes credential files for secret checks', () => {
-  const configs = Array.from({ length: 1_025 }, (_, index) => sourceFile(`${index}/Dockerfile`, 'FROM scratch\n'));
+  const configs = Array.from({ length: 1_025 }, (_, index) =>
+    sourceFile(`${index}/Dockerfile`, 'FROM scratch\n'),
+  );
   const { configuration, secrets } = inspectGitHubSourceFiles([
     ...configs,
     sourceFile('.env', `TOKEN=${githubCanary}\n`),

@@ -10,6 +10,7 @@ export const releaseReviewRuleTitles = {
 
 function matchesReportPath(path: string, scanId: string, demo: boolean) {
   const routes = scanWorkspacePaths(demo);
+
   return (
     /^[A-Za-z0-9_-]+$/.test(scanId) &&
     path === `${routes.list}/${scanId}` &&
@@ -32,8 +33,14 @@ export function formatReleaseReviewText(
   const matchesPair = (demo: boolean) =>
     matchesReportPath(reports.A, a.scanId, demo) && matchesReportPath(reports.B, b.scanId, demo);
   const demo = matchesPair(true);
-  if (!demo && !matchesPair(false)) return null;
-  if (!a.digest || !b.digest || !a.platform || !b.platform) return null;
+
+  if (!demo && !matchesPair(false)) {
+    return null;
+  }
+
+  if (!a.digest || !b.digest || !a.platform || !b.platform) {
+    return null;
+  }
 
   return [
     `${demo ? '[ДЕМО] ' : ''}Сводка проверки релиза: ${decision.outcome}`,

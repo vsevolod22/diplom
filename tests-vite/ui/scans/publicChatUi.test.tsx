@@ -37,20 +37,32 @@ afterEach(() => {
 
 function mount(api = chatApi(), fetcher: typeof fetch = api.fetcher) {
   const client = createChatClient(scanSession(), fetcher);
+
   return render(<ScanChatPanel status={status} transport={sourceTransport()} client={client} />);
 }
+
 async function open() {
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
-  expect(screen.queryByRole('button', { name: /Обновить историю|Отменить обновление истории|Остановить/ })).toBeNull();
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'),
+  );
+  expect(
+    screen.queryByRole('button', { name: /Обновить историю|Отменить обновление истории|Остановить/ }),
+  ).toBeNull();
 }
+
 function prepare(question = 'Что проверить дальше?') {
   fireEvent.change(screen.getByLabelText('Вопрос чату'), { target: { value: question } });
 }
+
 const connection = () => screen.getByRole('status', { name: 'Состояние подключения чата' });
 function inspectData(assertions: () => void) {
   fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
   const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
-  try { assertions(); } finally { fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' })); }
+  try {
+    assertions();
+  } finally {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
+  }
 }
 
 function openSources() {
@@ -62,6 +74,7 @@ function openSources() {
   expect(item).not.toHaveAttribute('open');
   fireEvent.click(item.querySelector(':scope > summary')!);
   expect(item).toBeVisible();
+
   return sources;
 }
 
@@ -72,8 +85,12 @@ it('announces automatic GET connection, request wait and continuation; submittin
     finish = resolve;
   });
   const fetcher: typeof fetch = vi.fn(async (path, init) => {
-    if (init?.method === 'POST') await gate;
+    if (init?.method === 'POST') {
+      await gate;
+    }
+
     const response = await api.fetcher(path, init);
+
     if (init?.method === 'POST' && api.head.turns.length === 2) {
       const nextId = '00000000-0000-4000-8000-000000000003';
       api.head = {
@@ -84,10 +101,12 @@ it('announces automatic GET connection, request wait and continuation; submittin
         .trim()
         .split('\n')
         .map((line) => ({ ...JSON.parse(line), turnId: nextId }));
+
       return new Response(frames.map((frame) => JSON.stringify(frame) + '\n').join(''), {
         headers: { 'Content-Type': 'application/x-ndjson' },
       });
     }
+
     return response;
   });
   mount(api, fetcher);
@@ -153,9 +172,9 @@ it('prepares a failed question without POST, focuses the composer and requires a
 
 it.each([
   ['LLM_CONFIGURATION_UNAVAILABLE', /Чат не настроен/],
-  ['LLM_PROVIDER_UNAVAILABLE', /Сервис ответов недоступен/],
-  ['LLM_UNAVAILABLE', /Сервис ответов недоступен/],
-  ['LLM_QUOTA_EXCEEDED', /лимит запросов/],
+  ['LLM_PROVIDER_UNAVAILABLE', /Чат временно недоступен\./],
+  ['LLM_UNAVAILABLE', /Чат временно недоступен\./],
+  ['LLM_QUOTA_EXCEEDED', /Недостаточно средств для ответа\. Проверьте лимиты ИИ в профиле\./],
   ['LLM_NO_EVIDENCE', /Нет подтверждённых источников/],
 ] as const)(
   'recovers %s only through a manual history GET; never auto-resends or exposes backend diagnostics',
@@ -196,7 +215,7 @@ it.each([401, 403])(
     mount(api, fetcher);
     const alert = await findErrorToast();
     expect(alert).toHaveTextContent(
-      code === 401 ? 'Сессия изменилась или истекла' : 'Доступ к чату этого отчёта не подтверждён',
+      code === 401 ? 'Сессия истекла. Войдите заново.' : 'Нет доступа к чату этого отчёта.',
     );
     expect(document.body.textContent).not.toContain('PRIVATE_CANARY');
     expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(
@@ -217,8 +236,12 @@ it('an unknown usage failure remains unknown, not zero or guaranteed provider ad
   await open();
   expect(screen.queryByText(/Учёт недоступен, не ноль/)).toBeNull();
   expect(screen.queryByRole('status', { name: 'Состояние квот чата' })).toBeNull();
-  inspectData(() => expect(screen.getByRole('dialog', { name: 'Данные и использование' })).not.toHaveTextContent(/остаток|стоимост|токен/));
-  expect(api.requests.every(request => request.init.method === 'GET')).toBe(true);
+  inspectData(() =>
+    expect(screen.getByRole('dialog', { name: 'Данные и использование' })).not.toHaveTextContent(
+      /остаток|стоимост|токен/,
+    ),
+  );
+  expect(api.requests.every((request) => request.init.method === 'GET')).toBe(true);
 });
 
 it('shows duplicate-only delivery as recovery, not an answer; rereads history only on explicit refresh', async () => {
@@ -231,7 +254,7 @@ it('shows duplicate-only delivery as recovery, not an answer; rereads history on
   await open();
   prepare();
   fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
-  expect(await findErrorToast()).toHaveTextContent('Запрос уже зарегистрирован');
+  expect(await findErrorToast()).toHaveTextContent('Запрос уже отправлен.');
   expect(client.chat).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('Ответ · проверьте по источникам')).toBeNull();
   const reads = api.requests.length;
@@ -279,9 +302,13 @@ function publicTransport(partitionMismatch = false) {
     vi.fn(async (path: string) => {
       pages.push(path);
       const url = new URL(path, 'https://public-wire.invalid');
-      if (url.pathname !== `/api/v1/browser/scans/${binding.scanId}/vuln`)
+
+      if (url.pathname !== `/api/v1/browser/scans/${binding.scanId}/vuln`) {
         throw new Error('Unexpected source request');
+      }
+
       const offset = Number(url.searchParams.get('cursor') ?? 0);
+
       return json({
         profile: PUBLIC_IMAGE_PROFILE,
         identifierCounts: partitionMismatch ? { cve: 50, debianTemp: 2 } : counts,
@@ -297,6 +324,7 @@ function publicTransport(partitionMismatch = false) {
       });
     }),
   );
+
   return {
     transport: createAuthorizedScanTransport({
       subject: 'alice',
@@ -315,8 +343,14 @@ it('reads every public page through the existing cookie transport, preserving CV
   expect(screen.queryByLabelText('Границы отчёта публичного образа в чате')).toBeNull();
   inspectData(() => {
     const scope = within(screen.getByLabelText('Границы отчёта публичного образа в чате'));
-    expect(scope.getByText(/находок всего: 52; из них записей об уязвимостях: 52; CVE: 51; Debian TEMP: 1; Debian DLA: 0/)).toBeVisible();
-    expect(scope.getByText(/Node.js: не поддерживается · состав пакетов Node.js не установлен/)).toBeVisible();
+    expect(
+      scope.getByText(
+        /находок всего: 52; из них записей об уязвимостях: 52; CVE: 51; Debian TEMP: 1; Debian DLA: 0/,
+      ),
+    ).toBeVisible();
+    expect(
+      scope.getByText(/Node.js: не поддерживается · состав пакетов Node.js не установлен/),
+    ).toBeVisible();
   });
   expect(screen.queryByLabelText('Текст решения')).toBeNull();
   expect(screen.queryByRole('checkbox', { name: /TEMP-1234567-ABCDEF/ })).toBeNull();
@@ -348,7 +382,11 @@ it('publishes a public TEMP citation only after framed completion and matching h
   });
   const fetcher: typeof fetch = vi.fn(async (path, init) => {
     const response = await api.fetcher(path, init);
-    if (init?.method !== 'POST') return response;
+
+    if (init?.method !== 'POST') {
+      return response;
+    }
+
     api.head = {
       ...api.head,
       turns: api.head.turns.map((turn) =>
@@ -356,6 +394,7 @@ it('publishes a public TEMP citation only after framed completion and matching h
       ),
     };
     const body = JSON.parse(String(init.body));
+
     return ndjson(
       frameLines(body.mutationId).map((frame) =>
         frame.type === 'citation' ? { ...frame, source: temp } : frame,
@@ -385,9 +424,15 @@ it('publishes a public TEMP citation only after framed completion and matching h
   expect(citation).toHaveAttribute('tabindex', '-1');
   expect(citation).toHaveTextContent('TEMP-1234567-ABCDEF');
   expect(citation).toHaveTextContent('Уведомление Debian (не CVE)');
-  expect(within(citation!).getByText('Пакет', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Не включён в источник');
-  expect(within(citation!).getByText('Установлено', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Версия не включена в источник');
-  expect(within(citation!).getByText('Исправление по данным сканера', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Исправленная версия неизвестна');
+  expect(within(citation!).getByText('Пакет', { selector: 'dt' }).nextElementSibling).toHaveTextContent(
+    'Не включён в источник',
+  );
+  expect(within(citation!).getByText('Установлено', { selector: 'dt' }).nextElementSibling).toHaveTextContent(
+    'Версия не включена в источник',
+  );
+  expect(
+    within(citation!).getByText('Исправление по данным сканера', { selector: 'dt' }).nextElementSibling,
+  ).toHaveTextContent('Исправленная версия неизвестна');
   expect(citation).not.toHaveTextContent(/Подробности advisory неизвестны|Подходящий тег/);
   expect(citation).toHaveTextContent('Подтверждено текущим отчётом, не текстом ИИ.');
   expect(within(citation!).queryByRole('link')).toBeNull();
@@ -403,7 +448,9 @@ it('publishes a public TEMP citation only after framed completion and matching h
   await open();
   const reloadedSources = openSources();
   expect(within(reloadedSources).getByText(/^Источники \(1\)/, { selector: 'summary' })).toBeVisible();
-  expect(within(reloadedSources).getByText('TEMP-1234567-ABCDEF', { selector: 'summary > span' })).toBeVisible();
+  expect(
+    within(reloadedSources).getByText('TEMP-1234567-ABCDEF', { selector: 'summary > span' }),
+  ).toBeVisible();
   expect(within(reloadedSources).getByText('Уведомление Debian (не CVE)', { selector: 'p' })).toBeVisible();
   expect(document.getElementById(`chat-${turnId}-${temp.finding.findingId}`)).toHaveTextContent(
     'Подтверждено текущим отчётом, не текстом ИИ.',
@@ -474,7 +521,7 @@ it.each([
     await open();
     expect(connection()).toHaveTextContent(reason);
     inspectData(() => {
-      const readiness = screen.getByRole('region', { name: 'Готовность генерации' });
+      const readiness = screen.getByRole('region', { name: 'Настройки подключения' });
       expect(readiness).toHaveTextContent('Отправка недоступна.');
       expect(readiness).not.toHaveTextContent(reason);
     });
@@ -510,14 +557,16 @@ it('keeps public readiness blockers visible even when the history store prevents
     />,
   );
   await findErrorToast();
-  inspectData(() => expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
-    'История временно недоступна',
-  ));
+  inspectData(() =>
+    expect(screen.getByRole('region', { name: 'Настройки подключения' })).toHaveTextContent(
+      'История временно недоступна',
+    ),
+  );
   expect(document.body.textContent).not.toContain('PRIVATE_CANARY');
   expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(0);
 });
 
-it('local public readiness is explicitly unverified generation, not a provider success or substitute for consent', async () => {
+it('local public readiness is explicitly unverified generation without cost or consent copy inside chat', async () => {
   const api = publicChatApi();
   const { transport } = publicTransport();
   render(
@@ -529,19 +578,21 @@ it('local public readiness is explicitly unverified generation, not a provider s
   );
   await open();
   expect(screen.queryByText(/dots-studio\/dots-3-note-preview:free/)).toBeNull();
-  const notice = document.getElementById('scan-chat-send-help');
-  expect(notice?.querySelector('summary')).toBeVisible();
-  expect(notice).toHaveTextContent('провайдеру OpenRouter (atlas-cloud/fp8)');
-  expect(notice).toHaveTextContent('имена пакетов, установленные и сообщённые исправленные версии');
-  expect(notice).toHaveTextContent('Запрет обучения заявлен, но хранение возможно.');
-  expect(notice).toHaveTextContent('Тариф провайдера — $0.');
+  expect(document.getElementById('scan-chat-send-help')).toBeNull();
+  expect(screen.getByRole('region', { name: 'Чат по отчёту' })).not.toHaveTextContent(
+    /Тариф|стоимост|микро-USD|Оконные счётчики|платн|\$0|согласи/i,
+  );
+  expect(screen.queryByRole('button', { name: 'Условия запроса' })).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
   inspectData(() => {
-    expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent('Генерация не проверена.');
+    expect(screen.getByRole('region', { name: 'Настройки подключения' })).toHaveTextContent(
+      'Проверены только настройки подключения.',
+    );
     expect(screen.getByText(/dots-studio\/dots-3-note-preview:free/)).toBeVisible();
-    expect(screen.getByRole('dialog', { name: 'Данные и использование' })).not.toHaveTextContent(/atlas-cloud\/fp8|хранение возможно/);
+    const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
+    expect(dialog).not.toHaveTextContent(/atlas-cloud\/fp8|хранение возможно|Тариф|стоимост|микро-USD|\$0/);
   });
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
-  expect(screen.queryByRole('checkbox', { name: /Разрешаю один запрос/ })).toBeNull();
   expect(api.requests.every((r) => r.init.method === 'GET')).toBe(true);
 });
 
@@ -561,9 +612,11 @@ it('malformed readiness remains unknown without hiding valid history or revealin
     />,
   );
   await open();
-  inspectData(() => expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
-    'Готовность генерации неизвестна',
-  ));
+  inspectData(() =>
+    expect(screen.getByRole('region', { name: 'Настройки подключения' })).toHaveTextContent(
+      'Настройки подключения не подтверждены',
+    ),
+  );
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(document.body.textContent).not.toContain('PRIVATE_CANARY');
 });
@@ -588,24 +641,31 @@ it('rechecks readiness before public send and dispatches no POST when the key be
   prepare();
   fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
   await findErrorToast();
-  expect(connection()).toBeEmptyDOMElement();
+  expect(connection()).toHaveTextContent('Чат не настроен. Обратитесь к оператору; не вводите ключи в чат.');
   expect(checks).toBe(2);
-  inspectData(() => expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
-    'Готовность генерации неизвестна',
-  ));
-  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+  inspectData(() => {
+    const readiness = screen.getByRole('region', { name: 'Настройки подключения' });
+    expect(readiness).toHaveTextContent('Отправка недоступна.');
+    expect(screen.getByRole('dialog', { name: 'Данные и использование' })).not.toHaveTextContent(
+      'Чат не настроен',
+    );
+  });
+  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeEnabled();
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Что проверить дальше?');
   expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(0);
   fireEvent.focus(window);
   fireEvent(window, new Event('online'));
   await act(async () => {});
   expect(checks).toBe(2);
-  fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Проверить историю' }));
   await open();
   expect(checks).toBe(3);
   await waitFor(() => expect(queryErrorToast()).toBeNull());
   expect(connection()).toHaveTextContent('Чат не настроен');
-  expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+  expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Что проверить дальше?');
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить вопрос' }));
+  expect(await findErrorToast()).toHaveTextContent('Чат временно недоступен.');
+  expect(checks).toBe(3);
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('Что проверить дальше?');
   expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(0);
 });
@@ -629,7 +689,7 @@ it('allows public history with absent generation policy while showing configurat
   await open();
   expect(connection()).toHaveTextContent('Чат не настроен');
   inspectData(() => {
-    const status = screen.getByRole('region', { name: 'Готовность генерации' });
+    const status = screen.getByRole('region', { name: 'Настройки подключения' });
     expect(status).not.toHaveTextContent('Чат не настроен');
     expect(status).toHaveTextContent('Сервис ответов недоступен');
   });
@@ -675,9 +735,11 @@ it('rejects readiness for a different report revision even when its local setup 
   );
   await findErrorToast();
   expect((screen.getByRole('button', { name: 'Отправить вопрос' }) as HTMLButtonElement).disabled).toBe(true);
-  inspectData(() => expect(screen.getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(
-    'Готовность генерации неизвестна',
-  ));
+  inspectData(() =>
+    expect(screen.getByRole('region', { name: 'Настройки подключения' })).toHaveTextContent(
+      'Настройки подключения не подтверждены',
+    ),
+  );
 });
 
 it('never reconstructs unknown public counts as checked zero when vulnerability coverage is missing', async () => {
@@ -693,9 +755,15 @@ it('never reconstructs unknown public counts as checked zero when vulnerability 
   );
   await open();
   inspectData(() => {
-    expect(screen.getByText(/число находок и их распределение по типам идентификаторов неизвестно/)).toBeVisible();
-    expect(screen.getByLabelText('Границы отчёта публичного образа в чате')).not.toHaveTextContent(/CVE: 0|Debian TEMP: 0|Debian DLA: 0/);
-    expect(screen.getByText(/Покрытие уязвимостей: неизвестно; ОС: неизвестно; Node.js: неизвестно/)).toBeVisible();
+    expect(
+      screen.getByText(/число находок и их распределение по типам идентификаторов неизвестно/),
+    ).toBeVisible();
+    expect(screen.getByLabelText('Границы отчёта публичного образа в чате')).not.toHaveTextContent(
+      /CVE: 0|Debian TEMP: 0|Debian DLA: 0/,
+    );
+    expect(
+      screen.getByText(/Покрытие уязвимостей: неизвестно; ОС: неизвестно; Node.js: неизвестно/),
+    ).toBeVisible();
   });
   expect(transport.results).not.toHaveBeenCalled();
 });

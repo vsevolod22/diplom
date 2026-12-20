@@ -16,7 +16,10 @@ export function GuardedButton({
       variant={variant}
       aria-disabled={ariaDisabled}
       onClick={(event) => {
-        if (ariaDisabled === true || ariaDisabled === 'true') return;
+        if (ariaDisabled === true || ariaDisabled === 'true') {
+          return;
+        }
+
         onClick?.(event);
       }}
     />

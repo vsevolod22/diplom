@@ -54,10 +54,17 @@ it('does not attribute the scanner verdict to known vendor names when the source
   );
   const headline = screen.getByText('Высокая оценка').closest('.scan-vuln-row__headline');
   expect(headline).not.toHaveTextContent(/ghsa|nvd|unknown/);
-  fireEvent.click(screen.getByText('Подробности · описание уязвимости и источники'));
-  expect(screen.getByText('Источники оценки: ghsa, nvd, не указан.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Подробности находки' }));
+  const dialog = screen.getByRole('dialog', { name: /Подробности находки/ });
+  expect(
+    within(dialog).getByText(/Оценка опасности и версия с исправлением могут поступать из разных источников/),
+  ).toBeVisible();
+  expect(within(dialog).getByText('Источники оценки: ghsa, nvd, не указан.')).toBeVisible();
+  expect(within(dialog).getByLabelText('Источник nvd')).toHaveTextContent(
+    'Оценка: HIGH · Версия исправления: не указана',
+  );
   for (const source of ['alpine', 'osv']) {
-    expect(within(screen.getByLabelText(`Источник ${source}`)).getByText(/Версия исправления: 2\.0/)).toBeVisible();
+    expect(within(dialog).getByLabelText(`Источник ${source}`)).toHaveTextContent('Версия исправления: 2.0');
   }
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -90,9 +97,10 @@ it('keeps explicit conflicts ahead of a reported version, even when further conf
   const priority = screen.getByText('Расхождения источников: версия исправления.');
   expect(priority).toBeVisible();
   const card = within(priority.closest('li')!);
-  fireEvent.click(card.getByText('Подробности · описание уязвимости и источники'));
-  expect(card.getByText('Согласованность источников неизвестна.')).toBeVisible();
-  expect(card.getByText(/Версия исправления: 2\.1/)).toBeVisible();
+  fireEvent.click(card.getByRole('button', { name: 'Подробности находки' }));
+  const dialog = screen.getByRole('dialog', { name: /Подробности находки/ });
+  expect(within(dialog).getByText('Согласованность источников неизвестна.')).toBeVisible();
+  expect(within(dialog).getByText(/Версия исправления: 2\.1/)).toBeVisible();
   expect(card.getByText('2.0', { selector: 'dd' })).toBeVisible();
 });
 

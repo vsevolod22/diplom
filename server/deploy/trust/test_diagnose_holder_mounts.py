@@ -1,4 +1,5 @@
 """Focused inert mount diagnostics. No Docker, real metadata, old tests/app imports."""
+
 import contextlib
 import copy
 import hashlib
@@ -16,7 +17,9 @@ import unittest
 from unittest import mock
 
 HERE = Path(__file__).absolute()
-spec = importlib.util.spec_from_file_location('own_mount_diagnostic', HERE.with_name('diagnose_holder_mounts.py'))
+spec = importlib.util.spec_from_file_location(
+    'own_mount_diagnostic', HERE.with_name('diagnose_holder_mounts.py')
+)
 v = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
 REPO = Path('/PUBLIC_SYNTHETIC_REPO')
@@ -24,18 +27,33 @@ CANARY = 'PRIVATE_CANARY'
 
 
 def records():
-    common = {'image': v.IMAGE, 'running': False, 'paused': False, 'restarting': False, 'oom': False, 'dead': False}
+    common = {
+        'image': v.IMAGE,
+        'running': False,
+        'paused': False,
+        'restarting': False,
+        'oom': False,
+        'dead': False,
+    }
     api = dict(common, id=v.API, status='exited', declared=None, actual=[])
     holder = dict(common, id=v.HOLDER, status='created', declared=[], actual=[])
     for name, (target, typ, volume) in v.SLOTS.items():
         source = str(REPO / v.SCRIPT) if name == 'HELPER' else '/' + CANARY + '/' + name + '/_data'
         if name != 'HELPER':
-            api['actual'].append({'Type': typ, 'Name': volume, 'Source': source,
-                                  'Destination': '/' + name.lower(), 'RW': True})
-        holder['declared'].append({'Type': typ, 'Source': str(REPO / v.SCRIPT) if name == 'HELPER' else volume,
-                                   'Target': target, 'ReadOnly': name == 'HELPER'})
-        holder['actual'].append({'Type': typ, 'Name': volume, 'Source': source,
-                                 'Destination': target, 'RW': name != 'HELPER'})
+            api['actual'].append(
+                {'Type': typ, 'Name': volume, 'Source': source, 'Destination': '/' + name.lower(), 'RW': True}
+            )
+        holder['declared'].append(
+            {
+                'Type': typ,
+                'Source': str(REPO / v.SCRIPT) if name == 'HELPER' else volume,
+                'Target': target,
+                'ReadOnly': name == 'HELPER',
+            }
+        )
+        holder['actual'].append(
+            {'Type': typ, 'Name': volume, 'Source': source, 'Destination': target, 'RW': name != 'HELPER'}
+        )
     return [api, holder]
 
 
@@ -49,6 +67,7 @@ class FakeClient:
         self.calls = 0
         self.raw = b'\n'.join(v.canonical(r) for r in records) + b'\n'
         self.args = None
+
     def __call__(self, args, cap):
         self.calls += 1
         self.args = args
@@ -58,7 +77,9 @@ class FakeClient:
 
 class MountTests(unittest.TestCase):
     def setUp(self):
-        self.no_child = mock.patch.object(subprocess, 'Popen', side_effect=AssertionError('NO_REAL_CLIENT')).start()
+        self.no_child = mock.patch.object(
+            subprocess, 'Popen', side_effect=AssertionError('NO_REAL_CLIENT')
+        ).start()
         self.addCleanup(mock.patch.stopall)
 
     def refuse(self, operation):
@@ -108,8 +129,11 @@ class MountTests(unittest.TestCase):
     def test_options_identify_finite_extra_fields_unknown_names_never_escape(self):
         r = records()
         helper = r[1]['declared'][-1]
-        helper.update(Consistency='', BindOptions={'Propagation': 'rprivate', 'CreateMountpoint': True,
-                                                   CANARY: 'DO_NOT_PRINT'}, **{CANARY: 'DO_NOT_PRINT'})
+        helper.update(
+            Consistency='',
+            BindOptions={'Propagation': 'rprivate', 'CreateMountpoint': True, CANARY: 'DO_NOT_PRINT'},
+            **{CANARY: 'DO_NOT_PRINT'},
+        )
         r[1]['declared'][0]['VolumeOptions'] = {'NoCopy': True, 'Labels': {CANARY: CANARY}}
         result = v.classify(r, REPO)
         opts = result['declared']['slots']['HELPER']['options']
@@ -125,13 +149,16 @@ class MountTests(unittest.TestCase):
 
     def test_null_empty_duplicate_extra_targets_and_no_runtime_inference(self):
         for value, expected in ((None, 'NULL'), ([], 'ARRAY')):
-            r = records(); r[1]['actual'] = value
+            r = records()
+            r[1]['actual'] = value
             result = v.classify(r, REPO)
             self.assertEqual(result['materialized']['shape']['kind'], expected)
             self.assertTrue(all(s['presence'] == 'MISSING' for s in result['materialized']['slots'].values()))
         r = records()
         r[1]['declared'].append(copy.deepcopy(r[1]['declared'][0]))
-        r[1]['actual'].append({'Type': 'bind', 'Source': CANARY, 'Destination': '/UNKNOWN_PRIVATE_TARGET', 'RW': True})
+        r[1]['actual'].append(
+            {'Type': 'bind', 'Source': CANARY, 'Destination': '/UNKNOWN_PRIVATE_TARGET', 'RW': True}
+        )
         result = v.classify(r, REPO)
         self.assertEqual(result['declared']['slots']['AUTH']['presence'], 'DUPLICATE')
         self.assertTrue(result['declared']['shape']['duplicateTargets'])
@@ -139,7 +166,8 @@ class MountTests(unittest.TestCase):
         self.assertNotIn(b'UNKNOWN_PRIVATE_TARGET', v.canonical(result))
 
     def test_incomplete_baseline_empty_source_wrong_type_and_rw_not_coerced(self):
-        r = records(); r[0]['actual'] = []
+        r = records()
+        r[0]['actual'] = []
         r[1]['actual'][0]['RW'] = 1
         r[1]['actual'][1]['Source'] = ''
         r[1]['declared'][-1]['Source'] = None
@@ -151,29 +179,46 @@ class MountTests(unittest.TestCase):
         self.assertEqual(result['declared']['slots']['HELPER']['source'], 'WRONG_TYPE')
 
     def test_identity_image_state_changes_and_large_shapes_refuse(self):
-        for change in (lambda r: r[1].update(id='0' * 64), lambda r: r[0].update(image='sha256:' + '0' * 64),
-                       lambda r: r[1].update(status='running', running=True), lambda r: r[1].update(paused=True),
-                       lambda r: r[1].update(oom=True), lambda r: r[1].update(actual=[{}] * 9),
-                       lambda r: r[1]['declared'][0].update(VolumeOptions={str(n): None for n in range(17)})):
-            r = records(); change(r)
+        for change in (
+            lambda r: r[1].update(id='0' * 64),
+            lambda r: r[0].update(image='sha256:' + '0' * 64),
+            lambda r: r[1].update(status='running', running=True),
+            lambda r: r[1].update(paused=True),
+            lambda r: r[1].update(oom=True),
+            lambda r: r[1].update(actual=[{}] * 9),
+            lambda r: r[1]['declared'][0].update(VolumeOptions={str(n): None for n in range(17)}),
+        ):
+            r = records()
+            change(r)
             self.refuse(lambda: v.classify(r, REPO))
 
     def test_one_fixed_inspect_two_exact_ids_no_followup(self):
         client = FakeClient(records())
-        module = types.SimpleNamespace(Client=mock.Mock(return_value=client), Refused=ForeignRefused, decode=json.loads)
+        module = types.SimpleNamespace(
+            Client=mock.Mock(return_value=client), Refused=ForeignRefused, decode=json.loads
+        )
         result = v.diagnose(module, REPO, time.monotonic() + 30)
         self.assertEqual(client.calls, 1)
         self.assertEqual(client.args[-2:], (v.API, v.HOLDER))
         self.assertEqual(result['code'], 'MOUNTS_CLASSIFIED_NOT_QUALIFIED')
-        for forbidden in ('.Config.Env', '.Config.Labels', '.State.Error', '{{json .State}}', '{{json .Config}}'):
+        for forbidden in (
+            '.Config.Env',
+            '.Config.Labels',
+            '.State.Error',
+            '{{json .State}}',
+            '{{json .Config}}',
+        ):
             self.assertNotIn(forbidden, v.FORMAT)
         self.assertEqual(v.ARGS[:4], ('container', 'inspect', '--format', v.FORMAT))
         self.no_child.assert_not_called()
 
     def test_transport_refusal_translation_and_no_extra_records(self):
         for raw in (b'{}\n', b'{}\n{}\n{}\n', b'x' * 65537):
-            client = FakeClient(records()); client.raw = raw
-            module = types.SimpleNamespace(Client=lambda *_: client, Refused=ForeignRefused, decode=json.loads)
+            client = FakeClient(records())
+            client.raw = raw
+            module = types.SimpleNamespace(
+                Client=lambda *_: client, Refused=ForeignRefused, decode=json.loads
+            )
             self.refuse(lambda: v.diagnose(module, REPO, time.monotonic() + 30))
             self.assertEqual(client.calls, 1)
         client = mock.Mock(calls=1, side_effect=ForeignRefused('CLIENT_EXEC_NOT_FOUND'))
@@ -193,8 +238,13 @@ class MountTests(unittest.TestCase):
                 raw = synthetic if relative == v.LIBRARY else b'raise AssertionError("NEVER_IMPORT_THIS")\n'
                 (repo / relative).write_bytes(raw)
                 pins[relative] = hashlib.sha256(raw).hexdigest()
-            argv = ['--diagnose-once', '--source-sha256', hashlib.sha256((repo / v.SELF).read_bytes()).hexdigest(),
-                    '--test-sha256', hashlib.sha256((repo / v.TEST).read_bytes()).hexdigest()]
+            argv = [
+                '--diagnose-once',
+                '--source-sha256',
+                hashlib.sha256((repo / v.SELF).read_bytes()).hexdigest(),
+                '--test-sha256',
+                hashlib.sha256((repo / v.TEST).read_bytes()).hexdigest(),
+            ]
             with mock.patch.object(v, '__file__', str(repo / v.SELF)), mock.patch.object(v, 'PINS', pins):
                 module = v.load_library(repo, argv, time.monotonic() + 30)
                 self.assertEqual(module.MARKER, 'SYNTHETIC_PUBLIC_ONLY')
@@ -210,7 +260,12 @@ class MountTests(unittest.TestCase):
         for m in r[1]['declared']:
             m.update({key: {} for key in v.EXTRA_KEYS})
             m['BindOptions'] = {'Propagation': CANARY, **{key: False for key in v.BOOL_KEYS}}
-            m['VolumeOptions'] = {'NoCopy': False, 'Labels': {CANARY: CANARY}, 'Subpath': CANARY, 'DriverConfig': {}}
+            m['VolumeOptions'] = {
+                'NoCopy': False,
+                'Labels': {CANARY: CANARY},
+                'Subpath': CANARY,
+                'DriverConfig': {},
+            }
         raw = v.canonical(v.classify(r, REPO))
         self.assertLessEqual(len(raw), 4096)
         self.assertNotIn(CANARY.encode(), raw)

@@ -41,27 +41,36 @@ beforeEach(() => {
   errors = [];
   vi.spyOn(toast, 'error').mockImplementation((message) => {
     errors.push(String(message));
+
     return 'report-error';
   });
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal('IntersectionObserver', Observer);
 });
 function render(ui: ReactNode) {
-  const view = renderUi(ui, { wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider> });
+  const view = renderUi(ui, {
+    wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
+  });
   // Integration scenarios inspect the inventory: take the same explicit disclosure action as a user.
   const inventory = screen.queryByLabelText('Пакеты SBOM');
-  if (inventory instanceof HTMLDetailsElement && !inventory.open)
+
+  if (inventory instanceof HTMLDetailsElement && !inventory.open) {
     fireEvent.click(within(inventory).getByText('Пакеты образа (SBOM)', { selector: 'summary' }));
+  }
+
   return view;
 }
+
 async function expectToast(message: RegExp) {
   const index = await waitFor(() => {
     const match = errors.findIndex((error) => message.test(error));
     expect(match, errors.join('\n')).toBeGreaterThanOrEqual(0);
+
     return match;
   });
   errors.splice(index, 1);
 }
+
 afterEach(() => {
   cleanup();
   queryClient.clear();
@@ -75,8 +84,10 @@ function deferred<T>() {
     resolve = done;
     reject = fail;
   });
+
   return { promise, resolve, reject };
 }
+
 type TestPage = {
   rows: string[];
   next: string | null;
@@ -118,6 +129,7 @@ function pager(
     </CursorReportPager>
   );
 }
+
 it('atomically confirms three sequential pages, repeats stored cursors on back, never prefetches', async () => {
   const pages = [
     { rows: ['first'], next: 'opaque-a' },
@@ -155,7 +167,9 @@ it('uses the existing client but never reuses even freshly primed pages or retri
   queryClient.setQueryDefaults(['live-scans'], { staleTime: Infinity, gcTime: Infinity, retry: 3 });
   queryClient.setQueryData([...key, null], { rows: ['cached-private'], next: null, total: 1 });
   const fetchQuery = vi.spyOn(queryClient, 'fetchQuery');
-  const load = vi.fn().mockResolvedValueOnce({ rows: ['first'], next: 'next', total: 2 })
+  const load = vi
+    .fn()
+    .mockResolvedValueOnce({ rows: ['first'], next: 'next', total: 2 })
     .mockResolvedValueOnce({ rows: ['second'], next: null, total: 2 })
     .mockResolvedValueOnce({ rows: ['changed-first'], next: 'next', total: 2 });
   render(pager(load, 'report-1', key));
@@ -167,44 +181,64 @@ it('uses the existing client but never reuses even freshly primed pages or retri
   fireEvent.click(screen.getByRole('button', { name: 'Назад · CVE' }));
   await expectToast(/Не удалось подтвердить страницу отчёта/);
   expect(fetchQuery.mock.calls.map(([options]) => options.queryKey)).toEqual([
-    [...key, null], [...key, 'next'], [...key, null],
+    [...key, null],
+    [...key, 'next'],
+    [...key, null],
   ]);
   for (const [options] of fetchQuery.mock.calls) {
     expect(options).toMatchObject({ staleTime: 0, gcTime: 0, retry: false, networkMode: 'always' });
   }
-  await act(async () => { await queryClient.invalidateQueries(); });
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
   fireEvent.focus(window);
   fireEvent.online(window);
   expect(load).toHaveBeenCalledTimes(3);
   expect(queryClient.getQueryCache().getAll()).toEqual([]);
 });
 
-it.each(['unmount', 'auth'] as const)('cancels the QueryClient request on %s, ignores a transport that resolves after abort, and removes private cache data', async (reason) => {
-  const slow = deferred<TestPage>();
-  const load = vi.fn<(cursor: string | undefined, signal: AbortSignal) => Promise<TestPage>>().mockReturnValue(slow.promise);
-  const cancel = vi.spyOn(queryClient, 'cancelQueries');
-  const view = render(pager(load));
-  const signal = load.mock.calls[0][1];
-  const active = queryClient.getQueryCache().getAll();
-  expect(active).toHaveLength(1);
-  expect(active[0].state.fetchStatus).toBe('fetching');
-  if (reason === 'unmount') view.unmount();
-  else await act(async () => { transitionScanSession(null, queryClient, true); });
-  expect(cancel).toHaveBeenCalledWith(reason === 'unmount'
-    ? { queryKey: active[0].queryKey, exact: true }
-    : { queryKey: ['live-scans'] });
-  expect(signal.aborted).toBe(true);
-  expect(queryClient.getQueryCache().getAll()).toEqual([]);
-  await act(async () => { slow.resolve({ rows: ['late-private'], next: null, total: 1 }); });
-  expect(screen.queryByText('late-private')).toBeNull();
-  expect(errors).toEqual([]);
-  expect(queryClient.getQueryCache().getAll()).toEqual([]);
-  expect(load).toHaveBeenCalledTimes(1);
-});
+it.each(['unmount', 'auth'] as const)(
+  'cancels the QueryClient request on %s, ignores a transport that resolves after abort, and removes private cache data',
+  async (reason) => {
+    const slow = deferred<TestPage>();
+    const load = vi
+      .fn<(cursor: string | undefined, signal: AbortSignal) => Promise<TestPage>>()
+      .mockReturnValue(slow.promise);
+    const cancel = vi.spyOn(queryClient, 'cancelQueries');
+    const view = render(pager(load));
+    const signal = load.mock.calls[0][1];
+    const active = queryClient.getQueryCache().getAll();
+    expect(active).toHaveLength(1);
+    expect(active[0].state.fetchStatus).toBe('fetching');
+
+    if (reason === 'unmount') {
+      view.unmount();
+    } else {
+      await act(async () => {
+        transitionScanSession(null, queryClient, true);
+      });
+    }
+
+    expect(cancel).toHaveBeenCalledWith(
+      reason === 'unmount' ? { queryKey: active[0].queryKey, exact: true } : { queryKey: ['live-scans'] },
+    );
+    expect(signal.aborted).toBe(true);
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+    await act(async () => {
+      slow.resolve({ rows: ['late-private'], next: null, total: 1 });
+    });
+    expect(screen.queryByText('late-private')).toBeNull();
+    expect(errors).toEqual([]);
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(load).toHaveBeenCalledTimes(1);
+  },
+);
 
 it('cancels a changed normalized query even with the same report key and ignores a late aborted rejection', async () => {
   const slow = deferred<TestPage>();
-  const load = vi.fn().mockImplementationOnce(() => slow.promise)
+  const load = vi
+    .fn()
+    .mockImplementationOnce(() => slow.promise)
     .mockResolvedValueOnce({ rows: ['filtered-first'], next: null, total: 1 });
   const key = ['live-scans', 1, 'alice', 'report-page', 'scan', 'vuln'];
   const cancel = vi.spyOn(queryClient, 'cancelQueries');
@@ -215,10 +249,12 @@ it('cancels a changed normalized query even with the same report key and ignores
   expect(signal.aborted).toBe(true);
   expect(cancel).toHaveBeenCalledWith({ queryKey: oldKey, exact: true });
   await screen.findByText('filtered-first');
-  await act(async () => { slow.reject(new Error('ignored aborted transport')); });
+  await act(async () => {
+    slow.reject(new Error('ignored aborted transport'));
+  });
   expect(screen.getByText('filtered-first')).toBeTruthy();
   expect(errors).toEqual([]);
-  expect(load.mock.calls.map(call => call[0])).toEqual([undefined, undefined]);
+  expect(load.mock.calls.map((call) => call[0])).toEqual([undefined, undefined]);
   expect(queryClient.getQueryCache().getAll()).toEqual([]);
 });
 
@@ -227,7 +263,9 @@ it('a failed query does not inherit client retries or refetch on invalidation', 
   const load = vi.fn().mockRejectedValue(new Error('offline'));
   render(pager(load));
   await expectToast(/^CVE: Не удалось загрузить страницу\.$/);
-  await act(async () => { await queryClient.invalidateQueries(); });
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
   expect(load).toHaveBeenCalledTimes(1);
   expect(queryClient.getQueryCache().getAll()).toEqual([]);
 });
@@ -275,6 +313,7 @@ it.each(['retry', 'another control', 'document body'] as const)(
     expect(getRetry()).toBe(retry);
     expect(retry).toHaveFocus();
     const other = screen.getByRole('button', { name: 'Другое действие' });
+
     if (focus === 'another control') {
       await user.tab();
       expect(other).toHaveFocus();
@@ -287,7 +326,8 @@ it.each(['retry', 'another control', 'document body'] as const)(
     expect(await screen.findByText('recovered')).toBeVisible();
     expect(retry).not.toBeInTheDocument();
     expect(getStatus()).toHaveTextContent('Строки 1–1');
-    const expectedFocus = focus === 'retry' ? getStatus() : focus === 'another control' ? other : document.body;
+    const expectedFocus =
+      focus === 'retry' ? getStatus() : focus === 'another control' ? other : document.body;
     expect(expectedFocus).toHaveFocus();
     expect(load.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, undefined, undefined]);
   },
@@ -332,7 +372,7 @@ it('keeps confirmed rows/range and reuses the focused Next or Back action at its
   const back = screen.getByRole('button', { name: 'Назад · CVE' });
   back.focus();
   fireEvent.click(back);
-  await expectToast(/Не удалось загрузить страницу/);
+  await expectToast(/^Не удалось открыть страницу 2$/);
   expect(screen.getByText('Строки 3–3')).toBeVisible();
   expect(screen.queryByText('second')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Повторить загрузку CVE' })).toBeNull();
@@ -341,7 +381,14 @@ it('keeps confirmed rows/range and reuses the focused Next or Back action at its
   fireEvent.click(back);
   await screen.findByText('second');
   expect(back).toHaveFocus();
-  expect(load.mock.calls.map((call) => call[0])).toEqual([undefined, 'next', 'third', 'third', 'next', 'next']);
+  expect(load.mock.calls.map((call) => call[0])).toEqual([
+    undefined,
+    'next',
+    'third',
+    'third',
+    'next',
+    'next',
+  ]);
 });
 it.each(['version', 'total'])(
   'clears confirmed rows and cursor stack on %s drift, retry starts first page',
@@ -427,17 +474,24 @@ const reportTotal = 26;
 const cveTotal = 8;
 // Synthetic report-v1 coordinates; the production parser/navigator remains unchanged.
 const cveCursor = btoa(JSON.stringify({ v: 1, q: 'c'.repeat(64), r: 'd'.repeat(64), o: 7 }))
-  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  .replace(/\+/g, '-')
+  .replace(/\//g, '_')
+  .replace(/=+$/, '');
 function cvePageButton(direction: 'next' | 'back', position: 'сверху' | 'снизу' = 'сверху') {
-  return within(screen.getByRole('navigation', { name: 'Пагинация Уязвимости · ' + position }))
-    .getByRole('button', { name: direction === 'next' ? 'Следующая страница' : 'Предыдущая страница' });
+  return within(screen.getByRole('navigation', { name: 'Пагинация Уязвимости · ' + position })).getByRole(
+    'button',
+    { name: direction === 'next' ? 'Следующая страница' : 'Предыдущая страница' },
+  );
 }
+
 function expectCveNavigationDisabled() {
   for (const position of ['сверху', 'снизу']) {
     const navigation = within(screen.getByRole('navigation', { name: 'Пагинация Уязвимости · ' + position }));
     const buttons = navigation.getAllByRole('button');
     expect(buttons.length).toBeGreaterThan(2);
-    for (const button of buttons) expect(button).toBeDisabled();
+    for (const button of buttons) {
+      expect(button).toBeDisabled();
+    }
   }
 }
 
@@ -447,18 +501,28 @@ function reportPage<K extends ReportKind>(
   returnedCount = offset ? 1 : kind === 'vuln' ? 7 : 25,
   totalCount: number | null = kind === 'vuln' ? cveTotal : reportTotal,
 ): ReportPages[K] {
-  const common = { version: 1 as const, limit: kind === 'vuln' ? 7 as const : 25 as const, offset, returnedCount, totalCount, matchedCount: totalCount };
+  const common = {
+    version: 1 as const,
+    limit: kind === 'vuln' ? (7 as const) : (25 as const),
+    offset,
+    returnedCount,
+    totalCount,
+    matchedCount: totalCount,
+  };
   const pages: ReportPages = {
     vuln: { ...common, sort: 'severity:desc', filters: { severity: null } },
     sbom: { ...common, sort: 'name:asc', filters: { ecosystem: null, name: null } },
     secret: { ...common, sort: 'ruleId:asc', filters: { ruleId: null, linePresence: null } },
   };
+
   return pages[kind];
 }
+
 // Live report-v1 continuations require a full default-limit page before the terminal row.
 function firstPageRows<T>(first: T, filler: (index: number) => T): T[] {
   return [first, ...Array.from({ length: 24 }, (_, index) => filler(index + 1))];
 }
+
 const status: ScanStatus = {
   scanId: '00000000-0000-4000-8000-000000000039',
   state: 'completed',
@@ -468,7 +532,13 @@ const status: ScanStatus = {
   checks: ['secret', 'sbom', 'vuln'],
   perCheck: {
     secret: { check: 'secret', coverage: 'image', outcome: 'checked', findingCount: reportTotal },
-    sbom: { check: 'sbom', coverage: 'image', outcome: 'checked', componentCount: reportTotal, checkedAt: stamp },
+    sbom: {
+      check: 'sbom',
+      coverage: 'image',
+      outcome: 'checked',
+      componentCount: reportTotal,
+      checkedAt: stamp,
+    },
     vuln: { check: 'vuln', coverage: 'image', outcome: 'checked', findingCount: cveTotal, checkedAt: stamp },
   },
 };
@@ -499,10 +569,20 @@ function fixtureTransport(): ScanTransport {
             installedVersion: '1.0',
             fixedVersion: null,
           },
-          ...(!cursor ? Array.from({ length: 6 }, (_, index): VulnFinding => ({
-            findingId: `vuln-filler-${index}`, cveId: `CVE-2026-${2000 + index}`, severity: 'HIGH',
-            ecosystem: 'apk', packageName: `filler-package-${index}`, installedVersion: '1.0', fixedVersion: null,
-          })) : []),
+          ...(!cursor
+            ? Array.from(
+                { length: 6 },
+                (_, index): VulnFinding => ({
+                  findingId: `vuln-filler-${index}`,
+                  cveId: `CVE-2026-${2000 + index}`,
+                  severity: 'HIGH',
+                  ecosystem: 'apk',
+                  packageName: `filler-package-${index}`,
+                  installedVersion: '1.0',
+                  fixedVersion: null,
+                }),
+              )
+            : []),
         ],
       }),
     ),
@@ -518,10 +598,13 @@ function fixtureTransport(): ScanTransport {
         os: { name: 'alpine', version: '3.21' },
         nextCursor: cursor ? null : 'paging:25/+==',
         page: reportPage('sbom', cursor ? 25 : 0),
-        components: cursor ? [{ name: 'sbom-second', ecosystem: 'apk', version: '1.0' }] : firstPageRows(
-          { name: 'sbom-first', ecosystem: 'apk' as const, version: '1.0' },
-          index => ({ name: `sbom-first-${String(index).padStart(2, '0')}`, ecosystem: 'apk', version: '1.0' }),
-        ),
+        components: cursor
+          ? [{ name: 'sbom-second', ecosystem: 'apk', version: '1.0' }]
+          : firstPageRows({ name: 'sbom-first', ecosystem: 'apk' as const, version: '1.0' }, (index) => ({
+              name: `sbom-first-${String(index).padStart(2, '0')}`,
+              ecosystem: 'apk',
+              version: '1.0',
+            })),
       }),
     ),
     results: vi.fn(
@@ -534,9 +617,15 @@ function fixtureTransport(): ScanTransport {
             severity: 'unknown',
             line: null,
           },
-          ...(!cursor ? Array.from({ length: 24 }, (_, index) => ({
-            findingId: `secret-filler-${index}`, category: 'secret', ruleId: 'redacted-rule', severity: 'unknown', line: null,
-          })) : []),
+          ...(!cursor
+            ? Array.from({ length: 24 }, (_, index) => ({
+                findingId: `secret-filler-${index}`,
+                category: 'secret',
+                ruleId: 'redacted-rule',
+                severity: 'unknown',
+                line: null,
+              }))
+            : []),
         ],
         coverage: [{ check: 'Secrets', status: 'checked', findingCount: reportTotal }],
         nextCursor: cursor ? null : 'paging:25/+==',
@@ -545,6 +634,7 @@ function fixtureTransport(): ScanTransport {
     ),
   };
 }
+
 function sections(
   transport: ScanTransport,
   snapshot = status,
@@ -562,55 +652,122 @@ function sections(
     />
   );
 }
+
 function batch4ControlTransport() {
   const transport = fixtureTransport();
   const { vuln, sbom, results } = transport;
   transport.vuln = vi.fn(async (...args: Parameters<ScanTransport['vuln']>): Promise<ScanVuln> => {
     const page = await vuln(...args);
-    return { ...page, page: { ...page.page!, sort: args[3]?.sort ?? 'severity:desc', filters: { severity: args[3]?.severity ?? null } } };
+
+    return {
+      ...page,
+      page: {
+        ...page.page!,
+        sort: args[3]?.sort ?? 'severity:desc',
+        filters: { severity: args[3]?.severity ?? null },
+      },
+    };
   });
   transport.results = vi.fn(async (...args: Parameters<ScanTransport['results']>): Promise<ScanResults> => {
     const page = await results(...args);
-    return { ...page, page: { ...page.page!, sort: args[3]?.sort ?? 'ruleId:asc', filters: { ruleId: args[3]?.ruleId ?? null, linePresence: args[3]?.linePresence ?? null } } };
+
+    return {
+      ...page,
+      page: {
+        ...page.page!,
+        sort: args[3]?.sort ?? 'ruleId:asc',
+        filters: { ruleId: args[3]?.ruleId ?? null, linePresence: args[3]?.linePresence ?? null },
+      },
+    };
   });
   transport.sbom = vi.fn(async (...args: Parameters<ScanTransport['sbom']>): Promise<ScanSbom> => {
     const page = await sbom(...args);
-    if (page.outcome !== 'checked') throw new Error('Expected checked SBOM fixture');
-    return { ...page, ...(args[3]?.name ? { components: page.components.map((row, index) => ({ ...row, name: `${args[3]!.name}-${index}` })) } : {}),
-      page: { ...page.page!, sort: args[3]?.sort ?? 'name:asc', filters: { ecosystem: args[3]?.ecosystem ?? null, name: args[3]?.name ?? null } } };
+
+    if (page.outcome !== 'checked') {
+      throw new Error('Expected checked SBOM fixture');
+    }
+
+    return {
+      ...page,
+      ...(args[3]?.name
+        ? { components: page.components.map((row, index) => ({ ...row, name: `${args[3]!.name}-${index}` })) }
+        : {}),
+      page: {
+        ...page.page!,
+        sort: args[3]?.sort ?? 'name:asc',
+        filters: { ecosystem: args[3]?.ecosystem ?? null, name: args[3]?.name ?? null },
+      },
+    };
   });
+
   return transport;
 }
 
-async function openBatch4Controls(user: ReturnType<typeof userEvent.setup>, label: 'CVE' | 'Secrets' | 'SBOM') {
+async function openBatch4Controls(
+  user: ReturnType<typeof userEvent.setup>,
+  label: 'CVE' | 'Secrets' | 'SBOM',
+) {
   const pageLabel = label === 'CVE' ? 'Уязвимости' : label === 'Secrets' ? 'Возможные секреты' : 'Пакеты';
-  const region = label === 'SBOM' ? screen.getByLabelText('Пакеты SBOM')
-    : screen.getByRole('region', { name: label === 'CVE' ? 'Результаты Уязвимости' : 'Возможные секреты' });
-  if (region instanceof HTMLDetailsElement && !region.open)
+  const region =
+    label === 'SBOM'
+      ? screen.getByLabelText('Пакеты SBOM')
+      : screen.getByRole('region', { name: label === 'CVE' ? 'Результаты Уязвимости' : 'Возможные секреты' });
+
+  if (region instanceof HTMLDetailsElement && !region.open) {
     await user.click(within(region).getByText('Пакеты образа (SBOM)', { selector: 'summary' }));
+  }
+
   const summary = within(region).getByText(`Фильтры и сортировка · ${pageLabel}`, { selector: 'summary' });
-  if (!summary.closest('details')?.open) await user.click(summary);
+
+  if (!summary.closest('details')?.open) {
+    await user.click(summary);
+  }
+
   return { region, pageLabel };
 }
 
-it.each(['CVE', 'Secrets', 'SBOM'] as const)('batch4 regression: %s sort query reset keeps the exact focused control while resetting pager to first cursor', async label => {
-  const user = userEvent.setup();
-  const transport = batch4ControlTransport();
-  render(sections(transport));
-  const { region, pageLabel } = await openBatch4Controls(user, label);
-  const load = label === 'CVE' ? transport.vuln : label === 'Secrets' ? transport.results : transport.sbom;
-  await within(region).findByText('Страница 1');
-  await user.click(label === 'CVE' ? cvePageButton('next') : within(region).getByRole('button', { name: `Далее · ${pageLabel}` }));
-  await within(region).findByText('Страница 2');
-  const select = within(region).getByRole('combobox', { name: `Сортировка · ${pageLabel}` });
-  await chooseScanSelect(select, label === 'CVE' ? 'Сначала низкие' : label === 'Secrets' ? 'Правило: Я → А' : 'Имя: Я → А', user);
-  expect(within(region).getByRole('combobox', { name: `Сортировка · ${pageLabel}` })).toBe(select);
-  expect(document.activeElement).toBe(select);
-  await within(region).findByText('Страница 1');
-  expect(vi.mocked(load).mock.calls.map(call => call[1])).toEqual([undefined, label === 'CVE' ? cveCursor : 'paging:25/+==', undefined]);
-  expect(label === 'CVE' ? cvePageButton('back') : within(region).getByRole('button', { name: `Назад · ${pageLabel}` })).toBeDisabled();
-  expect(queryClient.getQueryCache().getAll().some(query => query.queryKey.includes('report-page'))).toBe(false);
-});
+it.each(['CVE', 'Secrets', 'SBOM'] as const)(
+  'batch4 regression: %s sort query reset keeps the exact focused control while resetting pager to first cursor',
+  async (label) => {
+    const user = userEvent.setup();
+    const transport = batch4ControlTransport();
+    render(sections(transport));
+    const { region, pageLabel } = await openBatch4Controls(user, label);
+    const load = label === 'CVE' ? transport.vuln : label === 'Secrets' ? transport.results : transport.sbom;
+    await within(region).findByText('Страница 1');
+    await user.click(
+      label === 'CVE'
+        ? cvePageButton('next')
+        : within(region).getByRole('button', { name: `Далее · ${pageLabel}` }),
+    );
+    await within(region).findByText('Страница 2');
+    const select = within(region).getByRole('combobox', { name: `Сортировка · ${pageLabel}` });
+    await chooseScanSelect(
+      select,
+      label === 'CVE' ? 'Сначала низкие' : label === 'Secrets' ? 'Правило: Я → А' : 'Имя: Я → А',
+      user,
+    );
+    expect(within(region).getByRole('combobox', { name: `Сортировка · ${pageLabel}` })).toBe(select);
+    expect(document.activeElement).toBe(select);
+    await within(region).findByText('Страница 1');
+    expect(vi.mocked(load).mock.calls.map((call) => call[1])).toEqual([
+      undefined,
+      label === 'CVE' ? cveCursor : 'paging:25/+==',
+      undefined,
+    ]);
+    expect(
+      label === 'CVE'
+        ? cvePageButton('back')
+        : within(region).getByRole('button', { name: `Назад · ${pageLabel}` }),
+    ).toBeDisabled();
+    expect(
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .some((query) => query.queryKey.includes('report-page')),
+    ).toBe(false);
+  },
+);
 
 it('batch4 regression: SBOM unapplied draft survives sort/query reset without implicit apply, but not owner-scope replacement', async () => {
   const user = userEvent.setup();
@@ -632,12 +789,16 @@ it('batch4 regression: SBOM unapplied draft survives sort/query reset without im
   expect(vi.mocked(transport.sbom).mock.calls[1][3]).toMatchObject({ sort: 'name:desc', name: null });
   await user.click(within(region).getByRole('button', { name: 'Найти пакет' }));
   await waitFor(() => expect(transport.sbom).toHaveBeenCalledTimes(3));
-  expect(vi.mocked(transport.sbom).mock.calls[2][3]).toMatchObject({ sort: 'name:desc', name: 'unapplied-package' });
+  expect(vi.mocked(transport.sbom).mock.calls[2][3]).toMatchObject({
+    sort: 'name:desc',
+    name: 'unapplied-package',
+  });
   await within(region).findByText('Страница 1');
   view.rerender(sections(transport, status, ['live-scans', 2, 'other-owner']));
   const { region: freshRegion } = await openBatch4Controls(user, 'SBOM');
   const fresh = within(freshRegion).getByRole('combobox', { name: 'Название пакета' });
-  expect(fresh).not.toBe(input); expect(fresh).toHaveValue('');
+  expect(fresh).not.toBe(input);
+  expect(fresh).toHaveValue('');
 });
 
 it('CVE/Secrets/SBOM paginate independently and category visibility preserves each cursor without extra GET', async () => {
@@ -645,7 +806,8 @@ it('CVE/Secrets/SBOM paginate independently and category visibility preserves ea
   const fetchQuery = vi.spyOn(queryClient, 'fetchQuery');
   const view = render(sections(transport));
   await screen.findByText('CVE-2026-1234');
-  const cveRows = () => screen.getByRole('list', { name: 'Находки Уязвимости' }).querySelectorAll(':scope > li');
+  const cveRows = () =>
+    screen.getByRole('list', { name: 'Находки Уязвимости' }).querySelectorAll(':scope > li');
   expect(cveRows()).toHaveLength(7);
   expect(screen.getByText('Строки 1–7')).toBeVisible();
   await screen.findByText('ID: secret-first');
@@ -654,7 +816,11 @@ it('CVE/Secrets/SBOM paginate independently and category visibility preserves ea
   await screen.findByText('CVE-2026-1235');
   expect(cveRows()).toHaveLength(1);
   expect(screen.getByText('Строки 8–8')).toBeVisible();
-  expect(within(screen.getByRole('navigation', { name: 'Пагинация Уязвимости · сверху' })).getByRole('button', { name: 'Страница 2' })).toHaveAttribute('aria-current', 'page');
+  expect(
+    within(screen.getByRole('navigation', { name: 'Пагинация Уязвимости · сверху' })).getByRole('button', {
+      name: 'Страница 2',
+    }),
+  ).toHaveAttribute('aria-current', 'page');
   expect(
     within(screen.getByRole('region', { name: 'Возможные секреты' })).getByText('Страница 1'),
   ).toBeTruthy();
@@ -669,25 +835,72 @@ it('CVE/Secrets/SBOM paginate independently and category visibility preserves ea
   expect(screen.getByText('CVE-2026-1235')).toBeTruthy();
   expect(transport.vuln).toHaveBeenCalledTimes(2);
   for (const label of ['Уязвимости', 'Возможные секреты', 'Пакеты']) {
-    expect(screen.getByText(`Совпадений во всём отчёте ${label}: ${label === 'Уязвимости' ? cveTotal : reportTotal}`)).toBeTruthy();
-    expect(screen.queryByText(`Полный итог ${label}: ${label === 'Уязвимости' ? cveTotal : reportTotal}`)).toBeNull();
+    expect(
+      screen.getByText(
+        `Совпадений во всём отчёте ${label}: ${label === 'Уязвимости' ? cveTotal : reportTotal}`,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(`Полный итог ${label}: ${label === 'Уязвимости' ? cveTotal : reportTotal}`),
+    ).toBeNull();
   }
-  for (const [kind, method] of [['vuln', transport.vuln], ['secret', transport.results], ['sbom', transport.sbom]] as const) {
-    expect(vi.mocked(method).mock.calls.map(call => call[1])).toEqual([undefined, kind === 'vuln' ? cveCursor : 'paging:25/+==']);
-    expect(vi.mocked(method).mock.calls[0][3]).toMatchObject({ view: 'report-v1', limit: kind === 'vuln' ? 7 : 25 });
+  for (const [kind, method] of [
+    ['vuln', transport.vuln],
+    ['secret', transport.results],
+    ['sbom', transport.sbom],
+  ] as const) {
+    expect(vi.mocked(method).mock.calls.map((call) => call[1])).toEqual([
+      undefined,
+      kind === 'vuln' ? cveCursor : 'paging:25/+==',
+    ]);
+    expect(vi.mocked(method).mock.calls[0][3]).toMatchObject({
+      view: 'report-v1',
+      limit: kind === 'vuln' ? 7 : 25,
+    });
   }
-  expect(JSON.parse(atob(cveCursor.replace(/-/g, '+').replace(/_/g, '/')))).toEqual({ v: 1, q: 'c'.repeat(64), r: 'd'.repeat(64), o: 7 });
-  const identity = JSON.stringify([false, ['live-scans', 1, 'alice'], status.scanId, status.state,
-    status.digest, status.platform, status.imageReference, status.updatedAt, status.checks, status.perCheck]);
+  expect(JSON.parse(atob(cveCursor.replace(/-/g, '+').replace(/_/g, '/')))).toEqual({
+    v: 1,
+    q: 'c'.repeat(64),
+    r: 'd'.repeat(64),
+    o: 7,
+  });
+  const identity = JSON.stringify([
+    false,
+    ['live-scans', 1, 'alice'],
+    status.scanId,
+    status.state,
+    status.digest,
+    status.platform,
+    status.imageReference,
+    status.updatedAt,
+    status.checks,
+    status.perCheck,
+  ]);
   const normalized = {
     vuln: { view: 'report-v1', limit: 7, sort: 'severity:desc', filters: { severity: null } },
     sbom: { view: 'report-v1', limit: 25, sort: 'name:asc', filters: { ecosystem: null, name: null } },
-    secret: { view: 'report-v1', limit: 25, sort: 'ruleId:asc', filters: { ruleId: null, linePresence: null } },
+    secret: {
+      view: 'report-v1',
+      limit: 25,
+      sort: 'ruleId:asc',
+      filters: { ruleId: null, linePresence: null },
+    },
   };
   for (const dataset of ['vuln', 'secret', 'sbom'] as const) {
-    expect(fetchQuery.mock.calls.map(([options]) => options.queryKey).filter(key => key[5] === dataset)).toEqual([
-      ...[null, dataset === 'vuln' ? cveCursor : 'paging:25/+=='].map(cursor => ['live-scans', 1, 'alice', 'report-page', status.scanId,
-        dataset, normalized[dataset], `${identity}:${dataset}`, cursor]),
+    expect(
+      fetchQuery.mock.calls.map(([options]) => options.queryKey).filter((key) => key[5] === dataset),
+    ).toEqual([
+      ...[null, dataset === 'vuln' ? cveCursor : 'paging:25/+=='].map((cursor) => [
+        'live-scans',
+        1,
+        'alice',
+        'report-page',
+        status.scanId,
+        dataset,
+        normalized[dataset],
+        `${identity}:${dataset}`,
+        cursor,
+      ]),
     ]);
   }
   expect(queryClient.getQueryCache().getAll()).toEqual([]);
@@ -701,7 +914,8 @@ it.each(['digest', 'platform', 'checkedAt', 'scope', 'scanId', 'count'])(
     await screen.findByText('CVE-2026-1234');
     fireEvent.click(cvePageButton('next'));
     await screen.findByText('CVE-2026-1235');
-    const previousKey = fetchQuery.mock.calls.find(([options]) => options.queryKey[5] === 'vuln')![0].queryKey;
+    const previousKey = fetchQuery.mock.calls.find(([options]) => options.queryKey[5] === 'vuln')![0]
+      .queryKey;
     const slow = deferred<ScanVuln>();
     vi.mocked(transport.vuln).mockImplementationOnce(() => slow.promise);
     const updated = {
@@ -732,8 +946,13 @@ it.each(['digest', 'platform', 'checkedAt', 'scope', 'scanId', 'count'])(
     );
     expect(screen.queryByText('CVE-2026-1235')).toBeNull();
     expect(vi.mocked(transport.vuln).mock.calls[2][1]).toBeUndefined();
-    const currentKey = queryClient.getQueryCache().getAll().find(query => query.state.fetchStatus === 'fetching' && query.queryKey[5] === 'vuln')!.queryKey;
-    expect(currentKey.slice(0, 3)).toEqual(field === 'scope' ? ['live-scans', 2, 'bob'] : ['live-scans', 1, 'alice']);
+    const currentKey = queryClient
+      .getQueryCache()
+      .getAll()
+      .find((query) => query.state.fetchStatus === 'fetching' && query.queryKey[5] === 'vuln')!.queryKey;
+    expect(currentKey.slice(0, 3)).toEqual(
+      field === 'scope' ? ['live-scans', 2, 'bob'] : ['live-scans', 1, 'alice'],
+    );
     expect(currentKey[4]).toBe(updated.scanId);
     expect(currentKey[5]).toBe('vuln');
     expect(currentKey[6]).toEqual(previousKey[6]);
@@ -748,6 +967,7 @@ it.each(['image', 'platform', 'checkedAt', 'findingCount'])(
     const load = transport.vuln;
     transport.vuln = async (...args) => {
       const page = await load(...args);
+
       return { ...page, [field]: field === 'findingCount' ? 99 : 'wrong' } as ScanVuln;
     };
     render(sections(transport));
@@ -759,7 +979,27 @@ it.each(['image', 'platform', 'checkedAt', 'findingCount'])(
     expect(cve.queryByRole('navigation')).toBeNull();
   },
 );
-it('failed/unsupported/unknown counts stay unknown, checked zero is distinct', async () => {
+it('explains an unknown OS once with system packages while preserving Node coverage and build advice', async () => {
+  const transport = fixtureTransport();
+  transport.vuln = async () => ({
+    outcome: 'unsupported',
+    coverage: 'image',
+    reason: 'OS_UNKNOWN',
+    os: { outcome: 'unsupported', reason: 'OS_UNKNOWN' },
+    node: { outcome: 'unsupported', reason: 'NODE_INVENTORY_UNKNOWN' },
+    findings: [],
+    nextCursor: null,
+    page: reportPage('vuln', 0, 0, null),
+  });
+  render(sections(transport));
+  const result = screen.getByRole('region', { name: 'Результаты Уязвимости' });
+  await within(result).findByText(/выберите сборку/);
+  expect(result.textContent?.match(/Операционная система не определена/g)).toHaveLength(1);
+  expect(result).toHaveTextContent('Системные пакеты: Операционная система не определена');
+  expect(result).toHaveTextContent('Пакеты приложения (Node/npm): Состав пакетов Node.js не определён');
+});
+
+it('explains failed and unsupported checks without confusing either with a checked zero', async () => {
   const transport = fixtureTransport();
   transport.vuln = async () => ({
     outcome: 'unsupported',
@@ -781,9 +1021,19 @@ it('failed/unsupported/unknown counts stay unknown, checked zero is distinct', a
   await screen.findByText('Операционная система не определена.');
   await screen.findByText(/Не удалось выполнить проверку/);
   expect(screen.queryByText(/(Совпадений во всём отчёте|Полный итог) (CVE|SBOM): 0/)).toBeNull();
-  for (const section of [screen.getByRole('region', { name: 'Результаты Уязвимости' }), screen.getByLabelText('Пакеты SBOM')]) {
-    expect(within(section).getByText('Итог неизвестен')).toBeTruthy();
+  const cve = within(screen.getByRole('region', { name: 'Результаты Уязвимости' }));
+  expect(cve.getByRole('status')).toHaveTextContent('Не поддерживается');
+  expect(cve.getByText(/Без результата нельзя сделать вывод об уязвимостях пакетов/)).toBeVisible();
+  const sbom = screen.getByLabelText<HTMLDetailsElement>('Пакеты SBOM');
+  const inventory = within(sbom);
+
+  if (!sbom.open) {
+    await userEvent.click(inventory.getByText('Пакеты образа (SBOM)', { selector: 'summary' }));
   }
+
+  expect(inventory.getByRole('status')).toHaveTextContent('Сбой · не проверено');
+  expect(inventory.getByText('SCAN_FAILED', { selector: 'code' })).toBeVisible();
+  expect(inventory.getByText(/SBOM — список пакетов и версий/)).toBeVisible();
   cleanup();
   const zero = fixtureTransport();
   zero.vuln = async () => ({
@@ -806,7 +1056,9 @@ it('failed/unsupported/unknown counts stay unknown, checked zero is distinct', a
   );
   await screen.findByText('Совпадений во всём отчёте Уязвимости: 0');
   expect(screen.getByText('Совпадений во всём отчёте Уязвимости: 0')).toBeTruthy();
-  expect(within(screen.getByRole('region', { name: 'Результаты Уязвимости' })).queryByText('Итог неизвестен')).toBeNull();
+  expect(
+    within(screen.getByRole('region', { name: 'Результаты Уязвимости' })).queryByText('Итог неизвестен'),
+  ).toBeNull();
 });
 it('ScanDetail scope remount aborts a late private page and never stores report rows in QueryCache', async () => {
   const transport = fixtureTransport();
@@ -829,7 +1081,10 @@ it('ScanDetail scope remount aborts a late private page and never stores report 
   vi.mocked(transport.vuln).mockImplementationOnce(() => slow.promise);
   fireEvent.click(cvePageButton('next'));
   const signal = vi.mocked(transport.vuln).mock.calls[1][2]!;
-  const oldKey = client.getQueryCache().getAll().find(query => query.queryKey.includes('report-page'))!.queryKey;
+  const oldKey = client
+    .getQueryCache()
+    .getAll()
+    .find((query) => query.queryKey.includes('report-page'))!.queryKey;
   expect(oldKey.slice(0, 6)).toEqual(['live-scans', 1, 'alice', 'report-page', status.scanId, 'vuln']);
   expect(oldKey.at(-1)).toBe(cveCursor);
   view.rerender(renderPage('bob'));
@@ -854,7 +1109,12 @@ it('ScanDetail scope remount aborts a late private page and never stores report 
     }),
   );
   await screen.findByText('CVE-2026-1234');
-  expect(client.getQueryCache().getAll().some(query => query.queryKey.includes('report-page'))).toBe(false);
+  expect(
+    client
+      .getQueryCache()
+      .getAll()
+      .some((query) => query.queryKey.includes('report-page')),
+  ).toBe(false);
 });
 
 it.each(['Скан недоступен', 'Сессия изменилась: ответ отклонён'])(
@@ -1005,6 +1265,7 @@ function secretPage(scannerVersion: string): ScanResults {
     page: reportPage('secret', 0, 1, 1),
   };
 }
+
 function secretStatus(scannerVersion?: string): ScanStatus {
   return {
     ...status,
@@ -1012,6 +1273,7 @@ function secretStatus(scannerVersion?: string): ScanStatus {
     perCheck: { secret: { ...status.perCheck!.secret!, findingCount: 1, scannerVersion } },
   };
 }
+
 it('rejects initial Secrets scanner mismatch against confirmed status, retry starts first cursor', async () => {
   const transport = fixtureTransport();
   transport.results = vi
@@ -1078,6 +1340,7 @@ it.each([undefined, null, 0])(
         onResetFilter={() => {}}
       />,
     );
+
     if (findingCount === 0) {
       await screen.findByText('Подтверждённый итог Возможные секреты: 0');
       expect(screen.queryByText('Итог Возможные секреты неизвестен')).toBeNull();
@@ -1141,14 +1404,33 @@ function c4Page(index: number): Extract<ScanVuln, { outcome: 'checked' }> {
       },
     ],
   };
-  if (index === 0) wire.findings.push(...Array.from({ length: 6 }, (_, fillerIndex): VulnFinding => ({
-    ...wire.findings[0], findingId: `c4-filler-${fillerIndex}`, cveId: `CVE-2026-${2000 + fillerIndex}`,
-    packageName: `filler-package-${fillerIndex}`, severity: 'HIGH', fixedVersion: null, advisory: null,
-  })));
+
+  if (index === 0) {
+    wire.findings.push(
+      ...Array.from(
+        { length: 6 },
+        (_, fillerIndex): VulnFinding => ({
+          ...wire.findings[0],
+          findingId: `c4-filler-${fillerIndex}`,
+          cveId: `CVE-2026-${2000 + fillerIndex}`,
+          packageName: `filler-package-${fillerIndex}`,
+          severity: 'HIGH',
+          fixedVersion: null,
+          advisory: null,
+        }),
+      ),
+    );
+  }
+
   const page = parseCurrentVuln(wire, { view: 'report-v1', limit: 7 }, index === 0 ? undefined : cveCursor);
-  if (page.outcome !== 'checked') throw new Error('Invalid test page');
+
+  if (page.outcome !== 'checked') {
+    throw new Error('Invalid test page');
+  }
+
   return page;
 }
+
 const c4Changes = [
   'severity/fix',
   'package/version',
@@ -1212,10 +1494,11 @@ function changeC4Row(row: VulnFinding, field: (typeof c4Changes)[number]) {
       break;
   }
 }
+
 // Each mutation is an independent scenario, not thirteen scenarios sharing one test timeout.
 it.each(
-  (['Back', 'forward'] as const).flatMap(direction =>
-    c4Changes.map(field => [direction, field] as const),
+  (['Back', 'forward'] as const).flatMap((direction) =>
+    c4Changes.map((field) => [direction, field] as const),
   ),
 )(
   'C4 same-ID %s replay rejects normalized display-content change (%s) and retains last confirmed page',
@@ -1227,24 +1510,24 @@ it.each(
     const transport = fixtureTransport();
     const sequence = direction === 'Back' ? [first, second, altered] : [first, second, first, altered];
     transport.vuln = vi.fn();
-    for (const page of sequence) vi.mocked(transport.vuln).mockResolvedValueOnce(page);
-    vi.mocked(transport.vuln)
-      .mockRejectedValueOnce(new Error('retry offline'))
-      .mockResolvedValueOnce(first);
+    for (const page of sequence) {
+      vi.mocked(transport.vuln).mockResolvedValueOnce(page);
+    }
+    vi.mocked(transport.vuln).mockRejectedValueOnce(new Error('retry offline')).mockResolvedValueOnce(first);
     const view = render(sections(transport, { ...status, checks: ['vuln'] }));
     await screen.findByText('c4-package-0');
     fireEvent.click(cvePageButton('next'));
     await screen.findByText('c4-package-1');
+
     if (direction === 'forward') {
       fireEvent.click(cvePageButton('back'));
       await screen.findByText('c4-package-0');
     }
+
     const retainedIndex = direction === 'Back' ? 1 : 0;
     const retainedRow = c4Page(retainedIndex).findings[0];
     const before = screen.getByRole('list', { name: 'Находки Уязвимости' }).textContent;
-    fireEvent.click(
-      cvePageButton(direction === 'Back' ? 'back' : 'next'),
-    );
+    fireEvent.click(cvePageButton(direction === 'Back' ? 'back' : 'next'));
     await expectToast(/Содержимое отчёта изменилось/);
     expect(screen.getByRole('list', { name: 'Находки Уязвимости' }).textContent, field).toBe(before);
     expect(screen.getByText(retainedRow.packageName), field).toBeTruthy();
@@ -1267,9 +1550,7 @@ it.each(
         .mock.calls.slice(-2)
         .map((call) => call[1]),
     ).toEqual([undefined, undefined]);
-    await waitFor(() =>
-      expect(cvePageButton('next').hasAttribute('disabled')).toBe(false),
-    );
+    await waitFor(() => expect(cvePageButton('next').hasAttribute('disabled')).toBe(false));
     view.unmount();
   },
 );
@@ -1277,9 +1558,15 @@ it('C4 accepts benign stable normalized content on Back and forward replay with 
   const first = c4Page(0);
   const second = c4Page(1);
   const { advisory: firstAdvisory, ...firstRow } = first.findings[0];
-  const reorderedFirst = { ...first, findings: [{ advisory: firstAdvisory, ...firstRow }, ...first.findings.slice(1)] };
+  const reorderedFirst = {
+    ...first,
+    findings: [{ advisory: firstAdvisory, ...firstRow }, ...first.findings.slice(1)],
+  };
   const { advisory, provenanceRef, ...secondRow } = second.findings[0];
-  const reorderedSecond = { ...second, findings: [{ advisory, provenanceRef, ...secondRow }, ...second.findings.slice(1)] };
+  const reorderedSecond = {
+    ...second,
+    findings: [{ advisory, provenanceRef, ...secondRow }, ...second.findings.slice(1)],
+  };
   const transport = fixtureTransport();
   transport.vuln = vi
     .fn()
@@ -1340,8 +1627,20 @@ it.each(['Back', 'forward'] as const)(
     for (const field of ['ruleId', 'severity', 'category', 'line'] as const) {
       const first: ScanResults = {
         findings: firstPageRows(
-          { findingId: 'same-first', ruleId: 'original-rule', severity: 'unknown', category: 'secret', line: null as number | null },
-          index => ({ findingId: `same-first-${index}`, ruleId: 'original-rule', severity: 'unknown', category: 'secret', line: null }),
+          {
+            findingId: 'same-first',
+            ruleId: 'original-rule',
+            severity: 'unknown',
+            category: 'secret',
+            line: null as number | null,
+          },
+          (index) => ({
+            findingId: `same-first-${index}`,
+            ruleId: 'original-rule',
+            severity: 'unknown',
+            category: 'secret',
+            line: null,
+          }),
         ),
         coverage: [{ check: 'Secrets', status: 'checked', findingCount: reportTotal }],
         nextCursor: 'paging:25/+==',
@@ -1354,23 +1653,34 @@ it.each(['Back', 'forward'] as const)(
         page: reportPage('secret', 25),
       };
       const altered = structuredClone(direction === 'Back' ? first : second);
-      if (field === 'line') altered.findings[0].line = 123;
-      else altered.findings[0][field] = 'changed-content';
+
+      if (field === 'line') {
+        altered.findings[0].line = 123;
+      } else {
+        altered.findings[0][field] = 'changed-content';
+      }
+
       const transport = fixtureTransport();
       const sequence = direction === 'Back' ? [first, second, altered] : [first, second, first, altered];
       transport.results = vi.fn();
-      for (const page of sequence) vi.mocked(transport.results).mockResolvedValueOnce(page);
+      for (const page of sequence) {
+        vi.mocked(transport.results).mockResolvedValueOnce(page);
+      }
       vi.mocked(transport.results).mockResolvedValueOnce(first);
       const view = render(sections(transport, { ...status, checks: ['secret'] }));
       await screen.findByText('ID: same-first');
       fireEvent.click(screen.getByRole('button', { name: 'Далее · Возможные секреты' }));
       await screen.findByText('ID: same-second');
+
       if (direction === 'forward') {
         fireEvent.click(screen.getByRole('button', { name: 'Назад · Возможные секреты' }));
         await screen.findByText('ID: same-first');
       }
+
       fireEvent.click(
-        screen.getByRole('button', { name: direction === 'Back' ? 'Назад · Возможные секреты' : 'Далее · Возможные секреты' }),
+        screen.getByRole('button', {
+          name: direction === 'Back' ? 'Назад · Возможные секреты' : 'Далее · Возможные секреты',
+        }),
       );
       await expectToast(/Содержимое отчёта изменилось/);
       expect(screen.queryByText(/changed-content/), field).toBeNull();
@@ -1407,6 +1717,7 @@ it.each(['access loss', 'scope reset'] as const)(
     fireEvent.click(cvePageButton('back'));
     await expectToast(/Содержимое отчёта изменилось/);
     expect(screen.getByText('c4-package-1')).toBeTruthy();
+
     if (boundary === 'access loss') {
       vi.mocked(transport.vuln).mockRejectedValueOnce(new ScanAccessError(403));
       fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку Уязвимости' }));
@@ -1417,6 +1728,7 @@ it.each(['access loss', 'scope reset'] as const)(
       view.rerender(sections(transport, { ...status, checks: ['vuln'] }, ['live-scans', 2, 'bob']));
       expect(vi.mocked(transport.vuln).mock.calls.at(-1)?.[1]).toBeUndefined();
     }
+
     expect(screen.queryByText('c4-package-0')).toBeNull();
     expect(screen.queryByText('c4-package-1')).toBeNull();
   },
@@ -1433,8 +1745,10 @@ it.each(['sbom', 'results'] as const)(
       .mockImplementation(original);
     render(sections(transport));
     const label = kind === 'sbom' ? 'Пакеты' : 'Возможные секреты';
-    const region = kind === 'sbom' ? screen.getByLabelText('Пакеты SBOM')
-      : screen.getByRole('region', { name: 'Возможные секреты' });
+    const region =
+      kind === 'sbom'
+        ? screen.getByLabelText('Пакеты SBOM')
+        : screen.getByRole('region', { name: 'Возможные секреты' });
     await within(region).findByText('Строки 1–25');
     const advance = within(region).getByRole('button', { name: 'Далее · ' + label });
     advance.focus();
@@ -1447,6 +1761,10 @@ it.each(['sbom', 'results'] as const)(
     expect(advance).toHaveFocus();
     fireEvent.click(advance);
     await within(region).findByText('Строки 26–26');
-    expect(vi.mocked(transport[kind]).mock.calls.map((call) => call[1])).toEqual([undefined, 'paging:25/+==', 'paging:25/+==']);
+    expect(vi.mocked(transport[kind]).mock.calls.map((call) => call[1])).toEqual([
+      undefined,
+      'paging:25/+==',
+      'paging:25/+==',
+    ]);
   },
 );

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Parent-only LOCAL activation after reviews and online backups. Never calls the model."""
+
 from pathlib import Path
 import subprocess
 import sys
@@ -29,27 +30,57 @@ def deploy(repo=REPO):
             run(command, 'build', 'api', 'web', 'llm-egress', timeout=900)
             started = True
             # Keep worker, JWT, auth/scan volumes, DB pins and host-only signing key untouched.
-            run(command, 'up', '-d', '--no-build', '--no-deps', '--wait', '--wait-timeout', '90', 'llm-egress', 'api', 'web')
+            run(
+                command,
+                'up',
+                '-d',
+                '--no-build',
+                '--no-deps',
+                '--wait',
+                '--wait-timeout',
+                '90',
+                'llm-egress',
+                'api',
+                'web',
+            )
             run(command, 'exec', '-T', 'web', 'nginx', '-t', timeout=30)
-            run(command, 'exec', '-T', 'api', 'node', '--import', 'tsx', '--input-type=module', '-e',
+            run(
+                command,
+                'exec',
+                '-T',
+                'api',
+                'node',
+                '--import',
+                'tsx',
+                '--input-type=module',
+                '-e',
                 "import {chainReady} from './src/scans/scan-readiness.ts'; "
                 "import {localWorkerReady} from './src/oci/nginx-local-profile.ts'; "
-                "process.exit(await chainReady() && await localWorkerReady() ? 0 : 1)", timeout=30)
+                "process.exit(await chainReady() && await localWorkerReady() ? 0 : 1)",
+                timeout=30,
+            )
         except BaseException:
             if not started:
                 write_descriptor_locked(repo, previous.profile, capability, llm=previous.llm)
             # After an up attempt retain the selected descriptor for honest operator recovery.
             # Rebuilt image tags are not a verified rollback; parent needs prior image IDs/backups.
             raise
-    print('LOCAL composition prepared; parent must check health/auth/report and synthetic model smoke; no live success claimed')
+    print(
+        'LOCAL composition prepared; parent must check health/auth/report and synthetic model smoke; no live success claimed'
+    )
 
 
 if __name__ == '__main__':
     if sys.argv[1:] != ['--deploy-after-review']:
-        print('Not deployed. Parent only: --deploy-after-review after independent reviews, backups and approved routing/retention.')
+        print(
+            'Not deployed. Parent only: --deploy-after-review after independent reviews, backups and approved routing/retention.'
+        )
         sys.exit(2)
     try:
         deploy()
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        print('LOCAL activation failed; inspect selected composition and prior images privately. No automatic rollback or model fallback.', file=sys.stderr)
+        print(
+            'LOCAL activation failed; inspect selected composition and prior images privately. No automatic rollback or model fallback.',
+            file=sys.stderr,
+        )
         sys.exit(1)

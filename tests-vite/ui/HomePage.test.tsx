@@ -41,20 +41,30 @@ describe('HomePage', () => {
     const scan = hero.getByRole('link', { name: 'Проверить образ' });
     expect(scan).toHaveAttribute('href', '/scans/new');
     expect(scan.closest('.home__hero-bottom')).not.toHaveAttribute('style');
-    expect(hero.getByRole('link', { name: 'Пример отчёта' })).toHaveAttribute('href', '/demo/scans/partial-demo');
+    expect(hero.getByRole('link', { name: 'Пример отчёта' })).toHaveAttribute(
+      'href',
+      '/demo/scans/partial-demo',
+    );
     expect(hero.queryByText(/Запуск — после/)).not.toBeInTheDocument();
 
     const footer = screen.getByRole('contentinfo');
     expect(footer).toHaveTextContent('OCI / VISION');
     expect(within(footer).queryByRole('paragraph')).not.toBeInTheDocument();
     expect(within(footer).getByRole('link', { name: 'Главная' })).toHaveAttribute('aria-current', 'page');
-    expect(within(footer).getByRole('link', { name: 'Примеры проверок' })).toHaveAttribute('href', '/demo/scans');
+    expect(within(footer).getByRole('link', { name: 'Примеры проверок' })).toHaveAttribute(
+      'href',
+      '/demo/scans',
+    );
   });
 
   it('uses a short two-sentence lead and mounts the FAQ near the closing action', () => {
     renderHome();
     const hero = within(screen.getByRole('region', { name: /СВОЙ ОБРАЗ.*ДО ЗАПУСКА/i }));
-    expect(hero.getByText(/Укажите образ с тегом или дайджестом\.\s*В отчёте увидите уязвимые пакеты, возможные секреты и пропущенные проверки\./)).toBeVisible();
+    expect(
+      hero.getByText(
+        /Укажите образ с тегом или дайджестом\.\s*В отчёте увидите уязвимые пакеты, возможные секреты и пропущенные проверки\./,
+      ),
+    ).toBeVisible();
     const faq = within(screen.getByRole('region', { name: 'Вопросы о проверке' }));
     expect(faq.getByText('Как поделиться результатами?')).toBeVisible();
     expect(faq.getByText('Как сравнить две сборки?')).toBeVisible();
@@ -66,16 +76,25 @@ describe('HomePage', () => {
     vi.stubEnv('VITE_GITHUB_SCAN_ENABLED', 'true');
     renderHome();
     const hero = within(screen.getByRole('region', { name: /СВОЙ ОБРАЗ.*ДО ЗАПУСКА/i }));
-    expect(hero.getByText(/публичный образ Docker Hub, репозиторий GitHub или конкретный коммит/)).toBeVisible();
-    expect(hero.getByRole('link', { name: 'Проверить код на GitHub' })).toHaveAttribute('href', '/scans/github');
+    expect(
+      hero.getByText(/публичный образ Docker Hub, репозиторий GitHub или конкретный коммит/),
+    ).toBeVisible();
+    expect(hero.getByRole('link', { name: 'Проверить код на GitHub' })).toHaveAttribute(
+      'href',
+      '/scans/github',
+    );
     const example = within(screen.getByRole('region', { name: /Проверка до сборки/i }));
     expect(example.getByText('compose.yaml')).toBeVisible();
     expect(example.getByRole('mark')).toHaveTextContent('privileged: true');
     expect(example.getByText(/все возможности ядра и все устройства/)).toBeVisible();
-    expect(example.getByText(/Если nginx только раздаёт статические файлы/).closest('p'))
-      .toHaveTextContent('через devices');
+    expect(example.getByText(/Если nginx только раздаёт статические файлы/).closest('p')).toHaveTextContent(
+      'через devices',
+    );
     expect(example.getByText(/публичный репозиторий GitHub по названию/)).toBeVisible();
-    expect(example.getByRole('link', { name: 'Проверить репозиторий' })).toHaveAttribute('href', '/scans/github');
+    expect(example.getByRole('link', { name: 'Проверить репозиторий' })).toHaveAttribute(
+      'href',
+      '/scans/github',
+    );
     const faq = within(screen.getByRole('region', { name: 'Вопросы о проверке' }));
     const answer = faq.getByText(/ссылку на публичный репозиторий или введите owner\/repo/);
     expect(answer).toHaveTextContent('автоматически выберем последний коммит основной ветки');
@@ -108,9 +127,7 @@ describe('HomePage', () => {
     expect(screen.queryByText('Поддерживаемые образы')).not.toBeInTheDocument();
     expect(screen.queryByText(/ИИ-разбор необязателен/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Секреты' }));
-    expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent(
-      'Как ключ попадает в образ?',
-    );
+    expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent('Как ключ попадает в образ?');
     expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent(/COPY \. \..*\.env/);
     expect(screen.getByRole('tabpanel', { name: 'Секреты' })).toHaveTextContent(
       'Секрет попадает в образ, если он оказался в контексте сборки',

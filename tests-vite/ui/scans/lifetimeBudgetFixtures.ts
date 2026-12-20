@@ -13,6 +13,7 @@ export function lifetimeUsage(): Extract<LlmUsage, { available: true }> {
     warning: true,
     exhausted: true,
   };
+
   return {
     ...binding,
     available: true,
@@ -51,6 +52,7 @@ export function insufficientLifetimeUsage(): Extract<LlmUsage, { available: true
       { scope: 'user', dimension: 'costMicros', reason: 'insufficient', required: 30000, remaining: 10000 },
     ],
   };
+
   return usage;
 }
 

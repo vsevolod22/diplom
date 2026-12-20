@@ -14,20 +14,44 @@ const lifecycle = vi.hoisted(() => ({ mounted: vi.fn(), unmounted: vi.fn() }));
 vi.mock('@/features/report-chat/ui/ScanChatPanel/ScanChatPanel', () => ({
   ScanChatPanel: function RetainedPanel() {
     const [draft, setDraft] = useState('');
-    useEffect(() => { lifecycle.mounted(); return () => { lifecycle.unmounted(); }; }, []);
-    return <textarea role="textbox" aria-label="Вопрос чату" contentEditable value={draft}
-      onChange={event => setDraft(event.target.value)} />;
+    useEffect(() => {
+      lifecycle.mounted();
+
+      return () => {
+        lifecycle.unmounted();
+      };
+    }, []);
+
+    return (
+      <textarea
+        role="textbox"
+        aria-label="Вопрос чату"
+        contentEditable
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+      />
+    );
   },
 }));
 
 beforeEach(() => vi.clearAllMocks());
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 function mount() {
   const controlRef = createRef<ScanChatWidgetControl>();
-  const view = render(<><button>Отчёт</button><ScanChatWidget controlRef={controlRef} status={status} transport={sourceTransport()} /></>);
+  const view = render(
+    <>
+      <button>Отчёт</button>
+      <ScanChatWidget controlRef={controlRef} status={status} transport={sourceTransport()} />
+    </>,
+  );
   const launcher = screen.getByRole('button', { name: 'Открыть чат по отчёту' });
   const panel = document.getElementById(launcher.getAttribute('aria-controls')!)!;
+
   return { ...view, controlRef, launcher, panel, editor: screen.getByLabelText('Вопрос чату') };
 }
 
@@ -116,15 +140,37 @@ it('falls back to the launcher when the external opener is no longer available',
   expect(launcher).toHaveFocus();
 });
 
+it('preserves the mobile and short-window layouts', () => {
+  expect(css).not.toContain('container-type');
+  expect(css).toContain('max-height: calc(100% - 128px)');
+  expect(css).toMatch(
+    /@media \(max-width: 600px\)\s*\{[\s\S]*?\.scan-chat-widget\s*\{[^}]*top: max\(8px, env\(safe-area-inset-top\)\);[^}]*bottom: max\(8px, env\(safe-area-inset-bottom\)\);[^}]*height: auto;/,
+  );
+  expect(css).not.toMatch(/\.scan-chat-widget \.scan-chat-consent\s*\{[^}]*overflow-y:/);
+  expect(css).toMatch(
+    /@media \(max-height: 480px\)\s*\{[\s\S]*?\.scan-a1__compose\s*\{\s*max-height: calc\(100% - 96px\)/,
+  );
+  expect(css).toContain('@media (min-width: 601px) and (max-height: 700px)');
+  expect(css).toMatch(
+    /@media \(max-width: 600px\)\s*\{[\s\S]*?\.scan-a1-detail \.scan-chat-launcher\[data-draft\]:not\(\[hidden\]\)\s*\{\s*display: inline-flex;/,
+  );
+  expect(css).not.toContain('.scan-chat-launcher__draft');
+  expect(css).toMatch(/\.scan-chat-launcher\s*\{[^}]*max-width: calc\(100vw - 32px\);/);
+});
+
 it('uses a discrete retained-display exit and starting style, with an immediate unsupported-browser fallback', () => {
   expect(css).toContain('@supports (transition-behavior: allow-discrete)');
   expect(css).toContain('@starting-style');
   expect(css).toContain('display 220ms allow-discrete');
-  expect(css).toMatch(/\.scan-chat-widget\[hidden\]\s*\{[^}]*display: none !important;[^}]*pointer-events: none;/);
-  expect(css).toMatch(/\.scan-chat-launcher\[hidden\]\s*\{ display: none !important; \}/);
+  expect(css).toMatch(
+    /\.scan-chat-widget\[hidden\]\s*\{[^}]*display: none !important;[^}]*pointer-events: none;/,
+  );
+  expect(css).toMatch(/\.scan-chat-launcher\[hidden\]\s*\{\s*display: none !important;\s*\}/);
 });
 
 it('disables both window and launcher animation for prefers-reduced-motion', () => {
   // JSDOM does not animate CSS; actual media/paint behavior is qualified in Chromium.
-  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.scan-chat-widget, \.scan-chat-launcher\s*\{ transition: none; animation: none;/);
+  expect(css).toMatch(
+    /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.scan-chat-widget,\s*\.scan-chat-launcher\s*\{\s*transition: none;\s*animation: none;/,
+  );
 });

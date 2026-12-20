@@ -5,6 +5,7 @@ Default: run actual TS unit + raw HTTP + Unix adapter tests, typecheck and defau
 Unavailable prerequisites are failures, not unittest skips/pass. A disposable real-daemon
 fixture and its independent topology evidence are intentionally still pending.
 """
+
 from pathlib import Path
 import json
 import subprocess
@@ -17,8 +18,9 @@ LAUNCHER = ROOT / "server" / "broker" / "run.mjs"
 
 
 def run_mode(mode, timeout=40):
-    return subprocess.run(["node", str(LAUNCHER), mode], cwd=ROOT,
-                          capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(
+        ["node", str(LAUNCHER), mode], cwd=ROOT, capture_output=True, text=True, timeout=timeout
+    )
 
 
 class InspectBrokerFakeUnixProof(unittest.TestCase):
@@ -43,17 +45,28 @@ def real_prerequisite():
     start = time.monotonic()
     status = "unavailable"
     try:
-        result = subprocess.run(["docker", "info", "--format", "{{.ServerVersion}}"],
-                                capture_output=True, text=True, timeout=20)
+        result = subprocess.run(
+            ["docker", "info", "--format", "{{.ServerVersion}}"], capture_output=True, text=True, timeout=20
+        )
         if result.returncode == 0 and result.stdout.strip():
             status = "responsive_disposable_topology_not_configured"
     except subprocess.TimeoutExpired:
         status = "timeout"
     except OSError:
         pass
-    print(json.dumps({"proof": "real_engine", "passed": False, "status": status,
-                      "timeoutSeconds": 20, "elapsedSeconds": round(time.monotonic() - start, 1),
-                      "engineMutations": 0, "productionEnabled": False}))
+    print(
+        json.dumps(
+            {
+                "proof": "real_engine",
+                "passed": False,
+                "status": status,
+                "timeoutSeconds": 20,
+                "elapsedSeconds": round(time.monotonic() - start, 1),
+                "engineMutations": 0,
+                "productionEnabled": False,
+            }
+        )
+    )
     return 1
 
 

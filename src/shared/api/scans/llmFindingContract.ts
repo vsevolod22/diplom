@@ -12,17 +12,32 @@ const dataToken = (value: string) =>
     value,
   );
 function packageName(value: string, ecosystem: ReportEcosystem): boolean {
-  if (!value.length || value.length > 128) return false;
-  if (ecosystem === 'npm') return /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(value);
-  if (ecosystem === 'gomod')
+  if (!value.length || value.length > 128) {
+    return false;
+  }
+
+  if (ecosystem === 'npm') {
+    return /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(value);
+  }
+
+  if (ecosystem === 'gomod') {
     return (
       ['stdlib', 'toolchain'].includes(value) ||
       /^[A-Za-z0-9][A-Za-z0-9._+-]*(?:\/[A-Za-z0-9][A-Za-z0-9._+-]*)+$/.test(value)
     );
-  if (ecosystem === 'composer') return /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(value);
-  if (ecosystem === 'maven') return /^[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value);
+  }
+
+  if (ecosystem === 'composer') {
+    return /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(value);
+  }
+
+  if (ecosystem === 'maven') {
+    return /^[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value);
+  }
+
   return /^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(value);
 }
+
 const packageVersion = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+~:!,-]{0,79}$/.test(value) && dataToken(value);
 function validRemediationFinding(value: {
@@ -39,14 +54,26 @@ function validRemediationFinding(value: {
     Object.hasOwn(value, key),
   );
   const kind = typeof value.cveId === 'string' ? vulnerabilityIdentifierKind(value.cveId) : undefined;
-  if (value.check === 'vuln' && (!kind || (kind === 'cve'
-    ? value.identifierKind !== undefined && value.identifierKind !== kind
-    : value.identifierKind !== kind || value.ecosystem !== 'deb'))) return false;
-  if (!hasFields) return true;
+
+  if (
+    value.check === 'vuln' &&
+    (!kind ||
+      (kind === 'cve'
+        ? value.identifierKind !== undefined && value.identifierKind !== kind
+        : value.identifierKind !== kind || value.ecosystem !== 'deb'))
+  ) {
+    return false;
+  }
+
+  if (!hasFields) {
+    return true;
+  }
+
   return (
     value.check === 'vuln' &&
     typeof value.cveId === 'string' &&
-    kind !== undefined && value.identifierKind === kind &&
+    kind !== undefined &&
+    value.identifierKind === kind &&
     !!value.ecosystem &&
     typeof value.packageName === 'string' &&
     packageName(value.packageName, value.ecosystem) &&
@@ -56,6 +83,7 @@ function validRemediationFinding(value: {
     value.fixedVersionReported === (value.fixedVersion !== null)
   );
 }
+
 const fieldState = z.enum([
   'available',
   'missing',

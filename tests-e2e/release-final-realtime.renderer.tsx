@@ -10,18 +10,31 @@ import { scanSession } from '../src/shared/api/auth/scanSession';
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
 function LocationProbe() {
   const location = useLocation();
+
   return <output aria-label="Realtime test route">{location.pathname}</output>;
 }
+
 const entry = new URLSearchParams(window.location.search).get('entry') ?? '/scans/new';
 const root = createRoot(document.getElementById('root')!);
-root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[entry]}>
-  <LocationProbe />
-  <LiveScanSession><Routes>
-    <Route path="/scans/new" element={<ScanCreatePage />} />
-    <Route path="/scans/:scanId" element={<ScanDetailPage />} />
-  </Routes></LiveScanSession>
-</MemoryRouter></QueryClientProvider>);
-Object.assign(window, { releaseFinalRealtime: {
-  session: () => ({ ...scanSession() }),
-  dispose: () => { root.unmount(); client.clear(); },
-} });
+root.render(
+  <QueryClientProvider client={client}>
+    <MemoryRouter initialEntries={[entry]}>
+      <LocationProbe />
+      <LiveScanSession>
+        <Routes>
+          <Route path="/scans/new" element={<ScanCreatePage />} />
+          <Route path="/scans/:scanId" element={<ScanDetailPage />} />
+        </Routes>
+      </LiveScanSession>
+    </MemoryRouter>
+  </QueryClientProvider>,
+);
+Object.assign(window, {
+  releaseFinalRealtime: {
+    session: () => ({ ...scanSession() }),
+    dispose: () => {
+      root.unmount();
+      client.clear();
+    },
+  },
+});

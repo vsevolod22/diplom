@@ -5,7 +5,11 @@ export const summaryParagraphId = (number: number) => `${prefix}paragraph-${numb
 export const summarySourcesId = (number: number) => `${summaryParagraphId(number)}-sources`;
 
 export function summaryFragmentId(hash: string): string | null {
-  if (!hash.startsWith(`#${prefix}`)) return null;
+  if (!hash.startsWith(`#${prefix}`)) {
+    return null;
+  }
+
   const suffix = hash.slice(prefix.length + 1);
+
   return suffix === 'context' || /^paragraph-[1-9]\d*(?:-sources)?$/.test(suffix) ? hash.slice(1) : null;
 }

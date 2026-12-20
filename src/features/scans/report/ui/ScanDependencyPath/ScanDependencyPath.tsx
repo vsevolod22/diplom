@@ -36,6 +36,12 @@ const reasons = {
 };
 
 type Props = { source: ScanDependencyPathSource; target: ComponentIdentity; rowLabel?: string };
+type Detour = {
+  graph: PreparedGraph;
+  selected: number;
+  result: ReturnType<typeof findDependencyDetour>;
+};
+type DetourProps = { detour: Detour | null; onDetour: (detour: Detour | null) => void };
 
 export function ScanDependencyPath(props: Props) {
   // An open disclosure belongs to this exact report and row, never its replacement.
@@ -50,6 +56,8 @@ export function ScanDependencyPath(props: Props) {
 function DependencyDisclosure({ source, target, rowLabel }: Props) {
   const client = useQueryClient();
   const [view, setView] = useState<'closed' | 'open' | 'cached'>('closed');
+  // The animated region unmounts its contents. Keep the choice on the keyed report row.
+  const [detour, setDetour] = useState<Detour | null>(null);
   const open = view === 'open';
   const panel = useId();
   const query = useDependencyGraph(source, view);
@@ -68,19 +76,23 @@ function DependencyDisclosure({ source, target, rowLabel }: Props) {
             (!source.isCurrent() ||
               event.currentTarget.matches(':disabled') ||
               event.currentTarget.closest('[hidden], [inert]'))
-          )
+          ) {
             return;
+          }
+
           // Unsubscribe this row only: other rows can share the same graph read.
-          if (open)
+          if (open) {
             setView(client.getQueryState(source.queryKey)?.status === 'success' ? 'cached' : 'closed');
-          else setView('open');
+          } else {
+            setView('open');
+          }
         }}
       >
         <ChevronDown size={16} aria-hidden="true" />
         Путь зависимости
       </button>
       <ExpandRegion id={panel} open={open}>
-        <DependencyResult target={target} query={query} />
+        <DependencyResult target={target} query={query} detour={detour} onDetour={setDetour} />
       </ExpandRegion>
     </div>
   );
@@ -92,10 +104,17 @@ function useDependencyGraph(source: ScanDependencyPathSource, view: 'closed' | '
     enabled: view === 'open',
     subscribed: view !== 'closed',
     queryFn: async ({ signal }) => {
-      if (!source.isCurrent()) throw new Error('Unconfirmed scan status');
+      if (!source.isCurrent()) {
+        throw new Error('Unconfirmed scan status');
+      }
+
       const data = await source.read(source.status.scanId, signal);
       signal.throwIfAborted();
-      if (!source.isCurrent()) throw new Error('Unconfirmed scan status');
+
+      if (!source.isCurrent()) {
+        throw new Error('Unconfirmed scan status');
+      }
+
       return prepareDependencyGraph(data, source.status);
     },
     gcTime: 0,
@@ -112,7 +131,9 @@ function useDependencyGraph(source: ScanDependencyPathSource, view: 'closed' | '
 function DependencyResult({
   target,
   query,
-}: Pick<Props, 'target'> & { query: ReturnType<typeof useDependencyGraph> }) {
+  detour,
+  onDetour,
+}: Pick<Props, 'target'> & DetourProps & { query: ReturnType<typeof useDependencyGraph> }) {
   const graph = query.isSuccess && typeof query.data !== 'string' ? query.data : null;
   const path = graph ? findDependencyPath(graph, target) : null;
   const chain = Array.isArray(path) ? path : null;
@@ -133,7 +154,12 @@ function DependencyResult({
         <>
           <DependencyChain data={graph.data} chain={chain} label="Подтверждённый путь зависимостей" />
           {chain.length > 2 ? (
-            <DetourSearch key={chain.join(',')} graph={graph} chain={chain} />
+            <DetourSearch
+              graph={graph}
+              chain={chain}
+              detour={detour?.graph === graph ? detour : null}
+              onDetour={onDetour}
+            />
           ) : (
             <p>Путь прямой: между образом и пакетом нет промежуточных узлов для обхода.</p>
           )}
@@ -144,9 +170,16 @@ function DependencyResult({
 }
 
 function nodeParts(data: AvailableGraph, id: number): [string, string] {
-  if (id === IMAGE_NODE) return ['Образ', data.image];
-  if (id === OS_NODE) return ['ОС', `${data.os.name} ${data.os.version}`];
+  if (id === IMAGE_NODE) {
+    return ['Образ', data.image];
+  }
+
+  if (id === OS_NODE) {
+    return ['ОС', `${data.os.name} ${data.os.version}`];
+  }
+
   const { name, ecosystem, version } = data.components[id];
+
   return [name, `${ecosystem} / ${version}`];
 }
 
@@ -155,6 +188,7 @@ function DependencyChain({ data, chain, label }: { data: AvailableGraph; chain: 
     <ol className="scan-dependency-path__chain" aria-label={label}>
       {chain.map((node) => {
         const [name, detail] = nodeParts(data, node);
+
         return (
           <li key={node}>
             <strong>{name}</strong> · {detail}
@@ -165,11 +199,16 @@ function DependencyChain({ data, chain, label }: { data: AvailableGraph; chain: 
   );
 }
 
-function DetourSearch({ graph, chain }: { graph: PreparedGraph; chain: number[] }) {
+function DetourSearch({
+  graph,
+  chain,
+  detour,
+  onDetour,
+}: DetourProps & { graph: PreparedGraph; chain: number[] }) {
   const selectId = useId();
   const noteId = useId();
-  const [selected, setSelected] = useState<number | null>(null);
-  const [result, setResult] = useState<ReturnType<typeof findDependencyDetour>>(null);
+  const selected = detour?.selected ?? null;
+  const result = detour?.result;
   const candidates = chain.slice(1, -1);
   const nodeLabel = selected === null ? '' : nodeParts(graph.data, selected).join(' · ');
 
@@ -181,8 +220,8 @@ function DetourSearch({ graph, chain }: { graph: PreparedGraph; chain: number[] 
         aria-describedby={noteId}
         value={selected ?? ''}
         onChange={(event) => {
-          setSelected(candidates.find((id) => String(id) === event.target.value) ?? null);
-          setResult(null);
+          const node = candidates.find((id) => String(id) === event.target.value);
+          onDetour(node === undefined ? null : { graph, selected: node, result: null });
         }}
       >
         <option value="">Выберите узел показанного пути</option>
@@ -197,7 +236,9 @@ function DetourSearch({ graph, chain }: { graph: PreparedGraph; chain: number[] 
         className="scan-a1__link"
         disabled={selected === null}
         onClick={() => {
-          if (selected !== null) setResult(findDependencyDetour(graph, chain, selected));
+          if (selected !== null) {
+            onDetour({ graph, selected, result: findDependencyDetour(graph, chain, selected) });
+          }
         }}
       >
         Найти путь в обход

@@ -32,7 +32,11 @@ afterEach(() => {
 
 function grant(context: SummaryContext = lifetimeContext) {
   const { disclosure, policyVersion } = context;
-  if (disclosure?.provider !== 'OpenAI' || !policyVersion) throw new Error('Expected paid context');
+
+  if (disclosure?.provider !== 'OpenAI' || !policyVersion) {
+    throw new Error('Expected paid context');
+  }
+
   expect(
     saveReportPreferences({
       language: 'original',
@@ -41,6 +45,7 @@ function grant(context: SummaryContext = lifetimeContext) {
     }),
   ).toBe(true);
 }
+
 function summaryApi(payload: unknown, context: SummaryContext = lifetimeContext) {
   const calls: Array<{ path: string; method: string }> = [];
   let existing = false;
@@ -50,15 +55,25 @@ function summaryApi(payload: unknown, context: SummaryContext = lifetimeContext)
       const path = String(input),
         method = init?.method ?? 'GET';
       calls.push({ path, method });
-      if (path.endsWith('/context')) return json(context);
-      if (path.endsWith('/usage')) return json(payload);
-      if (path.endsWith('/summary'))
+
+      if (path.endsWith('/context')) {
+        return json(context);
+      }
+
+      if (path.endsWith('/usage')) {
+        return json(payload);
+      }
+
+      if (path.endsWith('/summary')) {
         return method === 'POST' || existing
           ? json(lifetimeReply)
           : json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404);
+      }
+
       throw new Error(`Unexpected controlled route: ${path}`);
     }),
   );
+
   return {
     calls,
     posts: () => calls.filter((call) => call.method === 'POST'),
@@ -67,6 +82,7 @@ function summaryApi(payload: unknown, context: SummaryContext = lifetimeContext)
     },
   };
 }
+
 function mountSummary() {
   return render(
     <>
@@ -75,6 +91,7 @@ function mountSummary() {
     </>,
   );
 }
+
 it('summary admits a lifetime fits snapshot even when retained daily token counters are exhausted', async () => {
   grant();
   const api = summaryApi(lifetimeUsage());
@@ -93,6 +110,7 @@ it.each(['shortage', 'exhausted', 'policy_fault'] as const)(
     const usage = mode === 'policy_fault' ? lifetimeUsage() : insufficientLifetimeUsage();
     usage.user.exhausted = false;
     usage.scan.exhausted = false;
+
     if (mode === 'exhausted') {
       usage.reason = 'exhausted';
       usage.lifetimeBudget = {
@@ -115,12 +133,13 @@ it.each(['shortage', 'exhausted', 'policy_fault'] as const)(
         reserve: { input: 2048, output: 2048, costMicros: 30000 },
         signals: [{ scope: 'user', dimension: 'all', reason: 'policy_fault' }],
       };
-    } else usage.reason = 'ready';
+    } else {
+      usage.reason = 'ready';
+    }
+
     const api = summaryApi(usage);
     mountSummary();
-    expect(await findErrorToast()).toHaveTextContent(
-      'Локальная квота ИИ не допускает новый разбор',
-    );
+    expect(await findErrorToast()).toHaveTextContent('Локальная квота ИИ не допускает новый разбор');
     expect(api.posts()).toHaveLength(0);
     expect(api.calls.filter((call) => call.path.endsWith('/context'))).toHaveLength(3);
     expect(screen.queryByRole('region', { name: 'Бюджет ИИ за всё время' })).not.toBeInTheDocument();
@@ -217,21 +236,31 @@ it.each(['mismatch', 'missing-usage', 'unexpected-usage'] as const)(
   'summary refuses a lifetime disclosure/usage %s before POST',
   async (mode) => {
     const context = structuredClone(lifetimeContext);
-    if (context.disclosure?.provider !== 'OpenAI' || context.disclosure.monetaryLimit !== 'uncapped')
+
+    if (context.disclosure?.provider !== 'OpenAI' || context.disclosure.monetaryLimit !== 'uncapped') {
       throw new Error('Expected uncapped paid context');
+    }
+
     const usage = lifetimeUsage();
-    if (mode === 'mismatch')
+
+    if (mode === 'mismatch') {
       usage.lifetimeBudget = {
         limitMicros: 6000000,
         usedMicros: 1000000,
         heldMicros: 500000,
         remainingMicros: 4500000,
       };
+    }
+
     if (mode === 'missing-usage') {
       delete usage.lifetimeBudget;
       usage.admission = { status: 'unavailable' };
     }
-    if (mode === 'unexpected-usage') delete context.disclosure.lifetimeUserCostMicros;
+
+    if (mode === 'unexpected-usage') {
+      delete context.disclosure.lifetimeUserCostMicros;
+    }
+
     grant(context);
     const api = summaryApi(usage, context);
     mountSummary();
@@ -243,15 +272,22 @@ it.each(['mismatch', 'missing-usage', 'unexpected-usage'] as const)(
 
 it('keeps daily token blocking for legacy uncapped snapshots without lifetime metadata', async () => {
   const legacyContext = structuredClone(lifetimeContext);
+
   if (
     legacyContext.disclosure?.provider !== 'OpenAI' ||
     legacyContext.disclosure.monetaryLimit !== 'uncapped'
-  )
+  ) {
     throw new Error('Expected uncapped paid context');
+  }
+
   delete legacyContext.disclosure.lifetimeUserCostMicros;
   grant(legacyContext);
   const usage: LlmUsage = lifetimeUsage();
-  if (!usage.available) throw new Error('Expected available usage');
+
+  if (!usage.available) {
+    throw new Error('Expected available usage');
+  }
+
   delete usage.lifetimeBudget;
   usage.admission = {
     status: 'insufficient',

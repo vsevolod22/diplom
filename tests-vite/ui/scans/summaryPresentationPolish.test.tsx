@@ -33,25 +33,39 @@ const disclosure = moduleApiDisclosureSchema.options[1].parse({
 });
 const context = { ...lifetimeContext, disclosure };
 
-function api(options: {
-  saved?: SummaryReply;
-  generated?: SummaryReply;
-  failure?: boolean;
-  contextResponse?: Promise<Response>;
-} = {}) {
+function api(
+  options: {
+    saved?: SummaryReply;
+    generated?: SummaryReply;
+    failure?: boolean;
+    contextResponse?: Promise<Response>;
+  } = {},
+) {
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input);
-    if (path.endsWith('/context')) return options.contextResponse ?? json(context);
-    if (path.endsWith('/usage')) return json(lifetimeUsage());
-    if (path.endsWith('/summary') && init?.method === 'GET')
+
+    if (path.endsWith('/context')) {
+      return options.contextResponse ?? json(context);
+    }
+
+    if (path.endsWith('/usage')) {
+      return json(lifetimeUsage());
+    }
+
+    if (path.endsWith('/summary') && init?.method === 'GET') {
       return options.saved ? json(options.saved) : json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404);
-    if (path.endsWith('/summary') && init?.method === 'POST')
+    }
+
+    if (path.endsWith('/summary') && init?.method === 'POST') {
       return options.failure
         ? json({ errorCode: 'LLM_HISTORY_CONFLICT' }, 409)
         : json(options.generated ?? lifetimeReply);
+    }
+
     throw new Error('Unexpected synthetic route');
   });
   vi.stubGlobal('fetch', fetcher);
+
   return { fetcher, posts: () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST') };
 }
 
@@ -127,6 +141,7 @@ it.each(['secret', 'vuln'] as const)(
       'Источник отчёта · не текст ИИ',
     );
     expect(richCard.querySelector('.report-remediation__navigation a')).not.toBeNull();
+
     if (category === 'vuln') {
       expect(richCard).toHaveTextContent('Исправление по данным сканера');
       expect(within(richCard).getByText('3.0.2-1', { selector: 'code' })).toBeVisible();
@@ -142,7 +157,9 @@ it('scopes new source visuals to summary while retaining the shared 44px navigat
   const css = readFileSync('src/features/report-sources/ui/ReportRemediation/ReportRemediation.css', 'utf8');
   expect(css).not.toMatch(/(?:^|\n)\.report-remediation(?:__heading|__eyebrow)\s*\{/);
   expect(css).toContain('.scan-summary-panel .report-remediation__heading');
-  expect(css).toMatch(/(?:^|\n)\.report-remediation__navigation a\s*\{[^}]*display: inline-flex;[^}]*min-height: 44px;/);
+  expect(css).toMatch(
+    /(?:^|\n)\.report-remediation__navigation a\s*\{[^}]*display: inline-flex;[^}]*min-height: 44px;/,
+  );
 });
 
 it('shows paid opt-in and keeps the full terms in an informational dialog', async () => {
@@ -162,14 +179,17 @@ it('shows paid opt-in and keeps the full terms in an informational dialog', asyn
   const terms = screen.getByRole('dialog', { name: dialogName });
   expect(within(terms).getByText(/Передаются очищенные находки/)).toBeVisible();
   expect(within(terms).getByText(/Условия хранения и обучения неизвестны/)).toBeVisible();
-  expect(terms).toHaveTextContent('До двух запросов на разбор: второй возможен только при неверном JSON в ответе.');
+  expect(terms).toHaveTextContent(
+    'До двух запросов на разбор: второй возможен только при неверном JSON в ответе.',
+  );
   expect(terms).toHaveTextContent('Браузер не повторяет отправку автоматически');
-  expect(within(terms).getByRole('link', { name: 'Полные правила сервиса' })).toHaveAttribute('href', '/agreement');
+  expect(within(terms).getByRole('link', { name: 'Полные правила сервиса' })).toHaveAttribute(
+    'href',
+    '/agreement',
+  );
   fireEvent.click(within(terms).getByRole('button', { name: 'Закрыть' }));
   expect(screen.getByRole('link', { name: 'Лимиты ИИ — в аккаунте' })).toBeVisible();
-  expect(enable).toHaveAccessibleDescription(
-    /Авторазбор применяется и к новым проверкам/,
-  );
+  expect(enable).toHaveAccessibleDescription(/Авторазбор применяется и к новым проверкам/);
   expect(enable).toHaveClass('scan-button--primary');
   expect(panel()).not.toHaveTextContent('не заключение о безопасности');
   expect(requests.posts()).toHaveLength(0);
@@ -217,7 +237,11 @@ it.each(['saved', 'generated'] as const)(
       })),
     };
     const requests = api(origin === 'saved' ? { saved: reply } : { generated: reply });
-    if (origin === 'generated') grant();
+
+    if (origin === 'generated') {
+      grant();
+    }
+
     const view = mount();
     const contents = await screen.findByRole('navigation', { name: 'Содержание' });
     await waitFor(() => expect(panel()).toHaveAttribute('aria-busy', 'false'));
@@ -239,6 +263,7 @@ it.each(['saved', 'generated'] as const)(
       const target = document.getElementById(href.slice(1))!;
       expect(panel()).toContainElement(target);
       expect(target).toHaveAttribute('tabindex', '-1');
+
       return target;
     });
     expect(new Set(targets).size).toBe(links.length);
@@ -376,7 +401,9 @@ it('scopes motion to one pending activity cue and native disclosure, with static
   expect(css).toContain('.scan-summary-panel .scan-summary-explanation::details-content');
   expect(css).toContain('interpolate-size: allow-keywords');
   expect(css).toContain('content-visibility 280ms allow-discrete');
-  expect(css).toContain('.scan-summary-panel .scan-summary-explanation[open]:not([data-contents-jump])::details-content');
+  expect(css).toContain(
+    '.scan-summary-panel .scan-summary-explanation[open]:not([data-contents-jump])::details-content',
+  );
   expect(css).toContain('.scan-summary-panel__recommendation:first-of-type');
   expect(css).not.toMatch(/backdrop-filter|transition:\s*all\b/);
   expect(css).not.toContain('animation: summary-spin');

@@ -13,28 +13,66 @@ import { BrowserScansController } from '../scans/browser-scans.controller.js';
 import { ScansService } from '../scans/scans.service.js';
 import { NginxDbProofScansService, readDbProofConfig } from './nginx-db-proof-profile.js';
 
-if (process.env.AUTH_ORIGIN !== 'http://127.0.0.1:18080' || process.env.AUTH_DB_PATH !== '/auth/auth.sqlite' ||
-    process.env.SCAN_LEDGER_PATH !== '/data/ledger.sqlite' || process.env.SCAN_JWT_ISSUER !== 'dip-nginx-db-disposable-proof' ||
-    process.env.SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS !== 'false') throw new Error('Isolated DB proof composition required');
+if (
+  process.env.AUTH_ORIGIN !== 'http://127.0.0.1:18080' ||
+  process.env.AUTH_DB_PATH !== '/auth/auth.sqlite' ||
+  process.env.SCAN_LEDGER_PATH !== '/data/ledger.sqlite' ||
+  process.env.SCAN_JWT_ISSUER !== 'dip-nginx-db-disposable-proof' ||
+  process.env.SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS !== 'false'
+) {
+  throw new Error('Isolated DB proof composition required');
+}
+
 const { vuln } = await readDbProofConfig();
-@Module({ imports: [AuthModule, LedgerModule, OciModule], controllers: [BrowserScansController],
-  providers: [{ provide: ScansService, inject: [LedgerStore, OciResolver],
-    useFactory: (ledger: LedgerStore, resolver: OciResolver) => new NginxDbProofScansService(ledger, resolver, vuln) }] })
+@Module({
+  imports: [AuthModule, LedgerModule, OciModule],
+  controllers: [BrowserScansController],
+  providers: [
+    {
+      provide: ScansService,
+      inject: [LedgerStore, OciResolver],
+      useFactory: (ledger: LedgerStore, resolver: OciResolver) =>
+        new NginxDbProofScansService(ledger, resolver, vuln),
+    },
+  ],
+})
 class DbProofModule {}
-const credentials = JSON.parse(await readFile('/proof/credentials.json', 'utf8')) as { email: string; password: string }[];
-if (credentials.length !== 2 || credentials.some(user => !/^proof-[a-f0-9]+@qualification.invalid$/.test(user.email) || user.password.length < 32))
+const credentials = JSON.parse(await readFile('/proof/credentials.json', 'utf8')) as {
+  email: string;
+  password: string;
+}[];
+
+if (
+  credentials.length !== 2 ||
+  credentials.some(
+    (user) => !/^proof-[a-f0-9]+@qualification.invalid$/.test(user.email) || user.password.length < 32,
+  )
+) {
   throw new Error('Invalid proof accounts');
+}
+
 process.env.SCAN_JWT_SECRET = randomBytes(32).toString('hex');
 const app = await NestFactory.create(DbProofModule, { logger: false });
 const auth = app.get(AuthStore);
 const ids: string[] = [];
 for (const user of credentials) {
   const created = await auth.register(user.email, user.password);
-  if (!created) throw new Error('Fresh isolated auth volume required');
+
+  if (!created) {
+    throw new Error('Fresh isolated auth volume required');
+  }
+
   ids.push(created.id);
 }
 process.env.SCAN_BROWSER_ALLOWED_USER_IDS = ids.join(',');
 await app.listen(3001, '0.0.0.0');
-const stop = async () => { await app.close(); process.exit(0); };
-process.on('SIGTERM', () => { void stop(); });
-process.on('SIGINT', () => { void stop(); });
+const stop = async () => {
+  await app.close();
+  process.exit(0);
+};
+process.on('SIGTERM', () => {
+  void stop();
+});
+process.on('SIGINT', () => {
+  void stop();
+});

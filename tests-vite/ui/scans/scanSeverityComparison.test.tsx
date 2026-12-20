@@ -5,7 +5,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadScanComparison } from '@/features/scans/comparison/reports';
 import { ScanComparisonResults } from '@/features/scans/comparison/presentation';
-import { compareSeverityEvidence, compareVulnerabilities, type ScanSnapshot } from '@/features/scans/comparison/analysis';
+import {
+  compareSeverityEvidence,
+  compareVulnerabilities,
+  type ScanSnapshot,
+} from '@/features/scans/comparison/analysis';
 import { projectSeverityEvidence } from '@/features/scans/comparison/model/scanSeverityEvidence';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { compareDemoIds as ids } from '@/shared/api/scans/scanComparisonFixture';
@@ -56,19 +60,31 @@ const advisory = (...assessments: Assessment[]): AdvisoryV1 => ({
 function pair(a: SeverityFields, b: SeverityFields, options?: { duplicate?: boolean; incomplete?: boolean }) {
   const vuln = vi.fn<ScanTransport['vuln']>(async (id, cursor, signal, query) => {
     const report = await fixtureScanTransport.vuln(id, cursor, signal, query);
-    if (report.outcome !== 'checked') return report;
+
+    if (report.outcome !== 'checked') {
+      return report;
+    }
+
     const findings = report.findings.map((row) =>
       row.cveId === cveId ? { ...row, ...(id === ids.a ? a : b) } : row,
     );
+
     if (options?.duplicate && id === ids.b) {
       const source = findings.find((row) => row.cveId === cveId);
-      if (!source) throw new Error('Missing synthetic CVE');
+
+      if (!source) {
+        throw new Error('Missing synthetic CVE');
+      }
+
       // Replace the unrelated finding while keeping the saved counts intact.
       findings[1] = { ...source, findingId: 'b-second-occurrence', installedVersion: '2.1.0' };
     }
+
     const page = options?.incomplete && id === ids.b ? undefined : report.page;
+
     return { ...report, findings, page };
   });
+
   return {
     vuln,
     snapshots: loadScanComparison(
@@ -95,7 +111,11 @@ async function renderPackages(snapshots: readonly [ScanSnapshot, ScanSnapshot], 
   );
   expect(screen.queryByRole('region', { name: resultName })).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'По пакетам' }));
-  if (changesOnly) await user.click(screen.getByRole('checkbox', { name: 'Только изменения' }));
+
+  if (changesOnly) {
+    await user.click(screen.getByRole('checkbox', { name: 'Только изменения' }));
+  }
+
   await user.click(screen.getByText('npm / example-web', { selector: 'summary strong' }));
   await screen.findByRole('heading', { name: 'Версии пакета (SBOM)' });
 }
@@ -135,9 +155,7 @@ it('shows saved A/B sources and values separately and keeps evidence links under
   expect(right).toHaveTextContent('osv: LOW');
   expect(right).toHaveTextContent('CVSS 3.1: 8.1');
   expect(within(right).getByText(largerImpact)).toBeVisible();
-  expect(explanation.getByText(/Наборы источников различаются/)).toHaveTextContent(
-    differentValues,
-  );
+  expect(explanation.getByText(/Наборы источников различаются/)).toHaveTextContent(differentValues);
   expect(explanation.queryByText('Синтетический заголовок')).not.toBeInTheDocument();
   expect(explanation.queryByRole('link')).not.toBeInTheDocument();
   for (const [side, id] of [
@@ -171,9 +189,7 @@ it('can confirm a change in the saved source set without advisory data', async (
   const { snapshots } = pair({ severitySources: ['nvd'] }, { severity: 'HIGH', severitySources: ['ghsa'] });
   await renderPackages(await snapshots);
   const explanation = within(screen.getByRole('region', { name: resultName }));
-  expect(explanation.getByText(/Наборы источников различаются/)).toHaveTextContent(
-    valuesUnconfirmed,
-  );
+  expect(explanation.getByText(/Наборы источников различаются/)).toHaveTextContent(valuesUnconfirmed);
   expect(explanation.getAllByText('Нет оценок или векторов по источникам.')).toHaveLength(2);
 });
 
@@ -204,7 +220,11 @@ it('keeps source-only and advisory-only differences out of the existing CVE delt
     { severitySources: ['ghsa'], advisory: advisory(sourceAssessment('ghsa', { severity: 'HIGH' })) },
   );
   const [a, b] = await snapshots;
-  if (!b.vuln) throw new Error('Missing synthetic report');
+
+  if (!b.vuln) {
+    throw new Error('Missing synthetic report');
+  }
+
   b.vuln.rows = b.vuln.rows.map((row) => (row.cveId === cveId ? { ...row, installedVersion: '1.0.0' } : row));
   expect(compareVulnerabilities(a, b).delta?.unchanged.map(({ before }) => before.cveId)).toContain(cveId);
   await renderPackages([a, b]);
@@ -220,13 +240,18 @@ it.each(['version only', 'duplicate', 'incomplete', 'different check settings'] 
       { duplicate: scenario === 'duplicate', incomplete: scenario === 'incomplete' },
     );
     const [a, b] = await snapshots;
+
     if (scenario === 'different check settings' && b.status.perCheck?.vuln) {
       b.status.perCheck.vuln.checksVersion = 'synthetic-different-settings';
     }
+
     await renderPackages([a, b]);
     expect(screen.queryByRole('region', { name: resultName })).not.toBeInTheDocument();
-    if (scenario === 'duplicate')
+
+    if (scenario === 'duplicate') {
       expect(screen.getByText('CVE не сопоставлены: несколько записей')).toBeVisible();
+    }
+
     if (scenario === 'incomplete' || scenario === 'different check settings') {
       expect(screen.getAllByText('CVE не сопоставимы.')).toHaveLength(1);
     }
@@ -235,7 +260,11 @@ it.each(['version only', 'duplicate', 'incomplete', 'different check settings'] 
 
 it('compares only available values for a known source and compatible CVSS version', async () => {
   const report = await fixtureScanTransport.vuln(ids.a);
-  if (report.outcome !== 'checked') throw new Error('Missing synthetic report');
+
+  if (report.outcome !== 'checked') {
+    throw new Error('Missing synthetic report');
+  }
+
   const sample = report.findings[0];
   const project = (assessment: Assessment, limited = false) =>
     projectSeverityEvidence({

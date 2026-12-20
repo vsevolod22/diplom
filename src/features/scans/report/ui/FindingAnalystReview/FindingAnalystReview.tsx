@@ -73,8 +73,12 @@ function utcDateAfter(day: number, days: number) {
 }
 
 function validReviewDate(value: string, min: string, max: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < min || value > max) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < min || value > max) {
+    return false;
+  }
+
   const midnight = Date.parse(`${value}T00:00:00Z`);
+
   return Number.isFinite(midnight) && new Date(midnight).toISOString().slice(0, 10) === value;
 }
 
@@ -90,24 +94,44 @@ function matchesTarget(target: AnalystReview['target'], expected: Props) {
 }
 
 function failurePhase(error: unknown, writing: boolean): Phase {
-  if (vulnerabilityReportAccessLost(error)) return 'access-lost';
+  if (vulnerabilityReportAccessLost(error)) {
+    return 'access-lost';
+  }
+
   if (typeof error === 'object' && error !== null) {
     const status = 'status' in error ? error.status : 'httpStatus' in error ? error.httpStatus : undefined;
-    if (status === 401 || status === 403 || status === 404) return 'access-lost';
-    if (status === 503) return 'disabled';
-    if (status === 409)
+
+    if (status === 401 || status === 403 || status === 404) {
+      return 'access-lost';
+    }
+
+    if (status === 503) {
+      return 'disabled';
+    }
+
+    if (status === 409) {
       return 'code' in error && error.code === 'ANALYST_REVIEW_LIMIT' ? 'limit' : 'conflict';
+    }
   }
+
   return writing ? 'save-unconfirmed' : 'read-error';
 }
 
 function reviewStatus(review: AnalystReview | null, day: number) {
-  if (!review) return null;
+  if (!review) {
+    return null;
+  }
+
   const entry = review.history.at(-1);
+
   if (review.state === 'due' || (entry && entry.reviewOn <= utcDateAfter(day, 0))) {
     return 'Срок пересмотра наступил.';
   }
-  if (review.state === 'unreviewed') return 'Решение ещё не принято.';
+
+  if (review.state === 'unreviewed') {
+    return 'Решение ещё не принято.';
+  }
+
   return entry?.decision === 'exception' ? 'Действует временное исключение.' : 'Находка отслеживается.';
 }
 
@@ -144,10 +168,13 @@ function statusMessage({ phase, review, capped }: View, day: number) {
 
 export function FindingAnalystReview(props: Props) {
   const [connection, setConnection] = useState({ transport: props.transport, version: 0 });
+
   if (connection.transport !== props.transport) {
     setConnection({ transport: props.transport, version: connection.version + 1 });
   }
+
   const { scanId, findingId, digest, platform, checkedAt, snapshotKey } = props;
+
   return (
     <ReviewPanel
       key={JSON.stringify([scanId, findingId, digest, platform, checkedAt, snapshotKey, connection.version])}
@@ -181,14 +208,21 @@ function ReviewPanel(props: Props) {
 
   function cancelOnClose() {
     const pending = request.current;
-    if (!pending) return;
+
+    if (!pending) {
+      return;
+    }
+
     request.current = null;
     pending.controller.abort();
     publish(pending.onClose);
   }
 
   async function run(payload?: AnalystReviewCommand) {
-    if (!details.current?.open || request.current) return;
+    if (!details.current?.open || request.current) {
+      return;
+    }
+
     const previous = latest.current;
     const requestedAt = performance.now();
     const controller = new AbortController();
@@ -201,9 +235,16 @@ function ReviewPanel(props: Props) {
     const { signal } = controller;
 
     function canPublish() {
-      if (signal.aborted) return false;
-      if (details.current?.open) return true;
+      if (signal.aborted) {
+        return false;
+      }
+
+      if (details.current?.open) {
+        return true;
+      }
+
       cancelOnClose();
+
       return false;
     }
 
@@ -211,19 +252,26 @@ function ReviewPanel(props: Props) {
       const next = payload
         ? await transport.save(scanId, findingId, payload, signal)
         : await transport.read(scanId, findingId, signal);
-      if (!canPublish()) return;
+
+      if (!canPublish()) {
+        return;
+      }
+
       if (
         !matchesTarget(next.target, props) ||
         (previous.review && next.revision < previous.review.revision) ||
         (payload && next.revision !== payload.expectedRevision + 1)
       ) {
         publish({ ...previous, phase: 'mismatch' });
+
         return;
       }
+
       if (payload) {
         setDraft(emptyDraft);
         setValidated(false);
       }
+
       // Count the full round trip conservatively: even the first response may cross UTC midnight in transit.
       const receivedAt = performance.now();
       const upperBound = next.evaluatedAt + Math.max(0, receivedAt - requestedAt);
@@ -239,28 +287,39 @@ function ReviewPanel(props: Props) {
         capped: previous.capped || next.revision >= MAX_REVISION,
       });
     } catch (error) {
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        return;
+      }
+
       const phase = failurePhase(error, payload !== undefined);
+
       if (phase === 'access-lost' || phase === 'disabled') {
         if (details.current?.open && formRef.current?.contains(document.activeElement)) {
           refreshRef.current?.focus({ preventScroll: true });
         }
+
         if (phase === 'access-lost') {
           setDraft(emptyDraft);
           setValidated(false);
         }
+
         publish({ ...initialView, phase });
       } else if (canPublish()) {
         publish({ ...previous, phase, capped: previous.capped || phase === 'limit' });
       }
     } finally {
-      if (request.current?.controller === controller) request.current = null;
+      if (request.current?.controller === controller) {
+        request.current = null;
+      }
     }
   }
 
   const { phase, review, serverAtReceipt, receivedAt, capped } = view;
   useEffect(() => {
-    if (!open || !review) return;
+    if (!open || !review) {
+      return;
+    }
+
     let timer: ReturnType<typeof setTimeout>;
     function updateDay() {
       const now = serverNow(serverAtReceipt, receivedAt);
@@ -268,7 +327,9 @@ function ReviewPanel(props: Props) {
       setDay(midnight);
       timer = setTimeout(updateDay, Math.ceil(midnight + UTC_DAY_MS - now));
     }
+
     updateDay();
+
     return () => clearTimeout(timer);
   }, [open, review, serverAtReceipt, receivedAt]);
 
@@ -285,7 +346,7 @@ function ReviewPanel(props: Props) {
     reasonLength < 5 || reasonLength > 500
       ? 'Укажите причину длиной от 5 до 500 символов.'
       : utf8.encode(reason).length > MAX_REASON_BYTES
-        ? 'Причина превышает 1024 байта в UTF-8. Сократите текст.'
+        ? 'Сократите текст: эмодзи и некоторые другие символы занимают больше места.'
         : /[\p{Cc}\p{Cs}]/u.test(reason.replaceAll('\n', ''))
           ? 'Удалите из причины управляющие символы, например табуляцию.'
           : null;
@@ -295,15 +356,22 @@ function ReviewPanel(props: Props) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!review || !canSave || latest.current !== view || request.current || !details.current?.open) return;
+
+    if (!review || !canSave || latest.current !== view || request.current || !details.current?.open) {
+      return;
+    }
+
     // A throttled midnight timer must not allow a now-expired date to be sent.
     const today = utcMidnight(serverNow(serverAtReceipt, receivedAt));
     setDay(today);
+
     if (reasonError || !validReviewDate(draft.reviewOn, utcDateAfter(today, 1), utcDateAfter(today, 90))) {
       setValidated(true);
       (reasonError ? reasonInput : dateInput).current?.focus();
+
       return;
     }
+
     void run({ ...draft, reason, snapshotKey, expectedRevision: review.revision });
   }
 
@@ -312,10 +380,16 @@ function ReviewPanel(props: Props) {
       className="finding-analyst-review"
       ref={details}
       onToggle={(event) => {
-        if (event.target !== event.currentTarget) return;
+        if (event.target !== event.currentTarget) {
+          return;
+        }
+
         const expanded = event.currentTarget.open;
         setOpen(expanded);
-        if (!expanded) cancelOnClose();
+
+        if (!expanded) {
+          cancelOnClose();
+        }
         // A conflict or cancelled/uncertain write still requires the separate reload action.
         else if (
           !open &&
@@ -377,7 +451,9 @@ function ReviewPanel(props: Props) {
                   disabled={fieldsLocked}
                   aria-describedby={trackOnly && !capped ? `${id}-last-slot` : undefined}
                   onValueChange={(decision) => {
-                    if (decision === 'track' || decision === 'exception') setDraft({ ...draft, decision });
+                    if (decision === 'track' || decision === 'exception') {
+                      setDraft({ ...draft, decision });
+                    }
                   }}
                 />
                 {trackOnly && !capped ? (
@@ -398,7 +474,7 @@ function ReviewPanel(props: Props) {
                   onChange={(event) => setDraft({ ...draft, reason: event.currentTarget.value })}
                 />
                 <p id={`${id}-reason-hint`}>
-                  От 5 до 500 символов, не более 1024 байт в UTF-8. Не вводите секреты, ключи или пароли.
+                  От 5 до 500 символов на русском или английском. Не вводите ключи и пароли.
                 </p>
                 {showReasonError ? (
                   <p id={`${id}-reason-error`} className="finding-analyst-review__error">
@@ -446,7 +522,9 @@ function ReviewPanel(props: Props) {
             variant="ghost"
             aria-disabled={busy || undefined}
             onClick={() => {
-              if (!busy) void run();
+              if (!busy) {
+                void run();
+              }
             }}
           >
             Обновить историю

@@ -36,7 +36,9 @@ test('caller abort after actual dispatch aborts upstream, no publication and slo
     assert.equal(h.engine.dispatches, 1);
     socket.destroy();
     await cancelled;
-    while (h.broker.active) await new Promise<void>((r) => setImmediate(r));
+    while (h.broker.active) {
+      await new Promise<void>((r) => setImmediate(r));
+    }
     assert.equal(h.audit.reservations, 0);
     const final = h.audit.drain().at(-1)!;
     assert.equal(final.decision, 'failed');
@@ -84,6 +86,7 @@ test('direct adapter connection failure is bounded, safe and never retried', asy
   await assert.rejects(engine.inspect(pin, new AbortController().signal, LIMITS), (error: unknown) => {
     assert.equal((error as Error).message, 'upstream');
     assert.ok(!(error as Error).message.includes('nonexistent'));
+
     return true;
   });
   assert.equal(engine.dispatches, 1);

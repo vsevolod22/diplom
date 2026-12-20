@@ -1,0 +1,57 @@
+# Optional overlay for compose.stand.yaml or compose.public-images.yaml.
+# Mount only public trust material, policies and offline scanner databases.
+services:
+  archive-volume-init:
+    image: busybox:1.37.0
+    network_mode: none
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: ["no-new-privileges:true"]
+    volumes: [archive_socket:/run/oci, archive_reports:/reports]
+    command: ["chown", "65532:65532", "/run/oci", "/reports"]
+    restart: "no"
+  archive-worker:
+    build:
+      context: ../..
+      dockerfile: server/deploy/archive-worker.Dockerfile
+    depends_on:
+      archive-volume-init: { condition: service_completed_successfully }
+    environment:
+      ARCHIVE_SOCKET: /run/oci/archive.sock
+      ARCHIVE_COSIGN_PUBLIC_KEY: /var/lib/archive/cosign.pub
+      ARCHIVE_POLICY_FILE: ${ARCHIVE_POLICY_FILE:-}
+    volumes:
+      - archive_socket:/run/oci
+      - type: bind
+        source: ${ARCHIVE_RESOURCES:?Set the absolute path to the offline archive resources}
+        target: /var/lib/archive
+        read_only: true
+        bind: { create_host_path: false }
+    network_mode: none
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    restart: unless-stopped
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 2
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,uid=65532,gid=65532,size=1536m
+  api:
+    depends_on:
+      archive-volume-init: { condition: service_completed_successfully }
+      archive-worker: { condition: service_started }
+    environment:
+      ARCHIVE_SOCKET: /run/oci/archive.sock
+      ARCHIVE_REPORTS_PATH: /reports/archives.sqlite
+    volumes:
+      - archive_socket:/run/oci:ro
+      - archive_reports:/reports
+volumes:
+  archive_socket: {}
+  archive_reports: {}

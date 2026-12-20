@@ -34,7 +34,10 @@ export class BrowserRuntimeController {
     try {
       return await fn();
     } catch (e) {
-      if (e instanceof HttpException) throw e;
+      if (e instanceof HttpException) {
+        throw e;
+      }
+
       throw new HttpException(
         { errorCode: e instanceof RuntimeFault ? e.code : 'INVALID_RUNTIME_INPUT' },
         e instanceof RuntimeFault ? e.status : 400,
@@ -43,29 +46,36 @@ export class BrowserRuntimeController {
   }
   @Get('capabilities') @Header('Cache-Control', 'no-store') capabilities(@Req() req: RuntimeRequest) {
     this.identity.resolve(req);
+
     return this.api.capabilities();
   }
   @Get('targets') @Header('Cache-Control', 'no-store') targets(@Req() req: RuntimeRequest) {
     const s = this.identity.resolve(req);
+
     return this.safe(() => ({ targets: this.api.database().targets(s) }));
   }
   @Post('consents') consent(@Req() req: RuntimeRequest) {
     const s = this.identity.resolve(req, true);
+
     return this.safe(() => this.api.consents(s, this.body(req)));
   }
   @Post('consents/:id/revoke') @HttpCode(200) revoke(@Req() req: RuntimeRequest, @Param('id') id: string) {
     const s = this.identity.resolve(req, true);
+
     return this.safe(async () => {
       exact(this.body(req), []);
+
       return this.api.revoke(s, id);
     });
   }
   @Post('imports') @HttpCode(202) imports(@Req() req: RuntimeRequest) {
     const s = this.identity.resolve(req, true);
+
     return this.safe(() => this.api.import(s, this.body(req)));
   }
   @Post('captures') @HttpCode(202) create(@Req() req: RuntimeRequest) {
     const s = this.identity.resolve(req, true);
+
     return this.safe(() => this.api.capture(s, this.body(req)));
   }
   @Get('captures') @Header('Cache-Control', 'no-store') history(
@@ -73,6 +83,7 @@ export class BrowserRuntimeController {
     @Query('cursor') cursor?: string,
   ) {
     const s = this.identity.resolve(req);
+
     return this.safe(() => this.api.database().history(s, cursor));
   }
   @Get('captures/:id') @Header('Cache-Control', 'no-store') detail(
@@ -80,6 +91,7 @@ export class BrowserRuntimeController {
     @Param('id') id: string,
   ) {
     const s = this.identity.resolve(req);
+
     return this.safe(() => this.api.database().read(s, str(id, ID)));
   }
   @Get('captures/:id/results') @Header('Cache-Control', 'no-store') results(
@@ -87,17 +99,21 @@ export class BrowserRuntimeController {
     @Param('id') id: string,
   ) {
     const s = this.identity.resolve(req);
+
     return this.safe(() => this.api.database().read(s, str(id, ID)));
   }
   @Post('captures/:id/cancel') @HttpCode(200) cancel(@Req() req: RuntimeRequest, @Param('id') id: string) {
     const s = this.identity.resolve(req, true);
+
     return this.safe(async () => {
       exact(this.body(req), []);
+
       return this.api.cancel(s, id);
     });
   }
   @Post('captures/:id/image-links') @HttpCode(200) link(@Req() req: RuntimeRequest, @Param('id') id: string) {
     const s = this.identity.resolve(req, true);
+
     return this.safe(() => this.api.imageLink(s, id, this.body(req)));
   }
   @Get('captures/:id/events') events(
@@ -106,10 +122,14 @@ export class BrowserRuntimeController {
     @Res() res: ServerResponse,
   ) {
     const s = this.identity.resolve(req);
+
     return this.safe(() => {
       const header = req.headers['last-event-id'];
-      if (header !== undefined && (typeof header !== 'string' || !/^(0|[1-9][0-9]{0,14})$/.test(header)))
+
+      if (header !== undefined && (typeof header !== 'string' || !/^(0|[1-9][0-9]{0,14})$/.test(header))) {
         throw new Error('INVALID_RUNTIME_INPUT');
+      }
+
       const events = this.api.database().events(s, str(id, ID), header ? Number(header) : 0);
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-store');

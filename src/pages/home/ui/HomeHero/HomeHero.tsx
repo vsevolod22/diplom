@@ -19,23 +19,22 @@ export function HomeHero({ reducedMotion }: HomeMotionProps) {
   return (
     <section className="home__hero" aria-labelledby="home-title">
       {reducedMotion ? null : (
-        <div className="home__hero-scan" aria-hidden="true"><ScrollBeam /></div>
+        <div className="home__hero-scan" aria-hidden="true">
+          <ScrollBeam />
+        </div>
       )}
       <div className="home__hero-copy">
         <div className="home__eyebrow">
           <span className="home__eyebrow-icon" aria-hidden="true">
             <Sparkles size={15} />
           </span>
-          {githubEnabled
-            ? 'Проверка образов и кода'
-            : 'Публичные образы Docker Hub · Linux amd64'}
+          {githubEnabled ? 'Проверка образов и кода' : 'Публичные образы Docker Hub · Linux amd64'}
         </div>
 
         <h1 id="home-title" className="home__title">
           <span className="home__title-line">ПРОВЕРЬТЕ</span>
           <span className="home__title-line home__title-second">
-            <span className="home__title-outline">СВОЙ</span>{' '}
-            <span className="home__title-acid">ОБРАЗ</span>
+            <span className="home__title-outline">СВОЙ</span> <span className="home__title-acid">ОБРАЗ</span>
           </span>
           <span className="home__title-line">ДО ЗАПУСКА.</span>
         </h1>
@@ -68,16 +67,13 @@ export function HomeHero({ reducedMotion }: HomeMotionProps) {
               <span className="home__label-spark" aria-hidden="true">
                 ✳
               </span>{' '}
-              ПРИМЕР ОТЧЁТА
+              ПРИМЕР ОТЧЁТА ПРИ СБОЕ
             </div>
             <div className="home__preview-heading">
               alpine:<em>latest</em>
             </div>
             <div className="home__stack-frame" ref={previewStackRef}>
-              <ol
-                className="home__preview-stack"
-                aria-label="Демонстрационный отчёт alpine:latest"
-              >
+              <ol className="home__preview-stack" aria-label="Демонстрационный отчёт alpine:latest">
                 <li className="home__stack-row">
                   <span className="home__stack-number">01</span>
                   <Box size={19} aria-hidden="true" />

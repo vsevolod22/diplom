@@ -72,10 +72,13 @@ export function acceptOperatorQualification(
     record.expiresAt <= now ||
     record.expiresAt - now > 300000 ||
     !independentReview(Object.freeze({ ...record }))
-  )
+  ) {
     throw new Error('QUALIFICATION_MISSING');
+  }
+
   const permit = Object.freeze({ record: Object.freeze({ ...record }), review: independentReview });
   qualifications.add(permit);
+
   return permit;
 }
 // A finite FIFO: expired waiting operations are removed and can never later run effects.
@@ -90,17 +93,23 @@ export class AuthorityQueue {
     return this.waiting.length + Number(this.active);
   }
   run<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.pending >= this.limit) return Promise.reject(new Error('RUNTIME_CAPACITY'));
+    if (this.pending >= this.limit) {
+      return Promise.reject(new Error('RUNTIME_CAPACITY'));
+    }
+
     return new Promise<T>((resolve, reject) => {
       const deadline = Date.now() + this.waitMs;
       const entry = {
         run: () => {
           clearTimeout(entry.timer);
+
           if (Date.now() >= deadline) {
             reject(new Error('INDETERMINATE'));
             this.waiting.shift()?.run();
+
             return;
           }
+
           this.active = true;
           Promise.resolve()
             .then(fn)
@@ -112,14 +121,19 @@ export class AuthorityQueue {
         },
         timer: setTimeout(() => {
           const index = this.waiting.indexOf(entry);
+
           if (index >= 0) {
             this.waiting.splice(index, 1);
             reject(new Error('INDETERMINATE'));
           }
         }, this.waitMs),
       };
-      if (this.active) this.waiting.push(entry);
-      else entry.run();
+
+      if (this.active) {
+        this.waiting.push(entry);
+      } else {
+        entry.run();
+      }
     });
   }
 }
@@ -134,7 +148,10 @@ export class SerializedCaptureCoordinator implements QualifiedCapturePort {
     private readonly caller: EnrolledCaller,
     private readonly now: () => number = Date.now,
   ) {
-    if (!qualifications.has(permit)) throw new Error('QUALIFICATION_MISSING');
+    if (!qualifications.has(permit)) {
+      throw new Error('QUALIFICATION_MISSING');
+    }
+
     this.record = (permit as { record: Qualification }).record;
     this.review = (permit as { review: (r: Readonly<Qualification>) => boolean }).review;
   }
@@ -143,25 +160,35 @@ export class SerializedCaptureCoordinator implements QualifiedCapturePort {
       return !this.disabled && this.now() < this.record.expiresAt && this.review(this.record);
     } catch {
       this.disabled = true;
+
       return false;
     }
   }
   private serial<T>(fn: () => Promise<T>): Promise<T> {
     return this.queue.run(fn).catch((error: unknown) => {
-      if (error instanceof Error && ['RUNTIME_CAPACITY', 'INDETERMINATE'].includes(error.message))
+      if (error instanceof Error && ['RUNTIME_CAPACITY', 'INDETERMINATE'].includes(error.message)) {
         this.disabled = true;
+      }
+
       throw error;
     });
   }
   revoke(fence: Invalidation): Promise<void> {
     const key = fenceKey(fence);
-    if (this.revoked.has(key)) return Promise.resolve();
+
+    if (this.revoked.has(key)) {
+      return Promise.resolve();
+    }
+
     if (this.revoked.size >= 10000) {
       this.disabled = true;
+
       return Promise.reject(new Error('INDETERMINATE'));
     }
+
     // Local durable API fence is already committed. Deny publication immediately, even if queued IPC fails.
     this.revoked.add(key);
+
     return this.serial(async () => {
       try {
         await this.bounded(this.caller.invalidate(fence));
@@ -184,8 +211,10 @@ export class SerializedCaptureCoordinator implements QualifiedCapturePort {
       if (
         error instanceof Error &&
         ['TARGET_NOT_RUNNING', 'INVALID_RUNTIME_INPUT', 'NOT_AUTHORIZED'].includes(error.message)
-      )
+      ) {
         throw error;
+      }
+
       this.disabled = true;
       throw new Error('INDETERMINATE');
     } finally {
@@ -209,8 +238,10 @@ export class SerializedCaptureCoordinator implements QualifiedCapturePort {
         intent.target.context !== this.record.context ||
         intent.target.contextVersion !== this.record.contextVersion ||
         intent.expiresAt <= this.now()
-      )
+      ) {
         throw new Error('NOT_AUTHORIZED');
+      }
+
       let acknowledge: (value: DispatchAck) => void = () => {};
       const acknowledged = new Promise<DispatchAck>((resolve) => {
         acknowledge = resolve;
@@ -221,8 +252,10 @@ export class SerializedCaptureCoordinator implements QualifiedCapturePort {
         (decision) => {
           if (ack) {
             this.disabled = true;
+
             return;
           }
+
           ack = decision;
           acknowledge(decision);
         },
@@ -240,9 +273,13 @@ export class SerializedCaptureCoordinator implements QualifiedCapturePort {
         !current() ||
         this.revoked.has(fenceKey(intent)) ||
         intent.expiresAt <= this.now()
-      )
+      ) {
         throw new Error('NOT_AUTHORIZED');
-      if (!commit(evidence)) throw new Error('NOT_AUTHORIZED');
+      }
+
+      if (!commit(evidence)) {
+        throw new Error('NOT_AUTHORIZED');
+      }
     });
   }
 }

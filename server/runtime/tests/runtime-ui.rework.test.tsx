@@ -49,6 +49,7 @@ const caps = {
 const client = { cancelQueries: async () => {}, removeQueries: () => {} };
 const session = (subject: string) => {
   transitionScanSession(subject, client as never, true);
+
   return scanSession().generation;
 };
 const json = (value: unknown) => new Response(JSON.stringify(value));
@@ -58,6 +59,7 @@ const deferred = () => {
   const promise = new Promise<Response>((r) => {
     resolve = r;
   });
+
   return { promise, resolve };
 };
 function completed(): Report {
@@ -110,6 +112,7 @@ function completed(): Report {
     },
     generateKeyPairSync('ed25519').privateKey,
   );
+
   return {
     ...running,
     state: 'completed',
@@ -167,6 +170,7 @@ test('R9/R11 actual mounted panel refreshes selected terminal detail, fences ses
   const button = (text: string) => {
     const found = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes(text));
     assert.ok(found, `missing button ${text}`);
+
     return found;
   };
   const click = async (text: string) => {
@@ -192,9 +196,16 @@ test('R9/R11 actual mounted panel refreshes selected terminal detail, fences ses
   };
   globalThis.fetch = async (url, init) => {
     const path = String(url);
-    if (path.endsWith('/capabilities')) return json(caps);
-    if (path.endsWith('/targets')) return json({ targets: [target] });
-    if (path.endsWith('/consents'))
+
+    if (path.endsWith('/capabilities')) {
+      return json(caps);
+    }
+
+    if (path.endsWith('/targets')) {
+      return json({ targets: [target] });
+    }
+
+    if (path.endsWith('/consents')) {
       return json({
         consentId: '9'.repeat(32),
         nonce: '8'.repeat(64),
@@ -203,18 +214,29 @@ test('R9/R11 actual mounted panel refreshes selected terminal detail, fences ses
         target,
         mode: 'imported-historical',
       });
+    }
+
     if (path.endsWith('/cancel')) {
       cancelCalls++;
       report = { ...running, state: 'cancelled', reason: 'CANCELLED' };
+
       return json({ changed: true, cancelled: true, state: 'cancelled' });
     }
+
     if (path.endsWith(`/captures/${id}`)) {
       detailCalls++;
-      if (pending) return pending.promise;
+
+      if (pending) {
+        return pending.promise;
+      }
+
       return json(report);
     }
-    if (path.endsWith('/captures'))
+
+    if (path.endsWith('/captures')) {
       return json({ captures: scanSession().subject === 'alice' ? [report] : [], nextCursor: null });
+    }
+
     throw new Error(`unexpected ${path} ${init?.method}`);
   };
   try {
@@ -288,8 +310,11 @@ test('R9/R11 actual mounted panel refreshes selected terminal detail, fences ses
     globalThis.fetch = originalFetch;
     dom.window.close();
     for (const [key, descriptor] of prior) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
+      if (descriptor) {
+        Object.defineProperty(globalThis, key, descriptor);
+      } else {
+        Reflect.deleteProperty(globalThis, key);
+      }
     }
   }
 });

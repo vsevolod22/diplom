@@ -1,4 +1,5 @@
 """Real Docker/internal-network tests; no lab DNS or certificate exceptions."""
+
 import pathlib
 import subprocess
 import unittest
@@ -49,9 +50,25 @@ class DockerGatewayTests(unittest.TestCase):
         run(*BASE, "down", timeout=60)
 
     def probe(self, mode, host=""):
-        result = run("docker", "run", "--rm", "--network", NETWORK,
-                     "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-                     "python:3.13.7-slim", "python", "-c", PROBE, mode, host, timeout=40)
+        result = run(
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            NETWORK,
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "python:3.13.7-slim",
+            "python",
+            "-c",
+            PROBE,
+            mode,
+            host,
+            timeout=40,
+        )
         self.assertEqual(result.returncode, 0, f"probe {mode} failed (exit {result.returncode})")
 
     def test_no_direct_public_metadata_or_daemon(self):

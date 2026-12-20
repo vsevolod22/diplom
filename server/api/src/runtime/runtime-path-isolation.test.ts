@@ -30,8 +30,10 @@ function fixture(t: TestContext) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'runtime-path-review-'));
   chmodSync(root, 0o700);
   t.after(() => rmSync(root, { recursive: true, force: true }));
+
   return root;
 }
+
 function snapshot(root: string): unknown[] {
   const entries: unknown[] = [];
   const walk = (path: string) => {
@@ -48,11 +50,18 @@ function snapshot(root: string): unknown[] {
           ? createHash('sha256').update(readFileSync(path)).digest('hex')
           : null,
     });
-    if (s.isDirectory()) for (const name of readdirSync(path).sort()) walk(join(path, name));
+
+    if (s.isDirectory()) {
+      for (const name of readdirSync(path).sort()) {
+        walk(join(path, name));
+      }
+    }
   };
   walk(root);
+
   return entries;
 }
+
 function rejectedUnchanged(root: string, action: () => void) {
   const before = snapshot(root);
   let error: unknown;
@@ -69,6 +78,7 @@ function rejectedUnchanged(root: string, action: () => void) {
   );
   assert.ok(error instanceof Error, 'unsafe path must be rejected');
 }
+
 const cli = (path: string, excluded: string[]) =>
   runtimeCallerInit(['init', path, '--authorize-runtime-caller-journal', ...excluded]);
 const excludedFor = (root: string, first: string) => [
@@ -109,7 +119,11 @@ for (const suffix of suffixes) {
           base = join(root, 'caller.sqlite');
         const path = reverse ? `${base}${suffix}` : base;
         const protectedPath = reverse ? base : `${base}${suffix}`;
-        if (present) canary(protectedPath);
+
+        if (present) {
+          canary(protectedPath);
+        }
+
         rejectedUnchanged(root, () => cli(path, excludedFor(root, protectedPath)));
       });
     }
@@ -171,7 +185,9 @@ for (const store of stores) {
           : "INSERT INTO revoked VALUES('synthetic-fence')",
       );
       // The source connection is quiescent. Copy its real SQLite files, not fabricated WAL headers.
-      for (const suffix of ['', '-wal', '-shm']) copyFileSync(source + suffix, path + suffix);
+      for (const suffix of ['', '-wal', '-shm']) {
+        copyFileSync(source + suffix, path + suffix);
+      }
     } finally {
       db.close();
     }
@@ -203,8 +219,13 @@ for (const store of stores) {
       test(`R2 ${store.name} ${opening ? 'open' : 'init'} rejects exclusion ${kind}`, (t) => {
         const root = fixture(t),
           path = join(root, 'own.sqlite');
-        if (opening) store.init(path);
+
+        if (opening) {
+          store.init(path);
+        }
+
         let excluded: string;
+
         if (kind === 'dangling-leaf') {
           excluded = join(root, 'alias.sqlite');
           symlinkSync(opening ? join(root, 'absent.sqlite') : path, excluded);
@@ -224,6 +245,7 @@ for (const store of stores) {
         } else {
           excluded = `${root}/unused/../protected.sqlite`;
         }
+
         rejectedUnchanged(root, () =>
           opening ? store.open(path, [excluded]) : store.init(path, [excluded]),
         );
@@ -236,13 +258,17 @@ for (const store of stores) {
         path = join(root, 'own.sqlite'),
         protectedPath = join(root, 'protected.sqlite');
       store.init(path);
-      if (!suffix) linkSync(path, protectedPath);
-      else {
+
+      if (!suffix) {
+        linkSync(path, protectedPath);
+      } else {
         canary(protectedPath);
         linkSync(protectedPath, `${path}${suffix}`);
       }
+
       rejectedUnchanged(root, () => store.open(path, [protectedPath]));
     });
+
     if (suffix) {
       test(`R2 ${store.name} open rejects dangling protected sidecar ${suffix}`, (t) => {
         const root = fixture(t),
@@ -270,7 +296,9 @@ for (const store of stores) {
     store.init(path, excluded);
     store.open(path, excluded);
     store.open(path, excluded);
-    for (const [p, bytes] of before) assert.deepEqual(readFileSync(p), bytes);
+    for (const [p, bytes] of before) {
+      assert.deepEqual(readFileSync(p), bytes);
+    }
     assert.equal(existsSync(excluded[1]), false);
     assert.equal(existsSync(`${path}.writer`), false);
   });
@@ -281,6 +309,7 @@ for (const kind of ['dangling-leaf', 'symlink-parent'] as const) {
     const root = fixture(t),
       path = join(root, 'next.sqlite');
     let excluded: string;
+
     if (kind === 'dangling-leaf') {
       excluded = join(root, 'runtime-alias.sqlite');
       symlinkSync(path, excluded);
@@ -289,6 +318,7 @@ for (const kind of ['dangling-leaf', 'symlink-parent'] as const) {
       symlinkSync(root, alias);
       excluded = join(alias, 'next.sqlite');
     }
+
     rejectedUnchanged(root, () => cli(path, excludedFor(root, excluded)));
   });
 }

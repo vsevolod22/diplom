@@ -7,43 +7,63 @@ import { canonical } from './projection.js';
 const ROUTE = /^\/v1\/contexts\/([a-z][a-z0-9-]{0,31})\/containers\/([a-f0-9]{64})\/inspect$/;
 export function admission(req: IncomingMessage, bound: Limits): Target | undefined {
   const raw = req.url ?? '';
+
   if (
     req.httpVersion !== '1.1' ||
     req.method !== 'GET' ||
     Buffer.byteLength(raw) > bound.targetBytes ||
     req.rawHeaders.length / 2 > bound.headers
-  )
+  ) {
     return;
+  }
+
   const match = ROUTE.exec(raw);
-  if (!match) return;
+
+  if (!match) {
+    return;
+  }
+
   let bytes = Buffer.byteLength(`${req.method} ${raw} HTTP/${req.httpVersion}\r\n`) + 2;
   const headers = new Map<string, string>();
   for (let i = 0; i < req.rawHeaders.length; i += 2) {
     const key = req.rawHeaders[i].toLowerCase();
     const value = req.rawHeaders[i + 1];
     bytes += Buffer.byteLength(`${req.rawHeaders[i]}: ${value}\r\n`);
+
     if (
       headers.has(key) ||
       !['host', 'authorization', 'x-broker-grant', 'connection', 'content-length'].includes(key)
-    )
+    ) {
       return;
+    }
+
     headers.set(key, value);
   }
+
   if (
     bytes > bound.ingressBytes ||
     headers.get('host') !== 'broker' ||
     (headers.has('content-length') && headers.get('content-length') !== '0') ||
     (headers.has('connection') && !['close', 'keep-alive'].includes(headers.get('connection')!.toLowerCase()))
-  )
+  ) {
     return;
+  }
+
   const authorization = headers.get('authorization');
   const credential = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
   const grant = headers.get('x-broker-grant') ?? '';
-  if (!HEX_ID.test(credential) || !/^[a-z][a-z0-9-]{0,31}$/.test(grant)) return;
+
+  if (!HEX_ID.test(credential) || !/^[a-z][a-z0-9-]{0,31}$/.test(grant)) {
+    return;
+  }
+
   return { context: match[1], id: match[2], credential, grant };
 }
 function send(res: ServerResponse, reply: Reply, body = canonical(reply)): void {
-  if (res.destroyed || res.writableEnded) return;
+  if (res.destroyed || res.writableEnded) {
+    return;
+  }
+
   res.writeHead(reply.status === 'checked' ? 200 : reply.status === 'not_authorized' ? 403 : 502, {
     'Content-Type': 'application/json',
     'Content-Length': Buffer.byteLength(body),
@@ -53,6 +73,7 @@ function send(res: ServerResponse, reply: Reply, body = canonical(reply)): void 
   });
   res.end(body);
 }
+
 export function createIngress(broker: Broker): Server {
   const timers = new WeakMap<object, ReturnType<typeof setTimeout>>();
   const used = new WeakSet<object>();
@@ -63,20 +84,28 @@ export function createIngress(broker: Broker): Server {
       clearTimeout(timers.get(req.socket));
       req.socket.setTimeout(0);
       const rawState = rawStates.get(req.socket);
+
       if (!rawState?.complete || rawState.invalid || used.has(req.socket)) {
         broker.deny();
         req.socket.destroy();
+
         return;
       }
+
       used.add(req.socket);
       const target = admission(req, broker.bound);
+
       if (!target) {
         send(res, broker.deny());
+
         return;
       }
+
       const cancel = new AbortController();
       const closed = () => {
-        if (!res.writableFinished) cancel.abort();
+        if (!res.writableFinished) {
+          cancel.abort();
+        }
       };
       res.once('close', closed);
       req.once('aborted', () => cancel.abort());
@@ -108,17 +137,21 @@ export function createIngress(broker: Broker): Server {
       if (state.complete) {
         state.invalid = true;
         socket.destroy();
+
         return;
       }
+
       const part = chunk.subarray(0, broker.bound.ingressBytes + 1 - state.prefix.length);
       state.prefix = Buffer.concat([state.prefix, part]);
       const end = state.prefix.indexOf('\r\n\r\n');
+
       if (end >= 0) {
         state.complete = true;
         state.invalid =
           end + 4 > broker.bound.ingressBytes ||
           chunk.length > part.length ||
           state.prefix.length !== end + 4;
+
         // No bare-LF/obs-fold framing that Node might accept/normalize differently.
         if (!state.invalid) {
           const lines = state.prefix.subarray(0, end).toString('latin1').split('\r\n');
@@ -130,9 +163,12 @@ export function createIngress(broker: Broker): Server {
             // eslint-disable-next-line no-control-regex -- Raw HTTP headers must reject control characters before Node normalization.
             lines.slice(1).some((line) => !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+: [^\x00-\x1f\x7f]*$/.test(line));
         }
+
         state.prefix = Buffer.alloc(0);
-      } else if (state.prefix.length > broker.bound.ingressBytes || chunk.length > part.length)
+      } else if (state.prefix.length > broker.bound.ingressBytes || chunk.length > part.length) {
         state.invalid = true;
+      }
+
       if (state.invalid) {
         broker.deny();
         socket.destroy();
@@ -156,13 +192,17 @@ export function createIngress(broker: Broker): Server {
   });
   server.on('checkContinue', (_req, res) => send(res, broker.deny()));
   server.on('checkExpectation', (_req, res) => send(res, broker.deny()));
+
   return server;
 }
 // No TCP listener in supported runtime. Production main never calls this.
 export async function listenPrivate(server: Server, socket: string): Promise<void> {
   const root = lstatSync(dirname(socket));
-  if (!root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o777) !== 0o700)
+
+  if (!root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o777) !== 0o700) {
     throw new Error('private_ingress_required');
+  }
+
   // Caller owns a fresh path: no unlinking/replacing another service's socket.
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);

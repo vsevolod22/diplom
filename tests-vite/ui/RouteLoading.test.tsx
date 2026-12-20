@@ -39,7 +39,9 @@ function expectNoFabricatedProgress(container: HTMLElement) {
   expect(screen.queryByRole('progressbar', { hidden: true })).not.toBeInTheDocument();
   expect(screen.queryByRole('timer', { hidden: true })).not.toBeInTheDocument();
   expect(container.querySelector('progress, meter, [aria-valuenow], [aria-valuetext]')).toBeNull();
-  expect(container.textContent).not.toMatch(/\d+(?:[.,]\d+)?\s*%|\d+\s*(?:сек|мин|sec|min)|\b\d{1,2}:\d{2}\b/i);
+  expect(container.textContent).not.toMatch(
+    /\d+(?:[.,]\d+)?\s*%|\d+\s*(?:сек|мин|sec|min)|\b\d{1,2}:\d{2}\b/i,
+  );
 }
 
 afterEach(() => {
@@ -57,14 +59,20 @@ describe.each(cases)('RouteLoading: $name', ({ props, label, title, description 
     expect(status).toHaveAttribute('aria-live', 'polite');
     expect(status).toHaveAttribute('aria-atomic', 'true');
     expect(status).toHaveTextContent(title);
-    if (description) expect(within(status).getByText(description)).toBeVisible();
-    else expect(status.childElementCount).toBe(1);
+
+    if (description) {
+      expect(within(status).getByText(description)).toBeVisible();
+    } else {
+      expect(status.childElementCount).toBe(1);
+    }
   });
 
   it('does not render skeleton placeholders, including aria-hidden ones', () => {
     const { container } = render(<RouteLoading {...props} />);
     // Inspect hidden DOM too: removing placeholders from the accessibility tree is not removing them.
-    expect(container.querySelector('[class*="skeleton"], [class*="placeholder"], [data-slot="skeleton"]')).toBeNull();
+    expect(
+      container.querySelector('[class*="skeleton"], [class*="placeholder"], [data-slot="skeleton"]'),
+    ).toBeNull();
     expect(container.querySelector('.route-loading__line')).toBeNull();
   });
 
@@ -76,7 +84,9 @@ describe.each(cases)('RouteLoading: $name', ({ props, label, title, description 
     expect(vi.getTimerCount()).toBe(timersBefore);
     const initialText = container.textContent;
 
-    act(() => { vi.advanceTimersByTime(120_000); });
+    act(() => {
+      vi.advanceTimersByTime(120_000);
+    });
 
     expect(container.textContent).toBe(initialText);
     expectNoFabricatedProgress(container);

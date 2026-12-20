@@ -93,6 +93,7 @@ function compilerOptions() {
   expect(error).toBeUndefined();
   const { options, errors } = ts.parseJsonConfigFileContent(config, ts.sys, PROJECT_ROOT);
   expect(errors).toEqual([]);
+
   return options;
 }
 
@@ -111,12 +112,16 @@ function moduleRequest(specifier: ts.StringLiteralLike) {
 }
 
 function resolveLocalModule(request: string, fileName: string, options: ts.CompilerOptions) {
-  if (!/^(?:\.{1,2}(?:\/|$)|@\/)/.test(request) || /\.css$/i.test(request)) return;
+  if (!/^(?:\.{1,2}(?:\/|$)|@\/)/.test(request) || /\.css$/i.test(request)) {
+    return;
+  }
+
   return ts.resolveModuleName(request, fileName, options, ts.sys).resolvedModule?.resolvedFileName;
 }
 
 function moduleSpecifier(node: ts.Node) {
   let value: ts.Node | undefined;
+
   if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
     value = node.moduleSpecifier;
   } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
@@ -126,6 +131,7 @@ function moduleSpecifier(node: ts.Node) {
   } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
     value = node.moduleReference.expression;
   }
+
   return value && ts.isStringLiteralLike(value) ? value : undefined;
 }
 
@@ -143,36 +149,63 @@ function importViolation(importer: string, target: string) {
   if (importer.startsWith('src/features/') && target.startsWith('src/pages/')) {
     return 'Features must not import pages';
   }
+
   if (importer.startsWith('src/features/') && target.startsWith('src/widgets/')) {
     return 'Features must not import widgets';
   }
+
   if (importer.startsWith('src/shared/ui/') && target.startsWith('src/pages/')) {
     return 'Shared UI components must not import pages';
   }
-  if (importer.startsWith('src/shared/') && (target.startsWith('src/features/') || target.startsWith('src/widgets/'))) {
+
+  if (
+    importer.startsWith('src/shared/') &&
+    (target.startsWith('src/features/') || target.startsWith('src/widgets/'))
+  ) {
     return 'Shared modules must not import features or widgets';
   }
-  if (target.startsWith(SCAN_SHELL_DIRECTORY) && !importer.startsWith(SCAN_SHELL_DIRECTORY) && target !== SCAN_SHELL_ENTRY) {
+
+  if (
+    target.startsWith(SCAN_SHELL_DIRECTORY) &&
+    !importer.startsWith(SCAN_SHELL_DIRECTORY) &&
+    target !== SCAN_SHELL_ENTRY
+  ) {
     return 'Use the public scan-shell entry instead of a private module';
   }
 
-  if (target.startsWith(COMPARISON_DIRECTORY) && !importer.startsWith(COMPARISON_DIRECTORY) && !PUBLIC_ENTRIES.has(target)) {
+  if (
+    target.startsWith(COMPARISON_DIRECTORY) &&
+    !importer.startsWith(COMPARISON_DIRECTORY) &&
+    !PUBLIC_ENTRIES.has(target)
+  ) {
     return 'Use a public comparison entry instead of importing a private module';
   }
-  if (target.startsWith(REPORT_CONTROLS_DIRECTORY) && importer !== REPORT_CONTROLS_ENTRY && !importer.startsWith(REPORT_CONTROLS_DIRECTORY)) {
+
+  if (
+    target.startsWith(REPORT_CONTROLS_DIRECTORY) &&
+    importer !== REPORT_CONTROLS_ENTRY &&
+    !importer.startsWith(REPORT_CONTROLS_DIRECTORY)
+  ) {
     return 'Use the public report controls entry instead of importing a private control';
   }
+
   if (
     !importer.startsWith(REPORT_DIRECTORY) &&
-    (target.startsWith(REPORT_SECTIONS_DIRECTORY) || target === REPORT_SECTION_MODEL || target === REPORT_ADVISORY_COMPONENT)
+    (target.startsWith(REPORT_SECTIONS_DIRECTORY) ||
+      target === REPORT_SECTION_MODEL ||
+      target === REPORT_ADVISORY_COMPONENT)
   ) {
     return 'Use the public report sections or advisory entry instead of a private component';
   }
 
   const [src, layer, feature] = target.split('/');
-  if (src !== 'src' || layer !== 'features' || !FEATURES.has(feature)) return;
+
+  if (src !== 'src' || layer !== 'features' || !FEATURES.has(feature)) {
+    return;
+  }
 
   const featureDir = `src/features/${feature}`;
+
   if (importer.startsWith(`${featureDir}/`)) {
     if (target === `${featureDir}/index.ts` && !PUBLIC_ENTRIES.has(importer)) {
       return 'Internal modules should import the implementation directly, not their own index.ts';
@@ -207,12 +240,17 @@ it('keeps production imports within layer boundaries and on public entries', () 
       }
 
       const specifier = moduleSpecifier(node);
+
       if (specifier) {
         const resolved = resolveLocalModule(moduleRequest(specifier), fileName, options);
+
         if (resolved) {
           const target = projectPath(resolved);
           const violation = importViolation(importer, target);
-          if (violation) report(specifier, `${violation}: ${specifier.text} → ${target}`);
+
+          if (violation) {
+            report(specifier, `${violation}: ${specifier.text} → ${target}`);
+          }
         }
       }
 
@@ -228,14 +266,28 @@ it('keeps production imports within layer boundaries and on public entries', () 
 
 function localStylesheetPath(specifier: string, fileName: string) {
   const [request, query] = specifier.split('#', 1)[0].split('?', 2);
-  if (!/\.css$/i.test(request)) return;
+
+  if (!/\.css$/i.test(request)) {
+    return;
+  }
+
   const modes = new URLSearchParams(query);
-  if (modes.has('url') || modes.has('raw') || modes.has('inline')) return;
+
+  if (modes.has('url') || modes.has('raw') || modes.has('inline')) {
+    return;
+  }
+
   if (request.startsWith('@/pages/') || request.startsWith('@/features/')) {
     return projectPath(resolve(PROJECT_ROOT, 'src', request.slice('@/'.length)));
   }
-  if (request.startsWith('/src/')) return projectPath(resolve(PROJECT_ROOT, request.slice(1)));
-  if (/^\.{1,2}\//.test(request)) return projectPath(resolve(dirname(fileName), request));
+
+  if (request.startsWith('/src/')) {
+    return projectPath(resolve(PROJECT_ROOT, request.slice(1)));
+  }
+
+  if (/^\.{1,2}\//.test(request)) {
+    return projectPath(resolve(dirname(fileName), request));
+  }
 }
 
 function findStaticRuntimePaths(
@@ -248,27 +300,53 @@ function findStaticRuntimePaths(
 
   function findBlockedPath(fileName: string, visited: Set<string>): string[] | undefined {
     const importer = projectPath(fileName);
-    if (visited.has(importer)) return;
+
+    if (visited.has(importer)) {
+      return;
+    }
+
     visited.add(importer);
-    if (blocksFile(importer)) return [importer];
+
+    if (blocksFile(importer)) {
+      return [importer];
+    }
 
     for (const statement of readSource(fileName).statements) {
       const specifier = staticRuntimeSpecifier(statement);
-      if (!specifier) continue;
+
+      if (!specifier) {
+        continue;
+      }
+
       const request = moduleRequest(specifier);
       const resolved = resolveLocalModule(request, fileName, options);
       const isLocalSource = resolved !== undefined && productionPaths.has(projectPath(resolved));
-      if (blocksRequest(request, isLocalSource)) return [importer, request];
+
+      if (blocksRequest(request, isLocalSource)) {
+        return [importer, request];
+      }
+
       const stylesheet = localStylesheetPath(specifier.text, fileName);
-      if (stylesheet && blocksFile(stylesheet)) return [importer, stylesheet];
-      if (!isLocalSource) continue;
+
+      if (stylesheet && blocksFile(stylesheet)) {
+        return [importer, stylesheet];
+      }
+
+      if (!isLocalSource) {
+        continue;
+      }
+
       const path = findBlockedPath(resolved, visited);
-      if (path) return [importer, ...path];
+
+      if (path) {
+        return [importer, ...path];
+      }
     }
   }
 
   return entries.flatMap((entry) => {
     const path = findBlockedPath(resolve(PROJECT_ROOT, entry), new Set());
+
     return path ? [path.join(' → ')] : [];
   });
 }
@@ -291,16 +369,22 @@ it('keeps feature, page and widget JSX in named component folders except route a
   expect([...entries].filter((entry) => !paths.includes(entry))).toEqual([]);
 
   const outliers = paths.filter((path) => {
-    if (!/^src\/(?:features|pages|widgets)\/.+\.tsx$/.test(path) || entries.has(path)) return false;
+    if (!/^src\/(?:features|pages|widgets)\/.+\.tsx$/.test(path) || entries.has(path)) {
+      return false;
+    }
+
     const segments = path.split('/');
     const fileName = segments.pop();
+
     return fileName !== `${segments.pop()}.tsx`;
   });
   expect(outliers).toEqual([]);
 });
 
 it('keeps shared UI modules in component groups, without a flat root or a global barrel', () => {
-  const flatModules = productionFileNames().map(projectPath).filter((path) => /^src\/shared\/ui\/[^/]+$/.test(path));
+  const flatModules = productionFileNames()
+    .map(projectPath)
+    .filter((path) => /^src\/shared\/ui\/[^/]+$/.test(path));
   expect(flatModules).toEqual([]);
 });
 
@@ -347,7 +431,8 @@ it('keeps history and watch panels off both browser entries and the comparison r
     [MAIN_ENTRY, ADMIN_ENTRY, 'src/pages/scans/ScanComparePage.tsx'],
     (path) =>
       /^src\/features\/scan-(?:package-impact|bulletin-checklist|sbom-watch)\//.test(path) ||
-      (path.startsWith('src/features/release-verification/') && path !== 'src/features/release-verification/images.ts'),
+      (path.startsWith('src/features/release-verification/') &&
+        path !== 'src/features/release-verification/images.ts'),
     () => false,
   );
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
@@ -374,7 +459,10 @@ it('keeps comparison presentation out of shared reads and non-comparison routes'
 it('keeps report sections out of browser entries and the exact advisory view', () => {
   const eagerPaths = findStaticRuntimePaths(
     [MAIN_ENTRY, ADMIN_ENTRY, REPORT_ADVISORY_ENTRY],
-    (path) => path === REPORT_SECTIONS_ENTRY || path === REPORT_SECTION_MODEL || path.startsWith(REPORT_SECTIONS_DIRECTORY),
+    (path) =>
+      path === REPORT_SECTIONS_ENTRY ||
+      path === REPORT_SECTION_MODEL ||
+      path.startsWith(REPORT_SECTIONS_DIRECTORY),
     () => false,
   );
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
@@ -389,7 +477,9 @@ it('keeps saved report link and input contracts independent of UI and report rea
     ],
     (path) =>
       path.startsWith('src/pages/') ||
-      /(?:\.tsx|\.css|\/(?:readSavedReport|readReportRecord|scanPackageLookup|httpScanTransport)\.ts)$/.test(path),
+      /(?:\.tsx|\.css|\/(?:readSavedReport|readReportRecord|scanPackageLookup|httpScanTransport)\.ts)$/.test(
+        path,
+      ),
     (request, isLocalSource) => !isLocalSource && request !== 'zod',
   );
   expect(eagerPaths, eagerPaths.join('\n')).toEqual([]);
@@ -403,7 +493,8 @@ it('keeps the saved target and comparison analysis independent of UI and report 
       path === COMPARISON_REPORTS ||
       (path.startsWith(COMPARISON_DIRECTORY) && path.endsWith('/loadScanComparison.ts')) ||
       (path.startsWith('src/features/saved-report/') &&
-        path !== SAVED_TARGET && path !== 'src/features/saved-report/model/savedTarget.ts') ||
+        path !== SAVED_TARGET &&
+        path !== 'src/features/saved-report/model/savedTarget.ts') ||
       /\.(?:tsx|css)$/.test(path) ||
       (path.startsWith('src/shared/api/') && !COMPARISON_VALUE_MODULES.has(path)),
     (request, isLocalSource) => !isLocalSource && request !== 'zod',

@@ -15,10 +15,12 @@ import { PUBLIC_READY_PROBE } from './refresh-public-cve.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const DAY = 86400000;
-const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const errorLine = /Error: Vulnerability DB bundle preflight failed/;
-const stamp = ns => new Date(Number(ns / 1000000000n) * 1000).toISOString()
-  .replace('.000Z', '.' + (ns % 1000000000n).toString().padStart(9, '0') + 'Z');
+const stamp = (ns) =>
+  new Date(Number(ns / 1000000000n) * 1000)
+    .toISOString()
+    .replace('.000Z', '.' + (ns % 1000000000n).toString().padStart(9, '0') + 'Z');
 
 // A controlled external world, not a replacement preflight/chainReady/resource function.
 const PRELOAD = String.raw`
@@ -86,21 +88,42 @@ process.on('exit', () => native.write(c.transcript, JSON.stringify(trace)));
 function fixture(t, { ageNs = 3600000000000n, downloadedAge = 1000, overdue = false } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'af1327-ready-signed-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const directory of ['opt/release/db', 'opt/local-db-trust', 'tmp/trivy', 'sys/fs/cgroup', 'data', 'cache-copy/db'])
+  for (const directory of [
+    'opt/release/db',
+    'opt/local-db-trust',
+    'tmp/trivy',
+    'sys/fs/cgroup',
+    'data',
+    'cache-copy/db',
+  ]) {
     fs.mkdirSync(join(root, directory), { recursive: true, mode: 0o700 });
+  }
   const write = (name, data) => fs.writeFileSync(join(root, name), data, { mode: 0o600 });
-  const now = Date.now(), updatedNs = BigInt(now) * 1000000n - ageNs;
-  const metadata = { Version: 2,
+  const now = Date.now(),
+    updatedNs = BigInt(now) * 1000000n - ageNs;
+  const metadata = {
+    Version: 2,
     NextUpdate: stamp(updatedNs + BigInt(overdue ? DAY : 2 * DAY) * 1000000n),
-    UpdatedAt: stamp(updatedNs), DownloadedAt: stamp(BigInt(now - downloadedAge) * 1000000n) };
+    UpdatedAt: stamp(updatedNs),
+    DownloadedAt: stamp(BigInt(now - downloadedAge) * 1000000n),
+  };
   const artifact = Buffer.from('SIGNED TEMP ENVELOPE ONLY; NOT A REAL CVE DATABASE');
   const db = Buffer.from('SIGNED TEMP DB BYTES; NO SQLITE OR TRIVY DATABASE IS OPENED');
   const metadataBytes = Buffer.from(JSON.stringify(metadata));
   const manifest = 'sha256:' + sha('synthetic-af1327-manifest');
-  const descriptor = { envelopeVersion: 1, signer: 'local-db-operator-v1',
-    source: 'ghcr.io/aquasecurity/trivy-db@' + manifest, schemaVersion: 2,
-    artifactSha256: sha(artifact), metadataSha256: sha(metadataBytes), dbSha256: sha(db),
-    manifestDigest: manifest, updatedAt: metadata.UpdatedAt, downloadedAt: metadata.DownloadedAt, nextUpdate: metadata.NextUpdate };
+  const descriptor = {
+    envelopeVersion: 1,
+    signer: 'local-db-operator-v1',
+    source: 'ghcr.io/aquasecurity/trivy-db@' + manifest,
+    schemaVersion: 2,
+    artifactSha256: sha(artifact),
+    metadataSha256: sha(metadataBytes),
+    dbSha256: sha(db),
+    manifestDigest: manifest,
+    updatedAt: metadata.UpdatedAt,
+    downloadedAt: metadata.DownloadedAt,
+    nextUpdate: metadata.NextUpdate,
+  };
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const descriptorBytes = Buffer.from(JSON.stringify(descriptor));
   write('opt/release/descriptor.json', descriptorBytes);
@@ -109,31 +132,68 @@ function fixture(t, { ageNs = 3600000000000n, downloadedAge = 1000, overdue = fa
   write('opt/release/db/trivy.db', db);
   write('opt/release/db/metadata.json', metadataBytes);
   write('opt/local-db-trust/public.pem', publicKey.export({ type: 'spki', format: 'pem' }));
-  for (const [name, value] of Object.entries({ 'memory.max': '4294967296', 'memory.swap.max': '0', 'cpu.max': '100000 100000', 'pids.max': '128' }))
+  for (const [name, value] of Object.entries({
+    'memory.max': '4294967296',
+    'memory.swap.max': '0',
+    'cpu.max': '100000 100000',
+    'pids.max': '128',
+  })) {
     write('sys/fs/cgroup/' + name, value);
-  for (const name of ['trivy.db', 'metadata.json']) fs.copyFileSync(join(root, 'opt/release/db', name), join(root, 'cache-copy/db', name));
+  }
+  for (const name of ['trivy.db', 'metadata.json']) {
+    fs.copyFileSync(join(root, 'opt/release/db', name), join(root, 'cache-copy/db', name));
+  }
   const preloader = join(root, 'preload.mjs');
   write('preload.mjs', PRELOAD);
   const trust = sha(publicKey.export({ type: 'spki', format: 'der' }));
   let executions = 0;
-  const hashes = () => ['descriptor.json', 'descriptor.sig', 'bundle.bin', 'db/trivy.db', 'db/metadata.json']
-    .map(name => ({ name, digest: sha(fs.readFileSync(join(root, 'opt/release', name))) }));
-  return { root, now, descriptor, metadata, hashes,
+  const hashes = () =>
+    ['descriptor.json', 'descriptor.sig', 'bundle.bin', 'db/trivy.db', 'db/metadata.json'].map((name) => ({
+      name,
+      digest: sha(fs.readFileSync(join(root, 'opt/release', name))),
+    }));
+
+  return {
+    root,
+    now,
+    descriptor,
+    metadata,
+    hashes,
     execute({ clockTicks = null, chainReady = true, badCache = false } = {}) {
-      const id = ++executions, config = join(root, 'config-' + id + '.json'), transcript = join(root, 'trace-' + id + '.json');
+      const id = ++executions,
+        config = join(root, 'config-' + id + '.json'),
+        transcript = join(root, 'trace-' + id + '.json');
       const before = hashes();
-      fs.writeFileSync(config, JSON.stringify({ root, clockTicks, chainReady, badCache, transcript }), { mode: 0o600 });
-      const result = spawnSync(process.execPath, ['--import', preloader, '--import', 'tsx', '--input-type=module', '-e', AF1327_READY_PROGRAM], {
-        cwd: join(ROOT, 'server/api'), env: { PATH: '/usr/bin:/bin', AF1327_SIGNED_TEMP_CONFIG: config,
-          TSX_TSCONFIG_PATH: join(ROOT, 'server/api/tsconfig.json'), SCAN_VULN_ENABLED: 'true',
-          SCAN_WORKER_READY_PATH: '/data/worker.ready', SCAN_LEDGER_PATH: '/data/ledger.sqlite', TRIVY_CACHE_DIR: '/tmp/trivy',
-          SCAN_VULN_MANIFEST_DIGEST: manifest, SCAN_VULN_ARTIFACT_SHA256: descriptor.artifactSha256, LOCAL_CVE_TRUST_SHA256: trust },
-        encoding: 'utf8', timeout: 15000, maxBuffer: 65536,
+      fs.writeFileSync(config, JSON.stringify({ root, clockTicks, chainReady, badCache, transcript }), {
+        mode: 0o600,
       });
+      const result = spawnSync(
+        process.execPath,
+        ['--import', preloader, '--import', 'tsx', '--input-type=module', '-e', AF1327_READY_PROGRAM],
+        {
+          cwd: join(ROOT, 'server/api'),
+          env: {
+            PATH: '/usr/bin:/bin',
+            AF1327_SIGNED_TEMP_CONFIG: config,
+            TSX_TSCONFIG_PATH: join(ROOT, 'server/api/tsconfig.json'),
+            SCAN_VULN_ENABLED: 'true',
+            SCAN_WORKER_READY_PATH: '/data/worker.ready',
+            SCAN_LEDGER_PATH: '/data/ledger.sqlite',
+            TRIVY_CACHE_DIR: '/tmp/trivy',
+            SCAN_VULN_MANIFEST_DIGEST: manifest,
+            SCAN_VULN_ARTIFACT_SHA256: descriptor.artifactSha256,
+            LOCAL_CVE_TRUST_SHA256: trust,
+          },
+          encoding: 'utf8',
+          timeout: 15000,
+          maxBuffer: 65536,
+        },
+      );
       assert.equal(result.error, undefined, result.error?.message);
       assert.equal(result.signal, null);
       assert.deepEqual(hashes(), before, 'actual readiness never modifies signed fixture bytes');
       assert.ok(fs.existsSync(transcript), 'actual child preload ran and recorded its boundary');
+
       return { ...result, trace: JSON.parse(fs.readFileSync(transcript, 'utf8')) };
     },
   };
@@ -142,50 +202,92 @@ function fixture(t, { ageNs = 3600000000000n, downloadedAge = 1000, overdue = fa
 function assertReady(value, f) {
   assert.equal(value.status, 0, value.stderr);
   assert.equal(value.stderr, '');
-  assert.deepEqual(JSON.parse(value.stdout), { ready: true, manifest: f.descriptor.manifestDigest,
-    bundle: f.descriptor.artifactSha256, db: f.descriptor.dbSha256 });
-  assert.equal(value.trace.bundleClockReads, 2, 'production preflight clocks before verification and after hashing');
-  assert.ok(value.trace.opens.includes('/opt/release/db/trivy.db'), 'actual verifier hashes the signed temp DB bytes');
+  assert.deepEqual(JSON.parse(value.stdout), {
+    ready: true,
+    manifest: f.descriptor.manifestDigest,
+    bundle: f.descriptor.artifactSha256,
+    db: f.descriptor.dbSha256,
+  });
+  assert.equal(
+    value.trace.bundleClockReads,
+    2,
+    'production preflight clocks before verification and after hashing',
+  );
+  assert.ok(
+    value.trace.opens.includes('/opt/release/db/trivy.db'),
+    'actual verifier hashes the signed temp DB bytes',
+  );
 }
+
 function assertBundleFailure(value) {
   assert.equal(value.status, 1, value.stderr);
   assert.equal(value.stdout, '');
   assert.match(value.stderr, errorLine);
   assert.equal(value.stderr.includes('RESOURCE_CONTRACT'), false);
   assert.equal(value.stderr.includes('ERR_MODULE_NOT_FOUND'), false);
-  assert.ok(value.trace.opens.includes('/opt/release/descriptor.sig'), 'failure is after real trust/bundle entry, not a fake engine result');
+  assert.ok(
+    value.trace.opens.includes('/opt/release/descriptor.sig'),
+    'failure is after real trust/bundle entry, not a fake engine result',
+  );
 }
 
 test('failed1955-byte program matches current production operations+CVE assembly, without a copied verifier', () => {
   const code = fs.readFileSync(join(ROOT, 'scripts/deploy-adapter.mjs'), 'utf8');
-  const source = ts.createSourceFile('deploy-adapter.mjs', code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const find = predicate => {
+  const source = ts.createSourceFile(
+    'deploy-adapter.mjs',
+    code,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.JS,
+  );
+  const find = (predicate) => {
     const hits = [];
-    const visit = node => { if (predicate(node)) hits.push(node); ts.forEachChild(node, visit); };
-    visit(source); assert.equal(hits.length, 1); return hits[0];
+    const visit = (node) => {
+      if (predicate(node)) {
+        hits.push(node);
+      }
+
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    assert.equal(hits.length, 1);
+
+    return hits[0];
   };
-  const worker = find(node => ts.isVariableDeclaration(node) && node.name.getText(source) === 'worker').initializer.whenTrue.text;
-  const condition = find(node => ts.isVariableDeclaration(node) && node.name.getText(source) === 'CVE_READY_CONDITION').initializer.text;
-  const assemble = find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'cveReadyProbe').getText(source);
-  const cve = runInNewContext('(' + assemble + ')()', { PUBLIC_READY_PROBE, CVE_READY_CONDITION: condition,
-    need: (ok, code) => assert.ok(ok, code) }, { timeout: 1000 });
+  const worker = find((node) => ts.isVariableDeclaration(node) && node.name.getText(source) === 'worker')
+    .initializer.whenTrue.text;
+  const condition = find(
+    (node) => ts.isVariableDeclaration(node) && node.name.getText(source) === 'CVE_READY_CONDITION',
+  ).initializer.text;
+  const assemble = find(
+    (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'cveReadyProbe',
+  ).getText(source);
+  const cve = runInNewContext(
+    '(' + assemble + ')()',
+    { PUBLIC_READY_PROBE, CVE_READY_CONDITION: condition, need: (ok, code) => assert.ok(ok, code) },
+    { timeout: 1000 },
+  );
   assert.equal(worker + cve, AF1327_READY_PROGRAM);
   assert.equal(Buffer.byteLength(AF1327_READY_PROGRAM), 1955);
   assert.equal(sha(AF1327_READY_PROGRAM), AF1327_READY_PROGRAM_SHA256);
-  assert.equal(AF1327_READY_PROGRAM.includes('now:'), false, 'production assembly has no injected historical evaluation clock');
+  assert.equal(
+    AF1327_READY_PROGRAM.includes('now:'),
+    false,
+    'production assembly has no injected historical evaluation clock',
+  );
 });
 
-test('actual assembly executes real imports/tsx and accepts a coherent signed fresh bundle at the real current clock', t => {
+test('actual assembly executes real imports/tsx and accepts a coherent signed fresh bundle at the real current clock', (t) => {
   const f = fixture(t);
   assertReady(f.execute(), f);
 });
 
-test('actual assembly accepts stale-but-usable data with overdue NextUpdate inside14days', t => {
+test('actual assembly accepts stale-but-usable data with overdue NextUpdate inside14days', (t) => {
   const f = fixture(t, { ageNs: BigInt(2 * DAY) * 1000000n, overdue: true });
   assertReady(f.execute(), f);
 });
 
-test('same signed bytes pass at exactly14days but fail one millisecond later; no metadata/signature rewrite', t => {
+test('same signed bytes pass at exactly14days but fail one millisecond later; no metadata/signature rewrite', (t) => {
   const f = fixture(t, { ageNs: BigInt(14 * DAY) * 1000000n });
   const before = f.hashes();
   assertReady(f.execute({ clockTicks: [f.now] }), f);
@@ -195,26 +297,29 @@ test('same signed bytes pass at exactly14days but fail one millisecond later; no
   assert.deepEqual(f.hashes(), before);
 });
 
-test('signed coherent14days+1ns metadata is rejected, not rounded down into acceptable data', t => {
+test('signed coherent14days+1ns metadata is rejected, not rounded down into acceptable data', (t) => {
   const f = fixture(t, { ageNs: BigInt(14 * DAY) * 1000000n + 1n });
   assertBundleFailure(f.execute({ clockTicks: [f.now] }));
 });
 
-test('a recently downloaded but15day-old signed release fails at the real current clock; download does not rejuvenate data', t => {
+test('a recently downloaded but15day-old signed release fails at the real current clock; download does not rejuvenate data', (t) => {
   const f = fixture(t, { ageNs: BigInt(15 * DAY) * 1000000n, downloadedAge: 0 });
   assertBundleFailure(f.execute());
 });
 
-test('actual assembly rechecks freshness after hashing and refuses a14day boundary crossed during verification', t => {
+test('actual assembly rechecks freshness after hashing and refuses a14day boundary crossed during verification', (t) => {
   const f = fixture(t, { ageNs: BigInt(14 * DAY) * 1000000n });
   const failed = f.execute({ clockTicks: [f.now, f.now + 1] });
   assertBundleFailure(failed);
   assert.equal(failed.trace.bundleClockReads, 2);
   assert.ok(failed.trace.opens.includes('/opt/release/bundle.bin'));
-  assert.ok(failed.trace.opens.includes('/opt/release/db/trivy.db'), 'the second gate rejects after actual signed-byte hashes');
+  assert.ok(
+    failed.trace.opens.includes('/opt/release/db/trivy.db'),
+    'the second gate rejects after actual signed-byte hashes',
+  );
 });
 
-test('fresh metadata with an invalid signature yields the same generic bundle failure; actual message alone does not prove expiry', t => {
+test('fresh metadata with an invalid signature yields the same generic bundle failure; actual message alone does not prove expiry', (t) => {
   const f = fixture(t);
   fs.writeFileSync(join(f.root, 'opt/release/descriptor.sig'), Buffer.alloc(64));
   const failed = f.execute();
@@ -223,13 +328,13 @@ test('fresh metadata with an invalid signature yields the same generic bundle fa
   assert.equal(failed.trace.opens.includes('/opt/release/db/trivy.db'), false);
 });
 
-test('fresh signed descriptor cannot bless mismatching artifact bytes', t => {
+test('fresh signed descriptor cannot bless mismatching artifact bytes', (t) => {
   const f = fixture(t);
   fs.appendFileSync(join(f.root, 'opt/release/bundle.bin'), 'tampered synthetic artifact');
   assertBundleFailure(f.execute());
 });
 
-test('fresh verified bundle still refuses a different cache inode rather than accepting matching content', t => {
+test('fresh verified bundle still refuses a different cache inode rather than accepting matching content', (t) => {
   const f = fixture(t);
   const failed = f.execute({ badCache: true });
   assert.equal(failed.status, 1, failed.stderr);
@@ -238,7 +343,7 @@ test('fresh verified bundle still refuses a different cache inode rather than ac
   assert.equal(failed.trace.bundleClockReads, 2);
 });
 
-test('chain-not-ready remains explicitly retryable and does not claim an expired bundle is ready or inspect it', t => {
+test('chain-not-ready remains explicitly retryable and does not claim an expired bundle is ready or inspect it', (t) => {
   const f = fixture(t, { ageNs: BigInt(15 * DAY) * 1000000n });
   const value = f.execute({ chainReady: false });
   assert.equal(value.status, 0, value.stderr);

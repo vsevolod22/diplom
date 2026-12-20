@@ -12,16 +12,26 @@ const readFailure: Cause = { key: 'read-error', title: 'Не удалось пр
 
 function checkCause(result: CheckResult): Cause {
   const detail = result.failureDetail;
+
   if (result.outcome === 'failed' && detail) {
     const { title, stageLabel } = presentImageFailure(detail);
+
     return { key: `detail:${detail.reason}:${detail.stage}`, title, stage: stageLabel };
   }
+
   for (const code of [result.reason, result.errorCode]) {
-    if (!code) continue;
+    if (!code) {
+      continue;
+    }
+
     const title = scanReasonLabel(code);
+
     // The label helper returns the input unchanged for unrecognized codes.
-    if (title !== code) return { key: `code:${code}`, title, stage: null };
+    if (title !== code) {
+      return { key: `code:${code}`, title, stage: null };
+    }
   }
+
   return unknownCause;
 }
 
@@ -31,11 +41,15 @@ export function groupScanFailures(
   const groups = new Map<string, Cause & { scans: Map<string, ScanSummary> }>();
   function add(cause: Cause, scan: ScanSummary) {
     let group = groups.get(cause.key);
+
     if (!group) {
       group = { ...cause, scans: new Map() };
       groups.set(cause.key, group);
     }
-    if (!group.scans.has(scan.scanId)) group.scans.set(scan.scanId, scan);
+
+    if (!group.scans.has(scan.scanId)) {
+      group.scans.set(scan.scanId, scan);
+    }
   }
 
   for (const { scan, status } of entries) {
@@ -43,15 +57,24 @@ export function groupScanFailures(
       add(readFailure, scan);
       continue;
     }
-    if (status.state !== 'failed' && status.state !== 'partial') continue;
+
+    if (status.state !== 'failed' && status.state !== 'partial') {
+      continue;
+    }
 
     let hasNonCheckedResult = false;
     for (const result of Object.values(status.perCheck ?? {})) {
-      if (!result || result.outcome === 'checked') continue;
+      if (!result || result.outcome === 'checked') {
+        continue;
+      }
+
       add(checkCause(result), scan);
       hasNonCheckedResult = true;
     }
-    if (!hasNonCheckedResult) add(unknownCause, scan);
+
+    if (!hasNonCheckedResult) {
+      add(unknownCause, scan);
+    }
   }
 
   return Array.from(groups.values(), ({ scans, ...cause }) => ({

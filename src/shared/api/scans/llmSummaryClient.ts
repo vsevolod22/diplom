@@ -144,18 +144,28 @@ export const summaryReplySchema = z
   .refine((reply) => {
     // Legacy replies have no public metadata. A native public reply carries the whole group,
     // while scannerFacts contains only cited rows from the selected subset, not all findings.
-    if (reply.findingCount === undefined) return reply.contextSelection === undefined;
+    if (reply.findingCount === undefined) {
+      return reply.contextSelection === undefined;
+    }
+
     const selection = reply.contextSelection;
-    if (!selection || selection.totalFindings !== reply.findingCount) return false;
+
+    if (!selection || selection.totalFindings !== reply.findingCount) {
+      return false;
+    }
+
     const selected = new Set(selection.selectedFindingIds);
     const cited = new Set(reply.hypotheses.flatMap((paragraph) => paragraph.citations));
     const facts = new Set(reply.scannerFacts.map((fact) => fact.findingId));
+
     if (
       facts.size !== reply.scannerFacts.length ||
       facts.size !== cited.size ||
       [...cited].some((id) => !selected.has(id) || !facts.has(id))
-    )
+    ) {
       return false;
+    }
+
     return reply.scannerFacts.every(
       (fact) => cited.has(fact.findingId) && publicSafeFinding.safeParse(fact).success,
     );
@@ -167,6 +177,8 @@ export type SummarySource = {
   findingId: string;
   check: 'secret' | 'vuln' | 'config';
   label: string;
+  packageName?: string;
+  installedVersion?: string;
   finding?: LlmFinding;
 };
 export type SummaryClient = Omit<ReturnType<typeof createSummaryClient>, 'existing'> & {
@@ -322,6 +334,7 @@ function summaryFailureDiagnostic(value: {
   const providerErrorParam = SUMMARY_PROVIDER_ERROR_PARAMS.find(
     (member) => member === value.providerErrorParam,
   );
+
   return Object.freeze({
     httpStatus: value.httpStatus,
     ...(errorCode ? { errorCode } : {}),
@@ -335,6 +348,7 @@ function summaryFailureDiagnostic(value: {
       : {}),
   });
 }
+
 export class SummaryError extends Error {
   readonly diagnostic?: SummaryFailureDiagnostic;
   constructor(
@@ -350,49 +364,94 @@ export function isUnsupportedSummaryReport(error: unknown): boolean {
   return error instanceof SummaryError && error.code === 'LLM_SUMMARY_UNSUPPORTED_REPORT';
 }
 export function summaryErrorMessage(error: unknown): string {
-  if (isUnsupportedSummaryReport(error))
+  if (isUnsupportedSummaryReport(error)) {
     return 'ИИ-разбор недоступен для этого формата. Откройте «Находки и исправления».';
+  }
+
   const code = error instanceof SummaryError ? error.code : '';
-  if (code === 'LLM_NO_EVIDENCE')
+
+  if (code === 'LLM_NO_EVIDENCE') {
     return 'Для разбора недостаточно находок. Это не означает, что образ безопасен.';
-  if (code === 'LLM_CONSENT_REQUIRED')
+  }
+
+  if (code === 'LLM_CONSENT_REQUIRED') {
     return 'Согласие на ИИ-разбор не подтверждено. Проверьте настройки аккаунта.';
-  if (code === 'LLM_STALE_POLICY')
+  }
+
+  if (code === 'LLM_STALE_POLICY') {
     return 'Условия ИИ-разбора изменились. Нужно новое согласие.';
-  if (code === 'LLM_STALE_REPORT')
+  }
+
+  if (code === 'LLM_STALE_REPORT') {
     return 'Версия отчёта изменилась. Откройте актуальный отчёт.';
-  if (code === 'STALE') return 'Отчёт или условия разбора изменились.';
-  if (code === 'LLM_HISTORY_CONFLICT')
+  }
+
+  if (code === 'STALE') {
+    return 'Отчёт или условия разбора изменились.';
+  }
+
+  if (code === 'LLM_HISTORY_CONFLICT') {
     return 'Разбор не сохранён: история изменилась или другой запрос ещё выполняется.';
-  if (code === 'LLM_HISTORY_CAPACITY')
+  }
+
+  if (code === 'LLM_HISTORY_CAPACITY') {
     return 'Хранилище ИИ-разборов заполнено. Обратитесь к оператору.';
-  if (code === 'LLM_CONTEXT_LIMIT')
+  }
+
+  if (code === 'LLM_CONTEXT_LIMIT') {
     return 'Находки не помещаются в контекст модели. Обратитесь к оператору.';
-  if (code === 'LLM_QUOTA_EXCEEDED')
+  }
+
+  if (code === 'LLM_QUOTA_EXCEEDED') {
     return 'Локальная квота ИИ не допускает новый разбор.';
-  if (code === 'LLM_QUOTA_UNAVAILABLE')
+  }
+
+  if (code === 'LLM_QUOTA_UNAVAILABLE') {
     return 'Не удалось проверить учёт ИИ. Остаток неизвестен.';
+  }
+
   const diagnostic = error instanceof SummaryError ? error.diagnostic : undefined;
-  if (diagnostic?.providerStatus === 429 || code === 'LLM_PROVIDER_RATE_LIMITED')
+
+  if (diagnostic?.providerStatus === 429 || code === 'LLM_PROVIDER_RATE_LIMITED') {
     return 'Провайдер ИИ ограничил запрос. Это не означает, что бюджет аккаунта исчерпан. Попробуйте позже.';
-  if (['LLM_CAPACITY', 'LLM_BUDGET_EXCEEDED'].includes(code))
+  }
+
+  if (['LLM_CAPACITY', 'LLM_BUDGET_EXCEEDED'].includes(code)) {
     return 'ИИ-разбор временно недоступен. Попробуйте позже.';
-  if (['TIMEOUT', 'LLM_REQUEST_ABORTED', 'LLM_PROVIDER_TIMEOUT'].includes(code))
+  }
+
+  if (['TIMEOUT', 'LLM_REQUEST_ABORTED', 'LLM_PROVIDER_TIMEOUT'].includes(code)) {
     return 'Ответ ИИ не пришёл вовремя.';
+  }
+
   if (
     (code === 'LLM_PROVIDER_UNAVAILABLE' || code === 'LLM_INVALID_RESPONSE') &&
     diagnostic?.phase === 'content' &&
     diagnostic.reason === 'invalid_json'
-  )
+  ) {
     return 'Ответ модели не удалось разобрать как JSON.';
-  if (code === 'LLM_INVALID_RESPONSE' || code === 'INVALID')
+  }
+
+  if (code === 'LLM_INVALID_RESPONSE' || code === 'INVALID') {
     return 'Ответ ИИ не прошёл проверку.';
-  if (code === 'ABORTED') return 'Ожидание остановлено.';
-  if (code === 'LLM_CONFIGURATION_UNAVAILABLE')
+  }
+
+  if (code === 'ABORTED') {
+    return 'Ожидание остановлено.';
+  }
+
+  if (code === 'LLM_CONFIGURATION_UNAVAILABLE') {
     return 'ИИ-разбор не настроен. Обратитесь к оператору.';
-  if (code === 'SESSION') return 'Сессия изменилась. Откройте отчёт заново.';
-  if (error instanceof SummaryError && error.httpStatus === 409)
+  }
+
+  if (code === 'SESSION') {
+    return 'Сессия изменилась. Откройте отчёт заново.';
+  }
+
+  if (error instanceof SummaryError && error.httpStatus === 409) {
     return 'Не удалось сохранить разбор. Точная причина неизвестна.';
+  }
+
   return 'Не удалось получить разбор ИИ.';
 }
 export const contextFence = (value: SummaryContext) => JSON.stringify(value);
@@ -411,6 +470,7 @@ export function matchesSummaryTuple(
 export function createSummaryClient(session: ReturnType<typeof scanSession>, fetcher: typeof fetch = fetch) {
   const current = () => {
     const now = scanSession();
+
     return !!session.subject && now.subject === session.subject && now.generation === session.generation;
   };
   async function request(
@@ -419,15 +479,24 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
     signal: AbortSignal,
     body?: object,
   ): Promise<unknown> {
-    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(scanId))
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(scanId)) {
       throw new SummaryError('INVALID');
-    if (!current()) throw new SummaryError('SESSION');
+    }
+
+    if (!current()) {
+      throw new SummaryError('SESSION');
+    }
+
     const controller = new AbortController();
     let timedOut = false;
     const abort = () => controller.abort();
     const unsubscribe = subscribeScanSession(abort);
     signal.addEventListener('abort', abort, { once: true });
-    if (signal.aborted) abort();
+
+    if (signal.aborted) {
+      abort();
+    }
+
     const deadline = setTimeout(
       () => {
         timedOut = true;
@@ -439,10 +508,16 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
       const rejectAbort = () =>
         reject(new SummaryError(!current() ? 'SESSION' : timedOut ? 'TIMEOUT' : 'ABORTED'));
       controller.signal.addEventListener('abort', rejectAbort, { once: true });
-      if (controller.signal.aborted) rejectAbort();
+
+      if (controller.signal.aborted) {
+        rejectAbort();
+      }
     });
     const operation = async () => {
-      if (controller.signal.aborted) throw new SummaryError('ABORTED');
+      if (controller.signal.aborted) {
+        throw new SummaryError('ABORTED');
+      }
+
       const response = await fetcher(`${BROWSER_SCANS_PATH}/${scanId}/llm/${endpoint}`, {
         method: body ? 'POST' : 'GET',
         headers: body ? { 'Content-Type': 'application/json' } : undefined,
@@ -452,11 +527,14 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
         cache: 'no-store',
         redirect: 'error',
       });
+
       if (!current() || controller.signal.aborted) {
         void response.body?.cancel().catch(() => {});
         throw new SummaryError('SESSION');
       }
+
       let diagnostic: SummaryFailureDiagnostic | undefined;
+
       if (!response.ok && endpoint === 'summary' && body) {
         const providerStatus = response.headers.get('X-LLM-Provider-Status');
         diagnostic = summaryFailureDiagnostic({
@@ -471,10 +549,15 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
           providerErrorParam: response.headers.get('X-LLM-Provider-Error-Param'),
         });
       }
+
       let value: unknown;
       try {
         const reader = response.body?.getReader();
-        if (!reader) throw new SummaryError('INVALID');
+
+        if (!reader) {
+          throw new SummaryError('INVALID');
+        }
+
         const cancelReader = () => {
           void reader.cancel().catch(() => {});
         };
@@ -484,10 +567,21 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
         try {
           while (true) {
             const part = await reader.read();
-            if (controller.signal.aborted) throw new SummaryError('ABORTED');
-            if (part.done) break;
+
+            if (controller.signal.aborted) {
+              throw new SummaryError('ABORTED');
+            }
+
+            if (part.done) {
+              break;
+            }
+
             size += part.value.byteLength;
-            if (size > 65_536) throw new SummaryError('INVALID');
+
+            if (size > 65_536) {
+              throw new SummaryError('INVALID');
+            }
+
             chunks.push(part.value);
           }
         } finally {
@@ -503,11 +597,17 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
         }
         value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
       } catch (error) {
-        if (diagnostic && current() && !controller.signal.aborted)
+        if (diagnostic && current() && !controller.signal.aborted) {
           throw new SummaryError('INVALID', response.status, diagnostic);
+        }
+
         throw error;
       }
-      if (!current() || controller.signal.aborted) throw new SummaryError('SESSION');
+
+      if (!current() || controller.signal.aborted) {
+        throw new SummaryError('SESSION');
+      }
+
       if (!response.ok) {
         const code = z.object({ errorCode: z.string().regex(/^[A-Z_]{1,64}$/) }).safeParse(value);
         throw new SummaryError(
@@ -521,6 +621,7 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
             : undefined,
         );
       }
+
       return value;
     };
     try {
@@ -532,11 +633,16 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
       controller.abort();
     }
   }
+
   return {
     current,
     async context(scanId: string, signal: AbortSignal) {
       const context = summaryContextSchema.parse(await request(scanId, 'context', signal));
-      if (context.scanId !== scanId) throw new SummaryError('STALE');
+
+      if (context.scanId !== scanId) {
+        throw new SummaryError('STALE');
+      }
+
       return context;
     },
     async existing(context: SummaryContext, signal: AbortSignal): Promise<SummaryReply | null> {
@@ -544,19 +650,37 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
       try {
         value = await request(context.scanId, 'summary', signal);
       } catch (error) {
-        if (error instanceof SummaryError && error.code === 'LLM_SUMMARY_MISSING' && error.httpStatus === 404)
+        if (
+          error instanceof SummaryError &&
+          error.code === 'LLM_SUMMARY_MISSING' &&
+          error.httpStatus === 404
+        ) {
           return null;
+        }
+
         throw error;
       }
       const reply = summaryReplySchema.parse(value);
-      if (!matchesSummaryTuple(reply, context)) throw new SummaryError('STALE');
+
+      if (!matchesSummaryTuple(reply, context)) {
+        throw new SummaryError('STALE');
+      }
+
       return reply;
     },
     async summary(context: SummaryContext, signal: AbortSignal, intent: SummaryIntent) {
-      if (intent !== 'automatic' && intent !== 'explicit') throw new SummaryError('INVALID_INTENT');
-      if (context.unavailableReason === 'LLM_SUMMARY_UNSUPPORTED_REPORT')
+      if (intent !== 'automatic' && intent !== 'explicit') {
+        throw new SummaryError('INVALID_INTENT');
+      }
+
+      if (context.unavailableReason === 'LLM_SUMMARY_UNSUPPORTED_REPORT') {
         throw new SummaryError(context.unavailableReason);
-      if (!context.enabled || !context.policyVersion) throw new SummaryError('LLM_CONFIGURATION_UNAVAILABLE');
+      }
+
+      if (!context.enabled || !context.policyVersion) {
+        throw new SummaryError('LLM_CONFIGURATION_UNAVAILABLE');
+      }
+
       const reply = summaryReplySchema.parse(
         await request(context.scanId, 'summary', signal, {
           reportVersion: context.reportVersion,
@@ -566,7 +690,11 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
           ...(context.summaryResultRead !== undefined ? { intent } : {}),
         }),
       );
-      if (!matchesSummaryTuple(reply, context)) throw new SummaryError('STALE');
+
+      if (!matchesSummaryTuple(reply, context)) {
+        throw new SummaryError('STALE');
+      }
+
       return reply;
     },
   };
@@ -581,15 +709,21 @@ export async function collectSummarySources(
   const sources: SummarySource[] = [];
   const ids = new Set<string>();
   const add = (source: SummarySource) => {
-    if (signal.aborted || ids.has(source.findingId) || sources.length >= 1000)
+    if (signal.aborted || ids.has(source.findingId) || sources.length >= 1000) {
       throw new SummaryError('INVALID');
+    }
+
     ids.add(source.findingId);
     sources.push(source);
   };
-  for (const finding of status.config?.findings ?? [])
+  for (const finding of status.config?.findings ?? []) {
     add({ findingId: finding.findingId, check: 'config', label: `${finding.ruleId} · ${finding.severity}` });
+  }
   for (const check of ['secret', 'vuln'] as const) {
-    if (status.perCheck?.[check]?.outcome !== 'checked') continue;
+    if (status.perCheck?.[check]?.outcome !== 'checked') {
+      continue;
+    }
+
     let cursor: string | undefined;
     let total = 0;
     let expected: number | null | undefined;
@@ -601,16 +735,24 @@ export async function collectSummarySources(
         check === 'secret'
           ? await transport.results(status.scanId, cursor, signal)
           : await transport.vuln(status.scanId, cursor, signal);
-      if (signal.aborted) throw new SummaryError('ABORTED');
+
+      if (signal.aborted) {
+        throw new SummaryError('ABORTED');
+      }
+
       const count =
         'outcome' in page
           ? page.outcome === 'checked'
             ? page.findingCount
             : null
           : page.coverage.find((item) => item.check === 'Secrets' && item.status === 'checked')?.findingCount;
-      if (count == null || count > 1000 || (expected !== undefined && expected !== count))
+
+      if (count == null || count > 1000 || (expected !== undefined && expected !== count)) {
         throw new SummaryError('INVALID');
+      }
+
       expected = count;
+
       if (
         check === 'vuln' &&
         'outcome' in page &&
@@ -619,26 +761,40 @@ export async function collectSummarySources(
           page.identifierCounts?.cve !== status.identifierCounts?.cve ||
           page.identifierCounts?.debianTemp !== status.identifierCounts?.debianTemp ||
           (page.identifierCounts?.debianDla ?? 0) !== (status.identifierCounts?.debianDla ?? 0))
-      )
+      ) {
         throw new SummaryError('STALE');
-      if ('image' in page && (!page.image.endsWith(`@${status.digest}`) || page.platform !== status.platform))
+      }
+
+      if (
+        'image' in page &&
+        (!page.image.endsWith(`@${status.digest}`) || page.platform !== status.platform)
+      ) {
         throw new SummaryError('STALE');
+      }
+
       for (const finding of page.findings) {
         if ('cveId' in finding) {
-          if (isCveId(finding.cveId)) cve++;
-          else if (isDebianTempId(finding.cveId)) debianTemp++;
-          else if (isDebianDlaId(finding.cveId)) debianDla++;
+          if (isCveId(finding.cveId)) {
+            cve++;
+          } else if (isDebianTempId(finding.cveId)) {
+            debianTemp++;
+          } else if (isDebianDlaId(finding.cveId)) {
+            debianDla++;
+          }
         }
+
+        const vuln = 'cveId' in finding;
         add({
           findingId: finding.findingId,
           check,
-          label:
-            'cveId' in finding
-              ? `${finding.cveId}${isCveId(finding.cveId) ? '' : ` · ${identifierLabel(finding.cveId)}`} · ${finding.severity}`
-              : `${finding.ruleId} · Secrets`,
+          label: vuln
+            ? `${finding.cveId}${isCveId(finding.cveId) ? '' : ` · ${identifierLabel(finding.cveId)}`} · ${finding.severity}`
+            : `${finding.ruleId} · Secrets`,
+          ...(vuln ? { packageName: finding.packageName, installedVersion: finding.installedVersion } : {}),
         });
       }
       total += page.findings.length;
+
       if (page.nextCursor === null) {
         if (
           total !== expected ||
@@ -648,31 +804,46 @@ export async function collectSummarySources(
             (cve !== status.identifierCounts.cve ||
               debianTemp !== status.identifierCounts.debianTemp ||
               debianDla !== (status.identifierCounts.debianDla ?? 0)))
-        )
+        ) {
           throw new SummaryError('INVALID');
+        }
+
         break;
       }
-      if (!page.findings.length || page.nextCursor !== String(total) || index === 20)
+
+      if (!page.findings.length || page.nextCursor !== String(total) || index === 20) {
         throw new SummaryError('INVALID');
+      }
+
       cursor = page.nextCursor;
     }
   }
+
   return sources;
 }
 export function verifiedSummarySources(reply: SummaryReply, sources: SummarySource[]) {
   const byId = new Map(sources.map((source) => [source.findingId, source]));
   const facts = new Map(reply.scannerFacts.map((fact) => [fact.findingId, fact]));
-  if (facts.size !== reply.scannerFacts.length) throw new SummaryError('INVALID');
+
+  if (facts.size !== reply.scannerFacts.length) {
+    throw new SummaryError('INVALID');
+  }
+
   const cited = new Set(reply.hypotheses.flatMap((hypothesis) => hypothesis.citations));
   for (const id of cited) {
     const source = byId.get(id);
-    if (!source || facts.get(id)?.check !== source.check) throw new SummaryError('INVALID');
+
+    if (!source || facts.get(id)?.check !== source.check) {
+      throw new SummaryError('INVALID');
+    }
   }
+
   return sources
     .filter((source) => cited.has(source.findingId))
     .map((source) => {
       // Keep legacy three-field facts usable; retain full validated server facts for citation cards.
       const finding = publicSafeFinding.safeParse(facts.get(source.findingId));
+
       return finding.success ? { ...source, finding: finding.data } : source;
     });
 }

@@ -67,27 +67,48 @@ type CaptureRow = {
 };
 const SQLITE_FILE_SUFFIXES = ['', '-journal', '-wal', '-shm', '.writer'] as const;
 function databaseFamily(path: string) {
-  if (!isAbsolute(path) || resolve(path) !== path || path.includes('\0')) fault('RUNTIME_UNAVAILABLE', 503);
+  if (!isAbsolute(path) || resolve(path) !== path || path.includes('\0')) {
+    fault('RUNTIME_UNAVAILABLE', 503);
+  }
+
   // Missing leaves are allowed, missing/aliased parents are not. Never follow a dangling leaf
   // or normalize an operator's alias into a different write target.
   const parent = dirname(path);
-  if (realpathSync(parent) !== parent || !lstatSync(parent).isDirectory()) fault('RUNTIME_UNAVAILABLE', 503);
+
+  if (realpathSync(parent) !== parent || !lstatSync(parent).isDirectory()) {
+    fault('RUNTIME_UNAVAILABLE', 503);
+  }
+
   return SQLITE_FILE_SUFFIXES.map((suffix) => {
     const member = path + suffix;
     const stat = lstatSync(member, { throwIfNoEntry: false });
-    if (stat && (!stat.isFile() || stat.isSymbolicLink() || realpathSync(member) !== member))
+
+    if (stat && (!stat.isFile() || stat.isSymbolicLink() || realpathSync(member) !== member)) {
       fault('RUNTIME_UNAVAILABLE', 503);
+    }
+
     return { path: member, stat };
   });
 }
+
 export function checkedPath(path: string, otherPaths: string[], exists: boolean): string {
   try {
     const own = databaseFamily(path);
     const root = lstatSync(dirname(path));
-    if (root.uid !== process.getuid?.() || (root.mode & 0o777) !== 0o700) fault('RUNTIME_UNAVAILABLE', 503);
-    if (exists && !own[0].stat) fault('RUNTIME_UNAVAILABLE', 503);
+
+    if (root.uid !== process.getuid?.() || (root.mode & 0o777) !== 0o700) {
+      fault('RUNTIME_UNAVAILABLE', 503);
+    }
+
+    if (exists && !own[0].stat) {
+      fault('RUNTIME_UNAVAILABLE', 503);
+    }
+
     for (const member of own) {
-      if (!member.stat) continue;
+      if (!member.stat) {
+        continue;
+      }
+
       // Init requires the entire namespace to be empty. Reopen may recover SQLite-owned
       // sidecars, but never adopt a lock or a shared/aliased/non-private sidecar.
       if (
@@ -96,22 +117,32 @@ export function checkedPath(path: string, otherPaths: string[], exists: boolean)
         member.stat.uid !== root.uid ||
         (member.stat.mode & 0o777) !== 0o600 ||
         member.stat.nlink !== 1
-      )
+      ) {
         fault('RUNTIME_UNAVAILABLE', 503);
+      }
     }
     const names = new Set<string>();
     const inodes = new Set<string>();
     for (const family of [own, ...otherPaths.filter(Boolean).map(databaseFamily)]) {
       for (const member of family) {
-        if (names.has(member.path)) fault('RUNTIME_UNAVAILABLE', 503);
+        if (names.has(member.path)) {
+          fault('RUNTIME_UNAVAILABLE', 503);
+        }
+
         names.add(member.path);
+
         if (member.stat) {
           const identity = `${member.stat.dev}:${member.stat.ino}`;
-          if (inodes.has(identity)) fault('RUNTIME_UNAVAILABLE', 503);
+
+          if (inodes.has(identity)) {
+            fault('RUNTIME_UNAVAILABLE', 503);
+          }
+
           inodes.add(identity);
         }
       }
     }
+
     return path;
   } catch {
     // ENOENT is tolerated only for a leaf via lstat's explicit option above. Permission,
@@ -175,11 +206,14 @@ export class RuntimeStore {
     this.lock = { path: lockPath, fd, inode: fstatSync(fd).ino };
     try {
       this.db = new Database(path, { fileMustExist: true, timeout: 1000 });
+
       if (
         this.db.pragma('application_id', { simple: true }) !== APPLICATION_ID ||
         this.db.pragma('user_version', { simple: true }) !== 1
-      )
+      ) {
         fault('RUNTIME_UNAVAILABLE', 503);
+      }
+
       this.db.pragma('journal_mode=WAL');
       this.db.pragma('foreign_keys=ON');
       this.db.pragma('synchronous=FULL');
@@ -188,7 +222,9 @@ export class RuntimeStore {
         const rows = this.db
           .prepare("SELECT * FROM runtime_captures WHERE state='running'")
           .all() as CaptureRow[];
-        for (const row of rows) this.failRow(row, 'INDETERMINATE');
+        for (const row of rows) {
+          this.failRow(row, 'INDETERMINATE');
+        }
       });
     } catch (e) {
       this.db?.close();
@@ -199,7 +235,9 @@ export class RuntimeStore {
   private releaseLock(): void {
     closeSync(this.lock.fd);
     try {
-      if (lstatSync(this.lock.path).ino === this.lock.inode) unlinkSync(this.lock.path);
+      if (lstatSync(this.lock.path).ino === this.lock.inode) {
+        unlinkSync(this.lock.path);
+      }
     } catch {
       /* operator reconciliation owns replaced lock */
     }
@@ -221,11 +259,14 @@ export class RuntimeStore {
     const r = this.db.prepare('SELECT count FROM runtime_rate WHERE subject=?').get(subject) as
       | { count: number }
       | undefined;
+
     if (
       (r && r.count >= 12) ||
       (!r && (this.db.prepare('SELECT count(*) n FROM runtime_rate').get() as { n: number }).n >= 1000)
-    )
+    ) {
       fault('RUNTIME_CAPACITY', 429);
+    }
+
     this.db
       .prepare('INSERT INTO runtime_rate VALUES(?,?,1) ON CONFLICT(subject) DO UPDATE SET count=count+1')
       .run(subject, now);
@@ -241,20 +282,29 @@ export class RuntimeStore {
     str(input.publicKey, /^[A-Za-z0-9+/]{40,128}={0,2}$/);
     const der = Buffer.from(input.publicKey, 'base64');
     const key = createPublicKey({ key: der, format: 'der', type: 'spki' });
+
     if (
       key.asymmetricKeyType !== 'ed25519' ||
       createHash('sha256').update(der).digest('hex') !== input.fingerprint ||
       der.toString('base64') !== input.publicKey
-    )
+    ) {
       fault('INVALID_RUNTIME_INPUT');
+    }
+
     this.atomic(() => {
       if (
         (this.db.prepare('SELECT count(*) n FROM runtime_enrollments').get() as { n: number }).n >= 1000 &&
         !this.enrollment(input.subject, input.target.targetId)
-      )
+      ) {
         fault('RUNTIME_CAPACITY', 429);
+      }
+
       const old = this.enrollment(input.subject, input.target.targetId);
-      if (old && input.target.version <= old.target.version) fault('INVALID_RUNTIME_INPUT');
+
+      if (old && input.target.version <= old.target.version) {
+        fault('INVALID_RUNTIME_INPUT');
+      }
+
       this.db
         .prepare('INSERT OR IGNORE INTO runtime_subjects VALUES(?,?)')
         .run(input.subject, `s-${randomBytes(12).toString('hex')}`);
@@ -270,6 +320,7 @@ export class RuntimeStore {
     const r = this.db
       .prepare('SELECT record FROM runtime_enrollments WHERE subject=? AND target_id=?')
       .get(subject, targetId) as { record: string } | undefined;
+
     return r ? (JSON.parse(r.record) as Enrollment) : undefined;
   }
   targets(subject: string): Target[] {
@@ -283,15 +334,21 @@ export class RuntimeStore {
     return this.atomic(() => {
       this.rate(subject);
       const e = this.enrollment(subject, targetId);
-      if (!e || !(mode === 'imported-historical' ? e.target.importAllowed : e.target.liveAllowed))
+
+      if (!e || !(mode === 'imported-historical' ? e.target.importAllowed : e.target.liveAllowed)) {
         fault('NOT_AUTHORIZED', 403);
+      }
+
       this.db
         .prepare(
           'DELETE FROM runtime_consents WHERE expires_at < ? AND id NOT IN (SELECT consent_id FROM runtime_captures)',
         )
         .run(this.clock() - 300000);
-      if ((this.db.prepare('SELECT count(*) n FROM runtime_consents').get() as { n: number }).n >= 10000)
+
+      if ((this.db.prepare('SELECT count(*) n FROM runtime_consents').get() as { n: number }).n >= 10000) {
         fault('RUNTIME_CAPACITY', 429);
+      }
+
       // Allocate an immutable consent identity, not a global validity/revocation epoch.
       this.db.prepare('UPDATE runtime_meta SET epoch=epoch+1').run();
       const id = freshId();
@@ -302,6 +359,7 @@ export class RuntimeStore {
           'INSERT INTO runtime_consents(id,subject,target_id,mode,target_version,epoch,nonce,expires_at) VALUES(?,?,?,?,?,?,?,?)',
         )
         .run(id, subject, targetId, mode, e.target.version, this.epoch(), nonce, expires);
+
       return this.authority(subject, id, mode);
     });
   }
@@ -321,6 +379,7 @@ export class RuntimeStore {
         }
       | undefined;
     const e = c && this.enrollment(subject, c.target_id);
+
     if (
       !c ||
       !e ||
@@ -330,11 +389,14 @@ export class RuntimeStore {
       c.expires_at <= this.clock() ||
       c.target_version !== e.target.version ||
       !(mode === 'imported-historical' ? e.target.importAllowed : e.target.liveAllowed)
-    )
+    ) {
       fault('NOT_AUTHORIZED', 403);
+    }
+
     const s = this.db.prepare('SELECT broker_subject FROM runtime_subjects WHERE subject=?').get(subject) as {
       broker_subject: string;
     };
+
     return {
       subject,
       target: e.target,
@@ -351,15 +413,26 @@ export class RuntimeStore {
       const c = this.db
         .prepare('SELECT epoch,revoked FROM runtime_consents WHERE subject=? AND id=?')
         .get(subject, id) as { epoch: number; revoked: number } | undefined;
-      if (!c) fault('NOT_FOUND', 404);
+
+      if (!c) {
+        fault('NOT_FOUND', 404);
+      }
+
       const fence = { subject, consentId: id, epoch: c.epoch };
-      if (c.revoked) return { changed: false, fence };
+
+      if (c.revoked) {
+        return { changed: false, fence };
+      }
+
       this.rate(subject);
       this.db.prepare('UPDATE runtime_consents SET revoked=1 WHERE id=? AND subject=?').run(id, subject);
       const rows = this.db
         .prepare("SELECT * FROM runtime_captures WHERE subject=? AND consent_id=? AND state='running'")
         .all(subject, id) as CaptureRow[];
-      for (const row of rows) this.failRow(row, 'NOT_AUTHORIZED');
+      for (const row of rows) {
+        this.failRow(row, 'NOT_AUTHORIZED');
+      }
+
       return { changed: true, fence };
     });
   }
@@ -373,8 +446,15 @@ export class RuntimeStore {
     const prior = this.db
       .prepare('SELECT * FROM runtime_captures WHERE subject=? AND intent_key=?')
       .get(subject, key) as CaptureRow | undefined;
-    if (!prior) return;
-    if (prior.fingerprint !== fingerprint) fault('RUNTIME_CONFLICT', 409);
+
+    if (!prior) {
+      return;
+    }
+
+    if (prior.fingerprint !== fingerprint) {
+      fault('RUNTIME_CONFLICT', 409);
+    }
+
     return { captureId: prior.id, created: false, attempt: prior.attempt };
   }
   admit(subject: string): void {
@@ -393,20 +473,28 @@ export class RuntimeStore {
       const prior = this.db
         .prepare('SELECT * FROM runtime_captures WHERE subject=? AND intent_key=?')
         .get(subject, key) as CaptureRow | undefined;
+
       if (prior) {
-        if (prior.fingerprint !== fingerprint) fault('RUNTIME_CONFLICT', 409);
+        if (prior.fingerprint !== fingerprint) {
+          fault('RUNTIME_CONFLICT', 409);
+        }
+
         return { captureId: prior.id, created: false, attempt: prior.attempt };
       }
+
       const authority = this.authority(subject, consentId, mode);
       this.rate(subject);
       const count = (sql: string, ...params: string[]) =>
         (this.db.prepare(sql).get(...params) as { n: number }).n;
+
       if (
         count('SELECT count(*) n FROM runtime_captures') >= 10000 ||
         count('SELECT count(*) n FROM runtime_captures WHERE subject=?', subject) >= 1000 ||
         count("SELECT count(*) n FROM runtime_captures WHERE state='running'") >= 2
-      )
+      ) {
         fault('RUNTIME_CAPACITY', 429);
+      }
+
       const captureId = freshId();
       const r: Report = {
         captureId,
@@ -439,6 +527,7 @@ export class RuntimeStore {
           this.clock(),
         );
       this.db.prepare('INSERT INTO runtime_events(capture_id,state) VALUES(?,?)').run(captureId, 'running');
+
       return { captureId, created: true, attempt: 1 };
     });
   }
@@ -456,7 +545,10 @@ export class RuntimeStore {
   fail(subject: string, id: string, reason: Report['reason'], attempt: number): void {
     this.atomic(() => {
       const row = this.row(subject, id);
-      if (row.state === 'running' && row.attempt === attempt) this.failRow(row, reason);
+
+      if (row.state === 'running' && row.attempt === attempt) {
+        this.failRow(row, reason);
+      }
     });
   }
   cancel(
@@ -465,18 +557,22 @@ export class RuntimeStore {
   ): { changed: boolean; cancelled: boolean; state: Report['state']; fence: Invalidation | null } {
     return this.atomic(() => {
       const row = this.row(subject, id);
-      if (row.state !== 'running')
+
+      if (row.state !== 'running') {
         return {
           changed: false,
           cancelled: row.state === 'cancelled',
           state: row.state as Report['state'],
           fence: null,
         };
+      }
+
       this.rate(subject);
       this.failRow(row, 'CANCELLED', true);
       this.db
         .prepare('UPDATE runtime_consents SET revoked=1 WHERE id=? AND subject=?')
         .run(row.consent_id, subject);
+
       return {
         changed: true,
         cancelled: true,
@@ -490,11 +586,16 @@ export class RuntimeStore {
     const row = this.db
       .prepare('SELECT * FROM runtime_captures WHERE id=? AND subject=?')
       .get(id, subject) as CaptureRow | undefined;
-    if (!row) fault('NOT_FOUND', 404);
+
+    if (!row) {
+      fault('NOT_FOUND', 404);
+    }
+
     return row;
   }
   active(subject: string, id: string, attempt: number): boolean {
     const row = this.row(subject, id);
+
     return row.state === 'running' && row.attempt === attempt;
   }
   commit(
@@ -506,11 +607,17 @@ export class RuntimeStore {
     nonce?: string,
   ): boolean {
     validateCaptureHash(evidence);
+
     return this.atomic(() => {
       const row = this.row(subject, id);
-      if (row.state !== 'running' || row.attempt !== attempt) return false;
+
+      if (row.state !== 'running' || row.attempt !== attempt) {
+        return false;
+      }
+
       const r = report(JSON.parse(row.report));
       const a = this.authority(subject, row.consent_id, r.mode);
+
       if (
         evidence.binding.nonce !== a.nonce ||
         evidence.binding.consentId !== a.consentId ||
@@ -519,20 +626,31 @@ export class RuntimeStore {
         evidence.snapshot.containerId !== a.target.containerId ||
         evidence.snapshot.context.id !== a.target.context ||
         evidence.snapshot.context.version !== a.target.contextVersion
-      )
+      ) {
         fault('NOT_AUTHORIZED', 403);
+      }
+
       const age = this.clock() - Date.parse(evidence.endedAt);
-      if (age > 300000 || age < -30000) fault('INVALID_RUNTIME_INPUT');
+
+      if (age > 300000 || age < -30000) {
+        fault('INVALID_RUNTIME_INPUT');
+      }
+
       if (r.mode === 'imported-historical') {
         const e = this.enrollment(subject, a.target.targetId)!;
+
         if (
           !provenance ||
           e.signerId !== provenance.signerId ||
           e.sourceVersion !== provenance.sourceVersion ||
           nonce !== a.nonce
-        )
+        ) {
           fault('NOT_AUTHORIZED', 403);
-      } else if (provenance || evidence.running !== true) fault('TARGET_NOT_RUNNING');
+        }
+      } else if (provenance || evidence.running !== true) {
+        fault('TARGET_NOT_RUNNING');
+      }
+
       this.db.prepare('UPDATE runtime_consents SET consumed=1 WHERE id=?').run(row.consent_id);
       r.state = 'completed';
       r.reason = 'READY';
@@ -546,17 +664,23 @@ export class RuntimeStore {
         )
         .run(canonical(r), id, attempt);
       this.db.prepare('INSERT INTO runtime_events(capture_id,state) VALUES(?,?)').run(id, 'completed');
+
       return true;
     });
   }
   read(subject: string, id: string): Report {
     const r = report(JSON.parse(this.row(subject, id).report));
-    if (r.evidence) validateCaptureHash(r.evidence);
+
+    if (r.evidence) {
+      validateCaptureHash(r.evidence);
+    }
+
     r.links = (
       this.db
         .prepare('SELECT record FROM runtime_links WHERE capture_id=? ORDER BY image_scan_id LIMIT 8')
         .all(id) as { record: string }[]
     ).map((l) => JSON.parse(l.record));
+
     return report(r);
   }
   history(subject: string, cursor?: string): { captures: Report[]; nextCursor: string | null } {
@@ -577,10 +701,15 @@ export class RuntimeStore {
     for (const row of rows.slice(0, 20)) {
       const r = this.read(subject, row.id);
       const size = Buffer.byteLength(canonical(r)) + 1;
-      if (bytes + size > 65536) break;
+
+      if (bytes + size > 65536) {
+        break;
+      }
+
       captures.push(r);
       bytes += size;
     }
+
     return {
       captures,
       nextCursor: rows.length > captures.length ? (captures.at(-1)?.captureId ?? null) : null,
@@ -589,27 +718,40 @@ export class RuntimeStore {
   events(subject: string, id: string, after: number): { id: number; state: string }[] {
     this.row(subject, id);
     integer(after);
+
     return this.db
       .prepare('SELECT id,state FROM runtime_events WHERE capture_id=? AND id>? ORDER BY id LIMIT 100')
       .all(id, after) as { id: number; state: string }[];
   }
   associate(subject: string, id: string, input: ImageLink): ImageLink {
     link(input);
+
     return this.atomic(() => {
       const r = this.read(subject, id);
+
       if (
         !r.evidence ||
         r.state !== 'completed' ||
         input.captureHash !== r.evidence.hash ||
         input.configDigest !== r.evidence.imageConfigDigest
-      )
+      ) {
         fault('IMAGE_IDENTITY_MISMATCH');
+      }
+
       const prior = this.db
         .prepare('SELECT record FROM runtime_links WHERE capture_id=? AND image_scan_id=?')
         .get(id, input.imageScanId) as { record: string } | undefined;
-      if (prior) return JSON.parse(prior.record) as ImageLink;
-      if (r.links.length >= 8) fault('RUNTIME_CAPACITY', 429);
+
+      if (prior) {
+        return JSON.parse(prior.record) as ImageLink;
+      }
+
+      if (r.links.length >= 8) {
+        fault('RUNTIME_CAPACITY', 429);
+      }
+
       this.db.prepare('INSERT INTO runtime_links VALUES(?,?,?)').run(id, input.imageScanId, canonical(input));
+
       return input;
     });
   }

@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ScanReportSections } from '@/features/scans/report/sections';
@@ -24,6 +24,7 @@ function renderReport(dependencies: ScanTransport['dependencies']) {
   clients.add(client);
   const statusKey = ['scan', 'fixture', scanId];
   client.setQueryData(statusKey, status);
+
   return {
     client,
     statusKey,
@@ -45,7 +46,9 @@ function renderReport(dependencies: ScanTransport['dependencies']) {
 
 afterEach(() => {
   cleanup();
-  for (const client of clients) client.clear();
+  for (const client of clients) {
+    client.clear();
+  }
   clients.clear();
 });
 
@@ -54,6 +57,7 @@ describe('dependency graph in the Docker report', () => {
     const read = vi.fn(fixtureScanTransport.dependencies);
     const { user, container } = renderReport(read);
     const toggle = screen.getByRole('button', { name: graphButton });
+    expect(toggle).toHaveAccessibleDescription(/если в SBOM сохранены связи зависимостей/);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(read).not.toHaveBeenCalled();
     toggle.focus();
@@ -75,7 +79,16 @@ describe('dependency graph in the Docker report', () => {
     await user.type(search, 'EXAMPLE-WEB');
     const results = await screen.findByRole('list', { name: 'Результаты поиска узлов' });
     await user.click(within(results).getByRole('button', { name: 'example-web · npm / 1.0.0' }));
+    expect(screen.getByText('Найдено: 1.')).toBeVisible();
+    expect(screen.getByText(/Выбранный узел:/)).toHaveClass('sr-only');
     await user.click(screen.getByRole('button', { name: 'Путь от образа' }));
+    await user.click(toggle);
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    await user.click(toggle);
+    expect(screen.getByRole('searchbox', { name: searchLabel })).toHaveValue('EXAMPLE-WEB');
+    expect(screen.getByLabelText('Масштаб графа')).toHaveTextContent('125%');
+    expect(screen.getByRole('button', { name: 'Путь от образа' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(results).getByRole('button')).toHaveAttribute('aria-pressed', 'true');
     await user.click(screen.getByRole('button', { name: 'Текстовый вид' }));
     const path = screen.getByRole('list', { name: 'Узлы пути' });
     expect(
@@ -101,6 +114,26 @@ describe('dependency graph in the Docker report', () => {
     expect(await screen.findByRole('searchbox', { name: searchLabel })).toBeVisible();
     expect(read).toHaveBeenCalledTimes(1);
   }, 15_000);
+
+  it('keeps the first clicked node when another takes its place and separates adjacent diagonals', async () => {
+    const { user, container } = renderReport(fixtureScanTransport.dependencies);
+    await user.click(screen.getByRole('button', { name: graphButton }));
+    await screen.findByRole('searchbox', { name: searchLabel });
+    const edges = Array.from(
+      container.querySelectorAll('.dependency-graph__edge'),
+      (edge) => edge.getAttribute('d')!,
+    );
+    const diagonals = edges.filter((edge) => edge.includes(' C '));
+    expect(diagonals).toHaveLength(2);
+    const [left, right] = diagonals.map((d) => d.split(' ').map(Number)).sort((a, b) => a[1] - b[1]);
+    expect(left[1]).toBeLessThan(right[8]);
+    const node = (name: string) => screen.getByText(name, { selector: '.dependency-graph__node-name' });
+    fireEvent.click(node('example-compat'), { detail: 1, clientX: 120, clientY: 100 });
+    fireEvent.click(node('example-web'), { detail: 2, clientX: 120, clientY: 100 });
+    expect(node('example-compat').closest('[data-selected]')).toHaveAttribute('data-selected', 'true');
+    fireEvent.click(node('example-web'), { detail: 1, clientX: 210, clientY: 100 });
+    expect(node('example-web').closest('[data-selected]')).toHaveAttribute('data-selected', 'true');
+  });
 
   it('shares an inflight read with a row; closing the graph leaves the row reading', async () => {
     let finish!: (data: ScanDependencies) => void;

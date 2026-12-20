@@ -14,6 +14,7 @@ endpoint/environment. Source config.json presence is refused before any child.
 HOST_MNT_PREFIX is exact string comparison evidence ONLY, never normalization or
 permission to relax the authoritative controller. No full qualifier/Env claim.
 """
+
 import hashlib
 import json
 import os
@@ -29,10 +30,8 @@ TEST = 'server/deploy/trust/test_diagnose_holder_mounts.py'
 LIBRARY = 'server/deploy/trust/discover_preservation_holder.py'
 PINS = {
     LIBRARY: '4afb0bc484d34aca428fee956bd939d7b322727285eef0f721425849bb32a1f4',
-    'server/deploy/trust/test_discover_preservation_holder.py':
-        'cc1a168804cb9a07f9c53724730bfbbaae7596c44c88743b0dc169f26a1bf312',
-    'server/deploy/trust/recreate_openrouter_key.py':
-        'b34dcd63a77d06d997b4c6bf61a36bc7fbe67d8129aa12f444d055a1b9f50438',
+    'server/deploy/trust/test_discover_preservation_holder.py': 'cc1a168804cb9a07f9c53724730bfbbaae7596c44c88743b0dc169f26a1bf312',
+    'server/deploy/trust/recreate_openrouter_key.py': 'b34dcd63a77d06d997b4c6bf61a36bc7fbe67d8129aa12f444d055a1b9f50438',
 }
 REPO = Path(__file__).absolute().parents[3]
 HOLDER = 'd9433f7ed0fc504a3521574668f15b7b3a0e8d283d61b9aa33d1e97187708a4f'
@@ -40,24 +39,47 @@ API = '5cbe0936a5f09d663a77960749e687fbd41fbef52c8990b063362b9363d3e9ec'
 IMAGE = 'sha256:487c3909d3eeee08d60840a81c1adeb61c292aee0a31df17b2a8cf92f6dbb58c'
 SCRIPT = 'server/deploy/trust/sqlite_state_snapshot.mjs'
 TARGET = '/app/server/api/.key-preservation.mjs'
-SLOTS = {'AUTH': ('/source/auth', 'volume', 'dip-auth-stand_auth_accounts'),
-         'DATA': ('/source/data', 'volume', 'dip-auth-stand_scan_ledger'),
-         'HELPER': (TARGET, 'bind', '')}
-FORMAT = ('{"id":{{json .Id}},"image":{{json .Image}},'
-          '"status":{{json .State.Status}},"running":{{json .State.Running}},'
-          '"paused":{{json .State.Paused}},"restarting":{{json .State.Restarting}},'
-          '"oom":{{json .State.OOMKilled}},"dead":{{json .State.Dead}},'
-          '"declared":{{if eq .Id "' + HOLDER + '"}}{{json .HostConfig.Mounts}}{{else}}null{{end}},'
-          '"actual":{{json .Mounts}}}')
+SLOTS = {
+    'AUTH': ('/source/auth', 'volume', 'dip-auth-stand_auth_accounts'),
+    'DATA': ('/source/data', 'volume', 'dip-auth-stand_scan_ledger'),
+    'HELPER': (TARGET, 'bind', ''),
+}
+FORMAT = (
+    '{"id":{{json .Id}},"image":{{json .Image}},'
+    '"status":{{json .State.Status}},"running":{{json .State.Running}},'
+    '"paused":{{json .State.Paused}},"restarting":{{json .State.Restarting}},'
+    '"oom":{{json .State.OOMKilled}},"dead":{{json .State.Dead}},'
+    '"declared":{{if eq .Id "' + HOLDER + '"}}{{json .HostConfig.Mounts}}{{else}}null{{end}},'
+    '"actual":{{json .Mounts}}}'
+)
 ARGS = ('container', 'inspect', '--format', FORMAT, API, HOLDER)
 HEX = re.compile(r'[0-9a-f]{64}\Z')
-BOOL_KEYS = {'NonRecursive': 'NON_RECURSIVE', 'CreateMountpoint': 'CREATE_MOUNTPOINT',
-             'ReadOnlyNonRecursive': 'RO_NON_RECURSIVE', 'ReadOnlyForceRecursive': 'RO_FORCE_RECURSIVE'}
-EXTRA_KEYS = {'Consistency': 'CONSISTENCY', 'ImageOptions': 'IMAGE_OPTIONS',
-              'TmpfsOptions': 'TMPFS_OPTIONS', 'ClusterOptions': 'CLUSTER_OPTIONS'}
-CATEGORIES = frozenset(('PREDICATE_REFUSED', 'CLIENT_TIMEOUT', 'CLIENT_NONZERO',
-                        'CLIENT_EXEC_IDENTITY', 'CLIENT_EXEC_NOT_FOUND', 'CLIENT_EXEC_DENIED',
-                        'CLIENT_EXEC_OS_REFUSED', 'OUTPUT_CAP', 'DECODE_REFUSED', 'UNEXPECTED'))
+BOOL_KEYS = {
+    'NonRecursive': 'NON_RECURSIVE',
+    'CreateMountpoint': 'CREATE_MOUNTPOINT',
+    'ReadOnlyNonRecursive': 'RO_NON_RECURSIVE',
+    'ReadOnlyForceRecursive': 'RO_FORCE_RECURSIVE',
+}
+EXTRA_KEYS = {
+    'Consistency': 'CONSISTENCY',
+    'ImageOptions': 'IMAGE_OPTIONS',
+    'TmpfsOptions': 'TMPFS_OPTIONS',
+    'ClusterOptions': 'CLUSTER_OPTIONS',
+}
+CATEGORIES = frozenset(
+    (
+        'PREDICATE_REFUSED',
+        'CLIENT_TIMEOUT',
+        'CLIENT_NONZERO',
+        'CLIENT_EXEC_IDENTITY',
+        'CLIENT_EXEC_NOT_FOUND',
+        'CLIENT_EXEC_DENIED',
+        'CLIENT_EXEC_OS_REFUSED',
+        'OUTPUT_CAP',
+        'DECODE_REFUSED',
+        'UNEXPECTED',
+    )
+)
 
 
 class Refused(Exception):
@@ -77,13 +99,23 @@ def tick(deadline):
 
 
 def canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True,
-                      allow_nan=False).encode('ascii')
+    return json.dumps(
+        value, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False
+    ).encode('ascii')
 
 
 def stamp(s):
-    return (s.st_dev, s.st_ino, s.st_mode, s.st_nlink, s.st_uid, s.st_gid,
-            s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    return (
+        s.st_dev,
+        s.st_ino,
+        s.st_mode,
+        s.st_nlink,
+        s.st_uid,
+        s.st_gid,
+        s.st_size,
+        s.st_mtime_ns,
+        s.st_ctime_ns,
+    )
 
 
 def public_bytes(path, deadline, cap=65536):
@@ -110,8 +142,11 @@ def public_bytes(path, deadline, cap=65536):
                 break
             raw.extend(block)
             need(len(raw) <= cap)
-        need(len(raw) == before.st_size and stamp(before) == stamp(os.fstat(fd)) and
-             stamp(before) == stamp(os.stat(path.name, dir_fd=fds[-1], follow_symlinks=False)))
+        need(
+            len(raw) == before.st_size
+            and stamp(before) == stamp(os.fstat(fd))
+            and stamp(before) == stamp(os.stat(path.name, dir_fd=fds[-1], follow_symlinks=False))
+        )
         return bytes(raw)
     finally:
         if fd is not None:
@@ -126,7 +161,11 @@ def load_library(repo, argv, deadline):
     need(hashlib.sha256(public_bytes(repo / TEST, deadline)).hexdigest() == argv[4])
     captured = None
     for relative, expected in PINS.items():
-        raw = public_bytes(repo / relative, deadline, 512 * 1024 if relative.endswith('/recreate_openrouter_key.py') else 65536)
+        raw = public_bytes(
+            repo / relative,
+            deadline,
+            512 * 1024 if relative.endswith('/recreate_openrouter_key.py') else 65536,
+        )
         need(hashlib.sha256(raw).hexdigest() == expected)
         if relative == LIBRARY:
             captured = raw
@@ -145,7 +184,9 @@ def load_library(repo, argv, deadline):
 def kind(value):
     if value is None:
         return 'NULL'
-    return {bool: 'BOOLEAN', int: 'INTEGER', str: 'STRING', list: 'ARRAY', dict: 'OBJECT'}.get(type(value), 'OTHER')
+    return {bool: 'BOOLEAN', int: 'INTEGER', str: 'STRING', list: 'ARRAY', dict: 'OBJECT'}.get(
+        type(value), 'OTHER'
+    )
 
 
 def boolean_field(obj, key):
@@ -185,14 +226,25 @@ def option_summary(m):
             summary['empty'] = not value
             if key == 'BindOptions':
                 propagation = value.get('Propagation')
-                summary['propagation'] = ('OMITTED' if 'Propagation' not in value else 'EMPTY' if propagation == ''
-                                          else 'RPRIVATE' if propagation == 'rprivate' else 'OTHER')
-                summary['flags'] = {name: boolean_field(value, field) for field, name in BOOL_KEYS.items() if field in value}
+                summary['propagation'] = (
+                    'OMITTED'
+                    if 'Propagation' not in value
+                    else 'EMPTY'
+                    if propagation == ''
+                    else 'RPRIVATE'
+                    if propagation == 'rprivate'
+                    else 'OTHER'
+                )
+                summary['flags'] = {
+                    name: boolean_field(value, field) for field, name in BOOL_KEYS.items() if field in value
+                }
                 summary['unknownKeys'] = len(set(value) - {'Propagation', *BOOL_KEYS})
             else:
                 summary['noCopy'] = boolean_field(value, 'NoCopy')
                 known_volume = {'Labels': 'LABELS', 'Subpath': 'SUBPATH', 'DriverConfig': 'DRIVER_CONFIG'}
-                summary['extraKnown'] = {name: kind(value[field]) for field, name in known_volume.items() if field in value}
+                summary['extraKnown'] = {
+                    name: kind(value[field]) for field, name in known_volume.items() if field in value
+                }
                 summary['unknownKeys'] = len(set(value) - {'NoCopy', *known_volume})
         result[token] = summary
     return result
@@ -205,10 +257,15 @@ def shape(mounts, target_key, *, actual=False):
     targets = [m.get(target_key) for m in mounts]
     need(all(type(t) is str for t in targets))
     expected = {slot[0] for slot in SLOTS.values()}
-    return {'kind': 'ARRAY', 'cardinality': 'THREE' if len(mounts) == 3 else 'EMPTY' if not mounts else 'OTHER',
-            'duplicateTargets': len(set(targets)) != len(targets),
-            'unknownTargets': sum(t not in expected and not (actual and t in ('/backup', '/tmp')) for t in targets),
-            'tmpfsTargets': sum(t in ('/backup', '/tmp') for t in targets) if actual else 0}, mounts
+    return {
+        'kind': 'ARRAY',
+        'cardinality': 'THREE' if len(mounts) == 3 else 'EMPTY' if not mounts else 'OTHER',
+        'duplicateTargets': len(set(targets)) != len(targets),
+        'unknownTargets': sum(
+            t not in expected and not (actual and t in ('/backup', '/tmp')) for t in targets
+        ),
+        'tmpfsTargets': sum(t in ('/backup', '/tmp') for t in targets) if actual else 0,
+    }, mounts
 
 
 def rows(mounts, repo, baseline, *, actual):
@@ -222,9 +279,12 @@ def rows(mounts, repo, baseline, *, actual):
             continue
         m = found[0]
         expected_source = str(repo / SCRIPT) if name == 'HELPER' else baseline.get(name) if actual else volume
-        out = {'presence': 'EXACT', 'typeMatch': m.get('Type') == expected_type,
-               'source': source_relation(m.get('Source'), expected_source, helper=name == 'HELPER'),
-               ('rw' if actual else 'readOnly'): boolean_field(m, 'RW' if actual else 'ReadOnly')}
+        out = {
+            'presence': 'EXACT',
+            'typeMatch': m.get('Type') == expected_type,
+            'source': source_relation(m.get('Source'), expected_source, helper=name == 'HELPER'),
+            ('rw' if actual else 'readOnly'): boolean_field(m, 'RW' if actual else 'ReadOnly'),
+        }
         if actual:
             out['nameMatch'] = m.get('Name', '') == volume
         else:
@@ -239,9 +299,26 @@ def classify(records, repo):
     indexed = {r['id']: r for r in records}
     for cid, status in ((API, 'exited'), (HOLDER, 'created')):
         r = indexed[cid]
-        need(set(r) == {'id', 'image', 'status', 'running', 'paused', 'restarting', 'oom', 'dead', 'declared', 'actual'})
-        need(r['image'] == IMAGE and r['status'] == status and
-             all(r[k] is False for k in ('running', 'paused', 'restarting', 'oom', 'dead')))
+        need(
+            set(r)
+            == {
+                'id',
+                'image',
+                'status',
+                'running',
+                'paused',
+                'restarting',
+                'oom',
+                'dead',
+                'declared',
+                'actual',
+            }
+        )
+        need(
+            r['image'] == IMAGE
+            and r['status'] == status
+            and all(r[k] is False for k in ('running', 'paused', 'restarting', 'oom', 'dead'))
+        )
     api, holder = indexed[API], indexed[HOLDER]
     baseline = {}
     need(api['declared'] is None)
@@ -249,8 +326,15 @@ def classify(records, repo):
     for name, (_, _, volume) in SLOTS.items():
         if name == 'HELPER':
             continue
-        found = [m for m in api['actual'] if type(m) is dict and m.get('Type') == 'volume' and
-                 m.get('Name') == volume and m.get('Destination') == '/' + name.lower() and m.get('RW') is True]
+        found = [
+            m
+            for m in api['actual']
+            if type(m) is dict
+            and m.get('Type') == 'volume'
+            and m.get('Name') == volume
+            and m.get('Destination') == '/' + name.lower()
+            and m.get('RW') is True
+        ]
         if len(found) == 1 and type(found[0].get('Source')) is str and found[0]['Source'].startswith('/'):
             baseline[name] = found[0]['Source']
     declared = rows(holder['declared'], repo, baseline, actual=False)
@@ -259,10 +343,21 @@ def classify(records, repo):
     actual = holder['actual'] or []
     d = [m for m in declaration if m.get('Target') == TARGET]
     a = [m for m in actual if m.get('Destination') == TARGET]
-    helper_cross = ('MATCH' if d[0].get('Source') == a[0].get('Source') else 'MISMATCH') if len(d) == len(a) == 1 else 'NOT_OBSERVED'
-    return {'code': 'MOUNTS_CLASSIFIED_NOT_QUALIFIED', 'ok': True, 'Env': 'NOT_OBSERVED',
-            'fullQualification': 'NOT_CLAIMED', 'volumeBaseline': 'COMPLETE' if len(baseline) == 2 else 'INCOMPLETE',
-            'declared': declared, 'materialized': materialized, 'helperSourceAcrossViews': helper_cross}
+    helper_cross = (
+        ('MATCH' if d[0].get('Source') == a[0].get('Source') else 'MISMATCH')
+        if len(d) == len(a) == 1
+        else 'NOT_OBSERVED'
+    )
+    return {
+        'code': 'MOUNTS_CLASSIFIED_NOT_QUALIFIED',
+        'ok': True,
+        'Env': 'NOT_OBSERVED',
+        'fullQualification': 'NOT_CLAIMED',
+        'volumeBaseline': 'COMPLETE' if len(baseline) == 2 else 'INCOMPLETE',
+        'declared': declared,
+        'materialized': materialized,
+        'helperSourceAcrossViews': helper_cross,
+    }
 
 
 def diagnose(module, repo, deadline):
@@ -289,8 +384,14 @@ def main(argv=None):
     deadline, checkpoint = time.monotonic() + 30, 'ARGUMENTS'
     try:
         argv = sys.argv[1:] if argv is None else argv
-        need(len(argv) == 5 and argv[0] == '--diagnose-once' and argv[1] == '--source-sha256' and
-             argv[3] == '--test-sha256' and HEX.fullmatch(argv[2]) and HEX.fullmatch(argv[4]))
+        need(
+            len(argv) == 5
+            and argv[0] == '--diagnose-once'
+            and argv[1] == '--source-sha256'
+            and argv[3] == '--test-sha256'
+            and HEX.fullmatch(argv[2])
+            and HEX.fullmatch(argv[4])
+        )
         checkpoint = 'PUBLIC_SOURCES'
         module = load_library(REPO, argv, deadline)
         checkpoint = 'EXACT_ID_INSPECT'
@@ -299,9 +400,14 @@ def main(argv=None):
         checkpoint = 'RECEIPT'
         code = 0
     except BaseException as exc:
-        result = {'code': 'REFUSED', 'ok': False, 'checkpoint': checkpoint,
-                  'category': exc.category if type(exc) is Refused else 'UNEXPECTED',
-                  'Env': 'NOT_OBSERVED', 'fullQualification': 'NOT_CLAIMED'}
+        result = {
+            'code': 'REFUSED',
+            'ok': False,
+            'checkpoint': checkpoint,
+            'category': exc.category if type(exc) is Refused else 'UNEXPECTED',
+            'Env': 'NOT_OBSERVED',
+            'fullQualification': 'NOT_CLAIMED',
+        }
         code = 1
     raw = canonical(result) + b'\n'
     if len(raw) > 4096:

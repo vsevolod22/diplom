@@ -170,15 +170,24 @@ async function manifest() {
       a.name.localeCompare(b.name),
     )) {
       const next = `${path}/${entry.name}`;
-      if (entry.isDirectory()) await walk(next);
-      else if (entry.isFile()) paths.push(next);
+
+      if (entry.isDirectory()) {
+        await walk(next);
+      } else if (entry.isFile()) {
+        paths.push(next);
+      }
     }
   }
+
   await walk('src');
   const files = {};
-  for (const path of paths.sort()) files[path] = sha256(await readFile(join(root, path)));
+  for (const path of paths.sort()) {
+    files[path] = sha256(await readFile(join(root, path)));
+  }
+
   return { sha256: sha256(JSON.stringify(files)), files };
 }
+
 function gate() {
   let resolveGate;
   const promise = new Promise((done) => {
@@ -191,8 +200,10 @@ function gate() {
   };
   const timer = setTimeout(release, 12000);
   releases.add(release);
+
   return { promise, release };
 }
+
 async function ephemeralPort() {
   const probe = tcpServer();
   try {
@@ -202,11 +213,15 @@ async function ephemeralPort() {
     });
     const port = probe.address().port;
     assert(![8080, 8081].includes(port));
+
     return port;
   } finally {
-    if (probe.listening) await new Promise((done) => probe.close(done));
+    if (probe.listening) {
+      await new Promise((done) => probe.close(done));
+    }
   }
 }
+
 async function frames(page, count = 3) {
   await page.evaluate(
     (n) =>
@@ -218,13 +233,18 @@ async function frames(page, count = 3) {
     count,
   );
 }
+
 async function tabTo(page, target, maximum = 150) {
   for (let count = 0; count <= maximum; count++) {
-    if (await target.evaluate((element) => document.activeElement === element)) return count;
+    if (await target.evaluate((element) => document.activeElement === element)) {
+      return count;
+    }
+
     await page.keyboard.press('Tab');
   }
   throw Error(`Keyboard target not reached: ${target}`);
 }
+
 async function geometry(page) {
   const value = await page.evaluate(() => ({
     width: innerWidth,
@@ -232,8 +252,10 @@ async function geometry(page) {
     zoom: getComputedStyle(document.documentElement).zoom,
   }));
   assert(value.scrollWidth <= value.width + 1, `Horizontal overflow ${JSON.stringify(value)}`);
+
   return value;
 }
+
 async function screenshot(page, row, name) {
   const path = join(folder, `${row.key}-${name}.png`);
   await page.screenshot({ path, timeout: 5000 });
@@ -246,8 +268,12 @@ async function screenshot(page, row, name) {
     height: bytes.readUInt32BE(20),
   });
 }
+
 async function check(page, row, name, action) {
-  if (stopped) throw Error('Whole-run deadline reached');
+  if (stopped) {
+    throw Error('Whole-run deadline reached');
+  }
+
   const item = { name, passed: false };
   row.checks.push(item);
   try {
@@ -290,11 +316,11 @@ function installMotionObserver() {
   let nextId = 1;
   const started = performance.now();
   window.__scanPolish = { samples, events: [], stopped: false };
-  for (const type of ['transitionrun', 'transitionstart', 'transitionend', 'transitioncancel'])
+  for (const type of ['transitionrun', 'transitionstart', 'transitionend', 'transitioncancel']) {
     document.addEventListener(
       type,
       (event) => {
-        if (event.target instanceof Element && event.target.matches('.scan-summary-explanation'))
+        if (event.target instanceof Element && event.target.matches('.scan-summary-explanation')) {
           window.__scanPolish.events.push({
             type,
             at: performance.now(),
@@ -302,11 +328,16 @@ function installMotionObserver() {
             pseudo: event.pseudoElement,
             elapsedTime: event.elapsedTime,
           });
+        }
       },
       true,
     );
+  }
   function tick(now) {
-    if (window.__scanPolish.stopped || now - started > 45000 || samples.length >= 6000) return;
+    if (window.__scanPolish.stopped || now - started > 45000 || samples.length >= 6000) {
+      return;
+    }
+
     for (const element of document.querySelectorAll(selector)) {
       // Query both APIs honestly; Chromium can omit native ::details-content transitions.
       const animations = element
@@ -317,8 +348,15 @@ function installMotionObserver() {
             animation.currentTime !== null &&
             Number(animation.effect.getTiming().duration) > 1,
         );
-      if (!animations.length && !element.matches('.scan-summary-explanation')) continue;
-      if (!ids.has(element)) ids.set(element, nextId++);
+
+      if (!animations.length && !element.matches('.scan-summary-explanation')) {
+        continue;
+      }
+
+      if (!ids.has(element)) {
+        ids.set(element, nextId++);
+      }
+
       const style = getComputedStyle(element);
       const box = element.getBoundingClientRect();
       const pseudo = element.tagName === 'DETAILS' ? getComputedStyle(element, '::details-content') : null;
@@ -357,8 +395,10 @@ function installMotionObserver() {
     }
     requestAnimationFrame(tick);
   }
+
   requestAnimationFrame(tick);
 }
+
 async function motionEvidence(page, row, target, kind = 'entrance', after = 0) {
   await frames(page, 4);
   const samples = await page.evaluate(
@@ -366,6 +406,7 @@ async function motionEvidence(page, row, target, kind = 'entrance', after = 0) {
       window.__scanPolish.samples.filter((sample) => sample.at >= after && sample.className.includes(target)),
     { target, after },
   );
+
   if (target === 'scan-summary-explanation') {
     const events = await page.evaluate(
       (after) => window.__scanPolish.events.filter((event) => event.at >= after),
@@ -375,11 +416,14 @@ async function motionEvidence(page, row, target, kind = 'entrance', after = 0) {
     const intermediate = samples.filter(
       (sample) => Number(sample.pseudo?.opacity) > 0 && Number(sample.pseudo?.opacity) < 1,
     );
+
     if (row.motion === 'reduce') {
       assert.equal(runningAnimations.length, 0, 'Reduced disclosure still has motion-duration animations');
       assert.equal(intermediate.length, 0, 'Reduced disclosure still interpolates opacity');
+
       return { target, reducedMotion: true, measuredFrames: samples.length, intermediateFrames: 0, events };
     }
+
     assert(intermediate.length >= 2, 'No actual intermediate native disclosure opacity/height frames');
     assert(
       new Set(intermediate.map((sample) => sample.pseudo.height)).size >= 2,
@@ -394,6 +438,7 @@ async function motionEvidence(page, row, target, kind = 'entrance', after = 0) {
       heights.every(Number.isFinite) && Math.max(...heights) - Math.min(...heights) > 5,
       'Disclosure changes are not meaningful intermediate pixel heights',
     );
+
     return {
       target,
       evidenceAPI:
@@ -404,14 +449,20 @@ async function motionEvidence(page, row, target, kind = 'entrance', after = 0) {
       events,
     };
   }
+
   if (row.motion === 'reduce') {
     assert.equal(samples.length, 0, `Reduced-motion element still animated: ${target}`);
+
     return { target, reducedMotion: true, runningSamples: 0 };
   }
+
   assert(samples.length >= 2, `No observed running frames: ${target}`);
   const groups = new Map();
   for (const sample of samples) {
-    if (!groups.has(sample.id)) groups.set(sample.id, []);
+    if (!groups.has(sample.id)) {
+      groups.set(sample.id, []);
+    }
+
     groups.get(sample.id).push(sample);
   }
   const valid = [...groups.values()].find(
@@ -437,6 +488,7 @@ async function motionEvidence(page, row, target, kind = 'entrance', after = 0) {
     ),
     `currentTime did not advance: ${target}`,
   );
+
   return { target, sampledFrames: samples.length, intermediate: valid.slice(0, 8), last: valid.at(-1) };
 }
 
@@ -450,9 +502,13 @@ async function fixture(row, outcome = 'success') {
   await context.addInitScript(installMotionObserver);
   await context.routeWebSocket('**/*', (socket) => {
     const url = new URL(socket.url());
-    if (url.host === new URL(origin).host && ['ws:', 'wss:'].includes(url.protocol))
+
+    if (url.host === new URL(origin).host && ['ws:', 'wss:'].includes(url.protocol)) {
       result.blockedLocalViteSockets++;
-    else result.denied.push({ row: row.key, reason: 'unexpected-websocket' });
+    } else {
+      result.denied.push({ row: row.key, reason: 'unexpected-websocket' });
+    }
+
     socket.close();
   });
   const page = await context.newPage();
@@ -484,9 +540,14 @@ async function fixture(row, outcome = 'success') {
         method: request.method(),
         path: url.origin === origin ? url.pathname : 'external',
       });
+
       return route.abort();
     };
-    if (url.origin !== origin) return deny('external');
+
+    if (url.origin !== origin) {
+      return deny('external');
+    }
+
     const json = (body, code = 200) =>
       route.fulfill({
         status: code,
@@ -494,6 +555,7 @@ async function fixture(row, outcome = 'success') {
         body: JSON.stringify(body),
         headers: { 'Cache-Control': 'no-store' },
       });
+
     if (request.method() === 'POST' && url.pathname === `${rootPath}/llm/summary`) {
       try {
         assert(data.armed && data.posts.length === 0, 'Unarmed or duplicate summary POST');
@@ -505,46 +567,89 @@ async function fixture(row, outcome = 'success') {
         });
         data.posts.push({ body, path: url.pathname, syntheticOnly: true });
         await post.promise;
-        if (outcome === 'error') return json({ errorCode: 'LLM_HISTORY_CONFLICT' }, 409);
-        if (outcome === 'report')
+
+        if (outcome === 'error') {
+          return json({ errorCode: 'LLM_HISTORY_CONFLICT' }, 409);
+        }
+
+        if (outcome === 'report') {
           data.currentContext = { ...data.currentContext, reportVersion: 'd'.repeat(64) };
-        if (outcome === 'policy')
+        }
+
+        if (outcome === 'policy') {
           data.currentContext = { ...data.currentContext, policyVersion: 'd'.repeat(64) };
+        }
+
         // A late old-session HTTP response is not also an independently recovered owner cache.
-        if (!['owner', 'session'].includes(outcome)) data.saved = reply;
+        if (!['owner', 'session'].includes(outcome)) {
+          data.saved = reply;
+        }
+
         return json(reply);
       } catch (error) {
         result.mockFailures.push({ row: row.key, error: String(error.stack ?? error) });
+
         return route.abort();
       }
     }
-    if (request.method() !== 'GET') return deny('mutation-outside-explicitly-armed-summary');
-    if (!url.pathname.startsWith('/api/')) return route.continue();
+
+    if (request.method() !== 'GET') {
+      return deny('mutation-outside-explicitly-armed-summary');
+    }
+
+    if (!url.pathname.startsWith('/api/')) {
+      return route.continue();
+    }
+
     result.requests.push({ row: row.key, method: request.method(), path: url.pathname, search: url.search });
-    if (url.pathname === '/api/v1/auth/me')
+
+    if (url.pathname === '/api/v1/auth/me') {
       return json({ id: data.subject, email: 'synthetic@example.invalid' });
+    }
+
     if (url.pathname === '/api/v1/browser/scans') {
       await list.promise;
+
       return data.listStatus === 200
         ? json({ scans, nextCursor: null })
         : json({ errorCode: 'FORBIDDEN' }, data.listStatus);
     }
-    if (url.pathname === rootPath) return json(status);
+
+    if (url.pathname === rootPath) {
+      return json(status);
+    }
+
     if (url.pathname === `${rootPath}/llm/context`) {
       await initial.promise;
+
       return json(data.currentContext);
     }
-    if (url.pathname === `${rootPath}/llm/summary`)
+
+    if (url.pathname === `${rootPath}/llm/summary`) {
       return data.saved ? json(data.saved) : json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404);
-    if (url.pathname === `${rootPath}/llm/usage`) return json(summaryUsage);
-    if (url.pathname === `${rootPath}/llm/chat/context`)
+    }
+
+    if (url.pathname === `${rootPath}/llm/usage`) {
+      return json(summaryUsage);
+    }
+
+    if (url.pathname === `${rootPath}/llm/chat/context`) {
       return json({ ...contextFor(true), enabled: false, policyVersion: null, disclosure: null });
-    if (url.pathname === `${rootPath}/llm/history`) return json(historyFor(true));
-    if (url.pathname === `${rootPath}/llm/chat/usage`)
+    }
+
+    if (url.pathname === `${rootPath}/llm/history`) {
+      return json(historyFor(true));
+    }
+
+    if (url.pathname === `${rootPath}/llm/chat/usage`) {
       return json({ ...binding, available: false, admission: { status: 'unavailable' } });
+    }
+
     const kind = ['results', 'sbom', 'vuln'].find((value) => url.pathname === `${rootPath}/${value}`);
+
     return kind ? json(dataset(kind, url)) : deny('unexpected-API');
   });
+
   return {
     page,
     data,
@@ -555,6 +660,7 @@ async function fixture(row, outcome = 'success') {
       const motion = await page
         .evaluate(() => {
           window.__scanPolish.stopped = true;
+
           return { samples: window.__scanPolish.samples, transitionEvents: window.__scanPolish.events };
         })
         .catch(() => ({ samples: [], transitionEvents: [] }));
@@ -566,17 +672,21 @@ async function fixture(row, outcome = 'success') {
     },
   };
 }
+
 async function goto(page, path) {
   await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
 }
+
 async function expectState(page, state) {
   await expect(page.locator('.scan-summary-panel')).toHaveAttribute('data-state', state);
 }
+
 async function activate(page, target) {
   await target.focus();
   await expect(target).toBeFocused();
   await page.keyboard.press('Enter');
 }
+
 async function startSummary(page, data) {
   data.initial.release();
   await expectState(page, 'empty');
@@ -587,6 +697,7 @@ async function startSummary(page, data) {
   await expect.poll(() => data.posts.length).toBe(1);
   await expect(page.locator('.scan-summary-progress')).toHaveAttribute('data-phase', 'generation');
 }
+
 async function lifecycleEvents(page) {
   await page.evaluate(() => {
     window.dispatchEvent(new Event('focus'));
@@ -613,12 +724,14 @@ async function composed(row) {
       const motion = await motionEvidence(page, row, 'scan-summary-panel__pending');
       await page.locator('.scan-summary-panel__pending').scrollIntoViewIfNeeded();
       await screenshot(page, row, 'summary-waiting');
+
       return { motion, geometry: await geometry(page), posts: data.posts.length };
     });
     await check(page, row, 'composed-overview-real-counts-motion', async () => {
       await expect(page.locator('.scan-journey-overview')).toHaveAttribute('data-terminal', 'true');
       await expect(page.locator('.scan-journey-overview')).toContainText('1 находка');
       await expect(page.locator('.scan-journey-sections')).toBeAttached();
+
       return motionEvidence(page, row, 'scan-journey-overview');
     });
     data.initial.release();
@@ -634,6 +747,7 @@ async function composed(row) {
       const motion = await motionEvidence(page, row, 'scan-summary-panel__empty');
       await page.locator('.scan-summary-panel__empty').scrollIntoViewIfNeeded();
       await screenshot(page, row, 'summary-empty');
+
       return { motion, geometry: await geometry(page), posts: 0 };
     });
     await check(page, row, 'composed-optin-generation-only-one-armed-post', async () => {
@@ -647,6 +761,7 @@ async function composed(row) {
       assert.equal(await progress.getAttribute('value'), null);
       await lifecycleEvents(page);
       assert.equal(data.posts.length, 1);
+
       return { tabs, posts: data.posts, pendingPhase: 'generation', geometry: await geometry(page) };
     });
     data.post.release();
@@ -663,6 +778,7 @@ async function composed(row) {
               .filter((animation) => animation.animationName === 'summary-pending-pulse').length,
         );
       assert.equal(remaining, 0);
+
       return { motion, terminalPendingAnimations: remaining };
     });
     await check(page, row, 'composed-success-entrance-verified-sources-inert-text', async () => {
@@ -679,6 +795,7 @@ async function composed(row) {
         .filter((request) => request.row === row.key)
         .map((request) => request.path);
       assert(reads.includes(`${rootPath}/results`) && reads.includes(`${rootPath}/vuln`));
+
       return {
         motion,
         realSourceCollectionReads: reads.filter((path) => /\/(results|vuln)$/.test(path)),
@@ -728,12 +845,16 @@ async function composed(row) {
       await page.keyboard.press('Enter');
       await expect(details).toHaveAttribute('open', '');
       assert.equal(data.posts.length, 1);
+
       return { motion, closeMotion, geometry: await geometry(page), posts: 1, nativeKeyboard: true };
     });
     await check(page, row, 'composed-source-navigation-keyboard-focus', async () => {
       const details = page.locator('.scan-summary-explanation');
-      if (!(await details.evaluate((element) => element.open)))
+
+      if (!(await details.evaluate((element) => element.open))) {
         await activate(page, details.locator('summary'));
+      }
+
       const link = details.getByRole('link', { name: 'Открыть раздел «Возможные секреты»' });
       const tabs = await tabTo(page, link, 15);
       await frames(page, 20);
@@ -743,11 +864,13 @@ async function composed(row) {
       await expect(target).toBeVisible();
       await expect(target).toBeFocused();
       assert.equal(data.posts.length, 1);
+
       return { tabs, target: 'scan-report-secrets-heading', geometry: await geometry(page), posts: 1 };
     });
     await check(page, row, 'composed-success-lifecycle-no-duplicate', async () => {
       await lifecycleEvents(page);
       assert.equal(data.posts.length, 1);
+
       return { posts: 1, events: ['focus', 'online', 'visibilitychange'] };
     });
   } finally {
@@ -776,6 +899,7 @@ async function failure(row) {
       await lifecycleEvents(page);
       assert.equal(data.posts.length, 1);
       await screenshot(page, row, 'summary-error-diagnostics');
+
       return { motion, geometry: await geometry(page), posts: 1 };
     });
     await check(page, row, 'composed-error-spa-remount-no-auto-retry', async () => {
@@ -786,6 +910,7 @@ async function failure(row) {
       await expectState(page, 'error');
       await lifecycleEvents(page);
       assert.equal(data.posts.length, 1);
+
       return { actualSpaUnmountRemount: true, posts: 1, noExplicitRetry: true };
     });
   } finally {
@@ -813,9 +938,13 @@ async function journey(row) {
       );
       assert(rows.every((item) => item.links === 1 && !item.nested));
       assert(rows.slice(6).every((item) => item.name === 'none' && item.animations.length === 0));
-      if (row.motion !== 'reduce')
+
+      if (row.motion !== 'reduce') {
         assert(rows.slice(0, 6).every((item) => item.name === 'scan-journey-enter'));
-      else assert(rows.every((item) => item.name === 'none'));
+      } else {
+        assert(rows.every((item) => item.name === 'none'));
+      }
+
       const sampledIndexes = await page.evaluate(() =>
         [
           ...new Set(
@@ -831,6 +960,7 @@ async function journey(row) {
       );
       assert.equal(detailGets.length, 0);
       await screenshot(page, row, 'scan-list');
+
       return { motion, rows, sampledIndexes, detailGets: 0, geometry: await geometry(page) };
     });
     await check(page, row, 'composed-list-403-drops-private-rows', async () => {
@@ -838,6 +968,7 @@ async function journey(row) {
       await activate(page, page.getByRole('button', { name: 'Обновить список', exact: true }));
       await expect(page.locator('.workbench-v2__records > li')).toHaveCount(0);
       await expect(page.getByRole('alert')).toContainText('недоступны этому аккаунту');
+
       return { deniedRead: 403, retainedPrivateRows: 0, posts: data.posts.length };
     });
     await goto(page, '/scans/new');
@@ -852,6 +983,7 @@ async function journey(row) {
       await expect(summary).toBeFocused();
       assert.equal(data.posts.length, 0);
       await screenshot(page, row, 'scan-create');
+
       return { motion, geometry: await geometry(page), posts: 0, nativeManualDisclosure: true };
     });
   } finally {
@@ -884,14 +1016,19 @@ async function componentProbe(row) {
         }));
         assert.equal(early.value, 65);
         assert.equal(early.hiddenMirror, 'true');
-        if (row.motion === 'reduce') assert(Math.abs(early.scale - 0.65) < 0.001);
-        else
+
+        if (row.motion === 'reduce') {
+          assert(Math.abs(early.scale - 0.65) < 0.001);
+        } else {
           assert(
             early.scale >= 0.2 && early.scale < 0.65,
             `Visual did not retain the truthful old value before interpolating: ${JSON.stringify(early)}`,
           );
+        }
+
         await frames(page, 8);
         const motion = await motionEvidence(page, row, 'scan-progress-panel__fill', 'transform', before);
+
         if (row.motion !== 'reduce') {
           const scales = motion.intermediate.map((sample) =>
             Number(sample.transform.match(/^matrix\(([^,]+)/)?.[1]),
@@ -902,6 +1039,7 @@ async function componentProbe(row) {
           );
           motion.intermediateScales = scales;
         }
+
         await expect
           .poll(() =>
             fill.evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).a),
@@ -909,6 +1047,7 @@ async function componentProbe(row) {
           .toBeCloseTo(0.65, 3);
         await expect(page.getByRole('button', { name: 'Server snapshot 65' })).toBeFocused();
         await screenshot(page, row, 'progress-determinate');
+
         return { explicitlyComponentOnly: true, early, motion };
       },
     );
@@ -924,6 +1063,7 @@ async function componentProbe(row) {
       await expect(page.locator('.scan-progress-panel__track')).toHaveCount(0);
       await expect(progress).toHaveCount(0);
       await expect(page.locator('.scan-progress-panel')).toContainText('Нет результата');
+
       return { motion, terminalMovingTracks: 0, fabricatedCompletion: false };
     });
     await check(page, row, 'component-unused-reportaccordion-smooth-keyboard-open-close', async () => {
@@ -953,6 +1093,7 @@ async function componentProbe(row) {
       await expect(page.getByRole('link', { name: 'Источник component probe' })).toBeHidden();
       await expect(trigger).toBeFocused();
       await screenshot(page, row, 'progress-accordion-component');
+
       return { explicitlyComponentOnly: true, openMotion, closeMotion, geometry: await geometry(page) };
     });
   } finally {
@@ -974,14 +1115,20 @@ async function fences(row, fence) {
         }, subject);
         await expect(page.locator('.scan-summary-panel')).toHaveCount(0);
       }
+
       data.post.release();
       await frames(page, 15);
-      if (fence === 'report' || fence === 'policy') await expectState(page, 'error');
+
+      if (fence === 'report' || fence === 'policy') {
+        await expectState(page, 'error');
+      }
+
       await expect(page.locator('.scan-summary-panel__result')).toHaveCount(0);
       await expect(page.locator('.scan-summary-panel__prose')).toHaveCount(0);
       await lifecycleEvents(page);
       assert.equal(data.posts.length, 1);
       await screenshot(page, row, `${fence}-fence`);
+
       return {
         fence,
         actualSummaryClient: true,
@@ -1026,7 +1173,9 @@ async function qualify() {
       result.escapedApi.push(request.url.split('?')[0]);
       response.writeHead(503);
       response.end('SYNTHETIC_ONLY_NO_BACKEND');
-    } else next();
+    } else {
+      next();
+    }
   });
   await server.listen();
   result.fixtureValidation = await validateFixtures(server);
@@ -1053,7 +1202,7 @@ async function qualify() {
     ],
   });
   result.browser = browser.version();
-  for (const width of [320, 375, 1280])
+  for (const width of [320, 375, 1280]) {
     for (const motion of ['no-preference', 'reduce']) {
       for (const [name, action] of [
         ['summary', composed],
@@ -1071,6 +1220,7 @@ async function qualify() {
         }
       }
     }
+  }
   for (const fence of ['report', 'policy', 'owner', 'session']) {
     const row = {
       key: `1280-no-preference-fence-${fence}`,
@@ -1086,19 +1236,27 @@ async function qualify() {
     }
   }
 }
+
 async function cleanup() {
-  for (const release of [...releases]) release();
-  for (const context of contexts) await context.close().catch(() => {});
+  for (const release of [...releases]) {
+    release();
+  }
+  for (const context of contexts) {
+    await context.close().catch(() => {});
+  }
   contexts.clear();
+
   if (browser) {
     await browser.close();
     result.cleanup.browserClosed = true;
   }
+
   if (server) {
     await server.close();
     result.cleanup.serverClosed = true;
   }
 }
+
 await mkdir(folder, { recursive: true });
 let timer;
 const deadline = new Promise((_, fail) => {

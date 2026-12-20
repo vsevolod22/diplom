@@ -1,5 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
+import { useHistoryVisitState } from '@/features/scan-history';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
 import { stateLabels } from '@/features/scans/scanStateLabels';
@@ -29,26 +31,35 @@ function CopyRecheckList({ text }: { text: string }) {
 
   useLayoutEffect(() => {
     setStatus('idle');
+
     return () => {
       request.current = null;
     };
   }, [text]);
 
   async function copy() {
-    if (request.current !== null) return;
+    if (request.current !== null) {
+      return;
+    }
+
     const attempt = Symbol();
     request.current = attempt;
     setStatus('pending');
     try {
       await navigator.clipboard.writeText(text);
-      if (request.current === attempt) setStatus('copied');
+
+      if (request.current === attempt) {
+        setStatus('copied');
+      }
     } catch {
       if (request.current === attempt) {
         setStatus('idle');
         toast.error('Не удалось скопировать. Скопируйте список вручную.', { id: 'scan-release-copy-list' });
       }
     } finally {
-      if (request.current === attempt) request.current = null;
+      if (request.current === attempt) {
+        request.current = null;
+      }
     }
   }
 
@@ -65,24 +76,33 @@ function CopyRecheckList({ text }: { text: string }) {
   );
 }
 
-type HistoryProps = { scans: readonly ScanSummary[]; complete: boolean };
+type HistoryProps = { scans: readonly ScanSummary[]; complete: boolean; scope: readonly unknown[] };
+type ReleaseImageLookupState = {
+  expanded: boolean;
+  input: string;
+  submission: ReturnType<typeof parseReleaseImages> | null;
+};
+const initialImageLookup: ReleaseImageLookupState = { expanded: false, input: '', submission: null };
 
 export function ScanReleaseVerification({
   transport,
   ...history
 }: HistoryProps & { transport: CoverageTransport }) {
+  const { key } = useLocation();
+  const visit = JSON.stringify([history.scope, key]);
+
   return (
     <>
-      <ReleaseImageLookup {...history} />
-      <ScanReleaseCoverage {...history} transport={transport} />
+      <ReleaseImageLookup key={`images:${visit}`} {...history} />
+      <ScanReleaseCoverage key={`coverage:${visit}`} {...history} transport={transport} />
     </>
   );
 }
 
-function ReleaseImageLookup({ scans, complete }: HistoryProps) {
+function ReleaseImageLookup({ scans, complete, scope }: HistoryProps) {
   const id = useId();
-  const input = useRef<HTMLTextAreaElement>(null);
-  const [submission, setSubmission] = useState<ReturnType<typeof parseReleaseImages> | null>(null);
+  const [lookup, setLookup] = useHistoryVisitState(scope, 'release-image-lookup', initialImageLookup);
+  const { expanded, input, submission } = lookup;
   const results = useMemo(
     () => (submission?.kind === 'lines' ? matchReleaseImages(submission.lines, scans) : null),
     [submission, scans],
@@ -91,45 +111,87 @@ function ReleaseImageLookup({ scans, complete }: HistoryProps) {
   const recheckPairs = new Set<string>();
   for (const result of results ?? []) {
     counts[result.kind]++;
+
     if (result.kind === 'missing' || result.kind === 'other-platform') {
       recheckPairs.add(`${result.image} ${result.platform}`);
     }
   }
   const recheckText = [...recheckPairs].join('\n');
-  const invalid = (submission !== null && submission.kind !== 'lines') || counts.invalid > 0;
+  const summary = [
+    counts.exact && `Строк с точным совпадением: ${counts.exact}`,
+    counts['other-platform'] && `Другая платформа: ${counts['other-platform']}`,
+    counts.missing && `Без совпадения: ${counts.missing}`,
+    counts.invalid && `Ошибки ввода: ${counts.invalid}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const firstInvalid = results?.find((row) => row.kind === 'invalid');
+  const error =
+    submission && submission.kind !== 'lines'
+      ? inputErrors[submission.kind]
+      : firstInvalid
+        ? `Строка ${firstInvalid.line}: ${lineErrors[firstInvalid.reason]}`
+        : '';
 
   function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSubmission(parseReleaseImages(input.current?.value ?? ''));
+    setLookup((current) => ({ ...current, submission: parseReleaseImages(current.input) }));
   }
 
   return (
-    <details className="scan-release-verification">
-      <summary>Сверить образы релиза</summary>
+    <details
+      className="scan-release-verification"
+      open={expanded}
+      onToggle={(event) => {
+        const { open } = event.currentTarget;
+
+        if (open === expanded) {
+          return;
+        }
+
+        setLookup((current) => ({ ...current, expanded: open }));
+      }}
+    >
+      <summary
+        role="button"
+        aria-expanded={expanded}
+        aria-label="Сверить образы релиза"
+        aria-describedby={`${id}-purpose`}
+      >
+        Сверить образы релиза
+        <small id={`${id}-purpose`}>Найти отчёты по списку образов с точным digest и платформой.</small>
+      </summary>
       <form aria-label="Сверка образов релиза" autoComplete="off" noValidate onSubmit={verify}>
         <label htmlFor={`${id}-images`}>Образы и платформы</label>
-        <details>
+        <details className="scan-release-verification__format">
           <summary>Формат и правила сверки</summary>
           <p id={`${id}-hint`} className="scan-release-verification__hint">
-            По одной паре на строку: <code>registry-1.docker.io/namespace/image@sha256:… linux/amd64</code>.
+            По одной паре на строку: <code>registry-1.docker.io/namespace/image@sha256:… linux/amd64</code>
             Вместо многоточия — 64 символа SHA-256. До {MAX_RELEASE_LINES} строк и {MAX_RELEASE_INPUT_LENGTH}{' '}
             символов. Поиск по digest и платформе в загруженной истории.
           </p>
         </details>
         <textarea
           id={`${id}-images`}
-          ref={input}
+          placeholder="registry-1.docker.io/library/nginx@sha256:… linux/amd64"
           rows={4}
-          // Allow one overflow character so a clipped paste can never be accepted as a valid batch.
-          maxLength={MAX_RELEASE_INPUT_LENGTH + 1}
           autoCapitalize="none"
           spellCheck={false}
           required
-          aria-invalid={invalid || undefined}
-          aria-describedby={`${id}-hint${invalid ? ` ${id}-status` : ''}`}
-          onChange={() => setSubmission(null)}
+          value={input}
+          aria-invalid={Boolean(error) || undefined}
+          aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            setLookup((current) => ({ ...current, input: value, submission: null }));
+          }}
         />
-        <Button type="submit" variant="secondary">
+        {error ? (
+          <p role="alert" id={`${id}-error`} className="scan-release-verification__error">
+            {error}
+          </p>
+        ) : null}
+        <Button type="submit" variant="primary">
           Сверить
         </Button>
         <p
@@ -138,17 +200,13 @@ function ReleaseImageLookup({ scans, complete }: HistoryProps) {
           aria-live="polite"
           aria-atomic="true"
         >
-          {submission?.kind === 'lines'
-            ? `Точных отчётов: ${counts.exact} · Другая платформа: ${counts['other-platform']} · Без совпадения: ${counts.missing} · Ошибки ввода: ${counts.invalid}`
-            : submission
-              ? inputErrors[submission.kind]
-              : null}
+          {summary}
         </p>
         {results ? (
           <>
             <ol aria-label="Результаты сверки образов" className="scan-release-verification__results">
               {results.map((result) => (
-                <li key={result.line}>
+                <li key={result.line} data-outcome={result.kind}>
                   <p>
                     Строка {result.line}: <code>{result.text}</code>
                   </p>
@@ -171,7 +229,9 @@ function ReleaseImageLookup({ scans, complete }: HistoryProps) {
                       <strong>Отчёт для другой платформы:</strong> <code>{result.platforms.join(', ')}</code>.
                     </p>
                   ) : (
-                    <p>{complete ? 'В полной истории отчёта нет.' : 'На загруженных страницах отчёта нет.'}</p>
+                    <p>
+                      {complete ? 'В полной истории отчёта нет.' : 'На загруженных страницах отчёта нет.'}
+                    </p>
                   )}
                 </li>
               ))}

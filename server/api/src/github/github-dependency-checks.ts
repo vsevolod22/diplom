@@ -39,7 +39,7 @@ type SourceFile = { path: string; bytes: Buffer };
 type Lock = { manifest: string; name: string; scannerType: GitHubDependencyLockType };
 type StagedLock = Lock & { directory: string };
 type VulnOptions = Omit<VulnScanOptions, 'timeoutMs' | 'signal'>;
-type Options = { signal: AbortSignal; vuln?: VulnOptions };
+type Options = { signal: AbortSignal; vuln?: VulnOptions; publicWorkerScratch?: boolean };
 type Checks = { dependencies: GitHubDependencyResult; vulnerabilities: GitHubVulnerabilityResult };
 type Coverage = 'checked' | 'partial' | 'failed';
 type Launch = (command: string, args: string[], options: SpawnOptions) => ChildProcess;
@@ -53,16 +53,31 @@ function hasOnlyYarnRegistryDescriptors(bytes: Buffer): boolean {
   // Admit ordinary npm descriptors and Yarn Berry's root workspace marker.
   for (const rawLine of bytes.toString('utf8').split('\n')) {
     const line = rawLine.trim();
-    if (line.startsWith('#') || !line.includes('@')) continue;
+
+    if (line.startsWith('#') || !line.includes('@')) {
+      continue;
+    }
+
     const stanza = /^(.+):(?:[ \t]+#.*)?$/.exec(line)?.[1];
-    if (!stanza) continue;
+
+    if (!stanza) {
+      continue;
+    }
+
     for (const entry of stanza.split(', ')) {
       const descriptor = entry.trim().replace(/^"|"$/g, '');
       const specifier = /^(?:@[a-z\d._-]+\/)?[a-z\d._-]+@(.+)$/i.exec(descriptor)?.[1];
-      if (specifier === 'workspace:.') continue;
-      if (!specifier || !/^[a-z\d._*^~<>=|+ -]+$/i.test(specifier.replace(/^npm:/, ''))) return false;
+
+      if (specifier === 'workspace:.') {
+        continue;
+      }
+
+      if (!specifier || !/^[a-z\d._*^~<>=|+ -]+$/i.test(specifier.replace(/^npm:/, ''))) {
+        return false;
+      }
     }
   }
+
   return true;
 }
 
@@ -74,11 +89,13 @@ function selectLocks(files: ReadonlyArray<SourceFile>) {
   for (const file of files) {
     const name = file.path.slice(file.path.lastIndexOf('/') + 1);
     const scannerType = githubDependencyLockType(name);
+
     if (!scannerType) {
       // Other lockfile families affect coverage, but are never staged.
       skipped ||= isGitHubDependencyLockName(name);
       continue;
     }
+
     if (
       !githubReportPath(file.path) ||
       seen.has(file.path) ||
@@ -92,10 +109,12 @@ function selectLocks(files: ReadonlyArray<SourceFile>) {
       skipped = true;
       continue;
     }
+
     seen.add(file.path);
     bytes += file.bytes.length;
     locks.push({ manifest: file.path, name, scannerType, bytes: file.bytes });
   }
+
   return { locks, skipped };
 }
 
@@ -106,7 +125,10 @@ function runTrivy(
   cap: number,
   timeout: number,
 ): Promise<Buffer | 'truncated' | null> {
-  if (scanner.signal.aborted) return Promise.resolve(null);
+  if (scanner.signal.aborted) {
+    return Promise.resolve(null);
+  }
+
   return new Promise((done) => {
     let child: ChildProcess;
     try {
@@ -121,6 +143,7 @@ function runTrivy(
       });
     } catch {
       done(null);
+
       return;
     }
     const chunks: Buffer[] = [];
@@ -133,21 +156,31 @@ function runTrivy(
     child.once('error', markFailed);
     child.stdout?.once('error', markFailed);
     child.stdout?.on('data', (chunk: Buffer) => {
-      if (truncated) return;
-      bytes += chunk.length;
-      if (bytes <= cap) {
-        chunks.push(chunk);
+      if (truncated) {
         return;
       }
+
+      bytes += chunk.length;
+
+      if (bytes <= cap) {
+        chunks.push(chunk);
+
+        return;
+      }
+
       truncated = true;
       chunks.length = 0;
       child.kill('SIGKILL');
     });
     // Wait for the process and its streams to close before deleting its input.
     child.once('close', (code) => {
-      if (scanner.signal.aborted) done(null);
-      else if (truncated) done('truncated');
-      else done(code === 0 && !failed && child.stdout ? Buffer.concat(chunks, bytes) : null);
+      if (scanner.signal.aborted) {
+        done(null);
+      } else if (truncated) {
+        done('truncated');
+      } else {
+        done(code === 0 && !failed && child.stdout ? Buffer.concat(chunks, bytes) : null);
+      }
     });
   });
 }
@@ -167,13 +200,21 @@ function inventoryPackage(value: unknown, manifest: string): GitHubPackage | nul
   ) {
     return null;
   }
+
   const match = /^pkg:npm\/([^?#]+)@([^/?#]+)$/.exec(value.Identifier.PURL);
-  if (!match) return null;
+
+  if (!match) {
+    return null;
+  }
+
   try {
-    if (decodeURIComponent(match[1]) !== value.Name || decodeURIComponent(match[2]) !== value.Version) return null;
+    if (decodeURIComponent(match[1]) !== value.Name || decodeURIComponent(match[2]) !== value.Version) {
+      return null;
+    }
   } catch {
     return null;
   }
+
   return { manifest, name: value.Name, version: value.Version };
 }
 
@@ -186,8 +227,15 @@ function lockResult(value: unknown, lock: StagedLock): LockResult | 'partial' | 
   ) {
     return 'failed';
   }
-  if (value.Results === undefined) return 'partial';
-  if (!Array.isArray(value.Results)) return 'failed';
+
+  if (value.Results === undefined) {
+    return 'partial';
+  }
+
+  if (!Array.isArray(value.Results)) {
+    return 'failed';
+  }
+
   const matches = value.Results.filter(
     (result) =>
       plainObject(result) &&
@@ -195,33 +243,63 @@ function lockResult(value: unknown, lock: StagedLock): LockResult | 'partial' | 
       result.Type === lock.scannerType &&
       lockTarget(result.Target, lock),
   );
-  if (matches.length !== 1) return value.Results.length === 0 ? 'partial' : 'failed';
+
+  if (matches.length !== 1) {
+    return value.Results.length === 0 ? 'partial' : 'failed';
+  }
+
   const { Packages, Vulnerabilities } = matches[0];
+
   return { packages: Packages, vulnerabilities: Vulnerabilities, incomplete: value.Results.length !== 1 };
 }
 
 function inventory(value: unknown, lock: StagedLock, add: (pkg: GitHubPackage) => void): Coverage {
   const result = lockResult(value, lock);
-  if (typeof result === 'string') return result;
-  if (!Array.isArray(result.packages)) return 'partial';
+
+  if (typeof result === 'string') {
+    return result;
+  }
+
+  if (!Array.isArray(result.packages)) {
+    return 'partial';
+  }
+
   let skipped = result.incomplete;
   for (const item of result.packages) {
     const pkg = inventoryPackage(item, lock.manifest);
-    if (pkg) add(pkg);
-    else skipped = true;
+
+    if (pkg) {
+      add(pkg);
+    } else {
+      skipped = true;
+    }
   }
+
   return skipped ? 'partial' : 'checked';
 }
 
 function reportedFix(value: unknown): Pick<GitHubAdvisory, 'fixedVersion' | 'fixedVersions'> | null {
-  if (value == null || value === '') return { fixedVersion: null };
-  if (githubPackageVersion(value)) return { fixedVersion: value };
-  if (typeof value !== 'string' || value.length > GITHUB_FIXED_VERSIONS_LIMIT * 130) return null;
+  if (value == null || value === '') {
+    return { fixedVersion: null };
+  }
+
+  if (githubPackageVersion(value)) {
+    return { fixedVersion: value };
+  }
+
+  if (typeof value !== 'string' || value.length > GITHUB_FIXED_VERSIONS_LIMIT * 130) {
+    return null;
+  }
 
   // Trivy reports separate fixed versions for different release lines as a comma-separated list.
   const entries = value.split(',').map((entry) => entry.trim());
-  if (entries.length > GITHUB_FIXED_VERSIONS_LIMIT || !entries.every(githubPackageVersion)) return null;
+
+  if (entries.length > GITHUB_FIXED_VERSIONS_LIMIT || !entries.every(githubPackageVersion)) {
+    return null;
+  }
+
   const versions = [...new Set(entries)].sort();
+
   return versions.length === 1
     ? { fixedVersion: versions[0] }
     : { fixedVersion: null, fixedVersions: versions };
@@ -239,9 +317,19 @@ function vulnerabilityFindings(
   add: (finding: GitHubAdvisory) => void,
 ): Coverage {
   const result = lockResult(value, lock);
-  if (typeof result === 'string') return result;
-  if (result.vulnerabilities !== undefined && !Array.isArray(result.vulnerabilities)) return 'failed';
-  if (!Array.isArray(result.packages)) return 'partial';
+
+  if (typeof result === 'string') {
+    return result;
+  }
+
+  if (result.vulnerabilities !== undefined && !Array.isArray(result.vulnerabilities)) {
+    return 'failed';
+  }
+
+  if (!Array.isArray(result.packages)) {
+    return 'partial';
+  }
+
   const packages = new Set<string>();
   let skipped = result.incomplete;
   for (const pkg of result.packages) {
@@ -263,10 +351,15 @@ function vulnerabilityFindings(
       skipped = true;
       continue;
     }
+
     const reportedSeverity = typeof item.Severity === 'string' ? item.Severity.toUpperCase() : undefined;
     const severity = severities.find((level) => level === reportedSeverity);
     const fix = reportedFix(item.FixedVersion);
-    if (!severity || !fix) skipped = true;
+
+    if (!severity || !fix) {
+      skipped = true;
+    }
+
     const id = item.VulnerabilityID.toUpperCase();
     const summary = advisorySummary(item);
     add({
@@ -279,6 +372,7 @@ function vulnerabilityFindings(
       ...(summary === undefined ? {} : { summary }),
     });
   }
+
   return skipped ? 'partial' : 'checked';
 }
 
@@ -317,11 +411,17 @@ async function scanLocks<T>(
   const seen = new Set<string>();
   const add = (row: T) => {
     const key = JSON.stringify(row);
-    if (seen.has(key)) return;
-    if (rows.length === limit) {
-      incomplete = true;
+
+    if (seen.has(key)) {
       return;
     }
+
+    if (rows.length === limit) {
+      incomplete = true;
+
+      return;
+    }
+
     seen.add(key);
     rows.push(row);
   };
@@ -331,6 +431,7 @@ async function scanLocks<T>(
       incomplete = true;
       break;
     }
+
     const output = await runTrivy(
       scanner,
       lock.directory,
@@ -339,17 +440,21 @@ async function scanLocks<T>(
       scanner.timeoutMs,
     );
     let coverage: Coverage = 'failed';
-    if (output === 'truncated') coverage = 'partial';
-    else if (output) {
+
+    if (output === 'truncated') {
+      coverage = 'partial';
+    } else if (output) {
       try {
         coverage = parse(JSON.parse(utf8.decode(output)) as unknown, lock, add);
       } catch {
         // A malformed scanner report has no coverage.
       }
     }
+
     covered ||= coverage !== 'failed';
     incomplete ||= coverage !== 'checked';
   }
+
   return { outcome: !covered ? 'failed' : incomplete ? 'partial' : 'checked', rows };
 }
 
@@ -364,16 +469,23 @@ async function dbMount(options: VulnOptions) {
   ) {
     throw new Error('Invalid vulnerability DB mount');
   }
+
   const mountPath = join(options.cacheDir, 'db');
   const mount = await lstat(mountPath, { bigint: true });
-  if (!mount.isDirectory()) throw new Error('Invalid vulnerability DB mount');
+
+  if (!mount.isDirectory()) {
+    throw new Error('Invalid vulnerability DB mount');
+  }
+
   const files = [];
   for (const name of ['metadata.json', 'trivy.db']) {
     const source = await lstat(join(options.releaseDir, 'db', name), { bigint: true });
     const cached = await lstat(join(mountPath, name), { bigint: true });
+
     if (!source.isFile() || !cached.isFile() || source.dev !== cached.dev || source.ino !== cached.ino) {
       throw new Error('Invalid vulnerability DB mount');
     }
+
     files.push({
       dev: cached.dev,
       ino: cached.ino,
@@ -382,6 +494,7 @@ async function dbMount(options: VulnOptions) {
       mtime: cached.mtimeNs,
     });
   }
+
   return { mountPath, dev: mount.dev, ino: mount.ino, files };
 }
 
@@ -395,13 +508,21 @@ async function authenticateDb(options: VulnOptions, signal: AbortSignal) {
   });
   signal.throwIfAborted();
   const mount = await dbMount(options);
-  if (!isDeepStrictEqual(before, mount)) throw new Error('Vulnerability DB mount changed');
+
+  if (!isDeepStrictEqual(before, mount)) {
+    throw new Error('Vulnerability DB mount changed');
+  }
+
   assertDbFreshness(identity, Date.now(), CURRENT_DB_POLICY);
+
   return { identity, mount };
 }
 
 async function verifyDb(options: VulnOptions, signal: AbortSignal) {
-  if (signal.aborted) return null;
+  if (signal.aborted) {
+    return null;
+  }
+
   let abort = () => {};
   const aborted = new Promise<null>((done) => {
     abort = () => done(null);
@@ -425,9 +546,17 @@ async function inspectVulnerabilities(
   options?: VulnOptions,
 ): Promise<GitHubVulnerabilityResult> {
   const failure: GitHubVulnerabilityResult = { outcome: 'failed', dbUpdatedAt: null, findings: [] };
-  if (!options || locks.length === 0) return failure;
+
+  if (!options || locks.length === 0) {
+    return failure;
+  }
+
   const before = await verifyDb(options, scanner.signal);
-  if (!before) return failure;
+
+  if (!before) {
+    return failure;
+  }
+
   try {
     const cache = join(scanner.root, 'vuln-cache');
     await mkdir(cache, { mode: 0o700 });
@@ -444,7 +573,11 @@ async function inspectVulnerabilities(
       vulnerabilityFindings,
     );
     const after = await verifyDb(options, scanner.signal);
-    if (outcome === 'failed' || !after || !isDeepStrictEqual(before, after)) return failure;
+
+    if (outcome === 'failed' || !after || !isDeepStrictEqual(before, after)) {
+      return failure;
+    }
+
     return { outcome, dbUpdatedAt: after.identity.updatedAt, findings: rows };
   } catch {
     return failure;
@@ -463,10 +596,20 @@ export async function inspectGitHubDependencies(
     dependencies: { outcome, lockfiles, packages: [] },
     vulnerabilities: { outcome, dbUpdatedAt: null, findings: [] },
   };
-  if (!locks.length || options.signal.aborted) return unavailable;
 
-  const root = await mkdtemp(join(tmpdir(), 'github-deps-')).catch(() => null);
-  if (!root) return unavailable;
+  if (!locks.length || options.signal.aborted) {
+    return unavailable;
+  }
+
+  // The worker's /tmp is only 16 MiB. Concurrent jobs may each stage up to
+  // 8 MiB of locks. Use the existing quota-bound scanner tmpfs, never its DB.
+  const parent = options.publicWorkerScratch ? '/tmp/trivy' : tmpdir();
+  const root = await mkdtemp(join(parent, 'github-deps-')).catch(() => null);
+
+  if (!root) {
+    return unavailable;
+  }
+
   try {
     const scanner: Scanner = {
       root,
@@ -475,16 +618,24 @@ export async function inspectGitHubDependencies(
       timeoutMs: Math.min(scanTimeoutMs, runtime.scanTimeoutMs ?? scanTimeoutMs),
     };
     const version = await runTrivy(scanner, root, ['--version'], 4096, 5000);
+
     if (!Buffer.isBuffer(version) || !/^Version: 0\.69\.3\r?$/m.test(utf8.decode(version))) {
       return unavailable;
     }
 
     const staged: StagedLock[] = [];
     for (const { bytes, ...lock } of locks) {
-      if (scanner.signal.aborted) break;
+      if (scanner.signal.aborted) {
+        break;
+      }
+
       try {
         const directory = await mkdtemp(join(root, 'lock-'));
-        await writeFile(join(directory, lock.name), bytes, { mode: 0o400, flag: 'wx', signal: scanner.signal });
+        await writeFile(join(directory, lock.name), bytes, {
+          mode: 0o400,
+          flag: 'wx',
+          signal: scanner.signal,
+        });
         staged.push({ ...lock, directory });
       } catch {
         // Failed staging cannot grant coverage for this lockfile.
@@ -501,7 +652,11 @@ export async function inspectGitHubDependencies(
       inventory,
     );
     const vulnerabilities = await inspectVulnerabilities(scanner, staged, incomplete, options.vuln);
-    if (options.signal.aborted) return unavailable;
+
+    if (options.signal.aborted) {
+      return unavailable;
+    }
+
     return { dependencies: { outcome: sbom.outcome, lockfiles, packages: sbom.rows }, vulnerabilities };
   } catch {
     return unavailable;

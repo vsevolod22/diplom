@@ -7,9 +7,13 @@ import { createHistoricalPackage } from '../../../runtime/src/operator-package.j
 import { parseRuntimeJson } from './runtime-json.js';
 
 function ownedFile(path: string, cap: number): Buffer {
-  if (!isAbsolute(path) || realpathSync(path) !== path) throw new Error('INVALID_RUNTIME_INPUT');
+  if (!isAbsolute(path) || realpathSync(path) !== path) {
+    throw new Error('INVALID_RUNTIME_INPUT');
+  }
+
   const file = lstatSync(path);
   const parent = lstatSync(dirname(path));
+
   if (
     !file.isFile() ||
     file.nlink !== 1 ||
@@ -23,17 +27,24 @@ function ownedFile(path: string, cap: number): Buffer {
   ) {
     throw new Error('INVALID_RUNTIME_INPUT');
   }
+
   const bytes = readFileSync(path);
-  if (bytes.length > cap) throw new Error('INVALID_RUNTIME_INPUT');
+
+  if (bytes.length > cap) {
+    throw new Error('INVALID_RUNTIME_INPUT');
+  }
+
   return bytes;
 }
 
 // Offline operator CLI. No server import, secret environment, Engine call or implicit signing.
 export function runtimeSign(args: string[]): string {
   const [authorization, inputPath, keyPath] = args;
+
   if (args.length !== 3 || authorization !== '--authorize-runtime-sign') {
     throw new Error('EXPLICIT_RUNTIME_AUTHORIZATION_REQUIRED');
   }
+
   const input = parseRuntimeJson(ownedFile(inputPath, 65536));
   const keyBytes = ownedFile(keyPath, 8192);
   try {
@@ -42,6 +53,7 @@ export function runtimeSign(args: string[]): string {
     keyBytes.fill(0);
   }
 }
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     process.stdout.write(`${runtimeSign(process.argv.slice(2))}\n`);

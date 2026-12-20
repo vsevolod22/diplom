@@ -159,7 +159,11 @@ for (const [field, fact, cases] of [
   test(`${field}: namespace-specific configured modes do not attest effective isolation`, () => {
     for (const [value, expected] of cases) {
       const raw: RawInspect = inspect();
-      if (value !== undefined) raw.HostConfig[field] = value;
+
+      if (value !== undefined) {
+        raw.HostConfig[field] = value;
+      }
+
       const snapshot = project(strictJson(encode(raw)), pin, 100_000);
       assert.equal(snapshot.facts.namespaces[fact], expected, `${field}=${String(value)}`);
     }

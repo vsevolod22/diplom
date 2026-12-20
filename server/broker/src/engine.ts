@@ -22,6 +22,7 @@ export class UnixEngine implements EngineTransport {
       return Promise.reject(new SafeFailure('upstream'));
     }
     const c = pin.context;
+
     if (
       signal.aborted ||
       !HEX_ID.test(pin.id) ||
@@ -34,6 +35,7 @@ export class UnixEngine implements EngineTransport {
     ) {
       return Promise.reject(new SafeFailure('upstream'));
     }
+
     return new Promise((resolve, reject) => {
       let finished = false;
       let bytes = 0;
@@ -47,7 +49,10 @@ export class UnixEngine implements EngineTransport {
         signal.removeEventListener('abort', abort);
       };
       const fail = () => {
-        if (finished) return;
+        if (finished) {
+          return;
+        }
+
         finished = true;
         cleanup();
         storage = Buffer.alloc(0);
@@ -74,25 +79,40 @@ export class UnixEngine implements EngineTransport {
             const types = res.rawHeaders.filter(
               (_, i) => i % 2 === 0 && res.rawHeaders[i].toLowerCase() === 'content-type',
             );
+
             if (
               res.statusCode !== 200 ||
               types.length !== 1 ||
               !/^application\/json(?:;\s*charset=utf-8)?$/i.test(res.headers['content-type'] ?? '') ||
               (res.headers['content-encoding'] !== undefined &&
                 res.headers['content-encoding'] !== 'identity')
-            )
+            ) {
               return fail();
+            }
+
             res.on('data', (chunk: Buffer) => {
-              if (finished) return;
-              if (bytes + chunk.length > bound.upstreamBytes) return fail();
+              if (finished) {
+                return;
+              }
+
+              if (bytes + chunk.length > bound.upstreamBytes) {
+                return fail();
+              }
+
               chunk.copy(storage, bytes);
               bytes += chunk.length;
             });
             res.on('error', fail);
             res.on('aborted', fail);
             res.on('end', () => {
-              if (finished) return;
-              if (!res.complete) return fail();
+              if (finished) {
+                return;
+              }
+
+              if (!res.complete) {
+                return fail();
+              }
+
               finished = true;
               cleanup();
               const body = storage.subarray(0, bytes);
@@ -103,8 +123,11 @@ export class UnixEngine implements EngineTransport {
         );
         req.on('error', fail);
         req.on('socket', (socket) => {
-          if (!socket.connecting) clearTimeout(connectTimer);
-          else socket.once('connect', () => clearTimeout(connectTimer));
+          if (!socket.connecting) {
+            clearTimeout(connectTimer);
+          } else {
+            socket.once('connect', () => clearTimeout(connectTimer));
+          }
         });
         connectTimer = setTimeout(fail, bound.connectMs);
         signal.addEventListener('abort', abort, { once: true });

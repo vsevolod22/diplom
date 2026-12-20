@@ -61,7 +61,9 @@ const CODES = new Set([
 const error = (code) =>
   Object.assign(new Error(CODES.has(code) ? code : 'UI'), { finiteCode: CODES.has(code) ? code : 'UI' });
 const need = (ok, code) => {
-  if (!ok) throw error(code);
+  if (!ok) {
+    throw error(code);
+  }
 };
 const exact = (value, keys) =>
   value !== null &&
@@ -99,8 +101,14 @@ export const CHECKS = Object.freeze([
 ]);
 
 export function parseArgs(args) {
-  if (!args.length) return { mode: 'inert' };
-  if (args.length === 1 && args[0] === '--fingerprint') return { mode: 'fingerprint' };
+  if (!args.length) {
+    return { mode: 'inert' };
+  }
+
+  if (args.length === 1 && args[0] === '--fingerprint') {
+    return { mode: 'fingerprint' };
+  }
+
   need(
     args.length === 5 &&
       args[0] === '--run-once' &&
@@ -110,6 +118,7 @@ export function parseArgs(args) {
       /^[a-f0-9]{64}$/.test(args[4]),
     'CLI',
   );
+
   return { mode: 'run', review: args[4], coordinatorGo: true, retainAccount: true };
 }
 // Same assertNoCaptureEnvironment policy as batch26-native-chat.mjs (parity-tested).
@@ -129,10 +138,12 @@ export async function fingerprint() {
     need(bytes.length <= LIMITS.assetBytes, 'REVIEW');
     rows.push({ path, sha256: createHash('sha256').update(bytes).digest('hex') });
   }
+
   return createHash('sha256').update(JSON.stringify(rows)).digest('hex');
 }
 export function freshAccount() {
   assertNoCaptureEnvironment(process.env);
+
   return {
     email: `batch34-${randomUUID()}@example.invalid`,
     old: `Old-${randomUUID()}-a!`,
@@ -142,6 +153,7 @@ export function freshAccount() {
 export function classify(url, method, redirected = false) {
   try {
     const u = new URL(url);
+
     if (
       redirected ||
       u.origin !== ORIGIN ||
@@ -151,26 +163,38 @@ export function classify(url, method, redirected = false) {
       u.search ||
       u.hash ||
       /%|\\|\/\./.test(url)
-    )
+    ) {
       return null;
-    if (method === 'GET' && u.pathname === '/api/v1/auth/me') return 'me';
+    }
+
+    if (method === 'GET' && u.pathname === '/api/v1/auth/me') {
+      return 'me';
+    }
+
     if (
       method === 'POST' &&
       ['register', 'login', 'logout', 'change-password', 'revoke-all'].some(
         (x) => u.pathname === `/api/v1/auth/${x}`,
       )
-    )
+    ) {
       return u.pathname.slice('/api/v1/auth/'.length);
-    if (method === 'GET' && ['/', '/account', '/login', '/register'].includes(u.pathname)) return 'document';
+    }
+
+    if (method === 'GET' && ['/', '/account', '/login', '/register'].includes(u.pathname)) {
+      return 'document';
+    }
+
     if (
       method === 'GET' &&
       (['/favicon.ico', '/favicon.svg'].includes(u.pathname) ||
         /^\/assets\/[A-Za-z0-9_/-]+\.[A-Za-z0-9.]+$/.test(u.pathname))
-    )
+    ) {
       return 'asset';
+    }
   } catch {
     /* Fixed refusal only. */
   }
+
   return null;
 }
 
@@ -232,15 +256,23 @@ export class AccountGate {
       this.log.failureProbe = UI_PROBES.includes(this.log.uiProbe) ? this.log.uiProbe : 'none';
       this.#reject(error(this.log.failure));
     }
+
     return error(this.log.failure);
   }
   live() {
-    if (this.#now() >= this.#expires) throw this.fail('DEADLINE');
-    if (this.log.failure) throw error(this.log.failure);
+    if (this.#now() >= this.#expires) {
+      throw this.fail('DEADLINE');
+    }
+
+    if (this.log.failure) {
+      throw error(this.log.failure);
+    }
+
     need(!this.#closed, 'INCOMPLETE');
   }
   remaining() {
     this.live();
+
     return Math.max(1, Math.min(LIMITS.requestMs, Math.floor(this.#expires - this.#now())));
   }
   arm(name) {
@@ -251,9 +283,19 @@ export class AccountGate {
   expectedBody(step) {
     const a = this.#account,
       kind = step[2];
-    if (kind === 'register' || kind === 'login') return { email: a.email, password: a[step[4]] };
-    if (kind === 'change-password') return { currentPassword: a.old, newPassword: a.new };
-    if (kind === 'revoke-all') return { currentPassword: a.new };
+
+    if (kind === 'register' || kind === 'login') {
+      return { email: a.email, password: a[step[4]] };
+    }
+
+    if (kind === 'change-password') {
+      return { currentPassword: a.old, newPassword: a.new };
+    }
+
+    if (kind === 'revoke-all') {
+      return { currentPassword: a.new };
+    }
+
     return {};
   }
   requestKind(kind) {
@@ -272,7 +314,11 @@ export class AccountGate {
     this.log.requests++;
     this.log.requestCounts[bucket]++;
     this.log.requestCountsByContext[label][bucket]++;
-    if (kind === 'me') this.log.me++;
+
+    if (kind === 'me') {
+      this.log.me++;
+    }
+
     // Count the rejected boundary too. Unknown URLs/values never enter telemetry.
     const limit =
       this.log.requests > LIMITS.requests
@@ -284,6 +330,7 @@ export class AccountGate {
             : this.log.me > LIMITS.me
               ? 'AUTH_ME'
               : null;
+
     if (limit) {
       this.log.budgetFailure = limit;
       throw error('BUDGET');
@@ -292,10 +339,13 @@ export class AccountGate {
   admit(label, kind, body) {
     this.live();
     need(label === 'first' || label === 'second', 'ROUTE');
+
     if (kind === 'me' || kind === 'asset' || kind === 'document') {
       need(body === null, 'BODY');
+
       return null;
     }
+
     const step = this.#pending;
     need(step && step[1] === label && step[2] === kind, 'UNARMED');
     const expected = this.expectedBody(step);
@@ -306,6 +356,7 @@ export class AccountGate {
     // Consume BEFORE the first possible transport. An uncertain dispatch can never rearm this step.
     this.#pending = null;
     this.#index++;
+
     return step;
   }
   validate(label, kind, step, status, value) {
@@ -318,20 +369,31 @@ export class AccountGate {
           : status === step[3],
       'STATUS',
     );
-    if (kind === 'asset' || kind === 'document') return;
-    if (status === 204) {
-      need(value === '', 'RESPONSE');
+
+    if (kind === 'asset' || kind === 'document') {
       return;
     }
+
+    if (status === 204) {
+      need(value === '', 'RESPONSE');
+
+      return;
+    }
+
     if (status === 401) {
       need(
         exact(value, ['errorCode']) &&
           value.errorCode === (kind === 'login' ? 'INVALID_CREDENTIALS' : 'UNAUTHORIZED'),
         'RESPONSE',
       );
-      if (kind === 'me') this.log.anonymous[label]++;
+
+      if (kind === 'me') {
+        this.log.anonymous[label]++;
+      }
+
       return;
     }
+
     need(
       exact(value, ['id', 'email']) &&
         typeof value.id === 'string' &&
@@ -340,10 +402,13 @@ export class AccountGate {
         value.email === this.#account.email,
       'RESPONSE',
     );
+
     if (kind === 'register') {
       need(!this.#identity, 'RESPONSE');
       this.#identity = value.id;
-    } else need(this.#identity === value.id, 'RESPONSE');
+    } else {
+      need(this.#identity === value.id, 'RESPONSE');
+    }
   }
   check(name) {
     this.live();
@@ -380,6 +445,7 @@ export async function installRoutes(context, gate, label) {
       need(kind, 'ROUTE');
       const raw = req.postData();
       let body = null;
+
       if (req.method() === 'POST') {
         need(
           typeof raw === 'string' &&
@@ -394,12 +460,19 @@ export async function installRoutes(context, gate, label) {
           throw error('BODY');
         }
         need(raw === JSON.stringify(body), 'BODY');
-      } else need(raw === null, 'BODY');
+      } else {
+        need(raw === null, 'BODY');
+      }
+
       const step = gate.admit(label, kind, body);
       gate.log.inFlight++;
       active = true;
       const timeout = gate.remaining();
-      if (step) gate.log.dispatched[kind]++;
+
+      if (step) {
+        gate.log.dispatched[kind]++;
+      }
+
       gate.log.transportCounts[gate.requestKind(kind)]++;
       response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout });
       gate.live();
@@ -412,6 +485,7 @@ export async function installRoutes(context, gate, label) {
       const isStatic = kind === 'asset' || kind === 'document';
       need(bytes.length <= (isStatic ? LIMITS.assetBytes : LIMITS.bodyBytes), 'RESPONSE');
       let value = bytes.toString('utf8');
+
       if (!isStatic && status !== 204) {
         need(/^application\/json(?:;|$)/i.test(response.headers()['content-type'] ?? ''), 'RESPONSE');
         try {
@@ -420,10 +494,14 @@ export async function installRoutes(context, gate, label) {
           throw error('RESPONSE');
         }
       }
+
       gate.validate(label, kind, step, status, value);
       await route.fulfill({ response });
       gate.live();
-      if (step) gate.log.completedPosts++;
+
+      if (step) {
+        gate.log.completedPosts++;
+      }
     } catch (cause) {
       gate.log.denied++;
       gate.fail(cause?.finiteCode ?? 'TRANSPORT');
@@ -431,11 +509,15 @@ export async function installRoutes(context, gate, label) {
         gate.fail('TRANSPORT');
       });
     } finally {
-      if (response)
+      if (response) {
         await response.dispose().catch(() => {
           gate.fail('DISPOSE');
         });
-      if (active) gate.log.inFlight--;
+      }
+
+      if (active) {
+        gate.log.inFlight--;
+      }
     }
   });
   await context.routeWebSocket('**/*', (socket) => {
@@ -480,7 +562,10 @@ export async function journey(io, gate) {
 export function browserIo(browser, expect, gate, account) {
   const pages = new Map();
   async function page(label) {
-    if (pages.has(label)) return pages.get(label);
+    if (pages.has(label)) {
+      return pages.get(label);
+    }
+
     const context = await browser.newContext({
       viewport: { width: 1280, height: 900 },
       serviceWorkers: 'block',
@@ -492,8 +577,10 @@ export function browserIo(browser, expect, gate, account) {
     p.setDefaultNavigationTimeout(8000);
     p.on('pageerror', () => gate.fail('PAGE_ERROR'));
     pages.set(label, p);
+
     return p;
   }
+
   const go = async (p, path) => {
     gate.live();
     await p.goto(ORIGIN + path, { waitUntil: 'domcontentloaded', timeout: gate.remaining() });
@@ -526,11 +613,15 @@ export function browserIo(browser, expect, gate, account) {
     await p.locator('#demo-auth-email').fill(account.email);
     await p.locator('#demo-auth-password').fill(account[password]);
     await submit(p, 'login', status, () => p.getByRole('button', { name: 'Войти', exact: true }).click());
+
     if (status === 200) {
       await go(p, '/account');
       await identity(p);
-    } else await expect(p.getByRole('alert')).toBeVisible();
+    } else {
+      await expect(p.getByRole('alert')).toBeVisible();
+    }
   };
+
   return {
     async anonymous(label) {
       const p = await page(label);
@@ -600,8 +691,10 @@ async function settle(gate) {
   }
   gate.live();
 }
+
 export function aggregate(gate) {
   const l = gate.log;
+
   return {
     status:
       !l.failure && l.cleanup && Object.values(l.checks).every(Boolean)
@@ -677,6 +770,7 @@ export async function runOnce(options) {
   } finally {
     clearTimeout(timeout);
     gate.close();
+
     if (browser) {
       let closeTimer;
       try {
@@ -693,24 +787,31 @@ export async function runOnce(options) {
         clearTimeout(closeTimer);
       }
     }
+
     account.email = '';
     account.old = '';
     account.new = '';
   }
+
   return aggregate(gate);
 }
 async function main() {
   let watchdog;
   try {
     const options = parseArgs(process.argv.slice(2));
+
     if (options.mode === 'inert') {
       console.log(JSON.stringify({ status: 'INERT', browserStarted: false }));
+
       return;
     }
+
     if (options.mode === 'fingerprint') {
       console.log(await fingerprint());
+
       return;
     }
+
     watchdog = setTimeout(() => {
       console.log(
         JSON.stringify({
@@ -736,4 +837,7 @@ async function main() {
     watchdog?.unref();
   }
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+}

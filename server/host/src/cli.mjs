@@ -33,8 +33,14 @@ export const SAFETY_PLAN = Object.freeze({
 });
 
 export async function main(args, collector = new HostCollector(), now = Date.now(), { signal } = {}) {
-  if (args.length === 1 && args[0] === '--plan') return SAFETY_PLAN;
-  if (args.length === 0) return { host: 'not_authorized', engineQueried: false };
+  if (args.length === 1 && args[0] === '--plan') {
+    return SAFETY_PLAN;
+  }
+
+  if (args.length === 0) {
+    return { host: 'not_authorized', engineQueried: false };
+  }
+
   const fields = [
     '--parent-reviewed-plan',
     '--parent-reviewed-supervisor',
@@ -46,6 +52,7 @@ export async function main(args, collector = new HostCollector(), now = Date.now
     '--issued-at',
     '--expires-at',
   ];
+
   if (
     args[0] !== '--capture' ||
     args[1] !== '--host-opt-in' ||
@@ -54,22 +61,27 @@ export async function main(args, collector = new HostCollector(), now = Date.now
   ) {
     return { host: 'not_authorized', engineQueried: false };
   }
+
   const options = {};
   for (let i = 3; i < args.length; i += 2) {
     if (!fields.includes(args[i]) || Object.hasOwn(options, args[i])) {
       return { host: 'not_authorized', engineQueried: false };
     }
+
     options[args[i]] = args[i + 1];
   }
+
   if (
     options['--parent-reviewed-plan'] !== PLAN_ID ||
     !/^[1-9][0-9]{0,8}$/.test(options['--version'] ?? '')
   ) {
     return { host: 'not_authorized', engineQueried: false };
   }
+
   if (options['--parent-reviewed-supervisor'] !== SUPERVISOR_ID) {
     return { host: 'blocked', reason: 'supervisor_review_required', engineQueried: false };
   }
+
   const consent = {
     binding: {
       subject: options['--subject'],
@@ -84,8 +96,12 @@ export async function main(args, collector = new HostCollector(), now = Date.now
     issuedAt: options['--issued-at'],
     expiresAt: options['--expires-at'],
   };
+
   // now is not a platform/clock override for actual collection; the collector rechecks actual time.
-  if (!Number.isSafeInteger(now)) return { host: 'not_authorized', engineQueried: false };
+  if (!Number.isSafeInteger(now)) {
+    return { host: 'not_authorized', engineQueried: false };
+  }
+
   return collector.collect(consent, { signal });
 }
 
@@ -99,6 +115,7 @@ export async function runCli(
   });
   processLike.exitCode = outcome.exitCode;
   processLike.stdout.write(`${canonical(outcome.result)}\n`);
+
   return outcome;
 }
 

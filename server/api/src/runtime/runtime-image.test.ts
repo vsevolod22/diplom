@@ -37,6 +37,7 @@ test('image adapter uses same verifier instance, no root finding, exact owner/co
   let calls = 0;
   const loader: ConfigLoader = async () => {
     calls++;
+
     return {
       identity: {
         registry: job.registry,

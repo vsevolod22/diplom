@@ -8,7 +8,14 @@ const foreign = '00000000-0000-4000-8000-000000000002';
 const owner = { email: 'offline@example.invalid', password: 'offline-test-only' };
 test('all LLM/provider/preferences/unknown mutations fail before spending authority', async () => {
   const gate = new JourneyGate(owner, () => true);
-  for (const path of [`${SCANS}/${own}/llm/summary`, `${SCANS}/${own}/llm/chat`, `${SCANS}/${own}/llm/translation`, '/api/v1/preferences', '/api/v1/auth/login', 'https://api.openai.com/v1/responses']) {
+  for (const path of [
+    `${SCANS}/${own}/llm/summary`,
+    `${SCANS}/${own}/llm/chat`,
+    `${SCANS}/${own}/llm/translation`,
+    '/api/v1/preferences',
+    '/api/v1/auth/login',
+    'https://api.openai.com/v1/responses',
+  ]) {
     assert.equal(postAllowedPath(path), false);
     await assert.rejects(gate.admit(path, {}));
   }
@@ -20,12 +27,15 @@ test('all LLM/provider/preferences/unknown mutations fail before spending author
 test('cancel needs exact explicitly armed own ID, empty body, active session and is single-use', async () => {
   const gate = new JourneyGate(owner, () => true);
   await assert.rejects(gate.admit(`${SCANS}/${own}/cancel`, {}));
-  gate.ownCancel = own; gate.cancelArmed = true;
+  gate.ownCancel = own;
+  gate.cancelArmed = true;
   await assert.rejects(gate.admit(`${SCANS}/${foreign}/cancel`, {}));
   await assert.rejects(gate.admit(`${SCANS}/${own}/cancel`, { force: true }));
   assert.equal(await gate.admit(`${SCANS}/${own}/cancel`, {}), 'cancel');
   await assert.rejects(gate.admit(`${SCANS}/${own}/cancel`, {}));
-  const inactive = new JourneyGate(owner, () => false); inactive.cancelArmed = true; inactive.ownCancel = own;
+  const inactive = new JourneyGate(owner, () => false);
+  inactive.cancelArmed = true;
+  inactive.ownCancel = own;
   await assert.rejects(inactive.admit(`${SCANS}/${own}/cancel`, {}));
 });
 test('logout explicitly armed, single-use; foreign ports/provider/foreign scan reads denied', async () => {
@@ -43,12 +53,23 @@ test('logout explicitly armed, single-use; foreign ports/provider/foreign scan r
 test('bounded runner hardblocks before dispatch, caps total launches and never persists private evidence', () => {
   const source = readFileSync(new URL('./non-ai-batch-acceptance.mjs', import.meta.url), 'utf8');
   assert.equal(TOTAL_MS, 480000);
-  assert.ok(source.indexOf("method === 'POST' && url.pathname.includes('/llm/')") < source.indexOf('const kind = await gate.admit'));
-  assert.ok(source.includes('assert.ok(state.launches < 2); state.launches++'));
+  assert.ok(
+    source.indexOf("method === 'POST' && url.pathname.includes('/llm/')") <
+      source.indexOf('const kind = await gate.admit'),
+  );
+  assert.match(source, /assert\.ok\(state\.launches < 2\);\s+state\.launches\+\+/);
   assert.ok(source.includes('assert.equal(state.launches, 2)'));
-  assert.ok(source.includes("{ timeout: 90000 }).catch(() => null)"));
+  assert.match(source, /\{\s*timeout: 90000,?\s*\}\)\s*\.catch\(\(\) => null\)/);
   assert.ok(source.includes("observeRunnerTask(close(), 'deadline-close', recordAsyncFailure)"));
-    assert.ok(source.includes("observeRunnerTask(close(), 'ipc-finish', recordAsyncFailure)"));
-    assert.ok(source.includes("'ipc-diagnose', recordAsyncFailure"));
-  for (const forbidden of [/\.screenshot\(/, /storageState\s*\(/, /route\.fulfill\(/, /writeFile\(/, /console\.(?:log|error)\([^\n]*(?:owner|password|cookie)/]) assert.equal(forbidden.test(source), false);
+  assert.ok(source.includes("observeRunnerTask(close(), 'ipc-finish', recordAsyncFailure)"));
+  assert.match(source, /'ipc-diagnose',\s+recordAsyncFailure/);
+  for (const forbidden of [
+    /\.screenshot\(/,
+    /storageState\s*\(/,
+    /route\.fulfill\(/,
+    /writeFile\(/,
+    /console\.(?:log|error)\([^\n]*(?:owner|password|cookie)/,
+  ]) {
+    assert.equal(forbidden.test(source), false);
+  }
 });

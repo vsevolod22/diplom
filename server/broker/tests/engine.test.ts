@@ -49,26 +49,32 @@ for (const variant of [
           res.writeHead(302, { Location: 'http://169.254.169.254/' + secret });
           res.end(secret);
         }
+
         if (variant === 'error') {
           res.writeHead(404, { 'Content-Type': 'application/json' });
           res.end(secret);
         }
+
         if (variant === 'content-type') {
           res.writeHead(200, { 'Content-Type': 'text/plain' });
           res.end(body);
         }
+
         if (variant === 'duplicate') {
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(body.slice(0, -1) + ',"Id":"' + secret + '"}');
         }
+
         if (variant === 'wrong-id') {
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(body.replace('a'.repeat(64), 'b'.repeat(64)));
         }
+
         if (variant === 'truncated') {
           res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': body.length + 100 });
           res.end(body);
         }
+
         if (variant === 'compression') {
           res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' });
           res.end(body);
@@ -140,7 +146,9 @@ test('header deadline bounds slow ingress without Engine; caller abort releases 
     socket.on('connect', () => socket.write(rawRequest()));
     await gate.entered;
     socket.destroy();
-    while (h.broker.active !== 0) await new Promise<void>((resolve) => setImmediate(resolve));
+    while (h.broker.active !== 0) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
     assert.equal(h.engine.dispatches, 0);
     assert.equal(h.audit.reservations, 0);
     gate.release();

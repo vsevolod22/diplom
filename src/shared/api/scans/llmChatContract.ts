@@ -26,7 +26,10 @@ import { vulnerabilityIdentifierKind } from './publicVulnerabilityIdentifiers';
 import { serializedBytes, utf8Bytes } from './vulnAdvisory';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
-export const chatGrantRevisionSchema = z.string().length(32).regex(/^[a-f0-9]{32}$/);
+export const chatGrantRevisionSchema = z
+  .string()
+  .length(32)
+  .regex(/^[a-f0-9]{32}$/);
 export const chatConsentInputSchema = z.strictObject({
   accepted: z.literal(true),
   policyVersion: hash,
@@ -88,12 +91,24 @@ export function validChatText(value: string, limit = 2048) {
     )
   );
 }
+// Only user questions may contain web addresses. Check the original byte count and
+// keep the secret, markup and control-character filters on the rest of each URL.
+export function validChatQuestion(value: string) {
+  if (utf8Bytes(value) > 2048 || /\b(?:https?:\/\/|www\.)[^/\s?#]*@/iu.test(value)) {
+    return false;
+  }
+
+  return validChatText(value.replace(/\b(?:https?:\/\/|www\.)/giu, 'URL '));
+}
+
 const text = (limit: number) => z.string().refine((v) => validChatText(v, limit));
 const githubAdvisoryId = z.string().regex(/^(?:CVE-\d{4}-\d{4,12}|GHSA-[a-z0-9]{4}(?:-[a-z0-9]{4}){2})$/i);
 const githubPackageName = z.string().regex(/^(?:@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*$/i);
 const githubPackageVersion = z.string().regex(/^[0-9][a-z0-9._+-]{0,127}$/i);
 const githubRuleId = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/i);
 const githubLine = z.int().min(1).max(5_000_000).nullable();
+// eslint-disable-next-line no-control-regex -- Intentionally reject control characters.
+const githubSummaryControls = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
 const githubSourceFinding = z.union([
   z
     .strictObject({
@@ -106,17 +121,24 @@ const githubSourceFinding = z.union([
       installedVersion: githubPackageVersion,
       fixedVersion: githubPackageVersion.nullable(),
       fixedVersions: z.array(githubPackageVersion).min(2).max(12).optional(),
-      summary: z.string().min(1).max(400).refine(
-        // eslint-disable-next-line no-control-regex -- Intentionally reject control characters.
-        (value) => !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(value) &&
-          !/\b(?:https?:\/\/|www\.)\S+/i.test(value) && !/[<>]/.test(value),
-      ).optional(),
+      summary: z
+        .string()
+        .min(1)
+        .max(400)
+        .refine(
+          (value) =>
+            !githubSummaryControls.test(value) &&
+            !/\b(?:https?:\/\/|www\.)\S+/i.test(value) &&
+            !/[<>]/.test(value),
+        )
+        .optional(),
     })
     .refine(
       (finding) =>
         finding.reportedFix === (finding.fixedVersion !== null || finding.fixedVersions !== undefined) &&
         (finding.fixedVersions === undefined ||
-          (finding.fixedVersion === null && new Set(finding.fixedVersions).size === finding.fixedVersions.length)),
+          (finding.fixedVersion === null &&
+            new Set(finding.fixedVersions).size === finding.fixedVersions.length)),
     ),
   z
     .strictObject({
@@ -154,16 +176,41 @@ export const chatReplySchema = z
     sources: sources.refine((v) => v.length > 0),
   })
   .refine((v) => v.sources.every((s) => sameChatBinding(s, v)));
+export const chatReceiptSchema = z.discriminatedUnion('source', [
+  z.strictObject({
+    input: count,
+    output: count.max(4096),
+    costMicros: z.literal(0),
+    source: z.literal('server-validated-provider-reported-not-invoice'),
+  }),
+  z.strictObject({
+    input: count.positive(),
+    output: count.max(4096),
+    costMicros: count.positive(),
+    source: z.literal(OPENAI_COST_BASIS),
+  }),
+  z.strictObject({
+    input: count.positive(),
+    output: count.max(4096),
+    costMicros: count.positive(),
+    source: z.literal(MODULEAPI_COST_BASIS),
+  }),
+]);
 const turnBase = {
   id: uuid,
   mutationId: uuid,
-  question: text(2048),
+  question: z.string().refine(validChatQuestion),
   report: chatBindingSchema,
   createdAt: count,
 };
 const turn = z.union([
   z
-    .strictObject({ ...turnBase, state: z.literal('completed'), reply: chatReplySchema })
+    .strictObject({
+      ...turnBase,
+      state: z.literal('completed'),
+      reply: chatReplySchema,
+      usage: chatReceiptSchema.optional(),
+    })
     .refine((v) => sameChatBinding(v.reply, v.report)),
   z.strictObject({ ...turnBase, state: z.enum(['pending', 'failed', 'cancelled', 'interrupted']) }),
 ]);
@@ -195,6 +242,7 @@ export const chatHistorySchema = z
   .refine((v) => {
     const entries = [...v.turns, ...v.decisions];
     const pending = v.turns.filter((t) => t.state === 'pending');
+
     return (
       entries.every((e) => e.report.scanId === v.scanId) &&
       new Set(entries.map((e) => e.id)).size === entries.length &&
@@ -208,8 +256,10 @@ export const chatHistorySchema = z
       ) <= 4096
     );
   });
-const LEGACY_CHAT_SENT_DATA = 'Cleaned question, all user history/accepted decisions and selected findings with complete coverage.';
-export const PUBLIC_CHAT_SENT_DATA = 'Cleaned question, all retained user questions and accepted decisions, cited sources including from earlier reports, selected prior assistant replies, and selected current findings with complete coverage.';
+const LEGACY_CHAT_SENT_DATA =
+  'Cleaned question, all user history/accepted decisions and selected findings with complete coverage.';
+export const PUBLIC_CHAT_SENT_DATA =
+  'Cleaned question, all retained user questions and accepted decisions, cited sources including from earlier reports, selected prior assistant replies, and selected current findings with complete coverage.';
 const chatDisclosureFields = {
   sentData: z.enum([LEGACY_CHAT_SENT_DATA, PUBLIC_CHAT_SENT_DATA]),
   localRetention: z.literal(
@@ -255,6 +305,7 @@ export const chatContextSchema = z
     disclosure: z
       .discriminatedUnion('provider', [disclosure, openAiChatDisclosure, moduleApiChatDisclosure])
       .nullable(),
+    requestCostCeilingMicros: count.nullable().optional(),
     limits: z.strictObject({ questionBytes: z.literal(2048), bodyBytes: z.literal(8192) }),
     deliveryMode: z.literal('completed-response'),
     pending: z.boolean(),
@@ -263,7 +314,8 @@ export const chatContextSchema = z
   .refine(validPublicChatMetadata)
   .refine((v) =>
     v.enabled
-      ? !!v.policyVersion && v.disclosure?.sentData === (v.requiresSavedConsent ? PUBLIC_CHAT_SENT_DATA : LEGACY_CHAT_SENT_DATA)
+      ? !!v.policyVersion &&
+        v.disclosure?.sentData === (v.requiresSavedConsent ? PUBLIC_CHAT_SENT_DATA : LEGACY_CHAT_SENT_DATA)
       : v.policyVersion === null && v.disclosure === null,
   );
 export const duplicateSchema = z.strictObject({
@@ -273,26 +325,6 @@ export const duplicateSchema = z.strictObject({
   epoch: uuid,
   revision: count,
 });
-export const chatReceiptSchema = z.discriminatedUnion('source', [
-  z.strictObject({
-    input: count,
-    output: count.max(4096),
-    costMicros: z.literal(0),
-    source: z.literal('server-validated-provider-reported-not-invoice'),
-  }),
-  z.strictObject({
-    input: count.positive(),
-    output: count.max(4096),
-    costMicros: count.positive(),
-    source: z.literal(OPENAI_COST_BASIS),
-  }),
-  z.strictObject({
-    input: count.positive(),
-    output: count.max(4096),
-    costMicros: count.positive(),
-    source: z.literal(MODULEAPI_COST_BASIS),
-  }),
-]);
 export function chatReceiptMatchesProvider(usage: z.infer<typeof chatReceiptSchema>, context: ChatContext) {
   return (
     !!context.disclosure &&
@@ -323,7 +355,9 @@ export const chatResultSchema = z.union([
       (v) =>
         v.deliveryMode !== 'completed-response' ||
         !v.reply.sources.some(
-          (source) => source.finding.check === 'vuln' && 'identifierKind' in source.finding &&
+          (source) =>
+            source.finding.check === 'vuln' &&
+            'identifierKind' in source.finding &&
             source.finding.identifierKind !== undefined,
         ) ||
         v.findingCount !== undefined,
@@ -438,23 +472,40 @@ export function createChatFrameParser(context: ChatContext, mutationId: string) 
   const invalid = (): never => {
     throw new Error('Invalid chat delivery');
   };
+
   return {
     accept(raw: unknown) {
-      if (terminal || seq >= CHAT_DELIVERY.frames) invalid();
+      if (terminal || seq >= CHAT_DELIVERY.frames) {
+        invalid();
+      }
+
       const frame = chatFrameSchema.parse(raw);
+
       if (
         frame.seq !== seq++ ||
         !sameChatBinding(frame, context) ||
         frame.epoch !== context.epoch ||
         frame.mutationId !== mutationId
-      )
+      ) {
         invalid();
-      if (tuple && (frame.turnId !== tuple.turnId || frame.revision !== tuple.revision)) invalid();
+      }
+
+      if (tuple && (frame.turnId !== tuple.turnId || frame.revision !== tuple.revision)) {
+        invalid();
+      }
+
       tuple ??= { turnId: frame.turnId, revision: frame.revision };
+
       if (frame.type === 'error') {
-        if ((frame.receipt === 'accepted') !== !!usage || frame.revision !== context.revision + 2) invalid();
+        if ((frame.receipt === 'accepted') !== !!usage || frame.revision !== context.revision + 2) {
+          invalid();
+        }
+
         // Classified provider failures carry no answer fragments. Legacy delivery errors can follow partial writes.
-        if (frame.errorCode !== 'LLM_UNAVAILABLE' && (sources.length || deltaCount)) invalid();
+        if (frame.errorCode !== 'LLM_UNAVAILABLE' && (sources.length || deltaCount)) {
+          invalid();
+        }
+
         terminal = {
           errorCode: frame.errorCode,
           ...(frame.providerFailure ? { providerFailure: frame.providerFailure } : {}),
@@ -464,8 +515,10 @@ export function createChatFrameParser(context: ChatContext, mutationId: string) 
           frame.seq !== 0 ||
           frame.revision !== context.revision + 2 ||
           !chatReceiptMatchesProvider(frame.usage, context)
-        )
+        ) {
           invalid();
+        }
+
         usage = frame.usage;
       } else if (frame.type === 'citation') {
         if (
@@ -474,18 +527,34 @@ export function createChatFrameParser(context: ChatContext, mutationId: string) 
           frame.index !== sources.length ||
           !sameChatBinding(frame.source, context) ||
           sources.some((s) => s.finding.findingId === frame.source.finding.findingId)
-        )
+        ) {
           invalid();
+        }
+
         sourcesBytes += serializedBytes(frame.source);
-        if (sourcesBytes > CHAT_SOURCE_BUDGET.sourcesBytes) invalid();
+
+        if (sourcesBytes > CHAT_SOURCE_BUDGET.sourcesBytes) {
+          invalid();
+        }
+
         sources.push(frame.source);
       } else if (frame.type === 'delta') {
-        if (!usage || !sources.length || frame.index !== deltaCount++) invalid();
+        if (!usage || !sources.length || frame.index !== deltaCount++) {
+          invalid();
+        }
+
         textBytes += utf8Bytes(frame.text);
-        if (textBytes > 16384) invalid();
+
+        if (textBytes > 16384) {
+          invalid();
+        }
+
         text += frame.text;
       } else if (frame.outcome === 'duplicate') {
-        if (frame.seq !== 0 || frame.revision < context.revision) invalid();
+        if (frame.seq !== 0 || frame.revision < context.revision) {
+          invalid();
+        }
+
         terminal = duplicateSchema.parse({
           duplicate: true,
           id: frame.turnId,
@@ -500,8 +569,10 @@ export function createChatFrameParser(context: ChatContext, mutationId: string) 
           frame.textBytes !== textBytes ||
           frame.deltaCount !== deltaCount ||
           frame.citationCount !== sources.length
-        )
+        ) {
           invalid();
+        }
+
         const reply = chatReplySchema.parse({
           ...contextBinding(context),
           kind: 'hypothesis',
@@ -517,13 +588,27 @@ export function createChatFrameParser(context: ChatContext, mutationId: string) 
           reply,
           usage,
         };
-        if (serializedBytes(value) > 102400) invalid();
+
+        if (serializedBytes(value) > 102400) {
+          invalid();
+        }
+
         terminal = chatResultSchema.parse(value);
       }
     },
     finish() {
-      if (!terminal) return invalid();
+      if (!terminal) {
+        return invalid();
+      }
+
       return terminal;
+    },
+    failedReceipt() {
+      if (!terminal || !('errorCode' in terminal) || !tuple || !usage) {
+        return undefined;
+      }
+
+      return { turnId: tuple.turnId, costMicros: usage.costMicros };
     },
   };
 }
@@ -541,6 +626,7 @@ export function verifiedChatSources(
   available: readonly { findingId: string; check: string }[],
 ) {
   const byId = new Map(available.map((s) => [s.findingId, s.check]));
+
   return reply.sources.every(
     (s) => sameChatBinding(s, reply) && byId.get(s.finding.findingId) === s.finding.check,
   );

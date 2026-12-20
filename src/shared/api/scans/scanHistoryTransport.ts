@@ -24,6 +24,10 @@ const scan = z.strictObject({
   scanId: z.uuid(),
   source: z.enum(sources),
   target: z.string().min(1),
+  imageTag: z
+    .string()
+    .regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/)
+    .optional(),
   state: z.enum(scanHistoryStates),
   createdAt: z.iso.datetime({ offset: true }).nullable(),
 });
@@ -56,14 +60,24 @@ export async function readScanHistory(
   callerSignal: AbortSignal,
 ): Promise<ScanHistoryPage> {
   const current = scanSession();
+
   if (current.subject !== session.subject || current.generation !== session.generation) {
     throw new DOMException('Сессия изменилась', 'AbortError');
   }
 
   const search = new URLSearchParams({ source: filters.source });
-  if (filters.state) search.set('state', filters.state);
-  if (filters.q) search.set('q', filters.q);
-  if (cursor !== null) search.set('cursor', cursor);
+
+  if (filters.state) {
+    search.set('state', filters.state);
+  }
+
+  if (filters.q) {
+    search.set('q', filters.q);
+  }
+
+  if (cursor !== null) {
+    search.set('cursor', cursor);
+  }
 
   const sessionAbort = new AbortController();
   const signal = AbortSignal.any([
@@ -82,18 +96,31 @@ export async function readScanHistory(
       signal,
     });
     signal.throwIfAborted();
+
     if (response.status !== 200) {
       void response.body?.cancel().catch(() => undefined);
-      if (response.status === 401 || response.status === 403) throw new ScanAccessError(response.status);
-      if (cursor !== null && response.status === 400) throw new ScanListIdentityError();
+
+      if (response.status === 401 || response.status === 403) {
+        throw new ScanAccessError(response.status);
+      }
+
+      if (cursor !== null && response.status === 400) {
+        throw new ScanListIdentityError();
+      }
+
       throw new ScanHttpError(response.status, null);
     }
 
     const value: unknown = await response.json();
     signal.throwIfAborted();
     const decoded = page.safeParse(value);
-    if (!decoded.success) throw new ScanListIdentityError();
+
+    if (!decoded.success) {
+      throw new ScanListIdentityError();
+    }
+
     const result = decoded.data;
+
     if (
       (result.nextCursor !== null && (result.nextCursor === cursor || result.scans.length === 0)) ||
       new Set(result.scans.map(({ scanId }) => scanId)).size !== result.scans.length ||
@@ -105,6 +132,7 @@ export async function readScanHistory(
     ) {
       throw new ScanListIdentityError();
     }
+
     return result;
   } finally {
     unsubscribe();

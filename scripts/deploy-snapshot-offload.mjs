@@ -6,23 +6,39 @@ import { fileURLToPath } from 'node:url';
 import { acquireLock, STATE } from './public-image-stand.mjs';
 import { capturePublicLlmRetentions } from './public-llm-stand.mjs';
 import { captureDeploymentCatalog } from './public-llm-deployment-catalog.mjs';
-import { captureBuildHistory, legacyReferenceOrigins, SNAPSHOT_OFFLOADS, offloadReceipt, snapshotPlan } from './deploy-history-leaf.mjs';
+import {
+  captureBuildHistory,
+  legacyReferenceOrigins,
+  SNAPSHOT_OFFLOADS,
+  offloadReceipt,
+  snapshotPlan,
+} from './deploy-history-leaf.mjs';
 import { syncDirectory, writeExclusive } from './setup-local-cve.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const usage = 'node scripts/deploy-snapshot-offload.mjs [--apply --archive /absolute/path/to/verified.zip]';
 const maxArchiveBytes = 64 * 1024 ** 3;
-const exists = path => fs.lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+const exists = (path) => fs.lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
 function need(value, code) {
-  if (!value) throw new Error(code);
+  if (!value) {
+    throw new Error(code);
+  }
 }
 
 function openHistory(root) {
   const catalog = captureDeploymentCatalog(root);
   const retentions = capturePublicLlmRetentions(root);
   const result = captureBuildHistory(root, null, legacyReferenceOrigins(catalog, retentions));
-  return { ...result, verify() { catalog.verify(); retentions.verify(); result.verify(); } };
+
+  return {
+    ...result,
+    verify() {
+      catalog.verify();
+      retentions.verify();
+      result.verify();
+    },
+  };
 }
 
 // Only digest/size checks on exact sealed snapshot members; ZIP contents are never extracted.
@@ -82,49 +98,76 @@ with os.fdopen(fd, 'rb') as f:
 
 function archiveStamp(path) {
   const s = fs.lstatSync(path, { bigint: true });
-  need(s.isFile() && s.uid === BigInt(process.getuid()) && s.nlink === 1n && s.size <= BigInt(maxArchiveBytes), 'SNAPSHOT_ARCHIVE_INVALID');
+  need(
+    s.isFile() && s.uid === BigInt(process.getuid()) && s.nlink === 1n && s.size <= BigInt(maxArchiveBytes),
+    'SNAPSHOT_ARCHIVE_INVALID',
+  );
+
   return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':');
 }
 
 export function verifySnapshotZip(path, entries) {
-  need(typeof path === 'string' && resolve(path) === path && fs.realpathSync(path) === path, 'SNAPSHOT_ARCHIVE_PATH');
+  need(
+    typeof path === 'string' && resolve(path) === path && fs.realpathSync(path) === path,
+    'SNAPSHOT_ARCHIVE_PATH',
+  );
   const stamp = archiveStamp(path);
   const proofs = entries.map((completion) => ({
     nonce: completion.nonce,
     prefix: `${STATE}/deploy-adapter-v1/${completion.nonce}/snapshots/`,
-    files: Object.fromEntries(completion.offload.entries.filter(row => !row.directory).map(row => [row.path, row])),
-    directories: completion.offload.entries.filter(row => row.directory).map(row => row.path),
+    files: Object.fromEntries(
+      completion.offload.entries.filter((row) => !row.directory).map((row) => [row.path, row]),
+    ),
+    directories: completion.offload.entries.filter((row) => row.directory).map((row) => row.path),
   }));
   const run = spawnSync('python3', ['-I', '-c', verifyProgram, path, String(maxArchiveBytes)], {
-    input: JSON.stringify(proofs), encoding: 'utf8', timeout: 300_000, maxBuffer: 8192,
+    input: JSON.stringify(proofs),
+    encoding: 'utf8',
+    timeout: 300_000,
+    maxBuffer: 8192,
   });
   need(run.status === 0 && run.signal === null && !run.error, 'SNAPSHOT_ARCHIVE_VERIFICATION_FAILED');
   const result = JSON.parse(run.stdout);
   const recheck = () => need(archiveStamp(path) === stamp, 'SNAPSHOT_ARCHIVE_CHANGED');
   recheck();
+
   return { ...result, recheck };
 }
 
 function existingRecoveryReferences(root, candidates) {
   // Exact recovery programs may name an otherwise completed deployment. Do not relocate such payloads.
   const scripts = join(root, 'scripts');
-  if (!fs.existsSync(scripts)) return new Set();
+
+  if (!fs.existsSync(scripts)) {
+    return new Set();
+  }
+
   const known = new Set(candidates.map(({ nonce }) => nonce));
   const protectedIds = new Set();
   for (const file of fs.readdirSync(scripts)) {
-    if (!/\.(?:mjs|py)$/.test(file) || /test|fixture/.test(file)) continue;
+    if (!/\.(?:mjs|py)$/.test(file) || /test|fixture/.test(file)) {
+      continue;
+    }
+
     const path = join(scripts, file);
     const s = fs.lstatSync(path);
     need(s.isFile() && s.size <= 2 * 1024 ** 2, 'SNAPSHOT_RECOVERY_SOURCE_UNSAFE');
     for (const nonce of fs.readFileSync(path, 'utf8').match(/[a-f0-9]{32}/g) ?? []) {
-      if (known.has(nonce)) protectedIds.add(nonce);
+      if (known.has(nonce)) {
+        protectedIds.add(nonce);
+      }
     }
   }
+
   return protectedIds;
 }
 
 function describe(entries) {
-  return entries.map(({ nonce, offload }) => ({ nonce, completedAt: offload.completedAt, bytes: offload.bytes }));
+  return entries.map(({ nonce, offload }) => ({
+    nonce,
+    completedAt: offload.completedAt,
+    bytes: offload.bytes,
+  }));
 }
 
 export function runSnapshotOffload({ root = ROOT, archive } = {}) {
@@ -138,36 +181,71 @@ export function runSnapshotOffload({ root = ROOT, archive } = {}) {
     const eligible = candidates.filter(({ nonce }) => !protectedIds.has(nonce));
     const staged = join(state, 'snapshot-offload-staging-v1');
     const stagingPresent = exists(staged);
-    const plan = { mode: lock ? 'apply' : 'plan', keep: describe(keep), candidates: describe(eligible),
-      protectedByRecovery: [...protectedIds], stagingPresent, offloaded: [] };
-    if (!lock) return plan;
+    const plan = {
+      mode: lock ? 'apply' : 'plan',
+      keep: describe(keep),
+      candidates: describe(eligible),
+      protectedByRecovery: [...protectedIds],
+      stagingPresent,
+      offloaded: [],
+    };
+
+    if (!lock) {
+      return plan;
+    }
+
     need(!stagingPresent, 'SNAPSHOT_OFFLOAD_STAGING_PRESENT');
-    if (!eligible.length) return plan;
+
+    if (!eligible.length) {
+      return plan;
+    }
 
     const offloads = join(state, SNAPSHOT_OFFLOADS);
     const proof = verifySnapshotZip(archive, eligible);
     const selected = eligible.filter(({ nonce }) => proof.verified.includes(nonce));
-    if (!selected.length) return plan;
+
+    if (!selected.length) {
+      return plan;
+    }
+
     // Check the entire batch before moving the first tree. Receipt first, one atomic tree rename second.
     // A crash before rename leaves the fully verified hot bytes; after rename they are in staging or in the verified archive.
-    lock.verify(); history.verify(); proof.recheck();
+    lock.verify();
+    history.verify();
+    proof.recheck();
     for (const entry of selected) {
-      need(!entry.offloadArchiveSha256 || entry.offloadArchiveSha256 === proof.archiveSha256, 'SNAPSHOT_OFFLOAD_ARCHIVE_MISMATCH');
+      need(
+        !entry.offloadArchiveSha256 || entry.offloadArchiveSha256 === proof.archiveSha256,
+        'SNAPSHOT_OFFLOAD_ARCHIVE_MISMATCH',
+      );
     }
-    if (!exists(offloads)) { fs.mkdirSync(offloads, { mode: 0o700 }); syncDirectory(state); }
+
+    if (!exists(offloads)) {
+      fs.mkdirSync(offloads, { mode: 0o700 });
+      syncDirectory(state);
+    }
+
     fs.mkdirSync(staged, { mode: 0o700 });
     syncDirectory(state);
     for (const entry of selected) {
-      lock.verify(); proof.recheck();
+      lock.verify();
+      proof.recheck();
+
       if (!entry.offloadArchiveSha256) {
-        writeExclusive(join(offloads, entry.nonce + '.json'), JSON.stringify(offloadReceipt(entry, proof.archiveSha256)), 0o600);
+        writeExclusive(
+          join(offloads, entry.nonce + '.json'),
+          JSON.stringify(offloadReceipt(entry, proof.archiveSha256)),
+          0o600,
+        );
         syncDirectory(offloads);
       }
+
       const destination = join(staged, entry.nonce);
       fs.renameSync(join(entry.dir, 'snapshots'), destination);
       syncDirectory(entry.dir);
       syncDirectory(staged);
-      lock.verify(); proof.recheck();
+      lock.verify();
+      proof.recheck();
       fs.rmSync(destination, { recursive: true });
       syncDirectory(staged);
       plan.offloaded.push(...describe([entry]));
@@ -175,6 +253,7 @@ export function runSnapshotOffload({ root = ROOT, archive } = {}) {
     fs.rmdirSync(staged);
     syncDirectory(state);
     openHistory(root).verify();
+
     return plan;
   } finally {
     lock?.release();
@@ -184,14 +263,21 @@ export function runSnapshotOffload({ root = ROOT, archive } = {}) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   try {
-    if (args.length === 1 && args[0] === '--help') console.log(usage);
-    else {
-      need(args.length === 0 || (args.length === 3 && args[0] === '--apply' && args[1] === '--archive' && args[2].startsWith('/')), 'SNAPSHOT_OFFLOAD_USAGE');
+    if (args.length === 1 && args[0] === '--help') {
+      console.log(usage);
+    } else {
+      need(
+        args.length === 0 ||
+          (args.length === 3 && args[0] === '--apply' && args[1] === '--archive' && args[2].startsWith('/')),
+        'SNAPSHOT_OFFLOAD_USAGE',
+      );
       console.log(JSON.stringify(runSnapshotOffload({ archive: args[2] }), null, 2));
     }
   } catch (error) {
     const code = /^SNAPSHOT_[A-Z_]+$/.test(error?.message) ? error.message : 'SNAPSHOT_OFFLOAD_REFUSED';
-    console.error(`${code}. No deployment performed; inspect the plan and any staging directory before retrying.`);
+    console.error(
+      `${code}. No deployment performed; inspect the plan and any staging directory before retrying.`,
+    );
     process.exitCode = 1;
   }
 }

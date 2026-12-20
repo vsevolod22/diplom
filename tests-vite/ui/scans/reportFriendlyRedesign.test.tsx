@@ -23,11 +23,20 @@ function visibleText(element: HTMLElement) {
   const values: string[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement;
-    if (!parent || parent.closest('[hidden]')) continue;
+
+    if (!parent || parent.closest('[hidden]')) {
+      continue;
+    }
+
     const collapsed = parent.closest('details:not([open])');
-    if (collapsed && !parent.closest('summary')) continue;
+
+    if (collapsed && !parent.closest('summary')) {
+      continue;
+    }
+
     values.push(node.textContent ?? '');
   }
+
   return values.join(' ');
 }
 
@@ -49,7 +58,8 @@ describe('friendly report: actionable before technical disclosure', () => {
     expect(text).toContain(finding.packageName);
     expect(text).toContain(finding.cveId);
     expect(text).toContain('Высокая оценка');
-    expect(text).toContain('Версия исправления по отчёту');
+    expect(text).toContain('Версия в сборке');
+    expect(text).toContain('Версия с исправлением по данным сканера');
     expect(within(row).getAllByText(finding.fixedVersion!, { selector: 'dd' })).toHaveLength(1);
     expect(text).not.toContain(finding.findingId);
     expect(row.querySelectorAll('details[open]')).toHaveLength(0);
@@ -89,9 +99,11 @@ const published: ScanStatus = {
 function countCell(label: string) {
   return screen.getByText(label, { selector: 'dt', exact: true }).parentElement!;
 }
+
 function mountOverview(status: ScanStatus = published) {
   const onShowFindings = vi.fn(),
     onShowCoverage = vi.fn();
+
   return {
     ...render(
       <ScanReportOverview status={status} onShowFindings={onShowFindings} onShowCoverage={onShowCoverage} />,
@@ -102,12 +114,28 @@ function mountOverview(status: ScanStatus = published) {
 }
 
 describe('friendly whole-report overview: published evidence, not loaded-page counts', () => {
+  it('explains unavailable checks without repeating technical codes in the overview', () => {
+    mountOverview({
+      ...published,
+      state: 'partial',
+      checks: ['vuln', 'sbom'],
+      perCheck: {
+        vuln: { check: 'vuln', coverage: 'image', outcome: 'unsupported', reason: 'OS_UNKNOWN' },
+        sbom: { check: 'sbom', coverage: 'image', outcome: 'unsupported', reason: 'SBOM_INVENTORY_UNKNOWN' },
+      },
+    });
+    expect(countCell('Уязвимости пакетов')).toHaveTextContent('Операционная система не определена');
+    expect(countCell('Состав образа')).toHaveTextContent(/Не поддерживается · /);
+    expect(document.body).not.toHaveTextContent(/OS_UNKNOWN|SBOM_INVENTORY_UNKNOWN/);
+  });
+
   it('shows exact published whole-report totals and fact-bound priority actions without raw identity', () => {
     mountOverview();
     expect(countCell('Уязвимости пакетов')).toHaveTextContent('41 находка');
     expect(countCell('Возможные секреты')).toHaveTextContent('2 находки');
     expect(countCell('Состав образа')).toHaveTextContent('500 пакетов');
     expect(countCell('Настройки образа')).toHaveTextContent('Не запрашивалось');
+    expect(screen.getByText('Завершены выбранные проверки. Остальные не запрашивались.')).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Что осталось непроверенным' })).not.toBeInTheDocument();
     const actions = screen.getByRole('region', { name: 'Что требует внимания' });
     const items = within(actions).getAllByRole('listitem');
@@ -197,21 +225,26 @@ describe('friendly whole-report overview: published evidence, not loaded-page co
     expect(screen.queryByRole('link', { name: 'Что осталось непроверенным' })).not.toBeInTheDocument();
   });
 
-  it('active durable outcomes never publish counts or static terminal recommendations before report publication', () => {
+  it('active durable outcomes mark completed stages as preparing and pending stages as waiting', () => {
     mountOverview({
       ...published,
       state: 'running',
-      perCheck: { secret: null, sbom: null, vuln: null },
+      checks: ['secret', 'sbom', 'vuln', 'config'],
+      perCheck: { secret: null, sbom: null, vuln: null, config: null },
       progress: {
         basis: 'durable-outcomes-v1',
-        requestedChecks: ['secret', 'sbom', 'vuln'],
-        outcomes: { secret: 'checked', sbom: null, vuln: null },
-        resolvedChecks: 1,
-        checkedChecks: 1,
+        requestedChecks: ['secret', 'sbom', 'vuln', 'config'],
+        outcomes: { secret: 'checked', sbom: 'checked', vuln: null, config: 'checked' },
+        resolvedChecks: 3,
+        checkedChecks: 3,
       },
     });
-    expect(countCell('Возможные секреты')).toHaveTextContent('Количество неизвестно');
+    for (const label of ['Возможные секреты', 'Состав образа', 'Настройки образа']) {
+      expect(countCell(label)).toHaveTextContent('Отчёт готовится');
+      expect(countCell(label)).not.toHaveTextContent('Количество неизвестно');
+      expect(countCell(label)).toHaveAttribute('data-result', 'unknown');
+    }
+    expect(countCell('Уязвимости пакетов')).toHaveTextContent('Ожидаем результат');
     expect(screen.queryByRole('region', { name: 'Что требует внимания' })).not.toBeInTheDocument();
-    expect(countCell('Возможные секреты')).toHaveAttribute('data-result', 'unknown');
   });
 });

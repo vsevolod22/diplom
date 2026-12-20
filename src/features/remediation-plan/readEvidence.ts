@@ -1,5 +1,6 @@
 import { pinnedTarget, vulnerabilityReportAccessLost } from '@/features/saved-report';
 import { cveMetadataIdentity } from '@/shared/api/scans/cveDbMetadata';
+import { ScanHttpError } from '@/shared/api/scans/httpScanTransport';
 import {
   normalizeReportQuery,
   reportViewIdentity,
@@ -19,11 +20,15 @@ const query = { view: 'report-v1', limit: PAGE_LIMIT } as const;
 
 export type SecretEvidence = { findingId: string | null; rule: string | null; line: number | null };
 export type Evidence<Row> =
-  | { state: 'complete' | 'limited'; total: number; rows: Row[] }
+  | { state: 'complete' | 'limited'; total: number; rows: Row[]; refreshFailed?: boolean }
   | { state: 'unavailable' | 'error' };
 
+export type PlanEvidence = { vuln: Evidence<VulnFinding>; secrets: Evidence<SecretEvidence> };
+
 function assertEvidence(condition: unknown): asserts condition {
-  if (!condition) throw new Error('Несогласованные данные отчёта');
+  if (!condition) {
+    throw new Error('Несогласованные данные отчёта');
+  }
 }
 
 async function readPages<Row extends { findingId: string }>({
@@ -54,6 +59,7 @@ async function readPages<Row extends { findingId: string }>({
     signal.throwIfAborted();
     const { rows: batch, page, nextCursor, identity: stamp } = await read(cursor);
     signal.throwIfAborted();
+
     if (paged) {
       assertEvidence(
         page?.version === 1 &&
@@ -70,6 +76,7 @@ async function readPages<Row extends { findingId: string }>({
       // The demo transport can expose one unfiltered page instead of report-v1.
       assertEvidence(batch.length === total && total <= PAGE_LIMIT && nextCursor === null);
     }
+
     const batchIdentity = JSON.stringify([stamp, reportViewIdentity(page)]);
     identity ??= batchIdentity;
     assertEvidence(identity === batchIdentity);
@@ -78,20 +85,25 @@ async function readPages<Row extends { findingId: string }>({
       ids.add(row.findingId);
       rows.push(row);
     }
+
     if (rows.length === total) {
       assertEvidence(nextCursor === null);
+
       return { state: 'complete', total, rows };
     }
+
     assertEvidence(nextCursor && nextCursor.length <= 512 && !cursors.has(nextCursor));
     cursors.add(nextCursor);
     cursor = nextCursor;
   }
+
   return { state: 'limited', total, rows };
 }
 
 function checkedCount(status: ScanStatus, check: 'vuln' | 'secret') {
   const saved = status.perCheck?.[check];
   const count = saved?.findingCount;
+
   return saved?.check === check &&
     saved.outcome === 'checked' &&
     count != null &&
@@ -107,12 +119,24 @@ async function readVulnerabilities(
   signal: AbortSignal,
 ): Promise<Evidence<VulnFinding>> {
   const total = checkedCount(status, 'vuln');
-  if (total === null) return { state: 'unavailable' };
-  if (total === 0) return { state: 'complete', total, rows: [] };
+
+  if (total === null) {
+    return { state: 'unavailable' };
+  }
+
+  if (total === 0) {
+    return { state: 'complete', total, rows: [] };
+  }
+
   const target = pinnedTarget(status);
   const saved = status.perCheck?.vuln;
-  if (!target || !saved?.checkedAt || !saved.scannerVersion) return { state: 'unavailable' };
+
+  if (!target || !saved?.checkedAt || !saved.scannerVersion) {
+    return { state: 'unavailable' };
+  }
+
   const paged = transport.kind !== 'fixture';
+
   return readPages({
     check: 'vuln',
     total,
@@ -132,6 +156,7 @@ async function readVulnerabilities(
           cveMetadataIdentity(report) === cveMetadataIdentity(saved) &&
           JSON.stringify(report.identifierCounts) === JSON.stringify(status.identifierCounts),
       );
+
       return {
         rows: report.findings,
         page: report.page,
@@ -148,8 +173,15 @@ async function readSecrets(
   signal: AbortSignal,
 ): Promise<Evidence<SecretEvidence>> {
   const total = checkedCount(status, 'secret');
-  if (total === null) return { state: 'unavailable' };
-  if (total === 0) return { state: 'complete', total, rows: [] };
+
+  if (total === null) {
+    return { state: 'unavailable' };
+  }
+
+  if (total === 0) {
+    return { state: 'complete', total, rows: [] };
+  }
+
   const saved = status.perCheck?.secret;
   const paged = transport.kind !== 'fixture';
   const report = await readPages({
@@ -167,6 +199,7 @@ async function readSecrets(
           (saved?.checkedAt === undefined || coverage.checkedAt === saved.checkedAt) &&
           page.findings.every(({ category }) => category === 'secret'),
       );
+
       return {
         rows: page.findings.map(({ findingId, ruleId, line }) => ({ findingId, ruleId, line })),
         page: page.page,
@@ -175,6 +208,7 @@ async function readSecrets(
       };
     },
   });
+
   return {
     ...report,
     rows: report.rows.map(({ findingId, ruleId, line }) => ({
@@ -192,22 +226,41 @@ export async function readRemediationEvidence(
   status: ScanStatus,
   transport: ScanTransport,
   signal: AbortSignal,
-) {
+  previous?: PlanEvidence,
+): Promise<PlanEvidence> {
   const controller = new AbortController();
   const readSignal = AbortSignal.any([signal, controller.signal]);
   const read = async <Row>(
     loader: (status: ScanStatus, transport: ScanTransport, signal: AbortSignal) => Promise<Evidence<Row>>,
+    saved?: Evidence<Row>,
   ): Promise<Evidence<Row>> => {
     try {
       return await loader(status, transport, readSignal);
     } catch (error) {
       readSignal.throwIfAborted();
-      if (vulnerabilityReportAccessLost(error)) throw error;
+
+      if (vulnerabilityReportAccessLost(error)) {
+        throw error;
+      }
+
+      // Only a transient read failure can reuse a verified section of this exact plan.
+      const transient =
+        error instanceof TypeError ||
+        (error instanceof ScanHttpError && (error.status >= 500 || error.status === 429));
+
+      if (transient && saved && 'rows' in saved) {
+        return { ...saved, refreshFailed: true };
+      }
+
       return { state: 'error' } as const;
     }
   };
   try {
-    const [vuln, secrets] = await Promise.all([read(readVulnerabilities), read(readSecrets)]);
+    const [vuln, secrets] = await Promise.all([
+      read(readVulnerabilities, previous?.vuln),
+      read(readSecrets, previous?.secrets),
+    ]);
+
     return { vuln, secrets };
   } finally {
     controller.abort();

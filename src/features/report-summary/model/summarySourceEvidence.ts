@@ -26,6 +26,7 @@ export async function collectSavedSummarySources(
       ...transport,
       async vuln(...args) {
         const page = await transport.vuln(...args);
+
         if (page.outcome === 'checked') {
           for (const row of page.findings) {
             if (
@@ -37,6 +38,7 @@ export async function collectSavedSummarySources(
             }
           }
         }
+
         return page;
       },
     },
@@ -46,14 +48,22 @@ export async function collectSavedSummarySources(
   const verified = verifiedSummarySources(reply, sources);
   for (const source of verified) {
     const row = citedCves.get(source.findingId);
-    if (row && !matchesSummaryCitation(row, source)) citedCves.delete(source.findingId);
+
+    if (row && !matchesSummaryCitation(row, source)) {
+      citedCves.delete(source.findingId);
+    }
   }
+
   return { sources: verified, citedCves };
 }
 
 function matchesSummaryCitation(row: VulnFinding, source: SummarySource) {
-  if (source.check !== 'vuln') return false;
+  if (source.check !== 'vuln') {
+    return false;
+  }
+
   const fact = source.finding;
+
   return (
     !fact ||
     (fact.check === 'vuln' &&

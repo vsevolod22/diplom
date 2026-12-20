@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { sbomRowKey } from '@/features/saved-report/sbom-row';
 import { REPORT_ECOSYSTEMS, reportEcosystem } from '@/shared/api/scans/publicImageProfile';
 import type { SbomReportQuery } from '@/shared/api/scans/reportView';
@@ -30,35 +30,88 @@ export function SbomReportControls({
   const nameId = useId();
   const listId = `${nameId}-suggestions`;
   const listRef = useRef<HTMLUListElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const outsidePress = useRef(false);
   const words = name.toLowerCase().trim().split(/\s+/);
   // report-v1 already bounds the confirmed page to at most 50 rows.
-  const suggestions = !disabled && currentPage ? currentPage.filter(item => {
-    const text = `${item.name} ${item.version}`.toLowerCase();
-    return words.every(word => text.includes(word));
-  }) : [];
+  const suggestions =
+    !disabled && currentPage
+      ? currentPage.filter((item) => {
+          const text = `${item.name} ${item.version}`.toLowerCase();
+
+          return words.every((word) => text.includes(word));
+        })
+      : [];
   const expanded = open && suggestions.length > 0;
   const activeIndex = expanded && highlighted ? suggestions.indexOf(highlighted) : -1;
   const localSelection = selected && currentPage?.includes(selected) ? selected : null;
 
   useLayoutEffect(() => {
     const list = listRef.current;
-    const option = list?.children[activeIndex];
-    if (!list || !option) return;
+
+    if (!list || !expanded) {
+      return;
+    }
+
+    const option = list.children[activeIndex];
+
+    if (!option) {
+      list.scrollTop = 0;
+
+      return;
+    }
+
     const viewportTop = list.getBoundingClientRect().top + list.clientTop;
     const row = option.getBoundingClientRect();
-    if (row.top < viewportTop) list.scrollTop += row.top - viewportTop;
-    else if (row.bottom > viewportTop + list.clientHeight) {
+
+    if (row.top < viewportTop) {
+      list.scrollTop += row.top - viewportTop;
+    } else if (row.bottom > viewportTop + list.clientHeight) {
       list.scrollTop += row.bottom - viewportTop - list.clientHeight;
     }
-  }, [activeIndex, highlighted]);
+  }, [activeIndex, highlighted, name, expanded]);
 
-  function closeSuggestions() {
+  const closeSuggestions = useCallback(() => {
     setOpen(false);
     setHighlighted(null);
-  }
+  }, []);
+
+  // Collapsing the inline results on pointer blur moves the pager before mouseup.
+  // Wait for the click target to be fixed, including a tap's synthesized click.
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const start = (event: PointerEvent) => {
+      outsidePress.current = event.button === 0 && !formRef.current?.contains(event.target as Node);
+    };
+    const finish = () => {
+      if (outsidePress.current) {
+        closeSuggestions();
+      }
+
+      outsidePress.current = false;
+    };
+    document.addEventListener('pointerdown', start, true);
+    document.addEventListener('click', finish, true);
+    document.addEventListener('pointercancel', finish, true);
+    document.addEventListener('keydown', finish, true);
+
+    return () => {
+      outsidePress.current = false;
+      document.removeEventListener('pointerdown', start, true);
+      document.removeEventListener('click', finish, true);
+      document.removeEventListener('pointercancel', finish, true);
+      document.removeEventListener('keydown', finish, true);
+    };
+  }, [open, closeSuggestions]);
 
   function choose(item: SbomComponent) {
-    if (disabled) return;
+    if (disabled) {
+      return;
+    }
+
     setName(item.name);
     setNameError(false);
     setSelected(item);
@@ -66,32 +119,83 @@ export function SbomReportControls({
   }
 
   function handleSearchKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (disabled || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (disabled || event.nativeEvent.isComposing || event.keyCode === 229) {
+      return;
+    }
+
     if (event.key === 'Escape' && open) {
       event.preventDefault();
       event.stopPropagation();
       closeSuggestions();
+
       return;
     }
+
     if (event.key === 'Enter' && activeIndex >= 0) {
       event.preventDefault();
       choose(suggestions[activeIndex]);
+
       return;
     }
-    if ((event.key !== 'ArrowDown' && event.key !== 'ArrowUp') ||
-      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+    if (
+      (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+
     event.preventDefault();
     setOpen(true);
-    if (!suggestions.length) return;
+
+    if (!suggestions.length) {
+      return;
+    }
+
     const last = suggestions.length - 1;
-    const next = event.key === 'ArrowDown'
-      ? (activeIndex === last ? 0 : activeIndex + 1)
-      : (activeIndex <= 0 ? last : activeIndex - 1);
+    const next =
+      event.key === 'ArrowDown'
+        ? activeIndex === last
+          ? 0
+          : activeIndex + 1
+        : activeIndex <= 0
+          ? last
+          : activeIndex - 1;
     setHighlighted(suggestions[next]);
   }
+
   return (
     <>
-      {query.name ? <p className="scan-a1__muted">Применённое название пакета: {query.name}</p> : null}
+      {query.name || query.ecosystem ? (
+        <div className="my-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-[var(--a1-line)] p-3 text-sm">
+          {query.name ? (
+            <span className="wrap-anywhere">Применённое название пакета: {query.name}</span>
+          ) : null}
+          {query.ecosystem ? (
+            <>
+              <span>Тип пакетов: {query.ecosystem}</span>
+              <button
+                type="button"
+                className="scan-a1__link min-h-11"
+                disabled={disabled}
+                onClick={(event) => {
+                  if (event.currentTarget === document.activeElement) {
+                    formRef.current?.closest('details')?.querySelector('summary')?.focus();
+                  }
+
+                  onChange({ ...query, ecosystem: null });
+                }}
+              >
+                Сбросить тип
+              </button>
+            </>
+          ) : null}
+          {!disabled && currentPage?.length === 0 ? <strong>По фильтрам пакеты не найдены.</strong> : null}
+        </div>
+      ) : null}
       <Controls
         label="Пакеты"
         focusQueryKey={JSON.stringify(query)}
@@ -116,19 +220,29 @@ export function SbomReportControls({
           />
         </label>
         <form
+          ref={formRef}
           noValidate
           onBlur={(event) => {
             // Keep the in-flow list in place while focus moves to Search or Reset.
-            if (!event.currentTarget.contains(event.relatedTarget)) closeSuggestions();
+            if (!outsidePress.current && !event.currentTarget.contains(event.relatedTarget)) {
+              closeSuggestions();
+            }
           }}
           onSubmit={(event) => {
             event.preventDefault();
-            if (disabled) return;
-            closeSuggestions();
-            if (name && !REPORT_NAME_PATTERN.test(name)) {
-              setNameError(true);
+
+            if (disabled) {
               return;
             }
+
+            closeSuggestions();
+
+            if (name && !REPORT_NAME_PATTERN.test(name)) {
+              setNameError(true);
+
+              return;
+            }
+
             setNameError(false);
             setSelected(null);
             onChange({ ...query, name: name || null });
@@ -144,11 +258,11 @@ export function SbomReportControls({
               aria-controls={expanded ? listId : undefined}
               aria-activedescendant={activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
               aria-invalid={nameError}
-              aria-describedby={`${nameId}-help${nameError ? ` ${nameId}-error` : ''}`}
+              aria-describedby={nameError ? `${nameId}-error` : undefined}
               autoComplete="off"
               spellCheck={false}
               maxLength={128}
-              onFocus={() => setOpen(true)}
+              onFocus={() => setOpen(!query.name || name !== query.name)}
               onClick={() => setOpen(true)}
               onKeyDown={handleSearchKey}
               onChange={(event) => {
@@ -161,7 +275,9 @@ export function SbomReportControls({
               placeholder="Например, openssl или 3.0"
             />
           </label>
+          {/* An empty search replaces the list immediately, without a fading block above the pager. */}
           <ListboxMotion
+            key={open && !expanded ? 'empty' : 'suggestions'}
             open={expanded}
             id={listId}
             ref={listRef}
@@ -176,7 +292,7 @@ export function SbomReportControls({
                 role="option"
                 aria-selected={index === activeIndex}
                 className="cursor-pointer rounded px-3 py-2 wrap-anywhere hover:underline aria-selected:bg-[var(--a1-accent)] aria-selected:text-[var(--a1-surface)]"
-                onMouseDown={event => event.preventDefault()}
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => choose(item)}
               >
                 <strong>{item.name}</strong> · версия {item.version} · {item.ecosystem}
@@ -184,13 +300,16 @@ export function SbomReportControls({
             ))}
           </ListboxMotion>
           {open && !disabled && !expanded ? (
-            <p role="status">{currentPage
-              ? 'На текущей странице нет совпадений.'
-              : 'Нет загруженной страницы для подсказок.'}</p>
+            <p role="status">
+              {currentPage
+                ? 'На текущей странице нет совпадений.'
+                : 'Нет загруженной страницы для подсказок.'}
+            </p>
           ) : null}
           {localSelection ? (
             <p role="status">
-              Пакет на текущей странице: {localSelection.name} · версия {localSelection.version} · {localSelection.ecosystem}
+              Пакет на текущей странице: {localSelection.name} · версия {localSelection.version} ·{' '}
+              {localSelection.ecosystem}
             </p>
           ) : null}
           {nameError ? (
@@ -206,15 +325,14 @@ export function SbomReportControls({
               setNameError(false);
               setSelected(null);
               closeSuggestions();
-              onChange({ ...query, name: null });
+
+              if (query.name) {
+                onChange({ ...query, name: null });
+              }
             }}
           >
             Сбросить название
           </button>
-          <small id={`${nameId}-help`}>
-            Подсказки ищут по названию и версии на текущей странице. Выбор подставляет название, но не
-            меняет фильтр. «Найти пакет» ищет по названию или его части во всём отчёте с учётом фильтров.
-          </small>
         </form>
       </Controls>
     </>

@@ -23,7 +23,11 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
             <span>01 / УЯЗВИМОСТИ</span>
             <Layers3 size={25} aria-hidden="true" />
           </div>
-          <HomeReveal className="home__feature-art home__feature-art--layers" reducedMotion={reducedMotion} inView>
+          <HomeReveal
+            className="home__feature-art home__feature-art--layers"
+            reducedMotion={reducedMotion}
+            inView
+          >
             <span />
             <span />
             <span />
@@ -31,11 +35,11 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
           <div>
             <h3>
               Уязвимости
-              <br />
-              и исправления.
+              <br />и исправления.
             </h3>
             <p>
-              Сверяем версии пакетов с базой уязвимостей. Если известна версия с исправлением, укажем её рядом с находкой.
+              Сверяем версии пакетов с базой уязвимостей. Если известна версия с исправлением, укажем её рядом
+              с находкой.
             </p>
           </div>
         </article>
@@ -44,7 +48,11 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
             <span>02 / СОСТАВ</span>
             <Fingerprint size={25} aria-hidden="true" />
           </div>
-          <HomeReveal className="home__feature-art home__feature-art--rings" reducedMotion={reducedMotion} inView>
+          <HomeReveal
+            className="home__feature-art home__feature-art--rings"
+            reducedMotion={reducedMotion}
+            inView
+          >
             <span />
             <span />
             <span />
@@ -54,11 +62,11 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
           <div>
             <h3>
               Пакеты
-              <br />
-              и версии.
+              <br />и версии.
             </h3>
             <p>
-              Обновили библиотеку? Найдите её в списке пакетов и сверьте версию с той, которую указали при сборке.
+              Обновили библиотеку? Найдите её в списке пакетов и сверьте версию с той, которую указали при
+              сборке.
             </p>
           </div>
         </article>
@@ -67,7 +75,11 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
             <span>03 / СЕКРЕТЫ</span>
             <ShieldAlert size={25} aria-hidden="true" />
           </div>
-          <HomeReveal className="home__feature-art home__feature-art--signal" reducedMotion={reducedMotion} inView>
+          <HomeReveal
+            className="home__feature-art home__feature-art--signal"
+            reducedMotion={reducedMotion}
+            inView
+          >
             <span>!</span>
             <i />
             <i />
@@ -79,9 +91,7 @@ export function HomePrimer({ reducedMotion }: HomeMotionProps) {
               <br />
               ключи и пароли.
             </h3>
-            <p>
-              Сканер отмечает строки, похожие на ключи или пароли. Сами значения в отчёт не попадают.
-            </p>
+            <p>Сканер отмечает строки, похожие на ключи или пароли. Сами значения в отчёт не попадают.</p>
           </div>
         </HomeMagicCard>
       </div>

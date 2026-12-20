@@ -1,17 +1,13 @@
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import type { TimelineEntry } from '@/features/scan-history/timeline';
+import { formatScanTime, scanImageTagReference } from '@/features/scans/scanDisplay';
 import { stateLabels } from '@/features/scans/scanStateLabels';
+import { useSubmittedImageTag } from '@/features/scans/submittedImageTag';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 
 type CompareHref = (a: string, b: string) => string;
 type TimelineSelection = { repository: string; platform: string };
-
-const utcDate = new Intl.DateTimeFormat('ru-RU', {
-  dateStyle: 'medium',
-  timeStyle: 'medium',
-  timeZone: 'UTC',
-});
 
 function TimelineCompareLink({
   compareHref,
@@ -74,10 +70,14 @@ export function TimelineFilters({
 export function TimelineBuilds({
   entries,
   builds,
+  repository,
+  demo,
   compareHref,
 }: {
   entries: readonly TimelineEntry[];
   builds: number;
+  repository: string;
+  demo: boolean;
   compareHref: CompareHref;
 }) {
   return (
@@ -89,7 +89,7 @@ export function TimelineBuilds({
         </InlineStatus>
       </header>
       <ol className="scan-timeline__entries" role="list" aria-labelledby="scan-timeline-builds">
-        {entries.map(({ scanId, state, digest, date, olderBuild, olderRepeat }) => (
+        {entries.map(({ scanId, state, digest, imageTag, date, olderBuild, olderRepeat }) => (
           <li key={scanId}>
             <div className="scan-timeline__entry-heading">
               <h3>
@@ -103,12 +103,18 @@ export function TimelineBuilds({
               </h3>
               <p>{stateLabels[state]}</p>
             </div>
-            <code className="scan-timeline__digest">{digest}</code>
+            <TimelineImageTarget
+              scanId={scanId}
+              repository={repository}
+              digest={digest}
+              imageTag={imageTag}
+              demo={demo}
+            />
             <p className="scan-timeline__meta">
               {date ? (
                 <>
                   {date.kind === 'created' ? 'Создана: ' : 'Время проверки: '}
-                  <time dateTime={date.iso}>{utcDate.format(new Date(date.iso))} UTC</time>
+                  <time dateTime={date.iso}>{formatScanTime(date.iso)}</time>
                 </>
               ) : (
                 'Дата недоступна'
@@ -141,5 +147,34 @@ export function TimelineBuilds({
         ))}
       </ol>
     </section>
+  );
+}
+
+function TimelineImageTarget({
+  scanId,
+  repository,
+  digest,
+  imageTag,
+  demo,
+}: {
+  scanId: string;
+  repository: string;
+  digest: string;
+  imageTag?: string;
+  demo: boolean;
+}) {
+  const reference = `${repository}@${digest}`;
+  const submitted = useSubmittedImageTag(scanId, reference, demo);
+  const tagged = scanImageTagReference(reference, imageTag) ?? submitted;
+
+  return (
+    <>
+      {tagged ? (
+        <p className="scan-timeline__meta">
+          Исходная цель: <code>{tagged}</code>
+        </p>
+      ) : null}
+      <code className="scan-timeline__digest">{digest}</code>
+    </>
   );
 }

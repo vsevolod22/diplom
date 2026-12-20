@@ -1,11 +1,18 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Check } from 'lucide-react';
+import { toast } from 'sonner';
 
+import { useHistoryVisitKey, useHistoryVisitState } from '@/features/scan-history';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { Button } from '@/shared/ui/actions/Button';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
-import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from '@/features/release-verification/images';
+import {
+  MAX_RELEASE_INPUT_LENGTH,
+  MAX_RELEASE_LINES,
+  parseReleaseImages,
+} from '@/features/release-verification/images';
 import {
   checkImpactTargets,
   impactTargetKey,
@@ -20,6 +27,7 @@ import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
 import { EcosystemSelect } from '@/features/saved-package-lookup/ecosystem-select';
 import { parsePackageQuery, type PackageQuery } from '@/features/saved-package-lookup/query';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
+import { formatScanTime } from '@/features/scans/scanDisplay';
 import './scan-package-impact.css';
 
 type Props = {
@@ -32,6 +40,14 @@ type Props = {
 };
 
 type Area = 'release' | 'history';
+type ImpactDraft = {
+  expanded: boolean;
+  area: Area | null;
+  images: string;
+  ecosystem: string;
+  name: string;
+  version: string;
+};
 type Request = {
   area: Area;
   query: PackageQuery;
@@ -39,13 +55,11 @@ type Request = {
   historySize: number;
   complete: boolean;
 };
+type ReadyFeedback = { kind: 'ready'; request: Request; groups: ImpactGroups };
 type Feedback =
   | { kind: 'invalid'; field: 'area' | 'package' | 'images'; message: string }
-  | ({ request: Request } & (
-      | { kind: 'loading' }
-      | { kind: 'failed'; message: string }
-      | { kind: 'ready'; groups: ImpactGroups }
-    ));
+  | { kind: 'loading'; request: Request }
+  | { kind: 'failed'; request: Request };
 
 const groupTitles: Record<ImpactGroup, string> = {
   found: 'Версия найдена',
@@ -60,37 +74,77 @@ const lineErrors = {
 };
 
 export function ScanPackageImpact(props: Props) {
-  if (!props.transport.capabilities.list) return null;
+  const key = useHistoryVisitKey();
+
+  if (!props.transport.capabilities.list) {
+    return null;
+  }
+
   // Scope identifies both the owner and the session generation. Remount before rendering any new owner's data.
-  return <PackageImpactSession key={JSON.stringify([props.demo, props.scope])} {...props} />;
+  return <PackageImpactSession key={JSON.stringify([props.demo, props.scope, key])} {...props} />;
 }
 
-function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin }: Props) {
+function PackageImpactSession({ scans, complete, transport, scope, demo, onSaveBulletin }: Props) {
   const id = useId();
-  const [area, setArea] = useState<Area | null>(null);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [draft, setDraft] = useHistoryVisitState<ImpactDraft>(scope, 'impact-draft', {
+    expanded: true,
+    area: null,
+    images: '',
+    ecosystem: '',
+    name: '',
+    version: '',
+  });
+  const { expanded, area } = draft;
+  const [lastResult, setLastResult] = useHistoryVisitState<ReadyFeedback | null>(
+    scope,
+    'impact-result',
+    null,
+  );
+  const [transient, setFeedback] = useState<Feedback | null>(null);
+  const feedback = transient ?? lastResult;
   const pending = useRef<AbortController | null>(null);
+  const imageField = useRef<HTMLTextAreaElement>(null);
+  const previousTransport = useRef(transport);
   const history = useMemo(() => indexImpactHistory(area ? scans : []), [area, scans]);
 
   useLayoutEffect(() => {
-    setFeedback(null);
+    if (previousTransport.current !== transport) {
+      previousTransport.current = transport;
+      setFeedback(null);
+      setLastResult(null);
+    }
+
     return () => {
       pending.current?.abort();
       pending.current = null;
     };
-  }, [transport]);
+  }, [setLastResult, transport]);
 
   function clear() {
     pending.current?.abort();
     pending.current = null;
     setFeedback(null);
+    setLastResult(null);
+  }
+
+  function editDraft(changes: Partial<ImpactDraft>) {
+    setDraft((current) => ({ ...current, ...changes }));
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current) return;
+
+    if (pending.current) {
+      return;
+    }
+
     if (!area) {
-      setFeedback({ kind: 'invalid', field: 'area', message: 'Выберите область поиска.' });
+      setFeedback({
+        kind: 'invalid',
+        field: 'area',
+        message: 'Выберите область поиска: отметьте один из двух вариантов.',
+      });
+
       return;
     }
 
@@ -100,6 +154,7 @@ function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin
       String(form.get('name') ?? ''),
       String(form.get('version') ?? ''),
     );
+
     if (!query) {
       setFeedback({
         kind: 'invalid',
@@ -107,13 +162,26 @@ function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin
         message:
           'Выберите экосистему и укажите имя (до 128 символов) и точную версию (до 80) без внутренних пробелов.',
       });
+
       return;
     }
 
     let targets: ImpactTarget[];
+
     if (area === 'release') {
       const parsed = parseReleaseImages(String(form.get('images') ?? ''));
-      const invalidImages = (message: string) => setFeedback({ kind: 'invalid', field: 'images', message });
+      const invalidImages = (message: string) => {
+        const field = imageField.current;
+        const group = field?.closest('details');
+
+        if (group) {
+          group.open = true;
+        }
+
+        setFeedback({ kind: 'invalid', field: 'images', message });
+        field?.focus();
+      };
+
       if (parsed.kind !== 'lines') {
         invalidImages(
           {
@@ -122,8 +190,10 @@ function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin
             'too-many-lines': `Оставьте не больше ${MAX_RELEASE_LINES} непустых строк.`,
           }[parsed.kind],
         );
+
         return;
       }
+
       targets = [];
       const errors: string[] = [];
       for (const line of parsed.lines) {
@@ -131,12 +201,15 @@ function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin
           errors.push(`Строка ${line.line}: ${lineErrors[line.reason]}.`);
           continue;
         }
+
         const { image, platform } = line;
         const match = history.get(impactTargetKey(line));
         targets.push({ image, platform, line: line.line, scanId: match?.scanId, hasHistory: Boolean(match) });
       }
+
       if (errors.length) {
         invalidImages(`Исправьте весь список. ${errors.join(' ')}`);
+
         return;
       }
     } else {
@@ -146,21 +219,32 @@ function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin
     const request: Request = { area, query, targets, historySize: history.size, complete };
     const controller = new AbortController();
     pending.current = controller;
+    setLastResult(null);
     setFeedback({ kind: 'loading', request });
     try {
       const groups = await checkImpactTargets(transport, targets, query, controller.signal);
-      if (!controller.signal.aborted) setFeedback({ kind: 'ready', request, groups });
+
+      if (!controller.signal.aborted) {
+        setLastResult({ kind: 'ready', request, groups });
+        setFeedback(null);
+      }
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        return;
+      }
+
       const message =
         error instanceof ScanAccessError
           ? error.status === 401
             ? 'Сессия больше не действует. Войдите заново, чтобы проверить пакет.'
             : 'Нет доступа к сохранённым отчётам. Результаты не показаны.'
           : 'Не удалось проверить сохранённые отчёты. Попробуйте ещё раз.';
-      setFeedback({ kind: 'failed', request, message });
+      setFeedback({ kind: 'failed', request });
+      toast.error(message);
     } finally {
-      if (pending.current === controller) pending.current = null;
+      if (pending.current === controller) {
+        pending.current = null;
+      }
     }
   }
 
@@ -168,12 +252,48 @@ function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin
   const error = feedback?.kind === 'invalid' ? feedback : null;
   const loading = feedback?.kind === 'loading';
   const errorId = `${id}-error`;
-  const historySize = request?.historySize ?? history.size;
+  const historySize = history.size;
+  const currentKeys = area === 'history' ? Array.from(history.keys()).slice(0, PACKAGE_LOOKUP_LIMIT) : null;
+  const stale =
+    feedback?.kind === 'ready' &&
+    (feedback.request.complete !== complete ||
+      feedback.request.historySize !== historySize ||
+      feedback.request.targets.some((target, index) => {
+        const key = impactTargetKey(target);
+
+        if (currentKeys && currentKeys[index] !== key) {
+          return true;
+        }
+
+        const current = history.get(key);
+
+        return current?.scanId !== target.scanId || Boolean(current) !== target.hasHistory;
+      }));
+  const included = new Set(draft.images.split('\n').map((line) => line.trim().replace(/[ \t]+/g, ' ')));
   const releaseDraft = request?.area === 'release' ? request : null;
+  const historyLabel = demo ? 'Учебный набор' : 'Загруженная история';
+  const knownImages =
+    area === 'release' ? [...history.values()].filter(({ scanId }) => scanId !== undefined).slice(0, 5) : [];
 
   return (
-    <details className="scan-package-impact">
-      <summary>Проверить пакет в образах</summary>
+    <details
+      className="scan-package-impact"
+      open={expanded}
+      onToggle={(event) => {
+        if (event.currentTarget.open !== expanded) {
+          editDraft({ expanded: event.currentTarget.open });
+        }
+      }}
+    >
+      <summary
+        role="button"
+        aria-expanded={expanded}
+        aria-label="Проверить пакет в образах"
+        aria-describedby={`${id}-purpose`}
+      >
+        Проверить пакет в образах
+        <small id={`${id}-purpose`}>Найти точную версию в сохранённом составе образов (SBOM).</small>
+      </summary>
       <form
         aria-label="Проверить пакет в образах"
         autoComplete="off"
@@ -181,90 +301,141 @@ function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin
         onChange={clear}
         onSubmit={submit}
       >
-        <p className="scan-package-impact__hint">
-          Поиск по сохранённым SBOM из вашей загруженной истории. Новые проверки не запускаются, обращения к
-          реестру нет.
-        </p>
-        <fieldset aria-describedby={error?.field === 'area' ? errorId : undefined}>
-          <legend>Область поиска</legend>
+        <fieldset
+          className="scan-package-impact__area"
+          aria-invalid={error?.field === 'area' || undefined}
+          aria-describedby={`${id}-area-hint${error?.field === 'area' ? ` ${errorId}` : ''}`}
+        >
+          <legend>
+            Область поиска <span className="scan-package-impact__required">(обязательно)</span>
+          </legend>
+          <p id={`${id}-area-hint`} className="sr-only">
+            Выберите один из двух источников: «Состав релиза» или «{historyLabel}».
+          </p>
           <div className="scan-package-impact__options">
-            <label>
+            <label className="scan-package-impact__option">
               <input
                 type="radio"
                 name="area"
                 value="release"
                 required
+                aria-labelledby={`${id}-area-release`}
                 checked={area === 'release'}
-                onChange={() => setArea('release')}
+                onChange={() => editDraft({ area: 'release' })}
               />
-              Состав релиза
+              <span className="scan-package-impact__option-text">
+                <strong id={`${id}-area-release`} className="scan-package-impact__option-title">
+                  Состав релиза
+                </strong>
+                <span className="scan-package-impact__option-note">
+                  Проверить перечисленные образы и платформы
+                </span>
+              </span>
             </label>
-            <label>
+            <label className="scan-package-impact__option">
               <input
                 type="radio"
                 name="area"
                 value="history"
                 required
+                aria-labelledby={`${id}-area-history`}
+                aria-describedby={demo ? `${id}-demo-images` : undefined}
                 checked={area === 'history'}
-                onChange={() => setArea('history')}
+                onChange={() => editDraft({ area: 'history' })}
               />
-              Загруженная история
+              <span className="scan-package-impact__option-text">
+                <strong id={`${id}-area-history`} className="scan-package-impact__option-title">
+                  {historyLabel}
+                </strong>
+                <span
+                  className="scan-package-impact__option-note"
+                  id={demo ? `${id}-demo-images` : undefined}
+                >
+                  {demo ? 'Две сборки example/compare-demo' : 'Проверить образы из сохранённых отчётов'}
+                </span>
+              </span>
             </label>
           </div>
           {error?.field === 'area' ? (
-            <p id={errorId} role="alert">
+            <p id={errorId} className="scan-package-impact__error" role="alert">
               {error.message}
             </p>
           ) : null}
         </fieldset>
         {area === 'release' ? (
-          <div className="scan-package-impact__release">
-            <label className="scan-package-impact__field" htmlFor={`${id}-images`}>
-              Образы и платформы
-            </label>
-            <p id={`${id}-format`} className="scan-package-impact__hint">
-              Только перечисленные цели, по одной паре на строку:{' '}
-              <code>registry-1.docker.io/namespace/image@sha256:… linux/amd64</code>. Вместо многоточия — 64
-              строчных символа SHA-256. До {MAX_RELEASE_LINES} непустых строк и {MAX_RELEASE_INPUT_LENGTH}{' '}
-              символов.
-            </p>
-            <textarea
-              id={`${id}-images`}
-              name="images"
-              rows={4}
-              required
-              // Keep one overflow character so a clipped paste cannot be accepted as a valid batch.
-              maxLength={MAX_RELEASE_INPUT_LENGTH + 1}
-              autoCapitalize="none"
-              spellCheck={false}
-              aria-invalid={error?.field === 'images' || undefined}
-              aria-describedby={error?.field === 'images' ? `${id}-format ${errorId}` : `${id}-format`}
-            />
-            {error?.field === 'images' ? (
-              <p id={errorId} role="alert">
-                {error.message}
+          <details open={!releaseDraft} className="scan-package-impact__targets">
+            <summary>
+              {releaseDraft
+                ? `Образы и платформы: ${releaseDraft.targets.length} · Изменить`
+                : 'Образы и платформы'}
+            </summary>
+            <div className="scan-package-impact__release">
+              <label className="sr-only" htmlFor={`${id}-images`}>
+                Образы и платформы
+              </label>
+              <p id={`${id}-format`} className="scan-package-impact__hint">
+                По одному образу с digest и платформой на строку. До {MAX_RELEASE_LINES} строк,{' '}
+                {MAX_RELEASE_INPUT_LENGTH} символов.
               </p>
-            ) : null}
-          </div>
+              {knownImages.length ? (
+                <details className="scan-package-impact__examples">
+                  <summary>{demo ? 'Добавить из учебного набора' : 'Добавить из истории'}</summary>
+                  <ul>
+                    {knownImages.map(({ image, platform }) => (
+                      <li key={`${image} ${platform}`}>
+                        <button
+                          type="button"
+                          className="py-2 text-left underline underline-offset-4"
+                          title={`${image} ${platform}`}
+                          disabled={included.has(`${image} ${platform}`)}
+                          onClick={() => {
+                            clear();
+                            editDraft({
+                              images: [draft.images.trimEnd(), `${image} ${platform}`]
+                                .filter(Boolean)
+                                .join('\n'),
+                            });
+                          }}
+                        >
+                          {included.has(`${image} ${platform}`) ? (
+                            <Check size={16} aria-hidden="true" />
+                          ) : null}
+                          <span>
+                            {shortImage(image)} · {platform}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+              <textarea
+                ref={imageField}
+                id={`${id}-images`}
+                name="images"
+                value={draft.images}
+                onChange={(event) => editDraft({ images: event.currentTarget.value })}
+                rows={3}
+                placeholder="registry-1.docker.io/namespace/image@sha256:… linux/amd64"
+                required
+                // Keep one overflow character so a clipped paste cannot be accepted as a valid batch.
+                maxLength={MAX_RELEASE_INPUT_LENGTH + 1}
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-invalid={error?.field === 'images' || undefined}
+                aria-describedby={error?.field === 'images' ? `${id}-format ${errorId}` : `${id}-format`}
+              />
+              {error?.field === 'images' ? (
+                <p id={errorId} className="scan-package-impact__error" role="alert">
+                  {error.message}
+                </p>
+              ) : null}
+            </div>
+          </details>
         ) : null}
         {area === 'history' ? (
-          <p className="scan-package-impact__hint">
-            Выборка: {Math.min(historySize, PACKAGE_LOOKUP_LIMIT)} из {historySize} уникальных закреплённых
-            пар «образ + платформа»; лимит — {PACKAGE_LOOKUP_LIMIT}.
-            {historySize > PACKAGE_LOOKUP_LIMIT ? ' Часть пар не входит в выборку из-за лимита.' : null}{' '}
-            Записи без точного digest и платформы не учитываются.
-          </p>
-        ) : null}
-        {area ? (
-          <p className="scan-package-impact__hint">
-            {(request?.complete ?? complete)
-              ? null
-              : 'История загружена не полностью. Другие страницы не запрашиваются. '}
-            Для каждой цели используется последняя терминальная запись из загруженных страниц, без подстановки
-            более ранних отчётов.
-            {request
-              ? ' Область зафиксирована на момент запуска; чтобы учесть изменения в истории, повторите поиск.'
-              : null}
+          <p className="scan-package-impact__hint scan-package-impact__selection">
+            Образы и платформы: {Math.min(historySize, PACKAGE_LOOKUP_LIMIT)} из {historySize}.
           </p>
         ) : null}
         <fieldset aria-describedby={error?.field === 'package' ? errorId : undefined}>
@@ -272,23 +443,55 @@ function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin
           <div className="scan-package-impact__fields">
             <label className="scan-package-impact__field">
               Экосистема
-              <EcosystemSelect placeholder="Выберите" />
+              <EcosystemSelect
+                placeholder="Выберите"
+                value={draft.ecosystem}
+                onChange={(ecosystem) => editDraft({ ecosystem })}
+              />
             </label>
             <label className="scan-package-impact__field">
               Имя пакета
-              <input name="name" required spellCheck={false} autoCapitalize="none" />
+              <input
+                name="name"
+                value={draft.name}
+                onChange={(event) => editDraft({ name: event.currentTarget.value })}
+                required
+                spellCheck={false}
+                autoCapitalize="none"
+              />
             </label>
             <label className="scan-package-impact__field">
               Точная версия
-              <input name="version" required spellCheck={false} autoCapitalize="none" />
+              <input
+                name="version"
+                value={draft.version}
+                onChange={(event) => editDraft({ version: event.currentTarget.value })}
+                required
+                spellCheck={false}
+                autoCapitalize="none"
+              />
             </label>
           </div>
           {error?.field === 'package' ? (
-            <p id={errorId} role="alert">
+            <p id={errorId} className="scan-package-impact__error" role="alert">
               {error.message}
             </p>
           ) : null}
+          <p className="scan-package-impact__hint">
+            {demo ? (
+              <>
+                Пример: <code>npm</code> · <code>example-web</code> · <code>1.0.0</code>
+              </>
+            ) : (
+              <>
+                Пример для Alpine: <code>apk</code> · <code>busybox</code> · <code>1.36.1-r29</code>
+              </>
+            )}
+          </p>
         </fieldset>
+        {area && !complete ? (
+          <p className="scan-package-impact__hint">История загружена не полностью.</p>
+        ) : null}
         <div className="scan-package-impact__actions">
           <Button type="submit" variant="secondary" aria-disabled={loading || undefined}>
             Проверить пакет
@@ -296,7 +499,7 @@ function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin
           {releaseDraft && onSaveBulletin ? (
             <Button
               type="button"
-              variant="ghost"
+              variant="secondary"
               onClick={() =>
                 onSaveBulletin({
                   query: { ...releaseDraft.query },
@@ -310,13 +513,14 @@ function PackageImpactSession({ scans, complete, transport, demo, onSaveBulletin
         </div>
         <InlineStatus className="scan-package-impact__status">
           {loading ? 'Читаем сохранённые SBOM…' : null}
-          {feedback?.kind === 'ready'
-            ? feedback.request.targets.length
-              ? `Версия найдена: ${feedback.groups.found.length}. Не найдена в проверенном SBOM: ${feedback.groups.absent.length}. Нет достоверного SBOM: ${feedback.groups.unavailable.length}.`
-              : 'В загруженной истории нет закреплённых пар для проверки. Поиск по SBOM не выполнялся.'
-            : null}
+          {stale
+            ? 'История изменилась. Ниже прошлый результат. Нажмите «Проверить пакет» ещё раз.'
+            : feedback?.kind === 'ready'
+              ? feedback.request.targets.length
+                ? `Проверено SBOM: ${feedback.groups.found.length + feedback.groups.absent.length} из ${feedback.request.targets.length}.`
+                : 'В загруженной истории нет закреплённых пар для проверки. Поиск по SBOM не выполнялся.'
+              : null}
         </InlineStatus>
-        {feedback?.kind === 'failed' ? <p role="alert">{feedback.message}</p> : null}
       </form>
       {feedback?.kind === 'ready' && feedback.request.targets.length > 0 ? (
         <ImpactResults groups={feedback.groups} query={feedback.request.query} demo={demo} />
@@ -335,6 +539,7 @@ function ImpactResults({
   demo: boolean;
 }) {
   const id = useId();
+
   return (
     <section className="scan-package-impact__results" aria-labelledby={id}>
       <h2 id={id}>Результаты поиска пакета</h2>
@@ -345,19 +550,17 @@ function ImpactResults({
         </code>
         .
       </p>
-      <p className="scan-package-impact__hint">
-        Вывод относится только к проверенным SBOM. Пробел в данных не означает, что пакета нет.
-      </p>
-      {groupOrder.map((group) => (
-        <section
-          key={group}
-          className={`scan-package-impact__group scan-package-impact__group--${group}`}
-          aria-labelledby={`${id}-${group}`}
-        >
-          <h3 id={`${id}-${group}`}>
-            {groupTitles[group]} ({groups[group].length})
-          </h3>
-          {groups[group].length ? (
+      {groupOrder
+        .filter((group) => groups[group].length > 0)
+        .map((group) => (
+          <section
+            key={group}
+            className={`scan-package-impact__group scan-package-impact__group--${group}`}
+            aria-labelledby={`${id}-${group}`}
+          >
+            <h3 id={`${id}-${group}`}>
+              {groupTitles[group]} ({groups[group].length})
+            </h3>
             <ul className="scan-package-impact__rows">
               {groups[group].map((row) => (
                 <ImpactResultRow
@@ -369,13 +572,16 @@ function ImpactResults({
                 />
               ))}
             </ul>
-          ) : (
-            <p className="scan-package-impact__hint">Нет целей в этой группе.</p>
-          )}
-        </section>
-      ))}
+          </section>
+        ))}
     </section>
   );
+}
+
+function shortImage(image: string) {
+  return image
+    .replace(/^registry-1\.docker\.io\//, '')
+    .replace(/@sha256:([a-f0-9]{10})[a-f0-9]{54}$/, ' · $1…');
 }
 
 function ImpactResultRow({
@@ -394,18 +600,23 @@ function ImpactResultRow({
   const report =
     canLink && target.scanId ? `${demo ? '/demo' : ''}/scans/${encodeURIComponent(target.scanId)}` : null;
   const versions = lookup?.kind === 'verified' ? lookup.versions : [];
+
   return (
     <li>
       <p id={id}>
         {target.line !== undefined ? `Строка ${target.line}: ` : null}
-        <code>{target.image}</code> <code>{target.platform}</code>
+        <code title={target.image}>{shortImage(target.image)}</code> <code>{target.platform}</code>
       </p>
-      {checkedAt && Number.isFinite(Date.parse(checkedAt)) ? (
-        <p>
-          Дата SBOM: <time dateTime={checkedAt}>{checkedAt}</time>.
-        </p>
-      ) : null}
-      {group === 'unavailable' ? <p>{unavailableReason(row)}</p> : null}
+      <p>
+        Дата SBOM:{' '}
+        {checkedAt && Number.isFinite(Date.parse(checkedAt)) ? (
+          <time dateTime={checkedAt}>{formatScanTime(checkedAt)}</time>
+        ) : (
+          'недоступна'
+        )}
+        .
+      </p>
+      {group === 'unavailable' ? <p>{unavailableReason(row, demo)}</p> : null}
       {versions.length > 0 && report ? (
         <>
           <p>Найденные версии:</p>
@@ -435,13 +646,21 @@ function ImpactResultRow({
   );
 }
 
-function unavailableReason({ target, lookup, canLink }: ImpactRow) {
+function unavailableReason({ target, lookup, canLink }: ImpactRow, demo: boolean) {
   if (!lookup) {
+    if (demo && !target.hasHistory) {
+      return 'В учебном наборе нет этой сборки для указанной платформы.';
+    }
+
     return target.hasHistory
       ? 'Для этой цели в загруженной истории есть только незавершённые проверки.'
       : 'В загруженной истории нет записи с этим образом, digest и платформой.';
   }
-  if (lookup.kind === 'verified') return null;
+
+  if (lookup.kind === 'verified') {
+    return null;
+  }
+
   switch (lookup.reason) {
     case 'not-found':
       return 'Выбранная запись недоступна.';

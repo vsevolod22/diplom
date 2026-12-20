@@ -70,8 +70,15 @@ class PublicLlmProvisionTests(unittest.TestCase):
             initializer.initialize(self.volume, io.BytesIO(KEY))
 
     def test_initializer_rejects_malformed_unbounded_input_and_nonempty_destination(self):
-        for content in (KEY[:-1], KEY + b"\n", KEY + b"EXTRA", b"OPENROUTER_API_KEY=" + KEY,
-                        KEY[:-1] + b"\r\n", b"x" * 514, b"a" * 16 + b"\x00\n"):
+        for content in (
+            KEY[:-1],
+            KEY + b"\n",
+            KEY + b"EXTRA",
+            b"OPENROUTER_API_KEY=" + KEY,
+            KEY[:-1] + b"\r\n",
+            b"x" * 514,
+            b"a" * 16 + b"\x00\n",
+        ):
             with self.assertRaises(ValueError):
                 initializer.initialize(self.volume, io.BytesIO(content))
             self.assertEqual(list(self.volume.iterdir()), [])
@@ -94,8 +101,17 @@ class PublicLlmProvisionTests(unittest.TestCase):
         self.assertNotIn("--volumes-from", wire)
         for command in plan:
             self.assertEqual(command[:3], ["docker", "--context", "desktop-linux"])
-        for flag in ("--network=none", "--pull=never", "--read-only", "--user=0:0", "--cap-drop=ALL",
-                     "--cap-add=CHOWN", "--log-driver=none", "--interactive", "--ulimit=core=0:0"):
+        for flag in (
+            "--network=none",
+            "--pull=never",
+            "--read-only",
+            "--user=0:0",
+            "--cap-drop=ALL",
+            "--cap-add=CHOWN",
+            "--log-driver=none",
+            "--interactive",
+            "--ulimit=core=0:0",
+        ):
             self.assertIn(flag, plan[2])
         self.assertEqual(plan[2][-6:], [IMAGE, "-I", "-S", "-B", "/public-llm-key-init.py", "--initialize"])
         for image in ("python:latest", IMAGE + "extra", "--privileged", KEY.decode().strip()):
@@ -122,7 +138,10 @@ class PublicLlmProvisionTests(unittest.TestCase):
                     self.assertEqual(source.read(), KEY)
             return subprocess.CompletedProcess(command, 0, stdout=b"")
 
-        with mock.patch.object(helper.config, "state_path", return_value=self.state), mock.patch.object(helper.resource, "setrlimit"):
+        with (
+            mock.patch.object(helper.config, "state_path", return_value=self.state),
+            mock.patch.object(helper.resource, "setrlimit"),
+        ):
             volume = helper.provision(IMAGE, run=fake_run)
             receipt = json.loads((self.state / helper.RECEIPT).read_text())
             self.assertEqual(receipt["volume"], volume)
@@ -137,7 +156,10 @@ class PublicLlmProvisionTests(unittest.TestCase):
 
     def test_missing_unsafe_or_aliased_source_refuses_before_docker(self):
         fake = mock.Mock()
-        with mock.patch.object(helper.config, "state_path", return_value=self.state), mock.patch.object(helper.resource, "setrlimit"):
+        with (
+            mock.patch.object(helper.config, "state_path", return_value=self.state),
+            mock.patch.object(helper.resource, "setrlimit"),
+        ):
             with self.assertRaises(helper.config.Refusal):
                 helper.provision(IMAGE, run=fake)
             self.install_source()
@@ -162,21 +184,42 @@ class PublicLlmProvisionTests(unittest.TestCase):
                     raise subprocess.CalledProcessError(1, command, output=KEY, stderr=KEY)
                 return subprocess.CompletedProcess(command, 0, stdout=KEY if failure == "collision" else b"")
 
-            with mock.patch.object(helper.config, "state_path", return_value=self.state), mock.patch.object(helper.resource, "setrlimit"):
+            with (
+                mock.patch.object(helper.config, "state_path", return_value=self.state),
+                mock.patch.object(helper.resource, "setrlimit"),
+            ):
                 with self.assertRaises(Exception):
                     helper.provision(IMAGE, run=fake_run)
             self.assertFalse((self.state / helper.RECEIPT).exists())
             self.assertEqual(len(calls), 1 if failure == "collision" else 3)
 
     def test_plan_and_argument_errors_never_read_key_spawn_docker_or_echo_credentials(self):
-        for args, expected in ((["--plan", "--image", IMAGE], 0), (["--provision", "--image", KEY.decode().strip()], 1),
-                               (["--plan", "--image", IMAGE, "--key", KEY.decode().strip()], 1)):
+        for args, expected in (
+            (["--plan", "--image", IMAGE], 0),
+            (["--provision", "--image", KEY.decode().strip()], 1),
+            (["--plan", "--image", IMAGE, "--key", KEY.decode().strip()], 1),
+        ):
             stdout, stderr = io.StringIO(), io.StringIO()
-            with mock.patch.object(helper.sys, "argv", ["helper", *args]), mock.patch.object(helper.config, "open_state", side_effect=AssertionError()), mock.patch.object(helper.subprocess, "run", side_effect=AssertionError()), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            with (
+                mock.patch.object(helper.sys, "argv", ["helper", *args]),
+                mock.patch.object(helper.config, "open_state", side_effect=AssertionError()),
+                mock.patch.object(helper.subprocess, "run", side_effect=AssertionError()),
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(stderr),
+            ):
                 self.assertEqual(helper.main(), expected)
             self.assertNotIn(KEY.decode().strip(), stdout.getvalue() + stderr.getvalue())
         stdout, stderr = io.StringIO(), io.StringIO()
-        with mock.patch.object(helper.sys, "argv", ["helper", "--provision", "--image", IMAGE]), mock.patch.object(helper, "provision", side_effect=subprocess.CalledProcessError(1, "private", output=KEY, stderr=KEY)), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        with (
+            mock.patch.object(helper.sys, "argv", ["helper", "--provision", "--image", IMAGE]),
+            mock.patch.object(
+                helper,
+                "provision",
+                side_effect=subprocess.CalledProcessError(1, "private", output=KEY, stderr=KEY),
+            ),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
             self.assertEqual(helper.main(), 1)
         self.assertNotIn(KEY.decode().strip(), stdout.getvalue() + stderr.getvalue())
 

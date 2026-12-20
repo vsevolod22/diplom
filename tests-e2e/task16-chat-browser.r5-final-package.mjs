@@ -5,39 +5,61 @@ import assert from 'node:assert/strict';
 // Packaging only: no Vite, browser, HTTP, backend or provider imports/execution.
 const output = 'test-results/task16-chat-browser-r5-final';
 const reportPath = 'tests-e2e/task16-chat-browser.r5-final-review.md';
-const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 async function identity(path) {
   const bytes = await readFile(path);
+
   return [path, bytes.length, sha(bytes)];
 }
+
 const evidence = JSON.parse(await readFile(`${output}/results.json`, 'utf8'));
 const manager = JSON.parse(await readFile(`${output}/manager.json`, 'utf8'));
 const requests = JSON.parse(await readFile(`${output}/requests.json`, 'utf8'));
 const preflight = JSON.parse(await readFile(`${output}/preflight.json`, 'utf8'));
 const browserManifest = JSON.parse(await readFile(`${output}/manifest.json`, 'utf8'));
 assert.equal(evidence.status, 'passed');
-assert.equal(manager.code, 0); assert.equal(manager.timedOut, false);
+assert.equal(manager.code, 0);
+assert.equal(manager.timedOut, false);
 assert.equal(evidence.results.length, 3);
-assert(evidence.results.every(result => result.status === 'passed'));
+assert(evidence.results.every((result) => result.status === 'passed'));
 assert.equal(evidence.candidate.beforeAfterMatch, true);
 assert.deepEqual(evidence.observedBefore, evidence.observedAfter);
 assert.equal(preflight.status, 'passed');
-assert.equal(evidence.cleanup.browserClosed && evidence.cleanup.serverClosed && evidence.cleanup.listenerClosed && manager.listener.closed, true);
-assert.deepEqual(evidence.egress, []); assert.deepEqual(evidence.errors, []);
-const posts = requests.filter(request => request.method === 'POST');
-assert.deepEqual(posts.map(request => [request.owner, request.fixtureMode, request.frameTypes]), [
-  ['A', 'success', ['usage', 'citation', 'delta', 'done']], ['A', 'held-unavailable', ['error']], ['B', 'unavailable', ['error']],
-]);
-for (const file of browserManifest.files) assert.deepEqual(await identity(file.path), [file.path, file.bytes, file.sha256]);
+assert.equal(
+  evidence.cleanup.browserClosed &&
+    evidence.cleanup.serverClosed &&
+    evidence.cleanup.listenerClosed &&
+    manager.listener.closed,
+  true,
+);
+assert.deepEqual(evidence.egress, []);
+assert.deepEqual(evidence.errors, []);
+const posts = requests.filter((request) => request.method === 'POST');
+assert.deepEqual(
+  posts.map((request) => [request.owner, request.fixtureMode, request.frameTypes]),
+  [
+    ['A', 'success', ['usage', 'citation', 'delta', 'done']],
+    ['A', 'held-unavailable', ['error']],
+    ['B', 'unavailable', ['error']],
+  ],
+);
+for (const file of browserManifest.files) {
+  assert.deepEqual(await identity(file.path), [file.path, file.bytes, file.sha256]);
+}
 const candidate = JSON.parse(await readFile('docs/task16-chat-manifest.json', 'utf8'));
 assert.equal(sha(await readFile('docs/task16-chat-manifest.json')), evidence.candidate.sha256);
-for (const file of [...candidate.files, ...candidate.supplemental]) assert.deepEqual(await identity(file.path), [file.path, file.bytes, file.sha256]);
+for (const file of [...candidate.files, ...candidate.supplemental]) {
+  assert.deepEqual(await identity(file.path), [file.path, file.bytes, file.sha256]);
+}
 const unavailableWire = await readFile(`${output}/wire-3.ndjson`, 'utf8');
 assert.equal(unavailableWire.split('\n').length, 2);
 const terminal = JSON.parse(unavailableWire);
-assert.equal(terminal.type, 'error'); assert.equal(terminal.seq, 0); assert.equal(terminal.receipt, 'unavailable');
-assert(!['usage', 'text', 'reply', 'source'].some(key => key in terminal));
-const copy = evidence.results[0], failed = evidence.results[2];
+assert.equal(terminal.type, 'error');
+assert.equal(terminal.seq, 0);
+assert.equal(terminal.receipt, 'unavailable');
+assert(!['usage', 'text', 'reply', 'source'].some((key) => key in terminal));
+const copy = evidence.results[0],
+  failed = evidence.results[2];
 const report = `# TASK16 — fresh current R5 targeted375 supplemental
 
 ## Verdict and exact scope
@@ -58,7 +80,7 @@ Own failed fixture in278 shortened localRetention; preserved278/279 and old outp
 
 ## Exactly one bounded browser execution
 Command: node tests-e2e/task16-chat-browser.r5-final-managed.mjs
-Terminal timeout38000ms; manager fixed31000ms deadline, child watchdog27000ms/hardstop30000ms. Exit0; child ${evidence.durationMs}ms, manager ${manager.durationMs}ms, timeoutfalse. Three standalone scenario groups, not a fabricated framework test count. Two new PNGs, one ARIA snapshot only. Requests: ${requests.filter(r => r.method === 'GET').length} GET / ${posts.length} POST: A success for real copy; A held unavailable error for one account fence; B unavailable error final. No automatic retry observed.
+Terminal timeout38000ms; manager fixed31000ms deadline, child watchdog27000ms/hardstop30000ms. Exit0; child ${evidence.durationMs}ms, manager ${manager.durationMs}ms, timeoutfalse. Three standalone scenario groups, not a fabricated framework test count. Two new PNGs, one ARIA snapshot only. Requests: ${requests.filter((r) => r.method === 'GET').length} GET / ${posts.length} POST: A success for real copy; A held unavailable error for one account fence; B unavailable error final. No automatic retry observed.
 
 1. **C16-BROWSER-01 LOW resolved in measured current375 copy feedback.** Explicit DOM space, visible “Скопировать код Скопировано”; measured horizontal gap ${copy.geometry.gap}px. Real focus/Enter/Clipboard read exact echo synthetic-only + LF; button stays focused. Screenshot inspected, status distinct and focus outline visible. No copied-text/runtime source changes by reviewer.
 2. **One stale-account fence PASS.** Hold entire current codec error-only terminal, confirm aria-busy=true, change synthetic cookie A→B plus actual transitionScanSession observable injection. Old error released after scope change: no alert, article or old consent published; findings/coverage unchanged. Explicit reload recovers actual auth query/transport. This is NOT actual backend login integration and not a fresh scan-switch/cancel matrix.
@@ -84,12 +106,40 @@ Ignored output: test-results/task16-chat-browser-r5-final/{results.json,prefligh
 Supplemental exact compact manifest uses file tuples [path, bytes, SHA256], includes current candidate26, extra observed code/config/scripts, raw browser/preflight/wires/ARIA/cleanup/two PNGs, this report and packaging script; self excluded. All listed identities verified after run; screenshots/results confirmed gitignored, no commit.
 `;
 await writeFile(reportPath, report);
-const paths = [...new Set([...browserManifest.files.map(file => file.path), `${output}/manifest.json`, reportPath, 'tests-e2e/task16-chat-browser.r5-final-package.mjs'])];
+const paths = [
+  ...new Set([
+    ...browserManifest.files.map((file) => file.path),
+    `${output}/manifest.json`,
+    reportPath,
+    'tests-e2e/task16-chat-browser.r5-final-package.mjs',
+  ]),
+];
 const files = await Promise.all(paths.map(identity));
-const manifest = { label: evidence.label, candidate: evidence.candidate, schema: ['path', 'bytes', 'sha256'],
+const manifest = {
+  label: evidence.label,
+  candidate: evidence.candidate,
+  schema: ['path', 'bytes', 'sha256'],
   historical: ['DIP-ARTF-258', 'DIP-ARTF-259', 'DIP-ARTF-278', 'DIP-ARTF-279'],
-  backendAcceptance: false, providerCalls: 0, files, selfExcluded: true };
+  backendAcceptance: false,
+  providerCalls: 0,
+  files,
+  selfExcluded: true,
+};
 const manifestPath = `${output}/upload-manifest.json`;
 await writeFile(manifestPath, JSON.stringify(manifest));
-for (const file of files) assert.deepEqual(await identity(file[0]), file);
-console.log(JSON.stringify({ report: await identity(reportPath), manifest: await identity(manifestPath), entries: files.length, status: 'verified', browserRerun: false }, null, 2));
+for (const file of files) {
+  assert.deepEqual(await identity(file[0]), file);
+}
+console.log(
+  JSON.stringify(
+    {
+      report: await identity(reportPath),
+      manifest: await identity(manifestPath),
+      entries: files.length,
+      status: 'verified',
+      browserRerun: false,
+    },
+    null,
+    2,
+  ),
+);

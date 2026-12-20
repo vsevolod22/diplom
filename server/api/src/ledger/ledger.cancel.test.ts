@@ -5,8 +5,15 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { ScanLedger } from './ledger.js';
 
-const target = (key: string) => ({ subject: 'alice', idempotencyKey: key, registry: 'registry-1.docker.io',
-  repository: 'library/alpine', digest: `sha256:${'a'.repeat(64)}` as const, platform: 'linux/amd64', checks: '["secret"]' });
+const target = (key: string) => ({
+  subject: 'alice',
+  idempotencyKey: key,
+  registry: 'registry-1.docker.io',
+  repository: 'library/alpine',
+  digest: `sha256:${'a'.repeat(64)}` as const,
+  platform: 'linux/amd64',
+  checks: '["secret"]',
+});
 
 test('subject-scoped cancel atomically delivers queued and running work, fencing late results', () => {
   const dir = mkdtempSync(join(tmpdir(), 'cancel-ledger-'));
@@ -18,10 +25,16 @@ test('subject-scoped cancel atomically delivers queued and running work, fencing
     assert.equal(db.cancel('00000000-0000-0000-0000-000000000000', 'alice'), 'not_found');
     assert.equal(db.cancel(queued, 'alice'), 'cancelled');
     assert.equal(db.cancel(queued, 'alice'), 'already_cancelled');
-    assert.equal(db.pending().some(row => row.scanId === queued), false);
+    assert.equal(
+      db.pending().some((row) => row.scanId === queued),
+      false,
+    );
     assert.equal(db.claim(), undefined);
     assert.equal(db.result(queued, 'alice'), undefined);
-    assert.deepEqual(db.events(queued, 'alice', null)?.map(e => e.state), ['queued', 'cancelled']);
+    assert.deepEqual(
+      db.events(queued, 'alice', null)?.map((e) => e.state),
+      ['queued', 'cancelled'],
+    );
     const running = db.enqueue(target('running')).scanId;
     const job = db.claim()!;
     assert.equal(db.attemptActive(running, job.attempts, job.leaseToken), true);
@@ -47,5 +60,7 @@ test('subject-scoped cancel atomically delivers queued and running work, fencing
     assert.equal(reopened.state(running, 'alice'), 'cancelled');
     assert.equal(reopened.claim(), undefined);
     reopened.close();
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

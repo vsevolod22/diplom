@@ -11,7 +11,9 @@ test('320px long fact geometry survives disabled decoration and has no live requ
   test.skip(baseline, 'New contract only');
   const apiRequests: string[] = [];
   page.on('request', (request) => {
-    if (request.url().includes('/api/v1/')) apiRequests.push(request.url());
+    if (request.url().includes('/api/v1/')) {
+      apiRequests.push(request.url());
+    }
   });
   await page.route('**/api/v1/**', (request) => request.abort());
   await page.setViewportSize({ width: 320, height: 900 });
@@ -32,6 +34,7 @@ test('320px long fact geometry survives disabled decoration and has no live requ
     const bounds = element.getBoundingClientRect();
     const range = document.createRange();
     range.selectNodeContents(element.querySelector('p')!);
+
     return [...range.getClientRects()].map((rect) => ({
       fits: rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1,
     }));
@@ -64,12 +67,15 @@ for (const width of [320, 375, 1280]) {
         const scene = page.locator(`.scan-a1__scene--${route.variant}`);
         await expect(scene).toBeVisible();
         await scene.scrollIntoViewIfNeeded();
+
         if (baseline) {
           await scene.screenshot({
             path: `docs/scan-scene-task-28-screens/before-${route.variant}-${width}.png`,
           });
+
           return;
         }
+
         await expect(scene).toHaveAttribute('aria-hidden', 'true');
         await expect(scene.locator('[data-scan-scene-art]')).toHaveCSS('opacity', '1');
         await expect(scene.locator('[data-scan-scene-art]')).toHaveCSS('transform', 'none');
@@ -82,7 +88,11 @@ for (const width of [320, 375, 1280]) {
           const failures: string[] = [];
           while (walker.nextNode()) {
             const node = walker.currentNode;
-            if (!node.textContent?.trim()) continue;
+
+            if (!node.textContent?.trim()) {
+              continue;
+            }
+
             const range = document.createRange();
             range.selectNodeContents(node);
             for (const rect of range.getClientRects()) {
@@ -91,14 +101,20 @@ for (const width of [320, 375, 1280]) {
                 rect.right > bounds.right + 1 ||
                 rect.top < bounds.top - 1 ||
                 rect.bottom > bounds.bottom + 1
-              )
+              ) {
                 failures.push(node.textContent);
+              }
             }
           }
+
           return { failures, height: bounds.height };
         });
         expect(geometry.failures).toEqual([]);
-        if (route.variant === 'detail') expect(geometry.height).toBe(170);
+
+        if (route.variant === 'detail') {
+          expect(geometry.height).toBe(170);
+        }
+
         const rectBefore = await scene.locator('[data-scan-scene-art]').boundingBox();
         await page.waitForTimeout(200);
         expect(await scene.locator('[data-scan-scene-art]').boundingBox()).toEqual(rectBefore);
@@ -109,7 +125,11 @@ for (const width of [320, 375, 1280]) {
           await expect(page.getByRole('heading', { name: route.heading, level: 2 })).toBeVisible();
           const footer = await scene.locator('.scan-a1__passport-footer').boundingBox();
           const cta = await page.locator('.scan-a1__intro-cta').boundingBox();
-          if (!footer || !cta) throw new Error('Missing scene footer / CTA');
+
+          if (!footer || !cta) {
+            throw new Error('Missing scene footer / CTA');
+          }
+
           expect(footer.y + footer.height).toBeLessThanOrEqual(cta.y);
           const firstCard = page.locator('.scan-a1__record .scan-a1__magic').first();
           await expect(firstCard.getByText(/Прогресс:/)).toBeVisible();
@@ -117,11 +137,16 @@ for (const width of [320, 375, 1280]) {
           await link.focus();
           await expect(link).toHaveCSS('outline-style', 'solid');
           const box = await firstCard.boundingBox();
-          if (!box) throw new Error('Missing MagicCard geometry');
+
+          if (!box) {
+            throw new Error('Missing MagicCard geometry');
+          }
+
           await page.mouse.move(box.x + 15, box.y + 15);
           await page.waitForTimeout(80);
           const gradient = await firstCard.evaluate((element) => getComputedStyle(element).backgroundImage);
           await page.mouse.move(box.x + box.width - 15, box.y + box.height - 15);
+
           if (reducedMotion === 'reduce') {
             await page.waitForTimeout(80);
             expect(await firstCard.evaluate((element) => getComputedStyle(element).backgroundImage)).toBe(
@@ -133,6 +158,7 @@ for (const width of [320, 375, 1280]) {
               .poll(() => firstCard.evaluate((element) => getComputedStyle(element).backgroundImage))
               .not.toBe(gradient);
           }
+
           await firstCard.dispatchEvent('pointerleave');
           await page.waitForTimeout(80);
           const resetGradient = await firstCard.evaluate(
@@ -162,6 +188,7 @@ for (const width of [320, 375, 1280]) {
           await page.keyboard.press('Enter');
           await expect(trigger).toHaveAttribute('aria-expanded', 'true');
           await expect(page.getByText('Сбой проверки не означает', { exact: false })).toBeVisible();
+
           if (width < 640) {
             const filter = page.getByRole('button', { name: 'Фильтры' });
             await filter.focus();
@@ -171,15 +198,18 @@ for (const width of [320, 375, 1280]) {
             await expect(filter).toBeFocused();
           }
         }
+
         await scene.scrollIntoViewIfNeeded();
         await scene.screenshot({
           path: `docs/scan-scene-task-28-screens/after-${route.variant}-${width}-${reducedMotion}.png`,
         });
-        if (reducedMotion === 'reduce')
+
+        if (reducedMotion === 'reduce') {
           await page.screenshot({
             path: `docs/scan-scene-task-28-screens/page-${route.variant}-${width}.png`,
             fullPage: true,
           });
+        }
       });
     }
   }

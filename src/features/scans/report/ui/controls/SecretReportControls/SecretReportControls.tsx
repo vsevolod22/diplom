@@ -15,6 +15,9 @@ export function SecretReportControls({
   const [ruleId, setRuleId] = useState(query.ruleId ?? '');
   const [ruleError, setRuleError] = useState(false);
   const ruleIdPrefix = useId();
+  // A typed code requires explicit submission. An empty field removes the old code on the next read.
+  const activeQuery = !ruleId && query.ruleId ? { ...query, ruleId: null } : query;
+
   return (
     <Controls
       label="Возможные секреты"
@@ -23,8 +26,8 @@ export function SecretReportControls({
       sort={query.sort ?? 'ruleId:asc'}
       sorts={['ruleId:asc', 'ruleId:desc', 'line:asc', 'line:desc']}
       disabled={disabled}
-      onLimit={(limit) => onChange({ ...query, limit })}
-      onSort={(sort) => onChange({ ...query, sort: sort as SecretReportQuery['sort'] })}
+      onLimit={(limit) => onChange({ ...activeQuery, limit })}
+      onSort={(sort) => onChange({ ...activeQuery, sort: sort as SecretReportQuery['sort'] })}
     >
       <label>
         Номер строки
@@ -32,7 +35,7 @@ export function SecretReportControls({
           value={query.linePresence ?? ''}
           onValueChange={(value) =>
             onChange({
-              ...query,
+              ...activeQuery,
               linePresence: value === 'known' || value === 'unknown' ? value : null,
             })
           }
@@ -47,11 +50,17 @@ export function SecretReportControls({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (disabled) return;
-          if (ruleId && !REPORT_RULE_ID_PATTERN.test(ruleId)) {
-            setRuleError(true);
+
+          if (disabled) {
             return;
           }
+
+          if (ruleId && !REPORT_RULE_ID_PATTERN.test(ruleId)) {
+            setRuleError(true);
+
+            return;
+          }
+
           setRuleError(false);
           onChange({ ...query, ruleId: ruleId || null });
         }}
@@ -75,6 +84,7 @@ export function SecretReportControls({
             Код правила: от 1 до 80 символов — буквы, цифры, точка, подчёркивание или дефис.
           </p>
         ) : null}
+        {query.ruleId && query.ruleId !== ruleId ? <p>Применено правило: {query.ruleId}</p> : null}
         <button type="submit">Найти по правилу</button>
         <button
           type="button"

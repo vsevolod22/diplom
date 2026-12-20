@@ -7,6 +7,8 @@ import { isActiveScanState, isTerminalScanState } from '../state';
 
 class StatusSnapshotGuard {
   accessFailure: ScanAccessError | null = null;
+  // The cancel receipt proves the lifecycle only, not which results were saved.
+  cancellationConfirmed = false;
   constructor(public retainable: boolean) {}
 }
 
@@ -21,15 +23,23 @@ export function getStatusSnapshotGuard(
 ): StatusSnapshotGuard {
   const cached = queryClient.getQueryCache().find({ queryKey: scanQueryKey, exact: true });
   const guard = cached?.meta?.statusSnapshotGuard;
-  if (guard instanceof StatusSnapshotGuard) return guard;
+
+  if (guard instanceof StatusSnapshotGuard) {
+    return guard;
+  }
+
   const state = queryClient.getQueryState<ScanStatus>(scanQueryKey);
+
   return new StatusSnapshotGuard(
     state?.status === 'success' && state.data?.scanId === scanId && state.dataUpdatedAt > 0,
   );
 }
 
 export function recoverableStatusError(error: unknown): boolean {
-  if (error instanceof ScanAccessError) return false;
+  if (error instanceof ScanAccessError) {
+    return false;
+  }
+
   if (error instanceof ScanHttpError) {
     // An auth-store outage does not confirm access, even when it uses HTTP 503.
     if (
@@ -38,13 +48,19 @@ export function recoverableStatusError(error: unknown): boolean {
         error.code,
       ) ||
         error.code === 'INVALID_ORIGIN')
-    )
+    ) {
       return false;
+    }
+
     // GET status reports scanner availability as 503; unknown application codes stay fail-closed.
-    if (error.code !== null) return error.status === 503 && error.code === 'SCANNER_UNAVAILABLE';
+    if (error.code !== null) {
+      return error.status === 503 && error.code === 'SCANNER_UNAVAILABLE';
+    }
+
     // A proxy may return no application code; retain only for these transient server statuses.
     return [500, 502, 503, 504].includes(error.status);
   }
+
   // The existing transport does not type every HTTP failure. Unknown errors stay fail-closed;
   // only known browser fetch failures may preserve a previously validated snapshot.
   return (
@@ -76,19 +92,44 @@ export function statusQueryOptions({
   demo: boolean;
   enabled: boolean;
 }): UseQueryOptions<ScanStatus> {
+  function canUpdateStatus(snapshot: ScanStatus | undefined, error: unknown) {
+    return (
+      !demo &&
+      !snapshotGuard.accessFailure &&
+      (!error || recoverableStatusError(error)) &&
+      !!snapshot &&
+      isActiveScanState(snapshot.state)
+    );
+  }
+
   return {
     queryKey: scanQueryKey,
     // The guard shares this exact session/owner/scan query's lifetime, including remounts and eviction.
     meta: { statusSnapshotGuard: snapshotGuard },
     queryFn: async ({ signal }) => {
       try {
-        if (snapshotGuard.accessFailure) throw snapshotGuard.accessFailure;
+        if (snapshotGuard.accessFailure) {
+          throw snapshotGuard.accessFailure;
+        }
+
         const next = await transport.get(scanId, signal);
-        if (signal.aborted || next.scanId !== scanId) throw new Error('Снимок скана устарел');
+
+        if (signal.aborted || next.scanId !== scanId) {
+          throw new Error('Снимок скана устарел');
+        }
+
         const current = queryClient.getQueryState<ScanStatus>(scanQueryKey);
-        if (snapshotGuard.accessFailure) throw snapshotGuard.accessFailure;
-        if (current?.error instanceof ScanAccessError) throw current.error;
+
+        if (snapshotGuard.accessFailure) {
+          throw snapshotGuard.accessFailure;
+        }
+
+        if (current?.error instanceof ScanAccessError) {
+          throw current.error;
+        }
+
         const previous = current?.data;
+
         if (
           previous &&
           (previous.scanId !== next.scanId ||
@@ -98,32 +139,34 @@ export function statusQueryOptions({
         ) {
           throw new Error('Снимок скана устарел');
         }
+
         snapshotGuard.retainable = true;
+
         // An older in-flight poll must not reopen a scan after another GET confirmed its terminal state.
-        if (previous && isTerminalScanState(previous.state) && next.state !== previous.state) return previous;
+        if (previous && isTerminalScanState(previous.state) && next.state !== previous.state) {
+          return previous;
+        }
+
         return next;
       } catch (error) {
         if (!signal.aborted) {
-          if (error instanceof ScanAccessError) snapshotGuard.accessFailure = error;
-          if (!recoverableStatusError(error)) snapshotGuard.retainable = false;
+          if (error instanceof ScanAccessError) {
+            snapshotGuard.accessFailure = error;
+          }
+
+          if (!recoverableStatusError(error)) {
+            snapshotGuard.retainable = false;
+          }
         }
+
         throw error;
       }
     },
     enabled,
     retry: false,
-    refetchOnWindowFocus: false,
-    refetchInterval: demo
-      ? false
-      : (query) => {
-          if (
-            snapshotGuard.accessFailure ||
-            (query.state.error && !recoverableStatusError(query.state.error))
-          )
-            return false;
-          const snapshot = query.state.data;
-          // Durable checkpoints do not emit SSE events; poll while active even when the stream is connected.
-          return snapshot && isActiveScanState(snapshot.state) ? 2000 : false;
-        },
+    refetchOnWindowFocus: ({ state }) => (canUpdateStatus(state.data, state.error) ? 'always' : false),
+    refetchIntervalInBackground: false,
+    // Durable checkpoints do not emit SSE events; poll while active even when the stream is connected.
+    refetchInterval: ({ state }) => (canUpdateStatus(state.data, state.error) ? 2000 : false),
   };
 }

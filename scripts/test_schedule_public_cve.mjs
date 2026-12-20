@@ -19,6 +19,7 @@ const manifest = `sha256:${'a'.repeat(64)}`;
 function loaded({ root, home, node }) {
   return `gui/501/${LABEL} = {\npath = ${join(home, 'Library/LaunchAgents', `${LABEL}.plist`)}\nprogram = ${node}\nworking directory = ${root}\narguments = {\n${node}\n${join(root, 'scripts/schedule-public-cve.mjs')}\nrun\n}\nenvironment = {\nHOME => ${home}\nPATH => /opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\nLANG => C\nTZ => UTC\n}\nrun interval = 21600 seconds\n}`;
 }
+
 test('distinct six-hour public agent plist has no LOCAL path, credential, daemon startup or immediate run', () => {
   const plist = agentPlist({ root: '/repo/a&b', node: '/node/bin/node', home: '/Users/synthetic' });
   assert.equal(INTERVAL_SECONDS, 21600);
@@ -33,10 +34,11 @@ test('distinct six-hour public agent plist has no LOCAL path, credential, daemon
   );
 });
 test('unprovisioned install/run and invalid CLI refuse without a LaunchAgent or refresh operation', async () => {
-  for (const command of ['install', 'run'])
+  for (const command of ['install', 'run']) {
     await assert.rejects(
       schedulePublicCve([command], { root: '/missing', platform: 'darwin', run: () => assert.fail() }),
     );
+  }
   const result = spawnSync(process.execPath, ['scripts/schedule-public-cve.mjs', 'invalid'], {
     cwd: ROOT,
     env: {},
@@ -47,7 +49,7 @@ test('unprovisioned install/run and invalid CLI refuse without a LaunchAgent or 
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /PUBLIC CVE schedule/);
 });
-for (const outcome of ['unchanged', 'activated', 'deferred-busy', 'deferred-stopped'])
+for (const outcome of ['unchanged', 'activated', 'deferred-busy', 'deferred-stopped']) {
   test(`scheduler retains bounded public ${outcome} only after shared lock grant`, async (t) => {
     const f = fixture(t),
       scheduler = publicCveScheduler({ integration: f.integration });
@@ -57,6 +59,7 @@ for (const outcome of ['unchanged', 'activated', 'deferred-busy', 'deferred-stop
       refresh: async (_args, options) => {
         options.onLocked();
         options.log('PRIVATE-SYNTHETIC-ERROR');
+
         return { outcome, manifest };
       },
     });
@@ -70,6 +73,7 @@ for (const outcome of ['unchanged', 'activated', 'deferred-busy', 'deferred-stop
     assert.doesNotMatch(raw, /PRIVATE|scan-jwt|\.local-stand/);
     assert.equal(fs.existsSync(join(f.stand, '.cve-schedule.lock')), false);
   });
+}
 test('schedule + actual injected updater exercise public workflow end-to-end offline', async (t) => {
   const f = fixture(t),
     scheduler = publicCveScheduler({ integration: f.integration });
@@ -124,12 +128,16 @@ test('arbitrary exception output/getters do not cross public failed-status bound
     hold: false,
   });
 });
-for (const kind of ['dangling', 'foreign'])
+for (const kind of ['dangling', 'foreign']) {
   test(`${kind} status symlink is refused without replacement`, async (t) => {
     const f = fixture(t),
       scheduler = publicCveScheduler({ integration: f.integration }),
       target = join(f.root, 'foreign');
-    if (kind === 'foreign') fs.writeFileSync(target, 'untouched');
+
+    if (kind === 'foreign') {
+      fs.writeFileSync(target, 'untouched');
+    }
+
     fs.symlinkSync(target, join(f.stand, 'cve-refresh-status.json'));
     let advanced = false;
     await assert.rejects(
@@ -143,8 +151,12 @@ for (const kind of ['dangling', 'foreign'])
     );
     assert.equal(advanced, false);
     assert(fs.lstatSync(join(f.stand, 'cve-refresh-status.json')).isSymbolicLink());
-    if (kind === 'foreign') assert.equal(fs.readFileSync(target, 'utf8'), 'untouched');
+
+    if (kind === 'foreign') {
+      assert.equal(fs.readFileSync(target, 'utf8'), 'untouched');
+    }
   });
+}
 test('substituted scheduler lock is not deleted and no result replaces running status', async (t) => {
   const f = fixture(t),
     scheduler = publicCveScheduler({ integration: f.integration }),
@@ -157,6 +169,7 @@ test('substituted scheduler lock is not deleted and no result replaces running s
         options.onLocked();
         fs.renameSync(path, path + '.original');
         fs.mkdirSync(path, { mode: 0o700 });
+
         return { outcome: 'unchanged', manifest };
       },
     }),
@@ -223,7 +236,11 @@ test('installer is fixture-only, no overwrite or restart/adoption of foreign pli
       assert.equal(exe, '/bin/launchctl');
       assert.equal(opts.env.HOME, home);
       calls.push(args);
-      if (args[0] === 'print') return loaded({ root: f.root, home, node });
+
+      if (args[0] === 'print') {
+        return loaded({ root: f.root, home, node });
+      }
+
       return '';
     },
   };
@@ -237,22 +254,35 @@ test('installer is fixture-only, no overwrite or restart/adoption of foreign pli
 });
 
 test('status accepts exact launchd metadata with no receipt and only prints the existing fixture job', async (t) => {
-  const f = fixture(t), scheduler = publicCveScheduler({ integration: f.integration });
-  const home = join(f.root, 'home'), node = fs.realpathSync(process.execPath);
+  const f = fixture(t),
+    scheduler = publicCveScheduler({ integration: f.integration });
+  const home = join(f.root, 'home'),
+    node = fs.realpathSync(process.execPath);
   fs.mkdirSync(home, { mode: 0o700 });
   fs.mkdirSync(join(home, 'Library'), { mode: 0o700 });
   fs.mkdirSync(join(home, 'Library/LaunchAgents'), { mode: 0o700 });
   const path = join(home, 'Library/LaunchAgents', `${LABEL}.plist`);
   const plist = scheduler.agentPlist({ root: f.root, home, node });
   fs.writeFileSync(path, plist, { mode: 0o600 });
-  const identity = fs.lstatSync(path), calls = [], logs = [];
+  const identity = fs.lstatSync(path),
+    calls = [],
+    logs = [];
   await scheduler.scheduleCve(['status'], {
-    root: f.root, home, node, platform: 'darwin', uid: 501, log: text => logs.push(text),
+    root: f.root,
+    home,
+    node,
+    platform: 'darwin',
+    uid: 501,
+    log: (text) => logs.push(text),
     run: async (exe, args) => {
       assert.equal(exe, '/bin/launchctl');
       assert.deepEqual(args, ['print', `gui/501/${LABEL}`]);
       calls.push(args);
-      return loaded({ root: f.root, home, node }).replace('TZ => UTC', `TZ => UTC\nXPC_SERVICE_NAME => ${LABEL}\nOSLogRateLimit => 64`);
+
+      return loaded({ root: f.root, home, node }).replace(
+        'TZ => UTC',
+        `TZ => UTC\nXPC_SERVICE_NAME => ${LABEL}\nOSLogRateLimit => 64`,
+      );
     },
   });
   assert.equal(calls.length, 1);
@@ -265,71 +295,182 @@ test('status accepts exact launchd metadata with no receipt and only prints the 
 });
 
 const metadataOptions = { root: '/fixture/repo', home: '/fixture/home', node: '/fixture/node' };
-const metadataIdentity = { ...metadataOptions, path: join(metadataOptions.home, 'Library/LaunchAgents', `${LABEL}.plist`) };
-const withMetadata = lines => loaded(metadataOptions).replace('TZ => UTC', 'TZ => UTC\n' + lines.join('\n'));
-for (const lines of [[], [`XPC_SERVICE_NAME => ${LABEL}`], ['OSLogRateLimit => 64'], [`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64']]) {
+const metadataIdentity = {
+  ...metadataOptions,
+  path: join(metadataOptions.home, 'Library/LaunchAgents', `${LABEL}.plist`),
+};
+const withMetadata = (lines) =>
+  loaded(metadataOptions).replace('TZ => UTC', 'TZ => UTC\n' + lines.join('\n'));
+for (const lines of [
+  [],
+  [`XPC_SERVICE_NAME => ${LABEL}`],
+  ['OSLogRateLimit => 64'],
+  [`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64'],
+]) {
   test('public accepts only present exact optional launchd metadata: ' + lines.length + ' fields', () => {
     validateLoadedAgent(withMetadata(lines), metadataIdentity);
   });
 }
 for (const lines of [
-  ['UNREVIEWED_METADATA => 64'], ['OPENROUTER_API_KEY => PRIVATE-SYNTHETIC'],
-  ['XPC_SERVICE_NAME => io.diplom.local-full.cve-refresh'], ['XPC_SERVICE_NAME =>'],
-  ['OSLogRateLimit => 0'], ['OSLogRateLimit => 63'], ['OSLogRateLimit => 64.0'], ['OSLogRateLimit => +64'],
-  [`XPC_SERVICE_NAME => ${LABEL}`, `XPC_SERVICE_NAME => ${LABEL}`], ['OSLogRateLimit => 64', 'OSLogRateLimit => 64'],
+  ['UNREVIEWED_METADATA => 64'],
+  ['OPENROUTER_API_KEY => PRIVATE-SYNTHETIC'],
+  ['XPC_SERVICE_NAME => io.diplom.local-full.cve-refresh'],
+  ['XPC_SERVICE_NAME =>'],
+  ['OSLogRateLimit => 0'],
+  ['OSLogRateLimit => 63'],
+  ['OSLogRateLimit => 64.0'],
+  ['OSLogRateLimit => +64'],
+  [`XPC_SERVICE_NAME => ${LABEL}`, `XPC_SERVICE_NAME => ${LABEL}`],
+  ['OSLogRateLimit => 64', 'OSLogRateLimit => 64'],
   [`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64', 'EXTRA => PRIVATE-SYNTHETIC'],
-]) test('public rejects unknown/mismatched/duplicate metadata without weakening the exact count', () => {
-  assert.throws(() => validateLoadedAgent(withMetadata(lines), metadataIdentity), error => !error.message.includes('PRIVATE-SYNTHETIC'));
-});
-for (const key of ['HOME', 'PATH', 'LANG', 'TZ']) test('optional launchd metadata never substitutes required ' + key, () => {
-  const valid = withMetadata([`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64']);
-  const line = valid.split('\n').find(s => s.startsWith(key + ' => '));
-  assert.throws(() => validateLoadedAgent(valid.replace(line + '\n', ''), metadataIdentity));
-  assert.throws(() => validateLoadedAgent(valid.replace(line, key + ' => PRIVATE-SYNTHETIC'), metadataIdentity));
-});
-for (const name of ['NODE_OPTIONS', 'NODE_PATH', 'DYLD_INSERT_LIBRARIES', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY']) {
-  for (const block of ['environment', 'inherited environment', 'default environment']) test('public still rejects dangerous ' + name + ' in ' + block, () => {
-    const line = name + ' => PRIVATE-SYNTHETIC';
-    const text = block === 'environment' ? withMetadata([`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64', line]) :
-      loaded(metadataOptions).replace('environment = {', block + ' = {\n' + line + '\n}\nenvironment = {');
-    assert.throws(() => validateLoadedAgent(text, metadataIdentity), error => !error.message.includes('PRIVATE-SYNTHETIC'));
+]) {
+  test('public rejects unknown/mismatched/duplicate metadata without weakening the exact count', () => {
+    assert.throws(
+      () => validateLoadedAgent(withMetadata(lines), metadataIdentity),
+      (error) => !error.message.includes('PRIVATE-SYNTHETIC'),
+    );
   });
 }
-for (const control of ['\0', '\x07', '\x0b', '\x0c', '\x1b', '\x7f']) test('public rejects control characters rather than trimming hidden metadata into authority', () => {
-  assert.throws(() => validateLoadedAgent(withMetadata(['OSLogRateLimit => 64' + control]), metadataIdentity));
-});
+for (const key of ['HOME', 'PATH', 'LANG', 'TZ']) {
+  test('optional launchd metadata never substitutes required ' + key, () => {
+    const valid = withMetadata([`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64']);
+    const line = valid.split('\n').find((s) => s.startsWith(key + ' => '));
+    assert.throws(() => validateLoadedAgent(valid.replace(line + '\n', ''), metadataIdentity));
+    assert.throws(() =>
+      validateLoadedAgent(valid.replace(line, key + ' => PRIVATE-SYNTHETIC'), metadataIdentity),
+    );
+  });
+}
+for (const name of [
+  'NODE_OPTIONS',
+  'NODE_PATH',
+  'DYLD_INSERT_LIBRARIES',
+  'DOCKER_HOST',
+  'DOCKER_CONTEXT',
+  'DOCKER_CONFIG',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+]) {
+  for (const block of ['environment', 'inherited environment', 'default environment']) {
+    test('public still rejects dangerous ' + name + ' in ' + block, () => {
+      const line = name + ' => PRIVATE-SYNTHETIC';
+      const text =
+        block === 'environment'
+          ? withMetadata([`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64', line])
+          : loaded(metadataOptions).replace(
+              'environment = {',
+              block + ' = {\n' + line + '\n}\nenvironment = {',
+            );
+      assert.throws(
+        () => validateLoadedAgent(text, metadataIdentity),
+        (error) => !error.message.includes('PRIVATE-SYNTHETIC'),
+      );
+    });
+  }
+}
+for (const control of ['\0', '\x07', '\x0b', '\x0c', '\x1b', '\x7f']) {
+  test('public rejects control characters rather than trimming hidden metadata into authority', () => {
+    assert.throws(() =>
+      validateLoadedAgent(withMetadata(['OSLogRateLimit => 64' + control]), metadataIdentity),
+    );
+  });
+}
 test('legitimate launchctl indentation and CRLF remain accepted', () => {
-  const text = withMetadata([`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64']).split('\n').map(line => '\t' + line).join('\r\n');
+  const text = withMetadata([`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64'])
+    .split('\n')
+    .map((line) => '\t' + line)
+    .join('\r\n');
   validateLoadedAgent(text, metadataIdentity);
 });
 for (const text of [
-  withMetadata(['OSLogRateLimit=64']), withMetadata(['nested = {', 'OSLogRateLimit => 64', '}']),
-  withMetadata(['OSLogRateLimit => 64']).slice(0, -1), withMetadata(['OSLogRateLimit => 64']) + '\n}',
+  withMetadata(['OSLogRateLimit=64']),
+  withMetadata(['nested = {', 'OSLogRateLimit => 64', '}']),
+  withMetadata(['OSLogRateLimit => 64']).slice(0, -1),
+  withMetadata(['OSLogRateLimit => 64']) + '\n}',
   withMetadata(['OSLogRateLimit => 64']).replace('arguments = {', 'environment = {'),
-]) test('public rejects malformed loaded metadata/structure', () => {
-  assert.throws(() => validateLoadedAgent(text, metadataIdentity));
-});
+]) {
+  test('public rejects malformed loaded metadata/structure', () => {
+    assert.throws(() => validateLoadedAgent(text, metadataIdentity));
+  });
+}
 test('optional metadata is explicit opt-in; strict shared default does not admit it', () => {
-  const shared = createCveScheduler({ label: LABEL, script: 'schedule-public-cve.mjs', strictLoadedEnvironment: true });
+  const shared = createCveScheduler({
+    label: LABEL,
+    script: 'schedule-public-cve.mjs',
+    strictLoadedEnvironment: true,
+  });
   shared.validateLoadedAgent(loaded(metadataOptions), metadataIdentity);
-  assert.throws(() => shared.validateLoadedAgent(withMetadata([`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64']), metadataIdentity));
+  assert.throws(() =>
+    shared.validateLoadedAgent(
+      withMetadata([`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64']),
+      metadataIdentity,
+    ),
+  );
 });
 test('metadata hook rejects getters, unknown keys, required overrides and malformed values without evaluating them', () => {
   let getterCalls = 0;
-  const getter = Object.defineProperty({}, 'OSLogRateLimit', { enumerable: true, get() { getterCalls++; throw Error('PRIVATE'); } });
-  const stringifier = { toString() { assert.fail('must not coerce metadata values'); } };
-  for (const metadata of [getter, null, [], 'PRIVATE', new Map(), { HOME: '/foreign' }, { NODE_OPTIONS: 'PRIVATE' },
-    { XPC_SERVICE_NAME: 'foreign' }, { OSLogRateLimit: '0' }, { OSLogRateLimit: stringifier }, { [Symbol('foreign')]: '64' }]) {
-    assert.throws(() => createCveScheduler({ label: LABEL, strictLoadedEnvironment: true, loadedEnvironmentMetadata: metadata }));
+  const getter = Object.defineProperty({}, 'OSLogRateLimit', {
+    enumerable: true,
+    get() {
+      getterCalls++;
+      throw Error('PRIVATE');
+    },
+  });
+  const stringifier = {
+    toString() {
+      assert.fail('must not coerce metadata values');
+    },
+  };
+  for (const metadata of [
+    getter,
+    null,
+    [],
+    'PRIVATE',
+    new Map(),
+    { HOME: '/foreign' },
+    { NODE_OPTIONS: 'PRIVATE' },
+    { XPC_SERVICE_NAME: 'foreign' },
+    { OSLogRateLimit: '0' },
+    { OSLogRateLimit: stringifier },
+    { [Symbol('foreign')]: '64' },
+  ]) {
+    assert.throws(() =>
+      createCveScheduler({
+        label: LABEL,
+        strictLoadedEnvironment: true,
+        loadedEnvironmentMetadata: metadata,
+      }),
+    );
   }
   assert.equal(getterCalls, 0);
-  assert.throws(() => createCveScheduler({ label: LABEL, loadedEnvironmentMetadata: { OSLogRateLimit: '64' } }));
+  assert.throws(() =>
+    createCveScheduler({ label: LABEL, loadedEnvironmentMetadata: { OSLogRateLimit: '64' } }),
+  );
 });
 test('hook is captured, not a later-mutable environment permission; raw output objects are never coerced', () => {
   const metadata = { XPC_SERVICE_NAME: LABEL, OSLogRateLimit: '64' };
-  const shared = createCveScheduler({ label: LABEL, script: 'schedule-public-cve.mjs', strictLoadedEnvironment: true, loadedEnvironmentMetadata: metadata });
-  metadata.OSLogRateLimit = '0'; metadata.EXTRA = 'PRIVATE';
-  shared.validateLoadedAgent(withMetadata([`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64']), metadataIdentity);
+  const shared = createCveScheduler({
+    label: LABEL,
+    script: 'schedule-public-cve.mjs',
+    strictLoadedEnvironment: true,
+    loadedEnvironmentMetadata: metadata,
+  });
+  metadata.OSLogRateLimit = '0';
+  metadata.EXTRA = 'PRIVATE';
+  shared.validateLoadedAgent(
+    withMetadata([`XPC_SERVICE_NAME => ${LABEL}`, 'OSLogRateLimit => 64']),
+    metadataIdentity,
+  );
   assert.throws(() => shared.validateLoadedAgent(withMetadata(['OSLogRateLimit => 0']), metadataIdentity));
-  assert.throws(() => shared.validateLoadedAgent({ toString() { assert.fail('raw output coercion'); } }, metadataIdentity));
+  assert.throws(() =>
+    shared.validateLoadedAgent(
+      {
+        toString() {
+          assert.fail('raw output coercion');
+        },
+      },
+      metadataIdentity,
+    ),
+  );
 });

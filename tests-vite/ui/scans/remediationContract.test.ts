@@ -71,6 +71,7 @@ function expectReadable(value: object) {
   expect(chatHistorySchema.parse(stored(value))).toEqual(stored(value));
   expect(safeHistoryFinding(value)).toBe(true);
 }
+
 function expectRejected(value: object) {
   expect(chatSourceSchema.safeParse(source(value)).success).toBe(false);
   expect(chatReplySchema.safeParse(chatReply(value)).success).toBe(false);

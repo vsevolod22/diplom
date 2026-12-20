@@ -8,32 +8,73 @@ export function ScanListAnnouncement({
   pending,
   scanCount,
   showEmptyHistory,
+  hasNextPage,
+  imagesOnly = false,
+  demo = false,
 }: {
   canAnnounce: boolean;
   pending: boolean;
   scanCount: number | undefined;
   showEmptyHistory: boolean;
+  hasNextPage?: boolean;
+  imagesOnly?: boolean;
+  demo?: boolean;
 }) {
+  const hasCount = scanCount !== undefined && (scanCount !== 0 || showEmptyHistory);
+
+  if (demo && canAnnounce && !pending && hasCount) {
+    return (
+      <InlineStatus
+        className="text-sm font-semibold"
+        aria-live="polite"
+        aria-label="Список проверок загружен"
+      >
+        {hasNextPage ? `Загружено ${scanCount}. Доступна следующая страница.` : `Всего ${scanCount}`}
+      </InlineStatus>
+    );
+  }
+
+  const announcement = !canAnnounce
+    ? ''
+    : pending
+      ? scanCount !== undefined
+        ? 'Загружаем страницу…'
+        : 'Загружаем список…'
+      : hasCount
+        ? `Показано проверок${imagesOnly ? ' образов' : ''}: ${scanCount}.${hasNextPage === undefined ? '' : ` ${paginationStatus(hasNextPage)}`}`
+        : '';
+  const statusLabel = !canAnnounce
+    ? undefined
+    : pending
+      ? 'Загрузка списка проверок'
+      : announcement
+        ? 'Список проверок загружен'
+        : undefined;
+
   return (
-    <InlineStatus className="sr-only" aria-live="polite" aria-label="Загрузка списка проверок">
-      {canAnnounce
-        ? pending
-          ? scanCount !== undefined
-            ? 'Загружаем страницу…'
-            : 'Загружаем список…'
-          : scanCount !== undefined && (scanCount !== 0 || showEmptyHistory)
-            ? `Загружено проверок: ${scanCount}.`
-            : ''
-        : ''}
+    <InlineStatus className="sr-only" aria-live="polite" aria-label={statusLabel}>
+      {announcement}
     </InlineStatus>
   );
 }
 
-export function ScanListSnapshot({ scanCount }: { scanCount: number }) {
+function paginationStatus(hasNextPage: boolean) {
+  return hasNextPage ? 'Доступна следующая страница.' : 'Следующих страниц нет.';
+}
+
+export function ScanListSnapshot({
+  scanCount,
+  hasNextPage,
+  imagesOnly = false,
+}: {
+  scanCount: number;
+  hasNextPage?: boolean;
+  imagesOnly?: boolean;
+}) {
   return (
     <p className="workbench-v2__snapshot scan-records-counter">
-      Загружено: <strong>{scanCount}</strong>
-      <span className="sr-only"> на загруженных страницах</span>
+      Показано проверок{imagesOnly ? ' образов' : ''}: <strong>{scanCount}</strong>.
+      {hasNextPage === undefined ? null : ` ${paginationStatus(hasNextPage)}`}
     </p>
   );
 }
@@ -49,7 +90,11 @@ export function ScanListUnavailable() {
 
 export function ScanListLoading() {
   return (
-    <div className="workbench-v2__history scan-records" aria-busy="true" aria-label="Загрузка истории проверок">
+    <div
+      className="workbench-v2__history scan-records"
+      aria-busy="true"
+      aria-label="Загрузка истории проверок"
+    >
       {[0, 1, 2].map((row) => (
         <div className="workbench-v2__skeleton" key={row} aria-hidden="true">
           <Skeleton className="workbench-v2__skeleton-icon" />
@@ -64,7 +109,7 @@ export function ScanListLoading() {
   );
 }
 
-export function ScanListEmpty() {
+export function ScanListEmpty({ imagesOnly = false }: { imagesOnly?: boolean }) {
   return (
     <div className="workbench-v2__empty scan-records-empty">
       <img
@@ -75,7 +120,14 @@ export function ScanListEmpty() {
         height={109}
         decoding="async"
       />
-      <h2>Проверок пока нет</h2>
+      <div>
+        <h2>{imagesOnly ? 'Пока нет проверок образов' : 'Проверок пока нет'}</h2>
+        {imagesOnly ? (
+          <p>
+            Проверки коммитов GitHub доступны в <WorkbenchLink to="/scans">общей истории</WorkbenchLink>.
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -128,6 +128,7 @@ export function frameLines(mutationId: string, text = reply.text, revision = 2) 
     deliveryMode: 'validated-completed-reply',
     nativeProviderStream: false,
   };
+
   return [
     { ...common, type: 'usage', seq: 0, usage: receipt },
     { ...common, type: 'citation', seq: 1, index: 0, source },
@@ -155,13 +156,25 @@ export function chatApi() {
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     requests.push({ path, init: init ?? {} });
-    if (path.endsWith('/chat/context'))
+
+    if (path.endsWith('/chat/context')) {
       return json({ ...policy, epoch: head.epoch, revision: head.revision, pending: !!head.pending });
-    if (path.endsWith('/chat/usage')) return json(usage);
-    if (path.endsWith('/history')) return json(head);
+    }
+
+    if (path.endsWith('/chat/usage')) {
+      return json(usage);
+    }
+
+    if (path.endsWith('/history')) {
+      return json(head);
+    }
+
     const body = JSON.parse(String(init?.body));
-    if (body.epoch !== head.epoch || body.revision !== head.revision)
+
+    if (body.epoch !== head.epoch || body.revision !== head.revision) {
       return json({ errorCode: 'LLM_HISTORY_CONFLICT' }, 409);
+    }
+
     if (path.endsWith('/history/decision')) {
       head = {
         ...head,
@@ -178,8 +191,10 @@ export function chatApi() {
           },
         ],
       };
+
       return json(head);
     }
+
     if (path.endsWith('/chat')) {
       head = {
         ...head,
@@ -197,10 +212,13 @@ export function chatApi() {
           },
         ],
       };
+
       return ndjson(frameLines(body.mutationId, reply.text, head.revision));
     }
+
     throw new Error('Unexpected endpoint');
   });
+
   return {
     fetcher,
     requests,

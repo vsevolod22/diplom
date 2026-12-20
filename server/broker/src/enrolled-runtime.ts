@@ -32,10 +32,15 @@ export class EnrolledRuntimeCaller implements EnrolledCaller {
     this.epoch = epoch;
     const engine: EngineTransport = {
       inspect: (pin, signal, bound, dispatched) => {
-        if (!this.qualificationCurrent() || signal.aborted)
+        if (!this.qualificationCurrent() || signal.aborted) {
           return Promise.reject(new Error('QUALIFICATION_MISSING'));
+        }
+
         return transport.inspect(pin, signal, bound, () => {
-          if (!this.qualificationCurrent() || signal.aborted) throw new Error('QUALIFICATION_MISSING');
+          if (!this.qualificationCurrent() || signal.aborted) {
+            throw new Error('QUALIFICATION_MISSING');
+          }
+
           dispatched();
           this.ack?.('dispatched');
           this.ack = undefined;
@@ -54,8 +59,10 @@ export class EnrolledRuntimeCaller implements EnrolledCaller {
   async invalidate(fence: Invalidation): Promise<void> {
     this.journal.invalidate(fence);
     const i = this.activeIntent;
-    if (i && i.subject === fence.subject && i.consentId === fence.consentId && i.epoch === fence.epoch)
+
+    if (i && i.subject === fence.subject && i.consentId === fence.consentId && i.epoch === fence.epoch) {
       this.policy.unavailable();
+    }
   }
   async inspect(
     intent: LiveIntent,
@@ -74,6 +81,7 @@ export class EnrolledRuntimeCaller implements EnrolledCaller {
       ack('aborted');
       throw new Error('NOT_AUTHORIZED');
     }
+
     try {
       this.journal.consume(intent, permit);
     } catch (error) {
@@ -135,6 +143,7 @@ export class EnrolledRuntimeCaller implements EnrolledCaller {
         this.journal.dispatched(intent);
         dispatched = true;
       }
+
       ack(decision);
     };
     try {
@@ -147,17 +156,28 @@ export class EnrolledRuntimeCaller implements EnrolledCaller {
           imageConfigSemantics: this.enrollment.imageConfigSemantics,
         },
       );
+
       if (this.ack) {
         this.ack('aborted');
         this.ack = undefined;
       }
-      if (!this.qualificationCurrent() || signal.aborted) throw new Error('INDETERMINATE');
-      if (reply.status !== 'checked' || !reply.capture)
+
+      if (!this.qualificationCurrent() || signal.aborted) {
+        throw new Error('INDETERMINATE');
+      }
+
+      if (reply.status !== 'checked' || !reply.capture) {
         throw new Error(
           reply.runtimeReason ?? (reply.status === 'not_authorized' ? 'NOT_AUTHORIZED' : 'INDETERMINATE'),
         );
-      if (!reply.capture.running) throw new Error('TARGET_NOT_RUNNING');
+      }
+
+      if (!reply.capture.running) {
+        throw new Error('TARGET_NOT_RUNNING');
+      }
+
       this.journal.settle(intent, false);
+
       return reply.capture;
     } catch (error) {
       const definite =
@@ -168,6 +188,7 @@ export class EnrolledRuntimeCaller implements EnrolledCaller {
     } finally {
       this.active = false;
       this.activeIntent = undefined;
+
       if (this.ack) {
         this.ack('aborted');
         this.ack = undefined;

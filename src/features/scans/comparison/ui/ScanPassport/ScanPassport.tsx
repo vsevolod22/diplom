@@ -4,7 +4,7 @@ import { coverageLabel } from '@/features/scans/report/outcomeLabel';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import type { Check } from '@/features/saved-report';
 import { pinnedTarget } from '@/features/saved-report/target';
-import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
+import { ComparisonLink } from '../ComparisonLink/ComparisonLink';
 import type { ScanSnapshot } from '../../analysis';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -35,6 +35,7 @@ export function ScanPassport({
   const db = vuln?.db;
   const os = snapshot.sbom?.metadata.os;
   const code = (value?: string | null) => (value ? <code>{value}</code> : null);
+
   return (
     <section className="scan-compare__passport" aria-label={`Паспорт ${side}`}>
       <header>
@@ -56,12 +57,16 @@ export function ScanPassport({
         {os ? <Field label="ОС (SBOM)">{`${os.name} ${os.version}`}</Field> : null}
         {checkTypes.map((check: Check) => {
           const item = status.perCheck?.[check];
-          const conflict = item?.outcome === 'checked' && (item.reason !== undefined || item.errorCode != null);
+          const conflict =
+            item?.outcome === 'checked' && (item.reason !== undefined || item.errorCode != null);
+
           return (
             <Field key={check} label={checkNames[check]}>
               {status.checks && !status.checks.includes(check)
                 ? 'Не запрашивалось'
-                : conflict ? 'Противоречивые данные проверки' : coverageLabel(item)}
+                : conflict
+                  ? 'Противоречивые данные проверки'
+                  : coverageLabel(item)}
             </Field>
           );
         })}
@@ -73,7 +78,11 @@ export function ScanPassport({
           <Field label="Профиль">{code(status.profile)}</Field>
           {checkTypes.map((check) => {
             const item = status.perCheck?.[check];
-            if (!item) return null;
+
+            if (!item) {
+              return null;
+            }
+
             return (
               <Field key={check} label={`${checkNames[check]}: время / методика`}>
                 <span className="scan-compare__stack">
@@ -106,9 +115,9 @@ export function ScanPassport({
           ) : null}
         </dl>
       </details>
-      <WorkbenchLink to={`${listPath}/${encodeURIComponent(status.scanId)}`}>
+      <ComparisonLink returnId={`passport:${side}`} to={`${listPath}/${encodeURIComponent(status.scanId)}`}>
         Открыть отчёт {side}
-      </WorkbenchLink>
+      </ComparisonLink>
     </section>
   );
 }

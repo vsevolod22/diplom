@@ -32,6 +32,7 @@ test('injected fake Engine unit: authorized positive=1, each independent admissi
             dispatched();
             assert.equal(pin.context.endpoint, h.endpoint);
             assert.equal(pin.context.apiVersion, '1.47');
+
             return Buffer.from(JSON.stringify(inspect()));
           },
         },
@@ -66,7 +67,9 @@ test('HTTP local grant denial matrix: notBefore/expiry, scope, audience, consent
       (s) => (s.consents[0].caller = 'foreign'),
       (s) => (s.consents[0].subject = 'foreign'),
       (s) => (s.callers[0].digest = 'd'.repeat(64)),
-      (s) => { Object.assign(s.contexts[0], { apiVersion: '1.48' }); },
+      (s) => {
+        Object.assign(s.contexts[0], { apiVersion: '1.48' });
+      },
     ];
     for (const change of changes) {
       const state = fixtureState(h.endpoint);
@@ -113,12 +116,20 @@ test('slow synchronous audit: expiry before transport still zero; expiry before 
     class SlowAudit extends AuditBuffer {
       override reserve(entry: AuditRecord) {
         const ticket = super.reserve(entry);
-        if (stage === 'admission') expire();
+
+        if (stage === 'admission') {
+          expire();
+        }
+
         return ticket;
       }
       override finish(ticket: AuditTicket, entry: AuditRecord) {
         const accepted = super.finish(ticket, entry);
-        if (stage === 'publication') expire();
+
+        if (stage === 'publication') {
+          expire();
+        }
+
         return accepted;
       }
     }
@@ -189,7 +200,8 @@ test('policy bounds and invalid refresh: no stale-positive grants or caller-cont
     (s: ReturnType<typeof fixtureState>) => (s.contexts[0].endpoint = '/private/../run/socket'),
     (s: ReturnType<typeof fixtureState>) => (s.contexts[0].endpoint = 'http://localhost'),
     (s: ReturnType<typeof fixtureState>) => (s.callers[0].subject = 'raw\nsecret'),
-    (s: ReturnType<typeof fixtureState>) => (s.grants = Array.from({ length: 65 }, (_, i) => ({ ...s.grants[0], id: 'g-' + i }))),
+    (s: ReturnType<typeof fixtureState>) =>
+      (s.grants = Array.from({ length: 65 }, (_, i) => ({ ...s.grants[0], id: 'g-' + i }))),
   ]) {
     p.replace(fixtureState('/private/e'));
     const s = fixtureState('/private/e');

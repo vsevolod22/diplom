@@ -51,40 +51,55 @@ function mount(historical = false) {
     const path = String(input),
       method = init?.method ?? 'GET';
     calls.push({ path, method });
-    if (method !== 'GET') throw Error('No automatic mutations in navigation test');
-    if (blocked && path.endsWith('/chat/context')) return (await blocked).clone();
+
+    if (method !== 'GET') {
+      throw Error('No automatic mutations in navigation test');
+    }
+
+    if (blocked && path.endsWith('/chat/context')) {
+      return (await blocked).clone();
+    }
+
     return api.fetcher(input, init);
   };
   const navigate = vi.fn(() => true);
   const client = createChatClient(scanSession(), fetcher);
   const transport = sourceTransport();
   const view = render(
-    <ScanChatPanel
-      status={status}
-      transport={transport}
-      client={client}
-      onNavigateSource={navigate}
-    />,
+    <ScanChatPanel status={status} transport={transport} client={client} onNavigateSource={navigate} />,
   );
+
   return {
     ...view,
     api,
     navigate,
     calls,
     // Same mounted scope: dependency-level GET reconnect, not a restored UI button.
-    reconnect: () => view.rerender(<ScanChatPanel status={status} transport={transport} client={{ ...client }} onNavigateSource={navigate} />),
+    reconnect: () =>
+      view.rerender(
+        <ScanChatPanel
+          status={status}
+          transport={transport}
+          client={{ ...client }}
+          onNavigateSource={navigate}
+        />,
+      ),
     block: (promise: Promise<Response>) => {
       blocked = promise;
     },
   };
 }
+
 function noDispatch(calls: ReturnType<typeof mount>['calls']) {
   expect(calls.every((call) => call.method === 'GET')).toBe(true);
   expect(calls.some((call) => call.path.includes('/translation'))).toBe(false);
   expect(fetch).not.toHaveBeenCalled();
 }
+
 async function citation() {
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'),
+  );
   const sources = screen.getByLabelText('Источники ответа');
   expect(sources.tagName).toBe('DETAILS');
   expect(sources).not.toHaveAttribute('open');
@@ -93,6 +108,7 @@ async function citation() {
   expect(item).not.toHaveAttribute('open');
   fireEvent.click(item.querySelector(':scope > summary')!);
   expect(item).toBeVisible();
+
   return item;
 }
 
@@ -110,7 +126,11 @@ it('saved current chat citations expose canonical section navigation through nat
 it('historical source remains readable but never authorizes navigation into current report', async () => {
   const view = mount(true);
   const item = await citation();
-  expect(within(item).getByText('Исторический источник, не находка текущего отчёта. Переход к текущему образу недоступен.')).toBeVisible();
+  expect(
+    within(item).getByText(
+      'Исторический источник, не находка текущего отчёта. Переход к текущему образу недоступен.',
+    ),
+  ).toBeVisible();
   expect(item.closest('li')).toHaveAttribute('id', `chat-${turnId}-${reply.sources[0].finding.findingId}`);
   expect(screen.queryByRole('link', { name: 'Открыть раздел «Возможные секреты»' })).not.toBeInTheDocument();
   expect(screen.getByText(/Открыть раздел «Возможные секреты».*переход сейчас недоступен/)).toBeVisible();
@@ -141,7 +161,9 @@ it('same-scope client reconnect disables source navigation and preserves the sam
   expect(question).toHaveValue('Не отправлять этот черновик');
   expect(view.navigate).not.toHaveBeenCalled();
   await act(async () => resolve(json(view.api.policy)));
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'));
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Чат по отчёту' })).toHaveAttribute('aria-busy', 'false'),
+  );
   expect(within(item).getByRole('link', { name: 'Открыть раздел «Возможные секреты»' })).toBeVisible();
   expect(screen.getByLabelText('Вопрос чату')).toBe(question);
   expect(question).toHaveFocus();

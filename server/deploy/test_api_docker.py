@@ -1,4 +1,5 @@
 """Production-compose API/worker smoke with ephemeral JWT secret and disposable volume."""
+
 import os
 import pathlib
 import secrets
@@ -9,8 +10,12 @@ import unittest
 COMPOSE = pathlib.Path(__file__).with_name("compose.yaml")
 PROJECT = "dip-e2e-" + secrets.token_hex(4)
 BASE = ("docker", "compose", "-p", PROJECT, "-f", str(COMPOSE), "--profile", "api")
-ENV = {**os.environ, "SCAN_JWT_SECRET": secrets.token_hex(32),
-       "SCAN_JWT_ISSUER": "test-issuer", "SCAN_JWT_AUDIENCE": "test-scan-api"}
+ENV = {
+    **os.environ,
+    "SCAN_JWT_SECRET": secrets.token_hex(32),
+    "SCAN_JWT_ISSUER": "test-issuer",
+    "SCAN_JWT_AUDIENCE": "test-scan-api",
+}
 
 # Only emit status codes and safe result metadata, never bearer tokens or raw HTTP errors.
 SCRIPT = '''const crypto = require('node:crypto');
@@ -134,6 +139,7 @@ const body={imageReference:'registry-1.docker.io/library/alpine:3.20',checks:['s
 })().catch(()=>{process.exitCode=2});
 '''
 
+
 class PublicScanTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -158,16 +164,37 @@ class PublicScanTests(unittest.TestCase):
     def test_02_direct_bypass_and_daemon_denied_in_both_service_containers(self):
         for service in ('api', 'worker'):
             with self.subTest(service=service):
-                result = command(*BASE, 'exec', '-T', '-e', 'NO_PROXY=*', service,
-                                 'node', '-e', NETWORK_PROBE, timeout=30)
+                result = command(
+                    *BASE, 'exec', '-T', '-e', 'NO_PROXY=*', service, 'node', '-e', NETWORK_PROBE, timeout=30
+                )
                 self.assertEqual(result.returncode, 0, f'{service}: {result.stdout[:100]}')
 
     def test_03_trivy_cannot_bypass_gateway(self):
-        result = command(*BASE, 'exec', '-T', '-e', 'HTTP_PROXY=', '-e', 'HTTPS_PROXY=',
-                         '-e', 'NO_PROXY=*', 'worker', 'trivy', 'image', '--image-src', 'remote',
-                         '--scanners', 'secret', '--skip-db-update', '--skip-java-db-update',
-                         '--offline-scan', '--timeout', '8s',
-                         'registry-1.docker.io/library/alpine:3.20', timeout=35)
+        result = command(
+            *BASE,
+            'exec',
+            '-T',
+            '-e',
+            'HTTP_PROXY=',
+            '-e',
+            'HTTPS_PROXY=',
+            '-e',
+            'NO_PROXY=*',
+            'worker',
+            'trivy',
+            'image',
+            '--image-src',
+            'remote',
+            '--scanners',
+            'secret',
+            '--skip-db-update',
+            '--skip-java-db-update',
+            '--offline-scan',
+            '--timeout',
+            '8s',
+            'registry-1.docker.io/library/alpine:3.20',
+            timeout=35,
+        )
         # Never print raw Trivy stderr/stdout; signed blob URLs may be present.
         self.assertNotEqual(result.returncode, 0, 'Trivy bypassed network isolation')
 

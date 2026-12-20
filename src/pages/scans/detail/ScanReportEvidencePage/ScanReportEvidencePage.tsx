@@ -1,9 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { vulnerabilityIdentifierKind } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import { ScanShell } from '@/widgets/scan-shell';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
+import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import type { ScanReportEvidence } from '@/features/saved-report/evidence';
 import { loadScanReportEvidence } from '@/features/saved-report/record';
 import { VulnAdvisoryCard } from '@/features/scans/report/advisory';
@@ -22,6 +24,16 @@ export function ScanReportEvidencePage({
   scope: readonly (string | number)[];
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
+  const retryRef = useCallback(
+    (button: HTMLButtonElement | null) => trackRemoval(button, () => heading.current),
+    [trackRemoval],
+  );
+  const { state } = useLocation();
+  const returnVisit =
+    evidence?.kind === 'vuln' && typeof state?.findingsVisit === 'string'
+      ? { findingsVisit: state.findingsVisit }
+      : undefined;
   const enabled = Boolean(scanId && evidence && (demo || transport.capabilities.list));
   const result = useQuery({
     queryKey: [...scope, 'report-evidence', scanId, evidence],
@@ -34,6 +46,7 @@ export function ScanReportEvidencePage({
   const record = enabled && result.isSuccess && !result.isFetching ? result.data : null;
   const showRetry = enabled && (result.isError || (result.isPending && result.errorUpdateCount > 0));
   const fullReport = `${demo ? '/demo' : ''}/scans/${encodeURIComponent(scanId)}`;
+  useLayoutEffect(() => restoreFocus(!showRetry), [restoreFocus, showRetry]);
 
   useEffect(() => {
     heading.current?.focus();
@@ -44,12 +57,14 @@ export function ScanReportEvidencePage({
       <section className="scan-a1__panel scan-report-evidence" aria-labelledby="scan-evidence-heading">
         <h1 id="scan-evidence-heading" ref={heading} tabIndex={-1}>
           {evidence?.kind === 'vuln'
-            ? 'Находка из отчёта CVE'
+            ? record?.kind === 'vuln' && vulnerabilityIdentifierKind(record.row.cveId) === 'cve'
+              ? 'Находка из отчёта CVE'
+              : 'Находка из отчёта об уязвимостях'
             : evidence?.kind === 'sbom'
               ? 'Запись из SBOM'
               : 'Запись из отчёта'}
         </h1>
-        <Link className="scan-a1__link" to={fullReport}>
+        <Link className="scan-a1__link" to={fullReport} state={returnVisit}>
           Открыть полный отчёт
         </Link>
         {record ? (
@@ -81,6 +96,7 @@ export function ScanReportEvidencePage({
               {result.isFetching ? 'Повторяем загрузку…' : 'Не удалось подтвердить запись в отчёте.'}
             </p>
             <GuardedButton
+              ref={retryRef}
               variant="secondary"
               aria-disabled={result.isFetching}
               onClick={() => void result.refetch({ cancelRefetch: false })}

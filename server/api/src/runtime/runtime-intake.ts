@@ -9,15 +9,31 @@ const owners = new Map<string, number>();
 const rates = new Map<string, { start: number; count: number }>();
 function admitRate(key: string, limit: number): boolean {
   const now = Date.now();
-  for (const [k, v] of rates) if (now - v.start >= 60000) rates.delete(k);
+  for (const [k, v] of rates) {
+    if (now - v.start >= 60000) {
+      rates.delete(k);
+    }
+  }
   const prior = rates.get(key);
-  if (!prior && rates.size >= 1024) return false;
-  if (prior && prior.count >= limit) return false;
+
+  if (!prior && rates.size >= 1024) {
+    return false;
+  }
+
+  if (prior && prior.count >= limit) {
+    return false;
+  }
+
   rates.set(key, { start: prior?.start ?? now, count: (prior?.count ?? 0) + 1 });
+
   return true;
 }
+
 export function runtimeBody(req: object): unknown {
-  if (!BODIES.has(req)) throw new Error('RUNTIME_RAW_INTAKE_REQUIRED');
+  if (!BODIES.has(req)) {
+    throw new Error('RUNTIME_RAW_INTAKE_REQUIRED');
+  }
+
   return BODIES.get(req);
 }
 export { RUNTIME_PREFIX } from './runtime-http.js';
@@ -40,10 +56,13 @@ function intake(
   identity?: RuntimeIntakeIdentity,
 ): void {
   const { pathname, protectedNamespace } = runtimeRequestPath(req.url ?? '');
+
   if (!protectedNamespace) {
     next();
+
     return;
   }
+
   res.setHeader('Cache-Control', 'no-store');
   const deny = (status: number, code: string) => {
     if (!res.headersSent) {
@@ -54,19 +73,31 @@ function intake(
       res.end(JSON.stringify({ errorCode: code }));
     }
   };
+
   // Express matches case variants and optional trailing slashes. Classify them as protected,
   // but admit only the original canonical route; never let them fall through to ordinary JSON.
-  if (!(req.url ?? '').startsWith('/') ||
-      !pathname.startsWith(`${RUNTIME_PREFIX}/`) || pathname !== pathname.toLowerCase())
+  if (
+    !(req.url ?? '').startsWith('/') ||
+    !pathname.startsWith(`${RUNTIME_PREFIX}/`) ||
+    pathname !== pathname.toLowerCase()
+  ) {
     return deny(400, 'INVALID_RUNTIME_INPUT');
+  }
+
   if (req.method !== 'POST') {
     next();
+
     return;
   }
+
   const importRoute = pathname === `${RUNTIME_PREFIX}/imports`;
   const cap = importRoute ? 65536 : 1024;
+
   // Explicit conservative process-global pre-auth budget, independent of proxy peers/X-Forwarded-For.
-  if (!admitRate('preauth-global', 60)) return deny(429, 'RUNTIME_CAPACITY');
+  if (!admitRate('preauth-global', 60)) {
+    return deny(429, 'RUNTIME_CAPACITY');
+  }
+
   try {
     if (
       (!importRoute && !control.test(pathname)) ||
@@ -76,28 +107,39 @@ function intake(
       hasRuntimeHeader(req, 'content-encoding') ||
       hasRuntimeHeader(req, 'transfer-encoding') ||
       hasRuntimeHeader(req, 'expect')
-    )
+    ) {
       return deny(400, 'INVALID_RUNTIME_INPUT');
+    }
+
     const unique = new Set<string>();
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       const key = req.rawHeaders[i].toLowerCase();
+
       if (
         unique.has(key) &&
         ['content-length', 'content-type', 'origin', 'cookie', 'authorization'].includes(key)
-      )
+      ) {
         return deny(400, 'INVALID_RUNTIME_INPUT');
+      }
+
       unique.add(key);
     }
     originForRequest(req);
     const length = req.headers['content-length'];
+
     if (
       typeof length !== 'string' ||
       !/^(0|[1-9][0-9]*)$/.test(length) ||
       Number(length) > cap ||
       !/^application\/json(?:\s*;\s*charset=utf-8)?\s*$/i.test(String(req.headers['content-type'] ?? ''))
-    )
+    ) {
       return deny(413, 'INVALID_RUNTIME_INPUT');
-    if (!identity) return deny(503, 'RUNTIME_RAW_INTAKE_REQUIRED');
+    }
+
+    if (!identity) {
+      return deny(503, 'RUNTIME_RAW_INTAKE_REQUIRED');
+    }
+
     let subject: string;
     try {
       subject = identity(req);
@@ -106,11 +148,18 @@ function intake(
         error && typeof error === 'object' && 'getStatus' in error && typeof error.getStatus === 'function'
           ? (error.getStatus() as number)
           : 401;
+
       return deny(status === 403 ? 403 : 401, 'UNAUTHORIZED');
     }
-    if (!/^[A-Za-z0-9:_-]{1,128}$/.test(subject)) return deny(401, 'UNAUTHORIZED');
-    if (active >= 2 || owners.has(subject) || !admitRate(`owner:${subject}`, 12))
+
+    if (!/^[A-Za-z0-9:_-]{1,128}$/.test(subject)) {
+      return deny(401, 'UNAUTHORIZED');
+    }
+
+    if (active >= 2 || owners.has(subject) || !admitRate(`owner:${subject}`, 12)) {
       return deny(429, 'RUNTIME_CAPACITY');
+    }
+
     active++;
     owners.set(subject, 1);
     let size = 0;
@@ -126,24 +175,37 @@ function intake(
       req.removeListener('aborted', onError);
     };
     const onError = () => {
-      if (finished) return;
+      if (finished) {
+        return;
+      }
+
       finished = true;
       finish();
       deny(400, 'INVALID_RUNTIME_INPUT');
     };
     const onData = (chunk: Buffer) => {
       size += chunk.length;
+
       if (size > cap || size > Number(length)) {
         onError();
+
         return;
       }
+
       chunks.push(chunk);
     };
     const onEnd = () => {
-      if (finished) return;
+      if (finished) {
+        return;
+      }
+
       finished = true;
       finish();
-      if (size !== Number(length)) return deny(400, 'INVALID_RUNTIME_INPUT');
+
+      if (size !== Number(length)) {
+        return deny(400, 'INVALID_RUNTIME_INPUT');
+      }
+
       try {
         BODIES.set(req, parseRuntimeJson(Buffer.concat(chunks, size)));
         next();

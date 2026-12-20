@@ -27,6 +27,7 @@ type ScanSelectProps = Omit<
   value: string;
   onValueChange: (value: string) => void;
   options: readonly ScanSelectOption[];
+  selectedLabel?: string;
 };
 
 const ScanSelectHidden = createContext(false);
@@ -41,9 +42,16 @@ const optionValue = (value: string) => `option:${value}`;
 // Radix unmounts the listbox synchronously. Fade only its inert visual copy,
 // never keep a focus trap or a second set of accessible options alive.
 function fadeMenu(menu: HTMLDivElement | null, exiting: RefObject<HTMLDivElement | null>) {
-  if (!menu?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!menu?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return;
+  }
+
   const { top, left, width, height } = menu.getBoundingClientRect();
-  if (!height) return;
+
+  if (!height) {
+    return;
+  }
+
   const copy = menu.cloneNode(true) as HTMLDivElement;
   exiting.current = copy;
   copy.inert = true;
@@ -67,14 +75,21 @@ function fadeMenu(menu: HTMLDivElement | null, exiting: RefObject<HTMLDivElement
   });
   document.body.append(copy);
   const viewport = copy.querySelector('.scan-select__viewport');
-  if (viewport) viewport.scrollTop = menu.querySelector('.scan-select__viewport')?.scrollTop ?? 0;
+
+  if (viewport) {
+    viewport.scrollTop = menu.querySelector('.scan-select__viewport')?.scrollTop ?? 0;
+  }
+
   const exit = copy.animate(
     [{ opacity: getComputedStyle(menu).opacity }, { opacity: 0, transform: 'scale(.98)' }],
     { duration: 140, easing: 'ease-out', fill: 'forwards' },
   );
   exit.onfinish = exit.oncancel = () => {
     copy.remove();
-    if (exiting.current === copy) exiting.current = null;
+
+    if (exiting.current === copy) {
+      exiting.current = null;
+    }
   };
 }
 
@@ -82,6 +97,7 @@ export function ScanSelect({
   value,
   onValueChange,
   options,
+  selectedLabel,
   disabled,
   className,
   ...props
@@ -96,6 +112,7 @@ export function ScanSelect({
   const owner = useRef({ value, onValueChange, hidden });
   useLayoutEffect(() => {
     owner.current = { value, onValueChange, hidden };
+
     if (hidden && menuOpen.current) {
       // A portal is outside the hidden panel. Close it without restoring focus to that panel.
       menuOpen.current = false;
@@ -105,18 +122,28 @@ export function ScanSelect({
 
   const availableTrigger = () => {
     const node = trigger.current;
-    if (owner.current.hidden || !node?.isConnected || node.matches(':disabled')) return null;
+
+    if (owner.current.hidden || !node?.isConnected || node.matches(':disabled')) {
+      return null;
+    }
+
     return node.closest('[hidden], [inert]') ? null : node;
   };
 
   const changeOpen = (next: boolean) => {
-    if (menuOpen.current === next || (next && !availableTrigger())) return;
+    if (menuOpen.current === next || (next && !availableTrigger())) {
+      return;
+    }
+
     menuOpen.current = next;
+
     if (next) {
       exiting.current?.remove();
       setOpen(true);
+
       return;
     }
+
     // Release Radix's focus trap within this interaction, not in its deferred
     // autofocus cleanup. The owner must see trigger focus before disabling it.
     fadeMenu(content.current, exiting);
@@ -130,17 +157,24 @@ export function ScanSelect({
       onOpenChange={changeOpen}
       value={optionValue(value)}
       onValueChange={(next) => {
-        if (!availableTrigger()) return;
+        if (!availableTrigger()) {
+          return;
+        }
+
         const epoch = owner.current;
         changeOpen(false);
+
         // Closing/focusing can synchronously replace the controlled query or owner.
-        if (owner.current !== epoch || !availableTrigger()) return;
+        if (owner.current !== epoch || !availableTrigger()) {
+          return;
+        }
+
         epoch.onValueChange(next.slice('option:'.length));
       }}
       disabled={disabled}
     >
       <Select.Trigger {...props} ref={trigger} className={clsx('scan-select__trigger', className)}>
-        <Select.Value />
+        <Select.Value>{selectedLabel}</Select.Value>
         <Select.Icon className="scan-select__icon">
           <ChevronDown size={18} aria-hidden="true" />
         </Select.Icon>
@@ -156,7 +190,9 @@ export function ScanSelect({
           onKeyDown={(event) => {
             // Item selection runs first. Do not let Enter also click the trigger
             // that has just regained focus when the trap unmounts synchronously.
-            if (event.key === 'Enter') event.preventDefault();
+            if (event.key === 'Enter') {
+              event.preventDefault();
+            }
           }}
         >
           <Select.ScrollUpButton className="scan-select__scroll">

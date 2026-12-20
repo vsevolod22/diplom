@@ -86,32 +86,55 @@ const failures = new WeakMap();
 // Public-only capacity boundaries; do not extend the shared LOCAL/recovery
 // checkpoint vocabulary or infer diagnostics from arbitrary error messages.
 function publicCheckpoint(phase, checkpoint) {
-  if (phase === 'preflight' && checkpoint === 'preservation-capacity' ||
-      phase === 'namespace' && checkpoint === 'preservation-capacity-recheck') return checkpoint;
+  if (
+    (phase === 'preflight' && checkpoint === 'preservation-capacity') ||
+    (phase === 'namespace' && checkpoint === 'preservation-capacity-recheck')
+  ) {
+    return checkpoint;
+  }
+
   return cveCheckpoint(phase, checkpoint);
 }
+
 function publicRefreshDiagnostic(error) {
   const preservation = currentBackupDiagnostic(error);
-  return preservation?.group ? Object.freeze({ cause: 'PRESERVATION_EXPORT', preservation }) : cveRefreshDiagnostic(error);
+
+  return preservation?.group
+    ? Object.freeze({ cause: 'PRESERVATION_EXPORT', preservation })
+    : cveRefreshDiagnostic(error);
 }
+
 function failure(phase = 'preflight', hold = false, checkpoint = 'validation', diagnostic = null) {
-  if (!known.includes(phase)) phase = 'preflight';
+  if (!known.includes(phase)) {
+    phase = 'preflight';
+  }
+
   checkpoint = publicCheckpoint(phase, checkpoint);
-  const detail = diagnostic ? ` cause=${diagnostic.cause}${diagnostic.preservation ? ` preservation=${JSON.stringify(diagnostic.preservation)}` : ''}${diagnostic.transport ? ` transport=${diagnostic.transport.boundary}/${diagnostic.transport.cause}${diagnostic.transport.status ? ` status=${diagnostic.transport.status}` : ''}` : ''};` : '';
+  const detail = diagnostic
+    ? ` cause=${diagnostic.cause}${diagnostic.preservation ? ` preservation=${JSON.stringify(diagnostic.preservation)}` : ''}${diagnostic.transport ? ` transport=${diagnostic.transport.boundary}/${diagnostic.transport.cause}${diagnostic.transport.status ? ` status=${diagnostic.transport.status}` : ''}` : ''};`
+    : '';
   const details = Object.freeze({
-    phase, hold, checkpoint, ...(diagnostic ? { diagnostic } : {}),
+    phase,
+    hold,
+    checkpoint,
+    ...(diagnostic ? { diagnostic } : {}),
     message: `PUBLIC CVE refresh refused${hold ? '/HOLD' : ''}; phase=${phase}; checkpoint=${checkpoint}.${detail} No automatic recovery.`,
   });
   const error = new Error(details.message);
   failures.set(error, details);
+
   return error;
 }
+
 export function publicCveFailure(error) {
   return failures.get(error) ?? failures.get(failure());
 }
 function safe(ok) {
-  if (!ok) throw failure();
+  if (!ok) {
+    throw failure();
+  }
 }
+
 export const present = (path) => fs.lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
 export function publicPaths(root) {
@@ -119,6 +142,7 @@ export function publicPaths(root) {
   checkIgnores(root);
   const stand = join(root, STATE);
   directory(stand, 0o700);
+
   return {
     stand,
     releases: join(stand, 'db-releases'),
@@ -146,6 +170,7 @@ export function publicCveConfig(root, value) {
       HEX.test(value.artifactSha256) &&
       HEX.test(value.publicKeySha256),
   );
+
   return publicImageCveConfig(root, value, 2);
 }
 function publicKey(paths, expected) {
@@ -154,8 +179,10 @@ function publicKey(paths, expected) {
   const bytes = readBounded(join(paths.trust, `${expected}.pub.pem`), 8192, 0o444);
   const key = createPublicKey(bytes);
   safe(key.asymmetricKeyType === 'ed25519' && sha(key.export({ type: 'spki', format: 'der' })) === expected);
+
   return key;
 }
+
 function readSignature(path) {
   const fd = fs.openSync(path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
@@ -171,13 +198,16 @@ function readSignature(path) {
     safe(fs.readSync(fd, bytes, 0, bytes.length, 0) === 64);
     const after = fs.fstatSync(fd);
     safe(s.mtimeMs === after.mtimeMs && s.ctimeMs === after.ctimeMs && after.size === 64);
+
     return bytes.subarray(0, 64);
   } finally {
     fs.closeSync(fd);
   }
 }
+
 export function validatePublicRelease(root, value) {
   publicPaths(root);
+
   return validatePublicImageCveRelease(root, value);
 }
 export function loadPublicBinding(root) {
@@ -195,6 +225,7 @@ export function loadPublicBinding(root) {
     bytes === json({ version: 2, project: PROJECT, cve: value.cve }) &&
       readBounded(paths.overlay, 16384, 0o600) === json(cveOverlay(cve)),
   );
+
   return { paths, current: value.cve, cve };
 }
 export function existingPublicKeys(paths, expected) {
@@ -208,6 +239,7 @@ export function existingPublicKeys(paths, expected) {
         pub.export({ type: 'spki', format: 'der' }),
       ),
   );
+
   return { privatePath, publicPath: join(paths.trust, `${expected}.pub.pem`), publicKeySha256: expected };
 }
 
@@ -216,11 +248,13 @@ export function existingPublicKeys(paths, expected) {
 export function fileFence(path, cap, mode = 0o600) {
   const stamp = () => {
     const s = fs.lstatSync(path);
+
     return [s.dev, s.ino, s.mode, s.uid, s.nlink, s.size, s.mtimeMs, s.ctimeMs];
   };
   const before = stamp(),
     bytes = readBounded(path, cap, mode);
   safe(equal(before, stamp()));
+
   return {
     bytes,
     verify() {
@@ -231,6 +265,7 @@ export function fileFence(path, cap, mode = 0o600) {
 function directoryFence(path, mode) {
   directory(path, mode);
   const original = fs.lstatSync(path);
+
   return {
     verify() {
       directory(path, mode);
@@ -239,6 +274,7 @@ function directoryFence(path, mode) {
     },
   };
 }
+
 function releaseFences(cve) {
   const files = [
     ['descriptor.json', 4096],
@@ -248,18 +284,27 @@ function releaseFences(cve) {
   for (const name of ['bundle.bin', 'db/trivy.db']) {
     const stamp = () => {
       const s = fs.lstatSync(join(cve.releaseHostDir, name), { bigint: true });
-      safe(s.isFile() && s.nlink === 1n && s.uid === BigInt(process.getuid()) && (s.mode & 0o7777n) === 0o444n);
+      safe(
+        s.isFile() && s.nlink === 1n && s.uid === BigInt(process.getuid()) && (s.mode & 0o7777n) === 0o444n,
+      );
+
       return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].map(String);
     };
     const before = stamp();
-    files.push({ verify() { safe(equal(before, stamp())); } });
+    files.push({
+      verify() {
+        safe(equal(before, stamp()));
+      },
+    });
   }
+
   return [
     directoryFence(cve.releaseHostDir, 0o555),
     directoryFence(join(cve.releaseHostDir, 'db'), 0o555),
     ...files,
   ];
 }
+
 function readActiveDescriptor(paths, current, cve) {
   const bytes = readBounded(join(cve.releaseHostDir, 'descriptor.json'), 4096, 0o444);
   const descriptor = JSON.parse(bytes);
@@ -270,16 +315,24 @@ function readActiveDescriptor(paths, current, cve) {
       descriptor.signer === 'local-db-operator-v1' &&
       descriptor.source === `ghcr.io/aquasecurity/trivy-db@${current.manifestDigest}` &&
       descriptor.schemaVersion === 2 &&
-      verifySignature(null, Buffer.from(bytes), publicKey(paths, current.publicKeySha256),
-        readSignature(join(cve.releaseHostDir, 'descriptor.sig'))),
+      verifySignature(
+        null,
+        Buffer.from(bytes),
+        publicKey(paths, current.publicKeySha256),
+        readSignature(join(cve.releaseHostDir, 'descriptor.sig')),
+      ),
   );
+
   return descriptor;
 }
+
 function one(resources, name) {
   const rows = resources.containers.filter((c) => role(c) === name);
   safe(rows.length === 1);
+
   return rows[0];
 }
+
 function ordered(value) {
   return Array.isArray(value)
     ? value.map(ordered)
@@ -291,6 +344,7 @@ function ordered(value) {
         )
       : value;
 }
+
 function sameContainer(a, b) {
   // Engine materialized mounts are unordered; declarations/argv/env arrays are
   // not. Keep every observed field while avoiding order-only false HOLD.
@@ -303,6 +357,7 @@ function sameContainer(a, b) {
       equal(ordered(mounts(a)), ordered(mounts(b))),
   );
 }
+
 function sameEpoch(a, b) {
   sameContainer(a, b);
   safe(
@@ -315,7 +370,8 @@ function sameEpoch(a, b) {
 // Public ledger schema 15, not the LOCAL v14 predicate. Pending outbox, delayed
 // retries, cancelled-but-leased attempts all block. No ScanLedger constructor,
 // RW open, schema migration, cancellation or lease expiry manipulation.
-export const PUBLIC_DRAIN_COUNTS_SQL = "SELECT (SELECT count(*) FROM scans WHERE state IN ('queued','running')) AS jobs,(SELECT count(*) FROM outbox WHERE delivered_at IS NULL) AS outbox,(SELECT count(*) FROM outbox WHERE lease_until IS NOT NULL OR lease_token IS NOT NULL) AS leases";
+export const PUBLIC_DRAIN_COUNTS_SQL =
+  "SELECT (SELECT count(*) FROM scans WHERE state IN ('queued','running')) AS jobs,(SELECT count(*) FROM outbox WHERE delivered_at IS NULL) AS outbox,(SELECT count(*) FROM outbox WHERE lease_until IS NOT NULL OR lease_token IS NOT NULL) AS leases";
 export const PUBLIC_DRAIN_PROBE = `const DB=require('better-sqlite3');
 const db=new DB('/data/ledger.sqlite',{readonly:true,fileMustExist:true,timeout:2000});
 try {db.pragma('query_only = ON');db.exec('BEGIN');
@@ -344,82 +400,215 @@ export function requirePublicIntegration(integration) {
       typeof integration.preflightPreservation === 'function',
   );
 }
-const dispositionSources = ['scripts/refresh-public-cve.mjs', 'scripts/refresh-local-cve.mjs', 'scripts/setup-local-cve.mjs', 'server/deploy/trust/fetch-db-layer.mjs'];
-const dispositionIdentity = s => ({ dev: String(s.dev), ino: String(s.ino), uid: s.uid, mode: s.mode, nlink: s.nlink, size: s.size, mtime: s.mtimeMs, ctime: s.ctimeMs });
+const dispositionSources = [
+  'scripts/refresh-public-cve.mjs',
+  'scripts/refresh-local-cve.mjs',
+  'scripts/setup-local-cve.mjs',
+  'server/deploy/trust/fetch-db-layer.mjs',
+];
+const dispositionIdentity = (s) => ({
+  dev: String(s.dev),
+  ino: String(s.ino),
+  uid: s.uid,
+  mode: s.mode,
+  nlink: s.nlink,
+  size: s.size,
+  mtime: s.mtimeMs,
+  ctime: s.ctimeMs,
+});
 function emptyStagingProof(root, paths, lock) {
-  const work = join(paths.stand, '.cve-refresh-work'), parent = directoryFence(paths.stand, 0o700);
-  directory(work, 0o700); const identity = dispositionIdentity(fs.lstatSync(work));
-  const sources = dispositionSources.map(name => {
+  const work = join(paths.stand, '.cve-refresh-work'),
+    parent = directoryFence(paths.stand, 0o700);
+  directory(work, 0o700);
+  const identity = dispositionIdentity(fs.lstatSync(work));
+  const sources = dispositionSources.map((name) => {
     const path = join(root, name);
     safe(fs.realpathSync(dirname(path)) === dirname(path));
-    const before = fs.lstatSync(path); safe(!(before.mode & 0o022));
-    const bytes = readBounded(path, 256 * 1024), after = fs.lstatSync(path);
+    const before = fs.lstatSync(path);
+    safe(!(before.mode & 0o022));
+    const bytes = readBounded(path, 256 * 1024),
+      after = fs.lstatSync(path);
     safe(equal(dispositionIdentity(before), dispositionIdentity(after)));
+
     return { name, path, identity: dispositionIdentity(after), sha256: sha(bytes) };
   });
   const verify = () => {
-    parent.verify(); lock.verify(); directory(work, 0o700);
-    safe(equal(dispositionIdentity(fs.lstatSync(work)), identity) && (fs.lstatSync(work).mode & 0o7777) === 0o700 && fs.readdirSync(work).length === 0);
-    safe(!fs.readdirSync(paths.stand).some(n => n.startsWith('.llm-pending-') || n.endsWith('.lock') && n !== '.operation.lock'));
-    for (const p of ['.profile.pending', '.compose.cve.pending', '.compose.images.pending']) safe(!present(join(paths.stand, p)));
+    parent.verify();
+    lock.verify();
+    directory(work, 0o700);
+    safe(
+      equal(dispositionIdentity(fs.lstatSync(work)), identity) &&
+        (fs.lstatSync(work).mode & 0o7777) === 0o700 &&
+        fs.readdirSync(work).length === 0,
+    );
+    safe(
+      !fs
+        .readdirSync(paths.stand)
+        .some((n) => n.startsWith('.llm-pending-') || (n.endsWith('.lock') && n !== '.operation.lock')),
+    );
+    for (const p of ['.profile.pending', '.compose.cve.pending', '.compose.images.pending']) {
+      safe(!present(join(paths.stand, p)));
+    }
     for (const s of sources) {
-      safe(fs.realpathSync(dirname(s.path)) === dirname(s.path) && equal(dispositionIdentity(fs.lstatSync(s.path)), s.identity) && sha(readBounded(s.path, 256 * 1024)) === s.sha256);
+      safe(
+        fs.realpathSync(dirname(s.path)) === dirname(s.path) &&
+          equal(dispositionIdentity(fs.lstatSync(s.path)), s.identity) &&
+          sha(readBounded(s.path, 256 * 1024)) === s.sha256,
+      );
     }
   };
   verify();
-  const evidence = { version: 1, kind: 'empty-public-cve-staging-only', workspace: identity,
+  const evidence = {
+    version: 1,
+    kind: 'empty-public-cve-staging-only',
+    workspace: identity,
     sources: sources.map(({ name, identity, sha256 }) => ({ name, identity, sha256 })),
-    priorFailureCause: 'UNKNOWN', priorAttemptCertified: false, refreshAuthorized: false };
+    priorFailureCause: 'UNKNOWN',
+    priorAttemptCertified: false,
+    refreshAuthorized: false,
+  };
+
   return { work, identity, verify, evidence, review: sha(json(evidence)) };
 }
 
 // Separate explicit operation: no activation, key/JWT/DB access, network or retry.
 // A private exclusive archive parent makes rename's target unoccupied; uncertainty
 // leaves this operation's intent/lock sticky, never steals or deletes another lock.
-export async function disposeEmptyPublicCveStaging(argv, { root = ROOT, integration = createPublicCveBridge(), onLocked = () => {}, onBeforeMove = () => {} } = {}) {
-  let lock, hold = false;
+export async function disposeEmptyPublicCveStaging(
+  argv,
+  { root = ROOT, integration = createPublicCveBridge(), onLocked = () => {}, onBeforeMove = () => {} } = {},
+) {
+  let lock,
+    hold = false;
   try {
     const checking = equal(argv, ['--check-empty-staging']);
-    safe(checking || argv.length === 3 && argv[0] === '--archive-empty-staging' && argv[1] === '--review' && HEX.test(argv[2]));
-    const paths = publicPaths(root), state = directoryFence(paths.stand, 0o700);
-    requirePublicIntegration(integration); lock = await integration.acquireLock(root);
-    safe(lock?.path === join(paths.stand, '.operation.lock') && typeof lock.verify === 'function' && typeof lock.release === 'function');
-    state.verify(); lock.verify(); await onLocked(); safe(fs.readdirSync(lock.path).length === 0);
+    safe(
+      checking ||
+        (argv.length === 3 &&
+          argv[0] === '--archive-empty-staging' &&
+          argv[1] === '--review' &&
+          HEX.test(argv[2])),
+    );
+    const paths = publicPaths(root),
+      state = directoryFence(paths.stand, 0o700);
+    requirePublicIntegration(integration);
+    lock = await integration.acquireLock(root);
+    safe(
+      lock?.path === join(paths.stand, '.operation.lock') &&
+        typeof lock.verify === 'function' &&
+        typeof lock.release === 'function',
+    );
+    state.verify();
+    lock.verify();
+    await onLocked();
+    safe(fs.readdirSync(lock.path).length === 0);
     const proof = emptyStagingProof(root, paths, lock);
-    if (checking) return { version: 1, outcome: 'empty-staging-review-only', review: proof.review, empty: true, archived: false, refreshAuthorized: false };
-    safe(argv[2] === proof.review); proof.verify();
-    const catalog = join(paths.stand, '.cve-refresh-archives');
-    if (present(catalog)) {
-      directory(catalog, 0o700); const entries = fs.readdirSync(catalog);
-      safe(entries.length < 16 && entries.every(n => /^empty-[a-f0-9]{32}$/.test(n)));
-      for (const n of entries) directory(join(catalog, n), 0o700);
+
+    if (checking) {
+      return {
+        version: 1,
+        outcome: 'empty-staging-review-only',
+        review: proof.review,
+        empty: true,
+        archived: false,
+        refreshAuthorized: false,
+      };
     }
+
+    safe(argv[2] === proof.review);
+    proof.verify();
+    const catalog = join(paths.stand, '.cve-refresh-archives');
+
+    if (present(catalog)) {
+      directory(catalog, 0o700);
+      const entries = fs.readdirSync(catalog);
+      safe(entries.length < 16 && entries.every((n) => /^empty-[a-f0-9]{32}$/.test(n)));
+      for (const n of entries) {
+        directory(join(catalog, n), 0o700);
+      }
+    }
+
     hold = true;
     const intent = join(lock.path, 'empty-staging-intent.json');
-    writeExclusive(intent, json({ ...proof.evidence, review: proof.review }), 0o600); syncDirectory(lock.path);
+    writeExclusive(intent, json({ ...proof.evidence, review: proof.review }), 0o600);
+    syncDirectory(lock.path);
     const intentFence = fileFence(intent, 16384);
-    if (!present(catalog)) { fs.mkdirSync(catalog, { mode: 0o700 }); syncDirectory(paths.stand); }
-    const catalogFence = directoryFence(catalog, 0o700), archive = join(catalog, 'empty-' + randomBytes(16).toString('hex'));
-    fs.mkdirSync(archive, { mode: 0o700 }); syncDirectory(catalog);
-    const archiveFence = directoryFence(archive, 0o700), target = join(archive, 'work');
-    await onBeforeMove(); proof.verify(); intentFence.verify(); state.verify(); catalogFence.verify(); archiveFence.verify(); safe(!present(target));
-    fs.renameSync(proof.work, target); syncDirectory(paths.stand); syncDirectory(archive);
-    directory(target, 0o700); const moved = dispositionIdentity(fs.lstatSync(target));
-    safe(moved.dev === proof.identity.dev && moved.ino === proof.identity.ino && fs.readdirSync(target).length === 0 && !present(proof.work));
-    state.verify(); lock.verify(); catalogFence.verify(); archiveFence.verify();
-    writeExclusive(join(archive, 'complete.json'), json({ version: 1, outcome: 'empty-staging-archived-only', review: proof.review,
-      originalIdentity: proof.identity, archivedIdentity: moved, priorFailureCause: 'UNKNOWN', priorAttemptCertified: false, refreshSubmitted: false }), 0o600);
+
+    if (!present(catalog)) {
+      fs.mkdirSync(catalog, { mode: 0o700 });
+      syncDirectory(paths.stand);
+    }
+
+    const catalogFence = directoryFence(catalog, 0o700),
+      archive = join(catalog, 'empty-' + randomBytes(16).toString('hex'));
+    fs.mkdirSync(archive, { mode: 0o700 });
+    syncDirectory(catalog);
+    const archiveFence = directoryFence(archive, 0o700),
+      target = join(archive, 'work');
+    await onBeforeMove();
+    proof.verify();
+    intentFence.verify();
+    state.verify();
+    catalogFence.verify();
+    archiveFence.verify();
+    safe(!present(target));
+    fs.renameSync(proof.work, target);
+    syncDirectory(paths.stand);
+    syncDirectory(archive);
+    directory(target, 0o700);
+    const moved = dispositionIdentity(fs.lstatSync(target));
+    safe(
+      moved.dev === proof.identity.dev &&
+        moved.ino === proof.identity.ino &&
+        fs.readdirSync(target).length === 0 &&
+        !present(proof.work),
+    );
+    state.verify();
+    lock.verify();
+    catalogFence.verify();
+    archiveFence.verify();
+    writeExclusive(
+      join(archive, 'complete.json'),
+      json({
+        version: 1,
+        outcome: 'empty-staging-archived-only',
+        review: proof.review,
+        originalIdentity: proof.identity,
+        archivedIdentity: moved,
+        priorFailureCause: 'UNKNOWN',
+        priorAttemptCertified: false,
+        refreshSubmitted: false,
+      }),
+      0o600,
+    );
     syncDirectory(archive);
     // Preserve the intent too; do not unlink failure evidence merely to release.
-    safe(equal(fs.readdirSync(lock.path), ['empty-staging-intent.json'])); intentFence.verify();
+    safe(equal(fs.readdirSync(lock.path), ['empty-staging-intent.json']));
+    intentFence.verify();
     safe(!present(join(archive, 'intent.json')));
-    fs.renameSync(intent, join(archive, 'intent.json')); syncDirectory(archive); syncDirectory(lock.path);
+    fs.renameSync(intent, join(archive, 'intent.json'));
+    syncDirectory(archive);
+    syncDirectory(lock.path);
     hold = false;
-    return { version: 1, outcome: 'empty-staging-archived-only', review: proof.review, archived: true, priorFailureCause: 'UNKNOWN', refreshSubmitted: false };
-  } catch (error) { throw failure('staging', hold, 'workspace', cveRefreshDiagnostic(error)); }
-  finally {
+
+    return {
+      version: 1,
+      outcome: 'empty-staging-archived-only',
+      review: proof.review,
+      archived: true,
+      priorFailureCause: 'UNKNOWN',
+      refreshSubmitted: false,
+    };
+  } catch (error) {
+    throw failure('staging', hold, 'workspace', cveRefreshDiagnostic(error));
+  } finally {
     if (lock && !hold) {
-      try { lock.verify(); lock.release(); } catch { throw failure('cleanup', true); }
+      try {
+        lock.verify();
+        lock.release();
+      } catch {
+        throw failure('cleanup', true);
+      }
     }
   }
 }
@@ -442,15 +631,21 @@ export async function refreshPublicCve(
 ) {
   if (argv[0] === '--check-empty-staging' || argv[0] === '--archive-empty-staging') {
     const result = await disposeEmptyPublicCveStaging(argv, { root, integration, onLocked });
-    log(JSON.stringify(result)); return result;
+    log(JSON.stringify(result));
+
+    return result;
   }
-  let phase = 'preflight', checkpoint = 'validation',
+
+  let phase = 'preflight',
+    checkpoint = 'validation',
     hold = false,
     lock,
     temporaryOverlay;
   const records = new Map();
   const mark = (p, nextCheckpoint = 'validation') => {
-    safe(known.includes(p)); phase = p; checkpoint = publicCheckpoint(p, nextCheckpoint);
+    safe(known.includes(p));
+    phase = p;
+    checkpoint = publicCheckpoint(p, nextCheckpoint);
   };
   const deadline = now() + 900_000;
   const remaining = (cap) => cveTimeout(cap, deadline, now());
@@ -489,14 +684,27 @@ export async function refreshPublicCve(
       '.profile.pending',
       '.compose.cve.pending',
       '.compose.images.pending',
-    ])
+    ]) {
       safe(!present(join(paths.stand, name)));
+    }
     const provision = migrating || bootstrap ? await import('./public-cve-provision.mjs') : null;
     const migration = migrating ? provision.loadMigrationPlan(root, argv[1]) : null;
     const profile = fileFence(paths.profile, 4096);
-    if (bootstrap) safe(profile.bytes === json({ version: 1, project: PROJECT, cve: null }));
-    const { current, cve } = bootstrap ? { current: null, cve: null } : migration ?? loadPublicBinding(root);
-    const overlay = cve ? fileFence(paths.overlay, 16384) : { verify() { safe(!present(paths.overlay)); } };
+
+    if (bootstrap) {
+      safe(profile.bytes === json({ version: 1, project: PROJECT, cve: null }));
+    }
+
+    const { current, cve } = bootstrap
+      ? { current: null, cve: null }
+      : (migration ?? loadPublicBinding(root));
+    const overlay = cve
+      ? fileFence(paths.overlay, 16384)
+      : {
+          verify() {
+            safe(!present(paths.overlay));
+          },
+        };
     overlay.verify();
     const runtime = await loadCveRuntime(root);
     const pinsFile = fileFence(paths.pins, 16384),
@@ -504,21 +712,25 @@ export async function refreshPublicCve(
     safe(/^[a-f0-9]{96}(?![\s\S])/.test(jwt.bytes));
     const oldFiles = cve
       ? [
-        fileFence(cve.publicKeyPath, 8192, 0o444),
-        directoryFence(paths.trust, 0o700),
-        directoryFence(paths.releases, 0o700),
-        ...releaseFences(cve),
-      ] : [];
+          fileFence(cve.publicKeyPath, 8192, 0o444),
+          directoryFence(paths.trust, 0o700),
+          directoryFence(paths.releases, 0o700),
+          ...releaseFences(cve),
+        ]
+      : [];
     const candidateFiles = [];
     const cas = () => {
       lock.verify();
       runtime.verify();
       migration?.verify();
-      [profile, overlay, pinsFile, jwt, ...oldFiles, ...candidateFiles, ...records.values()].forEach((f) => f.verify());
+      [profile, overlay, pinsFile, jwt, ...oldFiles, ...candidateFiles, ...records.values()].forEach((f) =>
+        f.verify(),
+      );
     };
     const oldDescriptor = cve ? readActiveDescriptor(paths, current, cve) : null;
     const child = (exe, args, cap) => {
       cas();
+
       return run(exe, args, { cwd: root, env: childEnvironment(), timeout: remaining(cap) });
     };
     const verify = async (release, pins, anchor) =>
@@ -528,7 +740,8 @@ export async function refreshPublicCve(
       );
     let earlyReservation;
     const reservePreservation = async () => {
-      const previousPhase = phase, previousCheckpoint = checkpoint;
+      const previousPhase = phase,
+        previousCheckpoint = checkpoint;
       mark('preflight', 'preservation-capacity');
       cas();
       earlyReservation = await integration.preflightPreservation({ root, lock, runtime });
@@ -538,6 +751,7 @@ export async function refreshPublicCve(
       mark(previousPhase, previousCheckpoint);
     };
     let candidate, next, pins, release, manifest, candidateAnchor;
+
     if (migration) {
       await reservePreservation();
       ({ candidate, next, pins, release } = migration);
@@ -547,22 +761,35 @@ export async function refreshPublicCve(
       await verify(release, pins, candidateAnchor);
     } else {
       mark('discovery', 'fetch');
-      const discovered = await child(process.execPath, [join(root, 'server/deploy/trust/fetch-db-layer.mjs'), 'discover'], 60_000);
+      const discovered = await child(
+        process.execPath,
+        [join(root, 'server/deploy/trust/fetch-db-layer.mjs'), 'discover'],
+        60_000,
+      );
       mark('discovery', 'receipt');
-      const found = /^Review upstream tag :2, then download by digest: (sha256:[a-f0-9]{64})\r?\n$/.exec(discovered);
+      const found = /^Review upstream tag :2, then download by digest: (sha256:[a-f0-9]{64})\r?\n$/.exec(
+        discovered,
+      );
       safe(found);
       manifest = found[1];
+
       if (manifest === current?.manifestDigest) {
         mark('verify-current');
-        await verify(cve.releaseHostDir, { ...current, dbSha256: oldDescriptor.dbSha256 },
-          { publicPath: cve.publicKeyPath, publicKeySha256: current.publicKeySha256 });
+        await verify(
+          cve.releaseHostDir,
+          { ...current, dbSha256: oldDescriptor.dbSha256 },
+          { publicPath: cve.publicKeyPath, publicKeySha256: current.publicKeySha256 },
+        );
         cas();
         log('PUBLIC CVE unchanged; signature/hashes/freshness verified; no Docker or signing.');
+
         return { outcome: 'unchanged', manifest };
       }
+
       // Discovery/unchanged verification needs no preservation slot. A changed
       // candidate (including stage-only) must fit before any payload preparation.
       await reservePreservation();
+
       if (bootstrap) {
         directory(paths.trust, 0o700, true);
         directory(paths.releases, 0o700, true);
@@ -571,6 +798,7 @@ export async function refreshPublicCve(
         provision.preparePublicRefreshSigner(paths);
         syncDirectory(paths.stand);
       }
+
       const signerFile = fileFence(join(paths.trust, 'refresh-signer.json'), 4096);
       const signer = JSON.parse(signerFile.bytes);
       safe(
@@ -601,12 +829,15 @@ export async function refreshPublicCve(
         validateCandidate: (value) => validatePublicRelease(root, value),
       }));
     }
+
     candidateFiles.push(...releaseFences(next));
     cas();
+
     if (stageOnly) {
       mark('preflight', 'preservation-capacity');
       earlyReservation.verify();
       cas();
+
       return { outcome: 'staged', manifest };
     }
 
@@ -628,10 +859,12 @@ export async function refreshPublicCve(
       const timeout = currentBackupStep('dispatch-guard', () => {
         lock.verify();
         runtime.verify();
+
         return remaining(extra.timeout ?? 30_000);
       });
       const result = await docker(args, { root, env, ...extra, timeout });
       currentBackupStep('post-dispatch-guard', () => runtime.verify(), result);
+
       return result;
     };
     const config = runtime.model(cve),
@@ -640,10 +873,13 @@ export async function refreshPublicCve(
       runtime.inspect(d, { root, env }, model === nextConfig ? next : cve, { platform, secret: jwt.bytes });
     const before = await inventory(config);
     const apps = runtime.roles.filter((name) => !name.endsWith('volume-init'));
+
     if (apps.some((name) => !before.containers.some((c) => role(c) === name && active(c)))) {
       cas();
+
       return { outcome: 'deferred-stopped', manifest };
     }
+
     runtime.counts(before);
     runtime.membership(before);
     const images = {};
@@ -670,7 +906,10 @@ export async function refreshPublicCve(
         secret: jwt.bytes,
         images,
       });
-      if (!apps.includes(name)) safe(stopped(c));
+
+      if (!apps.includes(name)) {
+        safe(stopped(c));
+      }
     }
     const api = one(before, 'api'),
       worker = one(before, 'worker'),
@@ -711,6 +950,7 @@ export async function refreshPublicCve(
         secret: jwt.bytes,
         images,
       });
+
       return c;
     };
     // Exact public-only prospective overlay. Never change the launcher's pins,
@@ -749,7 +989,11 @@ export async function refreshPublicCve(
         sameContainer(web, c);
         safe(active(c));
         resumed = c;
-        if (!c.State.Health || c.State.Health.Status === 'healthy') break;
+
+        if (!c.State.Health || c.State.Health.Status === 'healthy') {
+          break;
+        }
+
         safe(now() < limit);
         await sleep(1000);
       } while (true);
@@ -763,6 +1007,7 @@ export async function refreshPublicCve(
       );
       safe(report.webReady === true);
       verify();
+
       return resumed;
     };
     await writers();
@@ -770,7 +1015,9 @@ export async function refreshPublicCve(
     const fencedBaseline = await inventory(config);
     runtime.storage(before, fencedBaseline);
     runtime.membership(fencedBaseline);
-    for (const prior of before.containers) sameEpoch(prior, one(fencedBaseline, role(prior)));
+    for (const prior of before.containers) {
+      sameEpoch(prior, one(fencedBaseline, role(prior)));
+    }
     cas();
     mark('namespace', 'preservation-capacity-recheck');
     // Keep the original pre-fence admission check AND the early identity fence:
@@ -798,6 +1045,7 @@ export async function refreshPublicCve(
     const submit = async (name, args, extra) => {
       cas();
       record(`${name}.json`, { version: 1, project: PROJECT, phase: name, endpoint });
+
       return d(args, extra);
     };
     await submit('stop-web', ['container', 'stop', '--signal', 'SIGTERM', '--time', '30', web.Id], {
@@ -828,23 +1076,33 @@ export async function refreshPublicCve(
         equal(Object.keys(counts).sort(), ['jobs', 'leases', 'outbox']) &&
           Object.values(counts).every((n) => Number.isSafeInteger(n) && n >= 0),
       );
+
       if (Object.values(counts).every((n) => n === 0)) {
         drained = true;
         break;
       }
-      if (now() >= until) break;
+
+      if (now() >= until) {
+        break;
+      }
+
       await sleep(Math.min(1000, Math.max(1, until - now())));
     } while (now() <= until);
     const cleanup = () => {
       lock.verify();
       safe(equal(fs.readdirSync(lock.path).sort(), [...records.keys()].sort()));
-      for (const fence of records.values()) fence.verify();
-      for (const name of records.keys()) fs.unlinkSync(join(lock.path, name));
+      for (const fence of records.values()) {
+        fence.verify();
+      }
+      for (const name of records.keys()) {
+        fs.unlinkSync(join(lock.path, name));
+      }
       records.clear();
       temporaryOverlay = undefined;
       syncDirectory(lock.path);
       hold = false;
     };
+
     if (!drained) {
       cas();
       await writers();
@@ -854,7 +1112,11 @@ export async function refreshPublicCve(
         a = await inspectOne(api.Id, 'api', config);
         sameContainer(api, a);
         safe(active(a));
-        if (a.State.Health?.Status === 'healthy') break;
+
+        if (a.State.Health?.Status === 'healthy') {
+          break;
+        }
+
         safe(now() < limit);
         await sleep(1000);
       } while (true);
@@ -864,13 +1126,19 @@ export async function refreshPublicCve(
       runtime.membership(after);
       for (const prior of before.containers) {
         const observed = one(after, role(prior));
-        if (['api', 'web'].includes(role(prior))) sameContainer(prior, observed);
-        else sameEpoch(prior, observed);
+
+        if (['api', 'web'].includes(role(prior))) {
+          sameContainer(prior, observed);
+        } else {
+          sameEpoch(prior, observed);
+        }
       }
       cas();
       cleanup();
+
       return { outcome: 'deferred-busy', manifest };
     }
+
     mark('fence');
     await submit('stop-worker', ['container', 'stop', '--time', '30', worker.Id], { timeout: 45_000 });
     const w = await inspectOne(worker.Id, 'worker', config);
@@ -927,15 +1195,9 @@ export async function refreshPublicCve(
     const committedFence = () => {
       lock.verify();
       runtime.verify();
-      [
-        newProfile,
-        newOverlay,
-        pinsFile,
-        jwt,
-        ...oldFiles,
-        ...candidateFiles,
-        ...records.values(),
-      ].forEach((f) => f.verify());
+      [newProfile, newOverlay, pinsFile, jwt, ...oldFiles, ...candidateFiles, ...records.values()].forEach(
+        (f) => f.verify(),
+      );
     };
     liveFence = committedFence;
     const ready = async (name) => {
@@ -944,6 +1206,7 @@ export async function refreshPublicCve(
         committedFence();
         const c = await inspectOne(`${PROJECT}-${name}-1`, name, nextConfig);
         safe(active(c) && c.Id !== (name === 'api' ? api.Id : worker.Id));
+
         if (name !== 'api' || c.State.Health?.Status === 'healthy') {
           const result = JSON.parse(
             await d(
@@ -969,8 +1232,10 @@ export async function refreshPublicCve(
               result.bundle === pins.artifactSha256 &&
               result.db === pins.dbSha256,
           );
+
           return c;
         }
+
         safe(now() < limit);
         await sleep(1000);
       } while (true);
@@ -978,10 +1243,13 @@ export async function refreshPublicCve(
     const up = async (name) => {
       committedFence();
       record(`up-${name}.json`, { version: 1, project: PROJECT, phase: `up-${name}`, endpoint });
-      await d(runtime.compose(['up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--force-recreate', name]), {
-        env: { ...env, SCAN_JWT_SECRET: jwt.bytes },
-        timeout: 120_000,
-      });
+      await d(
+        runtime.compose(['up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--force-recreate', name]),
+        {
+          env: { ...env, SCAN_JWT_SECRET: jwt.bytes },
+          timeout: 120_000,
+        },
+      );
     };
     await up('worker');
     await sleep(3000);
@@ -1040,8 +1308,9 @@ export async function refreshPublicCve(
     const stillWeb = one(after, 'web');
     sameContainer(web, stillWeb);
     safe(stopped(stillWeb));
-    for (const prior of before.containers.filter((c) => !['api', 'worker', 'web'].includes(role(c))))
+    for (const prior of before.containers.filter((c) => !['api', 'worker', 'web'].includes(role(c)))) {
       sameEpoch(prior, one(after, role(prior)));
+    }
     const resumedWeb = await resumeWeb(nextConfig, committedFence);
     const accepted = await inventory(nextConfig);
     runtime.storage(before, accepted, { ignoreBridgeAllocationStatus: true });
@@ -1056,8 +1325,9 @@ export async function refreshPublicCve(
         active(one(accepted, 'web')) &&
         (!one(accepted, 'web').State.Health || one(accepted, 'web').State.Health.Status === 'healthy'),
     );
-    for (const prior of before.containers.filter((c) => !['api', 'worker', 'web'].includes(role(c))))
+    for (const prior of before.containers.filter((c) => !['api', 'worker', 'web'].includes(role(c)))) {
       sameEpoch(prior, one(accepted, role(prior)));
+    }
     committedFence();
     safe(equal(loadPublicBinding(root).current, candidate));
     record('complete.json', { version: 1, project: PROJECT, outcome: 'activated', manifest });
@@ -1066,6 +1336,7 @@ export async function refreshPublicCve(
     log(
       'PUBLIC CVE activated; API/worker replaced, original web resumed after preservation; prior releases retained. Not scanner finding qualification.',
     );
+
     return { outcome: 'activated', manifest };
   } catch (error) {
     throw failure(phase, hold, checkpoint, publicRefreshDiagnostic(error));
@@ -1073,11 +1344,13 @@ export async function refreshPublicCve(
     if (lock && !hold) {
       try {
         lock.verify();
+
         if (temporaryOverlay) {
           temporaryOverlay.verify();
           fs.unlinkSync(join(lock.path, 'candidate.cve.json'));
           syncDirectory(lock.path);
         }
+
         lock.release();
       } catch {
         throw failure('cleanup', true);
@@ -1085,6 +1358,7 @@ export async function refreshPublicCve(
     }
   }
 }
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   refreshPublicCve(process.argv.slice(2)).catch((error) => {
     console.error(publicCveFailure(error).message);

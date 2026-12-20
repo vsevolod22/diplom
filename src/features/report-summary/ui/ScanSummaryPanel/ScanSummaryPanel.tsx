@@ -13,6 +13,7 @@ import {
   REPORT_AUTOMATION_REVISION,
   persistReportPreferences,
   readReportPreferences,
+  retryReportPreferences,
   saveReportPreferences,
   openAiSummaryConsentSchema,
   moduleApiSummaryConsentSchema,
@@ -57,17 +58,22 @@ import {
 } from '@/shared/api/scans/llmSummaryClient';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
-import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import { Button } from '@/shared/ui/actions/Button';
 
 import { summaryFragmentId } from '../../model/summaryFragment';
+import { useSummaryErrorToast } from '../../model/useSummaryErrorToast';
 import { collectSavedSummarySources, type SavedSummaryEvidence } from '../../model/summarySourceEvidence';
 import { useSummarySourceCheck } from '../../model/useSummarySourceCheck';
 import { PaidSummaryTerms } from '../PaidProviderDisclosure/PaidProviderDisclosure';
 import { SummaryConsent } from '../SummaryConsent/SummaryConsent';
 import { SummaryDiagnostics } from '../SummaryDiagnostics/SummaryDiagnostics';
 import { SummaryProgress, type SummaryPhase } from '../SummaryProgress/SummaryProgress';
-import { buildSummaryParagraphs, SummaryContents, SummaryExplanation, SummaryResultContext } from '../SummaryResult/SummaryResult';
+import {
+  buildSummaryParagraphs,
+  SummaryContents,
+  SummaryExplanation,
+  SummaryResultContext,
+} from '../SummaryResult/SummaryResult';
 import { SummarySourceCheck } from '../SummarySourceCheck/SummarySourceCheck';
 import './scan-summary-panel.css';
 
@@ -76,15 +82,23 @@ type Props = {
   transport: ScanTransport;
   client?: SummaryClient;
   reportLocation?: { hash: string };
+  onJumpToSection?: (hash: string) => void;
   onNavigateSource?: ReportSourceNavigate;
   visible?: boolean;
 };
 
 function summaryFailure(error: unknown): SummaryError | string {
-  if (error instanceof SummaryError) return error;
-  if (error instanceof UsageError) return new SummaryError('LLM_QUOTA_UNAVAILABLE');
+  if (error instanceof SummaryError) {
+    return error;
+  }
+
+  if (error instanceof UsageError) {
+    return new SummaryError('LLM_QUOTA_UNAVAILABLE');
+  }
+
   return summaryErrorMessage(error);
 }
+
 export function ScanSummaryPanel(props: Props) {
   const session = useSyncExternalStore(subscribeScanSession, scanSessionKey, scanSessionKey);
   const preferences = useReportPreferences();
@@ -92,6 +106,14 @@ export function ScanSummaryPanel(props: Props) {
   const optInAvailable = syncStatus === 'ready' || syncStatus === 'standalone';
   const owner = scanSession();
   const scope = JSON.stringify([session, props.status]);
+  // Only the first successful load or an explicit opt-in can start automation.
+  // Retrying a failed read and syncing another tab's settings are passive.
+  const [readOnlyScope, setReadOnlyScope] = useState<string | null>(null);
+  useEffect(() => {
+    if (syncStatus === 'ready' || syncStatus === 'error') {
+      setReadOnlyScope(scope);
+    }
+  }, [scope, syncStatus]);
   // Saving can remount SummaryScope before the async write settles; keep feedback owner-scoped.
   const [saveOutcome, setSaveOutcome] = useState<{
     scope: string;
@@ -103,34 +125,59 @@ export function ScanSummaryPanel(props: Props) {
   function takeOptInFocus() {
     const intent = optInFocus.current;
     optInFocus.current = null;
+
     return intent?.scope === scope && intent.preferences === preferences;
   }
+
   async function enableAutomation(context: SummaryContext, focused: boolean) {
-    if (!optInAvailable || !reportPreferencesCurrent(preferences) || !context.enabled || !context.policyVersion)
+    if (
+      !optInAvailable ||
+      !reportPreferencesCurrent(preferences) ||
+      !context.enabled ||
+      !context.policyVersion
+    ) {
       return;
+    }
+
     const grant = { version: 1, policyVersion: context.policyVersion, disclosure: context.disclosure };
     const paid =
       context.disclosure?.provider === 'OpenAI' ? openAiSummaryConsentSchema.safeParse(grant) : null;
     const moduleApi =
       context.disclosure?.provider === 'ModuleAPI' ? moduleApiSummaryConsentSchema.safeParse(grant) : null;
-    if (paid && !paid.success) return;
-    if (moduleApi && !moduleApi.success) return;
-    if (!paid && !moduleApi && !allowAutomationDisclosure(context.disclosure, 'summary')) return;
+
+    if (paid && !paid.success) {
+      return;
+    }
+
+    if (moduleApi && !moduleApi.success) {
+      return;
+    }
+
+    if (!paid && !moduleApi && !allowAutomationDisclosure(context.disclosure, 'summary')) {
+      return;
+    }
+
     const input = {
       language: preferences.language,
       autoSummary: true,
       ...(paid?.success ? { openAiSummaryConsent: paid.data } : {}),
       ...(moduleApi?.success ? { moduleApiSummaryConsent: moduleApi.data } : {}),
     };
+    setReadOnlyScope(null);
     const saved =
       syncStatus === 'standalone'
         ? saveReportPreferences(input, owner)
         : await persistReportPreferences(input, owner);
-    if (scanSessionKey() !== session) return;
+
+    if (scanSessionKey() !== session) {
+      return;
+    }
+
     const settled = readReportPreferences();
     optInFocus.current = saved && focused ? { scope, preferences: settled } : null;
     setSaveOutcome({ scope, preferences: settled, failed: !saved });
   }
+
   return (
     <SummaryScope
       key={JSON.stringify([session, props.status, preferences])}
@@ -139,6 +186,8 @@ export function ScanSummaryPanel(props: Props) {
       onEnableAutomation={enableAutomation}
       takeOptInFocus={takeOptInFocus}
       optInAvailable={optInAvailable}
+      preferencesFailed={syncStatus === 'error'}
+      readOnlyLookup={readOnlyScope === scope}
       optInFailed={
         saveOutcome?.scope === scope && saveOutcome.preferences === preferences && saveOutcome.failed
       }
@@ -146,27 +195,44 @@ export function ScanSummaryPanel(props: Props) {
   );
 }
 
-function jumpToSummarySection(event: MouseEvent<HTMLAnchorElement>) {
-  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+function jumpToSummarySection(event: MouseEvent<HTMLAnchorElement>, onJump?: Props['onJumpToSection']) {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  ) {
     return;
+  }
 
   const link = event.currentTarget;
   const id = summaryFragmentId(link.hash);
   const target = id ? link.ownerDocument.getElementById(id) : null;
-  if (!target) return;
+
+  if (!target) {
+    return;
+  }
 
   event.preventDefault();
   revealSummarySection(target, true);
+  onJump?.(link.hash);
 }
 
 function revealSummarySection(target: HTMLElement, focus: boolean) {
   const details = target.closest<HTMLDetailsElement>('.scan-summary-explanation');
+
   if (details) {
     // Also interrupt a manual reveal in progress so the jump lands at the final position.
     details.dataset.contentsJump = '';
     details.open = true;
   }
-  if (focus) target.focus({ preventScroll: true });
+
+  if (focus) {
+    target.focus({ preventScroll: true });
+  }
+
   target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
 }
 
@@ -175,6 +241,7 @@ function SummaryScope({
   transport,
   client: providedClient,
   reportLocation,
+  onJumpToSection,
   onNavigateSource,
   visible = true,
   preferences,
@@ -182,12 +249,16 @@ function SummaryScope({
   takeOptInFocus,
   optInAvailable,
   optInFailed,
+  preferencesFailed,
+  readOnlyLookup,
 }: Props & {
   preferences: ReturnType<typeof useReportPreferences>;
   onEnableAutomation: (context: SummaryContext, focused: boolean) => Promise<void>;
   takeOptInFocus: () => boolean;
   optInAvailable: boolean;
   optInFailed: boolean;
+  preferencesFailed: boolean;
+  readOnlyLookup: boolean;
 }) {
   const client = useMemo<SummaryClient>(
     () => providedClient ?? createSummaryClient(scanSession()),
@@ -201,7 +272,9 @@ function SummaryScope({
     allowSummaryAutomation(preferences, accepted);
   const [context, setContext] = useState<SummaryContext | null>(null);
 
-  const [operation, setOperation] = useState<'lookup' | 'generation' | null>(() => current() ? 'lookup' : null);
+  const [operation, setOperation] = useState<'lookup' | 'generation' | null>(() =>
+    current() ? 'lookup' : null,
+  );
   const pending = operation !== null;
   const [phase, setPhase] = useState<SummaryPhase>('context');
   const [message, setMessage] = useState<string | SummaryError>('');
@@ -210,10 +283,13 @@ function SummaryScope({
   const [unsupportedReport, setUnsupportedReport] = useState(false);
   const [missingResultContext, setMissingResultContext] = useState<SummaryContext | null>(null);
   const missingResult = missingResultContext !== null && missingResultContext === context;
-  const [result, setResult] = useState<({ sources: SummarySource[] } & (
-    | ({ kind: 'saved' } & SavedSummaryEvidence)
-    | { kind: 'generated'; reply: SummaryReply }
-  )) | null>(null);
+  const [result, setResult] = useState<
+    | ({ sources: SummarySource[] } & (
+        | ({ kind: 'saved' } & SavedSummaryEvidence)
+        | { kind: 'generated'; reply: SummaryReply }
+      ))
+    | null
+  >(null);
   const savedResult = result?.kind === 'saved' && !pending ? result : null;
   const verification = useSummarySourceCheck(status, transport, client, context, savedResult);
   const request = useRef<AbortController | null>(null);
@@ -223,42 +299,69 @@ function SummaryScope({
   const panel = useRef<HTMLElement>(null);
   const contentsLabelId = useId();
   const initialIntent = useRef<SummaryIntent | undefined>(
-    summaryFragmentId(reportLocation?.hash ?? '') ? undefined : 'automatic',
+    readOnlyLookup || summaryFragmentId(reportLocation?.hash ?? '') ? undefined : 'automatic',
   );
   const resultReady = !!result && !pending;
   // Depend on location identity so revisiting the same hash reveals the target again.
   useEffect(() => {
     const id = summaryFragmentId(reportLocation?.hash ?? '');
     const section = panel.current;
-    if (!id || !resultReady || !section || section.closest('[hidden], [inert]')) return;
+
+    if (!id || !resultReady || !section || section.closest('[hidden], [inert]')) {
+      return;
+    }
+
     const target = section.ownerDocument.getElementById(id);
-    if (target && section.contains(target)) revealSummarySection(target, false);
+
+    if (target && section.contains(target)) {
+      revealSummarySection(target, false);
+    }
   }, [reportLocation, resultReady]);
   const explanationToggle = useRef<HTMLElement>(null);
   const retryOrCancel = useRef<HTMLButtonElement | null>(null);
   const restoreActionFocus = useRef(false);
   const trackAction = useCallback((button: HTMLButtonElement | null) => {
-    if (!button) return;
+    if (!button) {
+      return;
+    }
+
     retryOrCancel.current = button;
+
     return () => {
       // Check focus before React removes the old control and the browser resets it to the body.
-      if (button.ownerDocument.activeElement === button) restoreActionFocus.current = true;
+      if (button.ownerDocument.activeElement === button) {
+        restoreActionFocus.current = true;
+      }
+
       retryOrCancel.current = null;
     };
   }, []);
   const trackSavedCheck = useCallback((button: HTMLButtonElement | null) => {
-    if (!button) return;
+    if (!button) {
+      return;
+    }
+
     return () => {
-      if (button.ownerDocument.activeElement === button) restoreActionFocus.current = true;
+      if (button.ownerDocument.activeElement === button) {
+        restoreActionFocus.current = true;
+      }
     };
   }, []);
 
   useLayoutEffect(() => {
     const restoreOptInFocus = pending && takeOptInFocus();
-    if (!restoreActionFocus.current && !restoreOptInFocus) return;
+
+    if (!restoreActionFocus.current && !restoreOptInFocus) {
+      return;
+    }
+
     restoreActionFocus.current = false;
     const doc = heading.current?.ownerDocument;
-    if (!doc || doc.activeElement !== doc.body) return;
+
+    if (!doc || doc.activeElement !== doc.body) {
+      return;
+    }
+
     const action = retryOrCancel.current;
     const target = action && !action.disabled ? action : (explanationToggle.current ?? heading.current);
     target?.focus();
@@ -272,6 +375,7 @@ function SummaryScope({
     request.current?.abort();
     request.current = null;
   }
+
   function stop() {
     invalidateRequest();
     setOperation(null);
@@ -279,22 +383,30 @@ function SummaryScope({
     setPostFailure(null);
     setQuotaBlock(null);
   }
+
   function checkContext(next: SummaryContext) {
-    if (next.scanId !== status.scanId || next.digest !== status.digest || next.platform !== status.platform)
+    if (next.scanId !== status.scanId || next.digest !== status.digest || next.platform !== status.platform) {
       throw new SummaryError('STALE');
-    if (next.unavailableReason === 'LLM_SUMMARY_UNSUPPORTED_REPORT')
+    }
+
+    if (next.unavailableReason === 'LLM_SUMMARY_UNSUPPORTED_REPORT') {
       throw new SummaryError(next.unavailableReason);
+    }
   }
+
   async function checkUsage(usage: LlmUsage, accepted: SummaryContext, signal: AbortSignal, recheck = false) {
     setQuotaBlock(null);
+
     if (
       !usage.available ||
       !usage.integrationEnabled ||
       !usage.quotaEnabled ||
       usage.admission.status === 'unavailable' ||
       !usageMatchesDisclosure(usage, accepted.disclosure)
-    )
+    ) {
       throw new SummaryError('LLM_QUOTA_UNAVAILABLE');
+    }
+
     // Lifetime snapshots retain daily counters, but only their server-level reason governs exhaustion.
     const blocked =
       usage.reason === 'exhausted' ||
@@ -302,11 +414,14 @@ function SummaryScope({
       (!usage.lifetimeBudget && (usage.user.exhausted || usage.scan.exhausted)) ||
       usage.admission.status === 'insufficient' ||
       usage.admission.status === 'policy_fault';
+
     if (blocked || recheck) {
       const after = await client.context(status.scanId, signal);
       checkContext(after);
-      if (signal.aborted || !current() || contextFence(after) !== contextFence(accepted))
+
+      if (signal.aborted || !current() || contextFence(after) !== contextFence(accepted)) {
         throw new SummaryError('STALE');
+      }
     }
 
     if (blocked) {
@@ -314,27 +429,42 @@ function SummaryScope({
       throw new SummaryError('LLM_QUOTA_EXCEEDED');
     }
   }
+
   function canReadSummary(next: SummaryContext | null) {
     // Explicit capability includes compatible legacy reports; older contexts use the profile fallback.
-    return !!next && status.state === 'completed' &&
-      (next.summaryResultRead ?? status.profile === PUBLIC_IMAGE_PROFILE);
+    return (
+      !!next &&
+      status.state === 'completed' &&
+      (next.summaryResultRead ?? status.profile === PUBLIC_IMAGE_PROFILE)
+    );
   }
+
   async function refresh(intent?: SummaryIntent, recoveringFailure = false) {
-    if (request.current || !current()) return;
+    if (request.current || !current()) {
+      return;
+    }
+
     const controller = new AbortController();
     request.current = controller;
     const version = ++generation.current;
     setOperation('lookup');
     setPhase('context');
     setMissingResultContext(null);
-    if (!recoveringFailure) setMessage('');
+
+    if (!recoveringFailure) {
+      setMessage('');
+    }
+
     setQuotaBlock(null);
     setUnsupportedReport(false);
     let timedOut = false;
-    const deadline = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, recoveringFailure ? 10_000 : 45_000);
+    const deadline = setTimeout(
+      () => {
+        timedOut = true;
+        controller.abort();
+      },
+      recoveringFailure ? 10_000 : 45_000,
+    );
     const stopped = new Promise<never>((_, reject) =>
       controller.signal.addEventListener(
         'abort',
@@ -353,16 +483,22 @@ function SummaryScope({
         stopped,
       ]);
       checkContext(next);
-      if (generation.current !== version || controller.signal.aborted || !current()) return;
+
+      if (generation.current !== version || controller.signal.aborted || !current()) {
+        return;
+      }
+
       if (contextRef.current && contextFence(next) !== contextFence(contextRef.current)) {
         setResult(null);
         setPostFailure(null);
         setQuotaBlock(null);
       }
+
       contextRef.current = next;
       setContext(next);
       accepted = next;
       const existing = client.existing;
+
       if (existing && canReadSummary(next)) {
         // Reading an owner's previous result needs no autoSummary opt-in or attempt marker.
         setPhase('recovery');
@@ -372,22 +508,46 @@ function SummaryScope({
             controller.signal,
             async (signal) => {
               const reply = await existing(next, signal);
-              if (signal.aborted || !client.current()) throw new SummaryError('STALE');
-              if (reply === null) return null;
-              if (!reply || !matchesSummaryTuple(reply, next)) throw new SummaryError('STALE');
-              if (live()) setPhase('verification');
+
+              if (signal.aborted || !client.current()) {
+                throw new SummaryError('STALE');
+              }
+
+              if (reply === null) {
+                return null;
+              }
+
+              if (!reply || !matchesSummaryTuple(reply, next)) {
+                throw new SummaryError('STALE');
+              }
+
+              if (live()) {
+                setPhase('verification');
+              }
+
               const evidence = await collectSavedSummarySources(transport, status, reply, signal);
-              if (signal.aborted || !client.current()) throw new SummaryError('STALE');
+
+              if (signal.aborted || !client.current()) {
+                throw new SummaryError('STALE');
+              }
+
               const after = await client.context(status.scanId, signal);
               checkContext(after);
-              if (contextFence(after) !== contextFence(next) || signal.aborted || !client.current())
+
+              if (contextFence(after) !== contextFence(next) || signal.aborted || !client.current()) {
                 throw new SummaryError('STALE');
+              }
+
               return { reply, ...evidence };
             },
           ),
           stopped,
         ]);
-        if (!live()) return;
+
+        if (!live()) {
+          return;
+        }
+
         if (value === null) {
           setMissingResultContext(next);
         } else {
@@ -397,6 +557,7 @@ function SummaryScope({
           recovered = true;
         }
       }
+
       if (!intent && !recovered && (quotaBlock || usageUnknown)) {
         const usage = await Promise.race([
           runReportMetadata(
@@ -406,30 +567,43 @@ function SummaryScope({
           ),
           stopped,
         ]);
-        if (!live()) return;
+
+        if (!live()) {
+          return;
+        }
+
         await Promise.race([checkUsage(usage, next, controller.signal, true), stopped]);
       }
     } catch (error) {
       accepted = null;
-      if (generation.current !== version || !current()) return;
+
+      if (generation.current !== version || !current()) {
+        return;
+      }
+
       setUnsupportedReport(isUnsupportedSummaryReport(error));
       contextRef.current = null;
       setContext(null);
       setResult(null);
+
       if (!recoveringFailure) {
         setPostFailure(null);
-        setMessage(error instanceof SummaryError && error.code === 'TIMEOUT'
-          ? 'Проверка условий не завершилась. Запрос провайдеру не отправлен.'
-          : summaryFailure(error));
+        setMessage(
+          error instanceof SummaryError && error.code === 'TIMEOUT'
+            ? 'Проверка условий не завершилась. Запрос провайдеру не отправлен.'
+            : summaryFailure(error),
+        );
       }
     } finally {
       clearTimeout(deadline);
       controller.abort();
+
       if (generation.current === version) {
         request.current = null;
         setOperation(null);
       }
     }
+
     if (
       accepted?.enabled &&
       !recovered &&
@@ -444,6 +618,7 @@ function SummaryScope({
           : summaryErrorMessage(new SummaryError('LLM_STALE_POLICY')),
       );
     }
+
     if (
       intent &&
       !recovered &&
@@ -451,12 +626,17 @@ function SummaryScope({
       generation.current === version &&
       allowSummaryAutomation(preferences, accepted) &&
       status.state === 'completed'
-    )
+    ) {
       void generate(accepted, intent);
+    }
   }
+
   useEffect(() => {
     const unsubscribePreferences = subscribeReportPreferences(() => {
-      if (reportPreferencesCurrent(preferences)) return;
+      if (reportPreferencesCurrent(preferences)) {
+        return;
+      }
+
       stop();
       contextRef.current = null;
       setContext(null);
@@ -472,6 +652,7 @@ function SummaryScope({
     });
     // A copied link is a passive saved-result lookup, even on a cache miss.
     void refresh(initialIntent.current);
+
     // Focus and reconnect never create generation intent or discard a verified cached reply.
     return () => {
       invalidateRequest();
@@ -491,8 +672,10 @@ function SummaryScope({
       !accepted.disclosure ||
       request.current ||
       !automationCurrent(accepted)
-    )
+    ) {
       return;
+    }
+
     const controller = new AbortController();
     const version = ++generation.current;
     request.current = controller;
@@ -516,7 +699,9 @@ function SummaryScope({
       ),
     );
     const updatePhase = (next: SummaryPhase) => {
-      if (generation.current === version && !controller.signal.aborted && current()) setPhase(next);
+      if (generation.current === version && !controller.signal.aborted && current()) {
+        setPhase(next);
+      }
     };
     let postStarted = false;
     let recoverAfterFailure = false;
@@ -524,45 +709,70 @@ function SummaryScope({
       updatePhase('context');
       const before = await client.context(status.scanId, controller.signal);
       checkContext(before);
+
       if (contextFence(before) !== contextFence(accepted)) {
         if (generation.current === version && !controller.signal.aborted) {
           contextRef.current = before;
           setContext(before);
         }
+
         throw new SummaryError('STALE');
       }
-      if (controller.signal.aborted || !current() || generation.current !== version)
+
+      if (controller.signal.aborted || !current() || generation.current !== version) {
         throw new SummaryError('STALE');
+      }
+
       const usage = await createUsageClient().get(before, controller.signal);
-      if (controller.signal.aborted || !current() || generation.current !== version)
+
+      if (controller.signal.aborted || !current() || generation.current !== version) {
         throw new SummaryError('STALE');
+      }
+
       await checkUsage(usage, before, controller.signal);
-      if (!allowSummaryAutomation(preferences, before)) throw new ReportAutomationError('DISCLOSURE');
-      if (controller.signal.aborted || !automationCurrent() || generation.current !== version)
+
+      if (!allowSummaryAutomation(preferences, before)) {
+        throw new ReportAutomationError('DISCLOSURE');
+      }
+
+      if (controller.signal.aborted || !automationCurrent() || generation.current !== version) {
         throw new SummaryError('STALE');
+      }
+
       updatePhase('generation');
       // The submission may save a result even if its response is lost.
       setMissingResultContext(null);
       postStarted = true;
       const reply = await client.summary(before, controller.signal, intent);
-      if (controller.signal.aborted || !current() || generation.current !== version)
+
+      if (controller.signal.aborted || !current() || generation.current !== version) {
         throw new SummaryError('STALE');
+      }
+
       updatePhase('verification');
       const sources = await collectSummarySources(transport, status, controller.signal);
       const verified = verifiedSummarySources(reply, sources);
-      if (controller.signal.aborted || !current() || generation.current !== version)
+
+      if (controller.signal.aborted || !current() || generation.current !== version) {
         throw new SummaryError('STALE');
+      }
+
       const after = await client.context(status.scanId, controller.signal);
       checkContext(after);
+
       if (contextFence(after) !== contextFence(accepted)) {
         if (generation.current === version && !controller.signal.aborted) {
           contextRef.current = after;
           setContext(after);
         }
+
         throw new SummaryError('STALE');
       }
-      if (controller.signal.aborted || !current() || generation.current !== version)
+
+      if (controller.signal.aborted || !current() || generation.current !== version) {
         throw new SummaryError('STALE');
+      }
+
       return { reply, sources: verified, fence: contextFence(before) };
     };
     try {
@@ -581,9 +791,16 @@ function SummaryScope({
         runReportAutomation(key, controller.signal, operation, intent === 'explicit'),
         stopped,
       ]);
+
       // A cached reply still needs the exact disclosure and current authorization before publication.
-      if (generation.current !== version || controller.signal.aborted || !current()) return;
-      if (value.fence !== contextFence(accepted)) throw new SummaryError('STALE');
+      if (generation.current !== version || controller.signal.aborted || !current()) {
+        return;
+      }
+
+      if (value.fence !== contextFence(accepted)) {
+        throw new SummaryError('STALE');
+      }
+
       updatePhase('verification');
       const after = await Promise.race([
         runReportMetadata(JSON.stringify(['summary-context', status]), controller.signal, (signal) =>
@@ -592,10 +809,18 @@ function SummaryScope({
         stopped,
       ]);
       checkContext(after);
-      if (contextFence(after) !== contextFence(accepted)) throw new SummaryError('STALE');
-      if (!allowSummaryAutomation(preferences, after)) throw new ReportAutomationError('DISCLOSURE');
-      if (generation.current === version && !controller.signal.aborted && automationCurrent())
+
+      if (contextFence(after) !== contextFence(accepted)) {
+        throw new SummaryError('STALE');
+      }
+
+      if (!allowSummaryAutomation(preferences, after)) {
+        throw new ReportAutomationError('DISCLOSURE');
+      }
+
+      if (generation.current === version && !controller.signal.aborted && automationCurrent()) {
         setResult({ ...value, kind: 'generated' });
+      }
     } catch (error) {
       if (generation.current === version && current()) {
         setUnsupportedReport(isUnsupportedSummaryReport(error));
@@ -608,23 +833,35 @@ function SummaryScope({
               : 'Не удалось подготовить разбор.'
             : summaryFailure(error),
         );
-        recoverAfterFailure = postStarted && !!client.existing && canReadSummary(accepted) &&
-          (error instanceof TypeError || (error instanceof SummaryError &&
-            ['TIMEOUT', 'LLM_REQUEST_ABORTED', 'LLM_PROVIDER_TIMEOUT', 'LLM_HISTORY_CONFLICT'].includes(error.code)));
+        recoverAfterFailure =
+          postStarted &&
+          !!client.existing &&
+          canReadSummary(accepted) &&
+          (error instanceof TypeError ||
+            (error instanceof SummaryError &&
+              ['TIMEOUT', 'LLM_REQUEST_ABORTED', 'LLM_PROVIDER_TIMEOUT', 'LLM_HISTORY_CONFLICT'].includes(
+                error.code,
+              )));
       }
     } finally {
       clearTimeout(deadline);
       controller.abort();
+
       if (generation.current === version) {
         request.current = null;
         setOperation(null);
       }
     }
+
     // A lost response can leave a completed result. This check never carries generation intent.
-    if (recoverAfterFailure) void refresh(undefined, true);
+    if (recoverAfterFailure) {
+      void refresh(undefined, true);
+    }
   }
+
   function enableAutomation({ currentTarget: button }: MouseEvent<HTMLButtonElement>) {
     const accepted = contextRef.current;
+
     if (
       !optInAvailable ||
       pending ||
@@ -632,38 +869,62 @@ function SummaryScope({
       !current() ||
       !accepted?.enabled ||
       !(isPaidDisclosure(accepted.disclosure) || allowAutomationDisclosure(accepted.disclosure, 'summary'))
-    )
+    ) {
       return;
+    }
+
     checkContext(accepted);
     void onEnableAutomation(accepted, button.ownerDocument.activeElement === button);
   }
 
   const disclosure = context?.disclosure;
   const paidDisclosure = isPaidDisclosure(disclosure) ? disclosure : null;
-  const freeDisclosure = disclosure?.provider === 'OpenRouter' && allowAutomationDisclosure(disclosure, 'summary')
-    ? disclosure
-    : null;
-  const showConsent = !authorized && !result && !unsupportedReport && status.state === 'completed' &&
-    !!context?.enabled && !!(paidDisclosure || freeDisclosure);
+  const freeDisclosure =
+    disclosure?.provider === 'OpenRouter' && allowAutomationDisclosure(disclosure, 'summary')
+      ? disclosure
+      : null;
+  const showConsent =
+    !authorized &&
+    !result &&
+    !unsupportedReport &&
+    status.state === 'completed' &&
+    !!context?.enabled &&
+    !!(paidDisclosure || freeDisclosure);
   const canCheckSaved = !missingResult && !!client.existing && canReadSummary(context);
-  const canRetryGeneration = status.state === 'completed' && authorized && !usageUnknown &&
-    !(message instanceof SummaryError &&
-      ['STALE', 'LLM_STALE_POLICY', 'LLM_STALE_REPORT', 'LLM_CONFIGURATION_UNAVAILABLE', 'SESSION'].includes(message.code));
-  const capacityFailure = message instanceof SummaryError && message.code === 'LLM_HISTORY_CAPACITY' ? message : null;
-  const cancellation = message instanceof SummaryError && message.code === 'LOOKUP_CANCELLED'
-    ? 'Поиск остановлен. Проверка не отправила запрос провайдеру.'
-    : message instanceof SummaryError && message.code === 'WAIT_CANCELLED'
-      ? 'Ожидание остановлено. Запрос уже мог быть отправлен.'
-      : '';
+  const canRetryGeneration =
+    status.state === 'completed' &&
+    authorized &&
+    !usageUnknown &&
+    !(
+      message instanceof SummaryError &&
+      ['STALE', 'LLM_STALE_POLICY', 'LLM_STALE_REPORT', 'LLM_CONFIGURATION_UNAVAILABLE', 'SESSION'].includes(
+        message.code,
+      )
+    );
+  const capacityFailure =
+    message instanceof SummaryError && message.code === 'LLM_HISTORY_CAPACITY' ? message : null;
+  const cancellation =
+    message instanceof SummaryError && message.code === 'LOOKUP_CANCELLED'
+      ? 'Поиск остановлен. Проверка не отправила запрос провайдеру.'
+      : message instanceof SummaryError && message.code === 'WAIT_CANCELLED'
+        ? 'Ожидание остановлено. Запрос уже мог быть отправлен.'
+        : '';
   const failureMessage = typeof message === 'string' ? message : summaryErrorMessage(message);
   const unavailable = unsupportedReport
     ? summaryErrorMessage(new SummaryError('LLM_SUMMARY_UNSUPPORTED_REPORT'))
     : status.state !== 'completed'
       ? 'Для ИИ-разбора нужна полностью завершённая проверка.'
-      : context && !context.enabled ? 'ИИ-разбор сейчас недоступен.' : '';
+      : context && !context.enabled
+        ? 'ИИ-разбор сейчас недоступен.'
+        : '';
   const errorMessage = optInFailed ? 'Не удалось сохранить настройку авторазбора.' : failureMessage;
   const failure = cancellation || unavailable || errorMessage;
-  useErrorToast(visible && !pending && !result && current() && !cancellation && !unavailable ? errorMessage : null);
+  const alert = !pending && !result && current() && !cancellation && !unavailable ? errorMessage : null;
+  useSummaryErrorToast(alert, visible);
+  useSummaryErrorToast(
+    preferencesFailed && !result ? 'Не удалось загрузить настройки отчётов.' : null,
+    visible,
+  );
   const paragraphs = result ? buildSummaryParagraphs(result.reply.hypotheses, result.sources) : [];
   const navigateResultSource: ReportSourceNavigate | undefined = onNavigateSource
     ? (category) => current() && !pending && onNavigateSource(category)
@@ -690,13 +951,34 @@ function SummaryScope({
           ) : null}
         </div>
       </header>
+      {preferencesFailed && !result ? (
+        <div className="scan-summary-panel__actions">
+          <Button ref={trackSavedCheck} type="button" variant="secondary" onClick={retryReportPreferences}>
+            Загрузить настройки
+          </Button>
+        </div>
+      ) : null}
+      {optInAvailable && !pending && !result && !preferences.autoSummary ? (
+        <p>
+          Авторазбор выключен. Для будущих отчётов его можно включить в{' '}
+          <a href="/account#report-preferences-summary">настройках отчётов</a>.
+        </p>
+      ) : null}
       {result ? (
         <SummaryContents
           labelId={contentsLabelId}
-          entries={paragraphs.map(({ id, number, sources }) => ({ id, number, hasSources: sources.length > 0 }))}
-          onJump={jumpToSummarySection}
+          entries={paragraphs.map(({ id, number, sources }) => ({
+            id,
+            number,
+            hasSources: sources.length > 0,
+          }))}
+          onJump={(event) => jumpToSummarySection(event, onJumpToSection)}
         />
       ) : null}
+      <p>
+        ИИ-разбор составляет сводку по отчёту. Для уточнений откройте «Задать вопрос» рядом с разделами
+        отчёта.
+      </p>
       {paidDisclosure && operation !== 'lookup' && !capacityFailure ? (
         <PaidSummaryTerms disclosure={paidDisclosure} showConsent={showConsent} />
       ) : null}
@@ -748,10 +1030,16 @@ function SummaryScope({
       {failure && !pending && !result && (!capacityFailure || canCheckSaved || unavailable) ? (
         <div className="scan-summary-panel__failure" data-capacity={!!capacityFailure || undefined}>
           {cancellation || unavailable ? <p role="status">{failure}</p> : null}
-          {capacityFailure ? (
+          {capacityFailure || (showConsent && cancellation && canCheckSaved) ? (
             canCheckSaved ? (
               <div className="scan-summary-panel__actions">
-                <Button ref={trackAction} variant="secondary" type="button" disabled={!current()} onClick={() => void refresh()}>
+                <Button
+                  ref={trackAction}
+                  variant="secondary"
+                  type="button"
+                  disabled={!current()}
+                  onClick={() => void refresh()}
+                >
                   Проверить сохранённый разбор
                 </Button>
               </div>
@@ -761,12 +1049,7 @@ function SummaryScope({
               <p>
                 <a href="/account#account-ai-limits">Лимиты ИИ — в аккаунте</a>
               </p>
-              <Button
-                ref={trackAction}
-                type="button"
-                disabled={!current()}
-                onClick={() => void refresh()}
-              >
+              <Button ref={trackAction} type="button" disabled={!current()} onClick={() => void refresh()}>
                 Проверить доступность разбора
               </Button>
             </>
@@ -781,9 +1064,11 @@ function SummaryScope({
                     ref={trackAction}
                     type="button"
                     disabled={!current()}
-                    aria-describedby={paidDisclosure
-                      ? 'scan-summary-retry-help scan-summary-provider-terms'
-                      : 'scan-summary-retry-help'}
+                    aria-describedby={
+                      paidDisclosure
+                        ? 'scan-summary-retry-help scan-summary-provider-terms'
+                        : 'scan-summary-retry-help'
+                    }
                     onClick={() => void refresh('explicit')}
                   >
                     Создать ИИ-разбор
@@ -800,10 +1085,7 @@ function SummaryScope({
       ) : null}
 
       {(postFailure || capacityFailure) && !pending && !result && current() ? (
-        <SummaryDiagnostics
-          postFailure={postFailure?.diagnostic ?? null}
-          capacityError={capacityFailure}
-        />
+        <SummaryDiagnostics postFailure={postFailure?.diagnostic ?? null} capacityError={capacityFailure} />
       ) : null}
 
       {result ? (
@@ -817,9 +1099,15 @@ function SummaryScope({
             paragraphs={paragraphs}
             toggleRef={explanationToggle}
             onToggle={(event) => {
-              if (event.currentTarget.open) return;
+              if (event.currentTarget.open) {
+                return;
+              }
+
               delete event.currentTarget.dataset.contentsJump;
-              if (verification.active) verification.close();
+
+              if (verification.active) {
+                verification.close();
+              }
             }}
             navigationDisabled={pending}
             onNavigate={navigateResultSource}

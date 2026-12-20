@@ -39,6 +39,7 @@ function deniedPort() {
       throw new Error('NOT_AUTHORIZED');
     },
   });
+
   return { port, dispatches: () => dispatches };
 }
 
@@ -66,10 +67,16 @@ async function application(
       await resources.app?.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
-      for (const key of Object.keys(env)) delete process.env[key];
+      for (const key of Object.keys(env)) {
+        delete process.env[key];
+      }
     }
   });
-  if (withStore) initializeRuntimeStore(env.RUNTIME_DB_PATH, [env.AUTH_DB_PATH]);
+
+  if (withStore) {
+    initializeRuntimeStore(env.RUNTIME_DB_PATH, [env.AUTH_DB_PATH]);
+  }
+
   @Module({ imports })
   class Root {}
   const app = await NestFactory.create<NestExpressApplication>(Root, {
@@ -78,6 +85,7 @@ async function application(
     abortOnError: false,
   });
   resources.app = app;
+
   return app;
 }
 
@@ -90,9 +98,14 @@ for (const kind of ['default', 'dynamic'] as const) {
       const selected =
         kind === 'default' ? RuntimeApiModule : RuntimeApiModule.withQualifiedCapture(denied.port);
       const app = await application(t, [selected]);
+
       // Exercise the unchanged no-argument production call as well as the exact dynamic descriptor.
-      if (kind === 'default') configureParentIngress(app);
-      else configureParentIngress(app, selected);
+      if (kind === 'default') {
+        configureParentIngress(app);
+      } else {
+        configureParentIngress(app, selected);
+      }
+
       const service = app.select(selected).get(RuntimeApiService, { strict: true });
       assert.equal(service.live, kind === 'default' ? undefined : denied.port);
       assert.equal(service.capabilities().rawIntake, 'authenticated-pre-json');
@@ -103,16 +116,14 @@ for (const kind of ['default', 'dynamic'] as const) {
       const cookie = `demo_session=${auth.createSession(owner.id)}`;
       const { publicKey } = generateKeyPairSync('ed25519');
       const der = publicKey.export({ type: 'spki', format: 'der' });
-      service
-        .database()
-        .enroll({
-          subject: owner.id,
-          target,
-          signerId: 'c'.repeat(32),
-          publicKey: der.toString('base64'),
-          fingerprint: createHash('sha256').update(der).digest('hex'),
-          sourceVersion: 'operator-runtime-v1',
-        });
+      service.database().enroll({
+        subject: owner.id,
+        target,
+        signerId: 'c'.repeat(32),
+        publicKey: der.toString('base64'),
+        fingerprint: createHash('sha256').update(der).digest('hex'),
+        sourceVersion: 'operator-runtime-v1',
+      });
       await app.listen(0, '127.0.0.1');
       const base = (await app.getUrl()) + prefix;
       const post = (route: string, body: string, headers: Record<string, string> = {}) =>
@@ -125,6 +136,7 @@ for (const kind of ['default', 'dynamic'] as const) {
       const response = async (r: Response, expected: number) => {
         assert.equal(r.status, expected);
         assert.equal(r.headers.get('cache-control'), 'no-store');
+
         return r.json();
       };
       // If the ordinary JSON parser ran first these would be parser400, not auth401/Origin403.

@@ -12,3 +12,4 @@ export type { UserClassification, UserEvidence } from './model/scanConfigCompari
 export { compareBulletinPackage, evaluateReleaseDecision } from './model/scanReleasePolicy';
 export type { ReleaseDecision, ReleaseOutcome } from './model/scanReleasePolicy';
 export { compareSeverityEvidence } from './model/scanSeverityEvidence';
+export { selectedFinding } from './model/selectedFinding';

@@ -377,7 +377,9 @@
   border-radius: 6px;
   background: #20251a;
   color: var(--summary-lime);
-  font: 600 0.75rem/1.4 ui-monospace, monospace;
+  font:
+    600 0.75rem/1.4 ui-monospace,
+    monospace;
 }
 
 .scan-summary-panel .scan-summary-panel__context {
@@ -536,7 +538,9 @@
   }
 
   /* Older engines reveal only the first block, not every card in a long explanation. */
-  .scan-summary-panel .scan-summary-explanation[open]:not([data-contents-jump]) > .scan-summary-panel__recommendation:first-of-type {
+  .scan-summary-panel
+    .scan-summary-explanation[open]:not([data-contents-jump])
+    > .scan-summary-panel__recommendation:first-of-type {
     animation: summary-disclosure-enter 220ms ease-out;
   }
 
@@ -638,7 +642,9 @@ html[data-theme='light'] .scan-summary-panel.scan-a1__ai {
   color: var(--summary-ink);
   color-scheme: light;
 }
-html[data-theme='light'] .scan-summary-panel :is(a, button, summary, h3[tabindex], .scan-summary-panel__jump-target):focus-visible {
+html[data-theme='light']
+  .scan-summary-panel
+  :is(a, button, summary, h3[tabindex], .scan-summary-panel__jump-target):focus-visible {
   outline-color: var(--ui-violet, #6842c2);
 }
 html[data-theme='light'] .scan-summary-panel .scan-summary-panel__empty {

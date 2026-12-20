@@ -9,6 +9,7 @@ No CLI source/destination/owner override. Import is inert for synthetic tests.
 Exit codes: 64 arguments, 65 payload, 73 volume, 74 IO, 75 timeout, 77 identity.
 Failure is silent. A failed volume is quarantined, never retried or overwritten.
 """
+
 import fcntl
 import os
 import re
@@ -61,8 +62,12 @@ def initialize(directory, source, owner=OWNER):
     payload = bytearray()
     try:
         info = os.fstat(directory_fd)
-        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
-                or info.st_gid != os.getegid() or info.st_mode & 0o7022):
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or info.st_gid != os.getegid()
+            or info.st_mode & 0o7022
+        ):
             raise Refusal(73)
         fcntl.flock(directory_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if os.listdir(directory_fd):
@@ -70,8 +75,12 @@ def initialize(directory, source, owner=OWNER):
         # Keep root-owned and inaccessible to API until the complete file is durable.
         os.fchmod(directory_fd, 0o700)
         payload = read_payload(source)
-        fd = os.open(FILE_NAME, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                     0o600, dir_fd=directory_fd)
+        fd = os.open(
+            FILE_NAME,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o600,
+            dir_fd=directory_fd,
+        )
         try:
             offset = 0
             while offset < len(payload):
@@ -83,9 +92,13 @@ def initialize(directory, source, owner=OWNER):
             os.fchown(fd, *owner)
             os.fsync(fd)
             final = os.fstat(fd)
-            if (not stat.S_ISREG(final.st_mode) or (final.st_uid, final.st_gid) != owner
-                    or stat.S_IMODE(final.st_mode) != 0o400 or final.st_nlink != 1
-                    or final.st_size != len(payload)):
+            if (
+                not stat.S_ISREG(final.st_mode)
+                or (final.st_uid, final.st_gid) != owner
+                or stat.S_IMODE(final.st_mode) != 0o400
+                or final.st_nlink != 1
+                or final.st_size != len(payload)
+            ):
                 raise Refusal(73)
         finally:
             os.close(fd)

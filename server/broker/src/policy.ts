@@ -65,21 +65,34 @@ const exact = (o: unknown, keys: string[]) =>
   Object.keys(o).length === keys.length &&
   Object.keys(o).every((key) => keys.includes(key));
 function check(state: PolicyState): void {
-  if (!exact(state, ['version', 'callers', 'contexts', 'consents', 'grants']) || !positive(state.version))
+  if (!exact(state, ['version', 'callers', 'contexts', 'consents', 'grants']) || !positive(state.version)) {
     throw new Error();
+  }
+
   for (const [items, max] of [
     [state.callers, 16],
     [state.contexts, 16],
     [state.consents, 64],
     [state.grants, 64],
   ] as const) {
-    if (!Array.isArray(items) || items.length > max || new Set(items.map((v) => v?.id)).size !== items.length)
+    if (
+      !Array.isArray(items) ||
+      items.length > max ||
+      new Set(items.map((v) => v?.id)).size !== items.length
+    ) {
       throw new Error();
+    }
   }
-  for (const c of state.callers)
-    if (!exact(c, ['id', 'subject', 'digest']) || !safe(c.id) || !safe(c.subject) || !HEX_ID.test(c.digest))
+  for (const c of state.callers) {
+    if (!exact(c, ['id', 'subject', 'digest']) || !safe(c.id) || !safe(c.subject) || !HEX_ID.test(c.digest)) {
       throw new Error();
-  if (new Set(state.callers.map((c) => c.digest)).size !== state.callers.length) throw new Error();
+    }
+  }
+
+  if (new Set(state.callers.map((c) => c.digest)).size !== state.callers.length) {
+    throw new Error();
+  }
+
   for (const c of state.contexts) {
     if (
       !exact(c, ['id', 'version', 'transport', 'endpoint', 'apiVersion']) ||
@@ -92,10 +105,11 @@ function check(state: PolicyState): void {
       (c.transport === 'unix' &&
         // eslint-disable-next-line no-control-regex -- Intentionally reject control characters in enrolled Unix socket paths.
         (!isAbsolute(c.endpoint) || normalize(c.endpoint) !== c.endpoint || /[\x00-\x1f]/.test(c.endpoint)))
-    )
+    ) {
       throw new Error();
+    }
   }
-  for (const c of state.consents)
+  for (const c of state.consents) {
     if (
       !exact(c, ['id', 'caller', 'subject', 'version', 'approved', 'revoked']) ||
       !safe(c.id) ||
@@ -104,8 +118,10 @@ function check(state: PolicyState): void {
       !positive(c.version) ||
       typeof c.approved !== 'boolean' ||
       typeof c.revoked !== 'boolean'
-    )
+    ) {
       throw new Error();
+    }
+  }
   for (const g of state.grants) {
     if (
       !exact(g, [
@@ -138,8 +154,9 @@ function check(state: PolicyState): void {
       g.expiresAt <= g.notBefore ||
       g.expiresAt - g.notBefore > 300_000 ||
       typeof g.revoked !== 'boolean'
-    )
+    ) {
       throw new Error();
+    }
   }
 }
 
@@ -164,6 +181,7 @@ export class PolicyStore {
   }
   authorize(t: Target, now: number): Pin | undefined {
     const s = this.#state;
+
     if (
       !s ||
       !Number.isSafeInteger(now) ||
@@ -171,48 +189,67 @@ export class PolicyStore {
       !IDENTIFIER.test(t.context) ||
       !IDENTIFIER.test(t.grant) ||
       !HEX_ID.test(t.credential)
-    )
+    ) {
       return;
+    }
+
     const digest = Buffer.from(credentialDigest(t.credential), 'hex');
     // Iterate all enrolled credentials, without a timing-dependent early match return.
     let caller: Caller | undefined;
-    for (const c of s.callers) if (timingSafeEqual(Buffer.from(c.digest, 'hex'), digest)) caller = c;
-    const g = s.grants.find((g) => g.id === t.grant);
-    const c = s.contexts.find((c) => c.id === t.context);
-    const consent = s.consents.find((v) => v.id === g?.consent);
-    if (
-      !caller ||
-      !g ||
-      !c ||
-      !consent ||
-      g.revoked ||
-      consent.revoked ||
-      !consent.approved ||
-      g.caller !== caller.id ||
-      g.subject !== caller.subject ||
-      consent.caller !== caller.id ||
-      consent.subject !== caller.subject ||
-      g.audience !== 'inspect-broker' ||
-      g.scope !== 'container:inspect' ||
-      g.containerId !== t.id ||
-      g.context !== c.id ||
-      g.contextVersion !== c.version ||
-      g.policyVersion !== s.version ||
-      g.consentVersion !== consent.version ||
-      now < g.notBefore ||
-      now >= g.expiresAt
-    )
+    for (const c of s.callers) {
+      if (timingSafeEqual(Buffer.from(c.digest, 'hex'), digest)) {
+        caller = c;
+      }
+    }
+    const grant = s.grants.find((g) => g.id === t.grant);
+    const context = s.contexts.find((c) => c.id === t.context);
+    const consent = s.consents.find((v) => v.id === grant?.consent);
+
+    if (!caller || !grant || !context || !consent || grant.revoked || consent.revoked || !consent.approved) {
       return;
+    }
+
+    const callerMatches =
+      grant.caller === caller.id &&
+      grant.subject === caller.subject &&
+      consent.caller === caller.id &&
+      consent.subject === caller.subject;
+
+    if (!callerMatches) {
+      return;
+    }
+
+    const allowsInspection =
+      grant.audience === 'inspect-broker' &&
+      grant.scope === 'container:inspect' &&
+      grant.containerId === t.id &&
+      grant.context === context.id;
+
+    if (!allowsInspection) {
+      return;
+    }
+
+    const versionsMatch =
+      grant.contextVersion === context.version &&
+      grant.policyVersion === s.version &&
+      grant.consentVersion === consent.version;
+
+    if (!versionsMatch || now < grant.notBefore || now >= grant.expiresAt) {
+      return;
+    }
+
     return Object.freeze({
       epoch: this.#epoch,
       subject: caller.subject,
-      id: g.containerId,
-      context: Object.freeze({ ...c }),
-      grantVersion: g.version,
+      id: grant.containerId,
+      context: Object.freeze({ ...context }),
+      grantVersion: grant.version,
     });
   }
+
   recheck(t: Target, now: number, pin: Pin): Pin | undefined {
     const current = this.authorize(t, now);
+
     return current?.epoch === pin.epoch && current.grantVersion === pin.grantVersion ? current : undefined;
   }
 }

@@ -57,13 +57,18 @@ function cleanup() {
     }
   })());
 }
+
 async function tabTo(page, locator) {
   for (let step = 0; step < 80; step++) {
-    if (await locator.evaluate((element) => element === document.activeElement)) return step;
+    if (await locator.evaluate((element) => element === document.activeElement)) {
+      return step;
+    }
+
     await page.keyboard.press('Tab');
   }
   throw new Error('Target was not keyboard reachable in 80 Tab steps');
 }
+
 async function axTree(page) {
   const session = await context.newCDPSession(page);
   try {
@@ -72,6 +77,7 @@ async function axTree(page) {
     await session.detach();
   }
 }
+
 try {
   server = await createServer({
     root,
@@ -88,10 +94,15 @@ try {
       {
         name: 'inert-final-announcer-probe',
         resolveId(id) {
-          if (id === 'virtual:final-accessibility') return id;
+          if (id === 'virtual:final-accessibility') {
+            return id;
+          }
         },
         load(id) {
-          if (id !== 'virtual:final-accessibility') return;
+          if (id !== 'virtual:final-accessibility') {
+            return;
+          }
+
           return `import React from 'react';
           import { createRoot } from 'react-dom/client';
           import { flushSync } from 'react-dom';
@@ -161,20 +172,31 @@ try {
   await context.route('**/*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+
     if (url.origin !== origin) {
       report.blockedExternal.push(url.origin);
+
       return route.abort();
     }
-    if (!url.pathname.startsWith('/api/')) return route.continue();
+
+    if (!url.pathname.startsWith('/api/')) {
+      return route.continue();
+    }
+
     report.requests.push({ method: request.method(), path: url.pathname });
     const json = (body, code = 200) =>
       route.fulfill({ status: code, contentType: 'application/json', body: JSON.stringify(body) });
-    if (url.pathname === '/api/v1/auth/me')
+
+    if (url.pathname === '/api/v1/auth/me') {
       return authenticated
         ? json({ id: 'synthetic-final-a11y', email: 'a11y@example.invalid' })
         : json({ errorCode: 'UNAUTHORIZED' }, 401);
-    if (authenticated && url.pathname === `/api/v1/browser/scans/${id}` && request.method() === 'GET')
+    }
+
+    if (authenticated && url.pathname === `/api/v1/browser/scans/${id}` && request.method() === 'GET') {
       return json(status);
+    }
+
     if (
       authenticated &&
       url.pathname === `/api/v1/browser/scans/${id}/cancel` &&
@@ -182,8 +204,10 @@ try {
     ) {
       assert.equal(request.postData(), '{}');
       status.state = 'cancelled';
+
       return json({ scanId: id, state: 'cancelled' });
     }
+
     return json({ errorCode: 'INERT_TEST_BACKEND_UNAVAILABLE' }, 503);
   });
   const page = await context.newPage();
@@ -277,6 +301,7 @@ try {
 
   const burst = await page.evaluate(async () => {
     const { probe } = await import('/@id/virtual:final-accessibility');
+
     return probe();
   });
   assert.equal(burst.initial, '');
@@ -300,6 +325,7 @@ try {
     name: 'network fence: every API response synthetic, one intercepted cancel POST, no external requests or browser errors',
     result: 'PASS',
   });
+
   if (manual) {
     status.state = 'running';
     await page.goto(`${origin}/demo/scans/partial-demo`);
@@ -313,7 +339,9 @@ try {
     try {
       await delay(300_000, undefined, { signal: stop.signal });
     } catch (error) {
-      if (error.name !== 'AbortError') throw error;
+      if (error.name !== 'AbortError') {
+        throw error;
+      }
     } finally {
       process.off('SIGINT', end);
       process.off('SIGTERM', end);

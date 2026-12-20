@@ -3,7 +3,10 @@ import { QueryClient, QueryClientProvider, focusManager, onlineManager } from '@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ScanDependencyPath, type ScanDependencyPathSource } from '@/features/scans/report/ui/ScanDependencyPath/ScanDependencyPath';
+import {
+  ScanDependencyPath,
+  type ScanDependencyPathSource,
+} from '@/features/scans/report/ui/ScanDependencyPath/ScanDependencyPath';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
@@ -42,13 +45,16 @@ const clients = new Set<QueryClient>();
 function client() {
   const result = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.add(result);
+
   return result;
 }
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((finish) => {
     resolve = finish;
   });
+
   return { promise, resolve };
 }
 
@@ -80,8 +86,10 @@ function renderReport({
       </QueryClientProvider>
     );
   }
+
   const statusKey = demo ? ['scan', 'fixture', scan.scanId] : [...scope, 'scan', scan.scanId];
   queryClient.setQueryData(statusKey, scan);
+
   return { ...render(report()), queryClient, statusKey, report };
 }
 
@@ -100,12 +108,15 @@ async function showPath(response: ScanDependencies, scan = status) {
     </QueryClientProvider>,
   );
   await user.click(screen.getByRole('button', { name: pathButton() }));
+
   return { user, read };
 }
 
 afterEach(() => {
   cleanup();
-  for (const queryClient of clients) queryClient.clear();
+  for (const queryClient of clients) {
+    queryClient.clear();
+  }
   clients.clear();
   focusManager.setFocused(undefined);
   onlineManager.setOnline(true);
@@ -119,19 +130,26 @@ describe('on-demand report dependencies', () => {
       calls.push('dependencies');
       expect(id).toBe(scanId);
       expect(signal).toBeInstanceOf(AbortSignal);
+
       return pending.promise;
     });
     const vuln = compareDemoVuln(scanId);
-    if (vuln.outcome !== 'checked') throw new Error('Expected checked fixture');
+
+    if (vuln.outcome !== 'checked') {
+      throw new Error('Expected checked fixture');
+    }
+
     const [first, second] = vuln.findings;
     const transport: ScanTransport = {
       ...fixtureScanTransport,
       vuln: async () => {
         calls.push('vuln');
+
         return { ...vuln, findings: [first, { ...second, installedVersion: '2.0.0' }] };
       },
       sbom: (...args) => {
         calls.push('sbom');
+
         return fixtureScanTransport.sbom(...args);
       },
     };
@@ -364,9 +382,16 @@ describe('detours in the saved inventory', () => {
     await user.click(toggle);
     expect(screen.queryByRole('list', { name: detourName })).not.toBeInTheDocument();
     await user.click(toggle);
-    expect(screen.getByRole('button', { name: detourButton })).toBeDisabled();
-    expect(screen.queryByRole('list', { name: detourName })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: detourButton })).toBeEnabled();
+    expect(screen.getByRole('combobox', { name: selectLabel })).toHaveValue('-2');
+    expect(steps(screen.getByRole('list', { name: detourName }))).toEqual([
+      `Образ · ${status.imageReference}`,
+      'other · npm / 1.0.0',
+      'bridge · npm / 2.0.0',
+      'example-web · npm / 1.0.0',
+    ]);
     await user.selectOptions(screen.getByRole('combobox', { name: selectLabel }), '0');
+    expect(screen.queryByRole('list', { name: detourName })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: detourButton }));
     expect(screen.getByRole('list', { name: detourName })).toBeVisible();
     expect(read).toHaveBeenCalledTimes(1);
@@ -401,6 +426,7 @@ describe('detours in the saved inventory', () => {
     const { user } = await showPath(buildGraph(components, [[-1, 0], [0, depth], [-1, 1], ...longerBranch]));
     await user.selectOptions(await screen.findByRole('combobox', { name: selectLabel }), '0');
     await user.click(screen.getByRole('button', { name: detourButton }));
+
     if (depth === 24) {
       expect(within(screen.getByRole('list', { name: detourName })).getAllByRole('listitem')).toHaveLength(
         25,

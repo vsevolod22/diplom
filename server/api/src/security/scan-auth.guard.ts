@@ -2,7 +2,10 @@ import { CanActivate, ExecutionContext, Inject, Injectable, UnauthorizedExceptio
 import { verifyIdentity, type Identity } from './identity.js';
 import { LedgerStore } from '../ledger/ledger-store.js';
 
-export type AuthenticatedRequest = { headers: { authorization?: string; 'last-event-id'?: string }; identity?: Identity };
+export type AuthenticatedRequest = {
+  headers: { authorization?: string; 'last-event-id'?: string };
+  identity?: Identity;
+};
 
 @Injectable()
 export class ScanAuthGuard implements CanActivate {
@@ -11,14 +14,19 @@ export class ScanAuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     try {
       request.identity = verifyIdentity(request.headers.authorization, {
-        secret: process.env.SCAN_JWT_SECRET || '', issuer: process.env.SCAN_JWT_ISSUER || '',
+        secret: process.env.SCAN_JWT_SECRET || '',
+        issuer: process.env.SCAN_JWT_ISSUER || '',
         audience: process.env.SCAN_JWT_AUDIENCE || '',
       });
+
       return true;
     } catch {
       // No bearer or request content is passed to the audit writer.
-      try { this.ledgerStore.ledger?.audit('anonymous', 'unknown', 'unknown', 'rejected', 'UNAUTHORIZED'); }
-      catch { /* An authentication failure remains a failure if audit storage is down. */ }
+      try {
+        this.ledgerStore.ledger?.audit('anonymous', 'unknown', 'unknown', 'rejected', 'UNAUTHORIZED');
+      } catch {
+        /* An authentication failure remains a failure if audit storage is down. */
+      }
       throw new UnauthorizedException({ errorCode: 'UNAUTHORIZED' });
     }
   }

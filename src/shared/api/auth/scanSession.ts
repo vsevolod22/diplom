@@ -9,7 +9,10 @@ const listeners = new Set<() => void>();
 
 export function subscribeScanSession(listener: () => void) {
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 export function scanSession() {
@@ -20,17 +23,30 @@ export function scanSessionKey() {
   return JSON.stringify(scanSession());
 }
 
-export function transitionScanSession(next: string | null, client: QueryClient, force = false, verification: 'confirmed' | 'unverified' = 'confirmed') {
+export function transitionScanSession(
+  next: string | null,
+  client: QueryClient,
+  force = false,
+  verification: 'confirmed' | 'unverified' = 'confirmed',
+) {
   const changed = force || subject !== next;
+
   if (changed) {
     generation++;
     subject = next;
   }
+
   // A confirmed anonymous result must clear retained intents even after an outage already set subject=null.
   transitionPendingCreateSession(next, generation, verification === 'unverified' && !force);
   transitionPendingGitHubCreateSession({ subject: next, generation }, verification, force);
-  if (!changed) return;
-  for (const listener of listeners) listener();
+
+  if (!changed) {
+    return;
+  }
+
+  for (const listener of listeners) {
+    listener();
+  }
   void client.cancelQueries({ queryKey: ['live-scans'] });
   client.removeQueries({ queryKey: ['live-scans'] });
 }

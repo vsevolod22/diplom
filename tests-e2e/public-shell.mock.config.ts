@@ -9,7 +9,12 @@ export default defineConfig({
   testMatch: 'public-shell.mock.spec.ts',
   outputDir: '../test-results/public-shell-mock',
   workers: 1,
-  use: { baseURL, browserName: 'chromium', serviceWorkers: 'block', storageState: acceptedSiteAgreement(baseURL) },
+  use: {
+    baseURL,
+    browserName: 'chromium',
+    serviceWorkers: 'block',
+    storageState: acceptedSiteAgreement(baseURL),
+  },
   projects: [
     { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
     { name: '320px', use: { viewport: { width: 320, height: 720 }, isMobile: true, hasTouch: true } },

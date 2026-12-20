@@ -32,20 +32,31 @@ export const serializedBytes = (value: unknown) => utf8Bytes(JSON.stringify(valu
 // Run before Zod can copy objects: inherited properties, accessors and magic keys
 // must never become trusted wire evidence. JSON responses only contain data objects.
 export function assertPlainWire(value: unknown, ancestors = new Set<object>()): void {
-  if (value === null || typeof value !== 'object') return;
+  if (value === null || typeof value !== 'object') {
+    return;
+  }
+
   if (
     ancestors.has(value) ||
     (Object.getPrototypeOf(value) !== Object.prototype &&
       Object.getPrototypeOf(value) !== Array.prototype &&
       Object.getPrototypeOf(value) !== null)
-  )
+  ) {
     throw new Error('Invalid wire object');
+  }
+
   ancestors.add(value);
   for (const key of Reflect.ownKeys(value)) {
-    if (typeof key !== 'string' || ['__proto__', 'prototype', 'constructor'].includes(key))
+    if (typeof key !== 'string' || ['__proto__', 'prototype', 'constructor'].includes(key)) {
       throw new Error('Invalid wire key');
+    }
+
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (!descriptor || !('value' in descriptor)) throw new Error('Invalid wire property');
+
+    if (!descriptor || !('value' in descriptor)) {
+      throw new Error('Invalid wire property');
+    }
+
     assertPlainWire(descriptor.value, ancestors);
   }
   ancestors.delete(value);
@@ -96,14 +107,26 @@ const metrics: Record<string, string[]> = {
   A: ['H', 'L', 'N'],
 };
 export function validCvssVector(vector: string, version: '3.0' | '3.1'): boolean {
-  if (utf8Bytes(vector) > 256 || !vector.startsWith(`CVSS:${version}/`)) return false;
+  if (utf8Bytes(vector) > 256 || !vector.startsWith(`CVSS:${version}/`)) {
+    return false;
+  }
+
   const seen = new Set<string>();
   for (const part of vector.split('/').slice(1)) {
     const [key, value, extra] = part.split(':');
-    if (extra !== undefined || !Object.hasOwn(metrics, key) || !metrics[key].includes(value) || seen.has(key))
+
+    if (
+      extra !== undefined ||
+      !Object.hasOwn(metrics, key) ||
+      !metrics[key].includes(value) ||
+      seen.has(key)
+    ) {
       return false;
+    }
+
     seen.add(key);
   }
+
   return ['AV', 'AC', 'PR', 'UI', 'S', 'C', 'I', 'A'].every((key) => seen.has(key));
 }
 const cvss = z
@@ -151,7 +174,10 @@ const assessment = z.strictObject({
 });
 export const FIRST_CALCULATOR = 'https://www.first.org/cvss/calculator/3.1';
 export function canonicalReferences(cveId: string) {
-  if (!/^CVE-[0-9]{4}-[0-9]{4,12}$/.test(cveId)) return [];
+  if (!/^CVE-[0-9]{4}-[0-9]{4,12}$/.test(cveId)) {
+    return [];
+  }
+
   return [
     {
       kind: 'canonical' as const,
@@ -219,7 +245,10 @@ export const advisoryV1 = z
 export type AdvisoryV1 = z.infer<typeof advisoryV1>;
 export function validAdvisoryReferences(advisory: AdvisoryV1, cveId: string): boolean {
   // Only CVE identifiers authorize generated links; Debian TEMP/DLA have no inferred mappings.
-  if (!/^CVE-[0-9]{4}-[0-9]{4,12}$/.test(cveId)) return advisory.references.length === 0;
+  if (!/^CVE-[0-9]{4}-[0-9]{4,12}$/.test(cveId)) {
+    return advisory.references.length === 0;
+  }
+
   const allowed = canonicalReferences(cveId);
   const canCalculate =
     allowed.length > 0 &&
@@ -227,13 +256,16 @@ export function validAdvisoryReferences(advisory: AdvisoryV1, cveId: string): bo
       (item) =>
         item.cvss?.version === '3.1' && item.cvss.vector !== null && validCvssVector(item.cvss.vector, '3.1'),
     );
+
   if (
     !ordered(
       advisory.references.map((ref) => ref.authority),
       ['cve', 'nvd', 'first'],
     )
-  )
+  ) {
     return false;
+  }
+
   return advisory.references.every((ref) =>
     ref.kind === 'calculator'
       ? canCalculate && ref.authority === 'first' && ref.url === FIRST_CALCULATOR

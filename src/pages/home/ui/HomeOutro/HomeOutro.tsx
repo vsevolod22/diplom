@@ -11,7 +11,9 @@ export function HomeOutro({ reducedMotion }: HomeMotionProps) {
     <section className="home__outro" aria-labelledby="outro-title" ref={outroRef}>
       <div className="home__container home__outro-inner">
         <HomeOutroLens target={outroRef} reducedMotion={reducedMotion} />
-        <p className="home__section-kicker">/ {import.meta.env.VITE_GITHUB_SCAN_ENABLED === 'true' ? '05' : '04'} — ПРОВЕРКА</p>
+        <p className="home__section-kicker">
+          / {import.meta.env.VITE_GITHUB_SCAN_ENABLED === 'true' ? '05' : '04'} — ПРОВЕРКА
+        </p>
         <HomeTextReveal id="outro-title" variant="aperture" reducedMotion={reducedMotion}>
           НАЧНИТЕ
           <br />

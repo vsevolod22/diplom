@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { inspect } from 'node:util';
 import test from 'node:test';
-import { CURRENT_DB_POLICY, evaluateDbPolicy, operatorUsableUntil } from '../server/api/src/worker/cve-db-policy.mjs';
+import {
+  CURRENT_DB_POLICY,
+  evaluateDbPolicy,
+  operatorUsableUntil,
+} from '../server/api/src/worker/cve-db-policy.mjs';
 import { verifyPinnedDeploymentCve } from './deploy-pinned-cve.mjs';
 import { publicImageCveConfig } from './public-image-stand-profile.mjs';
 
@@ -20,13 +24,17 @@ const NOW = Date.parse('2026-03-16T00:00:00.000Z');
 function fixture(t, { version = 2, usableUntil = NOW + 13.5 * DAY } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'PUBLIC-pinned-cve-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const cve = publicImageCveConfig(root, {
-    version: 1,
-    release: 'db-releases/public-fixture',
-    manifestDigest: `sha256:${'a'.repeat(64)}`,
-    artifactSha256: 'b'.repeat(64),
-    publicKeySha256: 'c'.repeat(64),
-  }, version);
+  const cve = publicImageCveConfig(
+    root,
+    {
+      version: 1,
+      release: 'db-releases/public-fixture',
+      manifestDigest: `sha256:${'a'.repeat(64)}`,
+      artifactSha256: 'b'.repeat(64),
+      publicKeySha256: 'c'.repeat(64),
+    },
+    version,
+  );
   const updatedAt = usableUntil - 14 * DAY;
   const db = {
     envelopeVersion: 1,
@@ -51,52 +59,93 @@ function fixture(t, { version = 2, usableUntil = NOW + 13.5 * DAY } = {}) {
   };
   fs.mkdirSync(cve.releaseHostDir, { recursive: true });
   const path = join(cve.releaseHostDir, 'descriptor.json');
-  const writeDescriptor = (bytes = JSON.stringify(db)) => fs.writeFileSync(path, bytes, { mode: 0o444, flag: 'wx' });
+  const writeDescriptor = (bytes = JSON.stringify(db)) =>
+    fs.writeFileSync(path, bytes, { mode: 0o444, flag: 'wx' });
   writeDescriptor();
+
   // No key files, database, runtime or network: only the fake runner supplies a receipt.
   return { root, profile: { version, cve }, path, receipt, writeDescriptor };
 }
 
 function refuses(promise, code) {
-  return assert.rejects(promise, error => {
+  return assert.rejects(promise, (error) => {
     assert(error instanceof Error);
     assert.equal(error.code, code);
     assert.equal(error.message, code);
     assert.deepEqual(Object.keys(error), ['code']);
     assert.equal(error.cause, undefined);
     assert(!inspect(error).includes(PUBLIC_MARKER));
+
     return true;
   });
 }
 
 test('only an explicit null CVE binding skips without I/O or runner', async () => {
   let calls = 0;
-  const run = () => { calls++; };
+  const run = () => {
+    calls++;
+  };
   assert.equal(await verifyPinnedDeploymentCve(undefined, { cve: null }, { run }), undefined);
   await refuses(verifyPinnedDeploymentCve(undefined, {}, { run }), UNVERIFIED);
   assert.equal(calls, 0);
 });
 
-test('passes exact profile paths and pins, with a clean environment and bounded timeout', async t => {
+test('passes exact profile paths and pins, with a clean environment and bounded timeout', async (t) => {
   t.mock.method(Date, 'now', () => NOW);
-  for (const [version, timeout, expectedTimeout] of [[1, undefined, 120_000], [2, 500, 500], [2, 200_000, 120_000]]) {
+  for (const [version, timeout, expectedTimeout] of [
+    [1, undefined, 120_000],
+    [2, 500, 500],
+    [2, 200_000, 120_000],
+  ]) {
     const { root, profile, receipt } = fixture(t, { version });
     const { cve } = profile;
     const calls = [];
-    const run = async (...args) => { calls.push(args); return JSON.stringify(receipt) + '\n'; };
+    const run = async (...args) => {
+      calls.push(args);
+
+      return JSON.stringify(receipt) + '\n';
+    };
     assert.equal(await verifyPinnedDeploymentCve(root, profile, { timeout, run }), undefined);
-    assert.deepEqual(calls, [[process.execPath, [
-      '--import', join(root, 'server/api/node_modules/tsx/dist/loader.mjs'), join(root, 'scripts/verify-local-cve.mjs'),
-      '--release-dir', cve.releaseHostDir, '--public-key', cve.publicKeyPath, '--public-key-sha256', cve.publicKeySha256,
-      '--manifest', cve.manifestDigest, '--bundle', cve.artifactSha256, '--db', DB_SHA,
-    ], { cwd: root, env: { PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'C', TZ: 'UTC' }, timeout: expectedTimeout }]]);
+    assert.deepEqual(calls, [
+      [
+        process.execPath,
+        [
+          '--import',
+          join(root, 'server/api/node_modules/tsx/dist/loader.mjs'),
+          join(root, 'scripts/verify-local-cve.mjs'),
+          '--release-dir',
+          cve.releaseHostDir,
+          '--public-key',
+          cve.publicKeyPath,
+          '--public-key-sha256',
+          cve.publicKeySha256,
+          '--manifest',
+          cve.manifestDigest,
+          '--bundle',
+          cve.artifactSha256,
+          '--db',
+          DB_SHA,
+        ],
+        {
+          cwd: root,
+          env: {
+            PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+            LANG: 'C',
+            TZ: 'UTC',
+          },
+          timeout: expectedTimeout,
+        },
+      ],
+    ]);
   }
 });
 
-test('rejects invalid timeouts or pins without calling the runner', async t => {
+test('rejects invalid timeouts or pins without calling the runner', async (t) => {
   const { root, profile } = fixture(t);
   let calls = 0;
-  const run = () => { calls++; };
+  const run = () => {
+    calls++;
+  };
   for (const timeout of [0, -1, 1.5, Infinity, NaN, '500']) {
     await refuses(verifyPinnedDeploymentCve(root, profile, { timeout, run }), UNVERIFIED);
   }
@@ -108,52 +157,94 @@ test('rejects invalid timeouts or pins without calling the runner', async t => {
   assert.equal(calls, 0);
 });
 
-test('verifier rejection (pins, signature, policy, timeout) is opaque and fails closed', async t => {
+test('verifier rejection (pins, signature, policy, timeout) is opaque and fails closed', async (t) => {
   const { root, profile } = fixture(t);
-  const raw = Object.assign(new Error(PUBLIC_MARKER), { code: BINDING_CHANGED, stdout: PUBLIC_MARKER, stderr: PUBLIC_MARKER });
-  const hostile = { get code() { assert.fail('must not inspect child error'); } };
-  for (const run of [() => { throw raw; }, async () => { throw PUBLIC_MARKER; }, async () => { throw hostile; }]) {
+  const raw = Object.assign(new Error(PUBLIC_MARKER), {
+    code: BINDING_CHANGED,
+    stdout: PUBLIC_MARKER,
+    stderr: PUBLIC_MARKER,
+  });
+  const hostile = {
+    get code() {
+      assert.fail('must not inspect child error');
+    },
+  };
+  for (const run of [
+    () => {
+      throw raw;
+    },
+    async () => {
+      throw PUBLIC_MARKER;
+    },
+    async () => {
+      throw hostile;
+    },
+  ]) {
     await refuses(verifyPinnedDeploymentCve(root, profile, { run }), UNVERIFIED);
   }
 });
 
-test('receipt must be bounded and match digests, verifier result and current policy', async t => {
+test('receipt must be bounded and match digests, verifier result and current policy', async (t) => {
   const { root, profile, receipt } = fixture(t);
   const json = JSON.stringify(receipt);
   const outputs = [
-    Buffer.from(json), '', `${PUBLIC_MARKER}\n${json}`, json.padEnd(65_537, ' '),
-    ...['manifestDigest', 'artifactSha256', 'dbSha256'].map(key => JSON.stringify({ ...receipt, db: { ...receipt.db, [key]: PUBLIC_MARKER } })),
+    Buffer.from(json),
+    '',
+    `${PUBLIC_MARKER}\n${json}`,
+    json.padEnd(65_537, ' '),
+    ...['manifestDigest', 'artifactSha256', 'dbSha256'].map((key) =>
+      JSON.stringify({ ...receipt, db: { ...receipt.db, [key]: PUBLIC_MARKER } }),
+    ),
     ...[
-      { kind: PUBLIC_MARKER }, { scannerChecked: true }, { admissionChecked: true },
-      { dbPolicy: undefined }, { dbPolicy: { ...receipt.dbPolicy, policy: PUBLIC_MARKER } },
+      { kind: PUBLIC_MARKER },
+      { scannerChecked: true },
+      { admissionChecked: true },
+      { dbPolicy: undefined },
+      { dbPolicy: { ...receipt.dbPolicy, policy: PUBLIC_MARKER } },
       { dbPolicy: { ...receipt.dbPolicy, status: 'stale-but-usable' } },
-      { usableUntil: undefined }, { usableUntil: PUBLIC_MARKER }, { usableUntil: new Date(NOW + 14 * DAY).toISOString() },
-    ].map(fields => JSON.stringify({ ...receipt, ...fields })),
+      { usableUntil: undefined },
+      { usableUntil: PUBLIC_MARKER },
+      { usableUntil: new Date(NOW + 14 * DAY).toISOString() },
+    ].map((fields) => JSON.stringify({ ...receipt, ...fields })),
   ];
   for (const output of outputs) {
     await refuses(verifyPinnedDeploymentCve(root, profile, { run: async () => output }), RECEIPT_INVALID);
   }
   t.mock.method(Date, 'now', () => NOW);
-  assert.equal(await verifyPinnedDeploymentCve(root, profile, { run: async () => json.padEnd(65_536, ' ') }), undefined);
+  assert.equal(
+    await verifyPinnedDeploymentCve(root, profile, { run: async () => json.padEnd(65_536, ' ') }),
+    undefined,
+  );
 });
 
-test('requires a full two-minute reserve at return, not at launch', async t => {
+test('requires a full two-minute reserve at return, not at launch', async (t) => {
   let now = NOW;
   t.mock.method(Date, 'now', () => now);
   const { root, profile, receipt } = fixture(t, { usableUntil: NOW + RESERVE + 5_000 });
   assert.equal(receipt.dbPolicy.status, 'stale-but-usable');
-  for (const [elapsed, allowed] of [[5_000, true], [5_001, false], [RESERVE + 5_001, false]]) {
+  for (const [elapsed, allowed] of [
+    [5_000, true],
+    [5_001, false],
+    [RESERVE + 5_001, false],
+  ]) {
     now = NOW;
-    const result = verifyPinnedDeploymentCve(root, profile, { run: async () => {
-      now += elapsed;
-      return JSON.stringify(receipt);
-    } });
-    if (allowed) assert.equal(await result, undefined);
-    else await refuses(result, UNVERIFIED);
+    const result = verifyPinnedDeploymentCve(root, profile, {
+      run: async () => {
+        now += elapsed;
+
+        return JSON.stringify(receipt);
+      },
+    });
+
+    if (allowed) {
+      assert.equal(await result, undefined);
+    } else {
+      await refuses(result, UNVERIFIED);
+    }
   }
 });
 
-test('rejects a release that cannot remain usable for the requested lease window', async t => {
+test('rejects a release that cannot remain usable for the requested lease window', async (t) => {
   t.mock.method(Date, 'now', () => NOW);
   const minimumUsableMs = 3_600_000;
   const { root, profile, receipt } = fixture(t, { usableUntil: NOW + minimumUsableMs - 1 });
@@ -164,7 +255,7 @@ test('rejects a release that cannot remain usable for the requested lease window
   await verifyPinnedDeploymentCve(root, profile, { run, minimumUsableMs: minimumUsableMs - 1 });
 });
 
-test('unsafe descriptors fail before the verifier can run', async t => {
+test('unsafe descriptors fail before the verifier can run', async (t) => {
   const variants = {
     missing: () => {},
     empty: ({ writeDescriptor }) => writeDescriptor(''),
@@ -172,14 +263,20 @@ test('unsafe descriptors fail before the verifier can run', async t => {
     malformed: ({ writeDescriptor }) => writeDescriptor(PUBLIC_MARKER),
     'missing dbSha256': ({ writeDescriptor }) => writeDescriptor('{}'),
     'invalid dbSha256': ({ writeDescriptor }) => writeDescriptor(JSON.stringify({ dbSha256: DB_SHA + '\n' })),
-    writable: ({ path, writeDescriptor }) => { writeDescriptor(); fs.chmodSync(path, 0o644); },
+    writable: ({ path, writeDescriptor }) => {
+      writeDescriptor();
+      fs.chmodSync(path, 0o644);
+    },
     directory: ({ path }) => fs.mkdirSync(path),
     symlink: ({ path, receipt }) => {
       const target = `${path}.PUBLIC`;
       fs.writeFileSync(target, JSON.stringify(receipt.db), { mode: 0o444 });
       fs.symlinkSync(target, path);
     },
-    hardlink: ({ path, writeDescriptor }) => { writeDescriptor(); fs.linkSync(path, `${path}.PUBLIC`); },
+    hardlink: ({ path, writeDescriptor }) => {
+      writeDescriptor();
+      fs.linkSync(path, `${path}.PUBLIC`);
+    },
     'symlinked ancestor': ({ profile, writeDescriptor }) => {
       writeDescriptor();
       const parent = dirname(profile.cve.releaseHostDir);
@@ -187,19 +284,31 @@ test('unsafe descriptors fail before the verifier can run', async t => {
       fs.symlinkSync(`${parent}.PUBLIC`, parent);
     },
   };
-  for (const [name, change] of Object.entries(variants)) await t.test(name, async t => {
-    const input = fixture(t);
-    fs.unlinkSync(input.path);
-    change(input);
-    let calls = 0;
-    await refuses(verifyPinnedDeploymentCve(input.root, input.profile, { run: async () => { calls++; } }), UNVERIFIED);
-    assert.equal(calls, 0);
-  });
+  for (const [name, change] of Object.entries(variants)) {
+    await t.test(name, async (t) => {
+      const input = fixture(t);
+      fs.unlinkSync(input.path);
+      change(input);
+      let calls = 0;
+      await refuses(
+        verifyPinnedDeploymentCve(input.root, input.profile, {
+          run: async () => {
+            calls++;
+          },
+        }),
+        UNVERIFIED,
+      );
+      assert.equal(calls, 0);
+    });
+  }
 });
 
-test('descriptor or release replacement across the verifier call fails the binding fence', async t => {
+test('descriptor or release replacement across the verifier call fails the binding fence', async (t) => {
   const variants = {
-    'equal bytes, new inode': ({ path, writeDescriptor }) => { fs.renameSync(path, `${path}.PUBLIC`); writeDescriptor(); },
+    'equal bytes, new inode': ({ path, writeDescriptor }) => {
+      fs.renameSync(path, `${path}.PUBLIC`);
+      writeDescriptor();
+    },
     'in-place change': ({ path, receipt }) => {
       fs.chmodSync(path, 0o644);
       fs.writeFileSync(path, JSON.stringify({ ...receipt.db, dbSha256: 'f'.repeat(64) }));
@@ -211,11 +320,19 @@ test('descriptor or release replacement across the verifier call fails the bindi
       fs.symlinkSync(`${releaseHostDir}.PUBLIC`, releaseHostDir);
     },
   };
-  for (const [name, change] of Object.entries(variants)) await t.test(name, async t => {
-    const input = fixture(t);
-    await refuses(verifyPinnedDeploymentCve(input.root, input.profile, { run: async () => {
-      change(input);
-      return JSON.stringify(input.receipt);
-    } }), BINDING_CHANGED);
-  });
+  for (const [name, change] of Object.entries(variants)) {
+    await t.test(name, async (t) => {
+      const input = fixture(t);
+      await refuses(
+        verifyPinnedDeploymentCve(input.root, input.profile, {
+          run: async () => {
+            change(input);
+
+            return JSON.stringify(input.receipt);
+          },
+        }),
+        BINDING_CHANGED,
+      );
+    });
+  }
 });

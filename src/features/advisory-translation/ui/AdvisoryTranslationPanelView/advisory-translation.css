@@ -1,0 +1,21 @@
+.advisory-translation:not(:empty) {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+
+.advisory-translation__switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-block: 10px;
+}
+
+.advisory-translation .scan-button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  padding-inline: 12px;
+}

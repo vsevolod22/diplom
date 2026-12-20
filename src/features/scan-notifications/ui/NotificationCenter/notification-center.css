@@ -5,16 +5,22 @@
   place-items: center;
   width: 38px;
   height: 38px;
+  margin-inline: 2px;
   padding: 0;
   border: 1px solid var(--ui-line);
   border-radius: 50%;
   background: var(--ui-surface);
   color: var(--ui-text);
+  line-height: 0;
   cursor: pointer;
   transition:
     background-color 150ms ease,
     border-color 150ms ease,
     color 150ms ease;
+}
+
+.scan-notifications__trigger svg {
+  display: block;
 }
 
 .scan-notifications__trigger:hover {
@@ -30,8 +36,8 @@
 
 .scan-notifications__indicator {
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 2px;
+  right: 2px;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -142,6 +148,7 @@ html[data-theme='light'] .scan-notifications__content {
   min-height: 0;
   max-height: min(46vh, 360px);
   overflow-y: auto;
+  scroll-padding-block: 6px;
   overscroll-behavior: contain;
   padding: 6px;
   scrollbar-color: var(--ui-line) transparent;
@@ -155,7 +162,7 @@ html[data-theme='light'] .scan-notifications__content {
 
 .scan-notifications__list {
   display: grid;
-  gap: 2px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -163,20 +170,25 @@ html[data-theme='light'] .scan-notifications__content {
 
 .scan-notifications__item {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 10px;
+  grid-template-columns: 28px minmax(0, 1fr) 28px;
+  gap: 12px;
   align-items: start;
-  padding: 11px 10px;
+  padding: 12px;
   border-radius: 12px;
   transition: background-color 150ms ease;
 }
 
 .scan-notifications__item[data-read='false'] {
-  background: color-mix(in srgb, var(--ui-violet) 8%, transparent);
+  background: color-mix(in srgb, var(--ui-violet) 9%, transparent);
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ui-violet) 58%, transparent);
 }
 
 .scan-notifications__item:hover {
-  background: color-mix(in srgb, var(--ui-violet) 12%, transparent);
+  background: color-mix(in srgb, var(--ui-violet) 13%, transparent);
+}
+
+.scan-notifications__item[data-read='true']:hover {
+  background: color-mix(in srgb, var(--ui-violet) 6%, transparent);
 }
 
 .scan-notifications__tone {
@@ -187,6 +199,10 @@ html[data-theme='light'] .scan-notifications__content {
   border-radius: 50%;
   color: var(--scan-notification-info);
   background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.scan-notifications__item[data-read='true'] .scan-notifications__tone {
+  opacity: 0.62;
 }
 
 .scan-notifications__item[data-tone='success'] .scan-notifications__tone {
@@ -209,7 +225,7 @@ html[data-theme='light'] .scan-notifications__content {
   display: grid;
   min-width: 0;
   gap: 4px;
-  padding-top: 2px;
+  padding-top: 3px;
 }
 
 .scan-notifications__link {
@@ -223,6 +239,11 @@ html[data-theme='light'] .scan-notifications__content {
 
 .scan-notifications__item[data-read='false'] .scan-notifications__link {
   font-weight: 650;
+}
+
+.scan-notifications__item[data-read='true'] .scan-notifications__link {
+  color: var(--ui-muted);
+  font-weight: 500;
 }
 
 .scan-notifications__link:hover {
@@ -248,6 +269,10 @@ html[data-theme='light'] .scan-notifications__content {
   line-height: 1.5;
 }
 
+.scan-notifications__item[data-read='true'] .scan-notifications__meta {
+  opacity: 0.8;
+}
+
 .scan-notifications__target {
   max-width: 100%;
   padding: 1px 7px;
@@ -261,21 +286,16 @@ html[data-theme='light'] .scan-notifications__content {
   color: var(--ui-line);
 }
 
-.scan-notifications__read,
-.scan-notifications__read-state {
+.scan-notifications__read {
   display: inline-grid;
   place-items: center;
   width: 28px;
   height: 28px;
-  margin-top: 1px;
-  border-radius: 8px;
-}
-
-.scan-notifications__read {
   padding: 0;
   border: 1px solid var(--ui-line);
-  background: transparent;
-  color: var(--ui-muted);
+  border-radius: 8px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
   cursor: pointer;
   transition:
     background-color 150ms ease,
@@ -290,7 +310,21 @@ html[data-theme='light'] .scan-notifications__content {
 }
 
 .scan-notifications__read-state {
-  color: var(--ui-accent);
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--ui-muted);
+  opacity: 0.78;
+}
+
+.scan-notifications__warning {
+  padding: 10px 14px;
+  border-top: 1px solid var(--ui-line);
+  overflow-y: auto;
 }
 
 .scan-notifications__footer {
@@ -313,6 +347,7 @@ html[data-theme='light'] .scan-notifications__content {
   font: inherit;
   font-size: 12.5px;
   font-weight: 650;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 150ms ease,
@@ -385,6 +420,11 @@ html[data-theme='light'] .scan-notifications__content {
 @media (max-width: 360px) {
   .scan-notifications__header {
     padding-inline: 13px;
+  }
+
+  .scan-notifications__item {
+    gap: 10px;
+    padding: 10px;
   }
 
   .scan-notifications__footer {

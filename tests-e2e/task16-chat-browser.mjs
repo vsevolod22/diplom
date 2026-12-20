@@ -15,48 +15,163 @@ const image = `registry-1.docker.io/library/alpine@${digest}`;
 const clock = Date.parse('2026-10-08T12:00:00.000Z');
 const checkedAt = new Date(clock).toISOString();
 const policyVersion = 'c'.repeat(64);
-const retention = 'Confirmed history persists until separately authorized operator lifecycle; no automatic expiry or reset.';
+const retention =
+  'Confirmed history persists until separately authorized operator lifecycle; no automatic expiry or reset.';
 const disclosure = {
-  provider: 'OpenRouter', model: 'apodex/apodex-1.1-mini:free', providers: ['novita/bf16'],
-  region: 'global', retention: 'no-storage', operatorApprovedRouting: true,
-  providerComplianceNotProvenByDeclaration: true, requestBudgetUsd: 0, freeOnly: true,
+  provider: 'OpenRouter',
+  model: 'apodex/apodex-1.1-mini:free',
+  providers: ['novita/bf16'],
+  region: 'global',
+  retention: 'no-storage',
+  operatorApprovedRouting: true,
+  providerComplianceNotProvenByDeclaration: true,
+  requestBudgetUsd: 0,
+  freeOnly: true,
   maxPrice: { prompt: 0, completion: 0, request: 0 },
   data: 'Sanitized scanner findings and coverage; no raw evidence or credentials.',
-  sentData: 'Cleaned question, all user history/accepted decisions and selected findings with complete coverage.',
-  localRetention: 'Durable owner+scan history until separately authorized operator lifecycle; capacity can refuse; context cache only, not output cache.',
+  sentData:
+    'Cleaned question, all user history/accepted decisions and selected findings with complete coverage.',
+  localRetention:
+    'Durable owner+scan history until separately authorized operator lifecycle; capacity can refuse; context cache only, not output cache.',
 };
 const metadata = {
-  resultContractVersion: 2, workerCheckedAt: clock, checkedAt,
-  db: { envelopeVersion: 1, signer: 'local-db-operator-v1', schemaVersion: 2,
-    source: `ghcr.io/aquasecurity/trivy-db@sha256:${'b'.repeat(64)}`, manifestDigest: `sha256:${'b'.repeat(64)}`,
-    artifactSha256: 'c'.repeat(64), metadataSha256: 'd'.repeat(64), dbSha256: 'e'.repeat(64),
-    updatedAt: '2026-10-06T12:00:00.000000001Z', downloadedAt: '2026-10-06T13:00:00.000Z', nextUpdate: '2026-10-07T12:00:00.000Z' },
+  resultContractVersion: 2,
+  workerCheckedAt: clock,
+  checkedAt,
+  db: {
+    envelopeVersion: 1,
+    signer: 'local-db-operator-v1',
+    schemaVersion: 2,
+    source: `ghcr.io/aquasecurity/trivy-db@sha256:${'b'.repeat(64)}`,
+    manifestDigest: `sha256:${'b'.repeat(64)}`,
+    artifactSha256: 'c'.repeat(64),
+    metadataSha256: 'd'.repeat(64),
+    dbSha256: 'e'.repeat(64),
+    updatedAt: '2026-10-06T12:00:00.000000001Z',
+    downloadedAt: '2026-10-06T13:00:00.000Z',
+    nextUpdate: '2026-10-07T12:00:00.000Z',
+  },
   usableUntil: '2026-10-20T12:00:00.000000001Z',
-  dbPolicy: { version: 2, policy: 'cve-db-updated-at-14d-v2', evaluatedAt: clock, status: 'stale-but-usable', warnings: ['DB_DATA_OLDER_THAN_24H', 'DB_PUBLICATION_OVERDUE'] },
+  dbPolicy: {
+    version: 2,
+    policy: 'cve-db-updated-at-14d-v2',
+    evaluatedAt: clock,
+    status: 'stale-but-usable',
+    warnings: ['DB_DATA_OLDER_THAN_24H', 'DB_PUBLICATION_OVERDUE'],
+  },
 };
-const binding = scanId => ({ scanId, digest, platform: 'linux/amd64', reportVersion: (scanId === scanA ? 'b' : 'd').repeat(64) });
-const source = scanId => ({ ...binding(scanId), finding: { check: 'secret', findingId: 'secret-0-1', severity: 'UNKNOWN', ruleId: 'rule-0000000000000000', line: 1, evidenceRef: 'result-0-secret-1' } });
-const vulnFinding = i => ({ findingId: `vuln-${i.toString(16).padStart(64, '0')}`, cveId: `CVE-2026-${String(10000 + i)}`, ecosystem: 'apk', packageName: `synthetic-package-${i}`, installedVersion: '1.0', fixedVersion: '9.0', severity: i % 2 ? 'HIGH' : 'CRITICAL' });
-const status = scanId => ({ scanId, digest, imageReference: image, platform: 'linux/amd64', state: 'completed', checks: ['secret', 'sbom', 'vuln'],
+const binding = (scanId) => ({
+  scanId,
+  digest,
+  platform: 'linux/amd64',
+  reportVersion: (scanId === scanA ? 'b' : 'd').repeat(64),
+});
+const source = (scanId) => ({
+  ...binding(scanId),
+  finding: {
+    check: 'secret',
+    findingId: 'secret-0-1',
+    severity: 'UNKNOWN',
+    ruleId: 'rule-0000000000000000',
+    line: 1,
+    evidenceRef: 'result-0-secret-1',
+  },
+});
+const vulnFinding = (i) => ({
+  findingId: `vuln-${i.toString(16).padStart(64, '0')}`,
+  cveId: `CVE-2026-${String(10000 + i)}`,
+  ecosystem: 'apk',
+  packageName: `synthetic-package-${i}`,
+  installedVersion: '1.0',
+  fixedVersion: '9.0',
+  severity: i % 2 ? 'HIGH' : 'CRITICAL',
+});
+const status = (scanId) => ({
+  scanId,
+  digest,
+  imageReference: image,
+  platform: 'linux/amd64',
+  state: 'completed',
+  checks: ['secret', 'sbom', 'vuln'],
   perCheck: {
-    secret: { check: 'secret', coverage: 'image', outcome: 'checked', errorCode: null, scannerVersion: '0.69.3', checkedAt, findingCount: 2 },
-    sbom: { check: 'sbom', coverage: 'image', outcome: 'checked', scannerVersion: '0.69.3', checkedAt, componentCount: 2 },
-    vuln: { ...metadata, check: 'vuln', coverage: 'image', outcome: 'checked', scannerVersion: '0.69.3', findingCount: 36, os: { outcome: 'checked' }, node: { outcome: 'unsupported', reason: 'NODE_INVENTORY_ABSENT' } },
-  }, result: null });
-const vulnPage = i => ({ ...metadata, outcome: 'checked', coverage: 'image', image, platform: 'linux/amd64', scannerVersion: '0.69.3',
-  os: { outcome: 'checked' }, node: { outcome: 'unsupported', reason: 'NODE_INVENTORY_ABSENT' }, findingCount: 36,
-  findings: Array.from({ length: 12 }, (_, j) => vulnFinding(i * 12 + j + 1)), nextCursor: i < 2 ? (i + 1) * 12 : null });
-const receipt = { input: 500, output: 32, costMicros: 0, source: 'server-validated-provider-reported-not-invoice' };
-const cleanReply = '**Синтетическая гипотеза** · не результат сканирования.\n\n```text\necho synthetic-only\n```';
+    secret: {
+      check: 'secret',
+      coverage: 'image',
+      outcome: 'checked',
+      errorCode: null,
+      scannerVersion: '0.69.3',
+      checkedAt,
+      findingCount: 2,
+    },
+    sbom: {
+      check: 'sbom',
+      coverage: 'image',
+      outcome: 'checked',
+      scannerVersion: '0.69.3',
+      checkedAt,
+      componentCount: 2,
+    },
+    vuln: {
+      ...metadata,
+      check: 'vuln',
+      coverage: 'image',
+      outcome: 'checked',
+      scannerVersion: '0.69.3',
+      findingCount: 36,
+      os: { outcome: 'checked' },
+      node: { outcome: 'unsupported', reason: 'NODE_INVENTORY_ABSENT' },
+    },
+  },
+  result: null,
+});
+const vulnPage = (i) => ({
+  ...metadata,
+  outcome: 'checked',
+  coverage: 'image',
+  image,
+  platform: 'linux/amd64',
+  scannerVersion: '0.69.3',
+  os: { outcome: 'checked' },
+  node: { outcome: 'unsupported', reason: 'NODE_INVENTORY_ABSENT' },
+  findingCount: 36,
+  findings: Array.from({ length: 12 }, (_, j) => vulnFinding(i * 12 + j + 1)),
+  nextCursor: i < 2 ? (i + 1) * 12 : null,
+});
+const receipt = {
+  input: 500,
+  output: 32,
+  costMicros: 0,
+  source: 'server-validated-provider-reported-not-invoice',
+};
+const cleanReply =
+  '**Синтетическая гипотеза** · не результат сканирования.\n\n```text\necho synthetic-only\n```';
 const unfinishedReply = '- ```text\n  Синтетическая незакрытая гипотеза\n  точная копия без исполнения';
 const histories = new Map();
-const controls = { nextMode: 'success', hold: null, failVuln: false, exhausted: false, usageUnavailable: false };
-const requests = [], fixtureErrors = [], blockedEgress = [], browserErrors = [], results = [], screenshots = [], stages = [];
+const controls = {
+  nextMode: 'success',
+  hold: null,
+  failVuln: false,
+  exhausted: false,
+  usageUnavailable: false,
+};
+const requests = [],
+  fixtureErrors = [],
+  blockedEgress = [],
+  browserErrors = [],
+  results = [],
+  screenshots = [],
+  stages = [];
 const sockets = new Set();
-let server, browser, origin, port, timeoutTriggered = false;
+let server,
+  browser,
+  origin,
+  port,
+  timeoutTriggered = false;
 const started = performance.now();
 const productionPaths = [
-  'src/pages/scans/ScanDetailPage.tsx', 'src/features/scans/report/sections/ScanReportSections/ScanReportSections.tsx', 'src/features/scans/report/ui/CursorReportPager/CursorReportPager.tsx',
+  'src/pages/scans/ScanDetailPage.tsx',
+  'src/features/scans/report/sections/ScanReportSections/ScanReportSections.tsx',
+  'src/features/scans/report/ui/CursorReportPager/CursorReportPager.tsx',
   'src/features/scans/report/pagination.ts',
   'src/features/scans/report/paginationContract.ts',
   'src/features/scans/report/ui/ReportPageNavigation/ReportPageNavigation.tsx',
@@ -65,108 +180,331 @@ const productionPaths = [
   'src/features/scans/report/sections/SbomReport/SbomReport.tsx',
   'src/features/scans/report/sections/SecretReport/SecretReport.tsx',
   'src/features/scans/report/model/reportSectionModel.ts',
-  'src/features/scans/report/model/reportRowFingerprint.ts', 'src/features/scans/report/ui/VulnAdvisoryCard/VulnAdvisoryCard.tsx', 'src/pages/scans/scan-detail-a1.css',
-  'src/features/report-summary/ui/ScanSummaryPanel/ScanSummaryPanel.tsx', 'src/features/report-chat/ui/ScanChatPanel/ScanChatPanel.tsx', 'src/shared/ui/safe-markdown/safeMarkdown.tsx',
-  'src/shared/ui/safe-markdown/safeMarkdownPolicy.ts', 'src/shared/ui/safe-markdown/SafeMarkdownRenderer.tsx',
-  'src/shared/ui/safe-markdown/index.ts', 'src/shared/ui/safe-markdown/chat-conversation.css',
-  'src/shared/api/scans/llmChatClient.ts', 'src/shared/api/scans/llmChatContract.ts',
-  'src/shared/api/scans/scanTransport.ts', 'src/shared/api/scans/httpScanTransport.ts', 'src/shared/api/scans/cveDbMetadata.ts',
+  'src/features/scans/report/model/reportRowFingerprint.ts',
+  'src/features/scans/report/ui/VulnAdvisoryCard/VulnAdvisoryCard.tsx',
+  'src/pages/scans/scan-detail-a1.css',
+  'src/features/report-summary/ui/ScanSummaryPanel/ScanSummaryPanel.tsx',
+  'src/features/report-chat/ui/ScanChatPanel/ScanChatPanel.tsx',
+  'src/shared/ui/safe-markdown/safeMarkdown.tsx',
+  'src/shared/ui/safe-markdown/safeMarkdownPolicy.ts',
+  'src/shared/ui/safe-markdown/SafeMarkdownRenderer.tsx',
+  'src/shared/ui/safe-markdown/index.ts',
+  'src/shared/ui/safe-markdown/chat-conversation.css',
+  'src/shared/api/scans/llmChatClient.ts',
+  'src/shared/api/scans/llmChatContract.ts',
+  'src/shared/api/scans/scanTransport.ts',
+  'src/shared/api/scans/httpScanTransport.ts',
+  'src/shared/api/scans/cveDbMetadata.ts',
 ];
-const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 async function hashes(paths) {
-  return Promise.all(paths.map(async path => { const bytes = await readFile(path); return { path, bytes: bytes.length, sha256: sha(bytes) }; }));
+  return Promise.all(
+    paths.map(async (path) => {
+      const bytes = await readFile(path);
+
+      return { path, bytes: bytes.length, sha256: sha(bytes) };
+    }),
+  );
 }
+
 function head(owner, scanId) {
   const key = `${owner}:${scanId}`;
-  if (!histories.has(key)) histories.set(key, { ...binding(scanId), epoch: randomUUID(), revision: 0, turns: [], decisions: [], pending: null, retention });
+
+  if (!histories.has(key)) {
+    histories.set(key, {
+      ...binding(scanId),
+      epoch: randomUUID(),
+      revision: 0,
+      turns: [],
+      decisions: [],
+      pending: null,
+      retention,
+    });
+  }
+
   return histories.get(key);
 }
+
 function usage(scanId) {
-  if (controls.usageUnavailable) return { ...binding(scanId), available: false, admission: { status: 'unavailable' } };
-  const counters = { limits: { input: 10000, output: 10000, costMicros: 0 }, used: { input: controls.exhausted ? 10000 : 500, output: 32, costMicros: 0 },
-    held: { input: 0, output: 0, costMicros: 0 }, carried: { input: 0, output: 0, costMicros: 0 },
-    remaining: { input: controls.exhausted ? 0 : 9500, output: 9968, costMicros: 0 }, warning: controls.exhausted, exhausted: controls.exhausted };
-  return { ...binding(scanId), available: true, reason: controls.exhausted ? 'exhausted' : 'ready', admission: { status: 'unavailable' },
-    window: { start: 0, end: 86400000 }, signals: [], user: counters, scan: counters };
+  if (controls.usageUnavailable) {
+    return { ...binding(scanId), available: false, admission: { status: 'unavailable' } };
+  }
+
+  const counters = {
+    limits: { input: 10000, output: 10000, costMicros: 0 },
+    used: { input: controls.exhausted ? 10000 : 500, output: 32, costMicros: 0 },
+    held: { input: 0, output: 0, costMicros: 0 },
+    carried: { input: 0, output: 0, costMicros: 0 },
+    remaining: { input: controls.exhausted ? 0 : 9500, output: 9968, costMicros: 0 },
+    warning: controls.exhausted,
+    exhausted: controls.exhausted,
+  };
+
+  return {
+    ...binding(scanId),
+    available: true,
+    reason: controls.exhausted ? 'exhausted' : 'ready',
+    admission: { status: 'unavailable' },
+    window: { start: 0, end: 86400000 },
+    signals: [],
+    user: counters,
+    scan: counters,
+  };
 }
-const json = (response, value, code = 200) => { response.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); response.end(JSON.stringify(value)); };
-const wire = frames => frames.map(frame => JSON.stringify(frame) + '\n').join('');
+
+const json = (response, value, code = 200) => {
+  response.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  response.end(JSON.stringify(value));
+};
+const wire = (frames) => frames.map((frame) => JSON.stringify(frame) + '\n').join('');
 async function api(request, response, next) {
   const url = new URL(request.url, 'http://127.0.0.1');
-  if (!url.pathname.startsWith('/api/')) return next();
+
+  if (!url.pathname.startsWith('/api/')) {
+    return next();
+  }
+
   const owner = /task16-proof-owner=([AB])/.exec(request.headers.cookie ?? '')?.[1];
-  const entry = { owner: owner ?? null, path: url.pathname, cursor: url.searchParams.get('cursor'), method: request.method, accept: request.headers.accept ?? null, atMs: Math.round(performance.now() - started) };
+  const entry = {
+    owner: owner ?? null,
+    path: url.pathname,
+    cursor: url.searchParams.get('cursor'),
+    method: request.method,
+    accept: request.headers.accept ?? null,
+    atMs: Math.round(performance.now() - started),
+  };
   requests.push(entry);
   try {
-    if (!owner) return json(response, { errorCode: 'FIXTURE_UNAUTHENTICATED' }, 401);
-    if (url.pathname === '/api/v1/auth/me') return json(response, { id: `synthetic-owner-${owner}`, email: `owner-${owner}@example.invalid` });
+    if (!owner) {
+      return json(response, { errorCode: 'FIXTURE_UNAUTHENTICATED' }, 401);
+    }
+
+    if (url.pathname === '/api/v1/auth/me') {
+      return json(response, { id: `synthetic-owner-${owner}`, email: `owner-${owner}@example.invalid` });
+    }
+
     const match = /^\/api\/v1\/browser\/scans\/([a-f0-9-]+)(.*)$/.exec(url.pathname);
-    if (!match || ![scanA, scanB].includes(match[1])) return json(response, { errorCode: 'FIXTURE_ROUTE_ONLY' }, 404);
-    const [, scanId, suffix] = match;
-    const history = head(owner, scanId);
-    if (request.method === 'GET') {
-      const i = Number(url.searchParams.get('cursor') ?? 0);
-      if (!suffix) return json(response, status(scanId));
-      if (suffix === '/results') return json(response, { findings: [{ findingId: `secret-0-${i}`, ruleId: 'rule-0000000000000000', line: 1, evidenceRef: `result-0-secret-${i}` }], nextCursor: i ? null : 1, coverage: status(scanId).perCheck.secret });
-      if (suffix === '/sbom') return json(response, { outcome: 'checked', coverage: 'image', image, platform: 'linux/amd64', os: { name: 'alpine', version: '3.21' }, scannerVersion: '0.69.3', checkedAt, componentCount: 2, components: [{ ecosystem: 'apk', name: `synthetic-inventory-${i}`, version: '1' }], nextCursor: i ? null : 1 });
-      if (suffix === '/vuln') {
-        const pageIndex = i / 12; // Browser API cursors are cumulative row offsets, not page numbers.
-        if (controls.failVuln && pageIndex === 1) { controls.failVuln = false; return json(response, { errorCode: 'SCAN_UNAVAILABLE' }, 503); }
-        return json(response, vulnPage(pageIndex));
-      }
-      if (suffix === '/llm/context') return json(response, { ...binding(scanId), enabled: false, policyVersion: null, disclosure: null });
-      if (suffix === '/llm/chat/context') return json(response, { ...binding(scanId), epoch: history.epoch, revision: history.revision, enabled: true, pending: false,
-        policyVersion, disclosure, limits: { questionBytes: 2048, bodyBytes: 8192 }, deliveryMode: 'completed-response' });
-      if (suffix === '/llm/history') return json(response, history);
-      if (suffix === '/llm/chat/usage') return json(response, usage(scanId));
+
+    if (!match || ![scanA, scanB].includes(match[1])) {
       return json(response, { errorCode: 'FIXTURE_ROUTE_ONLY' }, 404);
     }
+
+    const [, scanId, suffix] = match;
+    const history = head(owner, scanId);
+
+    if (request.method === 'GET') {
+      const i = Number(url.searchParams.get('cursor') ?? 0);
+
+      if (!suffix) {
+        return json(response, status(scanId));
+      }
+
+      if (suffix === '/results') {
+        return json(response, {
+          findings: [
+            {
+              findingId: `secret-0-${i}`,
+              ruleId: 'rule-0000000000000000',
+              line: 1,
+              evidenceRef: `result-0-secret-${i}`,
+            },
+          ],
+          nextCursor: i ? null : 1,
+          coverage: status(scanId).perCheck.secret,
+        });
+      }
+
+      if (suffix === '/sbom') {
+        return json(response, {
+          outcome: 'checked',
+          coverage: 'image',
+          image,
+          platform: 'linux/amd64',
+          os: { name: 'alpine', version: '3.21' },
+          scannerVersion: '0.69.3',
+          checkedAt,
+          componentCount: 2,
+          components: [{ ecosystem: 'apk', name: `synthetic-inventory-${i}`, version: '1' }],
+          nextCursor: i ? null : 1,
+        });
+      }
+
+      if (suffix === '/vuln') {
+        const pageIndex = i / 12; // Browser API cursors are cumulative row offsets, not page numbers.
+
+        if (controls.failVuln && pageIndex === 1) {
+          controls.failVuln = false;
+
+          return json(response, { errorCode: 'SCAN_UNAVAILABLE' }, 503);
+        }
+
+        return json(response, vulnPage(pageIndex));
+      }
+
+      if (suffix === '/llm/context') {
+        return json(response, { ...binding(scanId), enabled: false, policyVersion: null, disclosure: null });
+      }
+
+      if (suffix === '/llm/chat/context') {
+        return json(response, {
+          ...binding(scanId),
+          epoch: history.epoch,
+          revision: history.revision,
+          enabled: true,
+          pending: false,
+          policyVersion,
+          disclosure,
+          limits: { questionBytes: 2048, bodyBytes: 8192 },
+          deliveryMode: 'completed-response',
+        });
+      }
+
+      if (suffix === '/llm/history') {
+        return json(response, history);
+      }
+
+      if (suffix === '/llm/chat/usage') {
+        return json(response, usage(scanId));
+      }
+
+      return json(response, { errorCode: 'FIXTURE_ROUTE_ONLY' }, 404);
+    }
+
     let body = '';
-    for await (const chunk of request) { body += chunk; if (Buffer.byteLength(body) > 8192) return json(response, { errorCode: 'FIXTURE_BODY_LIMIT' }, 413); }
+    for await (const chunk of request) {
+      body += chunk;
+
+      if (Buffer.byteLength(body) > 8192) {
+        return json(response, { errorCode: 'FIXTURE_BODY_LIMIT' }, 413);
+      }
+    }
     const input = JSON.parse(body);
     entry.body = input; // Exclusively synthetic questions/CAS; no real cookie/account/secret dumps.
-    if (input.epoch !== history.epoch || input.revision !== history.revision || input.reportVersion !== binding(scanId).reportVersion)
+
+    if (
+      input.epoch !== history.epoch ||
+      input.revision !== history.revision ||
+      input.reportVersion !== binding(scanId).reportVersion
+    ) {
       return json(response, { errorCode: 'LLM_HISTORY_CONFLICT' }, 409);
+    }
+
     if (suffix === '/llm/history/decision') {
       history.revision++;
-      history.decisions.push({ id: randomUUID(), mutationId: input.mutationId, kind: 'user-decision', text: input.text, report: binding(scanId), sources: input.findingIds.length ? [source(scanId)] : [] });
+      history.decisions.push({
+        id: randomUUID(),
+        mutationId: input.mutationId,
+        kind: 'user-decision',
+        text: input.text,
+        report: binding(scanId),
+        sources: input.findingIds.length ? [source(scanId)] : [],
+      });
+
       return json(response, history);
     }
-    if (suffix !== '/llm/chat' || request.headers.accept !== 'application/x-ndjson' || input.consent?.accepted !== true || input.consent.policyVersion !== policyVersion)
+
+    if (
+      suffix !== '/llm/chat' ||
+      request.headers.accept !== 'application/x-ndjson' ||
+      input.consent?.accepted !== true ||
+      input.consent.policyVersion !== policyVersion
+    ) {
       return json(response, { errorCode: 'FIXTURE_INVALID_MUTATION' }, 400);
+    }
+
     const mode = controls.nextMode;
     controls.nextMode = 'success';
-    if (mode === 'quota') return json(response, { errorCode: 'LLM_QUOTA_EXCEEDED' }, 429);
+
+    if (mode === 'quota') {
+      return json(response, { errorCode: 'LLM_QUOTA_EXCEEDED' }, 429);
+    }
+
     const turnId = randomUUID();
-    const common = { v: 1, deliveryMode: 'validated-completed-reply', nativeProviderStream: false, ...binding(scanId), epoch: history.epoch, revision: history.revision + 2, mutationId: input.mutationId, turnId };
-    const text = mode === 'unfinished' ? unfinishedReply : mode === 'hostile' ? '<script>alert(1)</script> [JS](javascript:alert(1))' : cleanReply;
+    const common = {
+      v: 1,
+      deliveryMode: 'validated-completed-reply',
+      nativeProviderStream: false,
+      ...binding(scanId),
+      epoch: history.epoch,
+      revision: history.revision + 2,
+      mutationId: input.mutationId,
+      turnId,
+    };
+    const text =
+      mode === 'unfinished'
+        ? unfinishedReply
+        : mode === 'hostile'
+          ? '<script>alert(1)</script> [JS](javascript:alert(1))'
+          : cleanReply;
     const reply = { ...binding(scanId), kind: 'hypothesis', text, sources: [source(scanId)] };
     const deltas = [text.slice(0, 20), text.slice(20)];
     const frames = [
       { ...common, type: 'usage', seq: 0, usage: receipt },
       { ...common, type: 'citation', seq: 1, index: 0, source: source(scanId) },
       ...deltas.map((value, index) => ({ ...common, type: 'delta', seq: index + 2, index, text: value })),
-      { ...common, type: 'done', seq: 4, outcome: 'completed', kind: 'hypothesis', textBytes: Buffer.byteLength(text), citationCount: 1, deltaCount: 2 },
+      {
+        ...common,
+        type: 'done',
+        seq: 4,
+        outcome: 'completed',
+        kind: 'hypothesis',
+        textBytes: Buffer.byteLength(text),
+        citationCount: 1,
+        deltaCount: 2,
+      },
     ];
-    response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Content-Type-Options': 'nosniff' });
+    response.writeHead(200, {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Cache-Control': 'no-store, no-transform',
+      'X-Content-Type-Options': 'nosniff',
+    });
     response.flushHeaders();
+
     if (mode === 'error') {
       history.revision += 2;
-      history.turns.push({ id: turnId, mutationId: input.mutationId, state: 'failed', question: input.question, report: binding(scanId), createdAt: clock });
-      return response.end(wire([frames[0], { ...common, type: 'error', seq: 1, errorCode: 'LLM_UNAVAILABLE', receipt: 'accepted' }]));
+      history.turns.push({
+        id: turnId,
+        mutationId: input.mutationId,
+        state: 'failed',
+        question: input.question,
+        report: binding(scanId),
+        createdAt: clock,
+      });
+
+      return response.end(
+        wire([
+          frames[0],
+          { ...common, type: 'error', seq: 1, errorCode: 'LLM_UNAVAILABLE', receipt: 'accepted' },
+        ]),
+      );
     }
+
     if (mode !== 'hostile') {
       history.revision += 2;
-      history.turns.push({ id: turnId, mutationId: input.mutationId, state: 'completed', question: input.question, report: binding(scanId), createdAt: clock, reply });
+      history.turns.push({
+        id: turnId,
+        mutationId: input.mutationId,
+        state: 'completed',
+        question: input.question,
+        report: binding(scanId),
+        createdAt: clock,
+        reply,
+      });
     }
+
     await writeFile(`${output}/wire-${owner}-${scanId.slice(-2)}-${requests.length}.ndjson`, wire(frames));
+
     if (mode === 'held' || mode === 'abort') {
       response.write(wire(frames.slice(0, 3)));
       controls.hold = { response, frames, phase: 'partial', mode };
       stages.push({ mode, phase: 'partial', atMs: Math.round(performance.now() - started) });
-      response.on('close', () => stages.push({ mode, phase: 'socket-closed', atMs: Math.round(performance.now() - started) }));
+      response.on('close', () =>
+        stages.push({ mode, phase: 'socket-closed', atMs: Math.round(performance.now() - started) }),
+      );
+
       return;
     }
+
     // Actual TCP chunks, including a JSON/UTF-8 boundary, not a fetch/ReadableStream replacement.
     const bytes = Buffer.from(wire(frames));
     response.write(bytes.subarray(0, 17));
@@ -174,43 +512,72 @@ async function api(request, response, next) {
     response.end(bytes.subarray(741));
   } catch (error) {
     fixtureErrors.push(error.stack);
-    if (!response.headersSent) json(response, { errorCode: 'FIXTURE_FAILURE' }, 500);
-    else response.destroy();
+
+    if (!response.headersSent) {
+      json(response, { errorCode: 'FIXTURE_FAILURE' }, 500);
+    } else {
+      response.destroy();
+    }
   }
 }
+
 function releaseDone() {
   const hold = controls.hold;
-  if (!hold || hold.phase !== 'partial') throw new Error('Missing held partial response');
+
+  if (!hold || hold.phase !== 'partial') {
+    throw new Error('Missing held partial response');
+  }
+
   hold.response.write(wire(hold.frames.slice(3)));
   hold.phase = 'done-no-eof';
   stages.push({ mode: hold.mode, phase: hold.phase, atMs: Math.round(performance.now() - started) });
 }
+
 function releaseEof() {
   const hold = controls.hold;
-  if (!hold) throw new Error('Missing held response');
+
+  if (!hold) {
+    throw new Error('Missing held response');
+  }
+
   hold.response.end();
   controls.hold = null;
   stages.push({ mode: hold.mode, phase: 'eof', atMs: Math.round(performance.now() - started) });
 }
+
 async function screenshot(page, name) {
   const path = `${output}/${name}.png`;
   await page.screenshot({ path, fullPage: false });
   screenshots.push(path);
 }
+
 async function stableReport(page) {
-  return Promise.all(['Покрытие проверок', 'Результаты проверок'].map(name => page.getByRole('region', { name, exact: true }).evaluate(node => node.outerHTML)));
+  return Promise.all(
+    ['Покрытие проверок', 'Результаты проверок'].map((name) =>
+      page.getByRole('region', { name, exact: true }).evaluate((node) => node.outerHTML),
+    ),
+  );
 }
-async function assertPreserved(page, baseline) { expect(await stableReport(page)).toEqual(baseline); }
+
+async function assertPreserved(page, baseline) {
+  expect(await stableReport(page)).toEqual(baseline);
+}
+
 async function activateKeyboard(page, locator) {
   await locator.focus();
   await expect(locator).toBeFocused();
   await page.keyboard.press('Enter');
 }
+
 async function openChat(page, chat) {
-  await activateKeyboard(page, chat.getByRole('button', { name: /Открыть чат и прочитать условия|Обновить историю и условия чата/ }));
+  await activateKeyboard(
+    page,
+    chat.getByRole('button', { name: /Открыть чат и прочитать условия|Обновить историю и условия чата/ }),
+  );
   await expect(chat.getByRole('textbox', { name: 'Вопрос чату', exact: true })).toBeVisible();
   await expect(chat).toHaveAttribute('aria-busy', 'false');
 }
+
 async function submit(page, chat, mode, question) {
   controls.nextMode = mode;
   await chat.getByRole('textbox', { name: 'Вопрос чату', exact: true }).fill(question);
@@ -222,36 +589,60 @@ async function submit(page, chat, mode, question) {
   await page.keyboard.press('Space');
   await expect(consent).toBeChecked();
   await expect(send).toBeEnabled();
-  const before = requests.filter(r => r.method === 'POST' && r.path.endsWith('/llm/chat')).length;
+  const before = requests.filter((r) => r.method === 'POST' && r.path.endsWith('/llm/chat')).length;
   await activateKeyboard(page, send);
-  await expect.poll(() => requests.filter(r => r.method === 'POST' && r.path.endsWith('/llm/chat')).length).toBe(before + 1);
+  await expect
+    .poll(() => requests.filter((r) => r.method === 'POST' && r.path.endsWith('/llm/chat')).length)
+    .toBe(before + 1);
 }
+
 async function createContext(width, owner = 'A') {
-  const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: 'reduce', serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
-  await context.addCookies([{ name: 'task16-proof-owner', value: owner, url: origin, httpOnly: true, sameSite: 'Strict' }]);
-  await context.route('**/*', route => {
+  const context = await browser.newContext({
+    viewport: { width, height: 800 },
+    reducedMotion: 'reduce',
+    serviceWorkers: 'block',
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
+  await context.addCookies([
+    { name: 'task16-proof-owner', value: owner, url: origin, httpOnly: true, sameSite: 'Strict' },
+  ]);
+  await context.route('**/*', (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== origin) { blockedEgress.push(url.href); return route.abort(); }
+
+    if (url.origin !== origin) {
+      blockedEgress.push(url.href);
+
+      return route.abort();
+    }
+
     return route.continue();
   });
+
   return context;
 }
+
 async function viewportProof(width) {
-  histories.clear(); controls.exhausted = false; controls.usageUnavailable = false;
+  histories.clear();
+  controls.exhausted = false;
+  controls.usageUnavailable = false;
   const context = await createContext(width);
   const page = await context.newPage();
   page.setDefaultTimeout(6000);
-  page.on('pageerror', error => browserErrors.push({ width, message: error.message }));
-  page.on('dialog', dialog => { browserErrors.push({ width, message: `Unexpected dialog: ${dialog.message()}` }); void dialog.dismiss(); });
+  page.on('pageerror', (error) => browserErrors.push({ width, message: error.message }));
+  page.on('dialog', (dialog) => {
+    browserErrors.push({ width, message: `Unexpected dialog: ${dialog.message()}` });
+    void dialog.dismiss();
+  });
   await page.goto(`${origin}/scans/${scanA}`);
   const chat = page.getByRole('region', { name: 'Чат по отчёту', exact: true });
   const cve = page.getByRole('region', { name: 'Результаты CVE', exact: true });
   await expect(cve.getByText('CVE-2026-10001', { exact: true })).toBeVisible();
   await expect(cve.getByRole('list', { name: 'Находки CVE' }).locator(':scope > li')).toHaveCount(12);
   await expect(chat.getByRole('button', { name: 'Открыть чат и прочитать условия' })).toBeVisible();
-  const chatReads = () => requests.filter(r => r.path.includes('/llm/chat/') || r.path.endsWith('/llm/history'));
+  const chatReads = () =>
+    requests.filter((r) => r.path.includes('/llm/chat/') || r.path.endsWith('/llm/history'));
   expect(chatReads()).toHaveLength(0);
-  expect(requests.filter(r => r.method === 'POST')).toHaveLength(0);
+  expect(requests.filter((r) => r.method === 'POST')).toHaveLength(0);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   expect(chatReads()).toHaveLength(0);
   const top = cve.getByRole('navigation', { name: 'Пагинация CVE · сверху' });
@@ -282,13 +673,25 @@ async function viewportProof(width) {
   await activateKeyboard(page, cve.getByRole('button', { name: 'Повторить загрузку CVE', exact: true }));
   await expect(cve.getByText('Строки 13–24', { exact: true })).toBeVisible();
   // Other category pagers remain independent of CVE navigation.
-  await expect(page.getByRole('region', { name: 'Результаты Secrets' }).getByText('Строки 1–1', { exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Пакеты SBOM' }).getByText('Строки 1–1', { exact: true })).toBeVisible();
-  const pagerGeometry = await top.locator('button').evaluateAll(nodes => nodes.map(node => ({ height: node.getBoundingClientRect().height, font: parseFloat(getComputedStyle(node).fontSize) })));
-  for (const g of pagerGeometry) { expect(g.height).toBeGreaterThanOrEqual(44); expect(g.font).toBeGreaterThanOrEqual(14); }
+  await expect(
+    page.getByRole('region', { name: 'Результаты Secrets' }).getByText('Строки 1–1', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Пакеты SBOM' }).getByText('Строки 1–1', { exact: true }),
+  ).toBeVisible();
+  const pagerGeometry = await top.locator('button').evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      height: node.getBoundingClientRect().height,
+      font: parseFloat(getComputedStyle(node).fontSize),
+    })),
+  );
+  for (const g of pagerGeometry) {
+    expect(g.height).toBeGreaterThanOrEqual(44);
+    expect(g.font).toBeGreaterThanOrEqual(14);
+  }
   const baseline = await stableReport(page);
   await openChat(page, chat);
-  expect(requests.filter(r => r.method === 'POST')).toHaveLength(0);
+  expect(requests.filter((r) => r.method === 'POST')).toHaveLength(0);
   await expect(chat.getByText(/Допуск запроса неизвестен/)).toBeVisible();
   await submit(page, chat, 'held', `Синтетический вопрос ${width}`);
   await expect.poll(() => controls.hold?.phase).toBe('partial');
@@ -313,7 +716,7 @@ async function viewportProof(width) {
   const citationTarget = await citation.getAttribute('href');
   expect(await page.evaluate(() => document.activeElement?.id)).toBe(citationTarget.slice(1));
   await expect(article.getByText('Источник текущего отчёта, проверен по scanner results.')).toBeVisible();
-  expect(requests.some(r => r.path.endsWith('/results') && r.cursor === '1')).toBe(true);
+  expect(requests.some((r) => r.path.endsWith('/results') && r.cursor === '1')).toBe(true);
   const accessibility = await chat.ariaSnapshot();
   await writeFile(`${output}/${width}-chat-accessibility.yaml`, accessibility);
   await chat.getByRole('textbox', { name: 'Вопрос чату', exact: true }).fill('Новый вопрос снимает согласие');
@@ -330,15 +733,26 @@ async function viewportProof(width) {
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(unfinishedReply);
   await screenshot(page, `${width}-chat-unfinished-exact-copy`);
   await assertPreserved(page, baseline);
-  for (const [mode, expected] of [['error', /Не удалось безопасно прочитать ответ/], ['quota', /Достигнут лимит запросов или квоты/], ['hostile', /Не удалось безопасно прочитать ответ/]]) {
-    if (mode !== 'error') await openChat(page, chat);
-    const before = requests.filter(r => r.method === 'POST' && r.path.endsWith('/llm/chat')).length;
+  for (const [mode, expected] of [
+    ['error', /Не удалось безопасно прочитать ответ/],
+    ['quota', /Достигнут лимит запросов или квоты/],
+    ['hostile', /Не удалось безопасно прочитать ответ/],
+  ]) {
+    if (mode !== 'error') {
+      await openChat(page, chat);
+    }
+
+    const before = requests.filter((r) => r.method === 'POST' && r.path.endsWith('/llm/chat')).length;
     await submit(page, chat, mode, `Ошибка синтетического запроса ${mode} ${width}`);
     await expect(chat.getByRole('alert')).toContainText(expected);
     await expect(chat).toHaveAttribute('aria-busy', 'false');
     await expect(chat.locator('article')).toHaveCount(0);
-    await expect(chat.locator('script, img, a[href^="javascript:"], a[href^="data:"], a[href^="file:"]')).toHaveCount(0);
-    expect(requests.filter(r => r.method === 'POST' && r.path.endsWith('/llm/chat'))).toHaveLength(before + 1);
+    await expect(
+      chat.locator('script, img, a[href^="javascript:"], a[href^="data:"], a[href^="file:"]'),
+    ).toHaveCount(0);
+    expect(requests.filter((r) => r.method === 'POST' && r.path.endsWith('/llm/chat'))).toHaveLength(
+      before + 1,
+    );
     await assertPreserved(page, baseline);
     await screenshot(page, `${width}-chat-${mode}`);
   }
@@ -346,7 +760,8 @@ async function viewportProof(width) {
   await openChat(page, chat);
   await expect(chat.getByRole('region', { name: 'Квоты чата' })).toContainText('Квота исчерпана.');
   await assertPreserved(page, baseline);
-  controls.exhausted = false; controls.usageUnavailable = true;
+  controls.exhausted = false;
+  controls.usageUnavailable = true;
   await openChat(page, chat);
   await expect(chat.getByText(/Учёт недоступен, не ноль/)).toBeVisible();
   controls.usageUnavailable = false;
@@ -368,43 +783,91 @@ async function viewportProof(width) {
   await activateKeyboard(page, chat.getByRole('button', { name: 'Сохранить решение', exact: true }));
   await expect(chat.getByText(decisionText, { exact: true })).toBeVisible();
   await assertPreserved(page, baseline);
-  const overflow = await page.evaluate(() => ({ viewport: window.innerWidth, document: document.documentElement.scrollWidth }));
+  const overflow = await page.evaluate(() => ({
+    viewport: window.innerWidth,
+    document: document.documentElement.scrollWidth,
+  }));
   expect(overflow.document).toBeLessThanOrEqual(width);
-  results.push({ width, height: 800, status: 'passed', topScroll, bottomScroll, pagerGeometry, overflow,
-    criteria: ['actual36CVE/3pages/12rows', 'viewport-scroll-top-bottom', 'keyboard-pagination-back-next-error-retry', 'category-independence', 'manual-read-consent-only-POST', 'real-network-partial+done-withoutEOF-unpublished', 'durable-reread-rich-publication', 'late-page-citation-keyboard-focus', 'real-clipboard-code+unfinished-exact', 'usage-error+quota+hostile-refusal', 'quota-exhausted+unknown-notzero', 'abort-hides+manual-durable-recovery', 'decision-no-generation', 'coverage/findings-outerHTML-identical'] });
+  results.push({
+    width,
+    height: 800,
+    status: 'passed',
+    topScroll,
+    bottomScroll,
+    pagerGeometry,
+    overflow,
+    criteria: [
+      'actual36CVE/3pages/12rows',
+      'viewport-scroll-top-bottom',
+      'keyboard-pagination-back-next-error-retry',
+      'category-independence',
+      'manual-read-consent-only-POST',
+      'real-network-partial+done-withoutEOF-unpublished',
+      'durable-reread-rich-publication',
+      'late-page-citation-keyboard-focus',
+      'real-clipboard-code+unfinished-exact',
+      'usage-error+quota+hostile-refusal',
+      'quota-exhausted+unknown-notzero',
+      'abort-hides+manual-durable-recovery',
+      'decision-no-generation',
+      'coverage/findings-outerHTML-identical',
+    ],
+  });
   await context.close();
 }
+
 async function isolationProof() {
   const context = await createContext(1280);
-  const page = await context.newPage(); page.setDefaultTimeout(6000);
+  const page = await context.newPage();
+  page.setDefaultTimeout(6000);
   const chat = page.getByRole('region', { name: 'Чат по отчёту', exact: true });
-  await page.goto(`${origin}/scans/${scanA}`); await openChat(page, chat);
+  await page.goto(`${origin}/scans/${scanA}`);
+  await openChat(page, chat);
   await expect(chat.getByText('Синтетическое решение владельца A 375', { exact: true })).toBeVisible();
-  await page.goto(`${origin}/scans/${scanB}`); await openChat(page, chat);
+  await page.goto(`${origin}/scans/${scanB}`);
+  await openChat(page, chat);
   await expect(chat.getByText(/История пока пуста/)).toBeVisible();
   await expect(chat.getByText(/Синтетическое решение владельца A/)).toHaveCount(0);
-  await page.goto(`${origin}/scans/${scanA}`); await openChat(page, chat);
+  await page.goto(`${origin}/scans/${scanA}`);
+  await openChat(page, chat);
   await expect(chat.getByText('Синтетическое решение владельца A 375', { exact: true })).toBeVisible();
-  await context.addCookies([{ name: 'task16-proof-owner', value: 'B', url: origin, httpOnly: true, sameSite: 'Strict' }]);
-  await page.reload(); await openChat(page, chat);
+  await context.addCookies([
+    { name: 'task16-proof-owner', value: 'B', url: origin, httpOnly: true, sameSite: 'Strict' },
+  ]);
+  await page.reload();
+  await openChat(page, chat);
   await expect(chat.getByText(/История пока пуста/)).toBeVisible();
   await expect(chat.getByText(/Синтетическое решение владельца A/)).toHaveCount(0);
   await chat.getByRole('textbox', { name: 'Текст решения' }).fill('Синтетическое решение владельца B');
   await activateKeyboard(page, chat.getByRole('button', { name: 'Сохранить решение', exact: true }));
   await expect(chat.getByText('Синтетическое решение владельца B', { exact: true })).toBeVisible();
   await screenshot(page, '1280-ownerB-separated-history');
-  await context.addCookies([{ name: 'task16-proof-owner', value: 'A', url: origin, httpOnly: true, sameSite: 'Strict' }]);
-  await page.reload(); await openChat(page, chat);
+  await context.addCookies([
+    { name: 'task16-proof-owner', value: 'A', url: origin, httpOnly: true, sameSite: 'Strict' },
+  ]);
+  await page.reload();
+  await openChat(page, chat);
   await expect(chat.getByText('Синтетическое решение владельца A 375', { exact: true })).toBeVisible();
   await expect(chat.getByText('Синтетическое решение владельца B', { exact: true })).toHaveCount(0);
-  results.push({ status: 'passed', scope: 'synthetic owner+scan isolation', scanSwitch: 'A→B→A through actual router reload', ownerSwitch: 'A→B→A via synthetic cookie+actual auth/me+reload', limitation: 'No real backend auth/security proof; no in-flight same-tab session transition tested here.' });
+  results.push({
+    status: 'passed',
+    scope: 'synthetic owner+scan isolation',
+    scanSwitch: 'A→B→A through actual router reload',
+    ownerSwitch: 'A→B→A via synthetic cookie+actual auth/me+reload',
+    limitation: 'No real backend auth/security proof; no in-flight same-tab session transition tested here.',
+  });
   await context.close();
 }
+
 async function rendererProof() {
   const context = await createContext(375);
-  const page = await context.newPage(); page.setDefaultTimeout(6000);
-  page.on('pageerror', error => browserErrors.push({ scope: 'renderer', message: error.message }));
-  page.on('dialog', dialog => { browserErrors.push({ scope: 'renderer', message: dialog.message() }); void dialog.dismiss(); });
+  const page = await context.newPage();
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', (error) => browserErrors.push({ scope: 'renderer', message: error.message }));
+  page.on('dialog', (dialog) => {
+    browserErrors.push({ scope: 'renderer', message: dialog.message() });
+    void dialog.dismiss();
+  });
   await page.goto(`${origin}/tests-e2e/task16-chat-browser.renderer.html`);
   const html = page.getByTestId('html');
   await expect(html.locator('pre')).toContainText('<script>');
@@ -427,15 +890,29 @@ async function rendererProof() {
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('window.__task16Executed = true\n');
   expect(await page.evaluate(() => window.__task16Executed ?? false)).toBe(false);
   await screenshot(page, '375-actual-renderer-adversarial');
-  results.push({ scope: 'separate actual SafeMarkdown browser probe', status: 'passed', rawHtml: 'exact inert pre', urls: 'unsafe inert/HTTPS-only', nestedUnfinished: 'exact pre/copy', closedCode: 'inert/plaintext/copy', executionMarker: false, clipboard: 'real Chromium Clipboard API, no stub' });
+  results.push({
+    scope: 'separate actual SafeMarkdown browser probe',
+    status: 'passed',
+    rawHtml: 'exact inert pre',
+    urls: 'unsafe inert/HTTPS-only',
+    nestedUnfinished: 'exact pre/copy',
+    closedCode: 'inert/plaintext/copy',
+    executionMarker: false,
+    clipboard: 'real Chromium Clipboard API, no stub',
+  });
   await context.close();
 }
+
 async function cleanup() {
-  controls.hold?.response.destroy(); controls.hold = null;
+  controls.hold?.response.destroy();
+  controls.hold = null;
   await browser?.close();
-  for (const socket of sockets) socket.destroy();
+  for (const socket of sockets) {
+    socket.destroy();
+  }
   await server?.close();
 }
+
 await mkdir(output, { recursive: true });
 const before = await hashes(productionPaths);
 let failure;
@@ -446,14 +923,31 @@ const watchdog = setTimeout(() => {
 // Even a stalled cleanup cannot leave an indefinite owned server/browser command.
 const hardStop = setTimeout(() => process.exit(124), 120000);
 try {
-  server = await createServer({ configFile: 'tests-e2e/report-task-39.vite.config.ts', envDir: false,
-    cacheDir: `${output}/vite-cache`, server: { host: '127.0.0.1', port: 0, proxy: undefined, hmr: false },
-    plugins: [{ name: 'synthetic-task16-loopback-only', configureServer(vite) { vite.middlewares.use((req, res, next) => { void api(req, res, next); }); } }] });
-  server.httpServer.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
+  server = await createServer({
+    configFile: 'tests-e2e/report-task-39.vite.config.ts',
+    envDir: false,
+    cacheDir: `${output}/vite-cache`,
+    server: { host: '127.0.0.1', port: 0, proxy: undefined, hmr: false },
+    plugins: [
+      {
+        name: 'synthetic-task16-loopback-only',
+        configureServer(vite) {
+          vite.middlewares.use((req, res, next) => {
+            void api(req, res, next);
+          });
+        },
+      },
+    ],
+  });
+  server.httpServer.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
   await server.listen();
   const address = server.httpServer.address();
   expect(address.address).toBe('127.0.0.1');
-  port = address.port; origin = `http://127.0.0.1:${port}`;
+  port = address.port;
+  origin = `http://127.0.0.1:${port}`;
   browser = await chromium.launch({ headless: true });
   for (const width of [1280, 320, 375]) {
     requests.length = 0;
@@ -461,37 +955,95 @@ try {
     await writeFile(`${output}/${width}-requests.json`, JSON.stringify(requests, null, 2));
     console.log(`PASS Chromium ${width}x800: actual ScanDetailPage/HTTP/NDJSON/pagers/chat/copy/keyboard`);
   }
-  await isolationProof(); await rendererProof();
-  expect(browserErrors).toEqual([]); expect(fixtureErrors).toEqual([]); expect(blockedEgress).toEqual([]);
+  await isolationProof();
+  await rendererProof();
+  expect(browserErrors).toEqual([]);
+  expect(fixtureErrors).toEqual([]);
+  expect(blockedEgress).toEqual([]);
 } catch (error) {
   failure = error;
   results.push({ status: 'failed', message: error.stack });
   console.error(error.stack);
   await writeFile(`${output}/failed-requests.json`, JSON.stringify(requests, null, 2));
-  for (const context of browser?.contexts() ?? []) for (const page of context.pages()) {
-    await screenshot(page, 'failure-current-viewport').catch(() => {});
-    await writeFile(`${output}/failure-current-dom.txt`, await page.locator('body').innerText()).catch(() => {});
+  for (const context of browser?.contexts() ?? []) {
+    for (const page of context.pages()) {
+      await screenshot(page, 'failure-current-viewport').catch(() => {});
+      await writeFile(`${output}/failure-current-dom.txt`, await page.locator('body').innerText()).catch(
+        () => {},
+      );
+    }
   }
 } finally {
-  await cleanup(); clearTimeout(watchdog); clearTimeout(hardStop);
+  await cleanup();
+  clearTimeout(watchdog);
+  clearTimeout(hardStop);
   const after = await hashes(productionPaths);
   const unchanged = JSON.stringify(before) === JSON.stringify(after);
-  const listenerClosed = port === undefined ? true : await new Promise(resolve => {
-    const socket = net.connect({ host: '127.0.0.1', port });
-    socket.once('connect', () => { socket.destroy(); resolve(false); });
-    socket.once('error', () => resolve(true));
-    socket.setTimeout(1000, () => { socket.destroy(); resolve(false); });
-  });
-  if (!unchanged || !listenerClosed) { failure ??= new Error('Production source changed during proof or own listener remains open'); }
-  const evidence = { synthetic: true, productionBackend: false, providerCalls: 0, LIVE: false, Docker: false,
+  const listenerClosed =
+    port === undefined
+      ? true
+      : await new Promise((resolve) => {
+          const socket = net.connect({ host: '127.0.0.1', port });
+          socket.once('connect', () => {
+            socket.destroy();
+            resolve(false);
+          });
+          socket.once('error', () => resolve(true));
+          socket.setTimeout(1000, () => {
+            socket.destroy();
+            resolve(false);
+          });
+        });
+
+  if (!unchanged || !listenerClosed) {
+    failure ??= new Error('Production source changed during proof or own listener remains open');
+  }
+
+  const evidence = {
+    synthetic: true,
+    productionBackend: false,
+    providerCalls: 0,
+    LIVE: false,
+    Docker: false,
     mode: 'Vite7 source-transformed compiled React/CSS, not production dist/deployed bundle',
-    viewports: [1280, 320, 375].map(width => ({ width, height: 800 })), status: failure ? 'failed' : 'passed',
-    durationMs: Math.round(performance.now() - started), timeoutTriggered, maxLifetimeMs: 120000, listener: { host: '127.0.0.1', port, closed: listenerClosed },
-    productionSourceUnchanged: unchanged, before, after, results, screenshots, stages, browserErrors, fixtureErrors, blockedEgress,
-    assuranceLimits: ['Synthetic cookie owner/history/API; no selected backend/main/nginx/provider integration', 'No provider-native token streaming', 'No VoiceOver/screen reader/complete WCAG/axe/contrast certification', 'Renderer adversarial page is separate from schema-rejecting mounted chat', 'No production source/config/notices edits or hashes, no commits/taskclose/specapply'] };
+    viewports: [1280, 320, 375].map((width) => ({ width, height: 800 })),
+    status: failure ? 'failed' : 'passed',
+    durationMs: Math.round(performance.now() - started),
+    timeoutTriggered,
+    maxLifetimeMs: 120000,
+    listener: { host: '127.0.0.1', port, closed: listenerClosed },
+    productionSourceUnchanged: unchanged,
+    before,
+    after,
+    results,
+    screenshots,
+    stages,
+    browserErrors,
+    fixtureErrors,
+    blockedEgress,
+    assuranceLimits: [
+      'Synthetic cookie owner/history/API; no selected backend/main/nginx/provider integration',
+      'No provider-native token streaming',
+      'No VoiceOver/screen reader/complete WCAG/axe/contrast certification',
+      'Renderer adversarial page is separate from schema-rejecting mounted chat',
+      'No production source/config/notices edits or hashes, no commits/taskclose/specapply',
+    ],
+  };
   await writeFile(`${output}/results.json`, JSON.stringify(evidence, null, 2));
-  const files = await hashes([...productionPaths, 'tests-e2e/task16-chat-browser.mjs', 'tests-e2e/task16-chat-browser.renderer.html', 'tests-e2e/task16-chat-browser.renderer.tsx', `${output}/results.json`, ...screenshots]);
+  const files = await hashes([
+    ...productionPaths,
+    'tests-e2e/task16-chat-browser.mjs',
+    'tests-e2e/task16-chat-browser.renderer.html',
+    'tests-e2e/task16-chat-browser.renderer.tsx',
+    `${output}/results.json`,
+    ...screenshots,
+  ]);
   await writeFile(`${output}/manifest.json`, JSON.stringify({ synthetic: true, files }, null, 2));
-  console.log(`Evidence: ${output}/results.json; own listener closed=${listenerClosed}; source unchanged=${unchanged}`);
+  console.log(
+    `Evidence: ${output}/results.json; own listener closed=${listenerClosed}; source unchanged=${unchanged}`,
+  );
 }
-if (failure) process.exitCode = 1;
+
+if (failure) {
+  process.exitCode = 1;
+}

@@ -44,6 +44,7 @@ it('keeps form submission and navigation as different native actions with the sa
 
 function NavigationState() {
   const { pathname, search, hash, state } = useLocation();
+
   return <output aria-label="Текущий переход">{JSON.stringify({ pathname, search, hash, state })}</output>;
 }
 
@@ -104,7 +105,7 @@ it('associates the password label and caller-owned validation with the unchanged
   expect(field).toHaveAttribute('type', 'password');
   expect(field).toHaveAttribute('autocomplete', 'new-password');
   expect(field).toHaveAttribute('name', 'password');
-  expect(field).toHaveAttribute('maxlength', '128');
+  expect(field).not.toHaveAttribute('maxlength');
   expect(field).toHaveAttribute('aria-describedby', 'password-error');
   expect(field).toHaveAttribute('aria-invalid', 'true');
   expect(field).toBeRequired();

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import { parseScanListCursor, ScanListIdentityError } from './scanTransport';
+import { readGitHubGenerationFailure, type GitHubGenerationFailure } from './githubGenerationFailure';
 
 export const GITHUB_SCANS_PATH = '/api/v1/browser/github-scans';
 const ENDPOINT = GITHUB_SCANS_PATH;
@@ -12,9 +13,17 @@ const COMMIT_URL =
 
 export function canonicalGitHubCommitUrl(value: string): string | null {
   const match = COMMIT_URL.exec(value);
-  if (!match || match[0] !== value) return null;
+
+  if (!match || match[0] !== value) {
+    return null;
+  }
+
   const repository = match[2].toLowerCase();
-  if (repository === '.' || repository === '..' || repository.endsWith('.git')) return null;
+
+  if (repository === '.' || repository === '..' || repository.endsWith('.git')) {
+    return null;
+  }
+
   return value.toLowerCase();
 }
 
@@ -68,6 +77,16 @@ function hasResults(value: z.infer<typeof outcome>) {
   return value === 'checked' || value === 'partial';
 }
 
+const staticCoverage = z.strictObject({
+  inScope: fileCount,
+  outOfScope: fileCount,
+  invalidName: fileCount,
+  tooLarge: fileCount,
+  fileLimit: fileCount,
+  totalBytesLimit: fileCount,
+  unsupportedFormat: fileCount,
+  archiveOmitted: fileCount,
+});
 const staticResult = z
   .strictObject({
     outcome,
@@ -81,8 +100,21 @@ const staticResult = z
         }),
       )
       .max(256),
+    findingsComplete: z.boolean().optional(),
+    coverage: staticCoverage.optional(),
   })
-  .refine((value) => hasResults(value.outcome) || value.findings.length === 0);
+  .refine((value) => hasResults(value.outcome) || value.findings.length === 0)
+  .refine(
+    (value) =>
+      !value.coverage ||
+      (value.coverage.inScope + value.coverage.outOfScope + value.coverage.invalidName <= 50_000 &&
+        value.coverage.inScope ===
+          value.coverage.tooLarge +
+            value.coverage.fileLimit +
+            value.coverage.totalBytesLimit +
+            value.coverage.unsupportedFormat +
+            value.inspectedFiles),
+  );
 
 // Browser-only mirror of github-report.ts. Strict objects keep source and raw scanner fields out.
 const report = z
@@ -97,6 +129,15 @@ const report = z
     trackedFiles: fileCount,
     inspectedFiles: fileCount,
     omittedFiles: fileCount,
+    omissions: z
+      .strictObject({
+        nonRegular: fileCount,
+        excludedDirectory: fileCount,
+        unsupportedText: fileCount,
+        perFileLimit: fileCount,
+        totalTextLimit: fileCount,
+      })
+      .optional(),
     dependencies: z.strictObject({
       outcome,
       lockfiles: z.array(path).max(32),
@@ -132,10 +173,19 @@ const report = z
   .refine((value) => {
     const { dependencies, vulnerabilities } = value;
     const lockfiles = new Set(dependencies.lockfiles);
+
     return (
       value.omittedFiles === value.trackedFiles - value.inspectedFiles &&
+      (!value.omissions ||
+        Object.values(value.omissions).reduce((sum, files) => sum + files, 0) === value.omittedFiles) &&
       value.secrets.inspectedFiles <= value.inspectedFiles &&
       value.configuration.inspectedFiles <= value.inspectedFiles &&
+      [value.secrets, value.configuration].every(
+        ({ coverage }) =>
+          !coverage ||
+          (coverage.inScope + coverage.outOfScope + coverage.invalidName === value.inspectedFiles &&
+            coverage.archiveOmitted <= value.omittedFiles),
+      ) &&
       lockfiles.size === dependencies.lockfiles.length &&
       (hasResults(dependencies.outcome) || dependencies.packages.length === 0) &&
       dependencies.packages.every((item) => lockfiles.has(item.manifest)) &&
@@ -165,8 +215,14 @@ const detail = summary
     stageUpdatedAt: timestamp.optional(),
   })
   .refine((scan) => {
-    if ((scan.stage && scan.state !== 'running') || (scan.stageUpdatedAt && !scan.stage)) return false;
-    if (scan.failureCode) return scan.state === 'failed' && !scan.report;
+    if ((scan.stage && scan.state !== 'running') || (scan.stageUpdatedAt && !scan.stage)) {
+      return false;
+    }
+
+    if (scan.failureCode) {
+      return scan.state === 'failed' && !scan.report;
+    }
+
     return (
       !scan.report ||
       (scan.report.commitUrl === scan.commitUrl && (scan.state === 'completed' || scan.state === 'partial'))
@@ -190,12 +246,7 @@ const lunaExplanation = z
   )
   .min(1)
   .max(12);
-const lunaCitations = z
-  .array(z.array(lunaSourceId).min(1).max(20))
-  .min(1)
-  .max(12)
-  .nullable()
-  .optional();
+const lunaCitations = z.array(z.array(lunaSourceId).min(1).max(20)).min(1).max(12).nullable().optional();
 const lunaSelection = z
   .strictObject({
     totalFindings: z.int().nonnegative(),
@@ -237,10 +288,37 @@ export function isGitHubScanId(value: string): boolean {
   return scanId.safeParse(value).success;
 }
 
+const creationLimit = z.enum(['account-minute', 'account-active', 'github-active', 'capacity']);
+export type GitHubCreationLimit = z.infer<typeof creationLimit>;
+
 export class GitHubScanHttpError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly generationFailure?: GitHubGenerationFailure,
+    readonly retryAt: number | null = null,
+    readonly creationLimit?: GitHubCreationLimit,
+  ) {
     super('Запрос проверки GitHub не выполнен.');
   }
+}
+
+function creationRetryAt(headers: Headers): number | null {
+  const value = headers.get('Retry-After');
+
+  if (!value) {
+    return null;
+  }
+
+  const now = Date.now();
+  const isDelta = /^\d+$/.test(value);
+  const deadline = isDelta ? now + Number(value) * 1000 : Date.parse(value);
+
+  // Date.parse also accepts numbers and other strings that are not HTTP dates.
+  if (!Number.isSafeInteger(deadline) || (!isDelta && new Date(deadline).toUTCString() !== value)) {
+    return null;
+  }
+
+  return Math.max(now, deadline);
 }
 
 export function canRetryGitHubRead(error: unknown): boolean {
@@ -253,10 +331,15 @@ function lunaPath(id: string, findingId: string) {
   return `${ENDPOINT}/${scanId.parse(id)}/luna/${lunaFindingId.parse(findingId)}`;
 }
 
-function checkLunaCitations(findingId: string, explanation: string[] | null, citations: string[][] | null | undefined) {
+function checkLunaCitations(
+  findingId: string,
+  explanation: string[] | null,
+  citations: string[][] | null | undefined,
+) {
   if (findingId === 'advisory-all' && explanation && !citations) {
     throw new Error('Получено объяснение полного отчёта без ссылок на находки.');
   }
+
   if (citations && citations.length !== (explanation?.length ?? 0)) {
     throw new Error('Получено объяснение с несовпадающим числом ссылок на находки.');
   }
@@ -271,11 +354,14 @@ function checkLunaCounts(
     if (findingCount !== undefined || selection !== undefined) {
       throw new Error('Получены сведения о полном отчёте для одной находки.');
     }
+
     return;
   }
+
   if (typeof findingCount !== 'number' || !Number.isSafeInteger(findingCount) || findingCount < 0) {
     throw new Error('Получено объяснение полного отчёта без числа находок.');
   }
+
   if (selection && (selection.totalFindings !== findingCount || selection.selectedFindings > findingCount)) {
     throw new Error('Получены несогласованные сведения о выборке находок.');
   }
@@ -284,6 +370,7 @@ function checkLunaCounts(
 export function createGitHubScanTransport(session: Session, onUnauthorized?: () => void) {
   function isCurrent() {
     const current = scanSession();
+
     return current.subject === session.subject && current.generation === session.generation;
   }
 
@@ -294,7 +381,10 @@ export function createGitHubScanTransport(session: Session, onUnauthorized?: () 
     body?: object,
     timeoutMs = REQUEST_TIMEOUT_MS,
   ): Promise<unknown> {
-    if (!isCurrent()) throw new DOMException('Сессия изменилась', 'AbortError');
+    if (!isCurrent()) {
+      throw new DOMException('Сессия изменилась', 'AbortError');
+    }
+
     const sessionAbort = new AbortController();
     const unsubscribe = subscribeScanSession(() => sessionAbort.abort());
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -317,13 +407,30 @@ export function createGitHubScanTransport(session: Session, onUnauthorized?: () 
             }),
       });
       signal.throwIfAborted();
+
       if (response.status !== expectedStatus) {
         void response.body?.cancel().catch(() => undefined);
-        if (response.status === 401 && isCurrent()) onUnauthorized?.();
-        throw new GitHubScanHttpError(response.status);
+
+        if (response.status === 401 && isCurrent()) {
+          onUnauthorized?.();
+        }
+
+        const generationFailure =
+          body !== undefined && path.includes('/luna/')
+            ? readGitHubGenerationFailure(response.headers)
+            : undefined;
+        const limited = response.status === 429 && path === ENDPOINT && body !== undefined;
+        throw new GitHubScanHttpError(
+          response.status,
+          generationFailure,
+          limited ? creationRetryAt(response.headers) : null,
+          limited ? creationLimit.safeParse(response.headers.get('X-Scan-Limit')).data : undefined,
+        );
       }
+
       const value: unknown = await response.json();
       signal.throwIfAborted();
+
       return value;
     } finally {
       unsubscribe();
@@ -336,17 +443,24 @@ export function createGitHubScanTransport(session: Session, onUnauthorized?: () 
       const previous = next === null ? null : parseScanListCursor(next);
       const search = next === null ? '' : `?${new URLSearchParams({ cursor: next })}`;
       const page = listPage.parse(await request(`${ENDPOINT}${search}`, 200, signal));
+
       if (page.nextCursor !== null) {
         const continuation = parseScanListCursor(page.nextCursor);
+
         if (previous && (continuation.bound !== previous.bound || continuation.last >= previous.last)) {
           throw new ScanListIdentityError();
         }
       }
+
       return page;
     },
     async get(id: string, signal: AbortSignal) {
       const scan = detail.parse(await request(`${ENDPOINT}/${scanId.parse(id)}`, 200, signal));
-      if (scan.scanId !== id) throw new Error('Получен ответ для другой проверки.');
+
+      if (scan.scanId !== id) {
+        throw new Error('Получен ответ для другой проверки.');
+      }
+
       return scan;
     },
     async create(intent: GitHubScanIntent, signal: AbortSignal) {
@@ -357,11 +471,14 @@ export function createGitHubScanTransport(session: Session, onUnauthorized?: () 
     },
     async getLunaContext(id: string, findingId: string, signal: AbortSignal) {
       const context = lunaContext.parse(await request(lunaPath(id, findingId), 200, signal));
+
       if (context.scanId !== id || context.findingId !== findingId) {
         throw new Error('Получены условия Luna для другой находки.');
       }
+
       checkLunaCitations(findingId, context.explanation, context.citations);
       checkLunaCounts(findingId, context.findingCount, context.selection);
+
       return context;
     },
     async explainLuna(id: string, findingId: string, intent: GitHubLunaIntent, signal: AbortSignal) {
@@ -369,6 +486,7 @@ export function createGitHubScanTransport(session: Session, onUnauthorized?: () 
       const reply = lunaReply.parse(
         await request(lunaPath(id, findingId), 200, signal, body, LUNA_GENERATION_TIMEOUT_MS),
       );
+
       if (
         reply.scanId !== id ||
         reply.findingId !== findingId ||
@@ -376,8 +494,10 @@ export function createGitHubScanTransport(session: Session, onUnauthorized?: () 
       ) {
         throw new Error('Получено объяснение Luna для другой находки или версии отчёта.');
       }
+
       checkLunaCitations(findingId, reply.explanation, reply.citations);
       checkLunaCounts(findingId, reply.findingCount, reply.selection);
+
       return reply;
     },
   };

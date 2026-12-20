@@ -27,13 +27,14 @@ it('passes the relative GET, raw cursor and signal to the explicit client and re
   const requested = vi.fn();
   const client: Client = async <TData>(config: RequestConfig) => {
     requested(config);
+
     // This fake implements only the single generated operation under test.
     return envelope as ResponseConfig<TData>;
   };
 
-  await expect(listBrowserScans({ params: { limit: 50, cursor: '100:90' } }, { client, signal })).resolves.toBe(
-    envelope,
-  );
+  await expect(
+    listBrowserScans({ params: { limit: 50, cursor: '100:90' } }, { client, signal }),
+  ).resolves.toBe(envelope);
   expect(requested).toHaveBeenCalledExactlyOnceWith({
     method: 'GET',
     url: '/api/v1/browser/scans',

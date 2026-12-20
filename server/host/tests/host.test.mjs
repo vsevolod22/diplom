@@ -69,9 +69,11 @@ function fakeSpawn(effect, received = []) {
     child.kill = (signal) => {
       child.signal = signal;
       queueMicrotask(() => child.emit('close', null));
+
       return true;
     };
     queueMicrotask(() => effect(child));
+
     return child;
   };
 }
@@ -118,6 +120,7 @@ test('synthetic capture records precisely five sanitized facts, unsigned provena
   const c = collector(async (command, limits) => {
     calls.push(command);
     assert.equal(limits.timeoutMs, 750);
+
     return projectOutput(command.fact, outputs[COMMANDS.indexOf(command)]);
   });
   const result = await c.collect(auth());
@@ -135,8 +138,15 @@ test('timeouts and invalid facts stay unavailable, not checked/security findings
   let index = 0;
   const result = await collector(async () => {
     index++;
-    if (index === 1) return { status: 'unavailable', reason: 'timeout' };
-    if (index === 2) return { status: 'unavailable', reason: 'command_failed' };
+
+    if (index === 1) {
+      return { status: 'unavailable', reason: 'timeout' };
+    }
+
+    if (index === 2) {
+      return { status: 'unavailable', reason: 'command_failed' };
+    }
+
     return projectOutput(COMMANDS[index - 1].fact, 'SECRET=value\n');
   }).collect(auth());
   assert.equal(result.host, 'captured');
@@ -173,7 +183,11 @@ test('active1/queue0 fence and released slot; caller mutation cannot swap consen
   let sends = 0;
   const c = collector(async (command) => {
     sends++;
-    if (sends === 1) await barrier;
+
+    if (sends === 1) {
+      await barrier;
+    }
+
     return projectOutput(command.fact, outputs[COMMANDS.indexOf(command)]);
   });
   const consent = auth();
@@ -200,6 +214,7 @@ test('abort, consent expiration and clock rollback fence publication and further
   const c = collector(async (command) => {
     sends++;
     abort.abort();
+
     return projectOutput(command.fact, outputs[0]);
   });
   assert.deepEqual(await c.collect(auth(), { signal: abort.signal }), denied);
@@ -210,6 +225,7 @@ test('abort, consent expiration and clock rollback fence publication and further
     now: () => clock,
     runner: async () => {
       clock = NOW + 299000;
+
       return { status: 'unavailable', reason: 'timeout' };
     },
   });
@@ -220,6 +236,7 @@ test('abort, consent expiration and clock rollback fence publication and further
     now: () => clock,
     runner: async () => {
       clock = NOW - 1;
+
       return { status: 'unavailable', reason: 'timeout' };
     },
   });
@@ -233,6 +250,7 @@ test('total wall interval >5s never publishes', async () => {
     now: () => clock,
     runner: async () => {
       clock += 5001;
+
       return { status: 'unavailable', reason: 'timeout' };
     },
   });
@@ -249,6 +267,7 @@ test('monotonic >5s fences dispatch even when the wall clock does not advance', 
     runner: async () => {
       sends++;
       elapsed += 5001;
+
       return { status: 'unavailable', reason: 'timeout' };
     },
   });
@@ -271,6 +290,7 @@ test('exact1024 combined subprocess bytes accepted,1025 killed; all bytes remain
       const kill = child.kill;
       child.kill = (signal) => {
         killed = signal;
+
         return kill(signal);
       };
       child.stderr.emit('data', Buffer.alloc(1025));
@@ -443,8 +463,9 @@ test('canonical-only raw intake denies duplicate/escaped/prototype keys, numeric
     wire.replace('"subject"', '"\\u0073ubject"'),
     ` ${wire}`,
     `${wire}\n`,
-  ])
+  ]) {
     invalid(() => parseEnvelope(Buffer.from(mutated)));
+  }
   invalid(() => parseEnvelope(Buffer.from([0xff])));
   invalid(() => parseEnvelope(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(wire)])));
   invalid(() => parseEnvelope(Buffer.alloc(8193)));
@@ -552,6 +573,7 @@ test('explicit CLI capture proposal hands only independently supplied closed hos
       {
         collect: (consent) => {
           observed = consent;
+
           return denied;
         },
       },

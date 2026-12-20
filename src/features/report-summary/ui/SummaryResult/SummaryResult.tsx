@@ -20,10 +20,14 @@ export function buildSummaryParagraphs(
 ): SummaryParagraph[] {
   return hypotheses.map((paragraph, index) => {
     const sources = verifiedSources.filter((source) => paragraph.citations.includes(source.findingId));
+
     return {
       number: index + 1,
       id: summaryParagraphId(index + 1),
-      text: clarifyCitedPackageNames(paragraph.text, sources.map((source) => source.finding)),
+      text: clarifyCitedPackageNames(
+        paragraph.text,
+        sources.map((source) => source.finding),
+      ),
       sources,
     };
   });
@@ -64,7 +68,11 @@ export function SummaryContents({ labelId, entries, onJump }: SummaryContentsPro
           <ul role="list" aria-label="Источники по абзацам">
             {sourcedEntries.map(({ id, number }) => (
               <li key={id}>
-                <a href={`#${summarySourcesId(number)}`} aria-label={`К источникам абзаца ${number}`} onClick={onJump}>
+                <a
+                  href={`#${summarySourcesId(number)}`}
+                  aria-label={`К источникам абзаца ${number}`}
+                  onClick={onJump}
+                >
                   {number}
                 </a>
               </li>
@@ -82,7 +90,11 @@ type SummaryResultContextProps = {
   onNavigate: ReportSourceNavigate | undefined;
 };
 
-export function SummaryResultContext({ contextSelection, navigationDisabled, onNavigate }: SummaryResultContextProps) {
+export function SummaryResultContext({
+  contextSelection,
+  navigationDisabled,
+  onNavigate,
+}: SummaryResultContextProps) {
   return (
     <div className="scan-summary-panel__context" aria-label="Объём контекста модели">
       <h4 id={summaryContextId} tabIndex={-1} className="scan-summary-panel__jump-target">
@@ -94,8 +106,8 @@ export function SummaryResultContext({ contextSelection, navigationDisabled, onN
             В контексте: {contextSelection.selectedFindings} из {contextSelection.totalFindings} находок.
           </p>
           <p>
-            Включены все критические находки (даже по одному источнику) и находки с неизвестной
-            опасностью. Остальные отобраны по уровню опасности.
+            Включены все критические находки (даже по одному источнику) и находки с неизвестной опасностью.
+            Остальные отобраны по уровню опасности.
           </p>
           <p>
             {contextSelection.omittedFindings > 0
@@ -104,9 +116,7 @@ export function SummaryResultContext({ contextSelection, navigationDisabled, onN
           </p>
         </>
       ) : (
-        <p>
-          Объём контекста модели неизвестен. По числу цитат нельзя определить охват.
-        </p>
+        <p>Объём контекста модели неизвестен. По числу цитат нельзя определить охват.</p>
       )}
       <p>
         <ReportSourceLink category="all" onNavigate={onNavigate} disabled={navigationDisabled}>

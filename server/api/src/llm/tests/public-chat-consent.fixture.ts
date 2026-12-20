@@ -6,9 +6,13 @@ import type { HistoryService } from '../history.service.js';
 export function fixtureChatPolicy(service: HistoryService, request: BrowserRequest, scanId: string) {
   const result = service.context(request, scanId);
   result.write(() => {});
-  const { policyVersion, requiresSavedConsent } = result.value as { policyVersion: string; requiresSavedConsent?: true };
+  const { policyVersion, requiresSavedConsent } = result.value as {
+    policyVersion: string;
+    requiresSavedConsent?: true;
+  };
   assert.equal(requiresSavedConsent, true);
   assert.match(policyVersion, /^[a-f0-9]{64}$/);
+
   return policyVersion;
 }
 
@@ -19,9 +23,14 @@ export function setFixtureChatGrant(auth: AuthStore, token: string, policyVersio
   const saved = auth.putChatConsent(session, { ...current, policyVersion });
   assert.ok(saved.revision);
   assert.match(saved.revision, /^[a-f0-9]{32}$/);
+
   return saved.revision;
 }
 
 export function fixtureChatGrant(auth: AuthStore, token: string, policyVersion: string) {
-  return { accepted: true as const, policyVersion, grantRevision: setFixtureChatGrant(auth, token, policyVersion) };
+  return {
+    accepted: true as const,
+    policyVersion,
+    grantRevision: setFixtureChatGrant(auth, token, policyVersion),
+  };
 }

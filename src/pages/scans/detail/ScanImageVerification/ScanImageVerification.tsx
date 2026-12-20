@@ -1,4 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
+import { useInRouterContext, useLocation } from 'react-router-dom';
+import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import { pinnedPublicImage } from '@/shared/api/scans/publicImageProfile';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
@@ -19,64 +21,120 @@ type Feedback =
   | { kind: 'invalid'; reference: boolean; platform: boolean }
   | { kind: 'compared'; entered: Identifiers; differences: Field[] };
 
+type Draft = Record<Input, string> & { feedback: Feedback | null };
+// Keep paste contents out of URLs, history state and persistent storage.
+const drafts = new Map<string, Draft>();
+subscribeScanSession(() => drafts.clear());
+
 function validPlatform(value: string) {
   return value.length <= 80 && platformPattern.test(value);
 }
 
+function platformError(value: string) {
+  if (!value.includes('/')) {
+    return 'Укажите ОС и архитектуру через «/».';
+  }
+
+  if (validPlatform(value.toLowerCase())) {
+    return 'Используйте строчные буквы: linux/amd64.';
+  }
+
+  return 'Проверьте формат платформы: linux/amd64 или linux/arm/v7.';
+}
+
 function savedTarget(status: ScanStatus) {
   const target = pinnedTarget(status);
+
   if (!target || !pinnedPublicImage.safeParse(target.image).success || !validPlatform(target.platform)) {
     return null;
   }
+
   const config = status.config?.config;
   const identityRejected =
     (config?.outcome === 'failed' && config.reason === 'OCI_IDENTITY_REJECTED') ||
     Object.values(status.perCheck ?? {}).some((check) => {
       const detail = check?.failureDetail;
+
       return (
         check?.reason === 'OCI_IDENTITY_REJECTED' ||
         (detail?.stage === 'inspection' &&
           (detail.reason === 'INTEGRITY_FAILED' || detail.reason === 'PLATFORM_UNSUPPORTED'))
       );
     });
+
   return identityRejected ? null : target;
 }
 
-function VerificationForm({ target }: { target: Identifiers }) {
+function RoutedVerificationForm({ target, identity }: { target: Identifiers; identity: string }) {
+  const location = useLocation();
+
+  return <VerificationForm target={target} draftKey={`${location.key}:${identity}`} />;
+}
+
+function VerificationForm({ target, draftKey }: { target: Identifiers; draftKey?: string }) {
   const id = useId();
   const referenceInput = useRef<HTMLInputElement>(null);
   const platformInput = useRef<HTMLInputElement>(null);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [draft, setDraft] = useState<Draft>(
+    () => (draftKey && drafts.get(draftKey)) || { reference: '', platform: '', feedback: null },
+  );
+  const { feedback } = draft;
   const invalid = feedback?.kind === 'invalid' ? feedback : null;
   const comparison = feedback?.kind === 'compared' ? feedback : null;
 
+  function remember(next: Draft) {
+    setDraft(next);
+
+    if (!draftKey) {
+      return;
+    }
+
+    drafts.delete(draftKey);
+
+    if ((!next.reference && !next.platform) || next.reference.length > 512 || next.platform.length > 80) {
+      return;
+    }
+
+    if (drafts.size >= 20) {
+      drafts.delete(drafts.keys().next().value!);
+    }
+
+    drafts.set(draftKey, next);
+  }
+
   function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const reference = pinnedPublicImage.safeParse(referenceInput.current?.value.trim());
-    const platform = platformInput.current?.value.trim() ?? '';
+    const reference = pinnedPublicImage.safeParse(draft.reference.trim());
+    const platform = draft.platform.trim();
     const platformValid = validPlatform(platform);
+
     if (!reference.success || !platformValid) {
-      setFeedback({ kind: 'invalid', reference: !reference.success, platform: !platformValid });
+      remember({
+        ...draft,
+        feedback: { kind: 'invalid', reference: !reference.success, platform: !platformValid },
+      });
       (!reference.success ? referenceInput : platformInput).current?.focus();
+
       return;
     }
 
     const [repository, digest] = reference.data.split('@');
     const entered = { repository, digest, platform };
     const differences = (Object.keys(fields) as Field[]).filter((field) => entered[field] !== target[field]);
-    setFeedback({ kind: 'compared', entered, differences });
+    remember({ ...draft, feedback: { kind: 'compared', entered, differences } });
   }
 
   function update(field: Input, value: string) {
-    setFeedback((previous) => {
-      if (previous?.kind !== 'invalid') return null;
-      const valid =
+    const next = invalid && { ...invalid };
+
+    if (next?.[field]) {
+      next[field] =
         field === 'reference'
-          ? pinnedPublicImage.safeParse(value.trim()).success
-          : validPlatform(value.trim());
-      const next = { ...previous, [field]: previous[field] && !valid };
-      return next.reference || next.platform ? next : null;
-    });
+          ? !pinnedPublicImage.safeParse(value.trim()).success
+          : !validPlatform(value.trim());
+    }
+
+    remember({ ...draft, [field]: value, feedback: next?.reference || next?.platform ? next : null });
   }
 
   return (
@@ -90,20 +148,23 @@ function VerificationForm({ target }: { target: Identifiers }) {
         <input
           id={`${id}-reference`}
           ref={referenceInput}
+          value={draft.reference}
           type="text"
           autoCapitalize="none"
           spellCheck={false}
           required
           aria-invalid={invalid?.reference || undefined}
-          aria-describedby={`${id}-reference-hint${invalid?.reference ? ` ${id}-reference-error` : ''}`}
+          aria-describedby={`${id}-reference-${invalid?.reference ? 'error' : 'hint'}`}
           onChange={(event) => update('reference', event.currentTarget.value)}
         />
-        <p id={`${id}-reference-hint`} className="scan-image-verification__hint">
+        <p hidden={invalid?.reference} id={`${id}-reference-hint`} className="scan-image-verification__hint">
           Формат Docker Hub: <code>registry-1.docker.io/namespace/image@sha256:…</code> (64 hex-символа после
           двоеточия). Одного тега недостаточно.
         </p>
         {invalid?.reference ? (
-          <p id={`${id}-reference-error`}>Вставьте полную ссылку с SHA-256 манифеста, а не ссылку с тегом.</p>
+          <p role="alert" id={`${id}-reference-error`}>
+            Вставьте полную ссылку с SHA-256 манифеста, а не ссылку с тегом.
+          </p>
         ) : null}
       </div>
       <div className="scan-image-verification__field scan-image-verification__platform">
@@ -111,26 +172,29 @@ function VerificationForm({ target }: { target: Identifiers }) {
         <input
           id={`${id}-platform`}
           ref={platformInput}
+          value={draft.platform}
           type="text"
           autoCapitalize="none"
           spellCheck={false}
           required
           aria-invalid={invalid?.platform || undefined}
-          aria-describedby={`${id}-platform-hint${invalid?.platform ? ` ${id}-platform-error` : ''}`}
+          aria-describedby={`${id}-platform-${invalid?.platform ? 'error' : 'hint'}`}
           onChange={(event) => update('platform', event.currentTarget.value)}
         />
-        <p id={`${id}-platform-hint`} className="scan-image-verification__hint">
+        <p hidden={invalid?.platform} id={`${id}-platform-hint`} className="scan-image-verification__hint">
           Например, <code>linux/amd64</code> или <code>linux/arm/v7</code>.
         </p>
-        {invalid?.platform ? <p id={`${id}-platform-error`}>Укажите ОС и архитектуру через «/».</p> : null}
+        {invalid?.platform ? (
+          <p role="alert" id={`${id}-platform-error`}>
+            {platformError(draft.platform.trim())}
+          </p>
+        ) : null}
       </div>
       <Button type="submit" variant="secondary">
         Сверить
       </Button>
       <InlineStatus className="scan-image-verification__status">
-        {invalid ? (
-          <strong>Недостаточно данных. Проверьте отмеченные поля.</strong>
-        ) : comparison?.differences.length ? (
+        {comparison?.differences.length ? (
           <strong>Различаются: {comparison.differences.map((field) => fields[field]).join(', ')}.</strong>
         ) : comparison ? (
           <>
@@ -164,15 +228,18 @@ function VerificationForm({ target }: { target: Identifiers }) {
 
 export function ScanImageVerification({ status }: { status: ScanStatus }) {
   const target = savedTarget(status);
+  const routed = useInRouterContext();
+  const identity = JSON.stringify([scanSession().generation, status.scanId, target?.image, target?.platform]);
 
   return (
     <details className="scan-image-verification">
       <summary>Сверить образ</summary>
       {target ? (
-        <VerificationForm
-          key={JSON.stringify([status.scanId, target.image, target.platform])}
-          target={target}
-        />
+        routed ? (
+          <RoutedVerificationForm key={identity} identity={identity} target={target} />
+        ) : (
+          <VerificationForm key={identity} target={target} />
+        )
       ) : (
         <p>
           <strong>Недостаточно данных.</strong> В отчёте нет полной подтверждённой цели: нужны репозиторий,

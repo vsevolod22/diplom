@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { calculateSecurityScore, SECURITY_SCORE_VERSION } from '@/features/security-score/calculateSecurityScore';
+import {
+  calculateSecurityScore,
+  SECURITY_SCORE_VERSION,
+} from '@/features/security-score/calculateSecurityScore';
 import { severityCounts } from '@/features/security-score/scoreEvidence';
 import type { ScanSnapshot } from '../../analysis';
 
@@ -7,6 +10,7 @@ export function ScoreChange({ a, b }: { a: ScanSnapshot; b: ScanSnapshot }) {
   const [asOf] = useState(Date.now);
   const secretA = a.status.perCheck?.secret;
   const secretB = b.status.perCheck?.secret;
+
   if (secretA || secretB) {
     if (
       secretA?.outcome !== 'checked' ||
@@ -14,12 +18,15 @@ export function ScoreChange({ a, b }: { a: ScanSnapshot; b: ScanSnapshot }) {
       !secretA.scannerVersion ||
       secretA.scannerVersion !== secretB.scannerVersion ||
       secretA.checksVersion !== secretB.checksVersion
-    )
+    ) {
       return null;
+    }
   }
+
   const [before, after] = [a, b].map(({ status, vuln }) =>
     calculateSecurityScore(status, { asOf, vulnerabilitySeverityCounts: severityCounts(vuln?.rows ?? []) }),
   );
+
   if (
     before.score === null ||
     after.score === null ||
@@ -28,10 +35,13 @@ export function ScoreChange({ a, b }: { a: ScanSnapshot; b: ScanSnapshot }) {
         check.outcome !== after.checks[index].outcome ||
         !['checked', 'not-requested'].includes(check.outcome),
     )
-  )
+  ) {
     return null;
+  }
+
   const change = after.score - before.score;
   const limited = before.limits.length || after.limits.length;
+
   return (
     <div className="scan-changes__card">
       <h3>

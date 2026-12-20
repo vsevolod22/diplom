@@ -17,8 +17,13 @@ type RemediationFacts = {
 
 export function reportRemediationFacts(finding?: LlmFinding): RemediationFacts | null {
   const parsed = publicSafeFinding.safeParse(finding);
-  if (!parsed.success || parsed.data.check !== 'vuln') return null;
+
+  if (!parsed.success || parsed.data.check !== 'vuln') {
+    return null;
+  }
+
   const value = parsed.data;
+
   return {
     findingId: value.findingId,
     packageName: value.packageName ?? null,
@@ -82,6 +87,7 @@ export function ReportRemediation({
         .join(' · ')}
     </strong>
   );
+
   return (
     <div className="report-remediation" data-finding-id={source.findingId}>
       {presentation === 'summary' ? (
@@ -98,7 +104,13 @@ export function ReportRemediation({
           <dl className="report-remediation__versions">
             <div>
               <dt>Пакет</dt>
-              <dd>{facts.packageName ? <code translate="no">{facts.packageName}</code> : 'Не включён в источник'}</dd>
+              <dd>
+                {facts.packageName ? (
+                  <code translate="no">{facts.packageName}</code>
+                ) : (
+                  'Не включён в источник'
+                )}
+              </dd>
             </div>
             <div>
               <dt>Установлено</dt>

@@ -14,7 +14,10 @@ export function ListboxMotion({
   ...props
 }: ComponentProps<'ul'> & { open: boolean }) {
   const content = useExitContent(open, children, 180);
-  if (!open && content == null) return null;
+
+  if (!open && content == null) {
+    return null;
+  }
 
   return (
     <ul

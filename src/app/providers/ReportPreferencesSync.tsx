@@ -7,5 +7,6 @@ export function ReportPreferencesSync() {
   const scanId = useMatch('/scans/:scanId')?.params.scanId;
   const needed = Boolean(account || (scanId && scanId.toLowerCase() !== 'new'));
   useLayoutEffect(() => (needed ? startReportPreferencesSync() : undefined), [needed]);
+
   return null;
 }

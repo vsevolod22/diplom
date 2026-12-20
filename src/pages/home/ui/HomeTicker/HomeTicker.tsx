@@ -18,14 +18,7 @@ function TickerLine({ phrases }: { phrases: string[] }) {
 }
 
 const originalLine = (
-  <TickerLine
-    phrases={[
-      'ПУБЛИЧНЫЙ ОБРАЗ',
-      'DOCKER HUB',
-      'LINUX / AMD64',
-      'ТЕГ ИЛИ ДАЙДЖЕСТ',
-    ]}
-  />
+  <TickerLine phrases={['ПУБЛИЧНЫЙ ОБРАЗ', 'DOCKER HUB', 'LINUX / AMD64', 'ТЕГ ИЛИ ДАЙДЖЕСТ']} />
 );
 
 function TickerWindow({ children, playPass }: { children: ReactNode; playPass?: boolean }) {
@@ -50,11 +43,17 @@ function ScrollRibbon({
 
   useEffect(() => {
     const band = target.current;
-    if (!band || passStarted.current || typeof IntersectionObserver === 'undefined') return;
+
+    if (!band || passStarted.current || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
 
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (!entry || entry.intersectionRatio < entryThreshold || passStarted.current) return;
+        if (!entry || entry.intersectionRatio < entryThreshold || passStarted.current) {
+          return;
+        }
+
         passStarted.current = true;
         observer.disconnect();
         setPlayPass(true);
@@ -62,6 +61,7 @@ function ScrollRibbon({
       { threshold: entryThreshold },
     );
     observer.observe(band);
+
     return () => observer.disconnect();
   }, [target, passStarted]);
 
@@ -70,12 +70,7 @@ function ScrollRibbon({
       <motion.div className="home__ticker-swap" style={{ y }}>
         {originalLine}
         <TickerLine
-          phrases={[
-            'СОСТАВ ОБРАЗА',
-            'УЯЗВИМОСТИ ПАКЕТОВ',
-            'ПОИСК СЕКРЕТОВ',
-            'СРАВНЕНИЕ ОТЧЁТОВ',
-          ]}
+          phrases={['СОСТАВ ОБРАЗА', 'УЯЗВИМОСТИ ПАКЕТОВ', 'ПОИСК СЕКРЕТОВ', 'СРАВНЕНИЕ ОТЧЁТОВ']}
         />
       </motion.div>
     </TickerWindow>

@@ -72,6 +72,7 @@ const configReport = imageConfigReport.parse({
     },
   ].map(({ check: _check, ...value }) => {
     void _check;
+
     return value;
   }),
 });
@@ -108,7 +109,10 @@ let requests: Array<{ path: string; method: string }>;
 let scroll: ReturnType<typeof vi.fn>;
 const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
 function transportFor(): ScanTransport {
-  if (vuln.check !== 'vuln') throw Error('Expected typed vulnerability');
+  if (vuln.check !== 'vuln') {
+    throw Error('Expected typed vulnerability');
+  }
+
   return {
     ...unavailableScanTransport,
     kind: 'live',
@@ -153,6 +157,7 @@ function transportFor(): ScanTransport {
     ),
   };
 }
+
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   clients.push(client);
@@ -171,6 +176,7 @@ function mount() {
       </LiveScanContext.Provider>
     </QueryClientProvider>,
   );
+
   return { ...view, client, scope, transport, router };
 }
 
@@ -179,6 +185,7 @@ async function chooseFindingCategory(label: string) {
   const select = within(panel).getByRole('combobox', { name: filterName });
   await chooseScanSelect(select, label);
   expect(select).toHaveTextContent(label);
+
   return panel;
 }
 
@@ -186,6 +193,7 @@ async function selectTab(name: string) {
   await userEvent.setup({ skipHover: true }).click(await screen.findByRole('tab', { name }));
   const panel = screen.getByRole('tabpanel', { name });
   expect(panel).toBeVisible();
+
   return panel;
 }
 
@@ -198,12 +206,15 @@ async function explanation() {
   expect(summary.closest('details')).not.toHaveAttribute('open');
   fireEvent.click(summary);
   expect(within(panel).getByText(prose)).toBeVisible();
+
   return panel;
 }
+
 function assertNoDispatch() {
   expect(requests.some((call) => call.method !== 'GET')).toBe(false);
   expect(requests.some((call) => /translation/.test(call.path))).toBe(false);
 }
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -224,12 +235,20 @@ beforeEach(() => {
       const path = String(input),
         method = init?.method ?? 'GET';
       requests.push({ path, method });
-      if (method !== 'GET') throw Error('Automatic mutation forbidden');
+
+      if (method !== 'GET') {
+        throw Error('Automatic mutation forbidden');
+      }
+
       if (path.endsWith('/llm/context')) {
-        if (context.disclosure?.provider !== 'OpenRouter') throw Error('Expected free test fixture');
+        if (context.disclosure?.provider !== 'OpenRouter') {
+          throw Error('Expected free test fixture');
+        }
+
         const { sentData: _sent, localRetention: _local, ...disclosure } = context.disclosure;
         void _sent;
         void _local;
+
         return json({
           ...binding,
           enabled: true,
@@ -238,20 +257,67 @@ beforeEach(() => {
           disclosure,
         });
       }
-      if (path.endsWith('/llm/summary')) return json(recovered);
+
+      if (path.endsWith('/llm/summary')) {
+        return json(recovered);
+      }
+
       return json({ errorCode: 'LLM_UNAVAILABLE' }, 503);
     }),
   );
 });
 afterEach(() => {
-  if (originalScroll) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScroll);
-  else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  if (originalScroll) {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScroll);
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  }
+
   cleanup();
-  for (const client of clients.splice(0)) client.clear();
+  for (const client of clients.splice(0)) {
+    client.clear();
+  }
   transitionScanSession(null, new QueryClient(), true);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
+});
+
+it('closes the secret filter menu on Back to the vulnerability section', async () => {
+  const { router } = mount();
+  const user = userEvent.setup({ skipHover: true });
+  await user.click(await screen.findByRole('link', { name: 'Открыть пакеты и исправления' }));
+  const target = document.getElementById(reportSourceFocusId('vuln'));
+  await waitFor(() => expect(target).toHaveFocus());
+  await user.click(screen.getByRole('link', { name: 'Открыть замечание к настройкам' }));
+  await user.click(await screen.findByText('Фильтры и сортировка · Возможные секреты'));
+  const lines = screen.getByRole('combobox', { name: /Номер строки/ });
+  lines.focus();
+  await user.keyboard('{Enter}');
+  expect(await screen.findByRole('listbox')).toBeVisible();
+  await act(async () => {
+    await router.navigate(-1);
+  });
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+  await waitFor(() => expect(target).toHaveFocus());
+  expect(screen.getByRole('combobox', { name: filterName })).toHaveTextContent('Уязвимости пакетов');
+  assertNoDispatch();
+});
+
+it('keeps a manually selected category on Back after following an overview link', async () => {
+  const { router } = mount();
+  const user = userEvent.setup({ skipHover: true });
+  await user.click(await screen.findByRole('link', { name: 'Открыть пакеты и исправления' }));
+  const filter = screen.getByRole('combobox', { name: filterName });
+  await waitFor(() => expect(filter).toHaveTextContent('Уязвимости пакетов'));
+  await chooseFindingCategory('Возможные секреты');
+  await selectTab('Что проверено');
+  await act(async () => {
+    await router.navigate(-1);
+  });
+  expect(filter).toBeVisible();
+  expect(filter).toHaveTextContent('Возможные секреты');
+  assertNoDispatch();
 });
 
 it('uses the findings anchor or the canonical category heading for focus', () => {
@@ -268,9 +334,19 @@ it('category allowlist and links are fixed local sections, with no usable anchor
     secret: 'scan-report-secrets',
     config: 'scan-report-config',
   });
-  for (const value of ['__proto__', 'constructor', 'https://unsafe.invalid', '#scan-report-secrets', null, 1])
+  for (const value of [
+    '__proto__',
+    'constructor',
+    'https://unsafe.invalid',
+    '#scan-report-secrets',
+    null,
+    1,
+  ]) {
     expect(isReportSourceCategory(value)).toBe(false);
-  for (const value of ['all', 'vuln', 'secret', 'config']) expect(isReportSourceCategory(value)).toBe(true);
+  }
+  for (const value of ['all', 'vuln', 'secret', 'config']) {
+    expect(isReportSourceCategory(value)).toBe(true);
+  }
   const navigate = vi.fn(() => true);
   const view = render(<ReportSourceLink category="vuln" />);
   expect(screen.queryByRole('link')).not.toBeInTheDocument();
@@ -335,6 +411,26 @@ it.each([
   },
 );
 
+it('returns from USER to the overview link and prior category without overriding a later focus choice', async () => {
+  const { router } = mount();
+  const findings = await chooseFindingCategory('Возможные секреты');
+  const select = within(findings).getByRole('combobox', { name: filterName });
+  const opener = screen.getByRole('link', { name: 'Открыть замечание к настройкам' });
+  opener.focus();
+  fireEvent.click(opener);
+  await waitFor(() => expect(document.getElementById('scan-report-config-heading')).toHaveFocus());
+  expect(select).toHaveTextContent('Все категории');
+  await act(async () => router.navigate(-1));
+  expect(opener).toHaveFocus();
+  expect(select).toHaveTextContent('Возможные секреты');
+  await act(async () => router.navigate(1));
+  await waitFor(() => expect(document.getElementById('scan-report-config-heading')).toHaveFocus());
+  select.focus();
+  await act(async () => router.navigate(-1));
+  expect(select).toHaveFocus();
+  assertNoDispatch();
+});
+
 it('configuration citation resets the category and focuses the real configuration heading, not AI duplicate details', async () => {
   mount();
   const findings = await chooseFindingCategory('Возможные секреты');
@@ -378,12 +474,14 @@ it.each(['snapshot', 'session'] as const)(
     link.addEventListener(
       'click',
       () => {
-        if (change === 'session') transitionScanSession('another-navigation-owner', view.client, true);
-        else
+        if (change === 'session') {
+          transitionScanSession('another-navigation-owner', view.client, true);
+        } else {
           view.client.setQueryData([...view.scope, 'scan', binding.scanId], {
             ...completed,
             updatedAt: '2026-11-04T13:43:00.000Z',
           });
+        }
       },
       { once: true },
     );
@@ -393,7 +491,9 @@ it.each(['snapshot', 'session'] as const)(
     expect(heading).not.toHaveFocus();
     expect(scroll).not.toHaveBeenCalled();
     const findings = await selectTab(findingsName);
-    expect(within(findings).getByRole('combobox', { name: filterName })).toHaveTextContent('Возможные секреты');
+    expect(within(findings).getByRole('combobox', { name: filterName })).toHaveTextContent(
+      'Возможные секреты',
+    );
     expect(heading).not.toBeVisible();
     assertNoDispatch();
   },
@@ -468,7 +568,11 @@ it('query error retaining identical data after tab and category reveal fences th
   vi.spyOn(findings, 'removeAttribute').mockImplementation((name) => {
     const revealsPanel = name === 'hidden' && findings.hasAttribute('hidden');
     removeAttribute(name);
-    if (!revealsPanel) return;
+
+    if (!revealsPanel) {
+      return;
+    }
+
     // The DOM reveal happens after category visibility changes, before passive focus or observer delivery.
     admittedCommitObserved =
       query.state.status === 'success' &&

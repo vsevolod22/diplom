@@ -20,7 +20,11 @@ vi.mock('../../../server/api/src/llm/browser-identity.js', () => ({
   browserIdentity: vi.fn(),
   BROWSER_SCAN_LOCAL_ORIGIN: Symbol('fixture-origin'),
 }));
-vi.mock('../../../server/api/src/llm/history-runtime.js', () => ({ HistoryRuntime: class { close() {} } }));
+vi.mock('../../../server/api/src/llm/history-runtime.js', () => ({
+  HistoryRuntime: class {
+    close() {}
+  },
+}));
 vi.mock('../../../server/api/src/llm/history-ingress.js', () => ({ historyBodyParsed: vi.fn() }));
 const { LlmService } = await import(/* @vite-ignore */ '../../../server/api/src/llm/' + 'llm.service.ts');
 const { prepareSummary } = await import(
@@ -77,6 +81,7 @@ function reportFixture(kind: 'public' | 'secret' | 'legacy' = 'public') {
           vuln: { outcome: 'unknown', reason: 'CHECK_NOT_REQUESTED' },
         }
       : { ...publicMetadata.coverage, vuln: checked };
+
   return {
     ...binding,
     state: 'completed',
@@ -134,6 +139,7 @@ async function produce(kind: 'public' | 'secret' | 'legacy' = 'public', citedInd
       ) => {
         const sent = JSON.parse(JSON.parse(prepared.body).messages[1].content);
         observer.observe({ input: 100, output: 20, costMicros: 0 });
+
         return {
           ...binding,
           // The service, not this stub, adds kind/scannerFacts and the complete public DTO.
@@ -176,6 +182,7 @@ async function produce(kind: 'public' | 'secret' | 'legacy' = 'public', citedInd
   expect(provider.summarizePrepared).toHaveBeenCalledTimes(1);
   expect(ledger.dispatch).toHaveBeenCalledTimes(1);
   service.onModuleDestroy();
+
   return { wire, context };
 }
 
@@ -226,8 +233,9 @@ it('preserves an unknown fixed version from the actual public producer as null',
 
 it('keeps the actual legacy service reply readable without adding public metadata', async () => {
   const { wire, context } = await produce('legacy');
-  for (const key of ['findingCount', 'identifierCounts', 'findingCounts', 'coverage', 'contextSelection'])
+  for (const key of ['findingCount', 'identifierCounts', 'findingCounts', 'coverage', 'contextSelection']) {
     expect(wire).not.toHaveProperty(key);
+  }
   expect(summaryReplySchema.parse(wire)).toEqual(wire);
   const client = createSummaryClient(
     scanSession(),

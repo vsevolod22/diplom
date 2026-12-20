@@ -50,7 +50,22 @@ export function HomeScanQuestions() {
         Вопросы о проверке
       </h2>
       {questions.map(({ number, question, answer }) => (
-        <details className="home-scan-questions__item" key={number} name={`${headingId}-items`}>
+        <details
+          className="home-scan-questions__item"
+          key={number}
+          name={`${headingId}-items`}
+          onToggle={({ currentTarget }) => {
+            if (!currentTarget.open) {
+              return;
+            }
+
+            const { top, bottom } = currentTarget.getBoundingClientRect();
+
+            if (top < 0 || bottom > window.innerHeight) {
+              currentTarget.scrollIntoView({ block: 'start', behavior: 'instant' });
+            }
+          }}
+        >
           <summary className="home-scan-questions__summary">
             <span className="home-scan-questions__index" aria-hidden="true">
               {number}

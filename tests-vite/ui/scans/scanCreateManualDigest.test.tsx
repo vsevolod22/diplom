@@ -8,14 +8,31 @@ import { ScanCreatePage } from '@/pages/scans/ScanCreatePage';
 import { lookupExampleDigest, OLDER_IMAGE_PRESETS } from '@/features/scan-create/model/imageSelection';
 
 function manualInput() {
-  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   vi.stubGlobal('fetch', vi.fn());
-  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ScanCreatePage demo /></MemoryRouter></QueryClientProvider>);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <ScanCreatePage demo />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
   fireEvent.click(screen.getByText('Указать адрес вручную'));
+
   return screen.getByRole('textbox', { name: 'Адрес образа в Docker Hub' });
 }
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 it('requires a single known repository, not a matching tag or the first of several images', () => {
   const hash = 'a'.repeat(64);
@@ -23,26 +40,36 @@ it('requires a single known repository, not a matching tag or the first of sever
   const alpine = { reference: `${repo}alpine@sha256:${hash}` };
   const node = { reference: `${repo}node@sha256:${hash}` };
   const tagged = { reference: `${repo}node:${hash}` };
-  expect(lookupExampleDigest(hash, [tagged])).toEqual({ message: expect.stringMatching(/не найден среди примеров/) });
-  expect(lookupExampleDigest(hash, [alpine, node])).toEqual({ message: expect.stringMatching(/нескольких образов/) });
+  expect(lookupExampleDigest(hash, [tagged])).toEqual({
+    message: expect.stringMatching(/не найден среди примеров/),
+  });
+  expect(lookupExampleDigest(hash, [alpine, node])).toEqual({
+    message: expect.stringMatching(/нескольких образов/),
+  });
   expect(lookupExampleDigest(`  ${hash.toUpperCase()}  `, [tagged, alpine])).toEqual({ target: alpine });
 });
 
-it.each([OLDER_IMAGE_PRESETS[0], pinnedExample])('selects only the known pinned reference on explicit application: $label', async ({ reference }) => {
-  const input = manualInput();
-  const digest = reference.split('@')[1];
-  const consent = screen.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' });
-  fireEvent.click(consent);
-  fireEvent.change(input, { target: { value: digest } });
-  fireEvent.blur(input);
-  expect(input).toHaveValue(digest);
-  if (reference === pinnedExample.reference) fireEvent.keyDown(input, { key: 'Enter' });
-  else fireEvent.click(screen.getByRole('button', { name: 'Использовать адрес' }));
-  expect(await screen.findByText(reference, { selector: 'dd' })).toBeVisible();
-  expect(input).toHaveValue(reference);
-  expect(consent).not.toBeChecked();
-  expect(fetch).not.toHaveBeenCalled();
-});
+it.each([OLDER_IMAGE_PRESETS[0], pinnedExample])(
+  'selects only the known pinned reference on explicit application: $label',
+  async ({ reference }) => {
+    const input = manualInput();
+    const digest = reference.split('@')[1];
+    expect(screen.queryByRole('checkbox', { name: /Подтверждаю/ })).toBeNull();
+    fireEvent.change(input, { target: { value: digest } });
+    fireEvent.blur(input);
+    expect(input).toHaveValue(digest);
+
+    if (reference === pinnedExample.reference) {
+      fireEvent.keyDown(input, { key: 'Enter' });
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'Использовать адрес' }));
+    }
+
+    expect(await screen.findByText(reference, { selector: 'dd' })).toBeVisible();
+    expect(input).toHaveValue(reference);
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);
 
 it('leaves a bare hash unchanged on blur and IME Enter until explicitly applied', async () => {
   const input = manualInput();

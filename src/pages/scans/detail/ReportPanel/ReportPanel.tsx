@@ -17,6 +17,7 @@ export function ReportPanel({
 }) {
   // Keep the same subtree (including pagers and in-flight reads) when a panel is hidden.
   const hidden = tabbed && !selected;
+
   return (
     <Tabs.Content
       value={value}

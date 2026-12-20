@@ -24,7 +24,10 @@ export function RouteLoading({
   description,
 }: RouteLoadingProps) {
   const override = useContext(RouteLoadingOverride);
-  if (override) return <>{override}</>;
+
+  if (override) {
+    return <>{override}</>;
+  }
 
   return (
     <main className="route-loading" aria-label={label}>

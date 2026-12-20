@@ -30,8 +30,10 @@
   border: 1px solid #171a0d47;
   border-radius: 3px;
   background:
-    repeating-linear-gradient(90deg, #171a0d55 0 1px, transparent 1px 6px) left 6px bottom 6px / 27px 8px no-repeat,
-    linear-gradient(90deg, #171a0d8a 0 18px, transparent 18px 22px, #171a0d58 22px 32px) right 6px top 6px / 32px 2px no-repeat;
+    repeating-linear-gradient(90deg, #171a0d55 0 1px, transparent 1px 6px) left 6px bottom 6px / 27px 8px
+      no-repeat,
+    linear-gradient(90deg, #171a0d8a 0 18px, transparent 18px 22px, #171a0d58 22px 32px) right 6px top 6px /
+      32px 2px no-repeat;
 }
 
 .home__ring-sweep {
@@ -97,23 +99,49 @@
 }
 
 @keyframes home-layers-separate {
-  from { translate: 0 var(--layer-closed-y); }
-  to { translate: 0 0; }
+  from {
+    translate: 0 var(--layer-closed-y);
+  }
+  to {
+    translate: 0 0;
+  }
 }
 
 @keyframes home-ring-resolve {
-  from { scale: 0.7; opacity: 0; }
-  to { scale: 1; opacity: 1; }
+  from {
+    scale: 0.7;
+    opacity: 0;
+  }
+  to {
+    scale: 1;
+    opacity: 1;
+  }
 }
 
 @keyframes home-ring-sweep {
-  from { rotate: -115deg; opacity: 0; }
-  35% { opacity: 0.78; }
-  to { rotate: 0deg; opacity: 0.4; }
+  from {
+    rotate: -115deg;
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.78;
+  }
+  to {
+    rotate: 0deg;
+    opacity: 0.4;
+  }
 }
 
 @keyframes home-signal-pulse {
-  from { scale: 0.61; opacity: 0; }
-  30% { opacity: 0.95; }
-  to { scale: 1; opacity: 1; }
+  from {
+    scale: 0.61;
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.95;
+  }
+  to {
+    scale: 1;
+    opacity: 1;
+  }
 }

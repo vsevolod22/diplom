@@ -41,8 +41,11 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   transitionScanSession('summary-link-owner', queryClient, true);
-  if (lifetimeContext.disclosure?.provider !== 'OpenAI')
+
+  if (lifetimeContext.disclosure?.provider !== 'OpenAI') {
     throw new Error('Expected the synthetic OpenAI disclosure');
+  }
+
   saveReportPreferences({
     language: 'original',
     autoSummary: true,
@@ -59,8 +62,12 @@ afterEach(() => {
   transitionScanSession(null, queryClient, true);
   queryClient.clear();
   vi.unstubAllGlobals();
-  if (originalScroll) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScroll);
-  else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+
+  if (originalScroll) {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScroll);
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  }
 });
 
 function mount(hash: string, saved: Promise<Response>) {
@@ -71,9 +78,19 @@ function mount(hash: string, saved: Promise<Response>) {
       const path = String(input);
       const method = init?.method ?? 'GET';
       requests.push({ path, method });
-      if (path.endsWith('/llm/context')) return json(lifetimeContext);
-      if (path.endsWith('/llm/usage')) return json(lifetimeUsage());
-      if (path.endsWith('/llm/summary')) return method === 'GET' ? saved : json(reply);
+
+      if (path.endsWith('/llm/context')) {
+        return json(lifetimeContext);
+      }
+
+      if (path.endsWith('/llm/usage')) {
+        return json(lifetimeUsage());
+      }
+
+      if (path.endsWith('/llm/summary')) {
+        return method === 'GET' ? saved : json(reply);
+      }
+
       throw new Error(`Unexpected synthetic request: ${method} ${path}`);
     }),
   );
@@ -98,6 +115,7 @@ function mount(hash: string, saved: Promise<Response>) {
       </LiveScanContext.Provider>
     </QueryClientProvider>,
   );
+
   return { requests, router };
 }
 
@@ -136,7 +154,7 @@ it.each([
     const requestCount = requests.length;
     await userEvent.click(link);
     expect(document.getElementById('scan-summary-paragraph-1-sources')).toHaveFocus();
-    expect(router.state.location.hash).toBe(hash);
+    expect(router.state.location.hash).toBe('#scan-summary-paragraph-1-sources');
     expect(requests).toHaveLength(requestCount);
     expect(requests.filter(({ method }) => method !== 'GET')).toEqual([]);
   },

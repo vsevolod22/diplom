@@ -41,6 +41,7 @@ function BulletinResult({
   demo: boolean;
 }) {
   const { result, source } = checked;
+
   if (result.kind === 'unavailable') {
     return (
       <p>
@@ -48,13 +49,15 @@ function BulletinResult({
       </p>
     );
   }
+
   const exact = result.versions.some((item) => item.version === query.version);
   const label = exact
-    ? 'Эта версия осталась'
+    ? 'Версия найдена в новом образе'
     : result.versions.length
       ? 'Обнаружена другая версия'
       : 'Пакет не найден в проверенном SBOM';
   const date = formatDate(result.checkedAt);
+
   return (
     <div className="scan-bulletin__result">
       <p>
@@ -108,6 +111,8 @@ export function BulletinRowEditor({
   const [manual, setManual] = useState(row.target?.scanId === null);
   const [text, setText] = useState(row.target?.scanId === null ? row.target.image : '');
   const [invalid, setInvalid] = useState(false);
+  const selected = candidates.find((candidate) => candidate.scanId === source?.scanId);
+  const manualChanged = manual && text.trim() !== (row.target?.image ?? '');
   const selection = manual
     ? 'manual'
     : source
@@ -124,16 +129,24 @@ export function BulletinRowEditor({
         .join(' · '),
     })),
     ...(row.target?.scanId && !source
-      ? [{ value: selection, label: `Выбранная проверка не видна: ${row.target.scanId}`, disabled: true }]
+      ? [{ value: 'missing', label: `Выбранная проверка не видна: ${row.target.scanId}`, disabled: true }]
       : []),
     { value: 'manual', label: 'Ввести точный образ вручную' },
   ];
 
   function select(value: string) {
-    if (value === selection) return;
+    if (value === selection) {
+      return;
+    }
+
     setManual(value === 'manual');
-    setText('');
+    setText(value === 'manual' ? (row.target?.image ?? '') : '');
     setInvalid(false);
+
+    if (value === 'manual') {
+      return;
+    }
+
     const match = candidates.find((candidate) => value === `scan:${candidate.scanId}`);
     onTarget(match ? { image: match.image, scanId: match.scanId } : null);
   }
@@ -141,10 +154,13 @@ export function BulletinRowEditor({
   function assign() {
     const target = manualBulletinTarget(row.original, text);
     setInvalid(!target);
+
     if (!target) {
       input.current?.focus();
+
       return;
     }
+
     setText(target.image);
     onTarget(target);
   }
@@ -160,7 +176,19 @@ export function BulletinRowEditor({
       </div>
       <div className="scan-bulletin__fields">
         <label htmlFor={`${id}-select`}>Новый образ, строка {index + 1}</label>
-        <ScanSelect id={`${id}-select`} value={selection} options={options} onValueChange={select} />
+        <ScanSelect
+          id={`${id}-select`}
+          value={selection}
+          options={options}
+          onValueChange={select}
+          selectedLabel={
+            !manual && selected
+              ? [selected.image.split('@sha256:')[1].slice(0, 10) + '…', formatDate(selected.date)]
+                  .filter(Boolean)
+                  .join(' · ')
+              : (options.find((option) => option.value === selection)?.label ?? 'Новый образ не назначен')
+          }
+        />
         {candidates.length === 0 ? (
           <p className="scan-bulletin__hint">В загруженной истории нет подходящих завершённых проверок.</p>
         ) : null}
@@ -181,32 +209,71 @@ export function BulletinRowEditor({
               onChange={(event) => {
                 const value = event.currentTarget.value;
                 setText(value);
-                if (invalid) setInvalid(!manualBulletinTarget(row.original, value));
-                if (row.target && value.trim() !== row.target.image) onTarget(null);
-                else onEdit();
+
+                if (invalid) {
+                  setInvalid(!manualBulletinTarget(row.original, value));
+                }
+
+                onEdit();
               }}
             />
-            <p id={`${id}-image-hint`} className={invalid ? 'scan-bulletin__error' : 'scan-bulletin__hint'}>
-              Укажите полный SHA-256 манифеста того же репозитория для платформы {row.original.platform}.
-              Digest должен отличаться от исходного.
+            <p
+              id={`${id}-image-hint`}
+              className={invalid ? 'scan-bulletin__error' : 'scan-bulletin__hint'}
+              role={invalid ? 'alert' : undefined}
+            >
+              {invalid ? (
+                text.trim() === row.original.image ? (
+                  'Выберите другую сборку: digest совпадает с исходным.'
+                ) : (
+                  <>
+                    Укажите полную ссылку: <code>{row.original.image.split('@')[0]}@sha256:…</code> (64 знака
+                    после двоеточия).
+                  </>
+                )
+              ) : (
+                `Укажите другую сборку для ${row.original.platform}.`
+              )}
             </p>
             <div className="scan-bulletin__actions">
               <Button type="button" variant="secondary" onClick={assign}>
                 Назначить образ
               </Button>
+              {manualChanged && row.target ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setText(row.target?.image ?? '');
+                    setInvalid(false);
+                    input.current?.focus();
+                  }}
+                >
+                  Вернуть назначение
+                </Button>
+              ) : null}
             </div>
           </>
         ) : null}
         {row.target ? (
-          <p>
-            Назначен: <code>{row.target.image}</code>
-            {source ? (
-              <>
-                {' '}
-                · проверка <code>{source.scanId}</code>
-              </>
-            ) : null}
-          </p>
+          <details className="scan-bulletin__target">
+            <summary>
+              {manualChanged
+                ? 'Действует прежнее назначение'
+                : manual
+                  ? `Назначен: ${row.target.image.split('@sha256:')[1].slice(0, 10)}…`
+                  : 'Адрес и номер проверки'}
+            </summary>
+            <p>
+              Назначен: <code>{row.target.image}</code>
+              {source ? (
+                <>
+                  {' '}
+                  · проверка <code>{source.scanId}</code>
+                </>
+              ) : null}
+            </p>
+          </details>
         ) : null}
       </div>
       {checked ? (

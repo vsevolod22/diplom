@@ -15,6 +15,7 @@ const PREVIEW_SIZE = 3;
 function CveChart({ counts }: Pick<CveSummary, 'counts'>) {
   const max = Math.max(1, ...counts.flatMap(({ A, B }) => [A, B]));
   const total = (side: 'A' | 'B') => counts.reduce((sum, level) => sum + level[side], 0);
+
   return (
     <figure className="scan-changes__chart">
       <figcaption className="scan-changes__chart-caption">
@@ -62,6 +63,7 @@ function CveChart({ counts }: Pick<CveSummary, 'counts'>) {
 
 function Finding({ row, report, side }: { row: VulnRow; report: string; side: 'A' | 'B' }) {
   const label = <code>{row.cveId}</code>;
+
   return (
     <>
       {isComparisonFindingId(row.findingId) ? (
@@ -176,6 +178,7 @@ export function ScanChangesSummary({ cve, inventory, user, reports, detailsId, s
     user.before.classification === 'NONZERO_UID' &&
     user.after.classification !== 'NONZERO_UID';
   const priorityCount = (findings?.priorities.length ?? 0) + Number(rootRegression);
+
   return (
     <section className="scan-changes" aria-labelledby={headingId}>
       <header className="scan-changes__header">

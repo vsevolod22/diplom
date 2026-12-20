@@ -67,9 +67,7 @@ export function VulnReportControls({
             onValueChange={(value) =>
               onChange({
                 ...query,
-                severity: value
-                  ? REPORT_SEVERITIES.filter((item) => value.split(',').includes(item))
-                  : null,
+                severity: value ? REPORT_SEVERITIES.filter((item) => value.split(',').includes(item)) : null,
               })
             }
             options={[

@@ -15,6 +15,7 @@ supervisor required for blocked filesystem calls. No retries/fallback.
 Host private filesystem access is directory metadata for TWO fixed roots ONLY,
 no leaves. Output write/flush failure exits 74 without retry or shutdown flush.
 """
+
 import hashlib
 import json
 import os
@@ -30,56 +31,125 @@ import time
 REPO = Path('/Users/vsevolod/Documents/oldstartup/diplom')
 SELF = 'server/deploy/trust/observe_recovery_custody.py'
 TEST = 'server/deploy/trust/test_observe_recovery_custody.py'
-ROOTS = (('checkout', REPO / '.local-auth'),
-         ('historical', Path('/Users/vsevolod/Documents/startup/diplom/.local-auth')))
+ROOTS = (
+    ('checkout', REPO / '.local-auth'),
+    ('historical', Path('/Users/vsevolod/Documents/startup/diplom/.local-auth')),
+)
 SOCKET = 'unix:///Users/vsevolod/.docker/run/docker.sock'
 # Historical public CLI identity, NOT a fresh native observation or fallback path.
 DOCKER = Path('/opt/homebrew/Cellar/docker/28.1.1/bin/docker')
 DOCKER_SHA256 = '5cfddb229b6278953fdbb5016619e0f786ac8291969183fb28e3717a92f8bd52'
 HEX = re.compile(r'[a-f0-9]{64}\Z')
 TARGETS = {
-    'api': ('5cbe0936a5f09d663a77960749e687fbd41fbef52c8990b063362b9363d3e9ec', 'sha256:487c3909d3eeee08d60840a81c1adeb61c292aee0a31df17b2a8cf92f6dbb58c'),
-    'worker': ('016c41e7b3eabcbb08903bbc3c54d657ed92c22813e47fa37d444cb448602b44', 'sha256:8748cbebba753603d79f320c2fb476c46ab676ce12e0aa08bee0021a3e14e57a'),
-    'web': ('b84245ef672d172d5513971a57ea91469800846cdf6c59bedceb006b06caa4f4', 'sha256:1659b39c98d5183c91feae78a8d9eb1d4c6ee527d541c1e1d74dfe842adee8c0'),
-    'egress': ('2850e2d03d0681482727f7b5d658961ef9ef2aa829b63473f36d8ed3c63f3d35', 'sha256:2b9eff3b381979c82bf42c310fcd7941805d42adeda67c8814143d6503490655'),
-    'llm-egress': ('f64639115f21233277ac52db2bd5ceda495203511da87896ff996e8c1ce3a68a', 'sha256:3ccbd5a6c3348b7b1c99e23b29d9bdca485dfd48f690a408a119e06163a59a8d'),
-    'holder': ('207709f0f2992532af3331e0e2b38878c08a8d157ad074956f78c895aa5380e4', 'sha256:487c3909d3eeee08d60840a81c1adeb61c292aee0a31df17b2a8cf92f6dbb58c'),
-    'created-holder': ('d9433f7ed0fc504a3521574668f15b7b3a0e8d283d61b9aa33d1e97187708a4f', 'sha256:487c3909d3eeee08d60840a81c1adeb61c292aee0a31df17b2a8cf92f6dbb58c'),
+    'api': (
+        '5cbe0936a5f09d663a77960749e687fbd41fbef52c8990b063362b9363d3e9ec',
+        'sha256:487c3909d3eeee08d60840a81c1adeb61c292aee0a31df17b2a8cf92f6dbb58c',
+    ),
+    'worker': (
+        '016c41e7b3eabcbb08903bbc3c54d657ed92c22813e47fa37d444cb448602b44',
+        'sha256:8748cbebba753603d79f320c2fb476c46ab676ce12e0aa08bee0021a3e14e57a',
+    ),
+    'web': (
+        'b84245ef672d172d5513971a57ea91469800846cdf6c59bedceb006b06caa4f4',
+        'sha256:1659b39c98d5183c91feae78a8d9eb1d4c6ee527d541c1e1d74dfe842adee8c0',
+    ),
+    'egress': (
+        '2850e2d03d0681482727f7b5d658961ef9ef2aa829b63473f36d8ed3c63f3d35',
+        'sha256:2b9eff3b381979c82bf42c310fcd7941805d42adeda67c8814143d6503490655',
+    ),
+    'llm-egress': (
+        'f64639115f21233277ac52db2bd5ceda495203511da87896ff996e8c1ce3a68a',
+        'sha256:3ccbd5a6c3348b7b1c99e23b29d9bdca485dfd48f690a408a119e06163a59a8d',
+    ),
+    'holder': (
+        '207709f0f2992532af3331e0e2b38878c08a8d157ad074956f78c895aa5380e4',
+        'sha256:487c3909d3eeee08d60840a81c1adeb61c292aee0a31df17b2a8cf92f6dbb58c',
+    ),
+    'created-holder': (
+        'd9433f7ed0fc504a3521574668f15b7b3a0e8d283d61b9aa33d1e97187708a4f',
+        'sha256:487c3909d3eeee08d60840a81c1adeb61c292aee0a31df17b2a8cf92f6dbb58c',
+    ),
 }
 VOLUMES = {'auth': 'dip-auth-stand_auth_accounts', 'data': 'dip-auth-stand_scan_ledger'}
-TMPFS = {'/backup': 'rw,noexec,nosuid,uid=65532,gid=65532,mode=0700,size=2g',
-         '/tmp': 'rw,noexec,nosuid,uid=65532,gid=65532,mode=0700,size=128m'}
+TMPFS = {
+    '/backup': 'rw,noexec,nosuid,uid=65532,gid=65532,mode=0700,size=2g',
+    '/tmp': 'rw,noexec,nosuid,uid=65532,gid=65532,mode=0700,size=128m',
+}
 # CLI stdout projection ONLY: the CLI still receives full Engine records,
 # including Env/labels. This is not an API no-read boundary. Nil Mounts becomes
 # [] through range, NOT a truncated prefix or parser-side null coercion.
-MOUNTS_FORMAT = ('[{{range $i, $m := .Mounts}}{{if $i}},{{end}}'
+MOUNTS_FORMAT = (
+    '[{{range $i, $m := .Mounts}}{{if $i}},{{end}}'
     '{"type":{{json $m.Type}},"name":{{json $m.Name}},"source":{{json $m.Source}},'
     '"destination":{{json $m.Destination}},"rw":{{json $m.RW}},'
-    '"propagation":{{json $m.Propagation}}}{{end}}]')
-COMMON_FORMAT = ('{"id":{{json .Id}},"status":{{json .State.Status}},'
+    '"propagation":{{json $m.Propagation}}}{{end}}]'
+)
+COMMON_FORMAT = (
+    '{"id":{{json .Id}},"status":{{json .State.Status}},'
     '"running":{{json .State.Running}},"paused":{{json .State.Paused}},'
     '"restarting":{{json .State.Restarting}},"dead":{{json .State.Dead}},'
     '"oom":{{json .State.OOMKilled}},"exit":{{json .State.ExitCode}},'
-    '"mounts":' + MOUNTS_FORMAT + '}')
-KNOWN_FORMAT = (COMMON_FORMAT[:-1] + ',"image":{{json .Image}},'
-    '"tmpfs":{{json .HostConfig.Tmpfs}}}')
-VOLUME_FORMAT = ('{"name":{{json .Name}},"driver":{{json .Driver}},'
+    '"mounts":' + MOUNTS_FORMAT + '}'
+)
+KNOWN_FORMAT = COMMON_FORMAT[:-1] + ',"image":{{json .Image}},"tmpfs":{{json .HostConfig.Tmpfs}}}'
+VOLUME_FORMAT = (
+    '{"name":{{json .Name}},"driver":{{json .Driver}},'
     '"scope":{{json .Scope}},"optionsPresent":{{if .Options}}true{{else}}false{{end}},'
-    '"mountpoint":{{json .Mountpoint}},"created":{{json .CreatedAt}}}')
+    '"mountpoint":{{json .Mountpoint}},"created":{{json .CreatedAt}}}'
+)
 INFO = ('info', '--format', '{{json .ID}}')
 CENSUS = ('container', 'ls', '--all', '--no-trunc', '--format', '{{.ID}}')
 VOLUME = ('volume', 'inspect', '--format', VOLUME_FORMAT, *VOLUMES.values())
 CONSENT_FLAG = '--allow-cli-full-metadata'
 OUTPUT_FAILURE = 74
-CHECKPOINTS = frozenset(('ARGUMENTS', 'PRIVACY_CONSENT', 'PUBLIC_SOURCES', 'ROOTS', 'DAEMON_BEFORE',
-    'VOLUMES_BEFORE', 'CENSUS_BEFORE', 'KNOWN_BEFORE', 'BATCH_BEFORE', 'CENSUS_AFTER',
-    'BATCH_AFTER', 'KNOWN_AFTER', 'VOLUMES_AFTER', 'CENSUS_FINAL', 'DAEMON_AFTER', 'CLASSIFY',
-    'SOURCE_FINAL', 'COMPLETE', 'OUTPUT'))
-CATEGORIES = frozenset(('NONE', 'ARGUMENT_REFUSED', 'CLI_FULL_METADATA_CONSENT_REQUIRED',
-    'SOURCE_REFUSED', 'EXEC_IDENTITY',
-    'EXEC_NOT_FOUND', 'EXEC_DENIED', 'EXEC_IO', 'COMMAND_REFUSED', 'CLIENT_TIMEOUT',
-    'CLIENT_NONZERO', 'CLIENT_IO', 'OUTPUT_CAP', 'DECODE_REFUSED', 'SHAPE_REFUSED', 'MOUNT_REFUSED',
-    'VOLUME_REFUSED', 'CENSUS_REFUSED', 'OBSERVATION_DRIFT', 'HOST_IO', 'UNEXPECTED'))
+CHECKPOINTS = frozenset(
+    (
+        'ARGUMENTS',
+        'PRIVACY_CONSENT',
+        'PUBLIC_SOURCES',
+        'ROOTS',
+        'DAEMON_BEFORE',
+        'VOLUMES_BEFORE',
+        'CENSUS_BEFORE',
+        'KNOWN_BEFORE',
+        'BATCH_BEFORE',
+        'CENSUS_AFTER',
+        'BATCH_AFTER',
+        'KNOWN_AFTER',
+        'VOLUMES_AFTER',
+        'CENSUS_FINAL',
+        'DAEMON_AFTER',
+        'CLASSIFY',
+        'SOURCE_FINAL',
+        'COMPLETE',
+        'OUTPUT',
+    )
+)
+CATEGORIES = frozenset(
+    (
+        'NONE',
+        'ARGUMENT_REFUSED',
+        'CLI_FULL_METADATA_CONSENT_REQUIRED',
+        'SOURCE_REFUSED',
+        'EXEC_IDENTITY',
+        'EXEC_NOT_FOUND',
+        'EXEC_DENIED',
+        'EXEC_IO',
+        'COMMAND_REFUSED',
+        'CLIENT_TIMEOUT',
+        'CLIENT_NONZERO',
+        'CLIENT_IO',
+        'OUTPUT_CAP',
+        'DECODE_REFUSED',
+        'SHAPE_REFUSED',
+        'MOUNT_REFUSED',
+        'VOLUME_REFUSED',
+        'CENSUS_REFUSED',
+        'OBSERVATION_DRIFT',
+        'HOST_IO',
+        'UNEXPECTED',
+    )
+)
 MAX_CONTAINERS = 32
 MAX_MOUNTS = 64
 TRANSPORT_CAP = 3 * 1024**2
@@ -102,8 +172,9 @@ def tick(deadline):
 
 
 def canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True,
-                      allow_nan=False).encode('ascii')
+    return json.dumps(
+        value, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False
+    ).encode('ascii')
 
 
 def decode(raw, cap):
@@ -113,12 +184,15 @@ def decode(raw, cap):
             need(key not in result, 'DECODE_REFUSED')
             result[key] = value
         return result
+
     def reject(_):
         raise Refused('DECODE_REFUSED')
+
     need(type(raw) is bytes and 0 < len(raw) <= cap, 'OUTPUT_CAP')
     try:
-        return json.loads(raw.decode('utf-8'), object_pairs_hook=pairs,
-                          parse_float=reject, parse_constant=reject)
+        return json.loads(
+            raw.decode('utf-8'), object_pairs_hook=pairs, parse_float=reject, parse_constant=reject
+        )
     except (UnicodeError, ValueError, RecursionError):
         raise Refused('DECODE_REFUSED') from None
 
@@ -131,8 +205,10 @@ def string(value, cap=4096, empty=False):
 
 def absolute(value):
     string(value)
-    need(value.startswith('/') and not value.startswith('//') and
-         os.path.normpath(value) == value, 'MOUNT_REFUSED')
+    need(
+        value.startswith('/') and not value.startswith('//') and os.path.normpath(value) == value,
+        'MOUNT_REFUSED',
+    )
     return value
 
 
@@ -143,8 +219,10 @@ def census(raw):
         ids = raw.decode('ascii').splitlines()
     except UnicodeError:
         raise Refused('CENSUS_REFUSED') from None
-    need(len(ids) <= MAX_CONTAINERS and len(set(ids)) == len(ids) and
-         all(HEX.fullmatch(item) for item in ids), 'CENSUS_REFUSED')
+    need(
+        len(ids) <= MAX_CONTAINERS and len(set(ids)) == len(ids) and all(HEX.fullmatch(item) for item in ids),
+        'CENSUS_REFUSED',
+    )
     return tuple(sorted(ids))
 
 
@@ -156,8 +234,10 @@ def mounts(value):
     need(type(value) is list and len(value) <= MAX_MOUNTS, 'MOUNT_REFUSED')
     destinations = set()
     for m in value:
-        need(type(m) is dict and set(m) == {'type', 'name', 'source', 'destination',
-             'rw', 'propagation'}, 'MOUNT_REFUSED')
+        need(
+            type(m) is dict and set(m) == {'type', 'name', 'source', 'destination', 'rw', 'propagation'},
+            'MOUNT_REFUSED',
+        )
         need(m['type'] in ('volume', 'bind', 'tmpfs'), 'MOUNT_REFUSED')
         string(m['name'], empty=True)
         string(m['propagation'], cap=128, empty=True)
@@ -218,10 +298,15 @@ def volumes(raw):
     result = {}
     for line in lines:
         v = decode(line, 16384)
-        need(type(v) is dict and set(v) == {'name', 'driver', 'scope', 'optionsPresent',
-             'mountpoint', 'created'}, 'VOLUME_REFUSED')
-        need(type(v['name']) is str and v['name'] in VOLUMES.values() and v['name'] not in result,
-             'VOLUME_REFUSED')
+        need(
+            type(v) is dict
+            and set(v) == {'name', 'driver', 'scope', 'optionsPresent', 'mountpoint', 'created'},
+            'VOLUME_REFUSED',
+        )
+        need(
+            type(v['name']) is str and v['name'] in VOLUMES.values() and v['name'] not in result,
+            'VOLUME_REFUSED',
+        )
         need(v['driver'] == v['scope'] == 'local' and v['optionsPresent'] is False, 'VOLUME_REFUSED')
         absolute(v['mountpoint'])
         string(v['created'], cap=128)
@@ -237,15 +322,22 @@ def overlap(a, b):
 
 def touches(m, v):
     # Reject-only conservative name/path checks, never a resource ownership grant.
-    return (m['name'] in VOLUMES.values() or
-            any(name in m['source'].split('/') for name in VOLUMES.values()) or
-            bool(m['source'].startswith('/') and
-                 any(overlap(m['source'], item['mountpoint']) for item in v.values())))
+    return (
+        m['name'] in VOLUMES.values()
+        or any(name in m['source'].split('/') for name in VOLUMES.values())
+        or bool(
+            m['source'].startswith('/')
+            and any(overlap(m['source'], item['mountpoint']) for item in v.values())
+        )
+    )
 
 
 def potentially_active(r):
     # Paused and restarting are never exemptions; dead/removing are uncertain.
-    return any(r[k] for k in ('running', 'paused', 'restarting', 'dead')) or r['status'] not in ('created', 'exited')
+    return any(r[k] for k in ('running', 'paused', 'restarting', 'dead')) or r['status'] not in (
+        'created',
+        'exited',
+    )
 
 
 def binding(r, volume, destination, v):
@@ -264,37 +356,60 @@ def classify(v, all_rows, known):
     targets = {}
     for role, (identity, image) in TARGETS.items():
         r = known.get(identity)
-        targets[role] = {'present': r is not None, 'state': r['status'].upper() if r else 'ABSENT_IN_CENSUS',
-                         'imageMatches': r['image'] == image if r else None,
-                         'exit': ('ZERO' if r['exit'] == 0 else 'NONZERO') if r else 'NOT_OBSERVED',
-                                                  'flags': {k: r[k] if r else None for k in
-                                                            ('running', 'paused', 'restarting', 'dead', 'oom')}}
+        targets[role] = {
+            'present': r is not None,
+            'state': r['status'].upper() if r else 'ABSENT_IN_CENSUS',
+            'imageMatches': r['image'] == image if r else None,
+            'exit': ('ZERO' if r['exit'] == 0 else 'NONZERO') if r else 'NOT_OBSERVED',
+            'flags': {k: r[k] if r else None for k in ('running', 'paused', 'restarting', 'dead', 'oom')},
+        }
     bindings = {}
-    for role, key, destination in (('api', 'auth', '/auth'), ('api', 'data', '/data'),
-                                    ('worker', 'data', '/data'), ('holder', 'auth', '/source/auth'),
-                                    ('holder', 'data', '/source/data')):
+    for role, key, destination in (
+        ('api', 'auth', '/auth'),
+        ('api', 'data', '/data'),
+        ('worker', 'data', '/data'),
+        ('holder', 'auth', '/source/auth'),
+        ('holder', 'data', '/source/data'),
+    ):
         bindings[role + '.' + key] = binding(known.get(TARGETS[role][0]), VOLUMES[key], destination, v)
     holder = known.get(TARGETS['holder'][0])
-    no_active = not any(potentially_active(r) and any(touches(m, v) for m in r['mounts'])
-                        for r in all_rows.values())
-    return {'targets': targets, 'volumesPresent': {'auth': True, 'data': True},
-            'mountBindings': bindings, 'originalBindingsMatch': all(bindings[k] in ('MATCH_RO', 'MATCH_RW')
-                for k in ('api.auth', 'api.data', 'worker.data')),
-            'noActiveProtectedAttachments': no_active,
-            'completeStableMetadataFence': True,
-            'holderTmpfsDeclarationMatches': holder['tmpfs'] == TMPFS if holder else None,
-            'holderTmpfs': 'EXITED_NOT_RESTORABLE_BY_START' if holder and holder['status'] == 'exited'
-                          else 'NOT_ESTABLISHED',
-            'aliasCoverage': 'NAMED_AND_LITERAL_SOURCE_OVERLAP_ONLY'}
+    no_active = not any(
+        potentially_active(r) and any(touches(m, v) for m in r['mounts']) for r in all_rows.values()
+    )
+    return {
+        'targets': targets,
+        'volumesPresent': {'auth': True, 'data': True},
+        'mountBindings': bindings,
+        'originalBindingsMatch': all(
+            bindings[k] in ('MATCH_RO', 'MATCH_RW') for k in ('api.auth', 'api.data', 'worker.data')
+        ),
+        'noActiveProtectedAttachments': no_active,
+        'completeStableMetadataFence': True,
+        'holderTmpfsDeclarationMatches': holder['tmpfs'] == TMPFS if holder else None,
+        'holderTmpfs': 'EXITED_NOT_RESTORABLE_BY_START'
+        if holder and holder['status'] == 'exited'
+        else 'NOT_ESTABLISHED',
+        'aliasCoverage': 'NAMED_AND_LITERAL_SOURCE_OVERLAP_ONLY',
+    }
 
 
 def stamp(s):
-    return (s.st_dev, s.st_ino, s.st_mode, s.st_nlink, s.st_uid, s.st_gid,
-            s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    return (
+        s.st_dev,
+        s.st_ino,
+        s.st_mode,
+        s.st_nlink,
+        s.st_uid,
+        s.st_gid,
+        s.st_size,
+        s.st_mtime_ns,
+        s.st_ctime_ns,
+    )
 
 
 class MetadataFS:
     """Directory-only adapter. No read/scandir/leaf open API is provided."""
+
     def root(self):
         return os.open('/', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 
@@ -313,10 +428,18 @@ class MetadataFS:
 
 def root_metadata(path, fs, deadline, uid, gid):
     """755 may be observable; private700 is a SEPARATE false predicate, not waived."""
-    result = {'classification': 'NOT_OBSERVED', 'atRoot': None, 'uidMatch': None,
-              'gidMatch': None, 'mode700': None, 'mode755': None,
-              'noGroupWorldWrite': None, 'ownerAllowed': None,
-              'private700Matches': None, 'stable': False}
+    result = {
+        'classification': 'NOT_OBSERVED',
+        'atRoot': None,
+        'uidMatch': None,
+        'gidMatch': None,
+        'mode700': None,
+        'mode755': None,
+        'noGroupWorldWrite': None,
+        'ownerAllowed': None,
+        'private700Matches': None,
+        'stable': False,
+    }
     fds, edges = [], []
     try:
         fds.append(fs.root())
@@ -342,11 +465,17 @@ def root_metadata(path, fs, deadline, uid, gid):
                 break
             mode = stat.S_IMODE(before.st_mode)
             if final:
-                result.update(classification='DIRECTORY_METADATA', atRoot=True,
-                    uidMatch=before.st_uid == uid, gidMatch=before.st_gid == gid,
-                    mode700=mode == 0o700, mode755=mode == 0o755,
-                    noGroupWorldWrite=not bool(mode & 0o022), ownerAllowed=before.st_uid in (0, uid),
-                    private700Matches=before.st_uid == uid and before.st_gid == gid and mode == 0o700)
+                result.update(
+                    classification='DIRECTORY_METADATA',
+                    atRoot=True,
+                    uidMatch=before.st_uid == uid,
+                    gidMatch=before.st_gid == gid,
+                    mode700=mode == 0o700,
+                    mode755=mode == 0o755,
+                    noGroupWorldWrite=not bool(mode & 0o022),
+                    ownerAllowed=before.st_uid in (0, uid),
+                    private700Matches=before.st_uid == uid and before.st_gid == gid and mode == 0o700,
+                )
             edges.append((fds[-1], part, stamp(before)))
             # Unsafe final directory is classified, never opened or traversed.
             if before.st_uid not in (0, uid) or mode & 0o022:
@@ -378,16 +507,23 @@ def public_hash(path, deadline, cap):
         for part in path.parent.parts[1:]:
             tick(deadline)
             s = os.stat(part, dir_fd=fds[-1], follow_symlinks=False)
-            need(stat.S_ISDIR(s.st_mode) and not s.st_mode & 0o022 and
-                 s.st_uid in (0, os.geteuid()), 'SOURCE_REFUSED')
+            need(
+                stat.S_ISDIR(s.st_mode) and not s.st_mode & 0o022 and s.st_uid in (0, os.geteuid()),
+                'SOURCE_REFUSED',
+            )
             child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1])
             edges.append((fds[-1], part, stamp(s)))
             fds.append(child)
             need(stamp(os.fstat(child)) == stamp(s), 'SOURCE_REFUSED')
         before = os.stat(path.name, dir_fd=fds[-1], follow_symlinks=False)
-        need(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and
-             before.st_uid in (0, os.geteuid()) and not before.st_mode & 0o022 and
-             0 < before.st_size <= cap, 'SOURCE_REFUSED')
+        need(
+            stat.S_ISREG(before.st_mode)
+            and before.st_nlink == 1
+            and before.st_uid in (0, os.geteuid())
+            and not before.st_mode & 0o022
+            and 0 < before.st_size <= cap,
+            'SOURCE_REFUSED',
+        )
         fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fds[-1])
         need(stamp(os.fstat(fd)) == stamp(before), 'SOURCE_REFUSED')
         digest, total = hashlib.sha256(), 0
@@ -399,8 +535,12 @@ def public_hash(path, deadline, cap):
             total += len(block)
             need(total <= cap, 'SOURCE_REFUSED')
             digest.update(block)
-        need(total == before.st_size and stamp(os.fstat(fd)) == stamp(before) and
-             stamp(os.stat(path.name, dir_fd=fds[-1], follow_symlinks=False)) == stamp(before), 'SOURCE_REFUSED')
+        need(
+            total == before.st_size
+            and stamp(os.fstat(fd)) == stamp(before)
+            and stamp(os.stat(path.name, dir_fd=fds[-1], follow_symlinks=False)) == stamp(before),
+            'SOURCE_REFUSED',
+        )
         for parent, name, before_edge in edges:
             need(stamp(os.stat(name, dir_fd=parent, follow_symlinks=False)) == before_edge, 'SOURCE_REFUSED')
         return digest.hexdigest()
@@ -436,14 +576,21 @@ def verify_cli(deadline):
 
 class DockerClient:
     """Trusted local full-record filter, not an Engine field-projection API."""
+
     def __init__(self, deadline, *, allow_cli_full_metadata=False):
         self.allow_cli_full_metadata = allow_cli_full_metadata
         self.deadline, self.calls, self.total = deadline, 0, 0
         self.used, self.ids = {}, None
 
     def bind(self, ids):
-        need(self.ids is None and type(ids) is tuple and len(ids) <= MAX_CONTAINERS and
-             len(set(ids)) == len(ids) and all(HEX.fullmatch(i) for i in ids), 'COMMAND_REFUSED')
+        need(
+            self.ids is None
+            and type(ids) is tuple
+            and len(ids) <= MAX_CONTAINERS
+            and len(set(ids)) == len(ids)
+            and all(HEX.fullmatch(i) for i in ids),
+            'COMMAND_REFUSED',
+        )
         self.ids = ids
 
     def __call__(self, args):
@@ -463,13 +610,24 @@ class DockerClient:
         verify_cli(self.deadline)
         config_absent()
         until = min(self.deadline, time.monotonic() + 8)
-        env = {'PATH': '/usr/bin:/bin', 'HOME': '/var/empty', 'DOCKER_HOST': SOCKET,
-               'DOCKER_CONTEXT': '', 'DOCKER_CONFIG': str(REPO / 'server/deploy/trust')}
+        env = {
+            'PATH': '/usr/bin:/bin',
+            'HOME': '/var/empty',
+            'DOCKER_HOST': SOCKET,
+            'DOCKER_CONTEXT': '',
+            'DOCKER_CONFIG': str(REPO / 'server/deploy/trust'),
+        }
         proc = None
         try:
-            proc = subprocess.Popen((str(DOCKER), '--config', env['DOCKER_CONFIG'], '--host', SOCKET, *args),
-                cwd=REPO, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, start_new_session=True)
+            proc = subprocess.Popen(
+                (str(DOCKER), '--config', env['DOCKER_CONFIG'], '--host', SOCKET, *args),
+                cwd=REPO,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+            )
         except FileNotFoundError:
             raise Refused('EXEC_NOT_FOUND') from None
         except PermissionError:
@@ -525,15 +683,27 @@ class DockerClient:
 
 def receipt(ok, checkpoint, category, roots=None, docker=None):
     need(checkpoint in CHECKPOINTS and category in CATEGORIES)
-    return {'schema': 'recovery-custody-observation-v1', 'ok': ok,
-            'checkpoint': checkpoint, 'category': category, 'roots': roots, 'docker': docker,
-            'mutation': False, 'ownership': 'NOT_ADOPTED', 'sourceFilesystemOwnership': 'NOT_OBSERVED',
-            'preCustody': 'NOT_PROVEN', 'historicalDurability': 'NOT_OBSERVED',
-            'databaseIntegrity': 'NOT_OBSERVED', 'fullQualification': 'NOT_CLAIMED',
-            'continuousWriterExclusion': 'NOT_PROVEN', 'recoveryAuthorized': False,
-            'lockContents': 'NOT_OBSERVED', 'locksAdoptedOrRemoved': False,
-                        'cliMetadataBoundary': 'FULL_RECORDS_TRUSTED_LOCAL_FILTERING',
-                        'sensitiveFieldsEmittedToAgentReceipt': False}
+    return {
+        'schema': 'recovery-custody-observation-v1',
+        'ok': ok,
+        'checkpoint': checkpoint,
+        'category': category,
+        'roots': roots,
+        'docker': docker,
+        'mutation': False,
+        'ownership': 'NOT_ADOPTED',
+        'sourceFilesystemOwnership': 'NOT_OBSERVED',
+        'preCustody': 'NOT_PROVEN',
+        'historicalDurability': 'NOT_OBSERVED',
+        'databaseIntegrity': 'NOT_OBSERVED',
+        'fullQualification': 'NOT_CLAIMED',
+        'continuousWriterExclusion': 'NOT_PROVEN',
+        'recoveryAuthorized': False,
+        'lockContents': 'NOT_OBSERVED',
+        'locksAdoptedOrRemoved': False,
+        'cliMetadataBoundary': 'FULL_RECORDS_TRUSTED_LOCAL_FILTERING',
+        'sensitiveFieldsEmittedToAgentReceipt': False,
+    }
 
 
 def observe(client, fs, deadline, *, uid, gid, final_sources=lambda: None):
@@ -555,8 +725,10 @@ def observe(client, fs, deadline, *, uid, gid, final_sources=lambda: None):
         checkpoint = 'BATCH_BEFORE'
         first = rows(client(inspect_args(ids)), ids) if ids else {}
         for identity, record in known.items():
-            need({k: v for k, v in record.items() if k not in ('image', 'tmpfs')} == first[identity],
-                 'OBSERVATION_DRIFT')
+            need(
+                {k: v for k, v in record.items() if k not in ('image', 'tmpfs')} == first[identity],
+                'OBSERVATION_DRIFT',
+            )
         checkpoint = 'CENSUS_AFTER'
         need(census(client(CENSUS)) == ids, 'OBSERVATION_DRIFT')
         checkpoint = 'BATCH_AFTER'
@@ -586,21 +758,32 @@ def observe(client, fs, deadline, *, uid, gid, final_sources=lambda: None):
 
 
 def arguments(argv):
-    need(len(argv) in (5, 6) and argv[0] == '--observe' and argv[1] == '--source-sha256' and
-         argv[3] == '--test-sha256' and HEX.fullmatch(argv[2]) and HEX.fullmatch(argv[4]) and
-         (len(argv) == 5 or argv[5] == CONSENT_FLAG), 'ARGUMENT_REFUSED')
+    need(
+        len(argv) in (5, 6)
+        and argv[0] == '--observe'
+        and argv[1] == '--source-sha256'
+        and argv[3] == '--test-sha256'
+        and HEX.fullmatch(argv[2])
+        and HEX.fullmatch(argv[4])
+        and (len(argv) == 5 or argv[5] == CONSENT_FLAG),
+        'ARGUMENT_REFUSED',
+    )
     return len(argv) == 6
 
 
 def source_gate(argv, deadline):
     need(arguments(argv), 'CLI_FULL_METADATA_CONSENT_REQUIRED')
-    need(sys.flags.isolated and sys.dont_write_bytecode and Path(__file__).absolute() == REPO / SELF,
-         'ARGUMENT_REFUSED')
+    need(
+        sys.flags.isolated and sys.dont_write_bytecode and Path(__file__).absolute() == REPO / SELF,
+        'ARGUMENT_REFUSED',
+    )
     pins = ((REPO / SELF, argv[2]), (REPO / TEST, argv[4]))
+
     def verify():
         for path, pin in pins:
             need(public_hash(path, deadline, 512 * 1024) == pin, 'SOURCE_REFUSED')
         config_absent()
+
     verify()
     return verify
 
@@ -613,8 +796,14 @@ def main(argv):
         need(consent, 'CLI_FULL_METADATA_CONSENT_REQUIRED')
         checkpoint = 'PUBLIC_SOURCES'
         verify = source_gate(argv, deadline)
-        result = observe(DockerClient(deadline, allow_cli_full_metadata=consent), MetadataFS(), deadline,
-                         uid=os.geteuid(), gid=os.getegid(), final_sources=verify)
+        result = observe(
+            DockerClient(deadline, allow_cli_full_metadata=consent),
+            MetadataFS(),
+            deadline,
+            uid=os.geteuid(),
+            gid=os.getegid(),
+            final_sources=verify,
+        )
     except Refused as exc:
         result = receipt(False, checkpoint, exc.category)
     except OSError:

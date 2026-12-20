@@ -29,7 +29,10 @@
   min-width: 0;
   margin-inline-start: auto;
 }
-.workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear) {
+.workbench-v2
+  .workbench-v2__form
+  .workbench-v2__checks.scan-checks
+  :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear) {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -51,13 +54,19 @@
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 .workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks .scan-checks__preset-action {
   background: transparent;
   color: var(--ui-muted);
 }
-.workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks .scan-checks__preset-action:not(:disabled) {
+.workbench-v2
+  .workbench-v2__form
+  .workbench-v2__checks.scan-checks
+  .scan-checks__preset-action:not(:disabled) {
   color: var(--ui-text);
 }
 .workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks .scan-checks__preset-clear {
@@ -81,21 +90,31 @@
 .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__preset--saved[aria-pressed='true'] > svg {
   color: currentcolor;
 }
-.workbench-v2 .workbench-v2__checks.scan-checks :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear):focus-visible {
+.workbench-v2
+  .workbench-v2__checks.scan-checks
+  :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear):focus-visible {
   outline: 2px solid var(--ui-violet);
   outline-offset: 2px;
 }
-.workbench-v2 .workbench-v2__checks.scan-checks :is(.scan-checks__preset-action, .scan-checks__preset-clear):disabled {
+.workbench-v2
+  .workbench-v2__checks.scan-checks
+  :is(.scan-checks__preset-action, .scan-checks__preset-clear):disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
 @media (hover: hover) {
-  .workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear):hover:not(:disabled) {
+  .workbench-v2
+    .workbench-v2__form
+    .workbench-v2__checks.scan-checks
+    :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear):hover:not(:disabled) {
     border-color: var(--ui-muted);
     background: var(--ui-raised);
     color: var(--ui-text);
   }
-  .workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks .scan-checks__preset[aria-pressed='true']:hover:not(:disabled) {
+  .workbench-v2
+    .workbench-v2__form
+    .workbench-v2__checks.scan-checks
+    .scan-checks__preset[aria-pressed='true']:hover:not(:disabled) {
     border-color: var(--ui-accent);
     background: var(--ui-soft);
     color: var(--ui-accent);
@@ -122,7 +141,9 @@
   cursor: pointer;
   touch-action: manipulation;
   overflow-wrap: anywhere;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
 .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card > input.scan-checks__input {
   position: absolute;
@@ -170,7 +191,10 @@
   border-radius: 9px;
   background: var(--ui-raised);
   color: var(--ui-violet);
-  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card > .scan-checks__copy {
   display: grid;
@@ -189,7 +213,11 @@
   line-height: 1.35;
   color: var(--ui-muted);
 }
-.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked) .scan-checks__copy strong,
+.workbench-v2
+  .workbench-v2__checks.scan-checks
+  .scan-checks__card:has(input:checked)
+  .scan-checks__copy
+  strong,
 .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked) .scan-checks__icon {
   color: var(--ui-accent);
 }
@@ -209,12 +237,16 @@
   background: var(--ui-bg);
   color: var(--ui-bg);
   pointer-events: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
 .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark svg {
   opacity: 0;
   transform: scale(0.6);
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
 }
 .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input:checked) .scan-checks__mark {
   border-color: var(--ui-accent);
@@ -224,13 +256,23 @@
   opacity: 1;
   transform: none;
 }
-.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input[type='radio']) .scan-checks__mark {
+.workbench-v2
+  .workbench-v2__checks.scan-checks
+  .scan-checks__card:has(input[type='radio'])
+  .scan-checks__mark {
   border-radius: 50%;
 }
-.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input[type='radio']) .scan-checks__mark svg {
+.workbench-v2
+  .workbench-v2__checks.scan-checks
+  .scan-checks__card:has(input[type='radio'])
+  .scan-checks__mark
+  svg {
   display: none;
 }
-.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input[type='radio']) .scan-checks__mark::after {
+.workbench-v2
+  .workbench-v2__checks.scan-checks
+  .scan-checks__card:has(input[type='radio'])
+  .scan-checks__mark::after {
   content: '';
   inline-size: 7px;
   block-size: 7px;
@@ -239,7 +281,10 @@
   transform: scale(0);
   transition: transform 0.15s ease;
 }
-.workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card:has(input[type='radio']:checked) .scan-checks__mark::after {
+.workbench-v2
+  .workbench-v2__checks.scan-checks
+  .scan-checks__card:has(input[type='radio']:checked)
+  .scan-checks__mark::after {
   transform: scale(1);
 }
 .workbench-v2 .workbench-v2__checks.scan-checks > p[role='alert'] {
@@ -284,7 +329,10 @@
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .workbench-v2 .workbench-v2__form .workbench-v2__checks.scan-checks :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear) {
+  .workbench-v2
+    .workbench-v2__form
+    .workbench-v2__checks.scan-checks
+    :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear) {
     min-height: 36px;
     gap: 5px;
     padding: 5px 10px;
@@ -302,7 +350,9 @@
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__card > .scan-checks__mark,
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark svg,
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__mark::after,
-  .workbench-v2 .workbench-v2__checks.scan-checks :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear),
+  .workbench-v2
+    .workbench-v2__checks.scan-checks
+    :is(.scan-checks__preset, .scan-checks__preset-action, .scan-checks__preset-clear),
   .workbench-v2 .workbench-v2__checks.scan-checks .scan-checks__next > svg {
     transition: none;
   }
@@ -322,4 +372,10 @@
     background: Highlight;
     color: HighlightText;
   }
+}
+.workbench-v2 .scan-checks .scan-checks__selection {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }

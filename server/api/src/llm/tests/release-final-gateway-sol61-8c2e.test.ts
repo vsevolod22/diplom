@@ -19,128 +19,283 @@ import { moduleApiBackendConfiguration, moduleApiBackendKey } from './moduleapi-
 
 let ambient: NodeJS.ProcessEnv;
 before(() => {
-  ambient = process.env; process.env = {};
-  const denied = () => { throw Error('release-final forbids real sockets/DNS/fetch'); };
-  mock.method(net.Socket.prototype, 'connect', denied); mock.method(net.Server.prototype, 'listen', denied);
-  mock.method(dns, 'lookup', denied); mock.method(dns, 'resolve', denied);
-  mock.method(dns.promises, 'lookup', denied); mock.method(dns.promises, 'resolve', denied);
-  mock.method(globalThis, 'fetch', denied); syncBuiltinESMExports();
+  ambient = process.env;
+  process.env = {};
+  const denied = () => {
+    throw Error('release-final forbids real sockets/DNS/fetch');
+  };
+  mock.method(net.Socket.prototype, 'connect', denied);
+  mock.method(net.Server.prototype, 'listen', denied);
+  mock.method(dns, 'lookup', denied);
+  mock.method(dns, 'resolve', denied);
+  mock.method(dns.promises, 'lookup', denied);
+  mock.method(dns.promises, 'resolve', denied);
+  mock.method(globalThis, 'fetch', denied);
+  syncBuiltinESMExports();
 });
-after(() => { process.env = ambient; });
+after(() => {
+  process.env = ambient;
+});
 class Wire extends EventEmitter {
-  destroyed = false; authorized = true; alpnProtocol = 'http/1.1';
-  destroy() { this.destroyed = true; }
+  destroyed = false;
+  authorized = true;
+  alpnProtocol = 'http/1.1';
+  destroy() {
+    this.destroyed = true;
+  }
   end() {}
   setTimeout() {}
-  getPeerCertificate() { return {}; }
+  getPeerCertificate() {
+    return {};
+  }
 }
-const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 for (const name of ['OpenAI', 'ModuleAPI'] as const) {
-  test(`release-final: ${name} fixed CONNECT/TLS transport is fail-closed before credential HTTP`, { timeout: 10000 }, async t => {
+  test(
+    `release-final: ${name} fixed CONNECT/TLS transport is fail-closed before credential HTTP`,
+    { timeout: 10000 },
+    async (t) => {
+      const host = name === 'OpenAI' ? 'api.openai.com' : 'moduleapi.pro';
+      const gateway = name === 'OpenAI' ? 'openai-egress' : 'moduleapi-egress';
+      const key = name === 'OpenAI' ? syntheticOpenAiKey : moduleApiBackendKey;
+      const exercise = async <Endpoint extends string>(
+        endpoint: Endpoint,
+        transport: {
+          sendGuarded(
+            endpoint: Endpoint,
+            init: RequestInit,
+            guard: (send: () => undefined) => void,
+          ): Promise<Response>;
+        },
+      ) => {
+        let tunnel!: Wire,
+          secure!: Wire,
+          reply!: Wire & { statusCode: number; headers: Record<string, string>; complete: boolean };
+        let connects = 0,
+          posts = 0,
+          guards = 0,
+          mismatch = false;
+        t.mock.method(http, 'request', (options: http.RequestOptions) => {
+          connects++;
+          assert.deepEqual(options, {
+            hostname: gateway,
+            port: 8080,
+            method: 'CONNECT',
+            path: `${host}:443`,
+            headers: { host: `${host}:443` },
+            agent: false,
+            maxHeaderSize: 8192,
+          });
 
-    const host = name === 'OpenAI' ? 'api.openai.com' : 'moduleapi.pro';
-    const gateway = name === 'OpenAI' ? 'openai-egress' : 'moduleapi-egress';
-    const key = name === 'OpenAI' ? syntheticOpenAiKey : moduleApiBackendKey;
-    const exercise = async <Endpoint extends string>(endpoint: Endpoint, transport: {
-      sendGuarded(endpoint: Endpoint, init: RequestInit, guard: (send: () => undefined) => void): Promise<Response>;
-    }) => {
-    let tunnel!: Wire, secure!: Wire, reply!: Wire & { statusCode: number; headers: Record<string, string>; complete: boolean };
-    let connects = 0, posts = 0, guards = 0, mismatch = false;
-    t.mock.method(http, 'request', (options: http.RequestOptions) => {
-      connects++;
-      assert.deepEqual(options, { hostname: gateway, port: 8080, method: 'CONNECT', path: `${host}:443`,
-        headers: { host: `${host}:443` }, agent: false, maxHeaderSize: 8192 });
-      return (tunnel = new Wire());
-    });
-    t.mock.method(tls, 'connect', (options: tls.ConnectionOptions) => {
-      assert.equal(options.servername, host); assert.equal(options.rejectUnauthorized, true);
-      assert.equal(options.minVersion, 'TLSv1.2'); assert.deepEqual(options.ALPNProtocols, ['http/1.1']);
-      return (secure = new Wire());
-    });
-    t.mock.method(tls, 'checkServerIdentity', () => mismatch ? Error('synthetic mismatch') : undefined);
-    t.mock.method(https, 'request', (options: https.RequestOptions, callback: (r: typeof reply) => void) => {
-      posts++; assert.equal(options.hostname, host); assert.equal(options.path, '/v1/chat/completions');
-      assert.equal(options.method, 'POST'); assert.equal(options.port, 443);
-      assert.equal((options.headers as Record<string, string>).authorization, `Bearer ${key}`);
-      assert.equal((options.agent as https.Agent).createConnection({}), secure);
-      assert.throws(() => (options.agent as https.Agent).createConnection({}));
-      reply = Object.assign(new Wire(), { statusCode: 200, headers: { 'content-type': 'application/json' }, complete: true });
-      const request = new Wire(); request.end = () => callback(reply); return request;
-    });
-    syncBuiltinESMExports();
-    const init = (signal = new AbortController().signal): RequestInit => ({ method: 'POST', redirect: 'error', body: '{}', signal,
-      headers: { authorization: `Bearer ${key}`, accept: 'application/json', 'content-type': 'application/json' } });
-    const guard = (send: () => void) => { guards++; send(); };
-    const connect = () => tunnel.emit('connect', { statusCode: 200 }, new Wire(), Buffer.alloc(0));
-    const reject = async (p: Promise<Response>, phase?: string) => {
-      await assert.rejects(p, error => {
-        if (phase) assert.equal(diagnostic(error)?.phase, phase);
-        assert.doesNotMatch(JSON.stringify(diagnosticHeaders(error)), /Bearer|synthetic_|PRIVATE|location/);
-        assert.ok(!String(error).includes(key)); return true;
-      });
-      await tick();
-    };
-    try {
-      await t.test('arbitrary endpoint/header/redirect/pre-abort has no CONNECT and no HTTP', async () => {
-        const before = connects;
-        for (const url of [endpoint + '?x=1', endpoint + '/', 'http://' + host + '/v1/chat/completions', 'https://foreign.invalid/v1/chat/completions'])
-          await reject(transport.sendGuarded(url as Endpoint, init(), guard), 'request');
-        for (const patch of [{ redirect: 'follow' }, { method: 'GET' }, { body: 'x'.repeat(65537) },
-          { headers: { ...Object.fromEntries(new Headers(init().headers)), cookie: 'forbidden' } }])
-          await reject(transport.sendGuarded(endpoint, { ...init(), ...patch } as RequestInit, guard), 'request');
-        const abort = new AbortController(); abort.abort();
-        await reject(transport.sendGuarded(endpoint, init(abort.signal), guard));
-        assert.equal(connects, before); assert.equal(posts, 0); assert.equal(guards, 0);
-      });
-      for (const reason of ['unauthorized', 'hostname', 'alpn'] as const) await t.test(`TLS ${reason} refuses credential send`, async () => {
-        const before = posts;
-        const p = transport.sendGuarded(endpoint, init(), guard); connect();
-        if (reason === 'unauthorized') secure.authorized = false;
-        if (reason === 'alpn') secure.alpnProtocol = 'h2';
-        mismatch = reason === 'hostname'; secure.emit('secureConnect');
-        await reject(p, 'tls'); mismatch = false;
-        assert.equal(posts, before); assert.equal(guards, 0);
-      });
-      await t.test('rejected final guard never sends; leaked callback is unusable', async () => {
-        let late!: () => void;
-        const before = posts, p = transport.sendGuarded(endpoint, init(), send => { late = send; });
-        connect(); secure.emit('secureConnect'); await reject(p, 'dispatch_guard');
-        assert.throws(late); assert.equal(posts, before);
-      });
-      for (const mode of ['success', 'redirect', 'oversize', 'truncated'] as const) await t.test(`single send ${mode}; no retry/fallback`, async () => {
-        const before = posts, p = transport.sendGuarded(endpoint, init(), guard);
-        connect(); assert.equal(posts, before); secure.emit('secureConnect'); assert.equal(posts, before + 1);
-        if (mode === 'redirect') { reply.statusCode = 302; }
-        // Headers are inspected in request.end(), so test body framing/limit after callback.
-        if (mode === 'success') { reply.emit('data', Buffer.from('{}')); reply.emit('end'); assert.equal(await (await p).text(), '{}'); await tick(); }
-        else if (mode === 'redirect') { reply.emit('error', Error('synthetic redirect-boundary')); await reject(p); }
-        else if (mode === 'oversize') { reply.emit('data', Buffer.alloc(8193)); await reject(p, 'body'); }
-        else { reply.complete = false; reply.emit('end'); await reject(p, 'body'); }
-        assert.equal(posts, before + 1); assert.ok(secure.destroyed);
-      });
-      await t.test('pending abort and occupied local capacity have zero extra send', async () => {
-        const abort = new AbortController(), before = posts;
-        const p = transport.sendGuarded(endpoint, init(abort.signal), guard);
-        await reject(transport.sendGuarded(endpoint, init(), guard), 'connect');
-        abort.abort(); await reject(p); assert.equal(posts, before);
-      });
-      await t.test('CONNECT refusal and prefetched bytes never reach TLS/credential HTTP', async () => {
-        const before = posts;
-        for (const [statusCode, head] of [[403, Buffer.alloc(0)], [200, Buffer.from('early')]] as const) {
-          const p = transport.sendGuarded(endpoint, init(), guard);
-          tunnel.emit('connect', { statusCode }, new Wire(), head); await reject(p, 'connect');
+          return (tunnel = new Wire());
+        });
+        t.mock.method(tls, 'connect', (options: tls.ConnectionOptions) => {
+          assert.equal(options.servername, host);
+          assert.equal(options.rejectUnauthorized, true);
+          assert.equal(options.minVersion, 'TLSv1.2');
+          assert.deepEqual(options.ALPNProtocols, ['http/1.1']);
+
+          return (secure = new Wire());
+        });
+        t.mock.method(tls, 'checkServerIdentity', () => (mismatch ? Error('synthetic mismatch') : undefined));
+        t.mock.method(
+          https,
+          'request',
+          (options: https.RequestOptions, callback: (r: typeof reply) => void) => {
+            posts++;
+            assert.equal(options.hostname, host);
+            assert.equal(options.path, '/v1/chat/completions');
+            assert.equal(options.method, 'POST');
+            assert.equal(options.port, 443);
+            assert.equal((options.headers as Record<string, string>).authorization, `Bearer ${key}`);
+            assert.equal((options.agent as https.Agent).createConnection({}), secure);
+            assert.throws(() => (options.agent as https.Agent).createConnection({}));
+            reply = Object.assign(new Wire(), {
+              statusCode: 200,
+              headers: { 'content-type': 'application/json' },
+              complete: true,
+            });
+            const request = new Wire();
+            request.end = () => callback(reply);
+
+            return request;
+          },
+        );
+        syncBuiltinESMExports();
+        const init = (signal = new AbortController().signal): RequestInit => ({
+          method: 'POST',
+          redirect: 'error',
+          body: '{}',
+          signal,
+          headers: {
+            authorization: `Bearer ${key}`,
+            accept: 'application/json',
+            'content-type': 'application/json',
+          },
+        });
+        const guard = (send: () => void) => {
+          guards++;
+          send();
+        };
+        const connect = () => tunnel.emit('connect', { statusCode: 200 }, new Wire(), Buffer.alloc(0));
+        const reject = async (p: Promise<Response>, phase?: string) => {
+          await assert.rejects(p, (error) => {
+            if (phase) {
+              assert.equal(diagnostic(error)?.phase, phase);
+            }
+
+            assert.doesNotMatch(
+              JSON.stringify(diagnosticHeaders(error)),
+              /Bearer|synthetic_|PRIVATE|location/,
+            );
+            assert.ok(!String(error).includes(key));
+
+            return true;
+          });
+          await tick();
+        };
+        try {
+          await t.test(
+            'arbitrary endpoint/header/redirect/pre-abort has no CONNECT and no HTTP',
+            async () => {
+              const before = connects;
+              for (const url of [
+                endpoint + '?x=1',
+                endpoint + '/',
+                'http://' + host + '/v1/chat/completions',
+                'https://foreign.invalid/v1/chat/completions',
+              ]) {
+                await reject(transport.sendGuarded(url as Endpoint, init(), guard), 'request');
+              }
+              for (const patch of [
+                { redirect: 'follow' },
+                { method: 'GET' },
+                { body: 'x'.repeat(65537) },
+                { headers: { ...Object.fromEntries(new Headers(init().headers)), cookie: 'forbidden' } },
+              ]) {
+                await reject(
+                  transport.sendGuarded(endpoint, { ...init(), ...patch } as RequestInit, guard),
+                  'request',
+                );
+              }
+              const abort = new AbortController();
+              abort.abort();
+              await reject(transport.sendGuarded(endpoint, init(abort.signal), guard));
+              assert.equal(connects, before);
+              assert.equal(posts, 0);
+              assert.equal(guards, 0);
+            },
+          );
+          for (const reason of ['unauthorized', 'hostname', 'alpn'] as const) {
+            await t.test(`TLS ${reason} refuses credential send`, async () => {
+              const before = posts;
+              const p = transport.sendGuarded(endpoint, init(), guard);
+              connect();
+
+              if (reason === 'unauthorized') {
+                secure.authorized = false;
+              }
+
+              if (reason === 'alpn') {
+                secure.alpnProtocol = 'h2';
+              }
+
+              mismatch = reason === 'hostname';
+              secure.emit('secureConnect');
+              await reject(p, 'tls');
+              mismatch = false;
+              assert.equal(posts, before);
+              assert.equal(guards, 0);
+            });
+          }
+          await t.test('rejected final guard never sends; leaked callback is unusable', async () => {
+            let late!: () => void;
+            const before = posts,
+              p = transport.sendGuarded(endpoint, init(), (send) => {
+                late = send;
+              });
+            connect();
+            secure.emit('secureConnect');
+            await reject(p, 'dispatch_guard');
+            assert.throws(late);
+            assert.equal(posts, before);
+          });
+          for (const mode of ['success', 'redirect', 'oversize', 'truncated'] as const) {
+            await t.test(`single send ${mode}; no retry/fallback`, async () => {
+              const before = posts,
+                p = transport.sendGuarded(endpoint, init(), guard);
+              connect();
+              assert.equal(posts, before);
+              secure.emit('secureConnect');
+              assert.equal(posts, before + 1);
+
+              if (mode === 'redirect') {
+                reply.statusCode = 302;
+              }
+
+              // Headers are inspected in request.end(), so test body framing/limit after callback.
+              if (mode === 'success') {
+                reply.emit('data', Buffer.from('{}'));
+                reply.emit('end');
+                assert.equal(await (await p).text(), '{}');
+                await tick();
+              } else if (mode === 'redirect') {
+                reply.emit('error', Error('synthetic redirect-boundary'));
+                await reject(p);
+              } else if (mode === 'oversize') {
+                reply.emit('data', Buffer.alloc(8193));
+                await reject(p, 'body');
+              } else {
+                reply.complete = false;
+                reply.emit('end');
+                await reject(p, 'body');
+              }
+
+              assert.equal(posts, before + 1);
+              assert.ok(secure.destroyed);
+            });
+          }
+          await t.test('pending abort and occupied local capacity have zero extra send', async () => {
+            const abort = new AbortController(),
+              before = posts;
+            const p = transport.sendGuarded(endpoint, init(abort.signal), guard);
+            await reject(transport.sendGuarded(endpoint, init(), guard), 'connect');
+            abort.abort();
+            await reject(p);
+            assert.equal(posts, before);
+          });
+          await t.test('CONNECT refusal and prefetched bytes never reach TLS/credential HTTP', async () => {
+            const before = posts;
+            for (const [statusCode, head] of [
+              [403, Buffer.alloc(0)],
+              [200, Buffer.from('early')],
+            ] as const) {
+              const p = transport.sendGuarded(endpoint, init(), guard);
+              tunnel.emit('connect', { statusCode }, new Wire(), head);
+              await reject(p, 'connect');
+            }
+            assert.equal(posts, before);
+          });
+        } finally {
+          t.mock.restoreAll();
+          syncBuiltinESMExports();
         }
-        assert.equal(posts, before);
-      });
-    } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
-    };
-    if (name === 'OpenAI') await exercise(OPENAI_ENDPOINT, makeOpenAiTransport(makeOpenAiPolicy({ timeoutMs: 100, responseBytes: 8 }), 1));
-    else await exercise(MODULEAPI_ENDPOINT, makeModuleApiTransport(moduleApiBackendConfiguration().policy, 1));
-  });
+      };
+
+      if (name === 'OpenAI') {
+        await exercise(
+          OPENAI_ENDPOINT,
+          makeOpenAiTransport(makeOpenAiPolicy({ timeoutMs: 100, responseBytes: 8 }), 1),
+        );
+      } else {
+        await exercise(MODULEAPI_ENDPOINT, makeModuleApiTransport(moduleApiBackendConfiguration().policy, 1));
+      }
+    },
+  );
 }
 
-test('release-final: Python gateways reject mixed/private DNS and malformed CONNECT; numeric dial/byte cap/no fallback (no sockets)', t => {
+test('release-final: Python gateways reject mixed/private DNS and malformed CONNECT; numeric dial/byte cap/no fallback (no sockets)', (t) => {
   const script = String.raw`
 import sys, socket, importlib.util, types
 from pathlib import Path
@@ -199,9 +354,16 @@ for host in ['api.openai.com','moduleapi.pro','registry-1.docker.io']:
 assert checks == 43, checks
 print('gateway-offline-checks=43; sockets=0; dns=0')
 `;
-  const result = execFileSync('python3', ['-I', '-B', '-c', script,
-    fileURLToPath(new URL('../../../../deploy/gateway/', import.meta.url))],
-  { env: { PATH: '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin' }, timeout: 10000, encoding: 'utf8', maxBuffer: 65536 });
+  const result = execFileSync(
+    'python3',
+    ['-I', '-B', '-c', script, fileURLToPath(new URL('../../../../deploy/gateway/', import.meta.url))],
+    {
+      env: { PATH: '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin' },
+      timeout: 10000,
+      encoding: 'utf8',
+      maxBuffer: 65536,
+    },
+  );
   assert.match(result, /gateway-offline-checks=43; sockets=0; dns=0/);
   t.diagnostic(result.trim());
 });

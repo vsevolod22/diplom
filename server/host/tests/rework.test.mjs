@@ -39,7 +39,9 @@ const runnerBlocked = { status: 'blocked', reason: 'cleanup_unconfirmed' };
 const make = (runner, authority = new CaptureAuthority()) =>
   new HostCollector({ runner, authority, platform: 'darwin', now: () => NOW });
 const flush = async () => {
-  for (let i = 0; i < 20; i++) await Promise.resolve();
+  for (let i = 0; i < 20; i++) {
+    await Promise.resolve();
+  }
 };
 
 class Timers {
@@ -49,6 +51,7 @@ class Timers {
   setTimeout = (fn, delay) => {
     const id = ++this.#next;
     this.#pending.set(id, { fn, at: this.now + delay });
+
     return id;
   };
   clearTimeout = (id) => {
@@ -58,7 +61,11 @@ class Timers {
     const end = this.now + ms;
     for (;;) {
       const due = [...this.#pending].filter(([, v]) => v.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
-      if (!due) break;
+
+      if (!due) {
+        break;
+      }
+
       this.now = due[1].at;
       this.#pending.delete(due[0]);
       due[1].fn();
@@ -84,10 +91,13 @@ function fakeChild(kill = () => true) {
   };
   c.kill = (signal) => {
     c.kills.push(signal);
+
     return kill();
   };
+
   return c;
 }
+
 function fakeProcess() {
   const p = new EventEmitter();
   p.writes = [];
@@ -96,8 +106,10 @@ function fakeProcess() {
       p.writes.push(value);
     },
   };
+
   return p;
 }
+
 function args(consent = auth()) {
   return [
     '--capture',
@@ -130,6 +142,7 @@ test('R1 consumes both identifiers synchronously BEFORE first synthetic observat
   const c = make((command) => {
     assert.equal(authority.used(auth().binding), true);
     sends++;
+
     return fact(command);
   }, authority);
   assert.equal((await c.collect(auth())).host, 'captured');
@@ -151,7 +164,11 @@ test('R1 concurrent repeat denies; busy distinct consent is NOT consumed and rem
   });
   const c = make(async (command) => {
     sends++;
-    if (sends === 1) await barrier;
+
+    if (sends === 1) {
+      await barrier;
+    }
+
     return fact(command);
   }, authority);
   const first = c.collect(auth());
@@ -174,6 +191,7 @@ test('R1 partial revoked attempt stays consumed, denies repetition with zero add
   const c = make((command) => {
     sends++;
     controller.abort();
+
     return fact(command);
   });
   assert.deepEqual(await c.collect(auth(), { signal: controller.signal }), denied);
@@ -186,6 +204,7 @@ test('R1 failed/unavailable attempt stays consumed; initial aborted non-admissio
   const authority = new CaptureAuthority();
   const c = make(() => {
     sends++;
+
     return { status: 'unavailable', reason: 'command_failed' };
   }, authority);
   const abort = new AbortController();
@@ -201,6 +220,7 @@ test('R1 default module authority is shared across reconstructed collectors, not
   let sends = 0;
   const runner = (command) => {
     sends++;
+
     return fact(command);
   };
   const options = { runner, platform: 'darwin', now: () => NOW };
@@ -212,7 +232,9 @@ test('R1 default module authority is shared across reconstructed collectors, not
 test('R1 capacity128 no pruning; fresh authority illustrates reset/new-process boundary, NOT durability', async () => {
   const authority = new CaptureAuthority();
   const c = make(fact, authority);
-  for (let i = 1; i <= 128; i++) assert.equal((await c.collect(auth(i))).host, 'captured');
+  for (let i = 1; i <= 128; i++) {
+    assert.equal((await c.collect(auth(i))).host, 'captured');
+  }
   assert.deepEqual(await c.collect(auth(129)), denied);
   assert.deepEqual(await c.collect(auth(1)), denied);
   assert.equal((await make(fact, new CaptureAuthority()).collect(auth(1))).host, 'captured');
@@ -232,10 +254,12 @@ test('R2 false/throw/true kill with NO close resolves at finite deadline, latche
       settled = false;
     const run = createCommandRunner(() => {
       spawns++;
+
       return child;
     }, timers);
     const pending = run(COMMANDS[0], { timeoutMs: 5 }).then((value) => {
       settled = true;
+
       return value;
     });
     timers.advance(5);
@@ -268,6 +292,7 @@ test('R2 delayed known close holds active slot through cleanup then finite unava
   let spawns = 0;
   const run = createCommandRunner(() => {
     spawns++;
+
     return child;
   }, timers);
   const pending = run(COMMANDS[0], { timeoutMs: 5 });
@@ -304,6 +329,7 @@ test('R2 unknown cleanup aborts whole capture, sticky blocked for fresh consent,
   let spawns = 0;
   const run = createCommandRunner(() => {
     spawns++;
+
     return child;
   }, timers);
   const c = make(run);
@@ -351,6 +377,7 @@ test('R2 CLI main requires single invocation/supervisor-review assertion and for
     {
       collect: (_consent, supplied) => {
         options = supplied;
+
         return denied;
       },
     },
@@ -372,6 +399,7 @@ test('R2 runnable CLI SIGINT/SIGTERM relay abort, kill tracked fake child, refus
     const c = make(
       createCommandRunner(() => {
         spawns++;
+
         return child;
       }, timers),
     );
@@ -419,12 +447,14 @@ test('R2 supervisor stops uncooperative work finitely, suppresses late capture p
   const work = (signal) => {
     observedSignal = signal;
     signal.addEventListener('abort', () => aborts++);
+
     return new Promise((resolve) => {
       release = resolve;
     });
   };
   const pending = supervise(work, { processLike: p, timers }).then((value) => {
     settled = true;
+
     return value;
   });
   await flush();
@@ -453,11 +483,13 @@ test('R2 invocation stall aborts at5500ms, hard-finite blocked resolution by5650
   const pending = supervise(
     (s) => {
       signal = s;
+
       return new Promise(() => {});
     },
     { processLike: p, timers },
   ).then((value) => {
     settled = true;
+
     return value;
   });
   await flush();

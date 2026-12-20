@@ -1,8 +1,11 @@
 import { useCallback, useContext, useId, useMemo, useSyncExternalStore } from 'react';
 import { hashKey, QueryClientContext } from '@tanstack/react-query';
 import { DependencyGraphDisclosure } from '@/features/dependency-graph/DependencyGraphDisclosure/DependencyGraphDisclosure';
+import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
+import { ScanSelectVisibility } from '@/shared/ui/fields/ScanSelect';
+import { ReportDetailsHidden } from '../../ui/ReportDetailsDialog/reportDetailsHidden';
 import '@/features/scans/scan-journey-motion.css';
 import type { ScanDependencyPathSource } from '../../ui/ScanDependencyPath/ScanDependencyPath';
 import type { ReportSectionsProps } from '../../model/reportSectionModel';
@@ -22,25 +25,41 @@ function useDependencySource(
   );
   const read = transport.dependencies;
   const getCurrent = useCallback(() => {
-    if (!read || !client) return false;
+    if (!read || !client) {
+      return false;
+    }
+
     if (!demo && scope[0] === 'live-scans') {
       const session = scanSession();
-      if (session.generation !== scope[1] || session.subject !== scope[2]) return false;
+
+      if (session.generation !== scope[1] || session.subject !== scope[2]) {
+        return false;
+      }
     }
+
     const current = client.getQueryState<ScanStatus>(statusKey);
+
     return (
-      current?.data === status && current.status === 'success' &&
-      current.fetchStatus === 'idle' && !current.isInvalidated
+      current?.data === status &&
+      current.status === 'success' &&
+      current.fetchStatus === 'idle' &&
+      !current.isInvalidated
     );
   }, [client, demo, read, scope, status, statusKey]);
   const subscribe = useCallback(
     (notify: () => void) => {
-      if (!read || !client) return () => {};
+      if (!read || !client) {
+        return () => {};
+      }
+
       const statusHash = hashKey(statusKey);
       const unsubscribeCache = client.getQueryCache().subscribe(({ query }) => {
-        if (query.queryHash === statusHash) notify();
+        if (query.queryHash === statusHash) {
+          notify();
+        }
       });
       const unsubscribeSession = demo ? undefined : subscribeScanSession(notify);
+
       return () => {
         unsubscribeCache();
         unsubscribeSession?.();
@@ -51,7 +70,11 @@ function useDependencySource(
   // The parent can retain its last report for reading after a status refresh fails.
   // Observe that exact status query without starting a second status read.
   const current = useSyncExternalStore(subscribe, getCurrent, () => false);
-  if (!read || !current) return null;
+
+  if (!read || !current) {
+    return null;
+  }
+
   return {
     status,
     read: (id, signal) => read.call(transport, id, signal),
@@ -62,7 +85,7 @@ function useDependencySource(
 
 export function ScanReportSections(props: ReportSectionsProps) {
   const { status, demo, scope, filter } = props;
-  const checks = status.checks ?? (status.check ? [status.check] : []);
+  const { requested: checks, entries } = scanCheckSnapshot(status);
   const identity = JSON.stringify([
     demo,
     scope,
@@ -72,38 +95,51 @@ export function ScanReportSections(props: ReportSectionsProps) {
     status.platform,
     status.imageReference,
     status.updatedAt,
-    status.checks,
+    checks,
     status.perCheck,
   ]);
   const dependencySource = useDependencySource(props, identity);
   const secretsFirst =
     status.perCheck?.secret?.outcome === 'checked' && (status.perCheck.secret.findingCount ?? 0) > 0;
+  const vulnerabilityOnly = filter === (demo ? 'vulnerability' : 'cve');
+  const secretsHidden = vulnerabilityOnly && (!demo || !checks.includes('vuln'));
+  const vulnerabilitiesHidden = filter === 'secret';
+  const hideVulnerabilityControls = vulnerabilitiesHidden || props.findingsVisible === false;
   const secrets =
     demo || checks.includes('secret') ? (
-      <div key="secrets" hidden={!demo && filter === 'cve'}>
-        <SecretReport {...props} reportKey={`${identity}:secret`} />
+      <div key="secrets" hidden={secretsHidden}>
+        <ScanSelectVisibility hidden={secretsHidden || props.findingsVisible === false}>
+          <SecretReport {...props} reportKey={`${identity}:secret`} />
+        </ScanSelectVisibility>
       </div>
     ) : null;
+
   return (
     <div key={identity} className="scan-report-sections scan-journey-sections">
       {secretsFirst ? secrets : null}
       {checks.includes('vuln') ? (
-        <div key="vulnerabilities" hidden={filter === 'secret'}>
-          <VulnReport
-            {...props}
-            reportKey={`${identity}:vuln`}
-            dependencySource={filter === 'secret' ? null : dependencySource}
-          />
+        <div key="vulnerabilities" hidden={vulnerabilitiesHidden}>
+          <ScanSelectVisibility hidden={hideVulnerabilityControls}>
+            <ReportDetailsHidden.Provider value={hideVulnerabilityControls}>
+              <VulnReport
+                {...props}
+                reportKey={`${identity}:vuln`}
+                dependencySource={vulnerabilitiesHidden ? null : dependencySource}
+              />
+            </ReportDetailsHidden.Provider>
+          </ScanSelectVisibility>
         </div>
       ) : null}
       {!secretsFirst ? secrets : null}
       {checks.includes('sbom') ? (
         <SbomReport {...props} reportKey={`${identity}:sbom`} dependencySource={dependencySource} />
       ) : null}
-      {checks.includes('sbom') && props.findingsVisible !== false && dependencySource ? (
+      {entries.some(({ check, result }) => check === 'sbom' && result?.outcome === 'checked') &&
+      props.findingsVisible !== false &&
+      dependencySource ? (
         <DependencyGraphDisclosure source={dependencySource} />
       ) : null}
-      {checks.length > 0 && filter === 'cve' && !checks.includes('vuln') ? (
+      {!demo && checks.length > 0 && vulnerabilityOnly && !checks.includes('vuln') ? (
         <p>Проверка уязвимостей не запрашивалась для этого образа.</p>
       ) : null}
       {checks.length > 0 && filter === 'secret' && !demo && !checks.includes('secret') ? (

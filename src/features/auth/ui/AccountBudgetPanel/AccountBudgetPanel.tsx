@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type Ref } from 'react';
 import { LoaderCircle, RefreshCw, Sparkles } from 'lucide-react';
 import type { scanSession } from '@/shared/api/auth/scanSession';
 import { useScanSession } from '@/shared/api/auth/useScanSession';
@@ -14,13 +14,22 @@ import {
 
 type ReadState = { status: 'pending' | 'unavailable' } | { status: 'ready'; budget: AccountBudget };
 
-export function AccountBudgetPanel({ subject }: { subject: string }) {
+type DetailsProps = { detailsRef?: Ref<HTMLDetailsElement> };
+
+export function AccountBudgetPanel({ subject, detailsRef }: { subject: string } & DetailsProps) {
   const session = useScanSession();
-  if (session.subject !== subject) return null;
-  return <AccountBudgetScope key={JSON.stringify(session)} session={session} />;
+
+  if (session.subject !== subject) {
+    return null;
+  }
+
+  return <AccountBudgetScope key={JSON.stringify(session)} session={session} detailsRef={detailsRef} />;
 }
 
-function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSession> }) {
+function AccountBudgetScope({
+  session,
+  detailsRef,
+}: { session: ReturnType<typeof scanSession> } & DetailsProps) {
   const [client] = useState(() => createAccountBudgetClient(session));
   const { subject, generation } = session;
   const [attempt, setAttempt] = useState(0);
@@ -31,7 +40,10 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
     let active = true;
     void client.get(controller.signal).then(
       (snapshot) => {
-        if (!active || controller.signal.aborted || !client.current()) return;
+        if (!active || controller.signal.aborted || !client.current()) {
+          return;
+        }
+
         const usage = currentAccountBudget(snapshot, subject ?? '', { subject, generation });
         setState(
           usage?.available ? { status: 'ready', budget: usage.lifetimeBudget } : { status: 'unavailable' },
@@ -45,6 +57,7 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
         }
       },
     );
+
     return () => {
       active = false;
       controller.abort();
@@ -58,7 +71,10 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
   // gets the full skeleton. Guarding on `busy` keeps duplicate clicks from starting reads.
   const busy = pending || refreshing;
   function refresh() {
-    if (busy || !client.current()) return;
+    if (busy || !client.current()) {
+      return;
+    }
+
     setRefreshing(true);
     setAttempt((value) => value + 1);
   }
@@ -75,7 +91,9 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
           <span className="demo-auth__section-icon" aria-hidden="true">
             <Sparkles size={21} />
           </span>
-          <h2 id="account-ai-limits-title">Лимиты ИИ</h2>
+          <h2 id="account-ai-limits-title" tabIndex={-1}>
+            Лимиты ИИ
+          </h2>
         </div>
         <button
           type="button"
@@ -144,8 +162,8 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
           </dl>
           <div className="demo-auth__budget-footnote">
             <span>Оценка, не баланс</span>
-            <details className="demo-auth__budget-details">
-              <summary>Подробности лимита</summary>
+            <details className="demo-auth__budget-details" ref={detailsRef}>
+              <summary id="account-budget-details">Подробности лимита</summary>
               <dl aria-label="Точные оценки сервера в USD">
                 <div>
                   <dt>Лимит</dt>
@@ -165,11 +183,6 @@ function AccountBudgetScope({ session }: { session: ReturnType<typeof scanSessio
                 </div>
               </dl>
               <p>Для оценки $1 = 150 ₽. Это условный курс, не счёт провайдера.</p>
-              <p>
-                Резерв уже вычтен из остатка: это ожидающие запросы и неподтверждённый расход. Лимит не
-                сбрасывается с началом нового дня или при смене провайдера. Остаток не гарантирует доступ к
-                следующему запросу.
-              </p>
             </details>
           </div>
         </>

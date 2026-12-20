@@ -6,9 +6,7 @@
   min-block-size: 100vh;
   min-block-size: 100svh;
   padding: clamp(20px, 5vw, 72px);
-  background:
-    radial-gradient(ellipse at 75% 15%, #251d3f 0%, transparent 58%),
-    var(--failure-ink);
+  background: radial-gradient(ellipse at 75% 15%, #251d3f 0%, transparent 58%), var(--failure-ink);
   color: #f7f7f4;
 }
 
@@ -119,10 +117,13 @@
   border-inline-start: 1px solid #3c374c;
   background:
     radial-gradient(ellipse at 50% 50%, #3b2a6229 0%, #171521c4 76%),
-    linear-gradient(#a58aff14 1px, transparent 1px),
-    linear-gradient(90deg, #a58aff14 1px, transparent 1px),
+    linear-gradient(#a58aff14 1px, transparent 1px), linear-gradient(90deg, #a58aff14 1px, transparent 1px),
     #171521;
-  background-size: auto, 28px 28px, 28px 28px, auto;
+  background-size:
+    auto,
+    28px 28px,
+    28px 28px,
+    auto;
   color: #b19cf9;
 }
 
@@ -137,9 +138,7 @@
 
 html[data-theme='light'] .page-load-failure {
   --failure-accent: #476400;
-  background:
-    radial-gradient(ellipse at 75% 15%, #ece7fb 0%, transparent 58%),
-    var(--ui-bg);
+  background: radial-gradient(ellipse at 75% 15%, #ece7fb 0%, transparent 58%), var(--ui-bg);
   color: var(--ui-text);
   color-scheme: light;
 }
@@ -181,10 +180,13 @@ html[data-theme='light'] .page-load-failure__art {
   border-inline-start-color: var(--ui-line);
   background:
     radial-gradient(ellipse at 50% 50%, #6842c21f 0%, #f6f7fbd9 76%),
-    linear-gradient(#6842c21f 1px, transparent 1px),
-    linear-gradient(90deg, #6842c21f 1px, transparent 1px),
+    linear-gradient(#6842c21f 1px, transparent 1px), linear-gradient(90deg, #6842c21f 1px, transparent 1px),
     var(--ui-raised);
-  background-size: auto, 28px 28px, 28px 28px, auto;
+  background-size:
+    auto,
+    28px 28px,
+    28px 28px,
+    auto;
   color: var(--ui-violet);
 }
 

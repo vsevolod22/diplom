@@ -1,0 +1,225 @@
+.report-details-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 32px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--a1-muted, var(--ui-muted, #b6b7c1));
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.report-details-link:hover {
+  color: var(--a1-ink, var(--ui-text, #f7f7f4));
+  text-decoration-color: currentColor;
+}
+
+.report-details-link:focus-visible,
+.report-details-dialog__close:focus-visible,
+.report-details-dialog a:focus-visible,
+.report-details-dialog summary:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 3px;
+}
+
+.report-details-dialog__overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: color-mix(in srgb, var(--ui-bg) 72%, transparent);
+}
+
+.report-details-dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  width: min(720px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  transform: translate(-50%, -50%);
+  overflow: hidden;
+  border: 1px solid var(--ui-line);
+  border-radius: 16px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: 0 24px 96px #0009;
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.report-details-dialog *,
+.report-details-dialog {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.report-details-dialog__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-shrink: 0;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.report-details-dialog__heading {
+  display: grid;
+  gap: 4px;
+}
+
+.report-details-dialog__title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.report-details-dialog__description {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.report-details-dialog__close {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-raised);
+  color: var(--ui-text);
+  cursor: pointer;
+}
+
+.report-details-dialog__close:hover {
+  border-color: var(--ui-accent);
+}
+
+.report-details-dialog__body {
+  display: grid;
+  gap: 18px;
+  min-height: 0;
+  padding: 18px 20px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.report-details-dialog__body:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -4px;
+}
+
+.report-details-dialog__section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.report-details-dialog__section + .report-details-dialog__section {
+  padding-top: 16px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.report-details-dialog__section h4 {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+}
+
+.report-details-dialog p {
+  margin: 0;
+  max-width: 72ch;
+}
+
+.report-details-dialog dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.report-details-dialog dl > div {
+  display: grid;
+  gap: 2px;
+}
+
+.report-details-dialog dt {
+  color: var(--ui-muted);
+  font-size: 0.75rem;
+}
+
+.report-details-dialog dd {
+  margin: 0;
+}
+
+.report-details-dialog a {
+  color: var(--ui-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.report-details-dialog__subblock {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--ui-line) 65%, transparent);
+}
+
+.report-details-dialog__subblock:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.report-details-dialog__subblock > strong {
+  color: var(--ui-text);
+  font-size: 0.8125rem;
+}
+
+.report-details-dialog__subblock code {
+  font-size: 0.8125rem;
+}
+
+.report-details-dialog__section .scan-report-db {
+  display: grid;
+  gap: 8px;
+}
+
+.report-details-dialog__section .scan-report-db p {
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .report-details-dialog {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    border-radius: 12px;
+  }
+
+  .report-details-dialog__header {
+    padding: 12px 14px;
+  }
+
+  .report-details-dialog__body {
+    padding: 14px 14px 20px;
+  }
+}

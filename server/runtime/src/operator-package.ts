@@ -25,6 +25,7 @@ export function createHistoricalPackage(input: unknown, privateKey: KeyObject) {
   ]);
   const s = snapshot(i.snapshot);
   const { hash: snapshotHash, ...snapshotBody } = s;
+
   if (
     createHash('sha256').update(canonical(snapshotBody)).digest('hex') !== snapshotHash ||
     privateKey.type !== 'private' ||
@@ -32,6 +33,7 @@ export function createHistoricalPackage(input: unknown, privateKey: KeyObject) {
   ) {
     throw new Error('INVALID_RUNTIME_INPUT');
   }
+
   const body = {
     schemaVersion: 'runtime-capture-v1',
     snapshot: s,
@@ -61,6 +63,10 @@ export function createHistoricalPackage(input: unknown, privateKey: KeyObject) {
       'base64url',
     ),
   };
-  if (Buffer.byteLength(canonical(result)) > 65000) throw new Error('INVALID_RUNTIME_INPUT');
+
+  if (Buffer.byteLength(canonical(result)) > 65000) {
+    throw new Error('INVALID_RUNTIME_INPUT');
+  }
+
   return result;
 }

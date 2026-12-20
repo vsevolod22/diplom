@@ -101,6 +101,34 @@ Docker и LLM для этого режима не нужны. Администр
 `http://127.0.0.1:5173/register`; используются loopback5173/3001 и отдельная local DB.
 Не копируйте env, пароли, базы, ключи или JWT в репозиторий/чат/браузерный bundle.
 
+## Форматирование кода
+
+После `pnpm install --frozen-lockfile` на macOS или Linux с Python 3.9+:
+
+```sh
+pnpm format:setup  # один раз: установить Ruff и shfmt в .venv
+pnpm format        # исправить стиль
+pnpm format:check  # проверить без записи
+```
+
+Для JS/TS ESLint добавляет фигурные скобки и пустые строки вокруг `if` и перед
+`return`, если рядом есть другие инструкции. Затем Prettier оформляет код,
+CSS, HTML и конфигурацию. Ориентир — 110 символов, отступ два пробела,
+в Python — четыре. Ruff форматирует Python, shfmt — Bash.
+Редакторы с поддержкой EditorConfig подхватывают отступы из `.editorconfig`.
+
+Правила опираются на [рекомендации Prettier](https://prettier.io/docs/integrating-with-linters),
+[ESLint Stylistic](https://eslint.style/rules/padding-line-between-statements),
+[руководство Airbnb](https://github.com/airbnb/javascript#whitespace--after-blocks)
+и [документацию Ruff](https://docs.astral.sh/ruff/formatter/).
+
+Сложным условиям давайте имена по смыслу. Повторяющиеся проверки выносите
+в функции, сохраняя порядок вычислений и досрочные выходы.
+
+Исключения перечислены в `.prettierignore`, `eslint.style.js` и `ruff.toml`:
+сгенерированный клиент, сторонний пример, архивные материалы, Compose и файлы,
+чьи байты или размер проверяются при развёртывании. Для сверки API — `pnpm api:check`.
+
 ## Проверки и сборка
 
 ```sh

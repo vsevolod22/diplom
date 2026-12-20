@@ -1,4 +1,4 @@
-import type { ChangeEventHandler, FormEventHandler, KeyboardEventHandler, RefObject } from 'react';
+import type { FormEventHandler, KeyboardEventHandler, RefObject } from 'react';
 import type { FieldErrors, UseFormRegisterReturn } from 'react-hook-form';
 import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
 import type { FormValues, ImageEligibility, ImageSuggestion } from '../scanCreateSchema';
@@ -9,12 +9,13 @@ export type ScanImageDiscoveryProps = {
   repository: string | null;
   search: string;
   tagFilter: string;
+  returnRepository?: string | null;
   pickerInput: RefObject<HTMLInputElement | null>;
   suggestions: ImageSuggestion[];
   repositories: string[];
   imageReference: string;
 
-  searchState: 'idle' | 'loading' | 'ready' | 'error' | 'expired';
+  searchState: 'idle' | 'loading' | 'ready' | 'error' | 'expired' | 'limited';
   pageState: 'more-available' | 'terminal' | 'quota-exhausted' | null;
   nextCursor: string | null;
   retainedResults: boolean;
@@ -25,13 +26,20 @@ export type ScanImageDiscoveryProps = {
 };
 
 export type ScanCreateViewProps = ScanImageDiscoveryProps & {
+  repeatNotice?: string;
+  previousReport?: string;
+  rememberFormReturn: () => void;
+  validateManualSelection: () => boolean;
   live: boolean;
   errors: FieldErrors<FormValues>;
   manualReference: UseFormRegisterReturn<'imageReference'>;
+  clearTarget: () => void;
   checkRegistrations: Record<FormValues['checks'][number], UseFormRegisterReturn<'checks'>> | null;
   localSelected: boolean;
   localCheckSets: ImageEligibility['allowedCheckSets'];
   savedCheckTemplate: FormValues['checks'] | null;
+  savedCheckTemplateFailed: boolean;
+  onRetrySaveCheckTemplate: () => void;
   onSaveCheckTemplate: () => void;
   onClearCheckTemplate: () => void;
   canonicalSelected: FormValues['checks'];
@@ -44,14 +52,19 @@ export type ScanCreateViewProps = ScanImageDiscoveryProps & {
   eligibilityWaiting: boolean;
   localEligibility: ImageEligibility | null;
   eligibilityError: string;
-  confirmed: boolean;
+  creationError: string;
+  preflightStatus: 'failed' | 'recovered' | 'ready' | null;
+  preflightReady: boolean;
+  restoredAttempt: boolean;
   wait: ScanWait | null;
   waitLabel: string;
   waitSeconds: number;
   onSubmit: FormEventHandler<HTMLFormElement>;
-  onLaunch: () => void;
+  onPrimaryAction: () => void;
   normalizeManualReference: (showError: boolean) => void;
+  selectTarget: (target: ImageSuggestion, fromDiscovery?: boolean) => void;
   onManualKeyDown: KeyboardEventHandler<HTMLInputElement>;
   onCheckSetChange: (checks: FormValues['checks']) => void;
-  onConsentChange: ChangeEventHandler<HTMLInputElement>;
+  manualOpen: boolean;
+  onManualOpenChange: (open: boolean) => void;
 };

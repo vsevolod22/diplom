@@ -19,10 +19,18 @@ def target(authority):
     host, port = authority.split(":")
     if host not in ALLOWED or not host or port != "443":
         raise ValueError("host not allowed")
-    if (host != host.lower() or len(host) > 253 or
-            any(not label or len(label) > 63 or label[0] == "-" or label[-1] == "-" or
-                any(char not in "abcdefghijklmnopqrstuvwxyz0123456789-" for char in label)
-                for label in host.split("."))):
+    if (
+        host != host.lower()
+        or len(host) > 253
+        or any(
+            not label
+            or len(label) > 63
+            or label[0] == "-"
+            or label[-1] == "-"
+            or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789-" for char in label)
+            for label in host.split(".")
+        )
+    ):
         raise ValueError("invalid DNS name")
     try:
         ipaddress.ip_address(host)
@@ -41,9 +49,11 @@ def connect(host):
         addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     # Reject the entire answer set, not just the unsafe record: a mixed response
     # must not become a usable rebinding path on the next connection.
-    if not addresses or any(not ipaddress.ip_address(addr[4][0]).is_global and
-                            not (LAB_MODE and host == LAB_HOST and addr[4][0] == "172.30.91.10")
-                            for addr in addresses):
+    if not addresses or any(
+        not ipaddress.ip_address(addr[4][0]).is_global
+        and not (LAB_MODE and host == LAB_HOST and addr[4][0] == "172.30.91.10")
+        for addr in addresses
+    ):
         raise OSError("unsafe DNS response")
     for family, kind, protocol, _, sockaddr in addresses:
         try:
@@ -71,9 +81,14 @@ class Handler(socketserver.BaseRequestHandler):
             header, separator, extra = request.partition(b"\r\n\r\n")
             lines = header.split(b"\r\n")
             parts = lines[0].decode("ascii").split(" ")
-            if (not separator or extra or len(parts) != 3 or parts[0] != "CONNECT" or
-                    parts[2] != "HTTP/1.1" or any(b":" not in line or
-                    line.startswith((b" ", b"\t")) for line in lines[1:])):
+            if (
+                not separator
+                or extra
+                or len(parts) != 3
+                or parts[0] != "CONNECT"
+                or parts[2] != "HTTP/1.1"
+                or any(b":" not in line or line.startswith((b" ", b"\t")) for line in lines[1:])
+            ):
                 raise ValueError("CONNECT only")
             host = target(parts[1])
             upstream = connect(host)
@@ -92,7 +107,9 @@ class Handler(socketserver.BaseRequestHandler):
         except (OSError, UnicodeError, ValueError):
             try:
                 if upstream is None:
-                    self.request.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    self.request.sendall(
+                        b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
             except OSError:
                 pass
         finally:

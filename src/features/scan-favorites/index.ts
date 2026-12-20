@@ -1,5 +1,5 @@
 export { ScanFavoriteButton } from './ui/ScanFavoriteButton/ScanFavoriteButton';
-export { ScanFavoritesList } from './ui/ScanFavoritesList/ScanFavoritesList';
+export { ScanFavoritesList, ScanFavoritesWarning } from './ui/ScanFavoritesList/ScanFavoritesList';
 export { useScanFavorites, type ScanFavoritesState } from './useScanFavorites';
 export {
   EMPTY_SCAN_FAVORITES,

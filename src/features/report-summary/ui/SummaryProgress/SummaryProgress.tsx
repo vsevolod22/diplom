@@ -20,8 +20,10 @@ export function SummaryProgress({ phase, lookup }: { phase: SummaryPhase; lookup
       () => setSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000))),
       1000,
     );
+
     return () => window.clearInterval(timer);
   }, [startedAt]);
+
   return (
     <div className="scan-summary-progress" data-phase={phase} data-lookup={lookup || undefined}>
       {lookup ? (

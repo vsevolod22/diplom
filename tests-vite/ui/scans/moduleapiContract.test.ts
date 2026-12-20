@@ -42,7 +42,10 @@ const base = {
   estimatedPrice: { unit: 'microUSD-per-million-tokens', input: 900000, output: 5000000 },
   data: LEGACY_SCANNER_DISCLOSURE,
 } as const;
-function disclosure(mode: 'capped' | 'uncapped' = 'uncapped', model: ModuleApiDisclosure['model'] = MODULEAPI_MODEL) {
+function disclosure(
+  mode: 'capped' | 'uncapped' = 'uncapped',
+  model: ModuleApiDisclosure['model'] = MODULEAPI_MODEL,
+) {
   return moduleApiDisclosureSchema.parse(
     mode === 'capped'
       ? {
@@ -64,6 +67,7 @@ function disclosure(mode: 'capped' | 'uncapped' = 'uncapped', model: ModuleApiDi
         },
   );
 }
+
 function context(mode: 'capped' | 'uncapped' = 'uncapped', model?: ModuleApiDisclosure['model']) {
   return summaryContextSchema.parse({
     ...binding,
@@ -72,6 +76,7 @@ function context(mode: 'capped' | 'uncapped' = 'uncapped', model?: ModuleApiDisc
     disclosure: disclosure(mode, model),
   });
 }
+
 const ready = {
   ...binding,
   status: 'locally-configured',
@@ -100,6 +105,7 @@ const ready = {
 function openAi() {
   const { tariffVerified, ...common } = disclosure();
   expect(tariffVerified).toBe(false);
+
   return openAiDisclosureSchema.parse({
     ...common,
     provider: 'OpenAI',
@@ -108,6 +114,7 @@ function openAi() {
     costBasis: OPENAI_COST_BASIS,
   });
 }
+
 const grant = () => ({ version: 1 as const, policyVersion: 'c'.repeat(64), disclosure: disclosure() });
 const ownerKey = 'report-preferences:v1:moduleapi-contract-owner';
 
@@ -121,25 +128,26 @@ it.each([
   [MODULEAPI_MODEL, 'uncapped'],
   [MODULEAPI_LUNA_MODEL, 'capped'],
   [MODULEAPI_LUNA_MODEL, 'uncapped'],
-] as const)(
-  'strict ModuleAPI %s %s summary/chat branches preserve exact metadata',
-  (model, mode) => {
-    const value = disclosure(mode, model);
-    expect(context(mode, model).disclosure).toEqual(value);
-    expect(value.model).toBe(model);
-    if (!freeChat.disclosure) throw new Error('Expected synthetic chat disclosure');
-    const chatDisclosure = {
-      ...value,
-      sentData: freeChat.disclosure.sentData,
-      localRetention: freeChat.disclosure.localRetention,
-    };
-    expect(chatContextSchema.parse({ ...freeChat, disclosure: chatDisclosure }).disclosure).toEqual(
-      chatDisclosure,
-    );
-    expect(openAiDisclosureSchema.safeParse(value).success).toBe(false);
-    expect(moduleApiDisclosureSchema.safeParse(openAi()).success).toBe(false);
-  },
-);
+] as const)('strict ModuleAPI %s %s summary/chat branches preserve exact metadata', (model, mode) => {
+  const value = disclosure(mode, model);
+  expect(context(mode, model).disclosure).toEqual(value);
+  expect(value.model).toBe(model);
+
+  if (!freeChat.disclosure) {
+    throw new Error('Expected synthetic chat disclosure');
+  }
+
+  const chatDisclosure = {
+    ...value,
+    sentData: freeChat.disclosure.sentData,
+    localRetention: freeChat.disclosure.localRetention,
+  };
+  expect(chatContextSchema.parse({ ...freeChat, disclosure: chatDisclosure }).disclosure).toEqual(
+    chatDisclosure,
+  );
+  expect(openAiDisclosureSchema.safeParse(value).success).toBe(false);
+  expect(moduleApiDisclosureSchema.safeParse(openAi()).success).toBe(false);
+});
 
 it.each([
   { provider: 'OpenAI' },
@@ -174,7 +182,11 @@ it.each([
   const raw = { ...disclosure('uncapped', MODULEAPI_LUNA_MODEL), ...patch };
   expect(moduleApiDisclosureSchema.safeParse(raw).success).toBe(false);
   expect(summaryContextSchema.safeParse({ ...context(), disclosure: raw }).success).toBe(false);
-  if (!freeChat.disclosure) throw new Error('Expected synthetic chat disclosure');
+
+  if (!freeChat.disclosure) {
+    throw new Error('Expected synthetic chat disclosure');
+  }
+
   expect(
     chatContextSchema.safeParse({
       ...freeChat,
@@ -228,10 +240,12 @@ it('decodes the exact actual backend readiness projection, including unavailable
   expect(
     chatReadinessSchema.safeParse({ ...unavailable, blockers: [...unavailable.blockers].reverse() }).success,
   ).toBe(false);
-  expect(chatReadinessSchema.safeParse({
-    ...unavailable,
-    provider: { ...unavailable.provider, model: MODULEAPI_LUNA_MODEL },
-  }).success).toBe(false);
+  expect(
+    chatReadinessSchema.safeParse({
+      ...unavailable,
+      provider: { ...unavailable.provider, model: MODULEAPI_LUNA_MODEL },
+    }).success,
+  ).toBe(false);
 });
 it.each([
   { provider: { ...ready.provider, model: OPENAI_MODEL } },
@@ -289,7 +303,9 @@ it.each([MODULEAPI_MODEL, MODULEAPI_LUNA_MODEL] as const)(
     expect(chatReceiptMatchesProvider(moduleReceipt, moduleChat)).toBe(true);
     expect(chatReceiptMatchesProvider(moduleReceipt, freeChat)).toBe(false);
     expect(chatReceiptMatchesProvider(moduleReceipt, openAiChat)).toBe(false);
-    expect(chatReceiptMatchesProvider({ ...moduleReceipt, source: OPENAI_COST_BASIS }, moduleChat)).toBe(false);
+    expect(chatReceiptMatchesProvider({ ...moduleReceipt, source: OPENAI_COST_BASIS }, moduleChat)).toBe(
+      false,
+    );
     for (const patch of [
       { source: 'invoice' },
       { costMicros: 0 },
@@ -322,7 +338,8 @@ it.each(['free', 'OpenAI'] as const)('old %s permission is never migrated into M
 
 it.each(['save', 'storage'] as const)('fresh %s ModuleAPI grant is deeply immutable and exact', (origin) => {
   const callerGrant = grant();
-  if (origin === 'save')
+
+  if (origin === 'save') {
     expect(
       saveReportPreferences({
         language: 'original',
@@ -330,7 +347,7 @@ it.each(['save', 'storage'] as const)('fresh %s ModuleAPI grant is deeply immuta
         moduleApiSummaryConsent: callerGrant,
       }),
     ).toBe(true);
-  else
+  } else {
     localStorage.setItem(
       ownerKey,
       JSON.stringify({
@@ -341,6 +358,8 @@ it.each(['save', 'storage'] as const)('fresh %s ModuleAPI grant is deeply immuta
         moduleApiSummaryConsent: callerGrant,
       }),
     );
+  }
+
   const preferences = readReportPreferences();
   const saved = preferences.moduleApiSummaryConsent!;
   expect(allowSummaryAutomation(preferences, context())).toBe(true);
@@ -363,8 +382,9 @@ it.each(['save', 'storage'] as const)('fresh %s ModuleAPI grant is deeply immuta
     { disclosure: openAi() },
     { disclosure: freeChat.disclosure },
   ];
-  for (const change of changes)
+  for (const change of changes) {
     expect(allowSummaryAutomation(preferences, { ...context(), ...change })).toBe(false);
+  }
 });
 
 it('rejects dual-provider grants, stale owner/session saves and revocation without authorizing another recipient', () => {

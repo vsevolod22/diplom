@@ -1,5 +1,10 @@
 import { ChatError } from '@/shared/api/scans/llmChatClient';
-import { validChatText, type ChatContext, type ChatReadiness } from '@/shared/api/scans/llmChatContract';
+import {
+  validChatQuestion,
+  validChatText,
+  type ChatContext,
+  type ChatReadiness,
+} from '@/shared/api/scans/llmChatContract';
 import { isPaidDisclosure } from '@/shared/api/scans/llmPublicContract';
 import type { ChatSnapshot } from './chatSnapshot';
 import { scanChatInputFeedback } from './scanChatInputFeedback';
@@ -17,39 +22,122 @@ export const readinessMessages = {
   'history-store-unavailable': 'История временно недоступна. Попробуйте позже.',
   'provider-profile-unavailable': 'Сервис ответов недоступен. Обратитесь к оператору.',
 };
+export const CHAT_UNAVAILABLE_MESSAGE = 'Чат временно недоступен.';
+export const CHAT_NO_FUNDS_MESSAGE = 'Недостаточно средств для ответа. Проверьте лимиты ИИ в профиле.';
 export function chatErrorMessage(error: unknown, operation: ChatOperation = 'chat') {
   const code = error instanceof ChatError ? error.code : '';
-  if (code === 'SESSION') return 'Сессия изменилась или истекла. Войдите заново.';
-  if (code === 'ACCESS') return 'Доступ к чату этого отчёта не подтверждён. Проверьте аккаунт.';
-  if (['STALE', 'LLM_STALE_REPORT', 'LLM_STALE_POLICY', 'LLM_HISTORY_CONFLICT'].includes(code))
-    return 'Данные отчёта или условия чата изменились. Обновите историю перед отправкой.';
-  if (operation === 'read') {
-    if (['TIMEOUT', 'ABORTED', 'LLM_REQUEST_ABORTED'].includes(code))
-      return 'Обновление истории остановлено. Новый вопрос не отправлялся.';
-    return 'Не удалось проверить сохранённую историю. Новый вопрос не отправлялся.';
+  const failure = error instanceof ChatError ? error.generationFailure : undefined;
+
+  if (code === 'SESSION') {
+    return 'Сессия истекла. Войдите заново.';
   }
-  if (['TIMEOUT', 'ABORTED', 'LLM_REQUEST_ABORTED', 'LLM_PROVIDER_TIMEOUT'].includes(code))
-    return 'Ожидание остановлено. Ответ ещё может сохраниться — обновите историю перед повтором.';
-  if (code === 'DELIVERY')
-    return 'Соединение прервалось. Запрос мог быть учтён. Обновите историю перед повтором.';
-  if (['LLM_QUOTA_EXCEEDED', 'LLM_BUDGET_EXCEEDED', 'LLM_CAPACITY'].includes(code))
-    return 'Достигнут лимит запросов. Попробуйте позже.';
-  if (code === 'LLM_HISTORY_CAPACITY')
-    return 'Хранилище истории заполнено. Обратитесь к оператору.';
-  if (code === 'LLM_CONTEXT_LIMIT')
-    return 'Обязательный контекст не помещается в запрос. История сохранена.';
-  if (code === 'LLM_CONFIGURATION_UNAVAILABLE') return 'Чат не настроен. Обратитесь к оператору.';
-  if (code === 'LLM_PROVIDER_RATE_LIMITED') return 'Сервис ответов занят. Попробуйте позже.';
-  if (code === 'LLM_PROVIDER_AUTH_FAILED') return 'Чат временно недоступен. Обратитесь к оператору.';
-  if (['LLM_PROVIDER_UNAVAILABLE', 'LLM_UNAVAILABLE'].includes(code))
-    return 'Сервис ответов недоступен. Запрос мог быть учтён. Автоматического повтора нет.';
-  if (code === 'LLM_HISTORY_UNAVAILABLE') return 'История временно недоступна. Попробуйте позже.';
-  if (['LLM_REPORT_UNAVAILABLE', 'REPORT_UNAVAILABLE'].includes(code))
-    return 'Отчёт недоступен для чата. Проверьте права доступа.';
-  if (code === 'LLM_NO_EVIDENCE') return 'Нет подтверждённых источников для ответа.';
-  if (code === 'DUPLICATE') return 'Запрос уже зарегистрирован.';
-  if (code === 'INPUT') return 'Введите короткий вопрос без ссылок и секретов.';
-  return 'Не удалось проверить ответ. Обновите историю перед повтором.';
+
+  if (code === 'ACCESS') {
+    return 'Нет доступа к чату этого отчёта.';
+  }
+
+  if (['STALE', 'LLM_STALE_REPORT', 'LLM_STALE_POLICY', 'LLM_HISTORY_CONFLICT'].includes(code)) {
+    return 'Данные отчёта изменились. Обновите чат.';
+  }
+
+  if (code === 'CHAT_AUTHORIZATION_CHANGED') {
+    return 'Нужно подтвердить согласие заново.';
+  }
+
+  if (code === 'CONSENT_CHANGED') {
+    return 'Согласие изменилось. Вопрос не отправлен.';
+  }
+
+  if (code === 'CONSENT_UNCERTAIN') {
+    return 'Не удалось подтвердить согласие. Вопрос не отправлен.';
+  }
+
+  if (code === 'CONSENT_SAVE_FAILED') {
+    return 'Не удалось сохранить согласие. Вопрос не отправлен.';
+  }
+
+  if (code === 'CONSENT_CHECK_FAILED') {
+    return 'Не удалось проверить согласие. Вопрос не отправлен.';
+  }
+
+  if (['LLM_QUOTA_EXCEEDED', 'LLM_BUDGET_EXCEEDED'].includes(code)) {
+    return CHAT_NO_FUNDS_MESSAGE;
+  }
+
+  if (operation === 'read') {
+    if (['TIMEOUT', 'ABORTED', 'LLM_REQUEST_ABORTED'].includes(code)) {
+      return 'Загрузка остановлена.';
+    }
+
+    if (['LLM_REPORT_UNAVAILABLE', 'REPORT_UNAVAILABLE'].includes(code)) {
+      return CHAT_UNAVAILABLE_MESSAGE;
+    }
+
+    if (code === 'LLM_HISTORY_UNAVAILABLE') {
+      return 'История чата временно недоступна.';
+    }
+
+    return 'Не удалось загрузить чат.';
+  }
+
+  if (['TIMEOUT', 'ABORTED', 'DELIVERY', 'LLM_REQUEST_ABORTED', 'LLM_PROVIDER_TIMEOUT'].includes(code)) {
+    return 'Не удалось получить ответ. Обновите историю.';
+  }
+
+  if (failure?.stage === 'invalid-response' || code === 'LLM_INVALID_RESPONSE' || code === 'INVALID') {
+    return 'ИИ не смог дать проверенный ответ.';
+  }
+
+  if (code === 'LLM_CAPACITY' || code === 'LLM_PROVIDER_RATE_LIMITED') {
+    return 'Сервис занят. Попробуйте позже.';
+  }
+
+  if (code === 'LLM_HISTORY_CAPACITY') {
+    return 'История заполнена. Обратитесь к оператору.';
+  }
+
+  if (code === 'LLM_CONTEXT_LIMIT') {
+    return 'Вопрос не помещается в контекст.';
+  }
+
+  if (code === 'LLM_CONFIGURATION_UNAVAILABLE') {
+    return 'Чат не настроен. Обратитесь к оператору.';
+  }
+
+  if (code === 'LLM_HISTORY_UNAVAILABLE') {
+    return 'История чата временно недоступна.';
+  }
+
+  if (
+    [
+      'LLM_PROVIDER_UNAVAILABLE',
+      'LLM_UNAVAILABLE',
+      'LLM_PROVIDER_AUTH_FAILED',
+      'LLM_REPORT_UNAVAILABLE',
+      'REPORT_UNAVAILABLE',
+      'CHAT_SAVED_CONSENT_UNAVAILABLE',
+    ].includes(code)
+  ) {
+    return CHAT_UNAVAILABLE_MESSAGE;
+  }
+
+  if (code === 'LLM_NO_EVIDENCE') {
+    return 'Нет подтверждённых источников для ответа.';
+  }
+
+  if (code === 'DUPLICATE') {
+    return 'Запрос уже отправлен.';
+  }
+
+  if (code === 'INPUT') {
+    return 'Проверьте текст вопроса.';
+  }
+
+  if (failure?.stage === 'before-dispatch' && failure.usage === 'not-dispatched') {
+    return CHAT_UNAVAILABLE_MESSAGE;
+  }
+
+  return 'Не удалось получить ответ.';
 }
 export const checkLabels = { secret: 'Секреты', vuln: 'Уязвимости', config: 'Конфигурация' };
 export const severityLabels: Record<string, string> = {
@@ -71,6 +159,7 @@ export function coverageLabel(outcome?: string) {
     unknown: 'неизвестно',
     not_authorized: 'не разрешено',
   };
+
   return outcome ? (labels[outcome] ?? 'неизвестно') : 'неизвестно';
 }
 export function coverageReason(reason: string) {
@@ -80,9 +169,11 @@ export function coverageReason(reason: string) {
     DB_UNAVAILABLE: 'база уязвимостей недоступна',
     OS_EOL: 'поддержка ОС завершена',
     OS_UNKNOWN: 'ОС не определена',
+    SBOM_INVENTORY_UNKNOWN: 'состав пакетов не определён',
     NODE_INVENTORY_ABSENT: 'состав пакетов Node.js отсутствует',
     NODE_INVENTORY_UNKNOWN: 'состав пакетов Node.js не установлен',
   };
+
   return labels[reason] ?? 'причина не установлена';
 }
 export function sourceLabel(label: string) {
@@ -105,21 +196,44 @@ export function sourceLabel(label: string) {
 type ChatDisclosure = NonNullable<ChatContext['disclosure']>;
 
 export function formatChatProviderCost(provider: ChatDisclosure['provider']) {
-  if (provider === 'OpenRouter') return 'Тариф провайдера — $0.';
-  if (provider === 'ModuleAPI') return 'Запрос платный; тариф провайдера не подтверждён.';
+  if (provider === 'OpenRouter') {
+    return 'Тариф провайдера — $0.';
+  }
+
+  if (provider === 'ModuleAPI') {
+    return 'Запрос платный; тариф провайдера не подтверждён.';
+  }
+
   return 'Запрос платный; расчёт расходов — оценка, не счёт.';
 }
 
 export function formatChatProviderRetention(retention: ChatDisclosure['retention']) {
-  if (retention === 'unknown') return 'Условия хранения и обучения неизвестны.';
-  if (retention === 'no-storage') return 'Отсутствие хранения и обучения заявлено, но не подтверждено.';
+  if (retention === 'unknown') {
+    return 'Условия хранения и обучения неизвестны.';
+  }
+
+  if (retention === 'no-storage') {
+    return 'Отсутствие хранения и обучения заявлено, но не подтверждено.';
+  }
+
   return 'Запрет обучения заявлен, но хранение возможно.';
 }
 
 // Display projections only. Live authority and mutation guards stay in the controller.
-export function chatPresentation({ snapshot, question, decision, pending, operation, publicReport, readiness, message }: {
+export function chatPresentation({
+  snapshot,
+  question,
+  visibleText,
+  decision,
+  pending,
+  operation,
+  publicReport,
+  readiness,
+  message,
+}: {
   snapshot: ChatSnapshot | null;
   question: string;
+  visibleText?: string;
   decision: string;
   pending: boolean;
   operation: ChatOperation;
@@ -128,9 +242,9 @@ export function chatPresentation({ snapshot, question, decision, pending, operat
   message: string;
 }) {
   const context = snapshot?.context;
-  const questionFeedback = scanChatInputFeedback(question);
+  const questionFeedback = scanChatInputFeedback(question, visibleText);
   const decisionFeedback = scanChatInputFeedback(decision);
-  const questionInvalid = question.length > 0 && !validChatText(question);
+  const questionInvalid = question.length > 0 && !validChatQuestion(question);
   const decisionInvalid = decision.length > 0 && !validChatText(decision);
   const needsReadiness = publicReport || isPaidDisclosure(context?.disclosure);
   const generationAllowed = !!context?.enabled && (!needsReadiness || readiness?.localReady === true);
@@ -150,9 +264,26 @@ export function chatPresentation({ snapshot, question, decision, pending, operat
           : context?.enabled
             ? ''
             : 'Новые ответы отключены. История доступна.'
-      : message ? '' : 'Не удалось подключить чат. Обновите историю.';
+      : message
+        ? ''
+        : 'Не удалось подключить чат. Обновите историю.';
   const paid = isPaidDisclosure(context?.disclosure);
-  const sendLabel = paid ? 'Отправить вопрос' : context?.disclosure?.provider === 'OpenRouter' ? 'Отправить вопрос' : 'Отправка недоступна';
-  return { context, questionFeedback, decisionFeedback, questionInvalid, decisionInvalid,
-    needsReadiness, generationAllowed, connection, paid, sendLabel };
+  const sendLabel = paid
+    ? 'Отправить вопрос'
+    : context?.disclosure?.provider === 'OpenRouter'
+      ? 'Отправить вопрос'
+      : 'Отправка недоступна';
+
+  return {
+    context,
+    questionFeedback,
+    decisionFeedback,
+    questionInvalid,
+    decisionInvalid,
+    needsReadiness,
+    generationAllowed,
+    connection,
+    paid,
+    sendLabel,
+  };
 }

@@ -1,10 +1,15 @@
-html[data-theme='light'] .scan-create-page :is(.scan-image-selection__presets legend, .scan-create-page__wait, #image-reference-error:not(:empty)) {
+html[data-theme='light']
+  .scan-create-page
+  :is(.scan-image-selection__presets legend, .scan-create-page__wait, #image-reference-error:not(:empty)) {
   color: #854407;
 }
 html[data-theme='light'] .scan-create-page .scan-image-selection input::placeholder {
   color: #676879;
 }
-html[data-theme='light'] .scan-create-page .scan-image-selection :is(input[type='text'], .scan-a1__target):hover:not(:disabled) {
+html[data-theme='light']
+  .scan-create-page
+  .scan-image-selection
+  :is(input[type='text'], .scan-a1__target):hover:not(:disabled) {
   background: var(--ui-raised);
 }
 html[data-theme='light'] .scan-create-page .workbench-v2__form input[type='checkbox']:checked {
@@ -373,7 +378,9 @@ html[data-theme='light'] .scan-create-page .workbench-v2__form .workbench-v2__st
 .workbench-v2--create .workbench-v2__form input[type='radio'] {
   border-radius: 50%;
 }
-.workbench-v2--create .workbench-v2__form input:is([type='checkbox'], [type='radio']):hover:not(:disabled):not(:checked) {
+.workbench-v2--create
+  .workbench-v2__form
+  input:is([type='checkbox'], [type='radio']):hover:not(:disabled):not(:checked) {
   border-color: var(--wb-text);
 }
 .workbench-v2--create .workbench-v2__form input[type='checkbox']:checked {

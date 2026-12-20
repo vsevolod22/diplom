@@ -16,5 +16,6 @@ export function nextPairSearch(
 ) {
   const reversedPair = selection.a === committed.b && selection.b === committed.a;
   const nextFindingId = selection.a === committed.a ? findingId : undefined;
+
   return pairSearch(selection, nextFindingId, reassessment && reversedPair);
 }

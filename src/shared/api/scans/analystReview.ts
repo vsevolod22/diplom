@@ -13,6 +13,7 @@ export function canonicalAnalystReviewTime(stamp: string): string | undefined {
     ? `${stamp.replace(' ', 'T')}.000Z`
     : stamp;
   const time = Date.parse(value);
+
   return Number.isFinite(time) && new Date(time).toISOString() === value ? value : undefined;
 }
 const revision = z.number().int().nonnegative();
@@ -34,11 +35,13 @@ const reviewSchema = z.object({
   evaluatedAt: timestamp,
   revision,
   state: z.enum(['unreviewed', 'current', 'due']),
-  history: z.array(z.object({
-    revision,
-    ...decisionFields,
-    recordedAt: timestamp,
-  })),
+  history: z.array(
+    z.object({
+      revision,
+      ...decisionFields,
+      recordedAt: timestamp,
+    }),
+  ),
 });
 const commandSchema = z.object({
   snapshotKey,
@@ -51,16 +54,27 @@ export type AnalystReview = z.infer<typeof reviewSchema>;
 export type AnalystReviewCommand = z.infer<typeof commandSchema>;
 export type AnalystReviewTransport = {
   read(scanId: string, findingId: string, signal: AbortSignal): Promise<AnalystReview>;
-  save(scanId: string, findingId: string, body: AnalystReviewCommand, signal: AbortSignal): Promise<AnalystReview>;
+  save(
+    scanId: string,
+    findingId: string,
+    body: AnalystReviewCommand,
+    signal: AbortSignal,
+  ): Promise<AnalystReview>;
 };
 
 export function assertAnalystReviewRoute(scanId: string, findingId: string): void {
-  if (!route.safeParse({ scanId, findingId }).success) throw new Error('Недопустимый адрес решения аналитика');
+  if (!route.safeParse({ scanId, findingId }).success) {
+    throw new Error('Недопустимый адрес решения аналитика');
+  }
 }
 
 export function parseAnalystReviewCommand(value: unknown): AnalystReviewCommand {
   const parsed = commandSchema.safeParse(value);
-  if (!parsed.success) throw new Error('Недопустимые данные решения аналитика');
+
+  if (!parsed.success) {
+    throw new Error('Недопустимые данные решения аналитика');
+  }
+
   return parsed.data;
 }
 
@@ -71,29 +85,39 @@ export function parseAnalystReview(
   saved?: Pick<AnalystReviewCommand, 'snapshotKey' | 'expectedRevision'>,
 ): AnalystReview {
   const parsed = reviewSchema.safeParse(value);
-  if (!parsed.success) throw new Error('Недопустимый ответ решения аналитика');
+
+  if (!parsed.success) {
+    throw new Error('Недопустимый ответ решения аналитика');
+  }
 
   const review = parsed.data;
   const { target, evaluatedAt, revision, state, history } = review;
+
   if (target.scanId !== scanId || target.findingId !== findingId) {
     throw new Error('Решение аналитика не соответствует запрошенной находке');
   }
+
   if (saved && (target.snapshotKey !== saved.snapshotKey || revision !== saved.expectedRevision + 1)) {
     throw new Error('Ответ сохранения не соответствует снимку или ожидаемой ревизии решения аналитика');
   }
+
   if (revision !== history.length || (state === 'unreviewed') !== (revision === 0)) {
     throw new Error('Несогласованная история решений аналитика');
   }
 
   let previousTime = Date.parse(target.checkedAt);
+
   if (!Number.isFinite(previousTime) || evaluatedAt < previousTime) {
     throw new Error('Несогласованное время оценки решения аналитика');
   }
+
   for (const [index, entry] of history.entries()) {
     if (entry.revision !== index + 1 || entry.recordedAt < previousTime || entry.recordedAt > evaluatedAt) {
       throw new Error('Несогласованная история решений аналитика');
     }
+
     previousTime = entry.recordedAt;
   }
+
   return review;
 }

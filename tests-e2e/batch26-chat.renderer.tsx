@@ -101,13 +101,19 @@ const fetcher: typeof fetch = async (path, init) => {
     posts++;
     throw Error('SYNTHETIC_POST_FORBIDDEN');
   }
+
   gets++;
+
   if (held) {
     await new Promise<void>((resolve) => {
       release = resolve;
     });
   }
-  if (error) throw new ChatError(error);
+
+  if (error) {
+    throw new ChatError(error);
+  }
+
   const p = String(path);
   const value = p.endsWith('/chat/context')
     ? policy
@@ -116,7 +122,11 @@ const fetcher: typeof fetch = async (path, init) => {
       : p.endsWith('/chat/usage')
         ? { ...binding, available: false, reason: 'unavailable' }
         : null;
-  if (!value) throw Error('UNEXPECTED_SYNTHETIC_ENDPOINT');
+
+  if (!value) {
+    throw Error('UNEXPECTED_SYNTHETIC_ENDPOINT');
+  }
+
   return new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } });
 };
 const client = createChatClient(scanSession(), fetcher);

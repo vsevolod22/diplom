@@ -7,28 +7,50 @@ Uses the local gateway and signed RO DB, not live auth/ledger volumes or private
 signing key; no live service recreation/admission toggle. Chromium here proves
 only closed public admission. Positive CVE scenarios require a fresh signed DB.
 """
+
 import json
 from pathlib import Path
 import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
-COMPOSE = ['docker', 'compose', '--env-file', '.local-auth/stand.env',
-           '-f', 'server/deploy/compose.stand.yaml',
-           '-f', 'server/deploy/compose.stand.vuln.local.yaml']
+COMPOSE = [
+    'docker',
+    'compose',
+    '--env-file',
+    '.local-auth/stand.env',
+    '-f',
+    'server/deploy/compose.stand.yaml',
+    '-f',
+    'server/deploy/compose.stand.vuln.local.yaml',
+]
 
 
 class NginxArchivePath(unittest.TestCase):
     def test_actual_consumer_independent_eol_db_failure_cleanup_and_scoped_results(self):
         env_file = ROOT / '.local-auth/stand.env'
         before = env_file.read_bytes()  # Compared privately; never printed.
-        command = COMPOSE + ['run', '--rm', '-T', '--no-deps', '-v',
-                             f'{ROOT}/server/api/src:/app/server/api/src:ro',
-                             'worker', 'node', '--import', 'tsx', 'src/oci/archive-qualification.ts']
+        command = COMPOSE + [
+            'run',
+            '--rm',
+            '-T',
+            '--no-deps',
+            '-v',
+            f'{ROOT}/server/api/src:/app/server/api/src:ro',
+            'worker',
+            'node',
+            '--import',
+            'tsx',
+            'src/oci/archive-qualification.ts',
+        ]
         result = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=600, check=False)
         self.assertEqual(env_file.read_bytes(), before)
-        self.assertEqual(result.returncode, 0, 'Bounded archive qualification runner failed; raw diagnostics suppressed')
-        summaries = [json.loads(line) for line in result.stdout.decode('utf-8').splitlines() if line.startswith('{')]
+        self.assertEqual(
+            result.returncode, 0, 'Bounded archive qualification runner failed; raw diagnostics suppressed'
+        )
+        summaries = [
+            json.loads(line) for line in result.stdout.decode('utf-8').splitlines() if line.startswith('{')
+        ]
         self.assertEqual(len(summaries), 6)
         for summary in summaries:
             self.assertFalse(summary['qualified'])
@@ -59,9 +81,16 @@ class NginxArchivePath(unittest.TestCase):
         self.assertEqual(summaries[3]['vuln'], 'failed')
 
     def test_actual_chromium_closed_public_admission_and_server_eligibility(self):
-        result = subprocess.run(['node', 'server/deploy/proof/nginx-browser-negative.mjs'], cwd=ROOT,
-                                capture_output=True, timeout=60, check=False)
-        self.assertEqual(result.returncode, 0, 'Browser negative proof failed; transient credentials suppressed')
+        result = subprocess.run(
+            ['node', 'server/deploy/proof/nginx-browser-negative.mjs'],
+            cwd=ROOT,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(
+            result.returncode, 0, 'Browser negative proof failed; transient credentials suppressed'
+        )
         summary = json.loads(result.stdout)
         self.assertTrue(summary['actualChromium'])
         self.assertTrue(summary['serverDerivedSuggestionDisabled'])

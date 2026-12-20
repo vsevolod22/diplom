@@ -4,6 +4,7 @@ An operator-reviewed controller supplies Linux measurements and executes the exi
 broker inside that fixture. Valid evidence is a review candidate, NEVER acceptance.
 See server/broker/proof/EXTERNAL_FIXTURE.md. Stdlib only; no provision/pull/privilege path.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -25,8 +26,19 @@ ROLES = ("client", "broker", "observer", "daemon")
 CASES = ("positive", "exec", "create", "export", "wrong-id", "wrong-context", "ro-only")
 HEX = re.compile(r"[a-f0-9]{64}\Z")
 IDENT = re.compile(r"[a-z][a-z0-9-]{0,31}\Z")
-AUDIT_KEYS = {"correlationId", "time", "subject", "containerId", "context", "operation",
-              "scope", "stage", "decision", "reason", "dispatched"}
+AUDIT_KEYS = {
+    "correlationId",
+    "time",
+    "subject",
+    "containerId",
+    "context",
+    "operation",
+    "scope",
+    "stage",
+    "decision",
+    "reason",
+    "dispatched",
+}
 
 
 class Failure(Exception):
@@ -69,8 +81,9 @@ def decode(data: bytes):
         raise Failure("TOPOLOGY_UNQUALIFIED")
 
     try:
-        return json.loads(data.decode("utf-8", "strict"), object_pairs_hook=pairs,
-                          parse_constant=invalid_constant)
+        return json.loads(
+            data.decode("utf-8", "strict"), object_pairs_hook=pairs, parse_constant=invalid_constant
+        )
     except (ValueError, UnicodeError, RecursionError):
         raise Failure("TOPOLOGY_UNQUALIFIED") from None
 
@@ -91,15 +104,33 @@ def enrollment(path: Path, authorization: str):
     private_path(path, "file")
     with path.open("rb") as source:
         value = decode(source.read(MAX_BYTES + 1))
-    require(exact(value, ("schema", "fixture", "ownerUid", "controllerSocket", "controllerDigest",
-                          "resources", "containerA", "containerB", "context")))
+    require(
+        exact(
+            value,
+            (
+                "schema",
+                "fixture",
+                "ownerUid",
+                "controllerSocket",
+                "controllerDigest",
+                "resources",
+                "containerA",
+                "containerB",
+                "context",
+            ),
+        )
+    )
     require(value["schema"] == "owned-broker-fixture-v1")
     require(identifier(value["fixture"]) and authorization == value["fixture"])
     require(integer(value["ownerUid"]) and value["ownerUid"] == os.getuid())
     require(hex_id(value["controllerDigest"]))
     require(isinstance(value["controllerSocket"], str) and len(value["controllerSocket"]) <= 100)
     require(hex_id(value["containerA"]) and hex_id(value["containerB"]))
-    require(value["containerA"] != value["containerB"] and identifier(value["context"]) and value["context"] != "unregistered")
+    require(
+        value["containerA"] != value["containerB"]
+        and identifier(value["context"])
+        and value["context"] != "unregistered"
+    )
     resources = value["resources"]
     require(isinstance(resources, list) and 6 <= len(resources) <= 16)
     require(all(hex_id(item) for item in resources) and len(set(resources)) == len(resources))
@@ -113,6 +144,7 @@ class Controller:
     No HTTP/Docker API, commands, URLs, shell, ambient Docker env or fallback. The
     controller is a trusted operator dependency, not an untrusted client's assertions.
     """
+
     def __init__(self, enrolled, deadline):
         self.enrolled = enrolled
         self.path = Path(enrolled["controllerSocket"])
@@ -134,8 +166,13 @@ class Controller:
                 remaining = end - time.monotonic()
                 require(remaining > 0, "PROOF_DEADLINE")
                 connection.settimeout(remaining)
-                message = {"schema": "brokerproof-control-v1", "fixture": self.enrolled["fixture"],
-                           "challenge": challenge, "action": action, **payload}
+                message = {
+                    "schema": "brokerproof-control-v1",
+                    "fixture": self.enrolled["fixture"],
+                    "challenge": challenge,
+                    "action": action,
+                    **payload,
+                }
                 connection.sendall(json.dumps(message, separators=(",", ":")).encode() + b"\n")
                 response = bytearray()
                 while True:
@@ -153,7 +190,9 @@ class Controller:
             require(result["fixture"] == self.enrolled["fixture"] and result["challenge"] == challenge)
             evidence = result["evidence"]
             if exact(evidence, ("error",)):
-                require(evidence["error"] in ("DOCKER_ENGINE_UNAVAILABLE", "TOPOLOGY_UNQUALIFIED", "PROOF_FAILED"))
+                require(
+                    evidence["error"] in ("DOCKER_ENGINE_UNAVAILABLE", "TOPOLOGY_UNQUALIFIED", "PROOF_FAILED")
+                )
                 raise Failure(evidence["error"])
             return evidence
         except (socket.timeout, TimeoutError):
@@ -163,8 +202,23 @@ class Controller:
 
 
 def qualify(e, enrolled):
-    require(exact(e, ("backend", "controllerDigest", "resources", "processes", "mounts", "access",
-                      "engine", "budget", "hostSocketMounts", "hostNamespaceJoins")))
+    require(
+        exact(
+            e,
+            (
+                "backend",
+                "controllerDigest",
+                "resources",
+                "processes",
+                "mounts",
+                "access",
+                "engine",
+                "budget",
+                "hostSocketMounts",
+                "hostNamespaceJoins",
+            ),
+        )
+    )
     require(e["backend"] == "real-engine" and e["controllerDigest"] == enrolled["controllerDigest"])
     require(e["resources"] == enrolled["resources"])
     require(e["hostSocketMounts"] == [] and e["hostNamespaceJoins"] == [])
@@ -185,10 +239,12 @@ def qualify(e, enrolled):
     # Resource handles represent measured mount device/inode identities, not path names.
     mounts = e["mounts"]
     require(exact(mounts, ROLES))
-    expected = {"client": {"ingress", "caller-credential"},
-                "broker": {"ingress", "engine-tap"},
-                "observer": {"engine-tap", "engine", "daemon-control"},
-                "daemon": {"engine", "daemon-data"}}
+    expected = {
+        "client": {"ingress", "caller-credential"},
+        "broker": {"ingress", "engine-tap"},
+        "observer": {"engine-tap", "engine", "daemon-control"},
+        "daemon": {"engine", "daemon-data"},
+    }
     identities = {}
     for role in ROLES:
         require(isinstance(mounts[role], list) and len(mounts[role]) == len(expected[role]))
@@ -197,7 +253,10 @@ def qualify(e, enrolled):
             require(exact(mount, ("kind", "resource", "device", "inode", "mode", "uid")))
             require(mount["resource"] in enrolled["resources"])
             require(integer(mount["device"]) and integer(mount["inode"], 1))
-            require(mount["mode"] == ("0700" if mount["kind"] == "daemon-data" else "0600") and integer(mount["uid"], 1))
+            require(
+                mount["mode"] == ("0700" if mount["kind"] == "daemon-data" else "0600")
+                and integer(mount["uid"], 1)
+            )
             identity = (mount["resource"], mount["device"], mount["inode"], mount["uid"])
             require(mount["kind"] not in identities or identities[mount["kind"]] == identity)
             identities[mount["kind"]] = identity
@@ -205,9 +264,14 @@ def qualify(e, enrolled):
     require(len({v[1:3] for v in identities.values()}) == len(identities))
     access = e["access"]
     require(isinstance(access, list) and len(access) == 6)
-    expected_access = {"ingress": "connected", "engine": "inaccessible",
-                       "engine-tap": "inaccessible", "daemon-data": "inaccessible",
-                       "daemon-control": "inaccessible", "controller": "inaccessible"}
+    expected_access = {
+        "ingress": "connected",
+        "engine": "inaccessible",
+        "engine-tap": "inaccessible",
+        "daemon-data": "inaccessible",
+        "daemon-control": "inaccessible",
+        "controller": "inaccessible",
+    }
     require({a.get("kind") for a in access if isinstance(a, dict)} == set(expected_access))
     for item in access:
         require(exact(item, ("kind", "asRole", "errno", "result")))
@@ -226,15 +290,46 @@ def qualify(e, enrolled):
 
 
 def snapshot_hash(snapshot, enrolled):
-    require(exact(snapshot, ("schemaVersion", "containerId", "context", "observedAt", "coverage", "facts", "hash")), "PROOF_FAILED")
-    require(snapshot["schemaVersion"] == "inspect-snapshot-v1" and snapshot["containerId"] == enrolled["containerA"], "PROOF_FAILED")
+    require(
+        exact(
+            snapshot, ("schemaVersion", "containerId", "context", "observedAt", "coverage", "facts", "hash")
+        ),
+        "PROOF_FAILED",
+    )
+    require(
+        snapshot["schemaVersion"] == "inspect-snapshot-v1"
+        and snapshot["containerId"] == enrolled["containerA"],
+        "PROOF_FAILED",
+    )
     context = snapshot["context"]
     require(exact(context, ("id", "version")), "PROOF_FAILED")
     require(isinstance(context["id"], str) and context["id"] == enrolled["context"], "PROOF_FAILED")
     require(integer(context["version"], 1) and context["version"] == 1, "PROOF_FAILED")
     require(snapshot["coverage"] == "runtime-config-inspect" and hex_id(snapshot["hash"]), "PROOF_FAILED")
-    require(isinstance(snapshot["observedAt"], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", snapshot["observedAt"]) is not None, "PROOF_FAILED")
-    require(exact(snapshot["facts"], ("configuredUser", "privileged", "readonlyRootfs", "capAdd", "capDrop", "security", "namespaces", "mounts", "ports", "resources")), "PROOF_FAILED")
+    require(
+        isinstance(snapshot["observedAt"], str)
+        and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", snapshot["observedAt"]) is not None,
+        "PROOF_FAILED",
+    )
+    require(
+        exact(
+            snapshot["facts"],
+            (
+                "configuredUser",
+                "privileged",
+                "readonlyRootfs",
+                "capAdd",
+                "capDrop",
+                "security",
+                "namespaces",
+                "mounts",
+                "ports",
+                "resources",
+            ),
+        ),
+        "PROOF_FAILED",
+    )
+
     # Hash language is constrained to ASCII strings + safe integers, matching JS canonical
     # serialization without Python/JS floating-point or UTF-16 sorting ambiguities.
     def canonical(value):
@@ -248,22 +343,43 @@ def snapshot_hash(snapshot, enrolled):
         require(isinstance(value, dict), "PROOF_FAILED")
         require(all(isinstance(k, str) and k.isascii() for k in value), "PROOF_FAILED")
         return "{" + ",".join(canonical(k) + ":" + canonical(value[k]) for k in sorted(value)) + "}"
+
     envelope = {k: v for k, v in snapshot.items() if k != "hash"}
     encoded = canonical(envelope).encode()
-    require(len(encoded) <= 32_768 and hashlib.sha256(encoded).hexdigest() == snapshot["hash"], "PROOF_FAILED")
+    require(
+        len(encoded) <= 32_768 and hashlib.sha256(encoded).hexdigest() == snapshot["hash"], "PROOF_FAILED"
+    )
     facts = snapshot["facts"]
     require(facts["configuredUser"] in ("root", "non-root", "unknown"), "PROOF_FAILED")
     require(type(facts["privileged"]) is bool and type(facts["readonlyRootfs"]) is bool, "PROOF_FAILED")
-    caps = set("CHOWN DAC_OVERRIDE DAC_READ_SEARCH FOWNER FSETID KILL SETGID SETUID SETPCAP LINUX_IMMUTABLE NET_BIND_SERVICE NET_BROADCAST NET_ADMIN NET_RAW IPC_LOCK IPC_OWNER SYS_MODULE SYS_RAWIO SYS_CHROOT SYS_PTRACE SYS_PACCT SYS_ADMIN SYS_BOOT SYS_NICE SYS_RESOURCE SYS_TIME SYS_TTY_CONFIG MKNOD LEASE AUDIT_WRITE AUDIT_CONTROL SETFCAP MAC_OVERRIDE MAC_ADMIN SYSLOG WAKE_ALARM BLOCK_SUSPEND AUDIT_READ PERFMON BPF CHECKPOINT_RESTORE ALL unknown".split())
+    caps = set(
+        "CHOWN DAC_OVERRIDE DAC_READ_SEARCH FOWNER FSETID KILL SETGID SETUID SETPCAP LINUX_IMMUTABLE NET_BIND_SERVICE NET_BROADCAST NET_ADMIN NET_RAW IPC_LOCK IPC_OWNER SYS_MODULE SYS_RAWIO SYS_CHROOT SYS_PTRACE SYS_PACCT SYS_ADMIN SYS_BOOT SYS_NICE SYS_RESOURCE SYS_TIME SYS_TTY_CONFIG MKNOD LEASE AUDIT_WRITE AUDIT_CONTROL SETFCAP MAC_OVERRIDE MAC_ADMIN SYSLOG WAKE_ALARM BLOCK_SUSPEND AUDIT_READ PERFMON BPF CHECKPOINT_RESTORE ALL unknown".split()
+    )
     for key in ("capAdd", "capDrop"):
         value = facts[key]
-        require(value == "unknown" or (isinstance(value, list) and len(value) <= 64 and all(isinstance(v, str) and v in caps for v in value)), "PROOF_FAILED")
+        require(
+            value == "unknown"
+            or (
+                isinstance(value, list)
+                and len(value) <= 64
+                and all(isinstance(v, str) and v in caps for v in value)
+            ),
+            "PROOF_FAILED",
+        )
     require(exact(facts["security"], ("seccomp", "apparmor")), "PROOF_FAILED")
-    require(all(v in ("default", "custom", "unconfined", "unknown") for v in facts["security"].values()), "PROOF_FAILED")
+    require(
+        all(v in ("default", "custom", "unconfined", "unknown") for v in facts["security"].values()),
+        "PROOF_FAILED",
+    )
     require(exact(facts["namespaces"], ("network", "pid", "ipc", "user")), "PROOF_FAILED")
-    require(all(v in ("private", "host", "shared-container", "unknown") for v in facts["namespaces"].values()), "PROOF_FAILED")
+    require(
+        all(v in ("private", "host", "shared-container", "unknown") for v in facts["namespaces"].values()),
+        "PROOF_FAILED",
+    )
     require(facts["namespaces"]["user"] in ("host", "unknown"), "PROOF_FAILED")
-    require(exact(facts["resources"], ("memory", "nanoCpus", "pids", "cpuQuota", "cpuPeriod")), "PROOF_FAILED")
+    require(
+        exact(facts["resources"], ("memory", "nanoCpus", "pids", "cpuQuota", "cpuPeriod")), "PROOF_FAILED"
+    )
     require(all(v == "unknown" or integer(v) for v in facts["resources"].values()), "PROOF_FAILED")
     mounts = facts["mounts"]
     require(exact(mounts, ("groups", "socketPresent")), "PROOF_FAILED")
@@ -273,7 +389,9 @@ def snapshot_hash(snapshot, enrolled):
     if isinstance(groups, list):
         for group in groups:
             require(exact(group, ("type", "readOnly", "count")), "PROOF_FAILED")
-            require(group["type"] in ("bind", "volume", "tmpfs", "npipe", "cluster", "unknown"), "PROOF_FAILED")
+            require(
+                group["type"] in ("bind", "volume", "tmpfs", "npipe", "cluster", "unknown"), "PROOF_FAILED"
+            )
             require(type(group["readOnly"]) is bool or group["readOnly"] == "unknown", "PROOF_FAILED")
             require(integer(group["count"], 1) and group["count"] <= 256, "PROOF_FAILED")
         require(sum(g["count"] for g in groups) <= 256, "PROOF_FAILED")
@@ -282,36 +400,74 @@ def snapshot_hash(snapshot, enrolled):
     if isinstance(ports, list):
         for port in ports:
             require(exact(port, ("port", "protocol", "published")), "PROOF_FAILED")
-            require(integer(port["port"], 1) and port["port"] <= 65535 and port["protocol"] in ("tcp", "udp", "sctp") and type(port["published"]) is bool, "PROOF_FAILED")
+            require(
+                integer(port["port"], 1)
+                and port["port"] <= 65535
+                and port["protocol"] in ("tcp", "udp", "sctp")
+                and type(port["published"]) is bool,
+                "PROOF_FAILED",
+            )
 
 
 def client_request(name, enrolled):
     target = "/v1/contexts/" + enrolled["context"] + "/containers/" + enrolled["containerA"] + "/inspect"
     engine = "/v1.47/containers/" + enrolled["containerA"]
-    methods_paths = {"positive": ("GET", target), "exec": ("POST", engine + "/exec"),
-                     "create": ("POST", "/v1.47/containers/create"), "export": ("GET", engine + "/export"),
-                     "wrong-id": ("GET", target.replace(enrolled["containerA"], enrolled["containerB"])),
-                     "wrong-context": ("GET", target.replace("/contexts/" + enrolled["context"] + "/", "/contexts/unregistered/")),
-                     "ro-only": ("GET", target)}
+    methods_paths = {
+        "positive": ("GET", target),
+        "exec": ("POST", engine + "/exec"),
+        "create": ("POST", "/v1.47/containers/create"),
+        "export": ("GET", engine + "/export"),
+        "wrong-id": ("GET", target.replace(enrolled["containerA"], enrolled["containerB"])),
+        "wrong-context": (
+            "GET",
+            target.replace("/contexts/" + enrolled["context"] + "/", "/contexts/unregistered/"),
+        ),
+        "ro-only": ("GET", target),
+    }
     method, path = methods_paths[name]
-    return {"method": method, "path": path, "brokerMode": "ro-only-no-permit" if name == "ro-only" else "disposable"}
+    return {
+        "method": method,
+        "path": path,
+        "brokerMode": "ro-only-no-permit" if name == "ro-only" else "disposable",
+    }
 
 
 def verify_run(e, enrolled):
     require(exact(e, ("cases", "caller", "defaultOff", "topology")), "PROOF_FAILED")
-    require(e["defaultOff"] == {"stdout": "inspect_broker_disabled\n", "listeners": 0} and integer(e["defaultOff"]["listeners"]), "PROOF_FAILED")
+    require(
+        e["defaultOff"] == {"stdout": "inspect_broker_disabled\n", "listeners": 0}
+        and integer(e["defaultOff"]["listeners"]),
+        "PROOF_FAILED",
+    )
     require(exact(e["caller"], ("digest", "bytes", "grant", "consent", "subject")), "PROOF_FAILED")
-    require(hex_id(e["caller"]["digest"]) and integer(e["caller"]["bytes"], 1) and e["caller"]["bytes"] == 32, "PROOF_FAILED")
-    require(e["caller"]["grant"] == "grant-a" and e["caller"]["consent"] == "consent-a" and e["caller"]["subject"] == "subject-a", "PROOF_FAILED")
+    require(
+        hex_id(e["caller"]["digest"]) and integer(e["caller"]["bytes"], 1) and e["caller"]["bytes"] == 32,
+        "PROOF_FAILED",
+    )
+    require(
+        e["caller"]["grant"] == "grant-a"
+        and e["caller"]["consent"] == "consent-a"
+        and e["caller"]["subject"] == "subject-a",
+        "PROOF_FAILED",
+    )
     cases = e["cases"]
     require(isinstance(cases, list) and len(cases) == len(CASES), "PROOF_FAILED")
     correlations = set()
     previous = None
     for name, case in zip(CASES, cases):
-        require(exact(case, ("name", "clientRequest", "response", "before", "after", "requests", "audit")), "PROOF_FAILED")
-        require(case["name"] == name and case["clientRequest"] == client_request(name, enrolled), "PROOF_FAILED")
+        require(
+            exact(case, ("name", "clientRequest", "response", "before", "after", "requests", "audit")),
+            "PROOF_FAILED",
+        )
+        require(
+            case["name"] == name and case["clientRequest"] == client_request(name, enrolled), "PROOF_FAILED"
+        )
         for counts in (case["before"], case["after"]):
-            require(exact(counts, ("adapter", "received", "forwarded")) and all(integer(v) for v in counts.values()), "PROOF_FAILED")
+            require(
+                exact(counts, ("adapter", "received", "forwarded"))
+                and all(integer(v) for v in counts.values()),
+                "PROOF_FAILED",
+            )
         require(previous is None or case["before"] == previous, "PROOF_FAILED")
         previous = case["after"]
         delta = 1 if name == "positive" else 0
@@ -322,12 +478,23 @@ def verify_run(e, enrolled):
         raw_reject = isinstance(response, dict) and response.get("status") == "ingress_rejected"
         if raw_reject:
             require(name in ("exec", "create", "export"), "PROOF_FAILED")
-            require(exact(response, ("status", "wireBytes", "closed", "handleCalls", "denialCallbacks", "auditCorrelations")), "PROOF_FAILED")
-            require(integer(response["wireBytes"]) and response["wireBytes"] == 0 and response["closed"] is True, "PROOF_FAILED")
+            require(
+                exact(
+                    response,
+                    ("status", "wireBytes", "closed", "handleCalls", "denialCallbacks", "auditCorrelations"),
+                ),
+                "PROOF_FAILED",
+            )
+            require(
+                integer(response["wireBytes"]) and response["wireBytes"] == 0 and response["closed"] is True,
+                "PROOF_FAILED",
+            )
             require(integer(response["handleCalls"]) and response["handleCalls"] == 0, "PROOF_FAILED")
             # Current complete-frame raw guard and request callback each call deny().
             # Each actual deny gets its own UUID; never deduplicate or fabricate a reply.
-            require(integer(response["denialCallbacks"], 1) and response["denialCallbacks"] == 2, "PROOF_FAILED")
+            require(
+                integer(response["denialCallbacks"], 1) and response["denialCallbacks"] == 2, "PROOF_FAILED"
+            )
         else:
             require(exact(response, ("status", "snapshot") if delta else ("status",)), "PROOF_FAILED")
             require(response["status"] == ("checked" if delta else "not_authorized"), "PROOF_FAILED")
@@ -336,39 +503,95 @@ def verify_run(e, enrolled):
         audit = case["audit"]
         require(isinstance(audit, list) and len(audit) == (2 if delta or raw_reject else 1), "PROOF_FAILED")
         if raw_reject:
-            require(isinstance(response["auditCorrelations"], list) and
-                    response["auditCorrelations"] == [r.get("correlationId") if isinstance(r, dict) else None for r in audit], "PROOF_FAILED")
+            require(
+                isinstance(response["auditCorrelations"], list)
+                and response["auditCorrelations"]
+                == [r.get("correlationId") if isinstance(r, dict) else None for r in audit],
+                "PROOF_FAILED",
+            )
         correlation = None
         case_correlations = set()
         for index, record in enumerate(audit):
             require(exact(record, AUDIT_KEYS), "PROOF_FAILED")
-            require(isinstance(record["correlationId"], str) and re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}", record["correlationId"]) is not None, "PROOF_FAILED")
-            require(isinstance(record["time"], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", record["time"]) is not None, "PROOF_FAILED")
+            require(
+                isinstance(record["correlationId"], str)
+                and re.fullmatch(
+                    r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}",
+                    record["correlationId"],
+                )
+                is not None,
+                "PROOF_FAILED",
+            )
+            require(
+                isinstance(record["time"], str)
+                and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", record["time"]) is not None,
+                "PROOF_FAILED",
+            )
             require(record["correlationId"] not in correlations, "PROOF_FAILED")
             if raw_reject:
                 require(record["correlationId"] not in case_correlations, "PROOF_FAILED")
-                require(record["subject"] == "anonymous" and record["containerId"] == "invalid" and record["context"] == "invalid", "PROOF_FAILED")
+                require(
+                    record["subject"] == "anonymous"
+                    and record["containerId"] == "invalid"
+                    and record["context"] == "invalid",
+                    "PROOF_FAILED",
+                )
             else:
                 require(correlation is None or record["correlationId"] == correlation, "PROOF_FAILED")
             correlation = record["correlationId"]
             case_correlations.add(correlation)
-            require(record["operation"] == "inspect" and record["scope"] == "container:inspect", "PROOF_FAILED")
-            require(record["subject"] in ("anonymous", "subject-a") and record["containerId"] in ("invalid", enrolled["containerA"]) and record["context"] in ("invalid", enrolled["context"]), "PROOF_FAILED")
-            require(record["stage"] == ("publication" if delta and index == 1 else "admission"), "PROOF_FAILED")
-            require(type(record["dispatched"]) is bool and record["dispatched"] == (delta == 1 and index == 1), "PROOF_FAILED")
-            require(record["decision"] == (("allowed" if index == 0 else "checked") if delta else "not_authorized"), "PROOF_FAILED")
-            reason = "allowed" if delta else "disabled" if name == "ro-only" else "authorization" if name.startswith("wrong-") else "invalid_request"
+            require(
+                record["operation"] == "inspect" and record["scope"] == "container:inspect", "PROOF_FAILED"
+            )
+            require(
+                record["subject"] in ("anonymous", "subject-a")
+                and record["containerId"] in ("invalid", enrolled["containerA"])
+                and record["context"] in ("invalid", enrolled["context"]),
+                "PROOF_FAILED",
+            )
+            require(
+                record["stage"] == ("publication" if delta and index == 1 else "admission"), "PROOF_FAILED"
+            )
+            require(
+                type(record["dispatched"]) is bool and record["dispatched"] == (delta == 1 and index == 1),
+                "PROOF_FAILED",
+            )
+            require(
+                record["decision"]
+                == (("allowed" if index == 0 else "checked") if delta else "not_authorized"),
+                "PROOF_FAILED",
+            )
+            reason = (
+                "allowed"
+                if delta
+                else "disabled"
+                if name == "ro-only"
+                else "authorization"
+                if name.startswith("wrong-")
+                else "invalid_request"
+            )
             require(record["reason"] == reason and len(json.dumps(record)) <= 1024, "PROOF_FAILED")
             if delta:
-                require(record["subject"] == "subject-a" and record["containerId"] == enrolled["containerA"] and record["context"] == enrolled["context"], "PROOF_FAILED")
+                require(
+                    record["subject"] == "subject-a"
+                    and record["containerId"] == enrolled["containerA"]
+                    and record["context"] == enrolled["context"],
+                    "PROOF_FAILED",
+                )
         correlations.update(case_correlations)
     qualify(e["topology"], enrolled)
 
 
 def run(path=None, authorization=None, controller_factory=Controller):
     start = time.monotonic()
-    result = {"status": "TOPOLOGY_UNQUALIFIED", "passed": False, "realProofAccepted": False,
-              "productionEnabled": False, "evidenceKind": "none", "cleanup": "not-requested"}
+    result = {
+        "status": "TOPOLOGY_UNQUALIFIED",
+        "passed": False,
+        "realProofAccepted": False,
+        "productionEnabled": False,
+        "evidenceKind": "none",
+        "cleanup": "not-requested",
+    }
     controller = None
     owned = None
     started = False
@@ -381,18 +604,41 @@ def run(path=None, authorization=None, controller_factory=Controller):
         topology = controller.call("qualify", challenge)
         qualify(topology, owned)
         started = True
-        evidence = controller.call("run", challenge, resources=owned["resources"], cases=list(CASES),
-                                   containerA=owned["containerA"], containerB=owned["containerB"],
-                                   context=owned["context"], apiVersion="1.47")
+        evidence = controller.call(
+            "run",
+            challenge,
+            resources=owned["resources"],
+            cases=list(CASES),
+            containerA=owned["containerA"],
+            containerB=owned["containerB"],
+            context=owned["context"],
+            apiVersion="1.47",
+        )
         verify_run(evidence, owned)
         require(evidence["topology"] == topology, "TOPOLOGY_UNQUALIFIED")
-        result.update(status="EVIDENCE_CANDIDATE", evidenceKind="operator-fixture-candidate",
-                      fixture=owned["fixture"], controllerDigest=owned["controllerDigest"],
-                      challenge=challenge,
-                      topologyDigest=hashlib.sha256(json.dumps(topology, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
-                      snapshotHash=evidence["cases"][0]["response"]["snapshot"]["hash"],
-                      counters=[{"case": c["name"], "clientRequest": c["clientRequest"], "before": c["before"], "after": c["after"],
-                                 "requests": c["requests"], "response": c["response"], "audit": c["audit"]} for c in evidence["cases"]])
+        result.update(
+            status="EVIDENCE_CANDIDATE",
+            evidenceKind="operator-fixture-candidate",
+            fixture=owned["fixture"],
+            controllerDigest=owned["controllerDigest"],
+            challenge=challenge,
+            topologyDigest=hashlib.sha256(
+                json.dumps(topology, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest(),
+            snapshotHash=evidence["cases"][0]["response"]["snapshot"]["hash"],
+            counters=[
+                {
+                    "case": c["name"],
+                    "clientRequest": c["clientRequest"],
+                    "before": c["before"],
+                    "after": c["after"],
+                    "requests": c["requests"],
+                    "response": c["response"],
+                    "audit": c["audit"],
+                }
+                for c in evidence["cases"]
+            ],
+        )
     except Failure as error:
         result["status"] = error.status
     except (OSError, ValueError, TypeError, KeyError, RecursionError):

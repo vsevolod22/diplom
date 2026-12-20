@@ -1,21 +1,18 @@
 import { useCallback } from 'react';
-import { useWorkspacePreference } from '@/shared/hooks/useWorkspacePreference';
 import {
   EMPTY_SCAN_FAVORITES,
   SCAN_FAVORITES_LIMIT,
-  SCAN_FAVORITES_PREFERENCE_KEY,
-  parseScanFavorites,
   removeScanFavorite,
   toggleScanFavorite,
   type ScanFavorite,
 } from './scanFavorites';
-
-const parseLiveFavorites = (raw: unknown) => parseScanFavorites(raw, false);
-const parseDemoFavorites = (raw: unknown) => parseScanFavorites(raw, true);
+import { useFavoritePreferences } from './useFavoritePreferences';
 
 export type ScanFavoritesState = {
   favorites: readonly ScanFavorite[];
   atLimit: boolean;
+  persistenceFailed: boolean;
+  retryPersistence: () => void;
   isFavorite: (id: string) => boolean;
   toggle: (favorite: ScanFavorite) => void;
   remove: (favorite: ScanFavorite) => void;
@@ -23,27 +20,18 @@ export type ScanFavoritesState = {
 };
 
 export function useScanFavorites(demo: boolean): ScanFavoritesState {
-  const [favorites, setFavorites] = useWorkspacePreference<readonly ScanFavorite[]>(
-    SCAN_FAVORITES_PREFERENCE_KEY,
-    demo,
-    EMPTY_SCAN_FAVORITES,
-    demo ? parseDemoFavorites : parseLiveFavorites,
-  );
+  const [favorites, setFavorites, persistence] = useFavoritePreferences(demo);
 
   const toggle = useCallback(
     (favorite: ScanFavorite) => {
-      setFavorites((previous: readonly ScanFavorite[]) =>
-        toggleScanFavorite(previous, favorite, demo),
-      );
+      setFavorites((previous: readonly ScanFavorite[]) => toggleScanFavorite(previous, favorite, demo));
     },
     [demo, setFavorites],
   );
 
   const remove = useCallback(
     (favorite: ScanFavorite) => {
-      setFavorites((previous: readonly ScanFavorite[]) =>
-        removeScanFavorite(previous, favorite.id),
-      );
+      setFavorites((previous: readonly ScanFavorite[]) => removeScanFavorite(previous, favorite.id));
     },
     [setFavorites],
   );
@@ -60,6 +48,8 @@ export function useScanFavorites(demo: boolean): ScanFavoritesState {
   return {
     favorites,
     atLimit: favorites.length >= SCAN_FAVORITES_LIMIT,
+    persistenceFailed: persistence.failed,
+    retryPersistence: persistence.retry,
     isFavorite,
     toggle,
     remove,

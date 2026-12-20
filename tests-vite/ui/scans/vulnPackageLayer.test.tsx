@@ -26,10 +26,8 @@ const historicalFinding: VulnFinding = {
   fixedVersion: null,
 };
 
-function packageLayer() {
-  const summary = screen.getByText('Слой пакета', { selector: 'summary' });
-  const details = summary.closest('details')!;
-  return { summary, details, status: within(details).getByText(unavailable) };
+function openFindingDetails() {
+  return screen.getByRole('button', { name: 'Подробности находки' });
 }
 
 afterEach(() => {
@@ -40,39 +38,64 @@ afterEach(() => {
 it('discloses the missing layer on a historical finding without requesting data', async () => {
   const user = userEvent.setup();
   const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
-  render(<ul><VulnAdvisoryCard finding={historicalFinding} /></ul>);
+  render(
+    <ul>
+      <VulnAdvisoryCard finding={historicalFinding} />
+    </ul>,
+  );
 
-  const { summary, details, status } = packageLayer();
-  expect(details).not.toHaveAttribute('open');
-  expect(status).not.toBeVisible();
-  await user.click(summary);
-  expect(status).toBeVisible();
-  expect(details).toHaveTextContent(unavailable);
-  await user.click(summary);
-  expect(status).not.toBeVisible();
+  expect(screen.queryByText(unavailable)).not.toBeInTheDocument();
+  await user.click(openFindingDetails());
+  const dialog = screen.getByRole('dialog', { name: /Подробности находки/ });
+  expect(within(dialog).getByText('Слой пакета', { selector: 'h4' })).toBeVisible();
+  expect(within(dialog).getByText(unavailable)).toBeVisible();
+  await user.click(within(dialog).getByRole('button', { name: 'Закрыть подробности' }));
+  expect(screen.queryByText(unavailable)).not.toBeInTheDocument();
   expect(fetch).not.toHaveBeenCalled();
 });
 
 it('does not infer the layer from a bound archive and a confirmed SBOM dependency path', async () => {
   const user = userEvent.setup();
   const raw = publicRaw();
-  raw.Results = [{
-    Class: 'os-pkgs', Type: 'debian', Target: 'debian inventory',
-    Packages: [{ Name: 'libc6', Version: '2.36-9' }],
-    Vulnerabilities: [{
-      VulnerabilityID: 'CVE-2026-1234', PkgName: 'libc6', InstalledVersion: '2.36-9', Severity: 'HIGH',
-    }],
-  }];
+  raw.Results = [
+    {
+      Class: 'os-pkgs',
+      Type: 'debian',
+      Target: 'debian inventory',
+      Packages: [{ Name: 'libc6', Version: '2.36-9' }],
+      Vulnerabilities: [
+        {
+          VulnerabilityID: 'CVE-2026-1234',
+          PkgName: 'libc6',
+          InstalledVersion: '2.36-9',
+          Severity: 'HIGH',
+        },
+      ],
+    },
+  ];
   const [{ findingId, cveId, ecosystem, packageName, installedVersion, severity, fixedVersion }] =
     parseVulnFindings(raw, publicImage, 'linux/amd64', publicBinding);
-  const finding: VulnFinding = { findingId, cveId, ecosystem, packageName, installedVersion, severity, fixedVersion };
+  const finding: VulnFinding = {
+    findingId,
+    cveId,
+    ecosystem,
+    packageName,
+    installedVersion,
+    severity,
+    fixedVersion,
+  };
   const bom = publicBom();
-  const sbom = parseImageSbom({
-    ...bom,
-    metadata: { component: { ...bom.metadata.component, 'bom-ref': 'image' } },
-    components: [{ ...(bom.components[0] as object), 'bom-ref': 'libc6' }, bom.components[1]],
-    dependencies: [{ ref: 'image', dependsOn: ['libc6'] }],
-  }, publicImage, 'linux/amd64', publicBinding);
+  const sbom = parseImageSbom(
+    {
+      ...bom,
+      metadata: { component: { ...bom.metadata.component, 'bom-ref': 'image' } },
+      components: [{ ...(bom.components[0] as object), 'bom-ref': 'libc6' }, bom.components[1]],
+      dependencies: [{ ref: 'image', dependsOn: ['libc6'] }],
+    },
+    publicImage,
+    'linux/amd64',
+    publicBinding,
+  );
   expect(sbom.dependencyGraph).toEqual({ version: 1, edges: [[-1, 0]] });
   const scanId = 'synthetic-package-layer';
   const graph = parseScanDependencies(
@@ -91,25 +114,39 @@ it('does not infer the layer from a bound archive and a confirmed SBOM dependenc
   const client = new QueryClient();
   const view = render(
     <QueryClientProvider client={client}>
-      <ul><VulnAdvisoryCard finding={finding} dependencySource={{
-        status: { scanId, state: 'completed', imageReference: publicImage, platform: sbom.platform, digest: publicBinding.receipt.digest },
-        read,
-        queryKey: ['package-layer-test', scanId],
-        isCurrent: () => true,
-      }} /></ul>
+      <ul>
+        <VulnAdvisoryCard
+          finding={finding}
+          dependencySource={{
+            status: {
+              scanId,
+              state: 'completed',
+              imageReference: publicImage,
+              platform: sbom.platform,
+              digest: publicBinding.receipt.digest,
+            },
+            read,
+            queryKey: ['package-layer-test', scanId],
+            isCurrent: () => true,
+          }}
+        />
+      </ul>
     </QueryClientProvider>,
   );
   try {
-    const { summary, details, status } = packageLayer();
-    await user.click(summary);
-    expect(status).toBeVisible();
+    await user.click(openFindingDetails());
+    const dialog = screen.getByRole('dialog', { name: /Подробности находки/ });
+    expect(within(dialog).getByText(unavailable)).toBeVisible();
     expect(read).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Закрыть подробности' }));
 
     await user.click(screen.getByRole('button', { name: /^Путь зависимости:/ }));
     expect(await screen.findByRole('list', { name: 'Подтверждённый путь зависимостей' })).toBeVisible();
-    expect(status).toBeVisible();
+    await user.click(openFindingDetails());
+    const reopened = screen.getByRole('dialog', { name: /Подробности находки/ });
+    expect(within(reopened).getByText(unavailable)).toBeVisible();
     for (const id of [...publicBinding.receipt.layerDigests, ...publicBinding.receipt.diffIds]) {
-      expect(details).not.toHaveTextContent(id);
+      expect(reopened).not.toHaveTextContent(id);
     }
   } finally {
     view.unmount();

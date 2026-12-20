@@ -1,9 +1,9 @@
 .report-preferences {
   margin-top: 16px;
   padding-top: 16px;
+  padding-bottom: 20px;
   border-top: 1px solid #51505d;
 }
-
 
 .report-preferences select {
   width: 100%;
@@ -34,6 +34,22 @@
 .report-preferences__disclosure {
   overflow-wrap: anywhere;
   font-size: 13px;
+}
+
+.report-preferences__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-block: 4px 8px;
+}
+
+.report-preferences__links a {
+  font-size: 13px;
+  color: #d5fb57;
+}
+
+html[data-theme='light'] .report-preferences__links a {
+  color: var(--ui-accent);
 }
 
 /* Light theme: only under html[data-theme="light"], dark defaults stay intact. */

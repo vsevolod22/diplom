@@ -23,6 +23,10 @@ export type FailureReason = 'INVALID_CONFIG' | 'OCI_IDENTITY_REJECTED' | 'CONFIG
 
 // Never carry input, parser messages, or a nested caller error across the module boundary.
 export class ConfigFailure extends Error {
-  constructor(readonly reason: FailureReason) { super(reason); }
+  constructor(readonly reason: FailureReason) {
+    super(reason);
+  }
 }
-export function fail(reason: FailureReason): never { throw new ConfigFailure(reason); }
+export function fail(reason: FailureReason): never {
+  throw new ConfigFailure(reason);
+}

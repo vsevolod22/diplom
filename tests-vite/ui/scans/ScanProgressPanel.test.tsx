@@ -9,10 +9,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 import { ScanProgressPanel } from '@/features/scans/ui/ScanProgressPanel/ScanProgressPanel';
 import { ScanStatusAnnouncement } from '@/features/scans/ui/ScanStatusAnnouncement/ScanStatusAnnouncement';
+import { scanUpdatedAgo } from '@/features/scans/scanProgressPresentation';
+import { ScanUpdatedStatus } from '@/pages/scans/detail/ScanUpdatedStatus/ScanUpdatedStatus';
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
 import { ScanDetailPage } from '@/pages/scans/ScanDetailPage';
 import { ScanListPage } from '@/pages/scans/ScanListPage';
-import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
+import {
+  createAuthorizedScanTransport,
+  ScanAccessError,
+  ScanHttpError,
+} from '@/shared/api/scans/httpScanTransport';
 import {
   parseCurrentStatus,
   type ScanProgress,
@@ -65,6 +71,7 @@ function durableSnapshot(
           },
     ]),
   );
+
   return parseCurrentStatus({
     scanId: id,
     state,
@@ -90,6 +97,7 @@ function expectIndeterminate(scanId = id) {
   expect(group(scanId)).toHaveAttribute('data-progress-source', 'unknown');
   expect(bar(scanId).getAttribute('aria-valuetext')).not.toMatch(/≈\d+%|99%|100%/);
 }
+
 function expectUnresolved(count: number) {
   const outcomes = within(group()).getByRole('list', { name: 'Результаты проверок' });
   expect(outcomes.querySelectorAll('[data-outcome="unknown"]')).toHaveLength(count);
@@ -116,38 +124,43 @@ it.each(['queued', 'running', 'cancelling'] as const)(
     render(<ScanProgressPanel scan={snapshot({ state })} />);
     expect(bar()).not.toHaveAttribute('value');
     expect(group()).toHaveAttribute('data-progress-source', 'unknown');
-    const lifecycle = { queued: 'В очереди', running: 'Проверка продолжается', cancelling: 'Отменяем проверку' };
+    const lifecycle = {
+      queued: 'Ожидает запуска',
+      running: 'Проверка продолжается',
+      cancelling: 'Отменяем проверку',
+    };
     expect(group()).toHaveTextContent(lifecycle[state]);
-    expect(group()).toHaveTextContent('Получены результаты: 0 из 3');
+    expect(group()).toHaveTextContent('Получены исходы: 0 из 3');
     const outcomes = within(group()).getByRole('list', { name: 'Результаты проверок' });
     expect(within(outcomes).getAllByRole('listitem')).toHaveLength(3);
     expect(outcomes.querySelectorAll('[data-outcome="unknown"]')).toHaveLength(3);
-    expect(group()).toHaveTextContent('Оставшееся время пока неизвестно.');
-    expect(group().textContent).not.toMatch(/секунд|минут|≈\d+%|100%/);
+    expect(group().textContent).not.toMatch(/секунд|минут|%|позиция|оставшееся время/i);
   },
 );
 
 it.each(['legacy', 'durable'] as const)(
   'B5 %s count-only updates stay outside live regions while stage/terminal still announce once',
   async (mode) => {
-    const initial = mode === 'durable'
-      ? { ...durableSnapshot(), stage: 'secret' }
-      : snapshot({ stage: 'secret' });
-    const checkpoint = mode === 'durable'
-      ? { ...durableSnapshot({ secret: 'checked' }), stage: 'secret' }
-      : snapshot({ stage: 'secret', perCheck: { secret: checked, sbom: null, vuln: null } });
+    const initial =
+      mode === 'durable' ? { ...durableSnapshot(), stage: 'secret' } : snapshot({ stage: 'secret' });
+    const checkpoint =
+      mode === 'durable'
+        ? { ...durableSnapshot({ secret: 'checked' }), stage: 'secret' }
+        : snapshot({ stage: 'secret', perCheck: { secret: checked, sbom: null, vuln: null } });
     const selected = mode === 'durable' ? 4 : 3;
-    const content = (scan: ScanStatus) => <>
-      <button>Сохранить фокус</button>
-      <ScanProgressPanel scan={scan} />
-      <ScanStatusAnnouncement scan={scan} />
-    </>;
+    const content = (scan: ScanStatus) => (
+      <>
+        <button>Сохранить фокус</button>
+        <ScanProgressPanel scan={scan} />
+        <ScanStatusAnnouncement scan={scan} />
+      </>
+    );
     const view = render(content(initial));
     const focus = screen.getByRole('button', { name: 'Сохранить фокус' });
     focus.focus();
     const scroll = window.scrollY;
     const descriptionId = bar().getAttribute('aria-describedby');
-    const counts = within(group()).getByText(`Получены результаты: 0 из ${selected}. Выполнено проверок: 0.`);
+    const counts = within(group()).getByText(`Получены исходы: 0 из ${selected}. Успешно: 0.`);
     const region = view.container.querySelector<HTMLElement>('.sr-only[aria-live="polite"]')!;
     expect(region).toHaveTextContent('');
     const updates: string[] = [];
@@ -155,21 +168,29 @@ it.each(['legacy', 'durable'] as const)(
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         const element = record.target instanceof Element ? record.target : record.target.parentElement;
-        const live = element?.closest('[aria-live="polite"], [aria-live="assertive"], [role="status"], [role="alert"]');
-        if (live && view.container.contains(live)) updates.push(live.textContent ?? '');
+        const live = element?.closest(
+          '[aria-live="polite"], [aria-live="assertive"], [role="status"], [role="alert"]',
+        );
+
+        if (live && view.container.contains(live)) {
+          updates.push(live.textContent ?? '');
+        }
       }
     });
     observer.observe(view.container, { childList: true, characterData: true, subtree: true });
     try {
       await act(async () => view.rerender(content(checkpoint)));
       expect(counts).toBeVisible();
-      expect(counts).toHaveTextContent(`Получены результаты: 1 из ${selected}. Выполнено проверок: 1.`);
+      expect(counts).toHaveTextContent(`Получены исходы: 1 из ${selected}. Успешно: 1.`);
       expect(updates).toEqual([]);
       expect(counts).not.toHaveAttribute('role');
       expect(counts).not.toHaveAttribute('aria-live');
       expect(bar().getAttribute('aria-describedby')).toBe(descriptionId);
       expect(document.getElementById(descriptionId!)).toContainElement(counts);
-      expect(bar()).toHaveAttribute('aria-valuetext', expect.stringContaining(`Получены результаты: 1 из ${selected}.`));
+      expect(bar()).toHaveAttribute(
+        'aria-valuetext',
+        expect.stringContaining(`Получены исходы: 1 из ${selected}.`),
+      );
       for (const percent of [0, 5, 99, 100]) {
         await act(async () => view.rerender(content({ ...checkpoint, percent })));
       }
@@ -178,10 +199,12 @@ it.each(['legacy', 'durable'] as const)(
       expect(updates).toEqual(['Этап скана: Состав пакетов (SBOM)']);
       await act(async () => view.rerender(content({ ...checkpoint, stage: 'sbom', state: 'partial' })));
       expect(updates).toEqual(['Этап скана: Состав пакетов (SBOM)', 'Итог скана: Частичный результат']);
-      await act(async () => view.rerender(content({ ...checkpoint, stage: 'report', state: 'partial', percent: 100 })));
+      await act(async () =>
+        view.rerender(content({ ...checkpoint, stage: 'report', state: 'partial', percent: 100 })),
+      );
       expect(updates).toEqual(['Этап скана: Состав пакетов (SBOM)', 'Итог скана: Частичный результат']);
       expect(view.container.querySelector('.sr-only[aria-live="polite"]')).toBe(region);
-      expect(within(group()).getByText(`Получены результаты: 1 из ${selected}. Выполнено проверок: 1.`)).toBe(counts);
+      expect(within(group()).getByText(`Получены исходы: 1 из ${selected}. Успешно: 1.`)).toBe(counts);
       expect(counts).toBeVisible();
       expect(screen.queryByRole('progressbar')).toBeNull();
       expect(group()).not.toHaveTextContent('100%');
@@ -198,19 +221,88 @@ it('renders actual decoded active durable outcomes instead of the unpublished pe
   const scan = durableSnapshot({ secret: 'checked', sbom: 'failed' });
   expect(Object.values(scan.perCheck!)).toEqual([null, null, null, null]);
   render(<ScanProgressPanel scan={scan} />);
-  expect(group()).toHaveTextContent('Получены результаты: 2 из 4. Выполнено проверок: 1.');
+  expect(group()).toHaveTextContent('Получены исходы: 2 из 4. Успешно: 1. С ошибкой: 1.');
   expectUnresolved(2);
   expectIndeterminate();
   expect(percentValue()).not.toBe(50);
-  expect(group()).toHaveTextContent('Оставшееся время пока неизвестно.');
   expect(group()).toHaveTextContent('Проверка продолжается');
+});
+
+it('shows one green toast when a check really completes, without repeated polls or claiming report readiness', () => {
+  const showSuccess = vi.spyOn(toast, 'success');
+  const initial = durableSnapshot();
+  const view = render(<ScanProgressPanel scan={initial} />);
+  expect(showSuccess).not.toHaveBeenCalled();
+
+  view.rerender(<ScanProgressPanel scan={durableSnapshot({ secret: 'checked' })} />);
+  expect(showSuccess).toHaveBeenCalledTimes(1);
+  expect(showSuccess).toHaveBeenCalledWith('Этап проверки завершён: Поиск секретов.', {
+    id: `scan-stage:${id}:secret`,
+  });
+  expect(showSuccess.mock.calls[0][0]).not.toMatch(/отчёт готов/i);
+
+  view.rerender(<ScanProgressPanel scan={durableSnapshot({ secret: 'checked' })} />);
+  view.rerender(<ScanProgressPanel scan={{ ...durableSnapshot({ secret: 'checked' }) }} />);
+  expect(showSuccess).toHaveBeenCalledTimes(1);
+
+  view.rerender(<ScanProgressPanel scan={durableSnapshot({ secret: 'checked', sbom: 'checked' })} />);
+  expect(showSuccess).toHaveBeenCalledTimes(2);
+  expect(showSuccess).toHaveBeenLastCalledWith('Этап проверки завершён: Состав пакетов (SBOM).', {
+    id: `scan-stage:${id}:sbom`,
+  });
+});
+
+it('does not toast completed stages from an initial or terminal snapshot', () => {
+  const showSuccess = vi.spyOn(toast, 'success');
+  const view = render(<ScanProgressPanel scan={durableSnapshot({ secret: 'checked' })} />);
+  expect(showSuccess).not.toHaveBeenCalled();
+  view.rerender(<ScanProgressPanel scan={durableSnapshot({ secret: 'checked' }, 'completed')} />);
+  expect(showSuccess).not.toHaveBeenCalled();
+});
+
+it('formats and refreshes relative confirmation time without replacing queue wait information', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-10-01T12:40:01.000Z'));
+  const updatedAt = '2026-10-01T12:35:00.000Z';
+  const view = render(
+    <div>
+      <ScanProgressPanel
+        scan={snapshot({ state: 'queued', createdAt: '2026-10-01T12:34:56.000Z' })}
+        observedAt={Date.parse('2026-10-01T12:40:01.000Z')}
+      />
+      <ScanUpdatedStatus updatedAt={updatedAt} />
+    </div>,
+  );
+  expect(view.container.querySelector('time[datetime="' + updatedAt + '"]')).toHaveTextContent(
+    '5 минут назад',
+  );
+  expect(group()).toHaveTextContent('Поставлена в очередь:');
+  expect(group()).toHaveTextContent('Длительность ожидания: 5 мин 5 с.');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  expect(view.container.querySelector('time[datetime="' + updatedAt + '"]')).toHaveTextContent(
+    '6 минут назад',
+  );
+  expect(group()).toHaveTextContent('Длительность ожидания: 5 мин 5 с.');
+  expect(scanUpdatedAgo('2026-10-01T10:40:01.000Z', Date.parse('2026-10-01T12:40:01.000Z'))).toBe(
+    '2 часа назад',
+  );
+  view.unmount();
 });
 
 it.each(['failed', 'unsupported', 'skipped', 'not_authorized'] as const)(
   'durable %s counts as resolved, not checked or equal-share completion',
   (outcome) => {
     render(<ScanProgressPanel scan={durableSnapshot({ secret: outcome })} />);
-    expect(group()).toHaveTextContent('Получены результаты: 1 из 4. Выполнено проверок: 0.');
+    expect(group()).toHaveTextContent('Получены исходы: 1 из 4. Успешно: 0.');
+
+    if (outcome === 'failed') {
+      expect(group()).toHaveTextContent('С ошибкой: 1.');
+    } else {
+      expect(group()).not.toHaveTextContent('С ошибкой:');
+    }
+
     expectUnresolved(3);
     expectIndeterminate();
     expectIndeterminate();
@@ -222,7 +314,7 @@ it('prefers progress requested checks and counters over legacy perCheck display 
   render(
     <ScanProgressPanel scan={{ ...scan, checks: ['secret'], perCheck: { secret: null }, percent: 75 }} />,
   );
-  expect(group()).toHaveTextContent('Получены результаты: 2 из 4. Выполнено проверок: 1.');
+  expect(group()).toHaveTextContent('Получены исходы: 2 из 4. Успешно: 1.');
   expectUnresolved(2);
   expectIndeterminate();
   expect(percentValue()).not.toBe(75);
@@ -232,7 +324,7 @@ it.each(['partial', 'failed', 'cancelled'] as const)(
   'decoded terminal %s preserves durable missing outcomes without a full-success bar',
   (state) => {
     render(<ScanProgressPanel scan={durableSnapshot({ secret: 'checked', sbom: 'failed' }, state)} />);
-    expect(group()).toHaveTextContent('Получены результаты: 2 из 4. Выполнено проверок: 1.');
+    expect(group()).toHaveTextContent('Получены исходы: 2 из 4. Успешно: 1.');
     expectUnresolved(2);
     expect(screen.queryByRole('progressbar')).toBeNull();
     expect(group().textContent).not.toContain('100%');
@@ -255,7 +347,7 @@ it('counts saved outcomes separately from checked and ignores unrequested checks
     />,
   );
   expect(group()).toHaveTextContent('Состав пакетов (SBOM)');
-  expect(group()).toHaveTextContent('Получены результаты: 2 из 3. Выполнено проверок: 1');
+  expect(group()).toHaveTextContent('Получены исходы: 2 из 3. Успешно: 1');
   expectUnresolved(1);
   expectIndeterminate();
   expect(percentValue()).not.toBe(66);
@@ -269,7 +361,7 @@ it.each(['failed', 'unsupported', 'skipped', 'not_authorized'] as const)(
         scan={snapshot({ check: 'secret', checks: undefined, perCheck: { secret: { ...checked, outcome } } })}
       />,
     );
-    expect(group()).toHaveTextContent('Получены результаты: 1 из 1. Выполнено проверок: 0');
+    expect(group()).toHaveTextContent('Получены исходы: 1 из 1. Успешно: 0');
     expect(group()).toHaveTextContent('Ожидаем завершения проверки.');
     expectIndeterminate();
     expectIndeterminate();
@@ -286,10 +378,12 @@ it.each([
   );
   expect(group()).toHaveTextContent('Результаты проверок пока недоступны.');
   expect(group().textContent).not.toMatch(/из 0|выполнено: 0|итога: 0/);
-  if (patch.checks?.length) expectIndeterminate();
-  else {
+
+  if (patch.checks?.length) {
+    expectIndeterminate();
+  } else {
     expect(bar()).not.toHaveAttribute('value');
-    expect(group()).toHaveTextContent('Процент выполнения пока неизвестен.');
+    expect(group()).not.toHaveTextContent('%');
   }
 });
 
@@ -318,11 +412,15 @@ it.each(['completed', 'partial', 'failed', 'cancelled'] as const)(
       />,
     );
     expect(screen.queryByRole('progressbar')).toBeNull();
-    expect(group()).toHaveTextContent('Получены результаты: 1 из 3. Выполнено проверок: 1');
+    expect(group()).toHaveTextContent('Получены исходы: 1 из 3. Успешно: 1');
     expectUnresolved(2);
     expect(group()).toHaveTextContent('Смотрите результаты отдельных проверок.');
-    if (state === 'completed') expect(group()).toHaveTextContent('100% — проверка завершена.');
-    else expect(group().textContent).not.toContain('100%');
+
+    if (state === 'completed') {
+      expect(group()).toHaveTextContent('100% — проверка завершена.');
+    } else {
+      expect(group().textContent).not.toContain('100%');
+    }
   },
 );
 
@@ -336,29 +434,46 @@ it('removes an explicit server percentage when the new running snapshot no longe
   view.rerender(<ScanProgressPanel scan={snapshot()} />);
   expectIndeterminate();
   expectIndeterminate();
-  expect(group()).toHaveTextContent('Получены результаты: 0 из 3');
+  expect(group()).toHaveTextContent('Получены исходы: 0 из 3');
 });
 
 it('elapsed time and repeated polls do not invent progress or move focus, and scan replacement uses current metadata', async () => {
   vi.useFakeTimers();
-  const content = (scan: ScanStatus) => <><button>Сохранить фокус</button><ScanProgressPanel scan={scan} /></>;
+  const content = (scan: ScanStatus) => (
+    <>
+      <button>Сохранить фокус</button>
+      <ScanProgressPanel scan={scan} />
+    </>
+  );
   const view = render(content(snapshot({ stage: 'secret' })));
-  const button = screen.getByRole('button'); button.focus();
-  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  const button = screen.getByRole('button');
+  button.focus();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
   const originalBar = bar();
   const descriptionId = originalBar.getAttribute('aria-describedby')!;
-  expect(document.getElementById(descriptionId)).toHaveTextContent('Оставшееся время пока неизвестно.');
-  expectIndeterminate(); expect(vi.getTimerCount()).toBe(0);
-  await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
-  for (let index = 0; index < 20; index++) view.rerender(content(snapshot({ stage: 'secret' })));
-  expectIndeterminate(); expect(bar()).toBe(originalBar);
+  expect(document.getElementById(descriptionId)).toHaveTextContent('Получены исходы: 0 из 3');
+  expectIndeterminate();
+  expect(vi.getTimerCount()).toBe(0);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(120000);
+  });
+  for (let index = 0; index < 20; index++) {
+    view.rerender(content(snapshot({ stage: 'secret' })));
+  }
+  expectIndeterminate();
+  expect(bar()).toBe(originalBar);
   expect(bar().getAttribute('aria-describedby')).toBe(descriptionId);
-  expect(document.activeElement).toBe(button); expect(vi.getTimerCount()).toBe(0);
+  expect(document.activeElement).toBe(button);
+  expect(vi.getTimerCount()).toBe(0);
   view.rerender(content(snapshot({ scanId: otherId, checks: undefined, perCheck: undefined })));
   expect(screen.queryByRole('group', { name: `Ход сканирования ${id}` })).toBeNull();
   expect(group(otherId)).toHaveTextContent('Результаты проверок пока недоступны.');
   expectIndeterminate(otherId);
-  view.unmount(); expect(vi.getTimerCount()).toBe(0); expect(fetch).not.toHaveBeenCalled();
+  view.unmount();
+  expect(vi.getTimerCount()).toBe(0);
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it('keeps native parser percent null and refuses an unreviewed progress shape', () => {
@@ -405,14 +520,22 @@ it.each(['completed', 'partial', 'failed', 'cancelled', 'cancelling'] as const)(
     expectIndeterminate();
     view.rerender(<ScanProgressPanel scan={snapshot({ state, percent: 100 })} />);
     expect(vi.getTimerCount()).toBe(0);
+
     if (state === 'cancelling') {
       expect(bar()).not.toHaveAttribute('value');
       expect(group()).toHaveTextContent('Ожидаем завершения проверки.');
       expect(group()).toHaveTextContent('Отменяем проверку');
-    } else expect(screen.queryByRole('progressbar')).toBeNull();
-    if (state === 'completed') expect(group()).toHaveTextContent('100% — проверка завершена.');
-    else expect(group().textContent).not.toContain('100%');
-    expect(group()).toHaveTextContent('Выполнено проверок: 0');
+    } else {
+      expect(screen.queryByRole('progressbar')).toBeNull();
+    }
+
+    if (state === 'completed') {
+      expect(group()).toHaveTextContent('100% — проверка завершена.');
+    } else {
+      expect(group().textContent).not.toContain('100%');
+    }
+
+    expect(group()).toHaveTextContent('Успешно: 0');
     const stopped = group().textContent;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(600_000);
@@ -423,61 +546,104 @@ it.each(['completed', 'partial', 'failed', 'cancelled', 'cancelling'] as const)(
 
 it('StrictMode queue and running transitions never start a local percentage timer', async () => {
   vi.useFakeTimers();
-  const content = (state: ScanStatus['state']) => <StrictMode><ScanProgressPanel scan={snapshot({ state })} /></StrictMode>;
+  const content = (state: ScanStatus['state']) => (
+    <StrictMode>
+      <ScanProgressPanel scan={snapshot({ state })} />
+    </StrictMode>
+  );
   const view = render(content('queued'));
-  expectIndeterminate(); expect(vi.getTimerCount()).toBe(0);
-  await act(async () => { await vi.advanceTimersByTimeAsync(600000); });
+  expectIndeterminate();
+  expect(vi.getTimerCount()).toBe(0);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(600000);
+  });
   expectIndeterminate();
   view.rerender(content('running'));
-  expectIndeterminate(); expect(vi.getTimerCount()).toBe(0);
-  await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
   expectIndeterminate();
-  view.unmount(); expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60000);
+  });
+  expectIndeterminate();
+  view.unmount();
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('session/subject changes and remount never reuse local elapsed credit or previous snapshot counts', async () => {
   vi.useFakeTimers();
   const transport = transportFor();
   const content = (currentScope: LiveContext['scope'], scan = snapshot()) => (
-    <LiveScanContext.Provider value={{ transport, scope: currentScope }}><ScanProgressPanel scan={scan} /></LiveScanContext.Provider>
+    <LiveScanContext.Provider value={{ transport, scope: currentScope }}>
+      <ScanProgressPanel scan={scan} />
+    </LiveScanContext.Provider>
   );
   const current = snapshot({ perCheck: { secret: checked, sbom: null, vuln: null } });
   const view = render(content(scope, current));
-  await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
-  expectIndeterminate(); expect(group()).toHaveTextContent('Выполнено проверок: 1');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(120000);
+  });
+  expectIndeterminate();
+  expect(group()).toHaveTextContent('Успешно: 1');
   view.rerender(content([...scope], current));
-  expectIndeterminate(); expect(group()).toHaveTextContent('Выполнено проверок: 1');
+  expectIndeterminate();
+  expect(group()).toHaveTextContent('Успешно: 1');
   view.rerender(content(['live-scans', 2, 'alice']));
-  expectIndeterminate(); expect(group()).toHaveTextContent('Выполнено проверок: 0');
-  await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+  expectIndeterminate();
+  expect(group()).toHaveTextContent('Успешно: 0');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60000);
+  });
   view.rerender(content(['live-scans', 2, 'bob']));
-  expectIndeterminate(); expect(group()).toHaveTextContent('Выполнено проверок: 0');
+  expectIndeterminate();
+  expect(group()).toHaveTextContent('Успешно: 0');
   expect(vi.getTimerCount()).toBe(0);
-  view.unmount(); render(content(scope));
-  expectIndeterminate(); expect(group()).toHaveTextContent('Выполнено проверок: 0');
+  view.unmount();
+  render(content(scope));
+  expectIndeterminate();
+  expect(group()).toHaveTextContent('Успешно: 0');
 });
 
 it('running durable retry drops old outcomes without retaining elapsed credit or claiming 100%', async () => {
   vi.useFakeTimers();
   const view = render(<ScanProgressPanel scan={durableSnapshot({ secret: 'checked', config: 'failed' })} />);
-  expect(group()).toHaveTextContent('Получены результаты: 2 из 4. Выполнено проверок: 1.');
-  await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
+  expect(group()).toHaveTextContent('Получены исходы: 2 из 4. Успешно: 1.');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(120000);
+  });
   expectIndeterminate();
   view.rerender(<ScanProgressPanel scan={durableSnapshot()} />);
-  expectIndeterminate(); expect(group()).toHaveTextContent('Получены результаты: 0 из 4. Выполнено проверок: 0.');
-  expectUnresolved(4); expect(vi.getTimerCount()).toBe(0);
-  await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
-  expectIndeterminate(); expect(group()).not.toHaveTextContent('100%');
+  expectIndeterminate();
+  expect(group()).toHaveTextContent('Получены исходы: 0 из 4. Успешно: 0.');
+  expectUnresolved(4);
+  expect(vi.getTimerCount()).toBe(0);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60000);
+  });
+  expectIndeterminate();
+  expect(group()).not.toHaveTextContent('100%');
   view.rerender(<ScanProgressPanel scan={durableSnapshot({}, 'cancelled')} />);
-  expect(group()).not.toHaveTextContent('100%'); expectUnresolved(4); expect(vi.getTimerCount()).toBe(0);
+  expect(group()).not.toHaveTextContent('100%');
+  expectUnresolved(4);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('keeps compact unknown progress readable without interactive descendants in a card link', () => {
-  render(<MemoryRouter><Link to={`/scans/${id}`}><ScanProgressPanel compact scan={snapshot()} /></Link></MemoryRouter>);
-  expect(group()).toHaveClass('scan-progress-panel--compact'); expectIndeterminate();
-  expect(group()).toHaveTextContent('Процент выполнения пока неизвестен.');
-  expect(group()).toHaveTextContent('Оставшееся время пока неизвестно.');
-  expect(screen.getByRole('link').querySelector('a, button, input, select, textarea, details, summary, [tabindex]')).toBeNull();
+  render(
+    <MemoryRouter>
+      <Link to={`/scans/${id}`}>
+        <ScanProgressPanel compact scan={snapshot()} />
+      </Link>
+    </MemoryRouter>,
+  );
+  expect(group()).toHaveClass('scan-progress-panel--compact');
+  expectIndeterminate();
+  expect(group()).toHaveTextContent('Получены исходы: 0 из 3');
+  expect(group()).not.toHaveTextContent('%');
+  expect(
+    screen
+      .getByRole('link')
+      .querySelector('a, button, input, select, textarea, details, summary, [tabindex]'),
+  ).toBeNull();
 });
 
 it('keeps terminal progress after the overview collapsed and toggleable without changing its confirmed content', async () => {
@@ -489,21 +655,27 @@ it('keeps terminal progress after the overview collapsed and toggleable without 
   await user.click(summary);
   expect(summary.closest('details')).toHaveAttribute('open');
   expect(group()).toHaveTextContent('100% — проверка завершена.');
-  expect(group()).toHaveTextContent('Получены результаты: 0 из 3. Выполнено проверок: 0.');
+  expect(group()).toHaveTextContent('Получены исходы: 0 из 3. Успешно: 0.');
   await user.click(summary);
   expect(summary.closest('details')).not.toHaveAttribute('open');
   expect(group()).not.toBeVisible();
 });
 
 it('reduced motion does not fabricate numerical progress, check counts or ETA', async () => {
-  vi.useFakeTimers(); vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({ matches: true })),
+  );
   render(<ScanProgressPanel scan={snapshot({ perCheck: undefined })} />);
   expectIndeterminate();
-  await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
-  expectIndeterminate(); expect(vi.getTimerCount()).toBe(0);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60000);
+  });
+  expectIndeterminate();
+  expect(vi.getTimerCount()).toBe(0);
   expect(group()).toHaveTextContent('Результаты проверок пока недоступны.');
-  expect(group()).toHaveTextContent('Оставшееся время пока неизвестно.');
-  expect(group()).not.toHaveTextContent('Выполнено проверок: 0');
+  expect(group()).not.toHaveTextContent('Успешно: 0');
 });
 
 it('preserves explicit server percent without elapsed drift and becomes indeterminate when it disappears', async () => {
@@ -526,6 +698,18 @@ it('preserves explicit server percent without elapsed drift and becomes indeterm
   expect(group()).not.toHaveTextContent('по данным сервера');
 });
 
+it('shows one wait message when all four checks are saved before completion', () => {
+  render(
+    <ScanProgressPanel
+      scan={durableSnapshot({ secret: 'checked', sbom: 'checked', vuln: 'checked', config: 'checked' })}
+    />,
+  );
+  expect(group().textContent?.match(/ожидаем|ждём/gi)).toHaveLength(1);
+  expect(within(group()).getAllByText('Выполнено успешно')).toHaveLength(4);
+  expect(bar()).toHaveAttribute('aria-valuetext', expect.stringContaining('Ожидаем завершения проверки.'));
+  expectIndeterminate();
+});
+
 it('waits for completed rather than rewriting a premature server 100 to a fictitious 99', async () => {
   vi.useFakeTimers();
   const view = render(<ScanProgressPanel scan={snapshot({ percent: 100 })} />);
@@ -541,16 +725,26 @@ it('waits for completed rather than rewriting a premature server 100 to a fictit
 });
 
 it('missing metadata stays indeterminate and never displays remembered counts as fresh', async () => {
-  vi.useFakeTimers(); const value = durableSnapshot({ secret: 'checked' });
+  vi.useFakeTimers();
+  const value = durableSnapshot({ secret: 'checked' });
   const view = render(<ScanProgressPanel scan={value} />);
-  expect(group()).toHaveTextContent('Получены результаты: 1 из 4'); expectIndeterminate();
-  await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
+  expect(group()).toHaveTextContent('Получены исходы: 1 из 4');
+  expectIndeterminate();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(120000);
+  });
   view.rerender(<ScanProgressPanel scan={snapshot({ checks: undefined, perCheck: {} })} />);
-  expectIndeterminate(); expect(group()).toHaveTextContent('Результаты проверок пока недоступны.');
-  expect(group()).not.toHaveTextContent('Получены результаты'); expect(vi.getTimerCount()).toBe(0);
-  await act(async () => { await vi.advanceTimersByTimeAsync(60000); }); expectIndeterminate();
+  expectIndeterminate();
+  expect(group()).toHaveTextContent('Результаты проверок пока недоступны.');
+  expect(group()).not.toHaveTextContent('Получены исходы');
+  expect(vi.getTimerCount()).toBe(0);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60000);
+  });
+  expectIndeterminate();
   view.rerender(<ScanProgressPanel scan={value} />);
-  expectIndeterminate(); expect(group()).toHaveTextContent('Получены результаты: 1 из 4');
+  expectIndeterminate();
+  expect(group()).toHaveTextContent('Получены исходы: 1 из 4');
 });
 
 it('shows the same durable outcomes in the detail checks and progress, without unpublished report metadata', async () => {
@@ -564,16 +758,15 @@ it('shows the same durable outcomes in the detail checks and progress, without u
   expect(outcomes[0]).toHaveAttribute('data-outcome', 'checked');
   expect(outcomes[1]).toHaveTextContent('Состав пакетов (SBOM)');
   expect(outcomes[1]).toHaveAttribute('data-outcome', 'failed');
-  expect(within(coverage).getAllByText('Отчёт ещё не опубликован.')).toHaveLength(
-    2,
-  );
+  expect(coverage).not.toHaveTextContent('после публикации отчёта');
   expect(coverage.querySelector('details')).toBeNull();
   const pending = screen.getByRole('list', { name: 'Проверки без подтверждённого результата' });
   expect(within(pending).getAllByRole('listitem')).toHaveLength(2);
   expect(pending).toHaveTextContent('Уязвимости');
   expect(pending).toHaveTextContent('Конфигурация образа');
   expect(pending).not.toHaveTextContent('Поиск секретов');
-  expect(group()).toHaveTextContent('Получены результаты: 2 из 4. Выполнено проверок: 1.');
+  expect(group()).toHaveTextContent('Получены исходы: 2 из 4. Успешно: 1.');
+  expect(screen.queryByText(/Подробности и находки появятся/)).not.toBeInTheDocument();
   expect(screen.getByText('Отдельные сохранённые результаты')).toBeVisible();
   expect(transport.results).not.toHaveBeenCalled();
 });
@@ -585,7 +778,7 @@ it.each(['failed', 'unsupported', 'skipped', 'not_authorized'] as const)(
     await screen.findByRole('progressbar');
     const coverage = screen.getByRole('list', { name: 'Исходы проверок' });
     expect(within(coverage).getByRole('listitem')).toHaveAttribute('data-outcome', outcome);
-    expect(group()).toHaveTextContent('Получены результаты: 1 из 4. Выполнено проверок: 0.');
+    expect(group()).toHaveTextContent('Получены исходы: 1 из 4. Успешно: 0.');
     expect(
       screen.getByRole('list', { name: 'Проверки без подтверждённого результата' }),
     ).not.toHaveTextContent('Поиск секретов');
@@ -599,6 +792,7 @@ function deferStatus() {
     resolve = onResolve;
     reject = onReject;
   });
+
   return { promise, resolve, reject };
 }
 
@@ -608,7 +802,8 @@ it('keeps the status retry focused through loading and failure, then focuses the
   const failedRetry = deferStatus();
   const recovery = deferStatus();
   const transport = transportFor();
-  const get = vi.mocked(transport.get)
+  const get = vi
+    .mocked(transport.get)
     .mockReturnValueOnce(initial.promise)
     .mockReturnValueOnce(failedRetry.promise)
     .mockReturnValueOnce(recovery.promise);
@@ -616,11 +811,11 @@ it('keeps the status retry focused through loading and failure, then focuses the
 
   const heading = screen.getByRole('heading', { level: 1, name: 'Отчёт по образу' });
   expect(screen.getByRole('status')).toHaveTextContent('Загружаем отчёт…');
-  expect(screen.queryByRole('button', { name: 'Обновить статус' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Попробовать ещё раз' })).not.toBeInTheDocument();
   await act(async () => initial.reject(new TypeError('Failed to fetch')));
-  const retry = await screen.findByRole('button', { name: 'Обновить статус' });
+  const retry = await screen.findByRole('button', { name: 'Попробовать ещё раз' });
   expect(get).toHaveBeenCalledTimes(1);
-  expect(heading).toHaveAccessibleName('Отчёт по образу');
+  expect(heading).toHaveAccessibleName('Статус недоступен');
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 
   retry.focus();
@@ -630,14 +825,14 @@ it('keeps the status retry focused through loading and failure, then focuses the
   expect(retry).toHaveAttribute('aria-disabled', 'true');
   expect(screen.getByRole('status')).toHaveTextContent('Загружаем отчёт…');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(heading).toHaveAccessibleName('Отчёт по образу');
+  expect(heading).toHaveAccessibleName('Статус недоступен');
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   await user.keyboard('{Enter} ');
   fireEvent.click(retry);
   expect(get).toHaveBeenCalledTimes(2);
 
   await act(async () => failedRetry.reject(new TypeError('Failed to fetch')));
-  expect(await screen.findByRole('button', { name: 'Обновить статус' })).toBe(retry);
+  expect(await screen.findByRole('button', { name: 'Попробовать ещё раз' })).toBe(retry);
   expect(retry).toHaveFocus();
   expect(retry).not.toHaveAttribute('aria-disabled');
   await user.keyboard('{Enter}');
@@ -658,17 +853,18 @@ it.each(['retry', 'navigation', 'body'] as const)(
     const transport = transportFor();
     const { client } = mount(transport);
     const heading = await screen.findByRole('heading', { level: 1, name: 'Ход проверки' });
-    const get = vi.mocked(transport.get)
+    const get = vi
+      .mocked(transport.get)
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockReturnValueOnce(recovery.promise);
     await act(async () => {
       await client.refetchQueries({ queryKey: [...scope, 'scan', id], exact: true });
     });
 
-    const retry = await screen.findByRole('button', { name: 'Обновить статус' });
+    const retry = await screen.findByRole('button', { name: 'Попробовать ещё раз' });
     expect(showError).toHaveBeenCalledWith('Не удалось обновить статус.', { closeButton: true });
-    expect(screen.getByText('Последние подтверждённые данные')).toBeVisible();
-    expect(heading).toHaveAccessibleName('Отчёт по образу');
+    expect(screen.getByText('Попробовать ещё раз')).toBeVisible();
+    expect(heading).toHaveAccessibleName('Ход проверки');
     retry.focus();
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('button', { name: 'Получаем статус…' })).toBe(retry);
@@ -676,16 +872,21 @@ it.each(['retry', 'navigation', 'body'] as const)(
     expect(retry).toHaveFocus();
 
     const navigation = screen.getByRole('link', { name: 'Новая проверка' });
+
     if (focus !== 'retry') {
-      await user.tab({ shift: true });
+      await user.tab();
       expect(navigation).toHaveFocus();
-      if (focus === 'body') navigation.blur();
+
+      if (focus === 'body') {
+        navigation.blur();
+      }
     }
+
     await act(async () => recovery.resolve(snapshot({ state: 'completed' })));
     expect(await screen.findByRole('tablist', { name: 'Разделы отчёта' })).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: 'Отчёт по образу' })).toBe(heading);
     expect(retry).not.toBeInTheDocument();
-    expect(screen.queryByText('Последние подтверждённые данные')).not.toBeInTheDocument();
+    expect(screen.queryByText('Попробовать ещё раз')).not.toBeInTheDocument();
     expect(focus === 'retry' ? heading : focus === 'navigation' ? navigation : document.body).toHaveFocus();
     expect(get).toHaveBeenCalledTimes(3);
   },
@@ -698,20 +899,25 @@ it.each([401, 403] as const)(
     const showError = vi.spyOn(toast, 'error');
     const pending = deferStatus();
     const transport = transportFor();
-    const get = vi.mocked(transport.get)
+    const get = vi
+      .mocked(transport.get)
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockReturnValueOnce(pending.promise);
     mount(transport);
-    const retry = await screen.findByRole('button', { name: 'Обновить статус' });
+    const retry = await screen.findByRole('button', { name: 'Попробовать ещё раз' });
     retry.focus();
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('button', { name: 'Получаем статус…' })).toBe(retry);
     showError.mockClear();
     await act(async () => pending.reject(new ScanAccessError(status)));
 
-    await waitFor(() => expect(showError).toHaveBeenCalledWith('Не удалось загрузить отчёт.', { closeButton: true }));
+    await waitFor(() =>
+      expect(showError).toHaveBeenCalledWith('Не удалось загрузить отчёт.', { closeButton: true }),
+    );
     expect(retry).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Обновить статус|Получаем статус/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Попробовать ещё раз|Получаем статус/ }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Отчёт по образу' })).toHaveFocus();
     expect(get).toHaveBeenCalledTimes(2);
@@ -770,9 +976,10 @@ it('keeps configuration findings visible while only diagnostic versions and sour
   });
   mount(transportFor(value));
   const section = await screen.findByRole('region', { name: 'Настройки образа' });
-  expect(within(section).getByText('Пользователь не задан: используется root')).toBeVisible();
+  expect(within(section).getByText('USER не задан: по умолчанию root')).toBeVisible();
   expect(within(section).getByText(/Укажите в Dockerfile ненулевой числовой UID через USER/)).toBeVisible();
   expect(within(section).getByText(/Поле USER в метаданных образа \(\/config\/User\)/)).toBeVisible();
+  expect(within(section).getByText(/Параметры запуска могут его переопределить/)).toBeVisible();
   const versions = within(section).getByText(/checks image-config-user-v1/);
   expect(versions.closest('details')).not.toHaveAttribute('open');
   expect(versions).not.toBeVisible();
@@ -780,7 +987,6 @@ it('keeps configuration findings visible while only diagnostic versions and sour
   fireEvent.click(within(section).getByText('Подробности проверки настроек', { selector: 'summary' }));
   expect(versions).toBeVisible();
   expect(within(section).getByText(/Правила: выполнено 1/)).toBeVisible();
-  expect(within(section).getByText(/Права работающего контейнера не проверялись/)).toBeVisible();
   fireEvent.click(within(section).getByText('Подробности · данные сканера', { selector: 'summary' }));
   expect(within(section).getByText(config.findings[0].message)).toBeVisible();
   expect(within(section).getByText(config.findings[0].recommendation)).toBeVisible();
@@ -814,6 +1020,7 @@ function transportFor(initial = snapshot()): ScanTransport {
     cancel: vi.fn(async () => {}),
   };
 }
+
 function mount(transport: ScanTransport, path = `/scans/${id}`) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   const content = (currentScope: LiveContext['scope'] = scope) => (
@@ -829,6 +1036,7 @@ function mount(transport: ScanTransport, path = `/scans/${id}`) {
       </LiveScanContext.Provider>
     </QueryClientProvider>
   );
+
   return { ...render(content()), client, content };
 }
 
@@ -839,7 +1047,7 @@ it('uses the same real stage on compact list/detail, keeps exact detail counters
   const row = await screen.findByRole('link', { name: `Ход проверки: Synthetic scan, ID ${id}` });
   expect(within(row).getByText('Состав пакетов (SBOM)')).toBeVisible();
   expect(row).toHaveTextContent('Выполняется');
-  expect(row).not.toHaveTextContent(/%|Получены результаты|из 0/);
+  expect(row).not.toHaveTextContent(/%|Получены исходы|из 0/);
   expect(screen.queryByRole('progressbar')).toBeNull();
   expect(transport.list).toHaveBeenCalledTimes(1);
   expect(transport.get).not.toHaveBeenCalled();
@@ -849,7 +1057,9 @@ it('uses the same real stage on compact list/detail, keeps exact detail counters
   mount(transport);
   await screen.findByRole('progressbar');
   expect(group()).toHaveTextContent('Состав пакетов (SBOM)');
-  expect(within(group()).getByText(/Получены результаты/)).toHaveTextContent('Получены результаты: 1 из 3. Выполнено проверок: 1.');
+  expect(within(group()).getByText(/Получены исходы/)).toHaveTextContent(
+    'Получены исходы: 1 из 3. Успешно: 1.',
+  );
   expectUnresolved(2);
   expectIndeterminate();
   expect(transport.get).toHaveBeenCalledTimes(1);
@@ -868,24 +1078,244 @@ it('native compact list keeps unknown progress, never borrowing a percentage, st
   );
   const row = await screen.findByRole('link', { name: `Ход проверки: Synthetic scan, ID ${id}` });
   expect(row).toHaveTextContent('Проверка продолжается');
-  expect(row).not.toHaveTextContent(/%|Получены результаты|Выполнено проверок|из 0|Поиск секретов/);
+  expect(row).not.toHaveTextContent(/%|Получены исходы|Успешно|из 0|Поиск секретов/);
   expect(screen.queryByRole('progressbar')).toBeNull();
   expect(screen.queryByRole('group', { name: `Ход сканирования ${id}` })).toBeNull();
   expect(transport.list).toHaveBeenCalledTimes(1);
   expect(transport.get).not.toHaveBeenCalled();
 });
 
+it('keeps the open details sheet and its keyboard focus when the report replaces progress', async () => {
+  const transport = transportFor();
+  const { client } = mount(transport);
+  fireEvent.click(await screen.findByRole('button', { name: 'Данные проверки' }));
+  const body = screen.getByRole('region', { name: 'Содержимое панели' });
+  body.focus();
+  expect(body).toHaveTextContent('Выполняется');
+  vi.mocked(transport.get).mockResolvedValue(snapshot({ state: 'completed' }));
+  await act(async () => client.invalidateQueries({ queryKey: [...scope, 'scan', id] }));
+  await waitFor(() => expect(body).toHaveTextContent('Завершён'));
+  expect(body).toBeVisible();
+  expect(body).toHaveFocus();
+});
+
+it.each([true, false])(
+  'keeps coverage in view only if it still owns focus at publication (%s)',
+  async (focused) => {
+    const transport = transportFor();
+    const { client } = mount(transport);
+    const summary = await screen.findByText('Исходы и ограничения проверок', { selector: 'summary' });
+    summary.scrollIntoView = vi.fn();
+    summary.focus();
+    const target = focused ? summary : screen.getByRole('link', { name: 'Другой скан' });
+    target.focus();
+    vi.mocked(transport.get).mockResolvedValue(snapshot({ state: 'partial' }));
+    await act(async () => client.invalidateQueries({ queryKey: [...scope, 'scan', id] }));
+    await screen.findByText(/Частичный отчёт готов/);
+    expect(target).toHaveFocus();
+    expect(summary.scrollIntoView).toHaveBeenCalledTimes(focused ? 1 : 0);
+  },
+);
+
+it('keeps polling and the last confirmed state after a gateway 502 without an application code', async () => {
+  const transport = transportFor();
+  transport.get = createAuthorizedScanTransport({ subject: 'alice', currentSubject: () => 'alice' }).get;
+  const response = (state: string) =>
+    new Response(
+      JSON.stringify({ scanId: id, state, checks: ['secret'], perCheck: { secret: null }, result: null }),
+    );
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(response('queued'))
+    .mockResolvedValueOnce(new Response('Bad Gateway', { status: 502 }))
+    .mockResolvedValueOnce(response('running'));
+  vi.stubGlobal('fetch', read);
+  const { client } = mount(transport);
+  await screen.findByRole('progressbar');
+  vi.useFakeTimers();
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: [...scope, 'scan', id] });
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(group()).toHaveTextContent('Ожидает запуска');
+  expect(screen.getByRole('button', { name: 'Попробовать ещё раз' })).toBeVisible();
+  await act(async () => vi.advanceTimersByTimeAsync(2100));
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(group()).toHaveTextContent('Проверка продолжается');
+  expect(screen.queryByText('Попробовать ещё раз')).toBeNull();
+});
+
+it('does not reissue the same error on delayed background reads until the scan recovers', async () => {
+  const error = vi.spyOn(toast, 'error');
+  const transport = transportFor();
+  const { client } = mount(transport);
+  await screen.findByRole('progressbar');
+  const second = deferStatus();
+  const failure = new ScanHttpError(503, 'SCANNER_UNAVAILABLE');
+  vi.mocked(transport.get).mockRejectedValueOnce(failure).mockReturnValueOnce(second.promise);
+  const refresh = () => client.invalidateQueries({ queryKey: [...scope, 'scan', id] });
+  await act(async () => refresh());
+  await screen.findByText('Попробовать ещё раз');
+  await act(async () => {
+    void refresh();
+  });
+  await screen.findByText('Получаем статус…');
+  await act(async () => second.reject(failure));
+  await screen.findByText('Попробовать ещё раз');
+  expect(error).toHaveBeenCalledTimes(1);
+  const manual = deferStatus();
+  vi.mocked(transport.get).mockReturnValueOnce(manual.promise);
+  fireEvent.click(screen.getByRole('button', { name: 'Попробовать ещё раз' }));
+  await screen.findByText('Получаем статус…');
+  await act(async () => manual.reject(failure));
+  await waitFor(() => expect(error).toHaveBeenCalledTimes(2));
+  await act(async () => refresh());
+  await waitFor(() => expect(screen.queryByText('Попробовать ещё раз')).toBeNull());
+  vi.mocked(transport.get).mockRejectedValueOnce(failure);
+  await act(async () => refresh());
+  await waitFor(() => expect(error).toHaveBeenCalledTimes(3));
+});
+
+it('does not forward a second retry click to the PDF action replacing it', async () => {
+  const transport = transportFor(snapshot({ state: 'completed' }));
+  vi.mocked(transport.get).mockRejectedValueOnce(new ScanHttpError(503, 'SCANNER_UNAVAILABLE'));
+  mount(transport);
+  const point = { clientX: 1015, clientY: 136 };
+  fireEvent.click(await screen.findByRole('button', { name: 'Попробовать ещё раз' }), {
+    ...point,
+    detail: 1,
+  });
+  const pdf = await screen.findByRole('button', { name: 'Скачать PDF' });
+  expect(fireEvent.click(pdf, { ...point, detail: 2 })).toBe(false);
+  expect(transport.get).toHaveBeenCalledTimes(2);
+});
+
+it('does not pull focus back to the cancel button after the user leaves during a slow response', async () => {
+  const transport = transportFor();
+  transport.capabilities.cancel = true;
+  mount(transport);
+  fireEvent.click(await screen.findByRole('button', { name: 'Отменить скан' }));
+  const recovery = deferStatus();
+  vi.mocked(transport.cancel).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  vi.mocked(transport.get).mockReturnValueOnce(recovery.promise);
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить отмену' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Отменяем…' })).toHaveFocus());
+  const navigation = screen.getByRole('link', { name: 'Другой скан' });
+  navigation.focus();
+  await act(async () => recovery.resolve(snapshot()));
+  await screen.findByRole('button', { name: 'Отменить скан' });
+  expect(navigation).toHaveFocus();
+  expect(transport.cancel).toHaveBeenCalledTimes(1);
+});
+
+it('retains the confirmed cancellation on a failed results read and recovers without repeating POST', async () => {
+  const transport = transportFor(durableSnapshot({ secret: 'checked' }));
+  transport.capabilities.cancel = true;
+  const { client } = mount(transport);
+  fireEvent.click(await screen.findByRole('button', { name: 'Отменить скан' }));
+  vi.mocked(transport.get)
+    .mockRejectedValueOnce(new ScanHttpError(503, 'SCANNER_UNAVAILABLE'))
+    .mockResolvedValueOnce(durableSnapshot({ secret: 'checked' }, 'cancelled'));
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить отмену' }));
+  const retry = await screen.findByRole('button', { name: 'Попробовать ещё раз' });
+  expect(screen.getByText('Отменён', { exact: true })).toBeVisible();
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(screen.queryByText('Проверка продолжается')).toBeNull();
+  expect(screen.queryByText('Отдельные сохранённые результаты')).toBeNull();
+  expect(client.getQueryState([...scope, 'scan', id])?.status).toBe('error');
+  fireEvent.click(retry);
+  await screen.findByText('Отдельные сохранённые результаты');
+  expect(group()).toHaveTextContent('Итог скана: Отменён');
+  expect(transport.cancel).toHaveBeenCalledTimes(1);
+});
+
 it('reload restores only the new authoritative snapshot, not the prior local count', async () => {
   const transport = transportFor(snapshot({ perCheck: { secret: checked, sbom: null, vuln: null } }));
   const first = mount(transport);
   await screen.findByRole('progressbar');
-  expect(group()).toHaveTextContent('Получены результаты: 1 из 3');
+  expect(group()).toHaveTextContent('Получены исходы: 1 из 3');
   first.unmount();
   vi.mocked(transport.get).mockResolvedValue(snapshot());
   mount(transport);
   await screen.findByRole('progressbar');
-  expect(group()).toHaveTextContent('Получены результаты: 0 из 3');
+  expect(group()).toHaveTextContent('Получены исходы: 0 из 3');
   expect(transport.get).toHaveBeenCalledTimes(2);
+});
+
+it('queued Docker progress shows reliable queue start and wait duration separately from status fetch time', () => {
+  const createdAt = '2026-10-01T12:34:56.000Z';
+  const observedAt = Date.parse('2026-10-01T12:40:01.000Z');
+  const view = render(
+    <ScanProgressPanel scan={snapshot({ state: 'queued', createdAt })} observedAt={observedAt} />,
+  );
+  expect(group()).toHaveTextContent('Ожидает запуска');
+  expect(group()).not.toHaveTextContent('В очереди');
+  expect(group()).toHaveTextContent('Поставлена в очередь:');
+  expect(group().querySelector(`time[datetime="${createdAt}"]`)).toBeVisible();
+  expect(group()).toHaveTextContent('Длительность ожидания: 5 мин 5 с.');
+  view.rerender(
+    <ScanProgressPanel scan={snapshot({ state: 'queued', createdAt })} observedAt={observedAt + 60_000} />,
+  );
+  expect(group()).toHaveTextContent('Длительность ожидания: 6 мин 5 с.');
+});
+
+it('queued detail shows the queue state once and keeps creation time distinct from status receipt time', async () => {
+  const createdAt = '2026-10-01T12:34:56.000Z';
+  const scan = snapshot({ state: 'queued', createdAt });
+  mount(transportFor(scan));
+  await screen.findByRole('progressbar');
+  expect(screen.getAllByText('В очереди')).toHaveLength(1);
+  expect(group()).toHaveTextContent('Поставлена в очередь:');
+  expect(group().querySelector(`time[datetime="${createdAt}"]`)).toBeVisible();
+  expect(screen.getByText(/^Обновлено /)).toBeVisible();
+  expect(screen.queryByText(/^Статус получен:/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/обновляется автоматически/)).not.toBeInTheDocument();
+});
+
+it('waits while hidden even with SSE hints and opens the Docker result after returning', async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const initial = durableSnapshot();
+  const transport = transportFor(initial);
+  let hint!: () => void;
+  transport.capabilities.events = true;
+  transport.subscribeEvents = vi.fn((_id, onHint) => {
+    hint = onHint;
+
+    return vi.fn();
+  });
+  vi.mocked(transport.get)
+    .mockResolvedValueOnce(initial)
+    .mockResolvedValueOnce(durableSnapshot({ secret: 'checked', sbom: 'failed' }, 'partial'));
+  mount(transport);
+  await act(async () => vi.advanceTimersByTimeAsync(5));
+  expectIndeterminate();
+  expect(screen.getByText(/^Обновлено /)).toBeVisible();
+  expect(screen.queryByText('Можно уйти со страницы', { exact: false })).not.toBeInTheDocument();
+  expect(screen.queryByText(/обновляется автоматически/)).not.toBeInTheDocument();
+
+  visibility.mockReturnValue('hidden');
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    hint();
+    await vi.advanceTimersByTimeAsync(20_000);
+  });
+  expect(transport.get).toHaveBeenCalledTimes(1);
+
+  visibility.mockReturnValue('visible');
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(5);
+  });
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  expect(screen.getByText('Частичный отчёт готов.', { exact: false })).toBeVisible();
+  const reportLink = screen.getByRole('link', { name: 'К результатам проверки' });
+  expect(reportLink).toBeVisible();
+  expect(reportLink).toHaveAttribute('href', '#scan-report-outcome');
+  await act(async () => vi.advanceTimersByTimeAsync(20_000));
+  expect(transport.get).toHaveBeenCalledTimes(2);
+  expect(transport.create).not.toHaveBeenCalled();
+  expect(vi.mocked(fetch).mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(0);
 });
 
 it('polls durable checkpoints with connected SSE and fences a late active GET behind a confirmed terminal snapshot', async () => {
@@ -899,6 +1329,7 @@ it('polls durable checkpoints with connected SSE and fences a late active GET be
   transport.capabilities.events = true;
   transport.subscribeEvents = vi.fn((_id, _hint, _error, onOpen) => {
     opened = onOpen;
+
     return close;
   });
   vi.mocked(transport.get)
@@ -922,13 +1353,13 @@ it('polls durable checkpoints with connected SSE and fences a late active GET be
   expect(transport.get).toHaveBeenCalledTimes(2);
   expect(close).not.toHaveBeenCalled();
   expect(screen.queryByRole('status', { name: 'Состояние realtime' })).not.toBeInTheDocument();
-  expect(group()).toHaveTextContent('Получены результаты: 0 из 4');
+  expect(group()).toHaveTextContent('Получены исходы: 0 из 4');
   // Checkpoint persistence emits no SSE event: the existing bounded GET interval must still run.
   await act(async () => {
     await vi.advanceTimersByTimeAsync(2100);
   });
   expect(transport.get).toHaveBeenCalledTimes(3);
-  expect(group()).toHaveTextContent('Получены результаты: 2 из 4. Выполнено проверок: 1.');
+  expect(group()).toHaveTextContent('Получены исходы: 2 из 4. Успешно: 1.');
   expectIndeterminate();
   expect(transport.subscribeEvents).toHaveBeenCalledTimes(1);
   await act(async () => {
@@ -951,7 +1382,7 @@ it('polls durable checkpoints with connected SSE and fences a late active GET be
   });
   expect(view.client.getQueryData<ScanStatus>([...scope, 'scan', id])?.state).toBe('cancelled');
   expect(screen.queryByRole('progressbar')).toBeNull();
-  expect(group()).toHaveTextContent('Получены результаты: 2 из 4. Выполнено проверок: 1.');
+  expect(group()).toHaveTextContent('Получены исходы: 2 из 4. Успешно: 1.');
   expectUnresolved(2);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(7000);
@@ -971,6 +1402,7 @@ it('cancel invalidates an overlapping connected-SSE poll and a late running resp
   const close = vi.fn();
   transport.subscribeEvents = vi.fn((_id, _hint, _error, onOpen) => {
     opened = onOpen;
+
     return close;
   });
   vi.mocked(transport.get)
@@ -978,6 +1410,7 @@ it('cancel invalidates an overlapping connected-SSE poll and a late running resp
     .mockResolvedValueOnce(initial)
     .mockImplementationOnce((_id, signal) => {
       pollSignal = signal!;
+
       return new Promise((resolve) => {
         finish = resolve;
       });
@@ -1011,7 +1444,7 @@ it('cancel invalidates an overlapping connected-SSE poll and a late running resp
     await vi.advanceTimersByTimeAsync(1);
   });
   expect(group()).toHaveTextContent('Итог скана: Отменён');
-  expect(group()).toHaveTextContent('Получены результаты: 1 из 4. Выполнено проверок: 1.');
+  expect(group()).toHaveTextContent('Получены исходы: 1 из 4. Успешно: 1.');
   expect(screen.queryByRole('progressbar')).toBeNull();
   expect(close).toHaveBeenCalledTimes(1);
   const reads = vi.mocked(transport.get).mock.calls.length;
@@ -1031,6 +1464,7 @@ it('SSE/reconnect hints cannot confirm completion; terminal stops activity and c
     hint = onHint;
     opened = onOpen;
     disconnected = onError;
+
     return close;
   });
   vi.mocked(transport.get)
@@ -1047,7 +1481,9 @@ it('SSE/reconnect hints cannot confirm completion; terminal stops activity and c
   vi.useFakeTimers();
   act(() => {
     opened();
-    for (let index = 0; index < 20; index++) hint();
+    for (let index = 0; index < 20; index++) {
+      hint();
+    }
   });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1001);
@@ -1059,7 +1495,7 @@ it('SSE/reconnect hints cannot confirm completion; terminal stops activity and c
     hint();
   });
   expectIndeterminate();
-  expect(group()).toHaveTextContent('Получены результаты: 0 из 3');
+  expect(group()).toHaveTextContent('Получены исходы: 0 из 3');
   expect(close).not.toHaveBeenCalled();
   await act(async () => {
     finish(snapshot({ state: 'cancelled', perCheck: { secret: checked, sbom: null, vuln: null } }));
@@ -1091,7 +1527,7 @@ it.each([401, 403] as const)(
     await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
     expect(screen.queryByRole('group', { name: `Ход сканирования ${id}` })).toBeNull();
     expect(showError).toHaveBeenCalledWith('Не удалось загрузить отчёт.', { closeButton: true });
-    expect(screen.queryByRole('button', { name: 'Обновить статус' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Попробовать ещё раз' })).toBeNull();
   },
 );
 
@@ -1124,10 +1560,12 @@ it('a late old-route GET cannot replace a different scan terminal snapshot', asy
   vi.mocked(transport.get).mockImplementation((scanId, signal) => {
     if (scanId === id) {
       oldSignal = signal!;
+
       return new Promise((resolve) => {
         finish = resolve;
       });
     }
+
     return Promise.resolve(
       snapshot({ scanId: otherId, state: 'failed', checks: undefined, perCheck: undefined }),
     );
@@ -1151,6 +1589,7 @@ it('same-owner new session denying access cannot reveal a late prior-session GET
   vi.mocked(transport.get)
     .mockImplementationOnce((_scanId, signal) => {
       oldSignal = signal!;
+
       return new Promise((resolve) => {
         finish = resolve;
       });
@@ -1159,7 +1598,9 @@ it('same-owner new session denying access cannot reveal a late prior-session GET
   const view = mount(transport);
   await waitFor(() => expect(finish).toBeTypeOf('function'));
   view.rerender(view.content(['live-scans', 2, 'alice']));
-  await waitFor(() => expect(showError).toHaveBeenCalledWith('Не удалось загрузить отчёт.', { closeButton: true }));
+  await waitFor(() =>
+    expect(showError).toHaveBeenCalledWith('Не удалось загрузить отчёт.', { closeButton: true }),
+  );
   expect(oldSignal.aborted).toBe(true);
   await act(async () => finish(snapshot({ percent: 99, stage: 'OLD-OWNER-PROGRESS' })));
   expect(screen.queryByRole('group', { name: `Ход сканирования ${id}` })).toBeNull();

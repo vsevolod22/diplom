@@ -933,10 +933,16 @@ html[data-theme='light'] .workbench-v2 .workbench-v2__step {
 html[data-theme='light'] .workbench-v2 .workbench-v2__checks label:has(input:checked),
 html[data-theme='light'] .workbench-v2--create .workbench-v2__image:focus-within .workbench-v2__step,
 html[data-theme='light'] .workbench-v2--create .workbench-v2__checks:has(input:checked) .workbench-v2__step,
-html[data-theme='light'] .workbench-v2--create .workbench-v2__confirmation:has(input:checked) .workbench-v2__step {
+html[data-theme='light']
+  .workbench-v2--create
+  .workbench-v2__confirmation:has(input:checked)
+  .workbench-v2__step {
   background: var(--ui-soft);
 }
-html[data-theme='light'] .workbench-v2 .workbench-v2__form button:not(.workbench-v2__primary):hover:not(:disabled) {
+html[data-theme='light']
+  .workbench-v2
+  .workbench-v2__form
+  button:not(.workbench-v2__primary):hover:not(:disabled) {
   background: #e6e5ef;
 }
 html[data-theme='light'] .workbench-v2 #scan-launch-help {

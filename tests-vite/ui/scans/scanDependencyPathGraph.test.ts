@@ -14,7 +14,11 @@ const target = { ecosystem: 'npm', name: 'target', version: '1.0.0' } as const;
 
 function prepare(components: AvailableGraph['components'], edges: [number, number][]) {
   const { imageReference } = status;
-  if (!imageReference) throw new Error('Expected a pinned image in the fixture');
+
+  if (!imageReference) {
+    throw new Error('Expected a pinned image in the fixture');
+  }
+
   const graph = prepareDependencyGraph(
     {
       outcome: 'available',
@@ -27,13 +31,21 @@ function prepare(components: AvailableGraph['components'], edges: [number, numbe
     },
     status,
   );
-  if (typeof graph === 'string') throw new Error(graph);
+
+  if (typeof graph === 'string') {
+    throw new Error(graph);
+  }
+
   return graph;
 }
 
 function confirmedPath(graph: ReturnType<typeof prepare>) {
   const path = findDependencyPath(graph, target);
-  if (!Array.isArray(path)) throw new Error(path);
+
+  if (!Array.isArray(path)) {
+    throw new Error(path);
+  }
+
   return path;
 }
 

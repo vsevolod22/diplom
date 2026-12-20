@@ -15,6 +15,7 @@ import { chatSourcesWithinBudget } from './chat-source-budget.js';
 import { exact } from './response.js';
 import { safeProviderFailure, type ProviderFailureResponse } from './openrouter-provider.js';
 import { diagnosticHeaders } from './provider-diagnostic.js';
+import { githubAttemptUsageHeaders } from './github-attempt-usage.js';
 import { CEILINGS, PUBLIC_FREE_OUTPUT_TOKENS } from './policy.js';
 
 export const DELIVERY = Object.freeze({
@@ -37,7 +38,12 @@ export type ChatDelivery = Binding &
     | { outcome: 'failed'; receipt: 'unavailable'; failure?: ProviderFailureResponse }
     | { outcome: 'duplicate'; state: Turn['state'] }
   );
-export type DeliveryResult = { delivery: ChatDelivery; outputTokens?: number; write(action: () => void): void; release(): void };
+export type DeliveryResult = {
+  delivery: ChatDelivery;
+  outputTokens?: number;
+  write(action: () => void): void;
+  release(): void;
+};
 const unavailable = () => new ServiceUnavailableException({ errorCode: 'LLM_UNAVAILABLE' });
 const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const same = (a: ReportBinding, b: ReportBinding) =>
@@ -46,13 +52,22 @@ const same = (a: ReportBinding, b: ReportBinding) =>
   );
 
 export function chatRepresentation(accept: string | undefined): 'json' | 'ndjson' {
-  if (accept === 'application/x-ndjson') return 'ndjson';
-  if (accept === undefined || accept === '*/*' || accept === 'application/json') return 'json';
+  if (accept === 'application/x-ndjson') {
+    return 'ndjson';
+  }
+
+  if (accept === undefined || accept === '*/*' || accept === 'application/json') {
+    return 'json';
+  }
+
   throw new NotAcceptableException({ errorCode: 'LLM_INVALID_REQUEST' });
 }
 export function encodeDelivery(value: ChatDelivery, outputTokens: number = CEILINGS.outputTokens) {
   // Server-local policy metadata, never a client field or part of the wire.
-  if (!Number.isSafeInteger(outputTokens) || outputTokens < 1 || outputTokens > PUBLIC_FREE_OUTPUT_TOKENS) throw unavailable();
+  if (!Number.isSafeInteger(outputTokens) || outputTokens < 1 || outputTokens > PUBLIC_FREE_OUTPUT_TOKENS) {
+    throw unavailable();
+  }
+
   if (
     !isId(value.scanId) ||
     !isId(value.epoch) ||
@@ -61,14 +76,26 @@ export function encodeDelivery(value: ChatDelivery, outputTokens: number = CEILI
     !count(value.revision) ||
     !/^sha256:[a-f0-9]{64}$/.test(value.digest) ||
     !/^[a-f0-9]{64}$/.test(value.reportVersion) ||
-    value.platform !== 'linux/amd64' && value.platform !== 'source'
-  )
+    (value.platform !== 'linux/amd64' && value.platform !== 'source')
+  ) {
     throw unavailable();
-  const failure = value.outcome === 'failed' && value.failure !== undefined ? safeProviderFailure(value.failure) : undefined;
-    if (value.outcome === 'failed' && value.failure !== undefined &&
-        (!failure || !exact(value.failure, ['errorCode', 'providerFailure']))) throw unavailable();
-    const errorPayload = failure ?? { errorCode: 'LLM_UNAVAILABLE' };
-    const common = {
+  }
+
+  const failure =
+    value.outcome === 'failed' && value.failure !== undefined
+      ? safeProviderFailure(value.failure)
+      : undefined;
+
+  if (
+    value.outcome === 'failed' &&
+    value.failure !== undefined &&
+    (!failure || !exact(value.failure, ['errorCode', 'providerFailure']))
+  ) {
+    throw unavailable();
+  }
+
+  const errorPayload = failure ?? { errorCode: 'LLM_UNAVAILABLE' };
+  const common = {
     v: 1,
     deliveryMode: 'validated-completed-reply',
     nativeProviderStream: false,
@@ -83,14 +110,21 @@ export function encodeDelivery(value: ChatDelivery, outputTokens: number = CEILI
   };
   const line = (seq: number, type: string, payload: object) => {
     const encoded = JSON.stringify({ ...common, type, seq, ...payload }) + '\n';
-    if (Buffer.byteLength(encoded) > DELIVERY.lineBytes) throw unavailable();
+
+    if (Buffer.byteLength(encoded) > DELIVERY.lineBytes) {
+      throw unavailable();
+    }
+
     return encoded;
   };
   const lines: string[] = [];
   const add = (type: string, payload: object) => lines.push(line(lines.length, type, payload));
+
   if (value.outcome === 'duplicate') {
-    if (!['pending', 'completed', 'failed', 'cancelled', 'interrupted'].includes(value.state))
+    if (!['pending', 'completed', 'failed', 'cancelled', 'interrupted'].includes(value.state)) {
       throw unavailable();
+    }
+
     add('done', { outcome: 'duplicate', state: value.state });
   } else if (value.outcome === 'failed' && 'receipt' in value) {
     if (
@@ -108,15 +142,18 @@ export function encodeDelivery(value: ChatDelivery, outputTokens: number = CEILI
         'receipt',
         ...(failure ? ['failure'] : []),
       ])
-    )
+    ) {
       throw unavailable();
+    }
+
     add('error', { ...errorPayload, receipt: 'unavailable' });
   } else {
     const { usage } = value;
-    if (
-      !validChatReceipt(usage, outputTokens)
-    )
+
+    if (!validChatReceipt(usage, outputTokens)) {
       throw unavailable();
+    }
+
     if (value.outcome === 'failed') {
       if (
         !exact(value, [
@@ -132,12 +169,15 @@ export function encodeDelivery(value: ChatDelivery, outputTokens: number = CEILI
           'usage',
           ...(failure ? ['failure'] : []),
         ])
-      )
+      ) {
         throw unavailable();
+      }
+
       add('usage', { usage });
       add('error', { ...errorPayload, receipt: 'accepted' });
     } else {
       const { reply } = value;
+
       if (
         !exact(reply, ['scanId', 'digest', 'platform', 'reportVersion', 'kind', 'text', 'sources']) ||
         reply.kind !== 'hypothesis' ||
@@ -154,8 +194,10 @@ export function encodeDelivery(value: ChatDelivery, outputTokens: number = CEILI
             !safeHistoryFinding(s.finding),
         ) ||
         bytes({ ...reply, usage }) > HISTORY.completionReserve
-      )
+      ) {
         throw unavailable();
+      }
+
       cleanText(reply.text, HISTORY.replyBytes);
       add('usage', { usage });
       reply.sources.forEach((source: Source, index: number) => add('citation', { index, source }));
@@ -164,15 +206,21 @@ export function encodeDelivery(value: ChatDelivery, outputTokens: number = CEILI
         index = 0;
       for (const char of reply.text) {
         const n = Buffer.byteLength(char);
+
         if (size + n > DELIVERY.deltaBytes) {
           add('delta', { index: index++, text: chunk });
           chunk = '';
           size = 0;
         }
+
         chunk += char;
         size += n;
       }
-      if (chunk) add('delta', { index: index++, text: chunk });
+
+      if (chunk) {
+        add('delta', { index: index++, text: chunk });
+      }
+
       add('done', {
         outcome: 'completed',
         kind: 'hypothesis',
@@ -182,6 +230,7 @@ export function encodeDelivery(value: ChatDelivery, outputTokens: number = CEILI
       });
     }
   }
+
   // Reserve room for a bounded terminal error if a pre-terminal write fails.
   const error = (seq: number) =>
     line(seq, 'error', {
@@ -189,18 +238,28 @@ export function encodeDelivery(value: ChatDelivery, outputTokens: number = CEILI
       receipt: 'usage' in value ? 'accepted' : 'unavailable',
     });
   const size = lines.reduce((n, s) => n + Buffer.byteLength(s), 0);
+
   if (
     lines.length + 1 > DELIVERY.frames ||
     size + Buffer.byteLength(error(lines.length)) > DELIVERY.totalBytes
-  )
+  ) {
     throw unavailable();
+  }
+
   return { lines: Object.freeze(lines), error };
 }
 
 // Completed replies are already durably committed. Their finite NDJSON document
 // needs one guarded publication, not a database round-trip for every small frame.
-export async function writeCompletedDelivery(result: DeliveryResult, response: ServerResponse, signal: AbortSignal) {
-  if (result.delivery.outcome !== 'completed') return writeDelivery(result, response, signal);
+export async function writeCompletedDelivery(
+  result: DeliveryResult,
+  response: ServerResponse,
+  signal: AbortSignal,
+) {
+  if (result.delivery.outcome !== 'completed') {
+    return writeDelivery(result, response, signal);
+  }
+
   let started = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let finished!: () => void;
@@ -221,7 +280,10 @@ export async function writeCompletedDelivery(result: DeliveryResult, response: S
     signal.addEventListener('abort', aborted, { once: true });
     timer = setTimeout(failed, Math.max(1, deadline - Date.now()));
     result.write(() => {
-      if (signal.aborted || response.destroyed || Date.now() >= deadline) throw unavailable();
+      if (signal.aborted || response.destroyed || Date.now() >= deadline) {
+        throw unavailable();
+      }
+
       response.writeHead(200, {
         'content-type': 'application/x-ndjson; charset=utf-8',
         'cache-control': 'no-store, no-transform',
@@ -232,13 +294,29 @@ export async function writeCompletedDelivery(result: DeliveryResult, response: S
     });
     await completion;
   } catch (error) {
-    if (!started) throw error;
+    if (!started) {
+      throw error;
+    }
+
     response.destroy();
   } finally {
-    if (timer) clearTimeout(timer);
-    if (finished) response.off('finish', finished);
-    if (failed) { response.off('error', failed); response.off('close', failed); }
-    if (aborted) signal.removeEventListener('abort', aborted);
+    if (timer) {
+      clearTimeout(timer);
+    }
+
+    if (finished) {
+      response.off('finish', finished);
+    }
+
+    if (failed) {
+      response.off('error', failed);
+      response.off('close', failed);
+    }
+
+    if (aborted) {
+      signal.removeEventListener('abort', aborted);
+    }
+
     result.release();
   }
 }
@@ -258,14 +336,18 @@ export async function writeDelivery(result: DeliveryResult, response: ServerResp
   void stopped.catch(() => {});
   const abort = () => stop(unavailable()),
     closed = () => {
-      if (!response.writableFinished) abort();
+      if (!response.writableFinished) {
+        abort();
+      }
     };
   const failed = () => stop(unavailable());
   signal.addEventListener('abort', abort, { once: true });
   response.on('close', closed);
   response.on('error', failed);
   const live = () => {
-    if (signal.aborted || response.destroyed || Date.now() >= deadline) throw unavailable();
+    if (signal.aborted || response.destroyed || Date.now() >= deadline) {
+      throw unavailable();
+    }
   };
   const wait = async (event: 'drain' | 'finish') => {
     let ready!: () => void;
@@ -275,7 +357,10 @@ export async function writeDelivery(result: DeliveryResult, response: ServerResp
     });
     try {
       await Promise.race([next, stopped]);
-      if (event === 'drain') live();
+
+      if (event === 'drain') {
+        live();
+      }
     } finally {
       response.off(event, ready);
     }
@@ -289,6 +374,7 @@ export async function writeDelivery(result: DeliveryResult, response: ServerResp
       let drained = false;
       result.write(() => {
         live();
+
         // writeHead stages headers even before any bytes reach the socket. Keep it
         // with the first frame so an intervening guard/deadline failure stays header-free.
         if (!started) {
@@ -296,15 +382,21 @@ export async function writeDelivery(result: DeliveryResult, response: ServerResp
             'content-type': 'application/x-ndjson; charset=utf-8',
             'cache-control': 'no-store, no-transform',
             'x-content-type-options': 'nosniff',
-            ...(result.delivery.outcome === 'failed' ? diagnosticHeaders(result.delivery) : {}),
+            ...(result.delivery.outcome === 'failed'
+              ? { ...diagnosticHeaders(result.delivery), ...githubAttemptUsageHeaders(result.delivery) }
+              : {}),
           });
           started = true;
         }
+
         drained = response.write(line);
       });
       seq++;
       terminal = seq === plan.lines.length;
-      if (!drained) await wait('drain');
+
+      if (!drained) {
+        await wait('drain');
+      }
     }
     // Register finish before end, including for synchronous synthetic sockets.
     const finished = wait('finish');
@@ -320,8 +412,12 @@ export async function writeDelivery(result: DeliveryResult, response: ServerResp
       throw error;
     }
   } catch (error) {
-    if (!started) throw error;
+    if (!started) {
+      throw error;
+    }
+
     let recovered = false;
+
     // Without a delivered usage frame the client cannot validate an accepted receipt: close, never invent one.
     if (!terminal && seq > 0 && !signal.aborted && !response.destroyed && Date.now() < deadline) {
       const finished = wait('finish');
@@ -338,9 +434,15 @@ export async function writeDelivery(result: DeliveryResult, response: ServerResp
         await finished.catch(() => {}); /* Never disclose a stale error/receipt. */
       }
     }
-    if (!recovered) response.destroy();
+
+    if (!recovered) {
+      response.destroy();
+    }
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
+
     signal.removeEventListener('abort', abort);
     response.off('close', closed);
     response.off('error', failed);

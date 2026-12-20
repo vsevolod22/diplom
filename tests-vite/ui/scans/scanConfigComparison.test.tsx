@@ -47,6 +47,7 @@ function snapshot(side: 'a' | 'b', classification?: Classification): ScanSnapsho
         ]
       : [],
   };
+
   return {
     status: parseCurrentStatus({
       scanId: side,
@@ -83,6 +84,7 @@ function patchReport(snapshot: ScanSnapshot, changes: Record<string, unknown>): 
 
 function row(region: HTMLElement, side: 'A' | 'B') {
   const marker = within(region).getByText(side, { selector: 'dt' });
+
   return within(marker.closest('dt')!.parentElement!).getByRole('definition');
 }
 
@@ -113,9 +115,7 @@ it('compares saved USER classifications in A/B order and limits the scope to ima
 it('labels a checked empty report only as nonzero numeric UID, including a saved cancelled checkpoint', () => {
   const b = patchStatus(snapshot('b'), { state: 'cancelled' });
   const view = render(<ScanConfigComparison a={snapshot('a', 'NUMERIC_ROOT')} b={b} />);
-  expect(row(screen.getByRole('region', { name: title }), 'B')).toHaveTextContent(
-    'Ненулевой числовой UID',
-  );
+  expect(row(screen.getByRole('region', { name: title }), 'B')).toHaveTextContent('Ненулевой числовой UID');
   expect(screen.getByText(changed)).toBeVisible();
   view.rerender(<ScanConfigComparison a={snapshot('a')} b={b} />);
   expect(screen.getByText('Классификация USER совпадает.')).toBeVisible();

@@ -14,17 +14,25 @@ const fail = /Vulnerability DB bundle preflight failed/;
 
 async function fixture(t: TestContext) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'vuln-db-preflight-')));
-  t.after(async () => { await rm(directory, { recursive: true, force: true }); });
+  t.after(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const trustedPublicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
   const manifestDigest = `sha256:${'a'.repeat(64)}`;
   const options: BundlePreflightOptions = {
-    directory, trustedPublicKeyPem, expectedSigner: 'offline-operator',
-    expectedSource: `ghcr.io/aquasecurity/trivy-db@${manifestDigest}`, expectedSchemaVersion: 2,
-    expectedArtifactSha256: hash, expectedManifestDigest: manifestDigest, now: NOW,
+    directory,
+    trustedPublicKeyPem,
+    expectedSigner: 'offline-operator',
+    expectedSource: `ghcr.io/aquasecurity/trivy-db@${manifestDigest}`,
+    expectedSchemaVersion: 2,
+    expectedArtifactSha256: hash,
+    expectedManifestDigest: manifestDigest,
+    now: NOW,
   };
   const metadata = {
-    Version: 2, NextUpdate: '2026-10-04T10:00:00.123456789Z',
+    Version: 2,
+    NextUpdate: '2026-10-04T10:00:00.123456789Z',
     UpdatedAt: '2026-10-03T10:00:00.123456789Z',
     DownloadedAt: '2026-10-03T11:00:00.123456789Z',
   };
@@ -34,11 +42,16 @@ async function fixture(t: TestContext) {
   const dbBytes = Buffer.from('SYNTHETIC DB BYTES; NOT A TRIVY DATABASE');
   await writeFile(join(directory, 'db', 'trivy.db'), dbBytes);
   const descriptor = {
-    envelopeVersion: 1, signer: options.expectedSigner, source: options.expectedSource,
-    schemaVersion: options.expectedSchemaVersion, artifactSha256: hash,
+    envelopeVersion: 1,
+    signer: options.expectedSigner,
+    source: options.expectedSource,
+    schemaVersion: options.expectedSchemaVersion,
+    artifactSha256: hash,
     metadataSha256: createHash('sha256').update(metadataBytes).digest('hex'),
-    dbSha256: createHash('sha256').update(dbBytes).digest('hex'), manifestDigest,
-    updatedAt: metadata.UpdatedAt, downloadedAt: metadata.DownloadedAt,
+    dbSha256: createHash('sha256').update(dbBytes).digest('hex'),
+    manifestDigest,
+    updatedAt: metadata.UpdatedAt,
+    downloadedAt: metadata.DownloadedAt,
     nextUpdate: metadata.NextUpdate,
   };
   const writeDescriptor = async (data = descriptor) => {
@@ -51,23 +64,34 @@ async function fixture(t: TestContext) {
   const writeCoherentMetadata = async (value: typeof metadata) => {
     const bytes = Buffer.from(JSON.stringify(value));
     await writeFile(join(directory, 'db', 'metadata.json'), bytes);
-    await writeDescriptor({ ...descriptor, metadataSha256: createHash('sha256').update(bytes).digest('hex'),
-      updatedAt: value.UpdatedAt, downloadedAt: value.DownloadedAt, nextUpdate: value.NextUpdate });
+    await writeDescriptor({
+      ...descriptor,
+      metadataSha256: createHash('sha256').update(bytes).digest('hex'),
+      updatedAt: value.UpdatedAt,
+      downloadedAt: value.DownloadedAt,
+      nextUpdate: value.NextUpdate,
+    });
   };
+
   return { directory, options, descriptor, metadata, writeDescriptor, writeCoherentMetadata };
 }
 
 test('valid signed envelope and pinned synthetic bytes: preflight only', async (t) => {
   const { options, descriptor } = await fixture(t);
   assert.deepEqual(await preflightVulnDbBundle(options), {
-    kind: 'envelope-preflight-only', artifactSha256: hash, schemaVersion: 2, identity: descriptor,
+    kind: 'envelope-preflight-only',
+    artifactSha256: hash,
+    schemaVersion: 2,
+    identity: descriptor,
   });
 });
 
 test('streaming hash buffer covers multiple blocks and the final partial block without hiding tamper', async (t) => {
   const { directory, options, descriptor, writeDescriptor } = await fixture(t);
   const bytes = Buffer.alloc(3 * 64 * 1024 + 17);
-  for (let index = 0; index < bytes.length; index++) bytes[index] = index % 251;
+  for (let index = 0; index < bytes.length; index++) {
+    bytes[index] = index % 251;
+  }
   const digest = createHash('sha256').update(bytes).digest('hex');
   await writeFile(join(directory, 'bundle.bin'), bytes);
   await writeFile(join(directory, 'db', 'trivy.db'), bytes);
@@ -90,15 +114,27 @@ test('rejects tamper, invalid signature, wrong independent key and hash, without
   await assert.rejects(preflightVulnDbBundle(options), fail);
   await writeFile(join(directory, 'bundle.bin'), artifact);
   await writeFile(join(directory, 'descriptor.json'), 'SECRET RAW DESCRIPTOR');
-  await assert.rejects(preflightVulnDbBundle(options), (error: Error) => error.message === fail.source && !error.cause);
+  await assert.rejects(
+    preflightVulnDbBundle(options),
+    (error: Error) => error.message === fail.source && !error.cause,
+  );
   await writeDescriptor();
   await writeFile(join(directory, 'descriptor.sig'), Buffer.alloc(64));
   await assert.rejects(preflightVulnDbBundle(options), fail);
   await writeDescriptor();
   const { publicKey } = generateKeyPairSync('ed25519');
-  await assert.rejects(preflightVulnDbBundle({ ...options, trustedPublicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString() }), fail);
+  await assert.rejects(
+    preflightVulnDbBundle({
+      ...options,
+      trustedPublicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    }),
+    fail,
+  );
   await assert.rejects(preflightVulnDbBundle({ ...options, expectedArtifactSha256: '0'.repeat(64) }), fail);
-  await assert.rejects(preflightVulnDbBundle({ ...options, expectedManifestDigest: `sha256:${'b'.repeat(64)}` }), fail);
+  await assert.rejects(
+    preflightVulnDbBundle({ ...options, expectedManifestDigest: `sha256:${'b'.repeat(64)}` }),
+    fail,
+  );
 });
 
 test('rejects metadata tampering, forged DB timestamps and mismatched OCI digest', async (t) => {
@@ -136,12 +172,16 @@ test('rejects missing files and symlinked files or directory', async (t) => {
   await writeDescriptor();
   await rm(join(directory, 'db'), { recursive: true });
   const external = await mkdtemp(join(tmpdir(), 'vuln-db-external-'));
-  t.after(async () => { await rm(external, { recursive: true, force: true }); });
+  t.after(async () => {
+    await rm(external, { recursive: true, force: true });
+  });
   await symlink(external, join(directory, 'db'));
   await assert.rejects(preflightVulnDbBundle(options), fail);
   const link = `${directory}-link`;
   await symlink(directory, link);
-  t.after(async () => { await rm(link, { force: true }); });
+  t.after(async () => {
+    await rm(link, { force: true });
+  });
   await assert.rejects(preflightVulnDbBundle({ ...options, directory: link }), fail);
 });
 
@@ -165,23 +205,37 @@ test('rejects unknown signer/source/schema and noncanonical descriptor', async (
   await assert.rejects(preflightVulnDbBundle(options), fail);
 });
 
-test('v2 coherent signed metadata reaches the temporal gate: inclusive14d, +1ns, overdue publication, old download', async t => {
+test('v2 coherent signed metadata reaches the temporal gate: inclusive14d, +1ns, overdue publication, old download', async (t) => {
   const { options, metadata, writeCoherentMetadata } = await fixture(t);
   const v2 = { ...options, policy: CURRENT_DB_POLICY };
-  const value = { ...metadata, UpdatedAt: '2026-09-19T12:00:00.000000000Z',
-    DownloadedAt: '2026-09-19T12:00:01.000000000Z', NextUpdate: '2026-09-20T12:00:00.000000000Z' };
+  const value = {
+    ...metadata,
+    UpdatedAt: '2026-09-19T12:00:00.000000000Z',
+    DownloadedAt: '2026-09-19T12:00:01.000000000Z',
+    NextUpdate: '2026-09-20T12:00:00.000000000Z',
+  };
   await writeCoherentMetadata(value);
   const verified = await preflightVulnDbBundle(v2);
   assert.equal(verified.identity.envelopeVersion, 1);
   assert.equal(verified.identity.updatedAt, value.UpdatedAt);
-  assert.deepEqual(evaluateDbPolicy(verified.identity, CURRENT_DB_POLICY, NOW.getTime())?.warnings,
-    ['DB_DATA_OLDER_THAN_24H', 'DB_PUBLICATION_OVERDUE']);
+  assert.deepEqual(evaluateDbPolicy(verified.identity, CURRENT_DB_POLICY, NOW.getTime())?.warnings, [
+    'DB_DATA_OLDER_THAN_24H',
+    'DB_PUBLICATION_OVERDUE',
+  ]);
   await assert.rejects(preflightVulnDbBundle({ ...v2, now: new Date(NOW.getTime() + 1) }), fail);
   await assert.rejects(preflightVulnDbBundle({ ...v2, policy: LEGACY_DB_POLICY }), fail);
-  await writeCoherentMetadata({ ...value, UpdatedAt: '2026-09-19T11:59:59.999999999Z', DownloadedAt: NOW.toISOString() });
+  await writeCoherentMetadata({
+    ...value,
+    UpdatedAt: '2026-09-19T11:59:59.999999999Z',
+    DownloadedAt: NOW.toISOString(),
+  });
   await assert.rejects(preflightVulnDbBundle(v2), fail); // +1ns and re-download cannot rejuvenate
   for (const change of [
-    { UpdatedAt: '2026-10-03T12:05:00.000000001Z', DownloadedAt: '2026-10-03T12:05:00.000000001Z', NextUpdate: '2026-10-04T12:00:00.000Z' },
+    {
+      UpdatedAt: '2026-10-03T12:05:00.000000001Z',
+      DownloadedAt: '2026-10-03T12:05:00.000000001Z',
+      NextUpdate: '2026-10-04T12:00:00.000Z',
+    },
     { UpdatedAt: '2026-09-31T12:00:00.000Z' },
     { NextUpdate: value.UpdatedAt },
     { NextUpdate: '2026-09-26T12:00:00.000000001Z' },
@@ -192,17 +246,23 @@ test('v2 coherent signed metadata reaches the temporal gate: inclusive14d, +1ns,
   }
 });
 
-test('R1 real-clock post-hash check rejects coherent signed14day crossing; fixed clock is test-only', async t => {
+test('R1 real-clock post-hash check rejects coherent signed14day crossing; fixed clock is test-only', async (t) => {
   const { options, metadata, writeCoherentMetadata } = await fixture(t);
-  await writeCoherentMetadata({ ...metadata, UpdatedAt: '2026-09-19T12:00:00.000Z',
-    DownloadedAt: '2026-09-19T12:00:01.000Z', NextUpdate: '2026-09-20T12:00:00.000Z' });
+  await writeCoherentMetadata({
+    ...metadata,
+    UpdatedAt: '2026-09-19T12:00:00.000Z',
+    DownloadedAt: '2026-09-19T12:00:01.000Z',
+    NextUpdate: '2026-09-20T12:00:00.000Z',
+  });
   const production = { ...options, now: undefined, policy: CURRENT_DB_POLICY };
   let reads = 0;
   t.mock.method(Date, 'now', () => NOW.getTime() + (reads++ ? 1 : 0));
   await assert.rejects(preflightVulnDbBundle(production), fail);
   assert.equal(reads, 2);
-  assert.equal((await preflightVulnDbBundle({ ...production, now: NOW })).identity.updatedAt,
-    '2026-09-19T12:00:00.000Z');
+  assert.equal(
+    (await preflightVulnDbBundle({ ...production, now: NOW })).identity.updatedAt,
+    '2026-09-19T12:00:00.000Z',
+  );
 });
 
 test('rejects stale, expired NextUpdate, invalid timestamps and excessive clock skew', async (t) => {

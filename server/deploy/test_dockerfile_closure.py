@@ -1,4 +1,5 @@
 """Source-only image closure checks; no imports of application code or Docker calls."""
+
 import json
 from pathlib import Path
 import re
@@ -9,15 +10,22 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 API = Path('server/api/src')
 ENTRYPOINTS = {
-    'api': ('src/main.ts', 'src/oci/nginx-local.main.ts',
-            'src/worker/verify-vuln-db-release.ts'),
-    'worker': ('src/worker/worker.main.ts', 'src/worker/nginx-local-worker.main.ts',
-               'src/worker/verify-vuln-db-release.ts'),
+    'api': ('src/main.ts', 'src/oci/nginx-local.main.ts', 'src/worker/verify-vuln-db-release.ts'),
+    'worker': (
+        'src/worker/worker.main.ts',
+        'src/worker/nginx-local-worker.main.ts',
+        'src/worker/verify-vuln-db-release.ts',
+    ),
 }
 COPY_SOURCES = {
-    'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json',
-    'server/api/package.json', 'server/api/src', 'server/api/tsconfig.json',
-    'server/runtime/src', 'server/deploy/trust/db-signing-key.pub.pem',
+    'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
+    'package.json',
+    'server/api/package.json',
+    'server/api/src',
+    'server/api/tsconfig.json',
+    'server/runtime/src',
+    'server/deploy/trust/db-signing-key.pub.pem',
 }
 # Lexical check for literal relative module specifiers. The actual image tsc run
 # remains authoritative for TypeScript resolution and package/type correctness.
@@ -65,8 +73,9 @@ def production_graph(entries):
 
 def missing_sources(graph, sources):
     roots = [Path(source) for source in sources]
-    return sorted(path for path in graph
-                  if not any(path == source or source in path.parents for source in roots))
+    return sorted(
+        path for path in graph if not any(path == source or source in path.parents for source in roots)
+    )
 
 
 class DockerfileClosureTests(unittest.TestCase):
@@ -84,8 +93,9 @@ class DockerfileClosureTests(unittest.TestCase):
                 match = re.search(r"'(\{\"extends\":.*?\})' > server/api/tsconfig.deploy.json", text)
                 self.assertIsNotNone(match, 'Image must declare its production typecheck roots')
                 config = json.loads(match.group(1))
-                self.assertEqual(config, {'extends': './tsconfig.json',
-                                          'files': list(entries), 'include': []})
+                self.assertEqual(
+                    config, {'extends': './tsconfig.json', 'files': list(entries), 'include': []}
+                )
                 self.assertIn('exec tsc --project tsconfig.deploy.json', text)
                 self.assertIn('NODE_OPTIONS=--max-old-space-size=1024', text)
                 self.assertIn('--child-concurrency=1 --network-concurrency=4', text)
@@ -97,14 +107,17 @@ class DockerfileClosureTests(unittest.TestCase):
                 graph = production_graph(entries)
                 self.assertFalse(missing_sources(graph, copies(text)))
                 self.assertFalse(any('.test.' in str(path) for path in graph))
-                self.assertFalse(any(path.is_relative_to('server/broker') or
-                                     path.is_relative_to('src') for path in graph))
+                self.assertFalse(
+                    any(path.is_relative_to('server/broker') or path.is_relative_to('src') for path in graph)
+                )
 
     def test_missing_runtime_copy_is_detected(self):
         graph = production_graph(ENTRYPOINTS['api'])
         self.assertIn(Path('server/runtime/src/contract.ts'), graph)
-        self.assertIn(Path('server/runtime/src/contract.ts'),
-                      missing_sources(graph, COPY_SOURCES - {'server/runtime/src'}))
+        self.assertIn(
+            Path('server/runtime/src/contract.ts'),
+            missing_sources(graph, COPY_SOURCES - {'server/runtime/src'}),
+        )
 
     def test_build_checks_do_not_start_application_and_keep_runtime_identity(self):
         for role in ENTRYPOINTS:

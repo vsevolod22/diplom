@@ -31,7 +31,9 @@ it('keeps focus, saves the choice and responds to another tab without writing ba
 
 it('still switches themes if the browser blocks storage', async () => {
   const user = userEvent.setup();
-  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('Blocked'); });
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Blocked');
+  });
   render(<ThemeToggle />);
   await user.click(screen.getByRole('button'));
   expect(document.documentElement).toHaveAttribute('data-theme', 'light');

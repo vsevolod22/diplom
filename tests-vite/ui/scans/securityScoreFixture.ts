@@ -16,6 +16,7 @@ export function completeSecurityScan({
   root?: boolean;
 } = {}) {
   const { status } = comparisonFixture(root ? compareDemoIds.a : compareDemoIds.b);
+
   return parseCurrentStatus({
     ...status,
     checks: scanChecks,

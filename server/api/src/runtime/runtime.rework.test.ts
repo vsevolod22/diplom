@@ -82,6 +82,7 @@ function fixture() {
       },
       now,
     );
+
     return createHistoricalPackage(
       {
         snapshot,
@@ -100,6 +101,7 @@ function fixture() {
       keys.privateKey,
     );
   };
+
   return {
     dir,
     path,
@@ -115,6 +117,7 @@ function fixture() {
     },
   };
 }
+
 const unusedImages = {} as RuntimeImageLinkAdapter;
 
 test('R1 genuine and repeated authority mutations are owner/consent isolated with accurate terminal transitions', async () => {
@@ -239,7 +242,10 @@ test('R2 owner replay survives expiry/revoke/re-enrollment/restart with no new w
       reopened.close();
     }
   } finally {
-    if (!closed) f.store.close();
+    if (!closed) {
+      f.store.close();
+    }
+
     rmSync(f.dir, { recursive: true, force: true });
   }
 });

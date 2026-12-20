@@ -17,7 +17,11 @@ import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 
 function focusReportAnchor(id: string) {
   const target = document.getElementById(id);
-  if (!target || target.closest('[hidden]')) return;
+
+  if (!target || target.closest('[hidden]')) {
+    return;
+  }
+
   target.focus({ preventScroll: true });
   target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
 }
@@ -54,6 +58,12 @@ export function useReportNavigation({
   const [filter, setFilter] = useState('all');
   const [coverageOpen, setCoverageOpen] = useState(true);
   const handledAnchor = useRef(false);
+  const overviewReturn = useRef<{
+    key: string;
+    link: HTMLAnchorElement;
+    focusId: string;
+    priorFilter?: string;
+  } | null>(null);
   const chatWidget = useRef<ScanChatWidgetControl>(null);
   const chatOpener = useRef<HTMLAnchorElement>(null);
   const [sourceNavigation, setSourceNavigation] = useState<{
@@ -72,7 +82,15 @@ export function useReportNavigation({
   const previousTab = useRef(activeTab);
 
   const changeFilter = (value: string) => {
-    if (!staleSnapshot) setFilter(value);
+    if (staleSnapshot) {
+      return;
+    }
+
+    if (overviewReturn.current) {
+      overviewReturn.current.priorFilter = undefined;
+    }
+
+    setFilter(value);
   };
   const openCoverage = () => setCoverageOpen(true);
   const goToReportHash = (hash: string, intent?: 'source') => {
@@ -82,11 +100,15 @@ export function useReportNavigation({
     );
   };
   const activateTab = (value: string) => goToReportHash(`#scan-tab-${value}`);
-  const handleOverviewFindings = (check: 'secret' | 'vuln') => {
-    if (!tabbedReport) changeFilter(filterForReportSource(check, demo));
+  const handleOverviewFindings = (check: 'secret' | 'vuln' | 'config') => {
+    if (!tabbedReport) {
+      changeFilter(filterForReportSource(check, demo));
+    }
   };
   const handleOverviewCoverage = () => {
-    if (!tabbedReport) openCoverage();
+    if (!tabbedReport) {
+      openCoverage();
+    }
   };
   const handleOverviewLink = (event: MouseEvent<HTMLDivElement>) => {
     if (
@@ -98,11 +120,24 @@ export function useReportNavigation({
       event.shiftKey ||
       event.altKey ||
       !(event.target instanceof Element)
-    )
+    ) {
       return;
-    const hash = event.target.closest('a')?.getAttribute('href');
-    if (!hash || !reportAnchor(hash)) return;
+    }
+
+    const link = event.target.closest('a');
+    const hash = link?.getAttribute('href');
+    const target = hash && reportAnchor(hash);
+
+    if (!link || !hash || !target) {
+      return;
+    }
+
     event.preventDefault();
+
+    if (target.focusId && hash !== location.hash) {
+      overviewReturn.current = { key: location.key, link, focusId: target.focusId, priorFilter: filter };
+    }
+
     goToReportHash(hash);
   };
 
@@ -115,10 +150,13 @@ export function useReportNavigation({
       staleSnapshot ||
       snapshotGuard.accessFailure ||
       !snapshotGuard.retainable
-    )
+    ) {
       return false;
+    }
+
     const session = scanSession();
     const current = queryClient.getQueryState<ScanStatus>([...live.scope, 'scan', scanId]);
+
     return (
       session.subject === live.scope[2] &&
       session.generation === live.scope[1] &&
@@ -132,8 +170,22 @@ export function useReportNavigation({
   }, [demo, live, queryClient, snapshot, scanId, showSnapshot, snapshotGuard, staleSnapshot]);
 
   const handleChatLink = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
     event.preventDefault();
-    if (sourceNavigationCurrent()) chatWidget.current?.open(event.currentTarget);
+
+    if (sourceNavigationCurrent()) {
+      chatWidget.current?.open(event.currentTarget);
+    }
   };
 
   // Back/Forward can revisit the very same history key. Reset on navigation, not on a re-render.
@@ -142,26 +194,64 @@ export function useReportNavigation({
   }, [location.key, location.hash]);
 
   useEffect(() => {
-    if (handledAnchor.current || !showSnapshot || staleSnapshot) return;
+    if (handledAnchor.current || !showSnapshot || staleSnapshot) {
+      return;
+    }
+
+    const origin = overviewReturn.current;
+
+    if (navigationType === 'POP' && origin?.key === location.key) {
+      handledAnchor.current = true;
+
+      if (
+        origin.link.isConnected &&
+        !origin.link.closest('[hidden], [inert]') &&
+        (document.activeElement === document.body || document.activeElement?.id === origin.focusId)
+      ) {
+        if (origin.priorFilter) {
+          setFilter(origin.priorFilter);
+        }
+
+        origin.link.focus({ preventScroll: true });
+      }
+
+      return;
+    }
+
     // New source clicks are fenced by the snapshot/session check below. A history visit is a deep link.
-    if (location.state === 'source' && navigationType !== 'POP') return;
+    if (location.state === 'source' && navigationType !== 'POP') {
+      return;
+    }
+
     if (location.hash === '#scan-report-chat' && showChat && sourceNavigationCurrent()) {
       handledAnchor.current = true;
       chatWidget.current?.open(chatOpener.current ?? undefined);
+
       return;
     }
-    if (!anchorFocusId || !document.getElementById(anchorFocusId)) return;
+
+    if (!anchorFocusId) {
+      return;
+    }
+
     const targetFilter = anchorCategory ? filterForReportSource(anchorCategory, demo) : null;
+
     if (targetFilter && filter !== targetFilter) {
       setFilter(targetFilter);
+
       return;
     }
+
     if (anchorTab === 'coverage' && !coverageOpen) {
       setCoverageOpen(true);
+
       return;
     }
-    handledAnchor.current = true;
-    focusReportAnchor(anchorFocusId);
+
+    if (document.getElementById(anchorFocusId)) {
+      handledAnchor.current = true;
+      focusReportAnchor(anchorFocusId);
+    }
   }, [
     anchorCategory,
     anchorFocusId,
@@ -179,10 +269,16 @@ export function useReportNavigation({
     staleSnapshot,
   ]);
   const navigateSource = (category: ReportSourceCategory): boolean => {
-    if (!isReportSourceCategory(category) || !sourceNavigationCurrent() || !snapshot) return false;
-    const checks = snapshot.checks ?? (snapshot.check ? [snapshot.check] : []);
-    if (category === 'config' ? !snapshot.config : category !== 'all' && !checks.includes(category))
+    if (!isReportSourceCategory(category) || !sourceNavigationCurrent() || !snapshot) {
       return false;
+    }
+
+    const checks = snapshot.checks ?? (snapshot.check ? [snapshot.check] : []);
+
+    if (category === 'config' ? !snapshot.config : category !== 'all' && !checks.includes(category)) {
+      return false;
+    }
+
     changeFilter(filterForReportSource(category, demo));
     setSourceNavigation({
       category,
@@ -191,11 +287,16 @@ export function useReportNavigation({
       fromKey: location.key,
     });
     goToReportHash(`#${reportSourceTargets[category]}`, 'source');
+
     return true;
   };
   useEffect(() => {
-    if (!sourceNavigation || location.key === sourceNavigation.fromKey) return;
+    if (!sourceNavigation || location.key === sourceNavigation.fromKey) {
+      return;
+    }
+
     const target = reportSourceTargets[sourceNavigation.category];
+
     if (
       location.hash === `#${target}` &&
       location.state === 'source' &&
@@ -205,12 +306,14 @@ export function useReportNavigation({
     ) {
       focusReportAnchor(reportSourceFocusId(sourceNavigation.category));
     }
+
     setSourceNavigation(null);
   }, [sourceNavigation, location.key, location.hash, location.state, snapshot, sourceNavigationCurrent]);
 
   useEffect(() => {
     const changed = previousTab.current !== activeTab;
     previousTab.current = activeTab;
+
     // Back/Forward to a tab can remove the focused control (including a dropdown portal).
     // Leave focus alone if the new section anchor or another visible control already owns it.
     if (changed && tabbedReport && navigationType === 'POP' && document.activeElement === document.body) {

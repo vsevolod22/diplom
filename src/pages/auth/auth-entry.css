@@ -118,6 +118,7 @@
 }
 
 .auth-entry__panel .demo-auth__agreement-row {
+  position: relative;
   border-color: rgba(247, 247, 244, 0.14);
   background: #101116;
 }
@@ -136,6 +137,37 @@
   padding: 10px 12px;
   font-size: 13px;
   line-height: 1.5;
+}
+
+/* Preserve the pointer target between mousedown (blur) and click. */
+.auth-entry__email-space {
+  visibility: hidden;
+}
+
+.demo-auth__field input:valid + .auth-entry__email-space:not([data-address-invalid]) {
+  display: none;
+}
+
+.auth-entry__panel span.demo-auth__agreement-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.auth-entry__panel .demo-auth__agreement-link label::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.auth-entry__panel .demo-auth__agreement-row input {
+  position: relative;
+  z-index: 1;
+}
+
+.auth-entry__panel .demo-auth__agreement-row .demo-auth__agreement-link a {
+  position: relative;
+  display: block;
 }
 
 .auth-entry__panel .demo-auth__submit {
@@ -407,7 +439,10 @@ html[data-theme='light'] .demo-auth .auth-entry__panel input:not([type='checkbox
   color: var(--ui-text);
 }
 
-html[data-theme='light'] .demo-auth .auth-entry__panel input:not([type='checkbox']):hover:where(:enabled:not([aria-invalid='true'])) {
+html[data-theme='light']
+  .demo-auth
+  .auth-entry__panel
+  input:not([type='checkbox']):hover:where(:enabled:not([aria-invalid='true'])) {
   border-color: #656679;
 }
 
@@ -585,8 +620,7 @@ html[data-theme='light'] .auth-entry__panel .demo-auth__demo-link:hover {
   }
 
   html[data-theme='light'] .auth-entry__art {
-    filter: drop-shadow(0 18px 36px rgba(25, 25, 34, 0.18))
-      drop-shadow(0 0 24px rgba(104, 66, 194, 0.1));
+    filter: drop-shadow(0 18px 36px rgba(25, 25, 34, 0.18)) drop-shadow(0 0 24px rgba(104, 66, 194, 0.1));
   }
 
   html[data-theme='light'] .auth-entry__mark {

@@ -20,6 +20,7 @@ export function formatVulnTaskText(finding: TaskFinding): string {
   }
 
   const fixSources = new Set<string>();
+
   if (fixedVersion && advisory?.state === 'available') {
     for (const assessment of advisory.assessments) {
       if (assessment.source !== 'unknown' && assessment.fixedVersion === fixedVersion) {
@@ -32,6 +33,7 @@ export function formatVulnTaskText(finding: TaskFinding): string {
     lines.push(`Источники с таким исправлением в отчёте: ${[...fixSources].join(', ')}`);
   } else {
     const assessmentSources = severitySources?.filter((source) => source !== 'unknown');
+
     if (assessmentSources?.length) {
       lines.push(`Источники оценки опасности в отчёте: ${assessmentSources.join(', ')}`);
     }

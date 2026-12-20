@@ -19,7 +19,10 @@ const packages = sbomRows.map((item, index) => ({ ...item, version: index === 7 
 const severities = ['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
 async function mockReport(page: Page, baseURL: string | undefined, partial = false) {
-  if (baseURL !== 'http://127.0.0.1:4317') throw new Error('Requires the isolated ordinary-report fixture');
+  if (baseURL !== 'http://127.0.0.1:4317') {
+    throw new Error('Requires the isolated ordinary-report fixture');
+  }
+
   const requests: URL[] = [];
   const blocked: string[] = [];
   const errors: string[] = [];
@@ -28,25 +31,39 @@ async function mockReport(page: Page, baseURL: string | undefined, partial = fal
   function holdNextVulnRead() {
     const gate = Promise.withResolvers<void>();
     pendingVulnRead = gate.promise;
+
     return gate.resolve;
   }
+
   page.on('pageerror', (error) => errors.push(error.message));
   await page.routeWebSocket('**/*', (socket) => socket.close());
   await page.route('**/*', async (route) => {
     const { pathname, origin, searchParams: params } = new URL(route.request().url());
     const get = (json: unknown, code = 200) => route.fulfill({ json, status: code });
+
     if (origin !== baseURL || route.request().method() !== 'GET') {
       blocked.push(`${route.request().method()} ${origin === baseURL ? pathname : 'off-origin'}`);
+
       return route.abort();
     }
-    if (!pathname.startsWith('/api/')) return route.continue();
+
+    if (!pathname.startsWith('/api/')) {
+      return route.continue();
+    }
+
     const owner = { id: 'ordinary-report-fixture', email: 'report@example.invalid' };
-    if (pathname === '/api/v1/auth/me') return get(owner);
+
+    if (pathname === '/api/v1/auth/me') {
+      return get(owner);
+    }
+
     if (pathname === '/api/v1/auth/report-preferences') {
       return get({ subject: owner.id, language: 'original', autoSummary: false, revision: null });
     }
+
     if (pathname === apiPath) {
       const checks = status.perCheck!;
+
       return get({
         ...status,
         result: null,
@@ -71,11 +88,17 @@ async function mockReport(page: Page, baseURL: string | undefined, partial = fal
             },
       });
     }
-    if (pathname.startsWith(`${apiPath}/llm/`)) return get({ errorCode: 'LLM_DISABLED' }, 503);
+
+    if (pathname.startsWith(`${apiPath}/llm/`)) {
+      return get({ errorCode: 'LLM_DISABLED' }, 503);
+    }
+
     if (![`${apiPath}/vuln`, `${apiPath}/sbom`, `${apiPath}/results`].includes(pathname)) {
       blocked.push(pathname);
+
       return route.abort();
     }
+
     requests.push(new URL(route.request().url()));
     const limit = Number(params.get('limit'));
     const cursor = params.get('cursor');
@@ -95,14 +118,20 @@ async function mockReport(page: Page, baseURL: string | undefined, partial = fal
             JSON.stringify({ v: 1, q: 'b'.repeat(64), r: 'c'.repeat(64), o: offset + limit }),
           ).toString('base64url')
         : null;
+
     if (pathname.endsWith('/vuln')) {
       const gate = pendingVulnRead;
       pendingVulnRead = undefined;
-      if (gate) await gate;
+
+      if (gate) {
+        await gate;
+      }
+
       const severity = params.has('severity')
         ? severities.filter((value) => params.get('severity')?.split(',').includes(value))
         : null;
-      if (partial)
+
+      if (partial) {
         return get({
           outcome: 'failed',
           coverage: 'image',
@@ -112,12 +141,17 @@ async function mockReport(page: Page, baseURL: string | undefined, partial = fal
           nextCursor: null,
           page: { ...pageMeta(null, null), filters: { severity } },
         });
+      }
+
       if (offset > 0 && failNextVulnPage) {
         failNextVulnPage = false;
+
         return get({ errorCode: 'SCAN_UNAVAILABLE' }, 503);
       }
+
       const matches = vulnRows.filter((item) => !severity || severity.includes(item.severity));
       const rows = matches.slice(offset, offset + limit);
+
       return get(
         vulnWire({
           os,
@@ -132,6 +166,7 @@ async function mockReport(page: Page, baseURL: string | undefined, partial = fal
         }),
       );
     }
+
     if (pathname.endsWith('/sbom')) {
       const name = params.get('name');
       const ecosystem = params.get('ecosystem');
@@ -139,6 +174,7 @@ async function mockReport(page: Page, baseURL: string | undefined, partial = fal
         (item) => (!name || item.name.includes(name)) && (!ecosystem || item.ecosystem === ecosystem),
       );
       const rows = matches.slice(offset, offset + limit);
+
       return get(
         sbomWire({
           components: rows,
@@ -150,6 +186,7 @@ async function mockReport(page: Page, baseURL: string | undefined, partial = fal
         }),
       );
     }
+
     const ruleId = params.get('ruleId');
     const linePresence = params.get('linePresence');
     const secrets = partial ? [] : secretRows;
@@ -159,6 +196,7 @@ async function mockReport(page: Page, baseURL: string | undefined, partial = fal
         (!linePresence || (item.line !== null) === (linePresence === 'known')),
     );
     const rows = matches.slice(offset, offset + limit);
+
     return get(
       secretWire({
         coverage: { ...status.perCheck!.secret, findingCount: secrets.length },
@@ -172,12 +210,16 @@ async function mockReport(page: Page, baseURL: string | undefined, partial = fal
     );
   });
   await page.goto(reportPath);
+
   return { requests, blocked, errors, holdNextVulnRead };
 }
 
-const findingsPanel = (page: Page) => page.getByRole('tabpanel', { name: 'Находки и исправления', exact: true });
-const vulnSection = (findings: Locator) => findings.getByRole('region', { name: 'Результаты Уязвимости', exact: true });
-const secretSection = (findings: Locator) => findings.getByRole('region', { name: 'Возможные секреты', exact: true });
+const findingsPanel = (page: Page) =>
+  page.getByRole('tabpanel', { name: 'Находки и исправления', exact: true });
+const vulnSection = (findings: Locator) =>
+  findings.getByRole('region', { name: 'Результаты Уязвимости', exact: true });
+const secretSection = (findings: Locator) =>
+  findings.getByRole('region', { name: 'Возможные секреты', exact: true });
 const sbomSection = (findings: Locator) => findings.getByRole('group', { name: 'Пакеты SBOM', exact: true });
 const noOverflow = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -266,6 +308,7 @@ for (const width of [320, 375, 1280]) {
       await expect(option).toBeVisible();
       const gap = await search.evaluate((input) => {
         const popup = document.getElementById(input.getAttribute('aria-controls')!);
+
         return popup!.getBoundingClientRect().top - input.getBoundingClientRect().bottom;
       });
       expect(gap).toBeGreaterThanOrEqual(0);
@@ -276,8 +319,13 @@ for (const width of [320, 375, 1280]) {
       await expect(list).toBeHidden();
       await expect(search).toHaveValue('2.1-r7');
       await search.press('ArrowDown');
-      if (width < 600) await option.tap();
-      else await search.press('Enter');
+
+      if (width < 600) {
+        await option.tap();
+      } else {
+        await search.press('Enter');
+      }
+
       await expect(search).toHaveValue('package-07');
       await expect(list).toBeHidden();
       await expect(sbom.getByRole('status').filter({ hasText: 'Пакет на текущей странице:' })).toContainText(
@@ -328,9 +376,9 @@ for (const width of [320, 375, 1280]) {
         .click();
       const coverage = page.getByRole('complementary', { name: 'Границы отчёта', exact: true });
       await expect(coverage.locator('#scan-a1-coverage').locator('..')).toHaveAttribute('open');
-      await expect(coverage.getByRole('list', { name: 'Проверки без подтверждённого результата' })).toContainText(
-        'Состав пакетов (SBOM)',
-      );
+      await expect(
+        coverage.getByRole('list', { name: 'Проверки без подтверждённого результата' }),
+      ).toContainText('Состав пакетов (SBOM)');
       expect(requests.some((url) => url.pathname.endsWith('/sbom'))).toBe(false);
       await noOverflow(page);
       expect(blocked).toEqual([]);

@@ -173,6 +173,11 @@
             "type": "string",
             "description": "Display label for the pinned image target, not a URL to request."
           },
+          "imageTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$",
+            "description": "Original tag explicitly submitted with this pinned image. Omitted for digest-only launches and legacy rows without a recorded tag; never inferred from the digest."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",

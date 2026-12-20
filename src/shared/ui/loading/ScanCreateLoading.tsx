@@ -41,7 +41,10 @@ export function ScanCreateLoading({ demo = false }: { demo?: boolean }) {
             <span className="create-loading__step">2</span> Проверки
           </h2>
           <div className="create-loading__templates">
-            <Skeleton /><Skeleton /><Skeleton /><Skeleton />
+            <Skeleton />
+            <Skeleton />
+            <Skeleton />
+            <Skeleton />
           </div>
           <div className="create-loading__cards">
             {checkRows.map((row) => (

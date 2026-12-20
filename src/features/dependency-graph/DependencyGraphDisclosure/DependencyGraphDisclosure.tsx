@@ -18,6 +18,7 @@ export function DependencyGraphDisclosure({ source }: { source: ScanDependencyPa
   const [view, setView] = useState<'closed' | 'open' | 'cached'>('closed');
   const client = useQueryClient();
   const panel = useId();
+  const hint = useId();
   const open = view === 'open';
   // Observe the exact same prepared payload as the row disclosures. Closing one
   // observer must not cancel a request that another disclosure still needs.
@@ -26,10 +27,17 @@ export function DependencyGraphDisclosure({ source }: { source: ScanDependencyPa
     enabled: open,
     subscribed: view !== 'closed',
     queryFn: async ({ signal }) => {
-      if (!source.isCurrent()) throw new Error('Unconfirmed scan status');
+      if (!source.isCurrent()) {
+        throw new Error('Unconfirmed scan status');
+      }
+
       const data = await source.read(source.status.scanId, signal);
       signal.throwIfAborted();
-      if (!source.isCurrent()) throw new Error('Unconfirmed scan status');
+
+      if (!source.isCurrent()) {
+        throw new Error('Unconfirmed scan status');
+      }
+
       return prepareDependencyGraph(data, source.status);
     },
     gcTime: 0,
@@ -48,6 +56,7 @@ export function DependencyGraphDisclosure({ source }: { source: ScanDependencyPa
         type="button"
         className="dependency-graph__summary"
         aria-controls={panel}
+        aria-describedby={open ? undefined : hint}
         aria-expanded={open}
         onClick={(event) => {
           if (open) {
@@ -61,6 +70,11 @@ export function DependencyGraphDisclosure({ source }: { source: ScanDependencyPa
         Граф зависимостей образа
         <ChevronDown className="dependency-graph__chevron" size={18} aria-hidden="true" />
       </button>
+      {!open ? (
+        <p id={hint} className="scan-a1__muted">
+          Граф доступен, если в SBOM сохранены связи зависимостей.
+        </p>
+      ) : null}
       <div id={panel} className="dependency-graph__panel" hidden={!open}>
         {open && query.isFetching ? <p role="status">Загружаем связи из SBOM…</p> : null}
         {open && query.isError && !query.isFetching ? (
@@ -81,7 +95,7 @@ export function DependencyGraphDisclosure({ source }: { source: ScanDependencyPa
         {open && query.isSuccess && typeof query.data === 'string' ? (
           <p role="status">{GRAPH_MESSAGES[query.data]}</p>
         ) : null}
-        {open && query.isSuccess && typeof query.data !== 'string' ? (
+        {view !== 'closed' && query.isSuccess && typeof query.data !== 'string' ? (
           query.data.data.dependencyGraph.edges.length ? (
             <DependencyGraphExplorer graph={query.data} />
           ) : (

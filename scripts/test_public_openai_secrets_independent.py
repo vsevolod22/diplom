@@ -1,4 +1,5 @@
 """Synthetic FD/volume qualification. Never invokes Docker or real provisioning CLI."""
+
 import contextlib
 import importlib.util
 import io
@@ -38,24 +39,30 @@ class SecretsTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.home = Path(self.temp.name)
         self.home.chmod(0o700)
-        directory = self.home / '.diplom-openai'; directory.mkdir(mode=0o700)
-        self.source = directory / 'server.env'; self.source.write_bytes(PAYLOAD); self.source.chmod(0o600)
+        directory = self.home / '.diplom-openai'
+        directory.mkdir(mode=0o700)
+        self.source = directory / 'server.env'
+        self.source.write_bytes(PAYLOAD)
+        self.source.chmod(0o600)
 
     def test_source_fd_metadata_nofollow_and_no_read(self):
         with patch.object(bridge.os, 'read', side_effect=AssertionError('host must not read key')):
             directory, source = bridge.open_source(self.home, os.getuid())
         self.assertEqual(os.fstat(source).st_size, len(PAYLOAD))
-        os.close(source); os.close(directory)
+        os.close(source)
+        os.close(directory)
         for mode in [0o644, 0o400, 0o666]:
             self.source.chmod(mode)
             with self.assertRaises(bridge.Refusal):
                 bridge.open_source(self.home, os.getuid())
-        self.source.unlink(); self.source.symlink_to(self.home / 'missing')
+        self.source.unlink()
+        self.source.symlink_to(self.home / 'missing')
         with self.assertRaises(bridge.Refusal):
             bridge.open_source(self.home, os.getuid())
 
     def test_source_rejects_hardlinks_unsafe_ancestors_and_directory_symlinks(self):
-        linked = self.home / 'hardlink'; os.link(self.source, linked)
+        linked = self.home / 'hardlink'
+        os.link(self.source, linked)
         with self.assertRaises(bridge.Refusal):
             bridge.open_source(self.home, os.getuid())
         linked.unlink()
@@ -68,13 +75,15 @@ class SecretsTests(unittest.TestCase):
         with self.assertRaises(bridge.Refusal):
             bridge.open_source(self.home, os.getuid())
         self.home.chmod(0o700)
-        original = self.home / 'original'; directory.rename(original)
+        original = self.home / 'original'
+        directory.rename(original)
         directory.symlink_to(original, target_is_directory=True)
         with self.assertRaises(bridge.Refusal):
             bridge.open_source(self.home, os.getuid())
 
     def test_initializer_empty_directory_permissions_nooverwrite_and_symlink(self):
-        destination = self.home / 'volume'; destination.mkdir(mode=0o700)
+        destination = self.home / 'volume'
+        destination.mkdir(mode=0o700)
         # Synthetic owner seam avoids root/chown of any real account data.
         initializer.initialize(destination, io.BytesIO(PAYLOAD), owner=(os.geteuid(), os.getegid()))
         target = destination / 'server.env'
@@ -84,18 +93,27 @@ class SecretsTests(unittest.TestCase):
         with self.assertRaises(initializer.Refusal):
             initializer.initialize(destination, io.BytesIO(PAYLOAD), owner=(os.geteuid(), os.getegid()))
         self.assertEqual(target.read_bytes(), PAYLOAD)
-        link = self.home / 'linked-volume'; link.symlink_to(destination)
+        link = self.home / 'linked-volume'
+        link.symlink_to(destination)
         with self.assertRaises(OSError):
             initializer.initialize(link, io.BytesIO(PAYLOAD))
 
     def test_initializer_rejects_payload_before_file_creation_and_quarantines_partial_write(self):
-        for index, payload in enumerate([PAYLOAD.replace(b'false', b'true'), PAYLOAD + b'EXTRA=1\n',
-                                         PAYLOAD.replace(b'\n', b'\r\n'), b'x' * 550]):
-            destination = self.home / ('bad-' + str(index)); destination.mkdir(mode=0o700)
+        for index, payload in enumerate(
+            [
+                PAYLOAD.replace(b'false', b'true'),
+                PAYLOAD + b'EXTRA=1\n',
+                PAYLOAD.replace(b'\n', b'\r\n'),
+                b'x' * 550,
+            ]
+        ):
+            destination = self.home / ('bad-' + str(index))
+            destination.mkdir(mode=0o700)
             with self.assertRaises(initializer.Refusal):
                 initializer.initialize(destination, io.BytesIO(payload), owner=(os.geteuid(), os.getegid()))
             self.assertEqual(list(destination.iterdir()), [])
-        destination = self.home / 'partial'; destination.mkdir(mode=0o700)
+        destination = self.home / 'partial'
+        destination.mkdir(mode=0o700)
         with patch.object(initializer.os, 'write', return_value=0), self.assertRaises(initializer.Refusal):
             initializer.initialize(destination, io.BytesIO(PAYLOAD), owner=(os.geteuid(), os.getegid()))
         self.assertTrue((destination / 'server.env').exists())
@@ -103,10 +121,15 @@ class SecretsTests(unittest.TestCase):
             initializer.initialize(destination, io.BytesIO(PAYLOAD), owner=(os.geteuid(), os.getegid()))
 
     def test_fixed_initializer_main_rejects_args_and_identity_without_executing(self):
-        with patch.object(initializer.resource, 'setrlimit'), patch.object(initializer.os, 'umask'), \
-                patch.object(initializer.signal, 'signal'), patch.object(initializer.signal, 'alarm'), \
-                patch.object(initializer.os, 'geteuid', return_value=0), patch.object(initializer.os, 'getegid', return_value=0), \
-                patch.object(initializer, 'initialize') as initialize:
+        with (
+            patch.object(initializer.resource, 'setrlimit'),
+            patch.object(initializer.os, 'umask'),
+            patch.object(initializer.signal, 'signal'),
+            patch.object(initializer.signal, 'alarm'),
+            patch.object(initializer.os, 'geteuid', return_value=0),
+            patch.object(initializer.os, 'getegid', return_value=0),
+            patch.object(initializer, 'initialize') as initialize,
+        ):
             self.assertEqual(initializer.main(['--initialize', '--path=/foreign']), 64)
             initialize.assert_not_called()
             self.assertEqual(initializer.main(['--initialize']), 0)
@@ -114,11 +137,13 @@ class SecretsTests(unittest.TestCase):
 
     def run_bridge(self, failure=None, tamper_initializer=False):
         calls = []
+
         def run(argv, **kwargs):
             calls.append((argv, kwargs))
             self.assertEqual(set(kwargs['env']), {'HOME', 'PATH'})
             self.assertEqual(kwargs['stderr'], subprocess.DEVNULL)
-            self.assertTrue(kwargs['close_fds']); self.assertLessEqual(kwargs['timeout'], 25)
+            self.assertTrue(kwargs['close_fds'])
+            self.assertLessEqual(kwargs['timeout'], 25)
             self.assertNotIn(KEY.decode(), repr(argv) + repr(kwargs['env']))
             operation = argv[3:]
             if operation[:1] == ['start']:
@@ -130,25 +155,47 @@ class SecretsTests(unittest.TestCase):
                     return types.SimpleNamespace(returncode=1, stdout=KEY)
             if operation[:2] == ['image', 'inspect']:
                 # Exact reviewed packaged-image descriptor; no full Config/ENV read.
-                output = json.dumps([IMAGE, 'linux', ['/usr/local/bin/python3', '-I', '-S', '-B', '/opt/openai-secret-init.py'],
-                                     ['--initialize'], '0:0', '/', None, None, 'v1']).encode()
+                output = json.dumps(
+                    [
+                        IMAGE,
+                        'linux',
+                        ['/usr/local/bin/python3', '-I', '-S', '-B', '/opt/openai-secret-init.py'],
+                        ['--initialize'],
+                        '0:0',
+                        '/',
+                        None,
+                        None,
+                        'v1',
+                    ]
+                ).encode()
                 if tamper_initializer:
-                    checkout = self.home / 'checkout/server/deploy'; checkout.mkdir(parents=True)
-                    (checkout / 'openai-secret-init.py').write_text('raise RuntimeError("mutated checkout must not execute")')
+                    checkout = self.home / 'checkout/server/deploy'
+                    checkout.mkdir(parents=True)
+                    (checkout / 'openai-secret-init.py').write_text(
+                        'raise RuntimeError("mutated checkout must not execute")'
+                    )
             elif operation[:2] == ['volume', 'ls']:
                 output = b'openai-secrets\n' if failure == 'existing' else b''
             elif operation[:2] == ['volume', 'inspect']:
                 output = json.dumps([{bridge.LABEL: 'v1', bridge.CLAIM_LABEL: CLAIM}, 'local', None]).encode()
             elif operation[:1] == ['create']:
-                output = (LOCK if '--name' in operation and operation[operation.index('--name') + 1] == bridge.LOCK_NAME else INIT).encode()
+                output = (
+                    LOCK
+                    if '--name' in operation and operation[operation.index('--name') + 1] == bridge.LOCK_NAME
+                    else INIT
+                ).encode()
             else:
                 output = b''
             return types.SimpleNamespace(returncode=0, stdout=output)
+
         def opener(_home, uid):
             return bridge.open_source(self.home, uid)
-        with patch.object(bridge.uuid, 'uuid4', return_value=types.SimpleNamespace(hex=CLAIM)), \
-                patch.object(bridge.pwd, 'getpwuid', return_value=types.SimpleNamespace(pw_dir=str(self.home))), \
-                patch.object(bridge.os, 'read', side_effect=AssertionError('host key read forbidden')):
+
+        with (
+            patch.object(bridge.uuid, 'uuid4', return_value=types.SimpleNamespace(hex=CLAIM)),
+            patch.object(bridge.pwd, 'getpwuid', return_value=types.SimpleNamespace(pw_dir=str(self.home))),
+            patch.object(bridge.os, 'read', side_effect=AssertionError('host key read forbidden')),
+        ):
             if failure:
                 with self.assertRaises(bridge.Refusal) as refused:
                     bridge.provision(IMAGE, run=run, source_opener=opener)
@@ -160,10 +207,19 @@ class SecretsTests(unittest.TestCase):
     def test_fd_stdin_and_exclusive_success_sequence_no_secret_artifacts(self):
         before = self.source.read_bytes()
         calls = self.run_bridge()
-        self.assertEqual([c[0] for c in calls], ['image', 'create', 'volume', 'ps', 'volume', 'volume', 'create', 'start', 'rm', 'rm'])
+        self.assertEqual(
+            [c[0] for c in calls],
+            ['image', 'create', 'volume', 'ps', 'volume', 'volume', 'create', 'start', 'rm', 'rm'],
+        )
         self.assertEqual(calls[-2:], [['rm', INIT], ['rm', LOCK]])
         for command in [calls[1], calls[6]]:
-            for flag in ['--network=none', '--log-driver=none', '--pull=never', '--read-only', '--cap-drop=ALL']:
+            for flag in [
+                '--network=none',
+                '--log-driver=none',
+                '--pull=never',
+                '--read-only',
+                '--cap-drop=ALL',
+            ]:
                 self.assertIn(flag, command)
             self.assertFalse(any('env-file' in word or word == '--env' for word in command))
         self.assertEqual(self.source.read_bytes(), before)
@@ -182,9 +238,13 @@ class SecretsTests(unittest.TestCase):
 
     def test_provision_main_sanitizes_exception_without_raw_secret_or_fingerprint(self):
         output, errors = io.StringIO(), io.StringIO()
-        with patch.object(bridge, 'provision', side_effect=OSError(KEY.decode())), \
-                patch.object(bridge.resource, 'setrlimit'), patch.object(bridge.os, 'umask'), \
-                contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+        with (
+            patch.object(bridge, 'provision', side_effect=OSError(KEY.decode())),
+            patch.object(bridge.resource, 'setrlimit'),
+            patch.object(bridge.os, 'umask'),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(errors),
+        ):
             result = bridge.main(['--provision', '--image', IMAGE])
         self.assertEqual(result, 74)
         self.assertEqual(output.getvalue(), '')
@@ -201,16 +261,36 @@ class SecretsTests(unittest.TestCase):
         self.assertFalse(any(value.startswith('--entrypoint') for value in command))
 
     def test_p2_3_bad_image_contract_refuses_before_source_fd_or_mutation(self):
-        descriptor = [IMAGE, 'linux', ['/usr/local/bin/python3', '-I', '-S', '-B', '/opt/openai-secret-init.py'],
-                      ['--initialize'], '0:0', '/', None, None, 'v1']
-        for index, invalid in [(0, 'sha256:' + 'e' * 64), (1, 'windows'), (2, ['/bin/sh']),
-                               (3, ['--initialize', '--unsafe']), (4, ''), (5, '/foreign'),
-                               (6, {'/foreign': {}}), (7, ['RUN echo unsafe']), (8, 'unknown')]:
-            changed = list(descriptor); changed[index] = invalid
+        descriptor = [
+            IMAGE,
+            'linux',
+            ['/usr/local/bin/python3', '-I', '-S', '-B', '/opt/openai-secret-init.py'],
+            ['--initialize'],
+            '0:0',
+            '/',
+            None,
+            None,
+            'v1',
+        ]
+        for index, invalid in [
+            (0, 'sha256:' + 'e' * 64),
+            (1, 'windows'),
+            (2, ['/bin/sh']),
+            (3, ['--initialize', '--unsafe']),
+            (4, ''),
+            (5, '/foreign'),
+            (6, {'/foreign': {}}),
+            (7, ['RUN echo unsafe']),
+            (8, 'unknown'),
+        ]:
+            changed = list(descriptor)
+            changed[index] = invalid
             calls = []
+
             def run(argv, **kwargs):
                 calls.append(argv)
                 return types.SimpleNamespace(returncode=0, stdout=json.dumps(changed).encode())
+
             with patch.object(bridge, 'open_source') as source:
                 # Supply the actual mock explicitly: function default is bound at import.
                 with self.assertRaises(bridge.Refusal) as refused:

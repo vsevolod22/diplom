@@ -36,6 +36,7 @@ const test = base.extend<{ apiReads: Array<{ path: string; status: number }> }>(
       const url = new URL(request.url());
       const api = url.pathname.startsWith('/api/');
       const navigation = request.isNavigationRequest();
+
       if (
         request.method() !== 'GET' ||
         request.postData() !== null ||
@@ -45,16 +46,23 @@ const test = base.extend<{ apiReads: Array<{ path: string; status: number }> }>(
         (!api && !navigation && !staticTypes.has(request.resourceType()))
       ) {
         blocked.push(`${request.method()} ${url.origin === origin ? url.pathname : 'off-origin'}`);
+
         return route.abort();
       }
+
       // Do not follow redirects: Playwright routing does not intercept every redirect hop.
       const response = await route.fetch({ maxRedirects: 0 });
       try {
         if (response.status() >= 300 && response.status() < 400 && response.headers().location) {
           blocked.push(`redirect ${url.pathname}`);
+
           return await route.abort();
         }
-        if (api) reads.push({ path: url.pathname, status: response.status() });
+
+        if (api) {
+          reads.push({ path: url.pathname, status: response.status() });
+        }
+
         return await route.fulfill({ response });
       } finally {
         await response.dispose();
@@ -103,12 +111,14 @@ for (const width of [320, 375, 768, 1024, 1280, 1440]) {
         const main = page.getByRole('main');
         const heading = main.getByRole('heading', { level: 1, name: route.heading, exact: true });
         await expect(heading).toBeVisible();
+
         if (route.redirectsToLogin) {
           await expect(page.locator('#site-content')).toBeFocused();
           await page.keyboard.press('Shift+Tab');
         } else {
           await page.keyboard.press('Tab');
         }
+
         await expect(page.getByRole('link', { name: 'Перейти к содержимому', exact: true })).toBeFocused();
         await page.keyboard.press('Enter');
         await expect(heading).toBeFocused();
@@ -117,9 +127,11 @@ for (const width of [320, 375, 768, 1024, 1280, 1440]) {
           exact: true,
         });
         const result = await api;
+
         if (forgot) {
           expect(result.status()).toBe(200);
           const status = await result.json();
+
           if (status.available === true) {
             expect(status).toEqual({ available: true, delivery: 'configured' });
             await expect(control).toBeEnabled();
@@ -131,16 +143,23 @@ for (const width of [320, 375, 768, 1024, 1280, 1440]) {
               ),
               action: 'CONTACT_OPERATOR',
             });
-            const message = status.reason === 'AUTH_UNAVAILABLE'
-              ? 'Сервис аккаунтов временно недоступен. Письмо не отправлено.'
-              : 'Отправка писем для восстановления недоступна. Письмо не отправлено.';
-            await expect(
-              page.locator('[data-sonner-toast][data-type="error"]').getByText(message, { exact: true }),
-            ).toBeVisible();
+            const availability = main.locator('#recovery-availability');
+            await expect(availability).toBeVisible();
+
+            if (status.reason === 'AUTH_UNAVAILABLE') {
+              await expect(availability).toContainText('Сервис аккаунтов временно недоступен.');
+              await expect(availability).toContainText('Попробуйте позже');
+            } else {
+              await expect(availability).toContainText('Отправка писем для восстановления недоступна.');
+              await expect(availability).toContainText('Обратитесь к оператору сервиса');
+            }
+
+            await expect(page.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
             await expect(control).toBeDisabled();
-            await expect(
-              main.getByRole('link', { name: 'Вернуться ко входу', exact: true }),
-            ).toHaveAttribute('href', '/login');
+            await expect(main.getByRole('link', { name: 'Вернуться ко входу', exact: true })).toHaveAttribute(
+              'href',
+              '/login',
+            );
           }
         } else {
           expect(result.status()).toBe(401);
@@ -151,12 +170,14 @@ for (const width of [320, 375, 768, 1024, 1280, 1440]) {
             'href',
             '/demo/scans',
           );
+
           if (route.redirectsToLogin) {
             expect(await page.evaluate(() => history.state.usr)).toEqual({ returnTo: route.path });
             await expect(main.getByRole('heading', { name: 'Безопасность' })).toHaveCount(0);
             await expect(main.getByRole('link', { name: /^Открыть отчёт:/ })).toHaveCount(0);
           }
         }
+
         await expect(control).toBeVisible();
         await expect
           .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))

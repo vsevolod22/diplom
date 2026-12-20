@@ -28,6 +28,8 @@ function renderSection(overrides: Partial<SectionProps> = {}) {
     canonicalSelected: ['secret'],
     checkRegistrations,
     savedCheckTemplate: null,
+    savedCheckTemplateFailed: false,
+    onRetrySaveCheckTemplate: vi.fn(),
     onSaveCheckTemplate: vi.fn(),
     onClearCheckTemplate: vi.fn(),
     onCheckSetChange,
@@ -35,6 +37,7 @@ function renderSection(overrides: Partial<SectionProps> = {}) {
     ...overrides,
   };
   render(<ScanCreateChecksSection {...props} />);
+
   return { onCheckSetChange, props };
 }
 
@@ -93,7 +96,25 @@ it('saves the current set, reuses the saved template and removes it', () => {
   expect(saved.onCheckSetChange).toHaveBeenCalledWith(['sbom', 'vuln']);
 
   fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+  expect(saved.props.onClearCheckTemplate).not.toHaveBeenCalled();
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Состав пакетов (SBOM) + Уязвимости');
+  fireEvent.click(screen.getByRole('button', { name: 'Удалить набор' }));
   expect(saved.props.onClearCheckTemplate).toHaveBeenCalledOnce();
+});
+
+it('allows cancelling replacement in demo and names both sets before changing anything', () => {
+  const { props } = renderSection({
+    demo: true,
+    canonicalSelected: ['vuln'],
+    savedCheckTemplate: ['secret'],
+  });
+  fireEvent.click(screen.getByText('Сохранить только в демо'));
+  expect(screen.getByRole('alertdialog')).toHaveTextContent(/Поиск секретов.*Уязвимости/);
+  fireEvent.click(screen.getByText('Отмена'));
+  expect(props.onSaveCheckTemplate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Сохранить только в демо'));
+  fireEvent.click(screen.getByText('Заменить набор'));
+  expect(props.onSaveCheckTemplate).toHaveBeenCalledOnce();
 });
 
 it('disables saving when there is nothing to save and confirms an already saved set', () => {

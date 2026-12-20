@@ -1,4 +1,5 @@
 """Synthetic secret-bridge qualification: no Docker, real credential, DNS or listeners."""
+
 import contextlib
 import importlib.util
 import io
@@ -30,7 +31,9 @@ PAYLOAD = b'MODULEAPI_ENABLED=false\nMODULE_API_KEY=' + KEY + b'\n'
 
 
 def descriptor(image=IMAGE):
-    return json.dumps([image, 'linux', bridge.IMAGE_ENTRYPOINT, bridge.IMAGE_COMMAND, '0:0', '/', None, None, 'v1']).encode()
+    return json.dumps(
+        [image, 'linux', bridge.IMAGE_ENTRYPOINT, bridge.IMAGE_COMMAND, '0:0', '/', None, None, 'v1']
+    ).encode()
 
 
 class Fixture:
@@ -43,7 +46,9 @@ class Fixture:
         self.file = self.directory / 'server.env'
         self.file.write_bytes(PAYLOAD)
         os.chmod(self.file, 0o600)
-        self.account = patch.object(bridge.pwd, 'getpwuid', return_value=types.SimpleNamespace(pw_dir=str(self.home)))
+        self.account = patch.object(
+            bridge.pwd, 'getpwuid', return_value=types.SimpleNamespace(pw_dir=str(self.home))
+        )
         self.account.start()
         return self
 
@@ -75,7 +80,13 @@ class FakeEngine:
             self.test.assertNotIn('Config.Env', ' '.join(command))
             output = descriptor('sha256:' + 'f' * 64 if self.invalid_image else IMAGE)
         elif command[0] == 'create':
-            for flag in ['--pull=never', '--network=none', '--read-only', '--log-driver=none', '--ulimit=core=0:0']:
+            for flag in [
+                '--pull=never',
+                '--network=none',
+                '--read-only',
+                '--log-driver=none',
+                '--ulimit=core=0:0',
+            ]:
                 self.test.assertIn(flag, command)
             self.test.assertNotIn('type=bind', ' '.join(command))
             self.test.assertNotIn('MODULE_API_KEY', ' '.join(command))
@@ -85,13 +96,20 @@ class FakeEngine:
                 output = b'1' * 64
             else:
                 self.test.assertEqual(command[2], bridge.INIT_NAME)
-                self.test.assertIn('type=volume,src=moduleapi-secrets,dst=/run/moduleapi-secrets,volume-nocopy', command)
+                self.test.assertIn(
+                    'type=volume,src=moduleapi-secrets,dst=/run/moduleapi-secrets,volume-nocopy', command
+                )
                 output = b'2' * 64
         elif command[:2] == ['volume', 'ls']:
             output = b'moduleapi-secrets' if self.collision else b''
         elif command[:2] == ['volume', 'inspect']:
-            output = json.dumps([{bridge.LABEL: 'v1', bridge.CLAIM_LABEL: self.claim}, 'local',
-                                 {} if self.invalid_volume else None]).encode()
+            output = json.dumps(
+                [
+                    {bridge.LABEL: 'v1', bridge.CLAIM_LABEL: self.claim},
+                    'local',
+                    {} if self.invalid_volume else None,
+                ]
+            ).encode()
         elif command[0] == 'start':
             self.test.assertEqual(command, ['start', '--attach', '--interactive', '2' * 64])
             fd = kwargs['stdin']
@@ -122,7 +140,10 @@ class SecretBridgeTests(unittest.TestCase):
         self.assertNotIn('openai', str(plan).lower())
 
     def test_protected_host_fd_no_content_read(self):
-        with Fixture() as fixture, patch.object(bridge.os, 'read', side_effect=AssertionError('host read forbidden')):
+        with (
+            Fixture() as fixture,
+            patch.object(bridge.os, 'read', side_effect=AssertionError('host read forbidden')),
+        ):
             directory, fd = bridge.open_source(fixture.home, os.getuid())
             try:
                 self.assertEqual(os.lseek(fd, 0, os.SEEK_CUR), 0)
@@ -150,9 +171,14 @@ class SecretBridgeTests(unittest.TestCase):
                     bridge.open_source(fixture.home, os.getuid())
 
     def test_fake_engine_success_uses_fd_and_immutable_packaged_image(self):
-        with Fixture() as fixture, patch.object(bridge.os, 'read', side_effect=AssertionError('host read forbidden')):
+        with (
+            Fixture() as fixture,
+            patch.object(bridge.os, 'read', side_effect=AssertionError('host read forbidden')),
+        ):
             fake = FakeEngine(self)
-            bridge.provision(IMAGE, run=fake, source_opener=lambda _home, uid: bridge.open_source(fixture.home, uid))
+            bridge.provision(
+                IMAGE, run=fake, source_opener=lambda _home, uid: bridge.open_source(fixture.home, uid)
+            )
             commands = [argv[3:] for argv, _ in fake.calls]
             self.assertEqual(commands[-2:], [['rm', '2' * 64], ['rm', '1' * 64]])
             self.assertEqual(sum(command[0] == 'start' for command in commands), 1)
@@ -178,7 +204,9 @@ class SecretBridgeTests(unittest.TestCase):
     def test_bad_image_refuses_before_opening_host_source(self):
         fake = FakeEngine(self, invalid_image=True)
         with self.assertRaises(bridge.Refusal) as caught:
-            bridge.provision(IMAGE, run=fake, source_opener=lambda *_: self.fail('credential open before image check'))
+            bridge.provision(
+                IMAGE, run=fake, source_opener=lambda *_: self.fail('credential open before image check')
+            )
         self.assertEqual(caught.exception.code, 78)
         self.assertEqual(len(fake.calls), 1)
 
@@ -187,7 +215,11 @@ class SecretBridgeTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), Fixture() as fixture:
                 fake = FakeEngine(self, **kwargs)
                 with self.assertRaises(bridge.Refusal):
-                    bridge.provision(IMAGE, run=fake, source_opener=lambda _home, uid: bridge.open_source(fixture.home, uid))
+                    bridge.provision(
+                        IMAGE,
+                        run=fake,
+                        source_opener=lambda _home, uid: bridge.open_source(fixture.home, uid),
+                    )
                 commands = [argv[3:] for argv, _ in fake.calls]
                 self.assertNotIn(['rm', '1' * 64], commands)  # Lock and volume retained on failure.
                 self.assertFalse(any(command[:2] == ['volume', 'rm'] for command in commands))
@@ -195,23 +227,47 @@ class SecretBridgeTests(unittest.TestCase):
                     self.assertEqual(commands[-1], ['rm', '--force', '2' * 64])
 
     def test_each_engine_failure_holds_without_retry_or_unrelated_cleanup(self):
-        for phase in ['image', 'lock', 'volumes', 'users', 'volume', 'identity', 'init', 'start', 'remove-init', 'remove-lock']:
+        for phase in [
+            'image',
+            'lock',
+            'volumes',
+            'users',
+            'volume',
+            'identity',
+            'init',
+            'start',
+            'remove-init',
+            'remove-lock',
+        ]:
             with self.subTest(phase=phase), Fixture() as fixture:
                 fake = FakeEngine(self)
                 failed = []
 
                 def run(argv, **kwargs):
                     command = argv[3:]
-                    key = ('image' if command[:2] == ['image', 'inspect'] else
-                           'lock' if command[:3] == ['create', '--name', bridge.LOCK_NAME] else
-                           'init' if command[:3] == ['create', '--name', bridge.INIT_NAME] else
-                           'volumes' if command[:2] == ['volume', 'ls'] else
-                           'users' if command[0] == 'ps' else
-                           'volume' if command[:2] == ['volume', 'create'] else
-                           'identity' if command[:2] == ['volume', 'inspect'] else
-                           'start' if command[0] == 'start' else
-                           'remove-init' if command == ['rm', '2' * 64] else
-                           'remove-lock' if command == ['rm', '1' * 64] else 'cleanup')
+                    key = (
+                        'image'
+                        if command[:2] == ['image', 'inspect']
+                        else 'lock'
+                        if command[:3] == ['create', '--name', bridge.LOCK_NAME]
+                        else 'init'
+                        if command[:3] == ['create', '--name', bridge.INIT_NAME]
+                        else 'volumes'
+                        if command[:2] == ['volume', 'ls']
+                        else 'users'
+                        if command[0] == 'ps'
+                        else 'volume'
+                        if command[:2] == ['volume', 'create']
+                        else 'identity'
+                        if command[:2] == ['volume', 'inspect']
+                        else 'start'
+                        if command[0] == 'start'
+                        else 'remove-init'
+                        if command == ['rm', '2' * 64]
+                        else 'remove-lock'
+                        if command == ['rm', '1' * 64]
+                        else 'cleanup'
+                    )
                     if key == phase:
                         failed.append(key)
                         return subprocess.CompletedProcess(argv, 1, stdout=KEY)
@@ -223,7 +279,9 @@ class SecretBridgeTests(unittest.TestCase):
                 self.assertEqual(failed, [phase])
                 commands = [argv[3:] for argv, _ in fake.calls]
                 self.assertFalse(any(command[:2] == ['volume', 'rm'] for command in commands))
-                self.assertFalse(any(command[0] in ['stop', 'restart', 'build', 'pull', 'exec'] for command in commands))
+                self.assertFalse(
+                    any(command[0] in ['stop', 'restart', 'build', 'pull', 'exec'] for command in commands)
+                )
                 if phase != 'remove-lock':
                     self.assertNotIn(['rm', '1' * 64], commands)
                 if phase in ['start', 'remove-init']:
@@ -273,11 +331,15 @@ class SecretBridgeTests(unittest.TestCase):
 
     def test_initializer_alarm_and_identity_are_fixed_without_real_signals_or_processes(self):
         for arguments, uid, expected in [([], 0, 64), (['--initialize'], 65532, 77)]:
-            with patch.object(initializer.resource, 'setrlimit'), patch.object(initializer.os, 'umask'), \
-                    patch.object(initializer.signal, 'signal'), patch.object(initializer.signal, 'alarm') as alarm, \
-                    patch.object(initializer.os, 'geteuid', return_value=uid), \
-                    patch.object(initializer.os, 'getegid', return_value=uid), \
-                    patch.object(initializer, 'initialize') as initialize:
+            with (
+                patch.object(initializer.resource, 'setrlimit'),
+                patch.object(initializer.os, 'umask'),
+                patch.object(initializer.signal, 'signal'),
+                patch.object(initializer.signal, 'alarm') as alarm,
+                patch.object(initializer.os, 'geteuid', return_value=uid),
+                patch.object(initializer.os, 'getegid', return_value=uid),
+                patch.object(initializer, 'initialize') as initialize,
+            ):
                 self.assertEqual(initializer.main(arguments), expected)
                 self.assertEqual([call.args[0] for call in alarm.call_args_list], [15, 0])
                 initialize.assert_not_called()
@@ -286,7 +348,10 @@ class SecretBridgeTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 75)
 
     def test_plan_is_inert_and_not_activation(self):
-        with patch.object(bridge, 'provision', side_effect=AssertionError('must not provision')), contextlib.redirect_stdout(io.StringIO()) as output:
+        with (
+            patch.object(bridge, 'provision', side_effect=AssertionError('must not provision')),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
             self.assertEqual(bridge.main(['--plan', '--image', IMAGE]), 0)
         plan = json.loads(output.getvalue())
         self.assertEqual(plan['activation'], False)
@@ -295,9 +360,13 @@ class SecretBridgeTests(unittest.TestCase):
     def test_initializer_exact_payload_bounds_and_other_provider_refusal(self):
         for length in [16, 512]:
             initializer.validate_payload(b'MODULEAPI_ENABLED=false\nMODULE_API_KEY=' + b'x' * length + b'\n')
-        for payload in [PAYLOAD.replace(b'false', b'true'), PAYLOAD + b'EXTRA=1\n', PAYLOAD.replace(b'\n', b'\r\n'),
-                        b'OPENAI_ENABLED=false\nOPENAI_API_KEY=' + KEY + b'\n',
-                        *[b'MODULEAPI_ENABLED=false\nMODULE_API_KEY=' + b'x' * n + b'\n' for n in [15, 513]]]:
+        for payload in [
+            PAYLOAD.replace(b'false', b'true'),
+            PAYLOAD + b'EXTRA=1\n',
+            PAYLOAD.replace(b'\n', b'\r\n'),
+            b'OPENAI_ENABLED=false\nOPENAI_API_KEY=' + KEY + b'\n',
+            *[b'MODULEAPI_ENABLED=false\nMODULE_API_KEY=' + b'x' * n + b'\n' for n in [15, 513]],
+        ]:
             with self.assertRaises(initializer.Refusal):
                 initializer.validate_payload(payload)
 

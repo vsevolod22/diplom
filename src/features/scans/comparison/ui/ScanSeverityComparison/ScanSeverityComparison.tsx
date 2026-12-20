@@ -11,6 +11,7 @@ const sourceObservations = {
 function SeveritySide({ side, row }: { side: 'A' | 'B'; row: VulnRow }) {
   const evidence = row.severityEvidence;
   const sources = evidence?.sources;
+
   return (
     <div>
       <dt>Отчёт {side}</dt>

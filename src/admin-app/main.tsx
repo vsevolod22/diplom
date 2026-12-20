@@ -3,6 +3,9 @@ import { AdminApp } from './app/AdminApp';
 import '@/app/styles/index.css';
 
 const root = document.getElementById('root');
-if (!root) throw new Error('Admin root element is missing');
+
+if (!root) {
+  throw new Error('Admin root element is missing');
+}
 
 createRoot(root).render(<AdminApp />);

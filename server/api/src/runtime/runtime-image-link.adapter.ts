@@ -22,12 +22,17 @@ function imageCheckedAt(value: unknown): string {
     typeof value === 'string' && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(value)
       ? `${value.replace(' ', 'T')}.000Z`
       : value;
+
   return timestamp(normalized);
 }
+
 // New read-only adapter; shared ledger migrator/schema/worker remain exclusively peer-owned.
 export function ownerImageJob(path: string | undefined): OwnerImageJobPort {
   return (subject, scanId) => {
-    if (!path) return;
+    if (!path) {
+      return;
+    }
+
     const db = new Database(path, { readonly: true, fileMustExist: true });
     try {
       const row = db
@@ -35,7 +40,11 @@ export function ownerImageJob(path: string | undefined): OwnerImageJobPort {
           "SELECT id AS scanId,registry,repository,digest,platform,checks,scope FROM scans WHERE subject=? AND id=? AND scope='image'",
         )
         .get(subject, scanId) as Omit<Job, 'attempts'> | undefined;
-      if (!row || !admittedConfigTarget(row)) return;
+
+      if (!row || !admittedConfigTarget(row)) {
+        return;
+      }
+
       return { ...row, attempts: 0 };
     } finally {
       db.close();
@@ -58,6 +67,7 @@ export class RuntimeImageLinkAdapter {
   ): RuntimeImageLinkAdapter {
     const adapter = new RuntimeImageLinkAdapter(images);
     Object.assign(adapter, { jobs, loader });
+
     return adapter;
   }
   async resolve(
@@ -67,33 +77,54 @@ export class RuntimeImageLinkAdapter {
     signal?: AbortSignal,
   ): Promise<ImageLink> {
     const job = this.jobs(subject, imageScanId);
+
     if (
       !job ||
       !this.images.ledger ||
       !capture.imageConfigDigest ||
       capture.imageSemantics !== 'docker-config-sha256-v1'
-    )
+    ) {
       fault('IMAGE_LINK_UNAVAILABLE', 409);
+    }
+
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) controller.abort();
+
+    if (signal?.aborted) {
+      controller.abort();
+    }
+
     const timer = setTimeout(() => controller.abort(), 5000);
     try {
-      if (controller.signal.aborted) fault('IMAGE_LINK_UNAVAILABLE', 409);
+      if (controller.signal.aborted) {
+        fault('IMAGE_LINK_UNAVAILABLE', 409);
+      }
+
       const input = await this.loader(job, controller.signal);
-      if (controller.signal.aborted) fault('IMAGE_LINK_UNAVAILABLE', 409);
+
+      if (controller.signal.aborted) {
+        fault('IMAGE_LINK_UNAVAILABLE', 409);
+      }
+
       const verifier = createVerifier();
       const checked = verifier.read(verifier.verify(input));
+
       if (
         checked.configDigest !== capture.imageConfigDigest ||
         checked.manifestDigest !== job.digest ||
         `${checked.platform.os}/${checked.platform.architecture}${checked.platform.variant ? `/${checked.platform.variant}` : ''}` !==
           job.platform
-      )
+      ) {
         fault('IMAGE_IDENTITY_MISMATCH', 409);
+      }
+
       const current = this.jobs(subject, imageScanId);
-      if (!current || canonical(current) !== canonical(job)) fault('IMAGE_LINK_UNAVAILABLE', 409);
+
+      if (!current || canonical(current) !== canonical(job)) {
+        fault('IMAGE_LINK_UNAVAILABLE', 409);
+      }
+
       const sbom = this.images.ledger.sbom(imageScanId, subject, 0, 1);
       const vuln = this.images.ledger.vuln(imageScanId, subject, 0, 1);
       const outcome = (
@@ -111,6 +142,7 @@ export class RuntimeImageLinkAdapter {
             ? createHash('sha256').update(canonical(value.dbEvidence)).digest('hex')
             : null,
       });
+
       return link({
         imageScanId,
         manifestDigest: checked.manifestDigest,
@@ -123,8 +155,10 @@ export class RuntimeImageLinkAdapter {
         vuln: outcome(vuln),
       });
     } catch (e) {
-      if (e instanceof Error && ['IMAGE_IDENTITY_MISMATCH', 'IMAGE_LINK_UNAVAILABLE'].includes(e.message))
+      if (e instanceof Error && ['IMAGE_IDENTITY_MISMATCH', 'IMAGE_LINK_UNAVAILABLE'].includes(e.message)) {
         throw e;
+      }
+
       return fault('IMAGE_LINK_UNAVAILABLE', 409);
     } finally {
       clearTimeout(timer);

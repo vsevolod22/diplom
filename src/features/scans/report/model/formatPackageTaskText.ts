@@ -29,11 +29,17 @@ export function formatPackageTaskText(
     'Версии исправления приведены по данным отчёта, а не как рекомендация по обновлению.',
   ];
 
-  if (group.installedVersions.size > 1) lines.push('Установленные версии различаются.');
+  if (group.installedVersions.size > 1) {
+    lines.push('Установленные версии различаются.');
+  }
+
   if (group.withFix > 0 && group.withFix < group.findings.length) {
     lines.push('Исправление сообщено не для всех находок.');
   }
-  if (group.reportedVersions.size > 1) lines.push('Сообщённые версии исправления различаются.');
+
+  if (group.reportedVersions.size > 1) {
+    lines.push('Сообщённые версии исправления различаются.');
+  }
 
   for (const finding of group.findings) {
     const fix = reportedFix(finding);
@@ -44,9 +50,11 @@ export function formatPackageTaskText(
       `Установленная версия: ${singleLine(finding.installedVersion)}`,
       `Версия исправления по отчёту: ${fix === null ? 'не указана' : singleLine(fix)}`,
     );
+
     if (finding.advisory?.conflicts.includes('fixedVersion')) {
       lines.push('Источники расходятся в сведениях об исправлении.');
     }
+
     lines.push(`Открыть находку: ${packageFindingPath(reportPath, finding.findingId)}`);
   }
 

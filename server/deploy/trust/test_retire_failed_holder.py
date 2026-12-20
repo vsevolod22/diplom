@@ -4,6 +4,7 @@
 No frozen tests, controller, application or helper execution. The two captured
 public definition modules are hash-verified before loading; Client is always fake.
 """
+
 import copy
 import hashlib
 import importlib.util
@@ -35,47 +36,115 @@ def public_module(relative):
 p, t = public_module(d.PROFILE), public_module(d.TRANSPORT)
 CANARY = 'SYNTHETIC_PRIVATE_CANARY_NO_EXPORT'
 LABEL = 'key-preservation-abcdefgh'
-ARGV = ['--retire-exact-paused-holder', d.CONSENT,
-        '--source-sha256', 'a' * 64, '--test-sha256', 'b' * 64]
+ARGV = ['--retire-exact-paused-holder', d.CONSENT, '--source-sha256', 'a' * 64, '--test-sha256', 'b' * 64]
 
 
 def fixtures():
-    image = {'Id': d.IMAGE, 'Config': {'Env': ['FIXTURE=' + CANARY],
-        'Labels': {'com.docker.compose.project': 'public-image'}, 'WorkingDir': '/app/server/api'}}
+    image = {
+        'Id': d.IMAGE,
+        'Config': {
+            'Env': ['FIXTURE=' + CANARY],
+            'Labels': {'com.docker.compose.project': 'public-image'},
+            'WorkingDir': '/app/server/api',
+        },
+    }
     baseline = {name: '/synthetic/' + key.lower() for key, name in p.VOLUMES.items()}
     source = '/host_mnt' + p.HELPER_SOURCE
-    declared = [{'Type': 'volume', 'Source': name, 'Target': '/source/' + key.lower()}
-                for key, name in p.VOLUMES.items()]
-    declared.append({'Type': 'bind', 'Source': source, 'Target': p.HELPER, 'ReadOnly': True,
-                     'BindOptions': {'Propagation': 'rprivate', 'CreateMountpoint': False}})
-    mounts = [{'Type': 'volume', 'Name': name, 'Source': baseline[name],
-        'Destination': '/source/' + key.lower(), 'RW': True} for key, name in p.VOLUMES.items()]
+    declared = [
+        {'Type': 'volume', 'Source': name, 'Target': '/source/' + key.lower()}
+        for key, name in p.VOLUMES.items()
+    ]
+    declared.append(
+        {
+            'Type': 'bind',
+            'Source': source,
+            'Target': p.HELPER,
+            'ReadOnly': True,
+            'BindOptions': {'Propagation': 'rprivate', 'CreateMountpoint': False},
+        }
+    )
+    mounts = [
+        {
+            'Type': 'volume',
+            'Name': name,
+            'Source': baseline[name],
+            'Destination': '/source/' + key.lower(),
+            'RW': True,
+        }
+        for key, name in p.VOLUMES.items()
+    ]
     mounts.append({'Type': 'bind', 'Source': source, 'Destination': p.HELPER, 'RW': False})
     mounts += [{'Type': 'tmpfs', 'Destination': target, 'RW': True} for target in p.TMPFS]
-    record = {'Id': d.TARGET, 'Name': '/dip-key-snapshot-' + 'c' * 32, 'Image': d.IMAGE,
-        'Path': 'node', 'Args': ['-e', p.CODE], 'Mounts': mounts, 'NetworkNone': True,
-        'Config': {'Image': d.IMAGE, 'Labels': dict(image['Config']['Labels'], **{p.LABEL: LABEL}),
-            'User': '65532:65532', 'Env': copy.deepcopy(image['Config']['Env']),
-            'WorkingDir': '/app/server/api', 'Entrypoint': ['node'], 'Cmd': ['-e', p.CODE],
-            'Healthcheck': {'Test': ['NONE']}, 'Volumes': None, 'StopTimeout': 5},
-        'HostConfig': {'NetworkMode': 'none', 'ReadonlyRootfs': True, 'CapDrop': ['ALL'],
-            'CapAdd': None, 'Privileged': False, 'SecurityOpt': ['no-new-privileges:true'],
-            'Devices': [], 'DeviceRequests': None, 'Binds': None, 'PortBindings': {},
-            'CgroupnsMode': 'private', 'Memory': 2 * 1024**3, 'MemorySwap': 2 * 1024**3,
-            'NanoCpus': 10**9, 'PidsLimit': 64, 'Tmpfs': copy.deepcopy(p.TMPFS),
-            'RestartPolicy': {'Name': 'no', 'MaximumRetryCount': 0}, 'Mounts': declared},
-        'State': {'Status': 'paused', 'Running': True, 'Paused': True, 'Restarting': False,
-                  'OOMKilled': False, 'Dead': False, 'ExitCode': 0}}
-    volumes = [{'Name': name, 'Mountpoint': point, 'Driver': 'local', 'Scope': 'local',
-        'Options': {}, 'Labels': {'com.docker.compose.project': 'dip-auth-stand'}}
-        for name, point in baseline.items()]
+    record = {
+        'Id': d.TARGET,
+        'Name': '/dip-key-snapshot-' + 'c' * 32,
+        'Image': d.IMAGE,
+        'Path': 'node',
+        'Args': ['-e', p.CODE],
+        'Mounts': mounts,
+        'NetworkNone': True,
+        'Config': {
+            'Image': d.IMAGE,
+            'Labels': dict(image['Config']['Labels'], **{p.LABEL: LABEL}),
+            'User': '65532:65532',
+            'Env': copy.deepcopy(image['Config']['Env']),
+            'WorkingDir': '/app/server/api',
+            'Entrypoint': ['node'],
+            'Cmd': ['-e', p.CODE],
+            'Healthcheck': {'Test': ['NONE']},
+            'Volumes': None,
+            'StopTimeout': 5,
+        },
+        'HostConfig': {
+            'NetworkMode': 'none',
+            'ReadonlyRootfs': True,
+            'CapDrop': ['ALL'],
+            'CapAdd': None,
+            'Privileged': False,
+            'SecurityOpt': ['no-new-privileges:true'],
+            'Devices': [],
+            'DeviceRequests': None,
+            'Binds': None,
+            'PortBindings': {},
+            'CgroupnsMode': 'private',
+            'Memory': 2 * 1024**3,
+            'MemorySwap': 2 * 1024**3,
+            'NanoCpus': 10**9,
+            'PidsLimit': 64,
+            'Tmpfs': copy.deepcopy(p.TMPFS),
+            'RestartPolicy': {'Name': 'no', 'MaximumRetryCount': 0},
+            'Mounts': declared,
+        },
+        'State': {
+            'Status': 'paused',
+            'Running': True,
+            'Paused': True,
+            'Restarting': False,
+            'OOMKilled': False,
+            'Dead': False,
+            'ExitCode': 0,
+        },
+    }
+    volumes = [
+        {
+            'Name': name,
+            'Mountpoint': point,
+            'Driver': 'local',
+            'Scope': 'local',
+            'Options': {},
+            'Labels': {'com.docker.compose.project': 'dip-auth-stand'},
+        }
+        for name, point in baseline.items()
+    ]
     return record, image, baseline, volumes
 
 
 def journals(record):
     common = {'version': 1, 'name': record['Name'][1:], 'image': d.IMAGE, 'backup': LABEL}
-    return (dict(common, source=d.HELPER, sourceSha256=d.HELPER_SHA256, preservationMigration=True),
-            dict(common, id=d.TARGET))
+    return (
+        dict(common, source=d.HELPER, sourceSha256=d.HELPER_SHA256, preservationMigration=True),
+        dict(common, id=d.TARGET),
+    )
 
 
 class InertTests(unittest.TestCase):
@@ -87,8 +156,15 @@ class InertTests(unittest.TestCase):
     def assert_private(self, result):
         raw = json.dumps(result, sort_keys=True)
         self.assertLessEqual(len(raw.encode()), 4096)
-        for value in (CANARY, LABEL, d.TARGET, d.IMAGE, p.HELPER_SOURCE, str(d.ROOT),
-                      hashlib.sha256(CANARY.encode()).hexdigest()):
+        for value in (
+            CANARY,
+            LABEL,
+            d.TARGET,
+            d.IMAGE,
+            p.HELPER_SOURCE,
+            str(d.ROOT),
+            hashlib.sha256(CANARY.encode()).hexdigest(),
+        ):
             self.assertNotIn(value, raw)
         self.assertFalse(result['preservationVerified'])
         self.assertTrue(result['manualReconciliationRequired'])
@@ -96,24 +172,38 @@ class InertTests(unittest.TestCase):
 
 class PolicyTests(InertTests):
     def test_consent_precedes_all_reads_and_clients(self):
-        for argv in ([], ARGV[:1] + ARGV[2:], ARGV + ['--target', d.TARGET],
-                     ['--retire-exact-paused-holder', '--consent', *ARGV[2:]]):
-            with self.subTest(argv=argv), patch.object(d, 'load_sources') as sources, \
-                    patch.object(d, 'ExactClient') as client, patch.object(d, 'read_sealed') as read:
+        for argv in (
+            [],
+            ARGV[:1] + ARGV[2:],
+            ARGV + ['--target', d.TARGET],
+            ['--retire-exact-paused-holder', '--consent', *ARGV[2:]],
+        ):
+            with (
+                self.subTest(argv=argv),
+                patch.object(d, 'load_sources') as sources,
+                patch.object(d, 'ExactClient') as client,
+                patch.object(d, 'read_sealed') as read,
+            ):
                 result, status = d.run(argv)
                 self.assertEqual((status, result['checkpoint']), (1, 'ARGUMENTS_CONSENT'))
                 self.assertFalse(result['removalAttempted'])
-                sources.assert_not_called(); client.assert_not_called(); read.assert_not_called()
+                sources.assert_not_called()
+                client.assert_not_called()
+                read.assert_not_called()
                 self.assert_private(result)
         d.parse_arguments(ARGV)
 
     def test_source_pin_refusal_before_import_or_client(self):
-        with patch.object(d, 'read_sealed', return_value=(b'WRONG', None)), \
-                patch.object(d.types, 'ModuleType') as module, patch.object(d, 'ExactClient') as client:
+        with (
+            patch.object(d, 'read_sealed', return_value=(b'WRONG', None)),
+            patch.object(d.types, 'ModuleType') as module,
+            patch.object(d, 'ExactClient') as client,
+        ):
             result, status = d.run(ARGV)
             self.assertEqual((status, result['checkpoint']), (1, 'PUBLIC_SOURCES'))
             self.assertEqual(result['category'], 'PREDICATE_REFUSED')
-            module.assert_not_called(); client.assert_not_called()
+            module.assert_not_called()
+            client.assert_not_called()
 
     def test_frozen_source_pins_are_not_recomputed_or_executed(self):
         for relative, expected in d.PINS.items():
@@ -133,8 +223,11 @@ class PolicyTests(InertTests):
     def test_paused_profile_and_all_independent_predicate_drifts(self):
         record, image, baseline, _ = fixtures()
         self.assertEqual(d.qualify(p, record, image, baseline), LABEL)
-        changes = [lambda r: r.update(Id='a' * 64), lambda r: r.update(NetworkNone=False),
-            lambda r: r['Config'].update(User='0'), lambda r: r['Config'].update(Env=['OTHER=1']),
+        changes = [
+            lambda r: r.update(Id='a' * 64),
+            lambda r: r.update(NetworkNone=False),
+            lambda r: r['Config'].update(User='0'),
+            lambda r: r['Config'].update(Env=['OTHER=1']),
             lambda r: r['Config'].update(Healthcheck={'Test': ['CMD', 'true']}),
             lambda r: r['Config']['Labels'].update(extra='unexpected'),
             lambda r: r['Config'].update(Cmd=['-e', 'other']),
@@ -149,10 +242,20 @@ class PolicyTests(InertTests):
             lambda r: r['HostConfig']['Mounts'][2]['BindOptions'].update(CreateMountpoint=True),
             lambda r: r['Mounts'][0].update(RW=False),
             lambda r: r['Mounts'][2].update(Source=p.HELPER_SOURCE),
-            lambda r: r['Mounts'].append(copy.deepcopy(r['Mounts'][0]))]
-        changes += [lambda r, key=key, value=value: r['State'].update({key: value})
-                    for key, value in (('Status', 'running'), ('Paused', False), ('Running', False),
-                        ('Restarting', True), ('OOMKilled', True), ('Dead', True), ('ExitCode', True))]
+            lambda r: r['Mounts'].append(copy.deepcopy(r['Mounts'][0])),
+        ]
+        changes += [
+            lambda r, key=key, value=value: r['State'].update({key: value})
+            for key, value in (
+                ('Status', 'running'),
+                ('Paused', False),
+                ('Running', False),
+                ('Restarting', True),
+                ('OOMKilled', True),
+                ('Dead', True),
+                ('ExitCode', True),
+            )
+        ]
         for change in changes:
             candidate = copy.deepcopy(record)
             change(candidate)
@@ -162,8 +265,15 @@ class PolicyTests(InertTests):
             d.qualify(p, record, image, None)
 
     def test_env_no_preloads_duplicates_or_ambiguity_even_if_image_agrees(self):
-        cases = (['NODE_OPTIONS='], ['NODE_PATH=/synthetic'], ['A=1', 'A=1'],
-                 ['bad-name=x'], ['A=x\0'], [None], 'A=x')
+        cases = (
+            ['NODE_OPTIONS='],
+            ['NODE_PATH=/synthetic'],
+            ['A=1', 'A=1'],
+            ['bad-name=x'],
+            ['A=x\0'],
+            [None],
+            'A=x',
+        )
         for env in cases:
             record, image, baseline, _ = fixtures()
             record['Config']['Env'] = image['Config']['Env'] = env
@@ -178,9 +288,15 @@ class PolicyTests(InertTests):
         inner = Mock(return_value=b'public')
         with patch.object(t, 'Client', return_value=inner):
             client = d.ExactClient(p, t, d.REPO, time.monotonic() + 60)
-            forbidden = [('rm', '--force', '-v', d.TARGET), ('rm', '--force', 'a' * 64),
-                         ('container', 'ls'), ('unpause', d.TARGET), ('start', d.TARGET),
-                         ('exec', d.TARGET, 'true'), ('stop', d.TARGET)]
+            forbidden = [
+                ('rm', '--force', '-v', d.TARGET),
+                ('rm', '--force', 'a' * 64),
+                ('container', 'ls'),
+                ('unpause', d.TARGET),
+                ('start', d.TARGET),
+                ('exec', d.TARGET, 'true'),
+                ('stop', d.TARGET),
+            ]
             for args in forbidden:
                 with self.assertRaises(d.Refused):
                     client(args)
@@ -230,15 +346,22 @@ class JournalTests(InertTests):
         self.assertEqual(first, self.custody())
         self.assertNotEqual(first[0][1][:2], first[1][1][:2])
         self.assertEqual(self.root.stat().st_mode & 0o777, 0o755)
-        self.assertEqual([path.read_bytes() for path in self.paths],
-                         [t.canonical(self.intent), t.canonical(self.bound)])
+        self.assertEqual(
+            [path.read_bytes() for path in self.paths], [t.canonical(self.intent), t.canonical(self.bound)]
+        )
 
     def test_schema_id_hash_profile_binding_and_duplicates(self):
-        mutations = [('id', 'id', 'a' * 64), ('id', 'name', 'dip-key-snapshot-' + 'a' * 32),
-            ('id', 'version', True), ('intent', 'backup', 'key-preservation-ijklmnop'),
-            ('intent', 'image', 'sha256:' + '0' * 64), ('intent', 'source', 'wrong'),
-            ('intent', 'sourceSha256', '0' * 64), ('intent', 'preservationMigration', 1),
-            ('intent', 'extra', CANARY)]
+        mutations = [
+            ('id', 'id', 'a' * 64),
+            ('id', 'name', 'dip-key-snapshot-' + 'a' * 32),
+            ('id', 'version', True),
+            ('intent', 'backup', 'key-preservation-ijklmnop'),
+            ('intent', 'image', 'sha256:' + '0' * 64),
+            ('intent', 'source', 'wrong'),
+            ('intent', 'sourceSha256', '0' * 64),
+            ('intent', 'preservationMigration', 1),
+            ('intent', 'extra', CANARY),
+        ]
         original = copy.deepcopy((self.intent, self.bound))
         for which, key, value in mutations:
             self.intent, self.bound = copy.deepcopy(original)
@@ -297,6 +420,7 @@ class JournalTests(InertTests):
         with patch.object(d.os, 'geteuid', return_value=os.geteuid() + 1), self.assertRaises(d.Refused):
             self.custody()
         real_read, changed = os.read, False
+
         def mutate(fd, cap):
             nonlocal changed
             block = real_read(fd, cap)
@@ -304,6 +428,7 @@ class JournalTests(InertTests):
                 changed = True
                 self.paths[0].write_bytes(t.canonical(dict(self.intent, version=2)))
             return block
+
         with patch.object(d.os, 'read', side_effect=mutate), self.assertRaises(d.Refused):
             self.custody()
 
@@ -314,10 +439,8 @@ class TargetMetadataTests(InertTests):
         original['Mounts'][0]['SyntheticUnknown'] = {'nested': [None, False, 0, 'literal']}
         before = copy.deepcopy(original)
         permuted = copy.deepcopy(original)
-        permuted['Mounts'] = [dict(reversed(tuple(item.items())))
-                              for item in reversed(permuted['Mounts'])]
-        self.assertEqual(d.target_metadata_signature(t, original),
-                         d.target_metadata_signature(t, permuted))
+        permuted['Mounts'] = [dict(reversed(tuple(item.items()))) for item in reversed(permuted['Mounts'])]
+        self.assertEqual(d.target_metadata_signature(t, original), d.target_metadata_signature(t, permuted))
         self.assertEqual(original, before)
 
     def test_complete_records_multiplicity_types_paths_and_nested_order_preserved(self):
@@ -333,19 +456,20 @@ class TargetMetadataTests(InertTests):
             lambda r: r['Mounts'][0].update(Source=r['Mounts'][0]['Source'] + '/.'),
             lambda r: r['Mounts'][0].update(SyntheticUnknown=None),
             lambda r: r['HostConfig']['Mounts'].reverse(),
-            lambda r: r['HostConfig']['RestartPolicy'].update(MaximumRetryCount=False))
+            lambda r: r['HostConfig']['RestartPolicy'].update(MaximumRetryCount=False),
+        )
         for index, change in enumerate(changes):
             modified = copy.deepcopy(original)
             change(modified)
             with self.subTest(change=index):
-                self.assertNotEqual(d.target_metadata_signature(t, original),
-                                    d.target_metadata_signature(t, modified))
+                self.assertNotEqual(
+                    d.target_metadata_signature(t, original), d.target_metadata_signature(t, modified)
+                )
         duplicate = copy.deepcopy(original)
         duplicate['Mounts'].append(copy.deepcopy(duplicate['Mounts'][0]))
         permuted = copy.deepcopy(duplicate)
         permuted['Mounts'].reverse()
-        self.assertEqual(d.target_metadata_signature(t, duplicate),
-                         d.target_metadata_signature(t, permuted))
+        self.assertEqual(d.target_metadata_signature(t, duplicate), d.target_metadata_signature(t, permuted))
 
     def test_malformed_or_unbounded_actual_mount_list_refuses(self):
         for mounts in (None, {}, [None], [dict()] * 9):
@@ -359,13 +483,22 @@ class TargetMetadataTests(InertTests):
 
 
 class RunTests(InertTests):
-    def execute(self, *, final_change=None, journal_change=False, remove_error=None, ack=None,
-                source_pin_bad=False, initial_change=None):
+    def execute(
+        self,
+        *,
+        final_change=None,
+        journal_change=False,
+        remove_error=None,
+        ack=None,
+        source_pin_bad=False,
+        initial_change=None,
+    ):
         record, image, _, volumes = fixtures()
         if initial_change:
             initial_change(record)
         calls = []
         target_calls = 0
+
         def fake_client(args, cap=65536):
             nonlocal target_calls
             calls.append(args)
@@ -383,12 +516,15 @@ class RunTests(InertTests):
             if remove_error:
                 raise remove_error
             return d.TARGET.encode() + b'\n' if ack is None else ack
+
         seals = [(('synthetic-seal',),), (('different-seal' if journal_change else 'synthetic-seal',),)]
         pins = {d.SELF: hashlib.sha256(b'expected-public').hexdigest()} if source_pin_bad else {}
-        with patch.object(d, 'load_sources', return_value=(p, t, pins)), \
-                patch.object(d, 'read_sealed', return_value=(b'changed-public', None)), \
-                patch.object(t, 'Client', return_value=fake_client), \
-                patch.object(d, 'custody', side_effect=seals) as custody:
+        with (
+            patch.object(d, 'load_sources', return_value=(p, t, pins)),
+            patch.object(d, 'read_sealed', return_value=(b'changed-public', None)),
+            patch.object(t, 'Client', return_value=fake_client),
+            patch.object(d, 'custody', side_effect=seals) as custody,
+        ):
             result, status = d.run(ARGV)
         self.assert_private(result)
         return result, status, calls, custody.call_count
@@ -415,16 +551,20 @@ class RunTests(InertTests):
     def test_second_inspect_changed_complete_record_or_duplicate_refuses(self):
         def initial(record):
             record['Mounts'][0]['SyntheticUnknown'] = {'nested': [False, 0, None]}
+
         changes = (
             lambda r: r['Mounts'][0]['SyntheticUnknown']['nested'].reverse(),
             lambda r: r['Mounts'][0].pop('SyntheticUnknown'),
             lambda r: r['Mounts'][0].update(Extra=None),
             lambda r: r['Mounts'].append(copy.deepcopy(r['Mounts'][0])),
-            lambda r: r['Mounts'].pop())
+            lambda r: r['Mounts'].pop(),
+        )
         for index, change in enumerate(changes):
+
             def final(record, change=change):
                 change(record)
                 record['Mounts'].reverse()
+
             with self.subTest(change=index):
                 result, status, calls, reads = self.execute(initial_change=initial, final_change=final)
                 self.assertEqual((status, result['checkpoint'], reads), (1, 'TARGET_FINAL', 1))
@@ -435,15 +575,18 @@ class RunTests(InertTests):
         def final(record):
             record['Mounts'].reverse()
             record['HostConfig']['Mounts'].reverse()
+
         result, status, calls, reads = self.execute(final_change=final)
         self.assertEqual((status, result['checkpoint'], reads), (1, 'TARGET_FINAL', 1))
         self.assertEqual(len(calls), 4)
         self.assertFalse(result['removalAttempted'])
 
     def test_final_target_and_journal_drift_refuse_without_remove(self):
-        for change in (lambda r: r.update(Name='/dip-key-snapshot-' + 'd' * 32),
-                       lambda r: r['State'].update(Paused=False),
-                       lambda r: r['HostConfig']['RestartPolicy'].update(MaximumRetryCount=False)):
+        for change in (
+            lambda r: r.update(Name='/dip-key-snapshot-' + 'd' * 32),
+            lambda r: r['State'].update(Paused=False),
+            lambda r: r['HostConfig']['RestartPolicy'].update(MaximumRetryCount=False),
+        ):
             result, status, calls, _ = self.execute(final_change=change)
             self.assertEqual((status, result['checkpoint']), (1, 'TARGET_FINAL'))
             self.assertEqual(len(calls), 4)
@@ -459,10 +602,12 @@ class RunTests(InertTests):
         self.assertFalse(result['removalAttempted'])
 
     def test_remove_failures_are_uncertain_no_more_queries_or_retries(self):
-        for error, ack, category in ((t.Refused('CLIENT_TIMEOUT'), None, 'CLIENT_TIMEOUT'),
-                (t.Refused('CLIENT_NONZERO'), None, 'CLIENT_NONZERO'),
-                (RuntimeError(CANARY), None, 'UNEXPECTED'),
-                (None, b'wrong', 'PREDICATE_REFUSED')):
+        for error, ack, category in (
+            (t.Refused('CLIENT_TIMEOUT'), None, 'CLIENT_TIMEOUT'),
+            (t.Refused('CLIENT_NONZERO'), None, 'CLIENT_NONZERO'),
+            (RuntimeError(CANARY), None, 'UNEXPECTED'),
+            (None, b'wrong', 'PREDICATE_REFUSED'),
+        ):
             result, status, calls, _ = self.execute(remove_error=error, ack=ack)
             self.assertEqual((status, result['checkpoint'], result['category']), (1, 'REMOVE', category))
             self.assertTrue(result['uncertain'])
@@ -477,10 +622,14 @@ class RunTests(InertTests):
         context = Mock()
         context.__enter__ = Mock(return_value=sink)
         context.__exit__ = Mock(return_value=False)
-        with patch.object(d.os, 'dup', return_value=90), patch.object(d.os, 'dup2'), \
-                patch.object(d.os, 'close'), patch('builtins.open', return_value=context), \
-                patch.object(d, 'run', side_effect=RuntimeError(CANARY)), \
-                patch.object(d.os, 'write', side_effect=lambda fd, raw: writes.append(raw) or len(raw)):
+        with (
+            patch.object(d.os, 'dup', return_value=90),
+            patch.object(d.os, 'dup2'),
+            patch.object(d.os, 'close'),
+            patch('builtins.open', return_value=context),
+            patch.object(d, 'run', side_effect=RuntimeError(CANARY)),
+            patch.object(d.os, 'write', side_effect=lambda fd, raw: writes.append(raw) or len(raw)),
+        ):
             self.assertEqual(d.main(), 1)
         result = json.loads(b''.join(writes))
         self.assertEqual(result['category'], 'UNEXPECTED')

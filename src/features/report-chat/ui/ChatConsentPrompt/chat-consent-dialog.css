@@ -1,0 +1,19 @@
+.scan-chat-consent-dialog .scan-info-dialog__body {
+  display: grid;
+  gap: 18px;
+}
+
+.scan-chat-consent-dialog .scan-info-dialog__description {
+  margin: 0;
+}
+
+.scan-chat-consent-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.scan-chat-consent-dialog__actions .scan-button {
+  min-height: 44px;
+}

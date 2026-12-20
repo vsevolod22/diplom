@@ -4,7 +4,9 @@
   background: #191721;
   border: 1px solid #423a54;
   border-radius: 10px;
-  font: clamp(13px, 1.1vw, 16px)/1.65 ui-monospace, monospace;
+  font:
+    clamp(13px, 1.1vw, 16px)/1.65 ui-monospace,
+    monospace;
   white-space: pre-wrap;
 }
 .home-github pre code {

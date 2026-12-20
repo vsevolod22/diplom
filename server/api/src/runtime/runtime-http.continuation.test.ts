@@ -108,6 +108,7 @@ function fixture() {
       },
       Date.now(),
     );
+
     return createHistoricalPackage(
       {
         snapshot,
@@ -126,6 +127,7 @@ function fixture() {
       keys.privateKey,
     );
   };
+
   return {
     dir,
     path,
@@ -141,8 +143,9 @@ function fixture() {
         'AUTH_ALLOW_INSECURE_LOCAL_HTTP',
         'SCAN_BROWSER_ALLOWED_USER_IDS',
         'SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS',
-      ])
+      ]) {
         delete process.env[key];
+      }
     },
   };
 }
@@ -169,6 +172,7 @@ async function json(response: Response, status = 200) {
     text,
     /CONTINUATION_.*_CANARY|brokerSubject|privateKey|publicKey|SQLITE|\/never-contacted/,
   );
+
   return JSON.parse(text);
 }
 
@@ -184,6 +188,7 @@ async function bootActual() {
   try {
     configureParentIngress(app);
     await app.listen(0, '127.0.0.1');
+
     return app;
   } catch (error) {
     await app.close();
@@ -365,10 +370,15 @@ test(
         `/captures/${receipt.captureId}/results`,
         `/captures/${receipt.captureId}/events`,
         `/captures?cursor=${receipt.captureId}`,
-      ])
+      ]) {
         assert.deepEqual(await json(await other(route), 404), { errorCode: 'NOT_FOUND' });
-      for (const route of [`/captures/${receipt.captureId}/cancel`, `/consents/${consent.consentId}/revoke`])
+      }
+      for (const route of [
+        `/captures/${receipt.captureId}/cancel`,
+        `/consents/${consent.consentId}/revoke`,
+      ]) {
         assert.deepEqual(await json(await other(route, {}), 404), { errorCode: 'NOT_FOUND' });
+      }
       await json(
         await other(`/captures/${receipt.captureId}/image-links`, {
           imageScanId: '00000000-0000-0000-0000-000000000001',
@@ -385,8 +395,9 @@ test(
         'CONTINUATION_LABEL_CANARY',
         'CONTINUATION_NETWORK_CANARY',
         packet.signature,
-      ])
+      ]) {
         assert.equal(stored.includes(Buffer.from(canary)), false);
+      }
     } finally {
       await app?.close();
       f.cleanup();
@@ -509,7 +520,11 @@ test(
       ownerImageJob(process.env.SCAN_LEDGER_PATH),
       async (job) => {
         loads++;
-        if (loaderMode === 'error') throw new Error('CONTINUATION_LOADER_CANARY');
+
+        if (loaderMode === 'error') {
+          throw new Error('CONTINUATION_LOADER_CANARY');
+        }
+
         return {
           identity: {
             registry: job.registry,
@@ -541,6 +556,7 @@ test(
       instance.useBodyParser('json', { limit: '1kb' });
       api.configureRawIntake();
       await instance.listen(0, '127.0.0.1');
+
       return { instance, api };
     };
     try {
@@ -564,20 +580,26 @@ test(
       const job = ledger.claim()!;
       assert.equal(job.scanId, scanId);
       assert.equal(
-        ledger.finishCombined(scanId, job.attempts, [
-          {
-            check: 'sbom',
-            outcome: 'checked',
-            scannerVersion: '0.69.3',
-            sbom: {
-              image: `${imageTarget.registry}/${imageTarget.repository}@${imageTarget.digest}`,
-              platform: 'linux/amd64',
-              os: { name: 'alpine', version: '3.21.3' },
-              components: [{ ecosystem: 'apk', name: 'synthetic-package', version: '1.0' }],
+        ledger.finishCombined(
+          scanId,
+          job.attempts,
+          [
+            {
+              check: 'sbom',
+              outcome: 'checked',
+              scannerVersion: '0.69.3',
+              sbom: {
+                image: `${imageTarget.registry}/${imageTarget.repository}@${imageTarget.digest}`,
+                platform: 'linux/amd64',
+                os: { name: 'alpine', version: '3.21.3' },
+                components: [{ ecosystem: 'apk', name: 'synthetic-package', version: '1.0' }],
+              },
             },
-          },
-          { check: 'vuln', outcome: 'failed', errorCode: 'SCAN_FAILED' },
-        ], undefined, job.leaseToken),
+            { check: 'vuln', outcome: 'failed', errorCode: 'SCAN_FAILED' },
+          ],
+          undefined,
+          job.leaseToken,
+        ),
         true,
       );
       const foreignScanId = ledger.enqueue({
@@ -625,7 +647,11 @@ test(
       assert.equal(linked.sbom.scannerVersion, '0.69.3');
       const sbom = ledger.sbom(scanId, owner.id)!;
       assert.equal(sbom.outcome, 'checked');
-      if (sbom.outcome !== 'checked') throw new Error('Expected synthetic checked SBOM');
+
+      if (sbom.outcome !== 'checked') {
+        throw new Error('Expected synthetic checked SBOM');
+      }
+
       assert.equal(linked.sbom.checkedAt, `${sbom.checkedAt.replace(' ', 'T')}.000Z`);
       assert.equal(linked.vuln.outcome, 'failed');
       assert.equal(linked.vuln.scannerVersion, null);

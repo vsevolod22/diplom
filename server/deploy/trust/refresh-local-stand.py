@@ -4,6 +4,7 @@
 Trust policy: verified HTTPS transport and OCI hashes, NOT publisher signature.
 Never run inside the worker, CI or a container. No keys or scanner output in logs.
 """
+
 import hashlib
 import json
 import os
@@ -19,8 +20,10 @@ SHA = re.compile(r'sha256:[a-f0-9]{64}\Z')
 HEX = re.compile(r'[a-f0-9]{64}\Z')
 MAX_RELEASES = 3
 MAX_PENDING_CANDIDATES = 1
-STORAGE_BUDGET_MESSAGE = ('DB storage budget refused: 3 total releases including incoming, 1 pending digest; '
-                          'reviewed manual GC required; no automatic deletion')
+STORAGE_BUDGET_MESSAGE = (
+    'DB storage budget refused: 3 total releases including incoming, 1 pending digest; '
+    'reviewed manual GC required; no automatic deletion'
+)
 
 
 class StorageBudgetError(ValueError):
@@ -34,8 +37,16 @@ ENV = ROOT / 'stand.env'
 sys.path.insert(0, str(TRUST))
 from stand_composition import select, refresh_lock
 
-COMPOSE = ['docker', 'compose', '--env-file', str(ENV), '-f', str(REPO / 'server/deploy/compose.stand.yaml'),
-           '-f', str(REPO / 'server/deploy/compose.stand.vuln.local.yaml')]
+COMPOSE = [
+    'docker',
+    'compose',
+    '--env-file',
+    str(ENV),
+    '-f',
+    str(REPO / 'server/deploy/compose.stand.yaml'),
+    '-f',
+    str(REPO / 'server/deploy/compose.stand.vuln.local.yaml'),
+]
 
 
 def check(ok):
@@ -45,8 +56,9 @@ def check(ok):
 
 def run(*args, timeout=900):
     # Never print subprocess stderr: registry errors and Docker diagnostics can carry URLs.
-    completed = subprocess.run(args, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               timeout=timeout, check=False)
+    completed = subprocess.run(
+        args, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, check=False
+    )
     check(completed.returncode == 0)
     return completed.stdout.decode('utf-8', errors='strict')
 
@@ -74,19 +86,38 @@ def env_values(text):
         key, sep, value = line.partition('=')
         check(sep and re.fullmatch(r'[A-Z][A-Z0-9_]*', key) and key not in values)
         values[key] = value
-    check(all(k in values for k in ('SCAN_JWT_SECRET', 'SCAN_VULN_RELEASE_HOST_DIR',
-                                    'SCAN_VULN_MANIFEST_DIGEST', 'SCAN_VULN_ARTIFACT_SHA256')))
+    check(
+        all(
+            k in values
+            for k in (
+                'SCAN_JWT_SECRET',
+                'SCAN_VULN_RELEASE_HOST_DIR',
+                'SCAN_VULN_MANIFEST_DIGEST',
+                'SCAN_VULN_ARTIFACT_SHA256',
+            )
+        )
+    )
     return values
 
 
 def replace_pins(text, release, manifest, bundle):
     check(release.is_absolute() and SHA.fullmatch(manifest) and HEX.fullmatch(bundle))
     values = env_values(text)
-    pins = {'SCAN_VULN_RELEASE_HOST_DIR': str(release), 'SCAN_VULN_MANIFEST_DIGEST': manifest,
-            'SCAN_VULN_ARTIFACT_SHA256': bundle}
+    pins = {
+        'SCAN_VULN_RELEASE_HOST_DIR': str(release),
+        'SCAN_VULN_MANIFEST_DIGEST': manifest,
+        'SCAN_VULN_ARTIFACT_SHA256': bundle,
+    }
     check(all('\n' not in v and '\r' not in v for v in pins.values()))
-    return '\n'.join(line.partition('=')[0] + '=' + pins[line.partition('=')[0]]
-                     if line.partition('=')[0] in pins else line for line in text.splitlines()) + '\n'
+    return (
+        '\n'.join(
+            line.partition('=')[0] + '=' + pins[line.partition('=')[0]]
+            if line.partition('=')[0] in pins
+            else line
+            for line in text.splitlines()
+        )
+        + '\n'
+    )
 
 
 def atomic_env(text):
@@ -112,23 +143,57 @@ def atomic_env(text):
 def healthy():
     lines = run(*COMPOSE, 'ps', '--format', 'json', timeout=45).splitlines()
     services = {record['Service']: record for record in (json.loads(line) for line in lines if line.strip())}
-    return (services.get('api', {}).get('State') == 'running' and
-            services['api'].get('Health') == 'healthy' and
-            services.get('worker', {}).get('State') == 'running')
+    return (
+        services.get('api', {}).get('State') == 'running'
+        and services['api'].get('Health') == 'healthy'
+        and services.get('worker', {}).get('State') == 'running'
+    )
 
 
 def container_preflight(manifest, bundle):
     for service in ('api', 'worker'):
-        run(*COMPOSE, 'exec', '-T', service, 'node', '--import', 'tsx',
-            'src/worker/verify-vuln-db-release.ts', '/opt/release', manifest, bundle, timeout=180)
+        run(
+            *COMPOSE,
+            'exec',
+            '-T',
+            service,
+            'node',
+            '--import',
+            'tsx',
+            'src/worker/verify-vuln-db-release.ts',
+            '/opt/release',
+            manifest,
+            bundle,
+            timeout=180,
+        )
 
 
 def scan_chain_ready():
-    run(*COMPOSE, 'exec', '-T', 'api', 'node', '--import', 'tsx', '--input-type=module', '-e',
-        "import {chainReady} from './src/scans/scan-readiness.ts'; " +
-        ("import {localWorkerReady} from './src/oci/nginx-local-profile.ts'; " if str(REPO / 'server/deploy/compose.stand.nginx.local.yaml') in COMPOSE else '') +
-        "process.exit((await chainReady()" + (" && await localWorkerReady()" if str(REPO / 'server/deploy/compose.stand.nginx.local.yaml') in COMPOSE else '') + ") ? 0 : 1)",
-        timeout=30)
+    run(
+        *COMPOSE,
+        'exec',
+        '-T',
+        'api',
+        'node',
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '-e',
+        "import {chainReady} from './src/scans/scan-readiness.ts'; "
+        + (
+            "import {localWorkerReady} from './src/oci/nginx-local-profile.ts'; "
+            if str(REPO / 'server/deploy/compose.stand.nginx.local.yaml') in COMPOSE
+            else ''
+        )
+        + "process.exit((await chainReady()"
+        + (
+            " && await localWorkerReady()"
+            if str(REPO / 'server/deploy/compose.stand.nginx.local.yaml') in COMPOSE
+            else ''
+        )
+        + ") ? 0 : 1)",
+        timeout=30,
+    )
 
 
 def switch(text, updated, manifest, bundle):
@@ -147,7 +212,17 @@ def switch(text, updated, manifest, bundle):
     except BaseException:
         atomic_env(text)
         try:
-            run(*COMPOSE, 'up', '-d', '--no-build', '--no-deps', '--force-recreate', 'worker', 'api', timeout=180)
+            run(
+                *COMPOSE,
+                'up',
+                '-d',
+                '--no-build',
+                '--no-deps',
+                '--force-recreate',
+                'worker',
+                'api',
+                timeout=180,
+            )
         except Exception:
             pass  # Retain previous env; operator alert is still required.
         raise
@@ -170,10 +245,25 @@ def verify_active(values):
     """Usability/readiness of the active release is independent of update discovery."""
     active = Path(values['SCAN_VULN_RELEASE_HOST_DIR'])
     manifest, bundle = values['SCAN_VULN_MANIFEST_DIGEST'], values['SCAN_VULN_ARTIFACT_SHA256']
-    check(active.is_absolute() and active.is_dir() and not active.is_symlink() and
-          SHA.fullmatch(manifest) and HEX.fullmatch(bundle))
-    receipt = run('pnpm', '--filter', '@diplom/scan-api', 'exec', 'tsx', 'src/worker/verify-vuln-db-release.ts',
-                  str(active), manifest, bundle, timeout=180)
+    check(
+        active.is_absolute()
+        and active.is_dir()
+        and not active.is_symlink()
+        and SHA.fullmatch(manifest)
+        and HEX.fullmatch(bundle)
+    )
+    receipt = run(
+        'pnpm',
+        '--filter',
+        '@diplom/scan-api',
+        'exec',
+        'tsx',
+        'src/worker/verify-vuln-db-release.ts',
+        str(active),
+        manifest,
+        bundle,
+        timeout=180,
+    )
     container_preflight(manifest, bundle)
     scan_chain_ready()
     print(receipt.strip())  # public verified identity, true dates and usability warnings
@@ -198,15 +288,27 @@ def candidate_budget(candidates, releases, manifest):
         st = path.lstat()
         check(st.st_mode & 0o170000 == 0o040000 and st.st_uid == os.getuid() and not st.st_mode & 0o022)
     retained, pending = list(releases.iterdir()), list(candidates.iterdir())
-    if len(retained) >= MAX_RELEASES or len(pending) > MAX_PENDING_CANDIDATES or any(p.name != manifest for p in pending):
+    if (
+        len(retained) >= MAX_RELEASES
+        or len(pending) > MAX_PENDING_CANDIDATES
+        or any(p.name != manifest for p in pending)
+    ):
         raise StorageBudgetError(STORAGE_BUDGET_MESSAGE)
     # A partial or previously signed release is investigated, never overwritten.
     check(not os.path.lexists(releases / manifest[7:]))
 
 
 def candidate_stamp(st):
-    return (st.st_dev, st.st_ino, st.st_uid, st.st_mode, st.st_nlink,
-            st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    return (
+        st.st_dev,
+        st.st_ino,
+        st.st_uid,
+        st.st_mode,
+        st.st_nlink,
+        st.st_size,
+        st.st_mtime_ns,
+        st.st_ctime_ns,
+    )
 
 
 def candidate_snapshot(candidate):
@@ -222,24 +324,36 @@ def candidate_snapshot(candidate):
         check(candidate_stamp(os.fstat(fd))[:4] == directories[-1])
         check(sorted(os.listdir(fd)) == ['layer.tar.gz', 'manifest.json'])
         files = {}
-        for name, cap in (('manifest.json', 65536), ('layer.tar.gz', 512 * 1024 ** 2)):
+        for name, cap in (('manifest.json', 65536), ('layer.tar.gz', 512 * 1024**2)):
             source = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
             try:
                 before = os.fstat(source)
-                check(before.st_mode & 0o170000 == 0o100000 and before.st_uid == os.getuid() and before.st_nlink == 1 and
-                      not before.st_mode & 0o022 and 0 < before.st_size <= cap)
+                check(
+                    before.st_mode & 0o170000 == 0o100000
+                    and before.st_uid == os.getuid()
+                    and before.st_nlink == 1
+                    and not before.st_mode & 0o022
+                    and 0 < before.st_size <= cap
+                )
                 h, size = hashlib.sha256(), 0
                 while block := os.read(source, 1024 * 1024):
                     size += len(block)
                     check(size <= before.st_size)
                     h.update(block)
-                check(size == before.st_size and candidate_stamp(before) == candidate_stamp(os.fstat(source)) ==
-                      candidate_stamp(os.stat(name, dir_fd=fd, follow_symlinks=False)))
+                check(
+                    size == before.st_size
+                    and candidate_stamp(before)
+                    == candidate_stamp(os.fstat(source))
+                    == candidate_stamp(os.stat(name, dir_fd=fd, follow_symlinks=False))
+                )
                 files[name] = (candidate_stamp(before), h.hexdigest())
             finally:
                 os.close(source)
         check(sorted(os.listdir(fd)) == sorted(files))
-        check(tuple(candidate_stamp(path.lstat())[:4] for path in (ROOT, candidate.parent, candidate)) == tuple(directories))
+        check(
+            tuple(candidate_stamp(path.lstat())[:4] for path in (ROOT, candidate.parent, candidate))
+            == tuple(directories)
+        )
         return (tuple(directories), files)
     finally:
         os.close(fd)
@@ -252,7 +366,10 @@ def cleanup_completed_candidate(candidate, proof):
     try:
         check(candidate_stamp(os.fstat(fd))[:4] == proof[0][-1])
         for name in ('manifest.json', 'layer.tar.gz'):
-            check(tuple(candidate_stamp(path.lstat())[:4] for path in (ROOT, candidate.parent, candidate)) == proof[0])
+            check(
+                tuple(candidate_stamp(path.lstat())[:4] for path in (ROOT, candidate.parent, candidate))
+                == proof[0]
+            )
             check(candidate_stamp(os.stat(name, dir_fd=fd, follow_symlinks=False)) == proof[1][name][0])
             os.unlink(name, dir_fd=fd)
         os.fsync(fd)
@@ -284,24 +401,64 @@ def prepare_candidate(candidates, releases, manifest, *, completed=None):
     check(len(manifest_bytes) <= 65536 and 'sha256:' + hashlib.sha256(manifest_bytes).hexdigest() == manifest)
     descriptor = json.loads(manifest_bytes)
     layer = descriptor['layers'][0]
-    check(isinstance(descriptor['layers'], list) and len(descriptor['layers']) == 1 and
-          layer['mediaType'] == 'application/vnd.aquasec.trivy.db.layer.v1.tar+gzip' and
-          SHA.fullmatch(layer['digest']) and type(layer['size']) is int and
-          layer['size'] == regular(candidate / 'layer.tar.gz', 512 * 1024 ** 2).st_size and
-          'sha256:' + digest(candidate / 'layer.tar.gz', 512 * 1024 ** 2) == layer['digest'])
+    check(
+        isinstance(descriptor['layers'], list)
+        and len(descriptor['layers']) == 1
+        and layer['mediaType'] == 'application/vnd.aquasec.trivy.db.layer.v1.tar+gzip'
+        and SHA.fullmatch(layer['digest'])
+        and type(layer['size']) is int
+        and layer['size'] == regular(candidate / 'layer.tar.gz', 512 * 1024**2).st_size
+        and 'sha256:' + digest(candidate / 'layer.tar.gz', 512 * 1024**2) == layer['digest']
+    )
     release = releases / manifest[7:]
     check(not release.exists())  # a failed partial release is investigated, never reused
-    output = run('python3', str(TRUST / 'prepare-db-release.py'), str(candidate), str(release),
-                 manifest, layer['digest'], timeout=900)
+    output = run(
+        'python3',
+        str(TRUST / 'prepare-db-release.py'),
+        str(candidate),
+        str(release),
+        manifest,
+        layer['digest'],
+        timeout=900,
+    )
     hashes = json.loads(output.splitlines()[0])
-    check(hashes['manifest'] == manifest and hashes['layer'] == layer['digest'] and
-          HEX.fullmatch(hashes['bundle']) and HEX.fullmatch(hashes['db']))
-    run('node', str(TRUST / 'sign-offline-db.mjs'), str(release), str(key),
-        str(TRUST / 'db-signing-key.pub.pem'), manifest, hashes['bundle'], hashes['db'], timeout=180)
-    run('pnpm', '--filter', '@diplom/scan-api', 'exec', 'tsx', 'src/worker/verify-vuln-db-release.ts',
-        str(release), manifest, hashes['bundle'], timeout=180)
-    run('python3', str(REPO / 'server/deploy/proof/offline_vuln_db_proof.py'),
-        str(release), hashes['db'], hashes['bundle'], timeout=300)
+    check(
+        hashes['manifest'] == manifest
+        and hashes['layer'] == layer['digest']
+        and HEX.fullmatch(hashes['bundle'])
+        and HEX.fullmatch(hashes['db'])
+    )
+    run(
+        'node',
+        str(TRUST / 'sign-offline-db.mjs'),
+        str(release),
+        str(key),
+        str(TRUST / 'db-signing-key.pub.pem'),
+        manifest,
+        hashes['bundle'],
+        hashes['db'],
+        timeout=180,
+    )
+    run(
+        'pnpm',
+        '--filter',
+        '@diplom/scan-api',
+        'exec',
+        'tsx',
+        'src/worker/verify-vuln-db-release.ts',
+        str(release),
+        manifest,
+        hashes['bundle'],
+        timeout=180,
+    )
+    run(
+        'python3',
+        str(REPO / 'server/deploy/proof/offline_vuln_db_proof.py'),
+        str(release),
+        hashes['db'],
+        hashes['bundle'],
+        timeout=300,
+    )
     for folder in (release / 'db', release):
         folder.chmod(0o555)
     for name in ('bundle.bin', 'descriptor.json', 'descriptor.sig', 'db/trivy.db', 'db/metadata.json'):
@@ -321,7 +478,9 @@ def refresh_selected():
     try:
         check(all(p.is_dir() and not p.is_symlink() for p in (candidates, releases)))
         discovery = run('node', str(TRUST / 'fetch-db-layer.mjs'), 'discover', timeout=90)
-        match = re.fullmatch(r'Review upstream tag :2, then download by digest: (sha256:[a-f0-9]{64})\n', discovery)
+        match = re.fullmatch(
+            r'Review upstream tag :2, then download by digest: (sha256:[a-f0-9]{64})\n', discovery
+        )
         check(match is not None)
     except Exception:
         report_update_failure(values, 'discovery')
@@ -346,15 +505,29 @@ def refresh_selected():
         cleanup_completed_candidate(*completed[0])
     except Exception:
         # Activation already succeeded. Never re-switch, rollback or report it as an unchanged-active update failure.
-        print('DB download cleanup deferred after successful activation; operator review required; no retry or rollback', file=sys.stderr)
+        print(
+            'DB download cleanup deferred after successful activation; operator review required; no retry or rollback',
+            file=sys.stderr,
+        )
 
 
 if __name__ == '__main__':
     try:
         check(len(sys.argv) == 1)
         refresh()
-    except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.TimeoutExpired, UnicodeError) as error:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+        subprocess.TimeoutExpired,
+        UnicodeError,
+    ) as error:
         if isinstance(error, StorageBudgetError):
             print(STORAGE_BUDGET_MESSAGE, file=sys.stderr)
-        print('Local DB refresh failed; inspect operator logs and active pins; no scanner DB fallback', file=sys.stderr)
+        print(
+            'Local DB refresh failed; inspect operator logs and active pins; no scanner DB fallback',
+            file=sys.stderr,
+        )
         sys.exit(1)

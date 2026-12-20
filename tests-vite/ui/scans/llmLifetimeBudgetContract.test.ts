@@ -23,7 +23,11 @@ it('decodes additive lifetime metadata without changing uncapped disclosure or n
       redirect: 'error',
     }),
   );
-  if (!usage.available) throw new Error('Expected available usage');
+
+  if (!usage.available) {
+    throw new Error('Expected available usage');
+  }
+
   expect(usage.user.remaining.costMicros).toBeNull();
   expect(usage.admission).toMatchObject({ status: 'insufficient', signals: [{ remaining: 10000 }] });
 });
@@ -39,14 +43,18 @@ it.each([
   ({ usageLimit, disclosedLimit, matches }) => {
     const usage = lifetimeUsage();
     usage.admission = { status: 'unavailable' };
-    if (usageLimit === undefined) delete usage.lifetimeBudget;
-    else
+
+    if (usageLimit === undefined) {
+      delete usage.lifetimeBudget;
+    } else {
       usage.lifetimeBudget = {
         limitMicros: usageLimit,
         usedMicros: 1000000,
         heldMicros: 500000,
         remainingMicros: usageLimit - 1500000,
       };
+    }
+
     expect(usageSchema.safeParse(usage).success).toBe(true);
     expect(
       usageMatchesDisclosure(usage, {
@@ -101,7 +109,11 @@ it('requires a user cost shortage even at zero lifetime remaining and never trea
   };
   usage.reason = 'exhausted';
   usage.signals = [{ scope: 'user', dimension: 'costMicros', reason: 'exhausted' }];
-  if (usage.admission.status === 'unavailable') throw new Error('Expected admission');
+
+  if (usage.admission.status === 'unavailable') {
+    throw new Error('Expected admission');
+  }
+
   usage.admission.signals = [
     { scope: 'user', dimension: 'costMicros', reason: 'insufficient', required: 30000, remaining: 0 },
   ];
@@ -292,6 +304,7 @@ describe('lifetime cross-counter consistency', () => {
       const payload = lifetimeUsage();
       payload.admission = { status: 'unavailable' };
       payload.scan[bucket][dimension]++;
+
       if (dimension !== 'costMicros') {
         payload.scan.remaining[dimension] = Math.max(
           0,
@@ -301,6 +314,7 @@ describe('lifetime cross-counter consistency', () => {
             payload.scan.carried[dimension],
         );
       }
+
       expect(usageSchema.safeParse(payload).success).toBe(false);
       delete payload.lifetimeBudget;
       expect(usageSchema.safeParse(payload).success).toBe(true);
@@ -309,7 +323,11 @@ describe('lifetime cross-counter consistency', () => {
 
   it('accepts owner counters larger than scan counters in every bucket/dimension', () => {
     const payload = lifetimeUsage();
-    for (const bucket of buckets) for (const dimension of dimensions) payload.user[bucket][dimension]++;
+    for (const bucket of buckets) {
+      for (const dimension of dimensions) {
+        payload.user[bucket][dimension]++;
+      }
+    }
     for (const dimension of ['input', 'output'] as const) {
       payload.user.remaining[dimension] = Math.max(
         0,
@@ -325,7 +343,11 @@ describe('lifetime cross-counter consistency', () => {
 
 it('requires exactly the lifetime cost shortage, including required/remaining/status and unique scope', () => {
   const payload = insufficientLifetimeUsage();
-  if (payload.admission.status === 'unavailable') throw new Error('Expected admission');
+
+  if (payload.admission.status === 'unavailable') {
+    throw new Error('Expected admission');
+  }
+
   const admission = payload.admission;
   const signal = admission.signals[0];
   for (const changed of [
@@ -341,8 +363,9 @@ it('requires exactly the lifetime cost shortage, including required/remaining/st
       signals: [{ scope: 'user', dimension: 'input', reason: 'insufficient', required: 2048, remaining: 0 }],
     },
     { ...admission, reserve: { ...admission.reserve, costMicros: 0 } },
-  ])
+  ]) {
     expect(usageSchema.safeParse({ ...payload, admission: changed }).success).toBe(false);
+  }
   expect(
     usageSchema.safeParse({
       ...payload,
@@ -355,7 +378,11 @@ it('requires exactly the lifetime cost shortage, including required/remaining/st
 
 it('preserves policy-fault admission with valid lifetime shortage evidence', () => {
   const payload = insufficientLifetimeUsage();
-  if (payload.admission.status === 'unavailable') throw new Error('Expected admission');
+
+  if (payload.admission.status === 'unavailable') {
+    throw new Error('Expected admission');
+  }
+
   payload.admission.status = 'policy_fault';
   payload.admission.signals.push({ scope: 'scan', dimension: 'all', reason: 'policy_fault' });
   expect(usageSchema.safeParse(payload).success).toBe(true);

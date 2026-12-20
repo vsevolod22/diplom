@@ -45,10 +45,13 @@ function versionForRows(rows: VulnFinding[]): VersionEvidence {
       ({ advisory }) => advisory?.assessments.flatMap(({ fixedVersion }) => fixedVersion ?? []) ?? [],
     ),
   ]);
+
   if (candidates.size > 1 || rows.some(({ advisory }) => advisory?.conflicts.includes('fixedVersion'))) {
     return { version: null, conflict: true };
   }
+
   const [version] = reported;
+
   return {
     version:
       version && exactVersion.test(version) && rows.every((row) => row.installedVersion !== version)
@@ -74,6 +77,7 @@ function packageActions(findings: VulnFinding[]): PackageAction[] {
     group.byAdvisory.set(cveId, rows);
     packages.set(key, group);
   }
+
   return Array.from(packages.values(), ({ byAdvisory, ...identity }) => {
     const advisories = Array.from(
       byAdvisory,
@@ -87,6 +91,7 @@ function packageActions(findings: VulnFinding[]): PackageAction[] {
         ...versionForRows(rows),
       }),
     ).sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity] || a.id.localeCompare(b.id));
+
     return {
       kind: 'package',
       ...identity,
@@ -98,18 +103,29 @@ function packageActions(findings: VulnFinding[]): PackageAction[] {
 }
 
 function order(action: PlanAction) {
-  if (action.kind === 'secret') return 0;
-  if (action.kind === 'package') return severityOrder[action.severity];
-  if (action.kind === 'os-eol') return 2;
+  if (action.kind === 'secret') {
+    return 0;
+  }
+
+  if (action.kind === 'package') {
+    return severityOrder[action.severity];
+  }
+
+  if (action.kind === 'os-eol') {
+    return 2;
+  }
+
   return 3;
 }
 
 export function buildRemediationPlan(status: ScanStatus, findings: VulnFinding[], secrets: SecretEvidence[]) {
   const actions: PlanAction[] = packageActions(findings);
   const vuln = status.perCheck?.vuln;
+
   if (vuln?.reason === 'OS_EOL' || (vuln?.os?.outcome === 'unsupported' && vuln.os.reason === 'OS_EOL')) {
     actions.push({ kind: 'os-eol' });
   }
+
   if (status.config?.config.outcome === 'checked') {
     for (const finding of status.config.findings) {
       if (finding.manifestDigest === status.digest && status.platform === 'linux/amd64') {
@@ -117,6 +133,7 @@ export function buildRemediationPlan(status: ScanStatus, findings: VulnFinding[]
       }
     }
   }
+
   if (secrets.length) {
     const rules = new Map<string | null, SecretEvidence[]>();
     for (const secret of secrets) {
@@ -131,19 +148,24 @@ export function buildRemediationPlan(status: ScanStatus, findings: VulnFinding[]
       action: `${reviewSecret} Пересоберите образ так, чтобы секрет не попадал ни в один его слой.`,
     });
   }
+
   return actions.sort((a, b) => order(a) - order(b));
 }
 
 export function packageLocation(action: PackageAction) {
   const { ecosystem, packageName } = action;
+
   if (ecosystem === 'apk' || ecosystem === 'deb' || ecosystem === 'rpm') {
     return `Проверьте пакет в базовом образе и в этапе сборки, где он установлен (${packageManagers[ecosystem]}). Если пакет приходит из базы, обновите базовый образ; иначе — зависимость этого этапа.`;
   }
+
   if (ecosystem === 'npm') {
     return 'Найдите зависимость в манифесте и lock-файле. Для транзитивной зависимости обновите родительский пакет или разрешение зависимости и пересоздайте lock-файл.';
   }
+
   if (ecosystem === 'gomod' && (packageName === 'stdlib' || packageName === 'toolchain')) {
     return 'Обновляйте Go в сборочном этапе и заново соберите программу, которая попадает в образ.';
   }
+
   return 'Найдите зависимость в манифесте или составе сборочного этапа и пересоберите приложение, которое попадает в образ.';
 }

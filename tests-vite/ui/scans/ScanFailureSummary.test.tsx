@@ -28,6 +28,7 @@ function pendingStatus() {
   const promise = new Promise<ScanStatus>((done) => {
     resolve = done;
   });
+
   return { promise, resolve };
 }
 
@@ -52,6 +53,7 @@ function mount(scans: ScanSummary[], get: ScanTransport['get']) {
       <ScanFailureSummary scans={scans} transport={transport} demo={false} />
     </MemoryRouter>,
   );
+
   return user;
 }
 
@@ -114,9 +116,18 @@ it('clears previously displayed groups on 403, discards pending responses and st
   const scans = Array.from({ length: 19 }, (_, i) => row(i + 1));
   const pending = pendingStatus();
   const get = vi.fn<ScanTransport['get']>(async (id) => {
-    if (id === scans[1].scanId) throw new Error('temporary read error');
-    if (id === scans[12].scanId) throw new ScanAccessError(403);
-    if (id === scans[13].scanId) return pending.promise;
+    if (id === scans[1].scanId) {
+      throw new Error('temporary read error');
+    }
+
+    if (id === scans[12].scanId) {
+      throw new ScanAccessError(403);
+    }
+
+    if (id === scans[13].scanId) {
+      return pending.promise;
+    }
+
     return { ...status(scans[0]), scanId: id };
   });
   const user = mount(scans, get);

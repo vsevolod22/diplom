@@ -1,145 +1,89 @@
-import { useState, type ReactNode } from 'react';
-import type { ChatContext } from '@/shared/api/scans/llmChatContract';
-import { REMEDIATION_SCANNER_DISCLOSURE, SOURCE_SCANNER_DISCLOSURE } from '@/shared/api/scans/llmPublicContract';
-import { Button } from '@/shared/ui/actions/Button';
-import { ScanInfoDialog } from '@/shared/ui/dialogs/ScanInfoDialog';
+import * as Dialog from '@radix-ui/react-dialog';
+import { X } from 'lucide-react';
+import { useRef } from 'react';
 import { AgreementLink } from '@/shared/ui/navigation/AgreementLink';
-import { formatChatProviderCost, formatChatProviderRetention } from '../../model/chatPresentation';
+import { Button } from '@/shared/ui/actions/Button';
+import '../../../../shared/ui/dialogs/scan-info-dialog.css';
+import './chat-consent-dialog.css';
 
-type Disclosure = NonNullable<ChatContext['disclosure']>;
-
-function PaidChatTerms({
-  disclosure,
-  notice,
-  children,
-}: {
-  disclosure: Disclosure;
-  notice: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="scan-chat-terms-row">
-      <p className="scan-chat-paid-notice" id="scan-chat-send-help">{notice}</p>
-      <ScanInfoDialog
-        title={`Условия чата · ${disclosure.provider}`}
-        triggerLabel="Условия запроса"
-        description="Какие данные передаются при отправке вопроса."
-      >
-        <div className="mt-3 space-y-3">
-          <p>Модель: {disclosure.model}.</p>
-          {children}
-          <AgreementLink />
-        </div>
-      </ScanInfoDialog>
-    </div>
-  );
-}
-
-export function ChatConsentDetails({ disclosure }: { disclosure: Disclosure }) {
-  return (
-    <>
-      <p>
-        Передаются очищенный вопрос, сохранённые вопросы и решения, выбранные находки, покрытие проверок
-        и процитированные источники, в том числе из прошлых отчётов
-        {disclosure.data === REMEDIATION_SCANNER_DISCLOSURE
-          ? ', имена пакетов, установленные версии и версии исправлений по данным сканеров'
-          : disclosure.data === SOURCE_SCANNER_DISCLOSURE
-            ? ', имена пакетов, установленные версии, версии исправлений и краткие описания уязвимостей по данным сканеров'
-            : ''}
-        . Прежние ответы передаются, если помещаются в контекст. Исходные свидетельства и ключи не отправляются.
-      </p>
-      {disclosure.provider === 'OpenRouter' ? <p>Маршрут: {disclosure.providers.join(', ')}.</p> : null}
-      <p>
-        {formatChatProviderCost(disclosure.provider)}{' '}
-        {formatChatProviderRetention(disclosure.retention)} Не вводите секреты.
-      </p>
-    </>
-  );
-}
-
-export function ChatSendTerms({ disclosure }: { disclosure: Disclosure }) {
-  const terms = (
-    <p>
-      Отправка кнопкой или Enter — согласие на передачу провайдеру {disclosure.provider}
-      {disclosure.provider === 'OpenRouter' ? ` (${disclosure.providers.join(', ')})` : ''}:
-      очищенный вопрос, история сообщений пользователя и принятые решения, выбранные находки и полное покрытие проверок
-      {disclosure.data === REMEDIATION_SCANNER_DISCLOSURE
-        ? ', имена пакетов, установленные и сообщённые исправленные версии'
-        : disclosure.data === SOURCE_SCANNER_DISCLOSURE
-          ? ', имена пакетов, установленные и сообщённые исправленные версии, краткие описания уязвимостей от сканера'
-          : ''}.
-      Без исходных свидетельств и ключей.{' '}
-      {formatChatProviderCost(disclosure.provider)} {formatChatProviderRetention(disclosure.retention)} Не вводите секреты.
-    </p>
-  );
-  if (disclosure.provider === 'OpenRouter') {
-    return (
-      <details id="scan-chat-send-help" className="scan-chat-paid-notice scan-chat-terms">
-        <summary>Отправка в {disclosure.provider} · $0</summary>
-        {terms}
-        <AgreementLink />
-      </details>
-    );
-  }
-  return (
-    <PaidChatTerms
-      disclosure={disclosure}
-      notice={`Отправка кнопкой или Enter — согласие на платный запрос в ${disclosure.provider}.`}
-    >
-      {terms}
-      <p>Согласие действует для указанного провайдера и версии условий.</p>
-    </PaidChatTerms>
-  );
-}
-
-export function ChatConsentPrompt({
-  disclosure,
-  saving,
+export function ChatConsentDialog({
+  open,
   disabled,
-  onAccept,
+  onCancel,
+  onConfirm,
 }: {
-  disclosure: Disclosure;
-  saving: boolean;
+  open: boolean;
   disabled: boolean;
-  onAccept(): void;
+  onCancel(): void;
+  onConfirm(): void;
 }) {
-  const [checked, setChecked] = useState(false);
-  const terms = (
-    <>
-      <ChatConsentDetails disclosure={disclosure} />
-      <p>Согласие действует для этой версии условий. Сохранение согласия не отправляет вопрос.</p>
-    </>
-  );
+  const opener = useRef<HTMLElement | null>(null);
+
   return (
-    <div className="scan-chat-consent">
-      {disclosure.provider === 'OpenRouter' ? (
-        <details className="scan-chat-terms" id="scan-chat-send-help">
-          <summary>Условия {disclosure.provider} · $0</summary>
-          <p>Модель: {disclosure.model}.</p>
-          {terms}
-          <AgreementLink />
-        </details>
-      ) : (
-        <PaidChatTerms
-          disclosure={disclosure}
-          notice={`Платный запрос в ${disclosure.provider}. Сохранение согласия не отправляет вопрос.`}
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          onCancel();
+        }
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="scan-info-overlay" />
+        <Dialog.Content
+          className="scan-info-dialog scan-chat-consent-dialog"
+          aria-modal="true"
+          onOpenAutoFocus={() => {
+            const active = document.activeElement;
+            opener.current =
+              active instanceof HTMLElement && active.closest('.scan-a1__compose') ? active : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const target = opener.current;
+            opener.current = null;
+            const active = document.activeElement;
+
+            if (
+              active !== document.body &&
+              !(event.target instanceof Node && event.target.contains(active))
+            ) {
+              return;
+            }
+
+            if (
+              target?.isConnected &&
+              !target.closest('[inert], [hidden], :disabled, [aria-disabled="true"]')
+            ) {
+              target.focus();
+            }
+          }}
         >
-          {terms}
-        </PaidChatTerms>
-      )}
-      <label className="scan-chat-consent__check">
-        <input
-          type="checkbox"
-          checked={checked}
-          disabled={saving || disabled}
-          aria-describedby="scan-chat-send-help"
-          onChange={(event) => setChecked(event.target.checked)}
-        />
-        <span>Согласен на передачу данных для ответов чата</span>
-      </label>
-      <Button type="button" disabled={!checked || saving || disabled} onClick={onAccept}>
-        {saving ? 'Сохраняем…' : 'Сохранить согласие'}
-      </Button>
-    </div>
+          <header className="scan-info-dialog__header">
+            <Dialog.Title className="scan-info-dialog__title">Отправка вопроса</Dialog.Title>
+            <Dialog.Close asChild>
+              <button type="button" className="scan-info-dialog__close" aria-label="Закрыть">
+                <X size={18} aria-hidden="true" />
+              </button>
+            </Dialog.Close>
+          </header>
+          <div className="scan-info-dialog__body">
+            <Dialog.Description className="scan-info-dialog__description">
+              Отправляя вопрос, вы соглашаетесь с{' '}
+              <AgreementLink label="пользовательским соглашением" hash="chat" /> и передаёте провайдеру ИИ
+              данные отчёта и текст вопроса.
+            </Dialog.Description>
+            <div className="scan-chat-consent-dialog__actions">
+              <Button type="button" variant="secondary" onClick={onCancel}>
+                Отмена
+              </Button>
+              <Button type="button" disabled={disabled} onClick={onConfirm}>
+                Согласен и отправить
+              </Button>
+            </div>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

@@ -19,7 +19,11 @@ const snapshots = () => loadScanComparison(fixtureScanTransport, ids.a, ids.b, s
 
 function attestCveRows({ status, vuln }: ScanSnapshot) {
   const coverage = status.perCheck?.vuln;
-  if (!coverage || !vuln) throw new Error('Expected a checked CVE report');
+
+  if (!coverage || !vuln) {
+    throw new Error('Expected a checked CVE report');
+  }
+
   coverage.findingCount = vuln.metadata.findingCount = vuln.rows.length;
   status.identifierCounts = vuln.metadata.identifierCounts = countVulnerabilityIdentifiers(vuln.rows);
 }
@@ -29,14 +33,23 @@ function pagedFixture(
 ) {
   const get = vi.fn<ScanTransport['get']>(async (id, abort) => {
     const item = await fixtureScanTransport.get(id, abort);
-    if (id === ids.a && item.perCheck?.sbom) item.perCheck.sbom.componentCount = 101;
+
+    if (id === ids.a && item.perCheck?.sbom) {
+      item.perCheck.sbom.componentCount = 101;
+    }
+
     return item;
   });
   const sbom = vi.fn<ScanTransport['sbom']>(async (id, cursor, abort, query) => {
     const report = await fixtureScanTransport.sbom(id, undefined, abort, query);
-    if (id !== ids.a || report.outcome !== 'checked' || !report.page) return report;
+
+    if (id !== ids.a || report.outcome !== 'checked' || !report.page) {
+      return report;
+    }
+
     const offset = cursor === undefined ? 0 : cursor === 'p50' ? 50 : 100;
     const count = Math.min(50, 101 - offset);
+
     return {
       ...report,
       ...(offset === 100 && fault === 'metadata' ? { os: { ...report.os, version: '13' } } : {}),
@@ -61,6 +74,7 @@ function pagedFixture(
         offset === 0 || (offset === 50 && fault === 'repeat') ? 'p50' : offset === 50 ? 'p100' : null,
     };
   });
+
   return { ...fixtureScanTransport, get, sbom };
 }
 
@@ -92,7 +106,11 @@ describe('saved Docker comparison', () => {
   it.each(['vuln', 'sbom'] as const)('rejects a partial %s row set despite checked status', async (check) => {
     const [a, b] = await snapshots();
     const report = b[check];
-    if (!report) throw new Error('Expected a complete report');
+
+    if (!report) {
+      throw new Error('Expected a complete report');
+    }
+
     const compare = check === 'vuln' ? compareVulnerabilities : compareInventories;
     expect(compare(a, b).delta).toBeDefined();
     report.rows.pop();
@@ -109,7 +127,11 @@ describe('saved Docker comparison', () => {
     const [a, b] = await snapshots();
     const status = b.status.perCheck?.[check];
     const report = b[check];
-    if (!status || !report) throw new Error('Expected a complete report');
+
+    if (!status || !report) {
+      throw new Error('Expected a complete report');
+    }
+
     const countKey = check === 'vuln' ? 'findingCount' : 'componentCount';
     const compare = check === 'vuln' ? compareVulnerabilities : compareInventories;
 
@@ -125,7 +147,11 @@ describe('saved Docker comparison', () => {
     const [a, b] = await snapshots();
     for (const snapshot of [a, b]) {
       const report = snapshot.vuln;
-      if (!report) throw new Error('Expected a complete CVE report');
+
+      if (!report) {
+        throw new Error('Expected a complete CVE report');
+      }
+
       report.rows = [];
       attestCveRows(snapshot);
     }
@@ -140,7 +166,11 @@ describe('saved Docker comparison', () => {
   it('does not confirm an empty SBOM even when its counts agree', async () => {
     const [a, b] = await snapshots();
     const coverage = b.status.perCheck?.sbom;
-    if (!coverage || !b.sbom) throw new Error('Expected a complete SBOM');
+
+    if (!coverage || !b.sbom) {
+      throw new Error('Expected a complete SBOM');
+    }
+
     b.sbom.rows = [];
     coverage.componentCount = b.sbom.metadata.componentCount = 0;
 
@@ -156,7 +186,9 @@ describe('saved Docker comparison', () => {
       sbom: vi.fn(fixtureScanTransport.sbom),
     };
     const [a, b] = await loadScanComparison(transport, ids.a, ids.a, signal());
-    for (const read of [transport.get, transport.vuln, transport.sbom]) expect(read).toHaveBeenCalledTimes(1);
+    for (const read of [transport.get, transport.vuln, transport.sbom]) {
+      expect(read).toHaveBeenCalledTimes(1);
+    }
     for (const result of [compareVulnerabilities(a, b), compareInventories(a, b)]) {
       expect(result.delta).toMatchObject({ added: [], removed: [], changed: [], ambiguous: [] });
     }
@@ -165,7 +197,11 @@ describe('saved Docker comparison', () => {
   it('rejects inconsistent database evidence for the same database digest in both modes, without affecting SBOM', async () => {
     const [a, b] = await loadScanComparison(fixtureScanTransport, ids.b, ids.b, signal());
     const differentBase = structuredClone(b);
-    if (differentBase.vuln?.metadata.db) differentBase.vuln.metadata.db.dbSha256 = '1'.repeat(64);
+
+    if (differentBase.vuln?.metadata.db) {
+      differentBase.vuln.metadata.db.dbSha256 = '1'.repeat(64);
+    }
+
     expect(compareVulnerabilities(a, differentBase)).toEqual({
       reason: expect.stringContaining('хеши базы CVE различаются'),
     });
@@ -206,14 +242,25 @@ describe('saved Docker comparison', () => {
     );
     const noCve = { ...repeat, invalidReports: ['vuln'] as ['vuln'] };
     const differentMethod = structuredClone(repeat);
-    if (differentMethod.status.perCheck?.vuln)
+
+    if (differentMethod.status.perCheck?.vuln) {
       differentMethod.status.perCheck.vuln.scannerVersion = 'another';
+    }
+
     const unknownCoverage = structuredClone(repeat);
-    if (unknownCoverage.vuln) unknownCoverage.vuln.metadata.node = undefined;
+
+    if (unknownCoverage.vuln) {
+      unknownCoverage.vuln.metadata.node = undefined;
+    }
+
     const lostRow = structuredClone(repeat);
     lostRow.vuln?.rows.pop();
     const contradictoryStatus = structuredClone(repeat);
-    if (!contradictoryStatus.status.perCheck?.vuln) throw new Error('Expected a checked CVE status');
+
+    if (!contradictoryStatus.status.perCheck?.vuln) {
+      throw new Error('Expected a checked CVE status');
+    }
+
     contradictoryStatus.status.perCheck.vuln.errorCode = 'SCAN_FAILED';
     for (const candidate of [noCve, differentMethod, unknownCoverage, lostRow, contradictoryStatus]) {
       expect(canReassessCve(original, candidate)).toBe(false);
@@ -227,11 +274,18 @@ describe('saved Docker comparison', () => {
     expect(compareInventories(a, partial).delta?.changed).toHaveLength(1);
     const [, checked] = await snapshots();
     const unknownNode = structuredClone(checked);
-    if (unknownNode.vuln)
+
+    if (unknownNode.vuln) {
       unknownNode.vuln.metadata.node = { outcome: 'unsupported', reason: 'NODE_INVENTORY_UNKNOWN' };
+    }
+
     expect(compareVulnerabilities(a, unknownNode).reason).toContain('NODE_INVENTORY_UNKNOWN');
     const ordinary = structuredClone(checked);
-    if (ordinary.status.perCheck?.sbom) delete ordinary.status.perCheck.sbom.checksVersion;
+
+    if (ordinary.status.perCheck?.sbom) {
+      delete ordinary.status.perCheck.sbom.checksVersion;
+    }
+
     expect(compareInventories(a, ordinary).reason).toContain('не сохранена версия');
     const differentRepository = structuredClone(checked);
     differentRepository.status.imageReference = checked.status.imageReference?.replace(
@@ -243,10 +297,35 @@ describe('saved Docker comparison', () => {
     expect(compareVulnerabilities(a, differentPlatform).reason).toContain('Платформы');
   });
 
+  it('orders duplicate evidence by finding ID without changing the saved rows', async () => {
+    const [a, b] = await snapshots();
+
+    if (!a.vuln || !b.vuln) {
+      throw new Error('Expected two vulnerability reports');
+    }
+
+    const sample = b.vuln.rows[0];
+    a.vuln.rows = [];
+    b.vuln.rows = ['z', 'a'].map((findingId) => ({ ...sample, findingId }));
+    attestCveRows(a);
+    attestCveRows(b);
+
+    const forward = compareVulnerabilities(a, b).delta;
+    const reverse = compareVulnerabilities(b, a).delta;
+    const sorted = [b.vuln.rows[1], b.vuln.rows[0]];
+    expect(forward).toMatchObject({ added: [], ambiguous: [{ before: [], after: sorted }] });
+    expect(reverse).toMatchObject({ removed: [], ambiguous: [{ before: sorted, after: [] }] });
+    expect(b.vuln.rows.map((row) => row.findingId)).toEqual(['z', 'a']);
+  });
+
   it('keeps matching exact and deterministic, excludes TEMP/DLA and separates duplicate instances', async () => {
     const [a, b] = await snapshots();
     const sbomStatus = b.status.perCheck?.sbom;
-    if (!a.vuln || !b.vuln || !b.sbom || !sbomStatus) throw new Error('Invalid fixture');
+
+    if (!a.vuln || !b.vuln || !b.sbom || !sbomStatus) {
+      throw new Error('Invalid fixture');
+    }
+
     const sample = a.vuln.rows[0];
     a.vuln.rows.push(
       { ...sample, findingId: 'a-second-install', installedVersion: '1.1.0' },
@@ -305,7 +384,10 @@ describe('saved Docker comparison', () => {
       const vuln = vi.fn(fixtureScanTransport.vuln);
       const sbom = vi.fn(fixtureScanTransport.sbom);
       const get: ScanTransport['get'] = async (id, abort) => {
-        if (id === ids.b) throw error;
+        if (id === ids.b) {
+          throw error;
+        }
+
         return fixtureScanTransport.get(id, abort);
       };
       await expect(
@@ -332,6 +414,7 @@ describe('saved Docker comparison', () => {
     transport.sbom.mockImplementation(async (...args) => {
       const response = await underlying(...args);
       controller.abort();
+
       return response;
     });
     await expect(loadScanComparison(transport, ids.a, ids.b, controller.signal)).rejects.toMatchObject({

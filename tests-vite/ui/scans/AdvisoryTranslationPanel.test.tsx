@@ -17,13 +17,21 @@ import {
   saveReportPreferences,
 } from '@/shared/api/preferences/reportPreferences';
 import { createAdvisoryTranslationClient } from '@/shared/api/scans/advisoryTranslationClient';
-import { translationReadinessSchema, type TranslationContext } from '@/shared/api/scans/advisoryTranslationContract';
+import {
+  translationReadinessSchema,
+  type TranslationContext,
+} from '@/shared/api/scans/advisoryTranslationContract';
 import type { VulnFinding } from '@/shared/api/scans/scanTransport';
 import { reportAutomationKey, runReportAutomation } from '@/shared/api/scans/reportAutomation';
-import { finding, replyFor, status, translationApi, translationReadinessWire } from './advisoryTranslationFixtures';
+import {
+  finding,
+  replyFor,
+  status,
+  translationApi,
+  translationReadinessWire,
+} from './advisoryTranslationFixtures';
 import { json } from './llmChatFixtures';
 import { findErrorToast, getErrorToast, getErrorToasts, mountAiToasts, queryErrorToast } from './aiToasts';
-
 
 beforeEach(() => {
   mountAiToasts();
@@ -50,11 +58,11 @@ function mount(api = translationApi(), value = finding, fetcher: typeof fetch = 
       </ul>
     </AdvisoryTranslationScope>,
   );
-  const summary = screen.getByText(/Подробности /);
-  fireEvent.click(summary);
-  fireEvent(summary.closest('details')!, new Event('toggle'));
+  fireEvent.click(screen.getByRole('button', { name: 'Подробности находки' }));
+
   return view;
 }
+
 const translated = () => screen.findByText('Пакет содержит уязвимость.');
 
 function direct(client: ReturnType<typeof createAdvisoryTranslationClient>) {
@@ -98,13 +106,21 @@ it.each(['before-post', 'before-publication'] as const)(
     const read = client.context;
     let reads = 0;
     vi.spyOn(client, 'context').mockImplementation(async (id, selection, signal) => {
-      if (++reads === 2 && phase === 'before-post') revoke(signal);
+      if (++reads === 2 && phase === 'before-post') {
+        revoke(signal);
+      }
+
       return read(id, selection, signal);
     });
-    const translate = vi.spyOn(client, 'translate').mockImplementation(async (_context, _consent, _intent, signal) => {
-      if (phase === 'before-publication') revoke(signal);
-      return { ...replyFor(), machineTranslated: true, provider: 'OpenRouter' };
-    });
+    const translate = vi
+      .spyOn(client, 'translate')
+      .mockImplementation(async (_context, _consent, _intent, signal) => {
+        if (phase === 'before-publication') {
+          revoke(signal);
+        }
+
+        return { ...replyFor(), machineTranslated: true, provider: 'OpenRouter' };
+      });
     render(direct(client));
     await waitFor(() => expect(abortedImmediately).toBeDefined());
     expect(abortedImmediately).toBe(true);
@@ -117,19 +133,31 @@ it.each(['before-post', 'before-publication'] as const)(
 
 it('only original advisory text translates after explicit existing account consent is saved as ru', async () => {
   saveReportPreferences({ language: 'original', autoSummary: false });
-  const api = translationApi(), original = JSON.stringify(finding);
+  const api = translationApi(),
+    original = JSON.stringify(finding);
   mount(api);
   render(<ReportPreferencesPanel subject="alice" />);
   await act(async () => {});
   expect(api.requests).toHaveLength(0);
-  fireEvent.change(screen.getByRole('combobox', { name: 'Язык исходных описаний уязвимостей' }), { target: { value: 'ru' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Язык исходных описаний уязвимостей' }), {
+    target: { value: 'ru' },
+  });
   expect(readReportPreferences().language).toBe('original');
+  expect(api.requests).toHaveLength(0);
+  fireEvent.click(screen.getByRole('checkbox', { name: /для перевода$/ }));
   expect(api.requests).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки отчётов' }));
   await translated();
   expect(posts(api)).toHaveLength(1);
-  expect(api.requests.every(request => /\/llm\/translation(?:\/(?:context|usage|readiness))?(?:\?|$)/.test(request.path))).toBe(true);
-  expect(JSON.parse(String(posts(api)[0].init.body)).consent).toEqual({ accepted: true, policyVersion: api.context.policyVersion });
+  expect(
+    api.requests.every((request) =>
+      /\/llm\/translation(?:\/(?:context|usage|readiness))?(?:\?|$)/.test(request.path),
+    ),
+  ).toBe(true);
+  expect(JSON.parse(String(posts(api)[0].init.body)).consent).toEqual({
+    accepted: true,
+    policyVersion: api.context.policyVersion,
+  });
   expect(JSON.stringify(finding)).toBe(original);
   fireEvent.click(screen.getByRole('button', { name: 'Оригинал' }));
   fireEvent.click(screen.getByRole('button', { name: 'Перевод' }));
@@ -143,7 +171,8 @@ it('fresh flags block a translation even before the storage notification reaches
   let reads = 0;
   vi.spyOn(client, 'readiness').mockImplementation(async (id, signal) => {
     const value = await read(id, signal);
-    if (++reads === 2)
+
+    if (++reads === 2) {
       localStorage.setItem(
         'report-preferences:v1:alice',
         JSON.stringify({
@@ -153,6 +182,8 @@ it('fresh flags block a translation even before the storage notification reaches
           autoSummary: false,
         }),
       );
+    }
+
     return value;
   });
   const translate = vi.spyOn(client, 'translate');
@@ -166,7 +197,7 @@ it('fresh flags block a translation even before the storage notification reaches
 it.each([
   { model: 'other/model:free' },
   { providers: ['atlas-cloud/fp8', 'other'] },
-    { model: 'nvidia/nemotron-3.5-super-vl:free', providers: ['nvidia'], retention: 'no-training' },
+  { model: 'nvidia/nemotron-3.5-super-vl:free', providers: ['nvidia'], retention: 'no-training' },
   { providers: ['phala'] },
   { model: 'xingchen-agi/xing4.0-29b-a4b:free', providers: ['phala'], retention: 'no-storage' },
   { retention: 'no-storage' },
@@ -190,18 +221,29 @@ it.each([
       endpoint: unsafe.disclosure!.providers[0],
     },
   };
-  vi.spyOn(client, 'readiness').mockResolvedValue(forgedReadiness as Awaited<ReturnType<typeof client.readiness>>);
+  vi.spyOn(client, 'readiness').mockResolvedValue(
+    forgedReadiness as Awaited<ReturnType<typeof client.readiness>>,
+  );
   const translate = vi.spyOn(client, 'translate');
   render(direct(client));
   const readyProvider = api.ready.provider;
-  if (readyProvider.status !== 'catalog-listed-unprobed') throw new Error('Expected approved translation fixture');
-  const providerChanged = unsafe.disclosure!.model !== readyProvider.model ||
+
+  if (readyProvider.status !== 'catalog-listed-unprobed') {
+    throw new Error('Expected approved translation fixture');
+  }
+
+  const providerChanged =
+    unsafe.disclosure!.model !== readyProvider.model ||
     unsafe.disclosure!.providers[0] !== readyProvider.endpoint;
+
   if (providerChanged) {
     // The dedicated decoder now rejects this forged profile before consent evaluation.
     expect(translationReadinessSchema.safeParse(forgedReadiness).success).toBe(false);
     expect(await findErrorToast()).toHaveTextContent('Не удалось проверить условия перевода.');
-  } else expect(await findErrorToast()).toHaveTextContent('не совпадают с разрешением аккаунта');
+  } else {
+    expect(await findErrorToast()).toHaveTextContent('не совпадают с разрешением аккаунта');
+  }
+
   expect(translate).not.toHaveBeenCalled();
 });
 
@@ -221,6 +263,7 @@ it('many opened assessments bound passive metadata GETs to two and a finite queu
       },
       { once: true },
     );
+
     return new Promise(() => {});
   });
   const client = createAdvisoryTranslationClient(scanSession(), fetcher);
@@ -293,8 +336,8 @@ it('collapsed cards do no I/O; opening translates automatically once and focus/r
   });
   expect(api.requests).toHaveLength(0);
   const card = screen.getByText(finding.cveId, { exact: true }).closest('li')!;
-    const summary = within(card).getByText('Подробности · описание уязвимости и источники', { selector: 'summary' });
-  fireEvent.click(summary);
+  const trigger = within(card).getByRole('button', { name: 'Подробности находки' });
+  fireEvent.click(trigger);
   await translated();
   expect(posts(api)).toHaveLength(1);
   expect(screen.getAllByRole('region', { name: /Перевод / })).toHaveLength(1);
@@ -310,9 +353,9 @@ it('collapsed cards do no I/O; opening translates automatically once and focus/r
     fireEvent(window, new Event('online'));
   });
   expect(api.requests).toHaveLength(reads);
-  fireEvent.click(summary);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Закрыть подробности' }));
   await waitFor(() => expect(screen.queryByRole('region', { name: /Перевод / })).toBeNull());
-  fireEvent.click(summary);
+  fireEvent.click(trigger);
   await translated();
   expect(posts(api)).toHaveLength(1);
 });
@@ -331,17 +374,31 @@ it('translates at most one source per finding and preserves the other originals'
   expect(screen.getAllByRole('region', { name: /Перевод / })).toHaveLength(1);
   expect(screen.getByText(additional.description.value)).toBeVisible();
   expect(posts(api)).toHaveLength(1);
-  expect(api.requests.filter((request) => request.path.includes('/context?')).every(
-    (request) => new URL(request.path, 'http://fixture.invalid').searchParams.get('assessmentIndex') === '0',
-  )).toBe(true);
+  expect(
+    api.requests
+      .filter((request) => request.path.includes('/context?'))
+      .every(
+        (request) =>
+          new URL(request.path, 'http://fixture.invalid').searchParams.get('assessmentIndex') === '0',
+      ),
+  ).toBe(true);
 });
 
 it.each(['unsaved', 'original', 'anonymous'] as const)(
   '%s settings never invoke translation and explain account opt-in',
   async (setting) => {
-    if (setting === 'unsaved') localStorage.clear();
-    if (setting === 'original') saveReportPreferences({ language: 'original', autoSummary: false });
-    if (setting === 'anonymous') transitionScanSession(null, new QueryClient(), true);
+    if (setting === 'unsaved') {
+      localStorage.clear();
+    }
+
+    if (setting === 'original') {
+      saveReportPreferences({ language: 'original', autoSummary: false });
+    }
+
+    if (setting === 'anonymous') {
+      transitionScanSession(null, new QueryClient(), true);
+    }
+
     const api = translationApi();
     mount(api);
     await act(async () => {});
@@ -349,34 +406,36 @@ it.each(['unsaved', 'original', 'anonymous'] as const)(
     expect(screen.queryByRole('button', { name: 'Обновить условия перевода' })).not.toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'настройках аккаунта' })).toHaveAttribute(
       'href',
-      '/account',
+      '/account#report-preferences-language',
     );
     expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
   },
 );
 
 it.each(['report-automation-v1', 'report-automation-v2-nvidia-no-training'])(
-  'old account consent %s never authorizes Dots translation metadata or a POST', async (automationRevision) => {
-  localStorage.setItem(
-    'report-preferences:v1:alice',
-    JSON.stringify({
-      version: 1,
-      automationRevision,
-      language: 'ru',
-      autoSummary: true,
-    }),
-  );
-  const api = translationApi();
-  mount(api);
-  await act(async () => {});
-  expect(readReportPreferences().authorized).toBe(false);
-  expect(api.requests).toHaveLength(0);
-  expect(await screen.findByRole('link', { name: 'настройках аккаунта' })).toHaveAttribute(
-    'href',
-    '/account',
-  );
-  expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
-});
+  'old account consent %s never authorizes Dots translation metadata or a POST',
+  async (automationRevision) => {
+    localStorage.setItem(
+      'report-preferences:v1:alice',
+      JSON.stringify({
+        version: 1,
+        automationRevision,
+        language: 'ru',
+        autoSummary: true,
+      }),
+    );
+    const api = translationApi();
+    mount(api);
+    await act(async () => {});
+    expect(readReportPreferences().authorized).toBe(false);
+    expect(api.requests).toHaveLength(0);
+    expect(await screen.findByRole('link', { name: 'настройках аккаунта' })).toHaveAttribute(
+      'href',
+      '/account#report-preferences-language',
+    );
+    expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
+  },
+);
 
 it('automatic translation keeps exact per-POST consent, provenance and original text/toggle without rewriting findings', async () => {
   const api = translationApi();
@@ -397,7 +456,9 @@ it('automatic translation keeps exact per-POST consent, provenance and original 
   const terms = screen.getByText('Условия перевода · $0', { selector: 'summary' });
   expect(terms.closest('details')).not.toHaveAttribute('open');
   expect(terms.closest('details')).toHaveTextContent('Запрет обучения заявлен, хранение возможно.');
-  expect(terms.closest('details')).toHaveTextContent('Отправляются только заголовок и описание выбранного источника.');
+  expect(terms.closest('details')).toHaveTextContent(
+    'Отправляются только заголовок и описание выбранного источника.',
+  );
   expect(document.body.textContent).not.toContain('Без хранения и обучения');
   expect(screen.getByText('Машинный перевод. Сверяйте с оригиналом.')).toBeVisible();
   expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
@@ -432,19 +493,19 @@ it('StrictMode replay has a single source-specific POST', async () => {
   expect(posts(api)).toHaveLength(1);
 });
 
-it('closing native details aborts metadata GETs; focus does not reopen them', async () => {
+it('closing the details dialog aborts metadata GETs; focus does not reopen them', async () => {
   const api = translationApi();
   const fetcher = vi.fn<typeof fetch>(() => new Promise(() => {}));
   mount(api, finding, fetcher);
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
   const signals = fetcher.mock.calls.map(([, init]) => init!.signal!);
-  fireEvent.click(screen.getByText(/Подробности /));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Закрыть подробности' }));
   await waitFor(() => expect(signals.every((s) => s.aborted)).toBe(true));
   fireEvent.focus(window);
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
-it('closing native details aborts translation and reopening cannot replay or publish its late result', async () => {
+it('closing the details dialog aborts translation and reopening cannot replay or publish its late result', async () => {
   const api = translationApi();
   let finish!: () => void;
   api.post = () =>
@@ -453,10 +514,9 @@ it('closing native details aborts translation and reopening cannot replay or pub
     });
   mount(api);
   await waitFor(() => expect(posts(api)).toHaveLength(1));
-  const summary = screen.getByText(/Подробности /);
-  fireEvent.click(summary);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Закрыть подробности' }));
   await waitFor(() => expect(posts(api)[0].init.signal?.aborted).toBe(true));
-  fireEvent.click(summary);
+  fireEvent.click(screen.getByRole('button', { name: 'Подробности находки' }));
   await findErrorToast();
   await act(async () => finish());
   expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
@@ -467,58 +527,86 @@ it('closing native details aborts translation and reopening cannot replay or pub
 it.each([
   [503, 'LLM_PROVIDER_UNAVAILABLE'],
   [403, 'LLM_CONSENT_REQUIRED'],
-] as const)('HTTP %s never falls back to another POST; only an explicit retry sends manual intent', async (status, errorCode) => {
-  const api = translationApi();
-  api.post = async () => json({ errorCode }, status);
-  const view = mount(api);
-  const alert = await findErrorToast();
-  if (errorCode === 'LLM_CONSENT_REQUIRED') {
-    expect(alert).toHaveTextContent('Согласие на перевод не подтверждено');
-    expect(alert).toHaveTextContent('Текст уже мог быть отправлен');
-    expect(alert).not.toHaveTextContent(/ключ/i);
-  }
-  expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
-  expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
-  fireEvent.focus(window);
-  fireEvent(window, new Event('online'));
-  view.unmount();
-  mount(api);
-  await screen.findByRole('button', { name: /^Перевести$/ });
-  expect(posts(api)).toHaveLength(1);
-  const automaticBody = JSON.parse(String(posts(api)[0].init.body));
-  expect(automaticBody.intent).toBe('automatic');
+] as const)(
+  'HTTP %s never falls back to another POST; only an explicit retry sends manual intent',
+  async (status, errorCode) => {
+    const api = translationApi();
+    api.post = async () => json({ errorCode }, status);
+    const view = mount(api);
+    const alert = await findErrorToast();
 
-  if (errorCode === 'LLM_CONSENT_REQUIRED')
-    api.context = { ...api.context, policyVersion: 'f'.repeat(64) };
-  api.post = async () => json(replyFor(api.context));
-  if (errorCode === 'LLM_CONSENT_REQUIRED') {
-    fireEvent.click(screen.getByRole('button', { name: /^Перевести$/ }));
-    expect(await findErrorToast(/условия изменились/)).toBeVisible();
+    if (errorCode === 'LLM_CONSENT_REQUIRED') {
+      expect(alert).toHaveTextContent('Согласие на перевод не подтверждено');
+      expect(alert).toHaveTextContent('Текст уже мог быть отправлен');
+      expect(alert).not.toHaveTextContent(/ключ/i);
+    }
+
+    expect(screen.getByText('The package contains a vulnerability.')).toBeVisible();
+    expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
+    fireEvent.focus(window);
+    fireEvent(window, new Event('online'));
+    view.unmount();
+    mount(api);
+    await screen.findByRole('button', { name: /^Перевести$/ });
     expect(posts(api)).toHaveLength(1);
-  }
-  const button = await screen.findByRole('button', { name: /^Перевести$/ });
-  expect(screen.queryByRole('button', { name: 'Обновить условия перевода' })).not.toBeInTheDocument();
-  expect(posts(api)).toHaveLength(1);
+    const automaticBody = JSON.parse(String(posts(api)[0].init.body));
+    expect(automaticBody.intent).toBe('automatic');
 
-  fireEvent.click(button);
-  fireEvent.click(button);
-  await translated();
-  expect(posts(api)).toHaveLength(2);
-  expect(JSON.parse(String(posts(api)[1].init.body))).toEqual({
-    ...automaticBody,
-    intent: 'manual',
-    consent: { accepted: true, policyVersion: api.context.policyVersion },
-  });
-});
+    if (errorCode === 'LLM_CONSENT_REQUIRED') {
+      api.context = { ...api.context, policyVersion: 'f'.repeat(64) };
+    }
+
+    api.post = async () => json(replyFor(api.context));
+
+    if (errorCode === 'LLM_CONSENT_REQUIRED') {
+      fireEvent.click(screen.getByRole('button', { name: /^Перевести$/ }));
+      expect(await findErrorToast(/условия изменились/)).toBeVisible();
+      expect(posts(api)).toHaveLength(1);
+    }
+
+    const button = await screen.findByRole('button', { name: /^Перевести$/ });
+    expect(screen.queryByRole('button', { name: 'Обновить условия перевода' })).not.toBeInTheDocument();
+    expect(posts(api)).toHaveLength(1);
+
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await translated();
+    expect(posts(api)).toHaveLength(2);
+    expect(JSON.parse(String(posts(api)[1].init.body))).toEqual({
+      ...automaticBody,
+      intent: 'manual',
+      consent: { accepted: true, policyVersion: api.context.policyVersion },
+    });
+  },
+);
 
 it('missing-key readiness blocks translation without claiming provider success', async () => {
   const api = translationApi();
   api.ready = translationReadinessWire('missing');
   mount(api);
-  expect(await screen.findByText('Перевод недоступен.')).toBeVisible();
+  expect(await screen.findByText('Перевод недоступен')).toBeVisible();
   expect(screen.getAllByRole('status')).toHaveLength(1);
   expect(posts(api)).toHaveLength(0);
   expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
+});
+
+it('toasts rate-limit feedback and never retries on focus or reconnection', async () => {
+  const api = translationApi();
+  api.post = async () =>
+    json(
+      {
+        errorCode: 'LLM_PROVIDER_RATE_LIMITED',
+        providerFailure: { kind: 'rate_limited', status: 429, retryAfterSeconds: 30 },
+      },
+      429,
+    );
+  mount(api);
+  const notice = await findErrorToast('Перевод временно недоступен. Попробуйте через 30 с.');
+  expect(screen.queryByText(/HTTP 429/)).toBeNull();
+  fireEvent.focus(window);
+  fireEvent(window, new Event('online'));
+  expect(notice).toBeVisible();
+  expect(posts(api)).toHaveLength(1);
 });
 
 it.each(['failed', 'not ready'] as const)(
@@ -529,13 +617,19 @@ it.each(['failed', 'not ready'] as const)(
     let failReadiness = firstRead === 'failed';
     const fetcher: typeof fetch = async (input, init) => {
       const response = await api.fetcher(input, init);
+
       return failReadiness && String(input).endsWith('/translation/readiness') ? json({}, 503) : response;
     };
     mount(api, finding, fetcher);
     const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
     expect(refresh).toBeDisabled();
-    if (firstRead === 'failed') await findErrorToast();
-    else await screen.findByText('Перевод недоступен.');
+
+    if (firstRead === 'failed') {
+      await findErrorToast();
+    } else {
+      await screen.findByText(/Перевод недоступен/);
+    }
+
     expect(refresh).toBeEnabled();
     expect(screen.queryByRole('button', { name: /^(Перевести|Повторить перевод)$/ })).not.toBeInTheDocument();
 
@@ -570,8 +664,11 @@ it('refresh after cancelling the first read does not dispatch automatic translat
   );
   render(direct(client));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-  fireEvent.click(screen.getByRole('button', { name: 'Отменить ожидание перевода' }));
+  const cancel = screen.getByRole('button', { name: 'Отменить ожидание перевода' });
+  cancel.focus();
+  fireEvent.click(cancel);
   const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
+  expect(refresh).toHaveFocus();
   expect(refresh).toBeEnabled();
   fireEvent.click(refresh);
   expect(await screen.findByRole('button', { name: 'Перевести' })).toBeEnabled();
@@ -611,6 +708,58 @@ it('cancel leaves refresh available without replaying the POST or accepting its 
   expect(JSON.parse(String(posts(api)[1].init.body)).intent).toBe('manual');
 });
 
+it.each(['cancel', 'failure'] as const)(
+  'restores a verified translation after %s and a successful read',
+  async (mode) => {
+    const api = translationApi();
+    const client = createAdvisoryTranslationClient(scanSession(), api.fetcher);
+    render(direct(client));
+    await translated();
+    const read = vi.spyOn(client, 'context');
+
+    if (mode === 'cancel') {
+      read.mockReturnValueOnce(new Promise(() => {}));
+    } else {
+      read.mockRejectedValueOnce(new Error());
+    }
+
+    fireEvent.click(screen.getByText('Условия перевода · $0', { selector: 'summary' }));
+    const refresh = () => screen.getByRole('button', { name: 'Обновить условия перевода' });
+    fireEvent.click(refresh());
+
+    if (mode === 'cancel') {
+      fireEvent.click(screen.getByRole('button', { name: 'Отменить ожидание перевода' }));
+    } else {
+      await findErrorToast();
+    }
+
+    expect(screen.queryByText('Пакет содержит уязвимость.')).toBeNull();
+    fireEvent.click(refresh());
+    await translated();
+    expect(posts(api)).toHaveLength(1);
+  },
+);
+
+it('keeps the existing translation and distinct selected control when new requests are unavailable', async () => {
+  const api = translationApi();
+  mount(api);
+  await translated();
+  const original = screen.getByRole('button', { name: 'Оригинал' });
+  const translatedControl = screen.getByRole('button', { name: 'Перевод' });
+  fireEvent.click(original);
+  expect(original).toHaveClass('scan-button--primary');
+  expect(translatedControl).toHaveClass('scan-button--secondary');
+  fireEvent.click(translatedControl);
+  expect(translatedControl).toHaveClass('scan-button--primary');
+  api.ready = translationReadinessWire('missing');
+  fireEvent.click(screen.getByText('Условия перевода · $0', { selector: 'summary' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Обновить условия перевода' }));
+  await waitFor(() => expect(screen.queryByText('Условия перевода · $0')).toBeNull());
+  expect(screen.queryByText('Перевод недоступен')).toBeNull();
+  expect(await translated()).toBeVisible();
+  expect(posts(api)).toHaveLength(1);
+});
+
 it('a refresh with a mismatched source clears the old result and cannot enable translation', async () => {
   const api = translationApi();
   mount(api);
@@ -633,7 +782,7 @@ it('silent account preference revocation blocks a rendered refresh from issuing 
   const api = translationApi();
   api.ready = translationReadinessWire('missing');
   mount(api);
-  await screen.findByText('Перевод недоступен.');
+  await screen.findByText(/Перевод недоступен/);
   const refresh = screen.getByRole('button', { name: 'Обновить условия перевода' });
   const requestCount = api.requests.length;
 
@@ -649,12 +798,25 @@ it.each(['policy', 'source', 'report', 'readiness'] as const)(
     const api = translationApi();
     const fetcher: typeof fetch = async (input, init) => {
       const response = await api.fetcher(input, init);
+
       if (api.requests.length === 2) {
-        if (changed === 'policy') api.context = { ...api.context, policyVersion: 'f'.repeat(64) };
-        if (changed === 'source') api.context = { ...api.context, sourceVersion: 'f'.repeat(64) };
-        if (changed === 'report') api.context = { ...api.context, reportVersion: 'f'.repeat(64) };
-        if (changed === 'readiness') api.ready = translationReadinessWire('missing');
+        if (changed === 'policy') {
+          api.context = { ...api.context, policyVersion: 'f'.repeat(64) };
+        }
+
+        if (changed === 'source') {
+          api.context = { ...api.context, sourceVersion: 'f'.repeat(64) };
+        }
+
+        if (changed === 'report') {
+          api.context = { ...api.context, reportVersion: 'f'.repeat(64) };
+        }
+
+        if (changed === 'readiness') {
+          api.ready = translationReadinessWire('missing');
+        }
       }
+
       return response;
     };
     mount(api, finding, fetcher);
@@ -669,9 +831,18 @@ it.each(['policy', 'source', 'report'] as const)(
     const api = translationApi();
     const reply = replyFor();
     api.post = async () => {
-      if (changed === 'policy') api.context = { ...api.context, policyVersion: 'f'.repeat(64) };
-      if (changed === 'source') api.context = { ...api.context, sourceVersion: 'f'.repeat(64) };
-      if (changed === 'report') api.context = { ...api.context, reportVersion: 'f'.repeat(64) };
+      if (changed === 'policy') {
+        api.context = { ...api.context, policyVersion: 'f'.repeat(64) };
+      }
+
+      if (changed === 'source') {
+        api.context = { ...api.context, sourceVersion: 'f'.repeat(64) };
+      }
+
+      if (changed === 'report') {
+        api.context = { ...api.context, reportVersion: 'f'.repeat(64) };
+      }
+
       return json(reply);
     };
     mount(api);
@@ -693,12 +864,17 @@ it.each(['original', 'preferences', 'bob', 'reauth', 'A-B-A'] as const)(
     mount(api);
     await waitFor(() => expect(posts(api)).toHaveLength(1));
     await act(async () => {
-      if (change === 'original') saveReportPreferences({ language: 'original', autoSummary: false });
-      else if (change === 'preferences') saveReportPreferences({ language: 'ru', autoSummary: true });
-      else if (change === 'A-B-A') {
+      if (change === 'original') {
+        saveReportPreferences({ language: 'original', autoSummary: false });
+      } else if (change === 'preferences') {
+        saveReportPreferences({ language: 'ru', autoSummary: true });
+      } else if (change === 'A-B-A') {
         transitionScanSession('bob', new QueryClient());
         transitionScanSession('alice', new QueryClient());
-      } else transitionScanSession(change === 'reauth' ? 'alice' : 'bob', new QueryClient(), true);
+      } else {
+        transitionScanSession(change === 'reauth' ? 'alice' : 'bob', new QueryClient(), true);
+      }
+
       finish();
     });
     expect(posts(api)[0].init.signal?.aborted).toBe(true);
@@ -933,6 +1109,7 @@ it('serializes different source POSTs with a finite queue and never replays over
       finish = resolve;
     });
     active--;
+
     return 'validated';
   });
   const jobs = controllers.map((controller, index) =>
@@ -954,7 +1131,9 @@ it('serializes different source POSTs with a finite queue and never replays over
   });
   await waitFor(() => expect(task).toHaveBeenCalledTimes(2));
   expect(peak).toBe(1);
-  for (const controller of controllers) controller.abort();
+  for (const controller of controllers) {
+    controller.abort();
+  }
   await Promise.all(jobs);
 });
 

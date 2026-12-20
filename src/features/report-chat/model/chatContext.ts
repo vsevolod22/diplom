@@ -6,13 +6,26 @@ export function needsContextReadiness(publicReport: boolean, context: ChatContex
 }
 
 export function readinessMatchesContext(ready: ChatReadiness, context: ChatContext) {
-  if (!sameChatBinding(ready, context)) return false;
-  if (ready.setupAction === 'operator-server-environment-configuration') {
-    if (!context.enabled) return true; // Disabled contexts deliberately disclose no provider policy.
-    return isPaidDisclosure(context.disclosure) &&
-      ready.provider.name === context.disclosure.provider && ready.provider.model === context.disclosure.model;
+  if (!sameChatBinding(ready, context)) {
+    return false;
   }
-  if (!context.enabled) return ready.provider.status === 'unverified-profile';
+
+  if (ready.setupAction === 'operator-server-environment-configuration') {
+    if (!context.enabled) {
+      return true;
+    } // Disabled contexts deliberately disclose no provider policy.
+
+    return (
+      isPaidDisclosure(context.disclosure) &&
+      ready.provider.name === context.disclosure.provider &&
+      ready.provider.model === context.disclosure.model
+    );
+  }
+
+  if (!context.enabled) {
+    return ready.provider.status === 'unverified-profile';
+  }
+
   return (
     context.disclosure?.provider === 'OpenRouter' &&
     'model' in ready.provider &&
@@ -38,6 +51,9 @@ export const policyFence = (v: ChatContext) =>
   });
 
 export function invalidatesChatSnapshot(previous: ChatContext, next: ChatContext) {
-  return policyFence(next) !== policyFence(previous) || next.epoch !== previous.epoch ||
-    next.revision < previous.revision;
+  return (
+    policyFence(next) !== policyFence(previous) ||
+    next.epoch !== previous.epoch ||
+    next.revision < previous.revision
+  );
 }

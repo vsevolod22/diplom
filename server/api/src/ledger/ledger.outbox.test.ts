@@ -6,9 +6,17 @@ import Database from 'better-sqlite3';
 import test from 'node:test';
 import { IdempotencyConflict, ScanLedger, type PinnedTarget } from './ledger.js';
 
-const target: PinnedTarget = { subject: 'alice', idempotencyKey: 'k', registry: 'registry.example.com',
-  repository: 'org/app', digest: `sha256:${'a'.repeat(64)}`, platform: 'linux/amd64',
-  fingerprint: 'b'.repeat(64), checks: '["vuln"]', scope: 'image' };
+const target: PinnedTarget = {
+  subject: 'alice',
+  idempotencyKey: 'k',
+  registry: 'registry.example.com',
+  repository: 'org/app',
+  digest: `sha256:${'a'.repeat(64)}`,
+  platform: 'linux/amd64',
+  fingerprint: 'b'.repeat(64),
+  checks: '["vuln"]',
+  scope: 'image',
+};
 
 test('lease expiry, retry, stale ack, terminal replay and subject isolation survive restart', () => {
   const dir = mkdtempSync(join(tmpdir(), 'scan-outbox-'));
@@ -40,7 +48,9 @@ test('lease expiry, retry, stale ack, terminal replay and subject isolation surv
     assert.deepEqual(ledger.enqueue(target), { ...first, created: false });
     assert.throws(() => ledger.enqueue({ ...target, fingerprint: 'c'.repeat(64) }), IdempotencyConflict);
     ledger.close();
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('migrates old schema atomically without losing queued scan', () => {
@@ -53,8 +63,18 @@ test('migrates old schema atomically without losing queued scan', () => {
       state TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(subject,idempotency_key));
       CREATE TABLE outbox (scan_id TEXT PRIMARY KEY REFERENCES scans(id), delivered_at TEXT);
       PRAGMA user_version = 1;`);
-    db.prepare('INSERT INTO scans(id,subject,idempotency_key,registry,repository,digest,platform,state) VALUES(?,?,?,?,?,?,?,?)')
-      .run('old-id', target.subject, target.idempotencyKey, target.registry, target.repository, target.digest, target.platform, 'queued');
+    db.prepare(
+      'INSERT INTO scans(id,subject,idempotency_key,registry,repository,digest,platform,state) VALUES(?,?,?,?,?,?,?,?)',
+    ).run(
+      'old-id',
+      target.subject,
+      target.idempotencyKey,
+      target.registry,
+      target.repository,
+      target.digest,
+      target.platform,
+      'queued',
+    );
     db.prepare('INSERT INTO outbox(scan_id) VALUES(?)').run('old-id');
     db.close();
     const ledger = new ScanLedger(filename);
@@ -63,5 +83,7 @@ test('migrates old schema atomically without losing queued scan', () => {
     const migrated = new Database(filename);
     assert.equal(migrated.pragma('user_version', { simple: true }), 15);
     migrated.close();
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

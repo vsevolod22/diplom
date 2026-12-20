@@ -139,6 +139,7 @@ const resourceMessages: Record<z.infer<typeof resource>, string> = {
 /** Only fixed copy derived from validated server codes; never display upstream text or infer success. */
 export function presentImageFailure(value: ImageFailureDetail): ImageFailurePresentation {
   const detail = parseImageFailureDetail(value);
+
   return Object.freeze({
     ...messages[detail.reason],
     ...(detail.reason === 'RESOURCE_LIMIT' && detail.resource

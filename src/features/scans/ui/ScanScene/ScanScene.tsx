@@ -38,6 +38,7 @@ const sceneCopy = {
 // A reading diagram, never a scan snapshot. Facts and controls live outside this hidden artwork.
 export function ScanScene({ variant, className = '' }: ScanSceneProps) {
   const copy = sceneCopy[variant];
+
   return (
     <div aria-hidden="true" className={`scan-a1__scene scan-a1__scene--${variant} ${className}`}>
       <div data-scan-scene-art={variant} className="scan-a1__passport">

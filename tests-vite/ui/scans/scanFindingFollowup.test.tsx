@@ -24,7 +24,11 @@ function snapshot(id: string) {
   const status = compareDemoStatus(id);
   const vuln = compareDemoVuln(id);
   const sbom = compareDemoSbom(id);
-  if (sbom.outcome !== 'checked') throw new Error('Expected a checked SBOM fixture');
+
+  if (sbom.outcome !== 'checked') {
+    throw new Error('Expected a checked SBOM fixture');
+  }
+
   return {
     status,
     invalidReports: [],
@@ -35,25 +39,38 @@ function snapshot(id: string) {
 
 function checkedSnapshot(id: string) {
   const item = snapshot(id);
-  if (!item.vuln) throw new Error('Expected a checked CVE fixture');
+
+  if (!item.vuln) {
+    throw new Error('Expected a checked CVE fixture');
+  }
+
   return { ...item, vuln: item.vuln };
 }
 
 function syncCveCounts({ status, vuln }: ReturnType<typeof checkedSnapshot>) {
   const coverage = status.perCheck?.vuln;
-  if (!coverage) throw new Error('Expected a checked CVE status');
+
+  if (!coverage) {
+    throw new Error('Expected a checked CVE status');
+  }
+
   coverage.findingCount = vuln.metadata.findingCount = vuln.rows.length;
   status.identifierCounts = vuln.metadata.identifierCounts = countVulnerabilityIdentifiers(vuln.rows);
 }
 
 function syncSbomCounts({ status, sbom }: ReturnType<typeof snapshot>) {
   const coverage = status.perCheck?.sbom;
-  if (!coverage) throw new Error('Expected a checked SBOM status');
+
+  if (!coverage) {
+    throw new Error('Expected a checked SBOM status');
+  }
+
   coverage.componentCount = sbom.metadata.componentCount = sbom.rows.length;
 }
 
 function evidence(name: 'CVE' | 'SBOM') {
   const heading = name === 'CVE' ? 'Результат проверки CVE' : 'Состав пакетов (SBOM)';
+
   return within(screen.getByRole('heading', { name: heading }).closest('section')!);
 }
 
@@ -152,6 +169,7 @@ describe('focused finding comparison', () => {
       const b = checkedSnapshot(ids.b);
       const [finding, another] = a.vuln.rows;
       const findingId = 'untrusted selection';
+
       if (condition === 'duplicate') {
         a.vuln.rows = [
           { ...finding, findingId },
@@ -162,6 +180,7 @@ describe('focused finding comparison', () => {
       } else if (condition === 'invalid report') {
         a.vuln.rows = [{ ...finding, findingId }];
       }
+
       render(
         <ScanFindingFollowup
           a={{ ...a, invalidReports: condition === 'invalid report' ? ['vuln'] : [] }}
@@ -230,6 +249,7 @@ describe('focused finding comparison', () => {
     const b = checkedSnapshot(ids.b);
     const finding = a.vuln.rows[1];
     const originalCount = b[check].rows.length;
+
     if (check === 'vuln') {
       b.vuln.rows = b.vuln.rows.filter((row) => row.cveId !== finding.cveId);
     } else {
@@ -237,6 +257,7 @@ describe('focused finding comparison', () => {
         (row) => row.ecosystem !== finding.ecosystem || row.name !== finding.packageName,
       );
     }
+
     expect(b[check].rows).toHaveLength(originalCount - 1);
     expect(b[check].rows.length).toBeGreaterThan(0);
 

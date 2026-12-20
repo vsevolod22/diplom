@@ -29,8 +29,11 @@ function transport(currentSubject: () => string | null = () => SUBJECT) {
 
 function stubFetch(...responses: Response[]) {
   const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected fetch'));
-  for (const response of responses) fetchMock.mockResolvedValueOnce(response);
+  for (const response of responses) {
+    fetchMock.mockResolvedValueOnce(response);
+  }
   vi.stubGlobal('fetch', fetchMock);
+
   return fetchMock;
 }
 
@@ -40,7 +43,10 @@ function expectSingleGet(fetchMock: ReturnType<typeof stubFetch>, url = FIRST_PA
 
 function deferred() {
   let resolve!: () => void;
-  const promise = new Promise<void>(done => { resolve = done; });
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+
   return { promise, resolve };
 }
 
@@ -57,14 +63,20 @@ describe('authorized listPage wire parity', () => {
     const scans = transport();
     const firstSignal = new AbortController().signal;
     const lastSignal = new AbortController().signal;
-    const init = { method: 'GET', cache: 'no-store', credentials: 'same-origin', redirect: 'error' } satisfies RequestInit;
+    const init = {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      redirect: 'error',
+    } satisfies RequestInit;
 
     const firstPage = await scans.listPage!(undefined, firstSignal);
     expect(firstPage).toStrictEqual({ scans: [{ ...first, percent: null }], nextCursor: CURSOR });
     expect(fetchMock.mock.calls).toEqual([[FIRST_PAGE_URL, { ...init, signal: firstSignal }]]);
 
     await expect(scans.listPage!(firstPage.nextCursor ?? undefined, lastSignal)).resolves.toStrictEqual({
-      scans: [{ ...last, percent: null }], nextCursor: null,
+      scans: [{ ...last, percent: null }],
+      nextCursor: null,
     });
     expect(fetchMock.mock.calls).toEqual([
       [FIRST_PAGE_URL, { ...init, signal: firstSignal }],
@@ -78,7 +90,10 @@ describe('authorized listPage wire parity', () => {
     { name: 'omitted nextCursor', body: { scans: [row(90)] } },
     { name: 'non-array scans', body: { scans: row(90), nextCursor: null } },
     { name: 'unknown scan state', body: { scans: [{ ...row(90), state: 'safe' }], nextCursor: null } },
-    { name: 'invalid createdAt', body: { scans: [{ ...row(90), createdAt: 'not-a-date' }], nextCursor: null } },
+    {
+      name: 'invalid createdAt',
+      body: { scans: [{ ...row(90), createdAt: 'not-a-date' }], nextCursor: null },
+    },
     { name: 'encoded response cursor', body: { scans: [row(90)], nextCursor: '100%3A90' } },
   ])('rejects a 200 with $name without falling back', async ({ body }) => {
     const fetchMock = stubFetch(Response.json(body));
@@ -88,7 +103,10 @@ describe('authorized listPage wire parity', () => {
 
   it.each([
     { name: 'duplicate scan IDs', body: { scans: [row(90), row(90)], nextCursor: null } },
-    { name: '51 rows', body: { scans: Array.from({ length: 51 }, (_, index) => row(100 - index)), nextCursor: null } },
+    {
+      name: '51 rows',
+      body: { scans: Array.from({ length: 51 }, (_, index) => row(100 - index)), nextCursor: null },
+    },
     { name: 'an empty page with a continuation', body: { scans: [], nextCursor: CURSOR } },
   ])('rejects $name with a list identity error and no fallback', async ({ body }) => {
     const fetchMock = stubFetch(Response.json(body));
@@ -96,11 +114,14 @@ describe('authorized listPage wire parity', () => {
     expectSingleGet(fetchMock);
   });
 
-  it.each([CURSOR, '100:91', '101:89'])('rejects inconsistent continuation %s after one next-page GET', async (nextCursor) => {
-    const fetchMock = stubFetch(Response.json({ scans: [row(89)], nextCursor }));
-    await expect(transport().listPage!(CURSOR)).rejects.toThrow(ScanListIdentityError);
-    expectSingleGet(fetchMock, NEXT_PAGE_URL);
-  });
+  it.each([CURSOR, '100:91', '101:89'])(
+    'rejects inconsistent continuation %s after one next-page GET',
+    async (nextCursor) => {
+      const fetchMock = stubFetch(Response.json({ scans: [row(89)], nextCursor }));
+      await expect(transport().listPage!(CURSOR)).rejects.toThrow(ScanListIdentityError);
+      expectSingleGet(fetchMock, NEXT_PAGE_URL);
+    },
+  );
 
   it('rejects malformed JSON on a 200 rather than returning an empty page or retrying', async () => {
     const fetchMock = stubFetch(new Response('{', { headers: { 'Content-Type': 'application/json' } }));
@@ -134,18 +155,28 @@ describe('authorized listPage wire parity', () => {
     { status: 429, code: 'SCAN_CAPACITY' },
     { status: 503, code: 'SCANNER_UNAVAILABLE' },
   ])('preserves ScanHttpError on $status without retrying', async ({ status, code }) => {
-    const response = status === 429
-      ? Response.json({ errorCode: code, retryAfterSeconds: 7 }, { status, headers: { 'Retry-After': '7' } })
-      : Response.json(code === null ? {} : { errorCode: code }, { status });
+    const response =
+      status === 429
+        ? Response.json(
+            { errorCode: code, retryAfterSeconds: 7 },
+            { status, headers: { 'Retry-After': '7' } },
+          )
+        : Response.json(code === null ? {} : { errorCode: code }, { status });
     const fetchMock = stubFetch(response);
     const pending = transport().listPage!();
     await expect(pending).rejects.toThrow(ScanHttpError);
-    await expect(pending).rejects.toMatchObject({ status, code, retryAfterSeconds: status === 429 ? 7 : null });
+    await expect(pending).rejects.toMatchObject({
+      status,
+      code,
+      retryAfterSeconds: status === 429 ? 7 : null,
+    });
     expectSingleGet(fetchMock);
   });
 
   it('preserves the typed 503 even if its body is malformed JSON', async () => {
-    const fetchMock = stubFetch(new Response('{', { status: 503, headers: { 'Content-Type': 'application/json' } }));
+    const fetchMock = stubFetch(
+      new Response('{', { status: 503, headers: { 'Content-Type': 'application/json' } }),
+    );
     const pending = transport().listPage!();
     await expect(pending).rejects.toThrow(ScanHttpError);
     await expect(pending).rejects.toMatchObject({ status: 503, code: null });
@@ -165,25 +196,34 @@ describe('authorized listPage wire parity', () => {
   ])('discards a deferred $status JSON body after $transition', async ({ newSubject, status }) => {
     const reading = deferred();
     const release = deferred();
-    const response = Response.json(status === 200
-      ? { scans: [row(90)], nextCursor: null }
-      : { errorCode: 'SCANNER_UNAVAILABLE' }, { status });
+    const response = Response.json(
+      status === 200 ? { scans: [row(90)], nextCursor: null } : { errorCode: 'SCANNER_UNAVAILABLE' },
+      { status },
+    );
     const readJson = response.json.bind(response);
     vi.spyOn(response, 'json').mockImplementation(async () => {
       reading.resolve();
       await release.promise;
+
       return readJson();
     });
     const fetchMock = stubFetch(response);
     let current: { subject: string | null; generation: number } = { subject: SUBJECT, generation: 1 };
     const boundGeneration = current.generation;
-    const scans = transport(() => current.generation === boundGeneration ? current.subject : null);
+    const scans = transport(() => (current.generation === boundGeneration ? current.subject : null));
 
     const pending = scans.listPage!();
-    await Promise.race([reading.promise, pending.then(() => {
-      throw new Error('listPage settled before reading the response body');
-    })]);
-    if (newSubject === SUBJECT) current = { subject: null, generation: current.generation + 1 };
+    await Promise.race([
+      reading.promise,
+      pending.then(() => {
+        throw new Error('listPage settled before reading the response body');
+      }),
+    ]);
+
+    if (newSubject === SUBJECT) {
+      current = { subject: null, generation: current.generation + 1 };
+    }
+
     current = { subject: newSubject, generation: current.generation + 1 };
     release.resolve();
 
@@ -207,12 +247,15 @@ describe('authorized listPage wire parity', () => {
         currentSubject = null;
         events.push('owner changed');
       });
+
       return json;
     });
     const fetchMock = stubFetch(response);
 
     await transport(() => currentSubject).listPage!().then(
-      () => { events.push('page returned'); },
+      () => {
+        events.push('page returned');
+      },
       (error: unknown) => {
         expect(error).toBeInstanceOf(Error);
         expect(error).toHaveProperty('message', expect.stringContaining('Сессия изменилась'));

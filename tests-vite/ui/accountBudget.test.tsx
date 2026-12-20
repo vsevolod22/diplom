@@ -31,6 +31,7 @@ function payload(limitMicros = 10_000_000, subject = 'budget-owner') {
     },
   };
 }
+
 const text = (node: HTMLElement) => node.textContent?.replace(/\s/g, ' ');
 const totals = () => within(screen.getByLabelText('Использование ИИ')).getAllByRole('definition').map(text);
 
@@ -101,12 +102,10 @@ it.each([
     expect(screen.getByText('Оценка, не баланс')).toBeVisible();
     expect(screen.getByText(usd, { exact: true })).not.toBeVisible();
     expect(screen.getByText(/условный курс/)).not.toBeVisible();
+    expect(screen.queryByText(/неподтверждённым расходом/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Подробности лимита'));
     expect(screen.getByText(usd, { exact: true })).toBeVisible();
-    expect(screen.getByText(/неподтверждённый расход/)).toBeVisible();
-    expect(
-      screen.getByText(/резерв|Резерв/, { selector: '.demo-auth__budget-details p:last-child' }),
-    ).toHaveTextContent('Резерв уже вычтен из остатка');
+    expect(screen.getByText(/условный курс/)).toBeVisible();
   },
 );
 
@@ -215,6 +214,7 @@ it.each(['different-owner', 'same-owner-new-login'] as const)(
       .fn<typeof fetch>()
       .mockImplementationOnce((_path, init) => {
         oldSignal = init?.signal as AbortSignal;
+
         return new Promise((resolve) => {
           finish = resolve;
         });
@@ -284,6 +284,7 @@ it('unmount aborts a pending read and cannot publish a late response', async () 
   let finish!: (response: Response) => void;
   const fetcher = vi.fn<typeof fetch>((_path, init) => {
     signal = init?.signal as AbortSignal;
+
     return new Promise((resolve) => {
       finish = resolve;
     });
@@ -315,9 +316,19 @@ it.each(['oversized', 'declared-size', 'content-type', 'redirected'] as const)(
   'bounds and validates account response transport: %s',
   async (mode) => {
     const response = mode === 'oversized' ? json({ padding: 'x'.repeat(8193) }) : json(payload());
-    if (mode === 'declared-size') response.headers.set('content-length', '8193');
-    if (mode === 'content-type') response.headers.set('content-type', 'text/html');
-    if (mode === 'redirected') Object.defineProperty(response, 'redirected', { value: true });
+
+    if (mode === 'declared-size') {
+      response.headers.set('content-length', '8193');
+    }
+
+    if (mode === 'content-type') {
+      response.headers.set('content-type', 'text/html');
+    }
+
+    if (mode === 'redirected') {
+      Object.defineProperty(response, 'redirected', { value: true });
+    }
+
     await expect(
       createAccountBudgetClient(scanSession(), async () => response).get(new AbortController().signal),
     ).rejects.toThrow('Лимиты ИИ временно недоступны');

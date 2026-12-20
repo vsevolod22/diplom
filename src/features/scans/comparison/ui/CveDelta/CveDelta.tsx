@@ -24,6 +24,7 @@ export function CveDelta({
   offerReassessment: boolean;
 }) {
   const reevaluating = reassessment.active;
+
   return (
     <section aria-labelledby="compare-cve" className="scan-compare__delta">
       <h2 id="compare-cve">{reevaluating ? 'Переоценка одной сборки (CVE)' : 'Уязвимости (CVE)'}</h2>
@@ -97,7 +98,8 @@ export function CveDelta({
         </>
       ) : (
         <p>
-          <strong>Несопоставимо.</strong> {result.reason}
+          <strong>{result.unavailable ? 'Данные временно недоступны.' : 'Несопоставимо.'}</strong>{' '}
+          {result.reason}
         </p>
       )}
       {offerReassessment ? (

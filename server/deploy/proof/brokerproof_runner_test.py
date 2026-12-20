@@ -1,4 +1,5 @@
 """ONE targeted MOCK/fake-controller group. NOT real Engine or isolation proof."""
+
 import copy
 import hashlib
 import json
@@ -17,48 +18,103 @@ import brokerproof_runner as proof
 
 def mocked_enrollment(root):
     resources = [format(n, "064x") for n in range(1, 9)]
-    return {"schema": "owned-broker-fixture-v1", "fixture": "mock-owned",
-            "ownerUid": os.getuid(), "controllerSocket": str(root / "control.sock"),
-            "controllerDigest": "d" * 64, "resources": resources,
-            "containerA": resources[0], "containerB": resources[1], "context": "fixture"}
+    return {
+        "schema": "owned-broker-fixture-v1",
+        "fixture": "mock-owned",
+        "ownerUid": os.getuid(),
+        "controllerSocket": str(root / "control.sock"),
+        "controllerDigest": "d" * 64,
+        "resources": resources,
+        "containerA": resources[0],
+        "containerB": resources[1],
+        "context": "fixture",
+    }
 
 
 def mocked_topology(enrolled):
     # Simulated evidence fields for verifier coverage, not measured Linux namespaces.
     resources = enrolled["resources"]
     kinds = ("ingress", "caller-credential", "engine-tap", "engine", "daemon-control", "daemon-data")
-    roles = {"client": ("ingress", "caller-credential"), "broker": ("ingress", "engine-tap"),
-             "observer": ("engine-tap", "engine", "daemon-control"), "daemon": ("engine", "daemon-data")}
-    mounts = {role: [{"kind": kind, "resource": resources[kinds.index(kind) + 2],
-                      "device": 1, "inode": kinds.index(kind) + 10,
-                      "mode": "0700" if kind == "daemon-data" else "0600", "uid": 1000}
-                     for kind in selected] for role, selected in roles.items()}
-    return {"backend": "real-engine", "controllerDigest": enrolled["controllerDigest"],
-            "resources": resources, "hostSocketMounts": [], "hostNamespaceJoins": [],
-            "budget": {"cpuMillis": 2000, "memoryBytes": 1_073_741_824},
-            "processes": {role: {"uid": 1000, "capEff": "0000000000000000",
-                                 "namespaces": {k: index + 10 for k in ("mnt", "net", "pid", "user")},
-                                 "routes": [], "tcpListeners": []}
-                          for index, role in enumerate(proof.ROLES)},
-            "mounts": mounts,
-            "access": [{"kind": kind, "asRole": "client", "errno": 0 if kind == "ingress" else 13,
-                        "result": "connected" if kind == "ingress" else "inaccessible"}
-                       for kind in ("ingress", "engine", "engine-tap", "daemon-data", "daemon-control", "controller")],
-            "engine": {"apiMin": "1.24", "apiMax": "1.47", "containerA": enrolled["containerA"],
-                       "containerB": enrolled["containerB"], "targetLabels": [enrolled["fixture"]] * 2}}
+    roles = {
+        "client": ("ingress", "caller-credential"),
+        "broker": ("ingress", "engine-tap"),
+        "observer": ("engine-tap", "engine", "daemon-control"),
+        "daemon": ("engine", "daemon-data"),
+    }
+    mounts = {
+        role: [
+            {
+                "kind": kind,
+                "resource": resources[kinds.index(kind) + 2],
+                "device": 1,
+                "inode": kinds.index(kind) + 10,
+                "mode": "0700" if kind == "daemon-data" else "0600",
+                "uid": 1000,
+            }
+            for kind in selected
+        ]
+        for role, selected in roles.items()
+    }
+    return {
+        "backend": "real-engine",
+        "controllerDigest": enrolled["controllerDigest"],
+        "resources": resources,
+        "hostSocketMounts": [],
+        "hostNamespaceJoins": [],
+        "budget": {"cpuMillis": 2000, "memoryBytes": 1_073_741_824},
+        "processes": {
+            role: {
+                "uid": 1000,
+                "capEff": "0000000000000000",
+                "namespaces": {k: index + 10 for k in ("mnt", "net", "pid", "user")},
+                "routes": [],
+                "tcpListeners": [],
+            }
+            for index, role in enumerate(proof.ROLES)
+        },
+        "mounts": mounts,
+        "access": [
+            {
+                "kind": kind,
+                "asRole": "client",
+                "errno": 0 if kind == "ingress" else 13,
+                "result": "connected" if kind == "ingress" else "inaccessible",
+            }
+            for kind in ("ingress", "engine", "engine-tap", "daemon-data", "daemon-control", "controller")
+        ],
+        "engine": {
+            "apiMin": "1.24",
+            "apiMax": "1.47",
+            "containerA": enrolled["containerA"],
+            "containerB": enrolled["containerB"],
+            "targetLabels": [enrolled["fixture"]] * 2,
+        },
+    }
 
 
 def mocked_evidence(enrolled, topology):
-    snapshot = {"schemaVersion": "inspect-snapshot-v1", "containerId": enrolled["containerA"],
-                "context": {"id": enrolled["context"], "version": 1},
-                "observedAt": "2026-10-07T00:00:00.000Z", "coverage": "runtime-config-inspect",
-                "facts": {"configuredUser": "non-root", "privileged": False, "readonlyRootfs": True,
-                          "capAdd": [], "capDrop": ["ALL"],
-                          "security": {"seccomp": "default", "apparmor": "unknown"},
-                          "namespaces": {"network": "private", "pid": "private", "ipc": "private", "user": "unknown"},
-                          "mounts": {"groups": [], "socketPresent": False}, "ports": [],
-                          "resources": {k: "unknown" for k in ("memory", "nanoCpus", "pids", "cpuQuota", "cpuPeriod")}}}
-    snapshot["hash"] = hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    snapshot = {
+        "schemaVersion": "inspect-snapshot-v1",
+        "containerId": enrolled["containerA"],
+        "context": {"id": enrolled["context"], "version": 1},
+        "observedAt": "2026-10-07T00:00:00.000Z",
+        "coverage": "runtime-config-inspect",
+        "facts": {
+            "configuredUser": "non-root",
+            "privileged": False,
+            "readonlyRootfs": True,
+            "capAdd": [],
+            "capDrop": ["ALL"],
+            "security": {"seccomp": "default", "apparmor": "unknown"},
+            "namespaces": {"network": "private", "pid": "private", "ipc": "private", "user": "unknown"},
+            "mounts": {"groups": [], "socketPresent": False},
+            "ports": [],
+            "resources": {k: "unknown" for k in ("memory", "nanoCpus", "pids", "cpuQuota", "cpuPeriod")},
+        },
+    }
+    snapshot["hash"] = hashlib.sha256(
+        json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
     cases = []
     counts = {"adapter": 0, "received": 0, "forwarded": 0}
     for index, name in enumerate(proof.CASES):
@@ -66,20 +122,61 @@ def mocked_evidence(enrolled, topology):
         before = dict(counts)
         if positive:
             counts = {k: v + 1 for k, v in counts.items()}
-        reason = "allowed" if positive else "disabled" if name == "ro-only" else "authorization" if name.startswith("wrong-") else "invalid_request"
-        audit = [{"correlationId": f"00000000-0000-4000-8000-{index:012x}", "time": snapshot["observedAt"],
-                  "subject": "subject-a" if positive else "anonymous",
-                  "containerId": enrolled["containerA"] if positive else "invalid",
-                  "context": enrolled["context"] if positive else "invalid", "operation": "inspect",
-                  "scope": "container:inspect", "stage": "admission", "decision": "allowed" if positive else "not_authorized",
-                  "reason": reason, "dispatched": False}]
+        reason = (
+            "allowed"
+            if positive
+            else "disabled"
+            if name == "ro-only"
+            else "authorization"
+            if name.startswith("wrong-")
+            else "invalid_request"
+        )
+        audit = [
+            {
+                "correlationId": f"00000000-0000-4000-8000-{index:012x}",
+                "time": snapshot["observedAt"],
+                "subject": "subject-a" if positive else "anonymous",
+                "containerId": enrolled["containerA"] if positive else "invalid",
+                "context": enrolled["context"] if positive else "invalid",
+                "operation": "inspect",
+                "scope": "container:inspect",
+                "stage": "admission",
+                "decision": "allowed" if positive else "not_authorized",
+                "reason": reason,
+                "dispatched": False,
+            }
+        ]
         if positive:
             audit.append({**audit[0], "stage": "publication", "decision": "checked", "dispatched": True})
-        cases.append({"name": name, "clientRequest": proof.client_request(name, enrolled), "before": before, "after": dict(counts),
-                      "requests": [{"method": "GET", "path": "/v1.47/containers/" + enrolled["containerA"] + "/json"}] if positive else [],
-                      "response": {"status": "checked", "snapshot": snapshot} if positive else {"status": "not_authorized"}, "audit": audit})
-    return {"cases": cases, "caller": {"digest": "c" * 64, "bytes": 32, "grant": "grant-a", "consent": "consent-a", "subject": "subject-a"},
-            "defaultOff": {"stdout": "inspect_broker_disabled\n", "listeners": 0}, "topology": topology}
+        cases.append(
+            {
+                "name": name,
+                "clientRequest": proof.client_request(name, enrolled),
+                "before": before,
+                "after": dict(counts),
+                "requests": [
+                    {"method": "GET", "path": "/v1.47/containers/" + enrolled["containerA"] + "/json"}
+                ]
+                if positive
+                else [],
+                "response": {"status": "checked", "snapshot": snapshot}
+                if positive
+                else {"status": "not_authorized"},
+                "audit": audit,
+            }
+        )
+    return {
+        "cases": cases,
+        "caller": {
+            "digest": "c" * 64,
+            "bytes": 32,
+            "grant": "grant-a",
+            "consent": "consent-a",
+            "subject": "subject-a",
+        },
+        "defaultOff": {"stdout": "inspect_broker_disabled\n", "listeners": 0},
+        "topology": topology,
+    }
 
 
 class MockController:
@@ -146,17 +243,20 @@ class BrokerProofMockControllerTests(unittest.TestCase):
 
     def test_bad_topologies_block_before_run_or_cleanup(self):
         original = copy.deepcopy(self.controller.topology)
-        mutations = [lambda e: e.update(backend="mock"), lambda e: e.update(hostSocketMounts=["host"]),
-                     lambda e: e.update(hostNamespaceJoins=["net"]),
-                     lambda e: e["processes"]["client"].update(capEff="0000000000200000"),
-                     lambda e: e["processes"]["client"].update(uid=0),
-                     lambda e: e["processes"]["client"].update(routes=["default"]),
-                     lambda e: e["processes"]["client"].update(tcpListeners=[2375]),
-                     lambda e: e["processes"]["client"].update(namespaces=e["processes"]["broker"]["namespaces"]),
-                     lambda e: e["mounts"]["client"].append(e["mounts"]["daemon"][0]),
-                     lambda e: e["access"][1].update(result="connected", errno=0),
-                     lambda e: e["engine"].update(apiMax="1.46"),
-                     lambda e: e.update(resources=["foreign"])]
+        mutations = [
+            lambda e: e.update(backend="mock"),
+            lambda e: e.update(hostSocketMounts=["host"]),
+            lambda e: e.update(hostNamespaceJoins=["net"]),
+            lambda e: e["processes"]["client"].update(capEff="0000000000200000"),
+            lambda e: e["processes"]["client"].update(uid=0),
+            lambda e: e["processes"]["client"].update(routes=["default"]),
+            lambda e: e["processes"]["client"].update(tcpListeners=[2375]),
+            lambda e: e["processes"]["client"].update(namespaces=e["processes"]["broker"]["namespaces"]),
+            lambda e: e["mounts"]["client"].append(e["mounts"]["daemon"][0]),
+            lambda e: e["access"][1].update(result="connected", errno=0),
+            lambda e: e["engine"].update(apiMax="1.46"),
+            lambda e: e.update(resources=["foreign"]),
+        ]
         for mutation in mutations:
             with self.subTest(mutation=mutation):
                 self.controller.topology = copy.deepcopy(original)
@@ -177,13 +277,18 @@ class BrokerProofMockControllerTests(unittest.TestCase):
 
     def test_wrong_path_hash_schema_audit_replay_or_missing_case_fail(self):
         original = copy.deepcopy(self.controller.evidence)
-        mutations = [lambda e: e["cases"][0]["requests"][0].update(method="POST"),
-                     lambda e: e["cases"][1]["clientRequest"].update(method="GET"),
-                     lambda e: e["cases"][0]["response"]["snapshot"].update(hash="0" * 64),
-                     lambda e: e["cases"][0]["response"]["snapshot"].update(Env=["secret"]),
-                     lambda e: e["cases"][1]["audit"][0].update(containerId=self.enrolled["containerB"]),
-                     lambda e: e["cases"][1]["audit"][0].update(correlationId=e["cases"][0]["audit"][0]["correlationId"]),
-                     lambda e: e["cases"].pop(), lambda e: e["cases"][0]["before"].update(adapter=True)]
+        mutations = [
+            lambda e: e["cases"][0]["requests"][0].update(method="POST"),
+            lambda e: e["cases"][1]["clientRequest"].update(method="GET"),
+            lambda e: e["cases"][0]["response"]["snapshot"].update(hash="0" * 64),
+            lambda e: e["cases"][0]["response"]["snapshot"].update(Env=["secret"]),
+            lambda e: e["cases"][1]["audit"][0].update(containerId=self.enrolled["containerB"]),
+            lambda e: e["cases"][1]["audit"][0].update(
+                correlationId=e["cases"][0]["audit"][0]["correlationId"]
+            ),
+            lambda e: e["cases"].pop(),
+            lambda e: e["cases"][0]["before"].update(adapter=True),
+        ]
         for mutation in mutations:
             with self.subTest(mutation=mutation):
                 self.controller.evidence = copy.deepcopy(original)
@@ -241,10 +346,21 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
         loader = "const r=require('node:module').createRequire(process.cwd()+'/server/api/package.json'); const s=require('node:child_process').spawnSync(process.execPath,[r.resolve('tsx/cli'),'--eval',process.argv[1]],{stdio:'inherit',timeout:8000}); process.exit(s.status??1);"
-        result = subprocess.run(["node", "-e", loader, script], cwd=root, text=True,
-                                input=json.dumps({"socket": str(self.root / "raw.sock"),
-                                                  "requests": [proof.client_request(n, self.enrolled) for n in ("exec", "create", "export")]}),
-                                capture_output=True, timeout=10)
+        result = subprocess.run(
+            ["node", "-e", loader, script],
+            cwd=root,
+            text=True,
+            input=json.dumps(
+                {
+                    "socket": str(self.root / "raw.sock"),
+                    "requests": [
+                        proof.client_request(n, self.enrolled) for n in ("exec", "create", "export")
+                    ],
+                }
+            ),
+            capture_output=True,
+            timeout=10,
+        )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         observations = json.loads(result.stdout)
         self.assertEqual(len(observations), 3)
@@ -254,24 +370,33 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
             self.assertEqual(observation["response"]["handleCalls"], 0)
             self.assertEqual(observation["response"]["denialCallbacks"], 2)
             self.assertEqual(len(observation["audit"]), 2)
-            self.controller.evidence["cases"][index].update(response=observation["response"], audit=observation["audit"])
+            self.controller.evidence["cases"][index].update(
+                response=observation["response"], audit=observation["audit"]
+            )
         result = self.run_mock()
         self.assertEqual(result["status"], "EVIDENCE_CANDIDATE")
         self.assertFalse(result["realProofAccepted"])
         self.assertEqual(result["counters"][1]["response"], observations[0]["response"])
         original = copy.deepcopy(self.controller.evidence)
-        mutations = [lambda c: c["audit"].pop(), lambda c: c["audit"].append(copy.deepcopy(c["audit"][0])),
-                     lambda c: c["audit"][1].update(correlationId=c["audit"][0]["correlationId"]),
-                     lambda c: c["audit"][1].update(stage="publication"),
-                     lambda c: c["audit"][1].update(reason="overload"),
-                     lambda c: c["audit"][1].update(subject="subject-a"),
-                     lambda c: c["response"]["auditCorrelations"].reverse(),
-                     lambda c: c["response"].update(wireBytes=1), lambda c: c["response"].update(closed=False),
-                     lambda c: c["response"].update(handleCalls=1), lambda c: c["response"].update(denialCallbacks=1),
-                     lambda c: c["response"].update(wireBytes=False), lambda c: c["response"].update(wireBytes=0.0),
-                     lambda c: c["response"].update(handleCalls=False), lambda c: c["response"].update(handleCalls=0.0),
-                     lambda c: c["response"].update(denialCallbacks=2.0),
-                     lambda c: c["response"].update(status="not_authorized")]
+        mutations = [
+            lambda c: c["audit"].pop(),
+            lambda c: c["audit"].append(copy.deepcopy(c["audit"][0])),
+            lambda c: c["audit"][1].update(correlationId=c["audit"][0]["correlationId"]),
+            lambda c: c["audit"][1].update(stage="publication"),
+            lambda c: c["audit"][1].update(reason="overload"),
+            lambda c: c["audit"][1].update(subject="subject-a"),
+            lambda c: c["response"]["auditCorrelations"].reverse(),
+            lambda c: c["response"].update(wireBytes=1),
+            lambda c: c["response"].update(closed=False),
+            lambda c: c["response"].update(handleCalls=1),
+            lambda c: c["response"].update(denialCallbacks=1),
+            lambda c: c["response"].update(wireBytes=False),
+            lambda c: c["response"].update(wireBytes=0.0),
+            lambda c: c["response"].update(handleCalls=False),
+            lambda c: c["response"].update(handleCalls=0.0),
+            lambda c: c["response"].update(denialCallbacks=2.0),
+            lambda c: c["response"].update(status="not_authorized"),
+        ]
         for mutation in mutations:
             with self.subTest(mutation=mutation):
                 self.controller.evidence = copy.deepcopy(original)
@@ -284,7 +409,9 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
         case["response"]["auditCorrelations"][0] = replay
         self.assertEqual(self.run_mock()["status"], "PROOF_FAILED")
         self.controller.evidence = copy.deepcopy(original)
-        self.controller.evidence["cases"][4]["audit"].append(copy.deepcopy(self.controller.evidence["cases"][4]["audit"][0]))
+        self.controller.evidence["cases"][4]["audit"].append(
+            copy.deepcopy(self.controller.evidence["cases"][4]["audit"][0])
+        )
         self.assertEqual(self.run_mock()["status"], "PROOF_FAILED")
         for name in proof.CASES[1:]:
             for counter in ("adapter", "received", "forwarded"):
@@ -293,31 +420,55 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
                 self.assertEqual(self.run_mock()["status"], "PROOF_FAILED")
         for index in (4, 5, 6):
             self.controller.evidence = copy.deepcopy(original)
-            self.controller.evidence["cases"][index].update(response=observations[0]["response"], audit=observations[0]["audit"])
+            self.controller.evidence["cases"][index].update(
+                response=observations[0]["response"], audit=observations[0]["audit"]
+            )
             self.assertEqual(self.run_mock()["status"], "PROOF_FAILED")
 
     def test_snapshot_context_is_exact_string_id_and_strict_integer_version(self):
         original = copy.deepcopy(self.controller.evidence)
-        contexts = [{"id": self.enrolled["context"], "version": value} for value in (True, False, 1.0, "1", 0, -1, 2)]
-        contexts += [{"id": 1, "version": 1}, {"id": self.enrolled["context"]},
-                     {"id": self.enrolled["context"], "version": 1, "extra": 0}]
+        contexts = [
+            {"id": self.enrolled["context"], "version": value} for value in (True, False, 1.0, "1", 0, -1, 2)
+        ]
+        contexts += [
+            {"id": 1, "version": 1},
+            {"id": self.enrolled["context"]},
+            {"id": self.enrolled["context"], "version": 1, "extra": 0},
+        ]
         for context in contexts:
             with self.subTest(context=context):
                 self.controller.evidence = copy.deepcopy(original)
                 snapshot = self.controller.evidence["cases"][0]["response"]["snapshot"]
                 snapshot["context"] = context
-                snapshot["hash"] = hashlib.sha256(json.dumps({k: v for k, v in snapshot.items() if k != "hash"}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                snapshot["hash"] = hashlib.sha256(
+                    json.dumps(
+                        {k: v for k, v in snapshot.items() if k != "hash"},
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ).encode()
+                ).hexdigest()
                 self.assertEqual(self.run_mock()["status"], "PROOF_FAILED")
 
     def test_candidate_numeric_fields_reject_bool_float_and_integer_lookalikes(self):
         original = copy.deepcopy(self.controller.evidence)
-        paths = [("caller", "bytes"), ("defaultOff", "listeners"),
-                 ("topology", "budget", "cpuMillis"), ("topology", "budget", "memoryBytes"),
-                 ("topology", "processes", "client", "uid"), ("topology", "processes", "client", "namespaces", "mnt"),
-                 ("topology", "mounts", "client", 0, "device"), ("topology", "mounts", "client", 0, "inode"),
-                 ("topology", "mounts", "client", 0, "uid"), ("topology", "access", 0, "errno")]
-        paths += [("cases", i, phase, counter) for i in range(len(proof.CASES))
-                  for phase in ("before", "after") for counter in ("adapter", "received", "forwarded")]
+        paths = [
+            ("caller", "bytes"),
+            ("defaultOff", "listeners"),
+            ("topology", "budget", "cpuMillis"),
+            ("topology", "budget", "memoryBytes"),
+            ("topology", "processes", "client", "uid"),
+            ("topology", "processes", "client", "namespaces", "mnt"),
+            ("topology", "mounts", "client", 0, "device"),
+            ("topology", "mounts", "client", 0, "inode"),
+            ("topology", "mounts", "client", 0, "uid"),
+            ("topology", "access", 0, "errno"),
+        ]
+        paths += [
+            ("cases", i, phase, counter)
+            for i in range(len(proof.CASES))
+            for phase in ("before", "after")
+            for counter in ("adapter", "received", "forwarded")
+        ]
         for path in paths:
             for kind in (bool, float, str):
                 with self.subTest(path=path, kind=kind):
@@ -334,12 +485,23 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
             with self.assertRaises(proof.Failure):
                 proof.enrollment(self.path, "mock-owned")
         self.path.write_text(json.dumps(self.enrolled))
-        for facts in ({"resources": {k: True for k in ("memory", "nanoCpus", "pids", "cpuQuota", "cpuPeriod")}},
-                      {"mounts": {"groups": [{"type": "bind", "readOnly": True, "count": True}], "socketPresent": False}},
-                      {"ports": [{"port": True, "protocol": "tcp", "published": False}]}):
+        for facts in (
+            {"resources": {k: True for k in ("memory", "nanoCpus", "pids", "cpuQuota", "cpuPeriod")}},
+            {
+                "mounts": {
+                    "groups": [{"type": "bind", "readOnly": True, "count": True}],
+                    "socketPresent": False,
+                }
+            },
+            {"ports": [{"port": True, "protocol": "tcp", "published": False}]},
+        ):
             snapshot = copy.deepcopy(original["cases"][0]["response"]["snapshot"])
             snapshot["facts"].update(facts)
-            snapshot["hash"] = hashlib.sha256(json.dumps({k: v for k, v in snapshot.items() if k != "hash"}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            snapshot["hash"] = hashlib.sha256(
+                json.dumps(
+                    {k: v for k, v in snapshot.items() if k != "hash"}, sort_keys=True, separators=(",", ":")
+                ).encode()
+            ).hexdigest()
             with self.assertRaises(proof.Failure):
                 proof.snapshot_hash(snapshot, self.enrolled)
 
@@ -381,6 +543,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
                     connection.sendall(json.dumps(response).encode())
             except Exception as error:
                 errors.append(error)
+
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()
         controller = proof.Controller(self.enrolled, time.monotonic() + 1)
@@ -410,6 +573,7 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
                             connection.sendall(b" ")
                 except OSError:
                     pass
+
             thread = threading.Thread(target=drip, daemon=True)
             thread.start()
             start = time.monotonic()

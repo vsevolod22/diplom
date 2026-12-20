@@ -22,7 +22,11 @@ const evaluate = (a: ScanSnapshot, b: ScanSnapshot, reevaluating = false) =>
 
 function addCveRows({ status, vuln }: ScanSnapshot, ...rows: NonNullable<ScanSnapshot['vuln']>['rows']) {
   const coverage = status.perCheck?.vuln;
-  if (!coverage || !vuln) throw new Error('Expected a checked CVE report');
+
+  if (!coverage || !vuln) {
+    throw new Error('Expected a checked CVE report');
+  }
+
   vuln.rows.push(...rows);
   coverage.findingCount = vuln.metadata.findingCount = vuln.rows.length;
   status.identifierCounts = vuln.metadata.identifierCounts = countVulnerabilityIdentifiers(vuln.rows);
@@ -77,7 +81,11 @@ describe('oci-release-v1', () => {
   it('fails for a confirmed new critical CVE even alongside a coverage gap', async () => {
     const [a, b] = await loadPair();
     const added = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1003');
-    if (!added) throw new Error('Expected an added CVE fixture');
+
+    if (!added) {
+      throw new Error('Expected an added CVE fixture');
+    }
+
     added.severity = 'CRITICAL';
     b.invalidReports.push('sbom');
 
@@ -198,7 +206,11 @@ describe('oci-release-v1', () => {
   it('counts high and critical rows in a repeated B-only CVE key and keeps the example stable', async () => {
     const [a, b] = await loadPair();
     const added = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1003');
-    if (!added || !b.vuln) throw new Error('Expected an added CVE fixture');
+
+    if (!added || !b.vuln) {
+      throw new Error('Expected an added CVE fixture');
+    }
+
     added.severity = 'HIGH';
     const repeated = {
       ...added,
@@ -234,7 +246,11 @@ describe('oci-release-v1', () => {
     async (severity) => {
       const [a, b] = await loadPair();
       const retained = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1002');
-      if (!retained || !b.vuln) throw new Error('Expected a retained CVE fixture');
+
+      if (!retained || !b.vuln) {
+        throw new Error('Expected a retained CVE fixture');
+      }
+
       addCveRows(b, { ...retained, findingId: 'second-install', installedVersion: '3.0.0', severity });
 
       const decision = evaluate(a, b);
@@ -255,10 +271,15 @@ describe('oci-release-v1', () => {
     async (kind) => {
       const [a, b] = await loadPair();
       const added = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1003');
-      if (!added || !b.vuln) throw new Error('Expected an added CVE fixture');
+
+      if (!added || !b.vuln) {
+        throw new Error('Expected an added CVE fixture');
+      }
+
       if (kind === 'repeated') {
         addCveRows(b, { ...added, findingId: 'second-install', installedVersion: '2.0.0' });
       }
+
       added.severity = 'UNKNOWN';
 
       expect(evaluate(a, b)).toMatchObject({

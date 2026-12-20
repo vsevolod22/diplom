@@ -47,5 +47,9 @@ export function HomeReveal({ children, className, reducedMotion, inView = false 
     );
   }
 
-  return <AnimatedArtwork className={className} inView={inView}>{children}</AnimatedArtwork>;
+  return (
+    <AnimatedArtwork className={className} inView={inView}>
+      {children}
+    </AnimatedArtwork>
+  );
 }

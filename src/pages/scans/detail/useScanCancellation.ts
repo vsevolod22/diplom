@@ -17,7 +17,7 @@ export function useScanCancellation({
 }: {
   queryClient: QueryClient;
   scanQueryKey: QueryKey;
-  snapshotGuard: Readonly<{ accessFailure: ScanAccessError | null }>;
+  snapshotGuard: { readonly accessFailure: ScanAccessError | null; cancellationConfirmed: boolean };
   enabled: boolean;
   transport: ScanTransport;
   scope: QueryKey;
@@ -25,15 +25,18 @@ export function useScanCancellation({
   return useMutation({
     mutationFn: (id: string) => {
       const current = queryClient.getQueryState<ScanStatus>(scanQueryKey);
+
       if (
         !enabled ||
         snapshotGuard.accessFailure ||
+        snapshotGuard.cancellationConfirmed ||
         current?.status !== 'success' ||
         current.data?.scanId !== id ||
         !canCancelScanState(current.data.state)
       ) {
         throw new Error('Для отмены требуется свежий подтверждённый статус');
       }
+
       return transport.cancel(id);
     },
     onError: async (error) => {
@@ -41,8 +44,10 @@ export function useScanCancellation({
         await queryClient.invalidateQueries({ queryKey: scanQueryKey, exact: true });
       }
     },
-    onSuccess: async (_, id) => {
-      await Promise.all([
+    onSuccess: (_, id) => {
+      snapshotGuard.cancellationConfirmed = true;
+      // Show the validated receipt immediately. GET is still required for the saved results.
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: [...scope, 'scan', id] }),
         queryClient.invalidateQueries({ queryKey: [...scope, 'results', id] }),
         queryClient.invalidateQueries({ queryKey: [...scope, 'sbom', id] }),

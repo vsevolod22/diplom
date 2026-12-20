@@ -8,7 +8,10 @@ import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 import { SbomReportControls } from '@/features/scans/report/controls';
 import { chooseScanSelect } from './scans/scanSelectTestUtils';
 
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 const options = [
   { value: '', label: 'Все типы' },
   { value: 'apk', label: 'Alpine' },
@@ -17,7 +20,14 @@ const options = [
 ];
 function Example() {
   const [value, setValue] = useState('');
-  return <><label htmlFor="types">Тип пакетов</label><ScanSelect id="types" value={value} onValueChange={setValue} options={options} /><button>Дальше</button></>;
+
+  return (
+    <>
+      <label htmlFor="types">Тип пакетов</label>
+      <ScanSelect id="types" value={value} onValueChange={setValue} options={options} />
+      <button>Дальше</button>
+    </>
+  );
 }
 
 it('opens themed DOM options in a portal, marks the selection and preserves empty/all values', async () => {
@@ -32,7 +42,9 @@ it('opens themed DOM options in a portal, marks the selection and preserves empt
   expect(menu).toHaveClass('scan-select__content');
   expect(menu.querySelector('.scan-select__viewport')).toBeInTheDocument();
   expect(within(menu).getByRole('option', { name: 'Все типы' })).toHaveAttribute('aria-selected', 'true');
-  expect(within(menu).getByRole('option', { name: 'Все типы' }).querySelector('.scan-select__check')).toBeInTheDocument();
+  expect(
+    within(menu).getByRole('option', { name: 'Все типы' }).querySelector('.scan-select__check'),
+  ).toBeInTheDocument();
   await user.click(within(menu).getByRole('option', { name: 'Alpine' }));
   expect(trigger).toHaveTextContent('Alpine');
   expect(trigger).toHaveFocus();
@@ -65,12 +77,20 @@ it('supports keyboard opening, arrows, Home/End, typeahead, Escape and Tab witho
 it('honors disabled triggers, disabled options and an ancestor disabled while the portal is open', async () => {
   const user = userEvent.setup();
   const change = vi.fn();
-  const view = render(<fieldset><ScanSelect aria-label="Тип" value="" options={options} onValueChange={change} /></fieldset>);
+  const view = render(
+    <fieldset>
+      <ScanSelect aria-label="Тип" value="" options={options} onValueChange={change} />
+    </fieldset>,
+  );
   await user.click(screen.getByRole('combobox'));
   expect(screen.getByRole('option', { name: 'Недоступный' })).toHaveAttribute('aria-disabled', 'true');
   await user.click(screen.getByRole('option', { name: 'Недоступный' }));
   expect(change).not.toHaveBeenCalled();
-  view.rerender(<fieldset disabled><ScanSelect aria-label="Тип" value="" options={options} onValueChange={change} /></fieldset>);
+  view.rerender(
+    <fieldset disabled>
+      <ScanSelect aria-label="Тип" value="" options={options} onValueChange={change} />
+    </fieldset>,
+  );
   fireEvent.click(screen.getByRole('option', { name: 'Alpine' }));
   expect(change).not.toHaveBeenCalled();
   view.rerender(<ScanSelect aria-label="Тип" value="" disabled options={options} onValueChange={change} />);
@@ -97,7 +117,9 @@ it('commits natural keyboard selection before a newer SBOM query replaces the ow
   const beforeCleanup = change.mock.calls.slice();
   expect(screen.queryByRole('listbox')).toBeNull();
   view.rerender(<SbomReportControls query={newer} disabled={false} onChange={change} />);
-  await act(async () => { await vi.runAllTimersAsync(); });
+  await act(async () => {
+    await vi.runAllTimersAsync();
+  });
   expect(beforeCleanup).toEqual([[{ ...initial, sort: 'name:desc' }]]);
   expect(change.mock.calls).toEqual(beforeCleanup);
   expect(trigger).toHaveTextContent('Экосистема: А → Я');
@@ -130,32 +152,45 @@ it('never applies latent closed typeahead over an explicit choice of the current
   expect(screen.queryByRole('listbox')).toBeNull();
 });
 
-it.each(['query', 'owner'] as const)('invalidates the selection when trigger focus replaces the %s epoch', async (replacement) => {
-  const user = userEvent.setup();
-  const change = vi.fn();
-  let replaceOnFocus = false;
-  function Owner() {
-    const [revision, setRevision] = useState(0);
-    return <ScanSelect aria-label="Тип" value={revision && replacement === 'query' ? 'apk' : ''} options={options}
-      onFocus={() => {
-        if (!replaceOnFocus) return;
-        replaceOnFocus = false;
-        flushSync(() => setRevision(1));
-      }}
-      onValueChange={(next) => change({ revision, next })}
-    />;
-  }
-  render(<Owner />);
-  await user.tab();
-  await user.keyboard('{Enter}{End}');
-  expect(screen.getByRole('option', { name: 'Debian' })).toHaveFocus();
-  replaceOnFocus = true;
-  await user.keyboard('{Enter}');
-  expect(change).not.toHaveBeenCalled();
-  expect(screen.getByRole('combobox')).toHaveTextContent(replacement === 'query' ? 'Alpine' : 'Все типы');
-  expect(screen.getByRole('combobox')).toHaveFocus();
-  expect(screen.queryByRole('listbox')).toBeNull();
-});
+it.each(['query', 'owner'] as const)(
+  'invalidates the selection when trigger focus replaces the %s epoch',
+  async (replacement) => {
+    const user = userEvent.setup();
+    const change = vi.fn();
+    let replaceOnFocus = false;
+    function Owner() {
+      const [revision, setRevision] = useState(0);
+
+      return (
+        <ScanSelect
+          aria-label="Тип"
+          value={revision && replacement === 'query' ? 'apk' : ''}
+          options={options}
+          onFocus={() => {
+            if (!replaceOnFocus) {
+              return;
+            }
+
+            replaceOnFocus = false;
+            flushSync(() => setRevision(1));
+          }}
+          onValueChange={(next) => change({ revision, next })}
+        />
+      );
+    }
+
+    render(<Owner />);
+    await user.tab();
+    await user.keyboard('{Enter}{End}');
+    expect(screen.getByRole('option', { name: 'Debian' })).toHaveFocus();
+    replaceOnFocus = true;
+    await user.keyboard('{Enter}');
+    expect(change).not.toHaveBeenCalled();
+    expect(screen.getByRole('combobox')).toHaveTextContent(replacement === 'query' ? 'Alpine' : 'Все типы');
+    expect(screen.getByRole('combobox')).toHaveFocus();
+    expect(screen.queryByRole('listbox')).toBeNull();
+  },
+);
 
 it('cannot return stale cleanup focus after the user moves to another control', async () => {
   const user = userEvent.setup();
@@ -167,14 +202,20 @@ it('cannot return stale cleanup focus after the user moves to another control', 
   vi.useFakeTimers();
   fireEvent.keyDown(option, { key: 'Enter' });
   screen.getByRole('button', { name: 'Дальше' }).focus();
-  await act(async () => { await vi.runAllTimersAsync(); });
+  await act(async () => {
+    await vi.runAllTimersAsync();
+  });
   expect(screen.getByRole('button', { name: 'Дальше' })).toHaveFocus();
   expect(screen.getByRole('combobox')).toHaveTextContent('Debian');
 });
 
 it('does not submit a surrounding form when choosing an option', async () => {
   const submit = vi.fn((event: React.FormEvent) => event.preventDefault());
-  render(<form onSubmit={submit}><Example /></form>);
+  render(
+    <form onSubmit={submit}>
+      <Example />
+    </form>,
+  );
   await chooseScanSelect(screen.getByRole('combobox'), 'Debian');
   expect(submit).not.toHaveBeenCalled();
 });

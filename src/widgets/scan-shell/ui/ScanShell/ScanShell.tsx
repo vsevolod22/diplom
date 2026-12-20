@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import '@/features/scans/scan-a1.css';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { logoutDemoUser } from '@/shared/api/auth/demoAuth';
-import { transitionScanSession } from '@/shared/api/auth/scanSession';
-import { Alert } from '@/shared/ui/feedback/Alert';
+import { toast } from 'sonner';
+import { isLogoutPending, logoutDemoUser } from '@/shared/api/auth/demoAuth';
+import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
+import { useLogoutPending } from '@/shared/api/auth/useLogoutPending';
 import { ScanShellHeader } from '../ScanShellHeader/ScanShellHeader';
 
 type ScanShellProps = { demo: boolean; children: ReactNode; compact?: boolean };
@@ -17,38 +18,63 @@ function ScanShellFrame({ demo, children, compact = false }: ScanShellProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [loggingOut, setLoggingOut] = useState(false);
-  const [logoutError, setLogoutError] = useState(false);
+  const loggingOut = useLogoutPending();
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+
+    return () => {
+      mounted.current = false;
+    };
   }, []);
   async function logout() {
-    if (loggingOut) return;
-    setLoggingOut(true);
-    setLogoutError(false);
+    if (isLogoutPending()) {
+      return;
+    }
+
+    const { generation } = scanSession();
+    toast.dismiss('scan-logout');
     try {
       await logoutDemoUser();
+
+      if (scanSession().generation !== generation) {
+        return;
+      }
+
       const redirect = mounted.current;
       transitionScanSession(null, queryClient, true);
-      if (redirect) navigate('/login');
+      const loggedOutGeneration = scanSession().generation;
+
+      if (redirect) {
+        navigate('/login');
+      }
+
       await queryClient.cancelQueries();
-      queryClient.clear();
+
+      if (scanSession().generation === loggedOutGeneration) {
+        queryClient.clear();
+      }
     } catch {
-      if (mounted.current) setLogoutError(true);
-    } finally {
-      if (mounted.current) setLoggingOut(false);
+      if (scanSession().generation === generation) {
+        toast.error('Не удалось выйти. Повторите попытку.', { id: 'scan-logout', closeButton: true });
+      }
     }
   }
+
   return (
-    <main className={`scan-shell scan-a1 min-w-0${demo ? '' : ' scan-shell--live'}${compact ? ' scan-shell--compact' : ''}`}>
-      <ScanShellHeader demo={demo} pathname={pathname} loggingOut={loggingOut} onLogout={() => { void logout(); }} />
+    <main
+      className={`scan-shell scan-a1 min-w-0${demo ? '' : ' scan-shell--live'}${compact ? ' scan-shell--compact' : ''}`}
+    >
+      <ScanShellHeader
+        demo={demo}
+        pathname={pathname}
+        loggingOut={loggingOut}
+        onLogout={() => {
+          void logout();
+        }}
+      />
       <div className="scan-shell__stage">
-        <div className="scan-shell__content">
-          {logoutError ? <Alert role="alert" tone="danger">Не удалось завершить сессию на сервере. Повторите выход.</Alert> : null}
-          {children}
-        </div>
+        <div className="scan-shell__content">{children}</div>
       </div>
     </main>
   );

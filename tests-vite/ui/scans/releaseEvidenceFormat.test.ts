@@ -43,7 +43,10 @@ const passingEvidence: ReleaseEvidence = {
 };
 
 function reverseKeys(value: unknown): unknown {
-  if (value === null || typeof value !== 'object') return value;
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+
   return Object.fromEntries(
     Object.entries(value)
       .reverse()
@@ -171,12 +174,17 @@ function decisionFor(snapshots: readonly [ScanSnapshot, ScanSnapshot]) {
     compareInventories(...snapshots),
     false,
   );
-  if (!decision) throw new Error('Expected a release decision');
+
+  if (!decision) {
+    throw new Error('Expected a release decision');
+  }
+
   return decision;
 }
 
 async function loadPair(a: string = ids.a, b: string = ids.b) {
   const snapshots = await loadScanComparison(fixtureScanTransport, a, b, new AbortController().signal);
+
   return {
     decision: decisionFor(snapshots),
     snapshots,
@@ -215,18 +223,30 @@ describe('createReleaseEvidence', () => {
   it('keeps canonical bytes and their SHA-256 stable without rewriting an earlier export', async () => {
     const input = await loadPair();
     const bytes = createReleaseEvidence(input);
-    if (bytes === null) throw new Error('Expected evidence for a complete pair');
+
+    if (bytes === null) {
+      throw new Error('Expected evidence for a complete pair');
+    }
+
     const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
     const expectedHash = '4c8e5d30ae35de8c6a5c18a8bdbf37300254205c6db0219a22a19e061016f29f';
     expect(sha256(bytes)).toBe(expectedHash);
     expect(createReleaseEvidence(await loadPair())).toBe(bytes);
 
     const added = input.snapshots[1].vuln?.rows.find((row) => row.cveId === 'CVE-2099-1003');
-    if (!added) throw new Error('Expected an added CVE fixture');
+
+    if (!added) {
+      throw new Error('Expected an added CVE fixture');
+    }
+
     added.severity = 'HIGH';
     expect(createReleaseEvidence(input)).toBeNull();
     const revised = createReleaseEvidence({ ...input, decision: decisionFor(input.snapshots) });
-    if (revised === null) throw new Error('Expected evidence with the current CVE decision');
+
+    if (revised === null) {
+      throw new Error('Expected evidence with the current CVE decision');
+    }
+
     expect(parseReleaseEvidence(JSON.parse(revised))).toMatchObject({
       outcome: 'FAIL',
       rules: { cve: { outcome: 'FAIL', facts: { addedHighCritical: 1 } } },
@@ -280,7 +300,11 @@ describe('createReleaseEvidence', () => {
 
     b.vuln = undefined;
     const text = createReleaseEvidence(input);
-    if (text === null) throw new Error('Expected evidence with a coverage gap');
+
+    if (text === null) {
+      throw new Error('Expected evidence with a coverage gap');
+    }
+
     expect(parseReleaseEvidence(JSON.parse(text))).toMatchObject({
       outcome: 'INDETERMINATE',
       snapshots: { A: { dbManifestDigest: digest('d') }, B: { dbManifestDigest: null } },
@@ -296,12 +320,19 @@ describe('createReleaseEvidence', () => {
       expect(input.decision.outcome).toBe('PASS');
       expect(createReleaseEvidence(input)).not.toBeNull();
 
-      if (lost === 'config') b.status.config = undefined;
-      else if (lost === 'sbom') b.sbom = undefined;
-      else if (lost === 'partial CVE rows') b.vuln?.rows.pop();
-      else if (lost === 'partial SBOM rows') b.sbom?.rows.pop();
-      else {
-        if (!b.vuln) throw new Error('Expected CVE evidence');
+      if (lost === 'config') {
+        b.status.config = undefined;
+      } else if (lost === 'sbom') {
+        b.sbom = undefined;
+      } else if (lost === 'partial CVE rows') {
+        b.vuln?.rows.pop();
+      } else if (lost === 'partial SBOM rows') {
+        b.sbom?.rows.pop();
+      } else {
+        if (!b.vuln) {
+          throw new Error('Expected CVE evidence');
+        }
+
         b.vuln.metadata.node = { outcome: 'unsupported', reason: 'NODE_INVENTORY_UNKNOWN' };
       }
 
@@ -309,7 +340,11 @@ describe('createReleaseEvidence', () => {
       expect(decision.targets).toEqual(input.decision.targets);
       expect(createReleaseEvidence(input)).toBeNull();
       const current = createReleaseEvidence({ ...input, decision });
-      if (current === null) throw new Error('Expected current evidence with a coverage gap');
+
+      if (current === null) {
+        throw new Error('Expected current evidence with a coverage gap');
+      }
+
       expect(parseReleaseEvidence(JSON.parse(current)).outcome).toBe('INDETERMINATE');
     },
   );

@@ -24,8 +24,12 @@ export function ReportSourceLink({
   children?: ReactNode;
 }) {
   const label = children ?? `Открыть раздел «${categoryLabels[category]}»`;
+
   // Without the page's reveal handler a hidden category cannot be a reliable destination.
-  if (disabled || !onNavigate) return <span>{label} · переход сейчас недоступен</span>;
+  if (disabled || !onNavigate) {
+    return <span>{label} · переход сейчас недоступен</span>;
+  }
+
   return (
     <a
       href={`#${reportSourceTargets[category]}`}

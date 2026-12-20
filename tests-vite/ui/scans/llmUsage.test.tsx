@@ -150,6 +150,7 @@ it('aborts on owner/session transitions and rejects late responses even from a n
   let signal: AbortSignal | undefined;
   const fetcher = vi.fn<typeof fetch>((_path, init) => {
     signal = init?.signal as AbortSignal;
+
     return new Promise((resolve) => {
       finish = resolve;
     });
@@ -194,10 +195,11 @@ it('unavailable stays unknown; spoofed reason, tuple, arithmetic and oversized b
       },
     },
     { padding: 'x'.repeat(17000) },
-  ])
+  ]) {
     await expect(
       createUsageClient(scanSession(), async () => json(value)).get(binding, new AbortController().signal),
     ).rejects.toThrow();
+  }
   await expect(
     createUsageClient(scanSession(), async () => json(usage, 404)).get(binding, new AbortController().signal),
   ).rejects.toThrow();
@@ -214,7 +216,13 @@ it('deadline bounds a noncooperative transport and prevents stale counts', async
 });
 
 it('viewing account links and focusing a summary never grants generation intent', async () => {
-  const context: SummaryContext = { ...binding, platform: 'linux/amd64', enabled: false, disclosure: null, policyVersion: null };
+  const context: SummaryContext = {
+    ...binding,
+    platform: 'linux/amd64',
+    enabled: false,
+    disclosure: null,
+    policyVersion: null,
+  };
   const fence = contextFence(context);
   const summaryClient = {
     context: vi.fn(async () => context),

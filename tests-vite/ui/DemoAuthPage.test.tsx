@@ -25,10 +25,14 @@ const accountUsageMock = vi.fn<typeof fetch>(
     ),
 );
 vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
-  if (String(input) === '/api/v1/auth/ai-usage') return accountUsageMock(input, init);
+  if (String(input) === '/api/v1/auth/ai-usage') {
+    return accountUsageMock(input, init);
+  }
+
   if (String(input) === '/api/v1/auth/chat-consent' && init?.method === 'GET') {
     return Promise.resolve(new Response(null, { status: 404 }));
   }
+
   return fetchMock(input, init);
 });
 afterEach(() => {
@@ -54,8 +58,10 @@ function setup(path: string) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+
   return client;
 }
+
 const response = (status: number, body?: object) =>
   ({ status, ok: status >= 200 && status < 300, json: async () => body }) as Response;
 
@@ -67,6 +73,7 @@ async function openPreferences() {
   fireEvent.click(disclosure.closest('summary')!);
   const panel = screen.getByRole('region', { name: 'Настройки отчётов' });
   expect(panel).toBeVisible();
+
   return panel;
 }
 
@@ -87,9 +94,15 @@ describe('batch4 regression: obsolete auth operations', () => {
       let meReads = 0;
       fetchMock.mockImplementation(async (input) => {
         const path = String(input);
-        if (path === '/api/v1/auth/me')
+
+        if (path === '/api/v1/auth/me') {
           return ++meReads === 1 ? (action === 'logout' ? response(200, identity) : response(401)) : fresh;
-        if (path === `/api/v1/auth/${action}`) return post;
+        }
+
+        if (path === `/api/v1/auth/${action}`) {
+          return post;
+        }
+
         throw new Error(`Unexpected controlled auth route: ${path}`);
       });
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -97,6 +110,7 @@ describe('batch4 regression: obsolete auth operations', () => {
       function Probe() {
         return <output aria-label="Obsolete auth route">{useLocation().pathname}</output>;
       }
+
       render(
         <QueryClientProvider client={client}>
           <MemoryRouter initialEntries={[action === 'logout' ? '/account' : `/${action}`]}>
@@ -119,16 +133,22 @@ describe('batch4 regression: obsolete auth operations', () => {
         </QueryClientProvider>,
       );
       await waitFor(() => expect(client.getQueryState(['demo-auth', 'me'])?.status).toBe('success'));
+
       if (action !== 'logout') {
         await user.type(screen.getByLabelText('Email'), identity.email);
         await user.type(screen.getByLabelText('Пароль'), 'synthetic-long-auth-password');
+
         if (action === 'register') {
           await user.click(screen.getByRole('checkbox', { name: 'Принимаю пользовательское соглашение' }));
         }
+
         await user.click(
           screen.getByRole('button', { name: action === 'register' ? 'Создать аккаунт' : 'Войти' }),
         );
-      } else await user.click(await screen.findByRole('button', { name: 'Выйти из аккаунта' }));
+      } else {
+        await user.click(await screen.findByRole('button', { name: 'Выйти из аккаунта' }));
+      }
+
       await waitFor(() =>
         expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1),
       );
@@ -208,10 +228,23 @@ describe('optional demo account', () => {
     expect(readReportPreferences()).toMatchObject({ autoSummary: false, authorized: false });
     expect(localStorage.length).toBe(0);
   });
+  it('opens the automatic summary setting from a report without granting permission or saving', async () => {
+    fetchMock.mockResolvedValueOnce(response(200, { id: 'preferences-owner', email: 'owner@example.org' }));
+    setup('/account#report-preferences-summary');
+    const setting = await screen.findByRole('combobox', { name: 'Автоматический ИИ-разбор' });
+    expect(setting).toBeVisible();
+    expect(setting).toHaveValue('off');
+    expect(setting.closest('details')).toHaveAttribute('open');
+    expect(readReportPreferences()).toMatchObject({ autoSummary: false, authorized: false });
+    expect(fetchMock.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true);
+  });
   it('saves report language without automatic summary only after explicit account confirmation', async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(response(200, { id: 'preferences-owner', email: 'owner@example.org' }));
     setup('/account');
+    expect(await screen.findByText('Язык описаний: Оригинал')).toBeVisible();
+    expect(screen.getByText('Автоматический ИИ-разбор: Выключен')).toBeVisible();
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
     const panel = await openPreferences();
     const language = within(panel).getByRole('combobox', { name: 'Язык исходных описаний уязвимостей' });
     expect(language).toHaveProperty('value', 'original');
@@ -223,50 +256,55 @@ describe('optional demo account', () => {
     ).toEqual(['original', 'ru']);
     expect(within(panel).getAllByRole('combobox')).toHaveLength(2);
     expect(within(panel).queryByText('Краткая ИИ-сводка')).toBeNull();
-    const terms = within(panel).getByText('Условия ИИ-разбора и перевода');
-    expect(terms.closest('details')).not.toHaveAttribute('open');
-    expect(within(panel).getByText(/dots-studio\/dots-3-note-preview:free/)).not.toBeVisible();
-    expect(within(panel).queryByText(/Сохраняя «Русский»/)).not.toBeInTheDocument();
+    expect(within(panel).queryByText('Условия ИИ-разбора и перевода')).toBeNull();
+    expect(language).not.toHaveAccessibleDescription();
+    expect(within(panel).getByRole('link', { name: 'Условия проверок' })).toHaveAttribute(
+      'href',
+      '/agreement#scans',
+    );
+    expect(within(panel).getByRole('link', { name: 'Условия перевода' })).toHaveAttribute(
+      'href',
+      '/agreement#translation',
+    );
+    expect(within(panel).getByRole('link', { name: 'Условия ИИ-разбора' })).toHaveAttribute(
+      'href',
+      '/agreement#summary',
+    );
     expect(within(panel).queryByRole('checkbox')).toBeNull();
     expect(panel.textContent).toContain('для аккаунта в этом браузере');
     expect(
       panel.querySelector('#report-preferences-disclosure')?.getAttribute('data-automation-revision'),
     ).toBe('report-automation-v4-remediation');
-    await user.click(terms);
-    expect(within(panel).getByText(/dots-studio\/dots-3-note-preview:free/)).toBeVisible();
-    for (const disclosure of [
+    for (const removed of [
       'OpenRouter',
       'dots-studio/dots-3-note-preview:free',
       'Atlas Cloud',
       'atlas-cloud/fp8',
       'no-training',
       'могут сохраняться',
-      'не Zero Data Retention (ZDR)',
-      'Соблюдение декларации и качество ответов',
-      'согласованном режиме',
+      'ZDR',
+      'Согласие относится только',
+      'У ИИ-чата отдельные условия',
+      'Получатель:',
       'заголовка и описания выбранной уязвимости',
-      'Ответ ИИ не подтверждает безопасность',
-      'Новая версия политики требует нового согласия',
     ]) {
-      expect(panel.textContent).toContain(disclosure);
+      expect(panel.textContent).not.toContain(removed);
     }
     expect(localStorage.length).toBe(0);
     await user.selectOptions(language, 'ru');
-    expect(within(panel).getByText(/Сохраняя «Русский»/)).toBeVisible();
-    expect(within(panel).getByText(/Сохраняя «Русский»/)).toHaveTextContent(
-      'передать внешней модели исходный заголовок и описание выбранной уязвимости. Эти данные могут храниться.',
-    );
+    const save = within(panel).getByRole('button', { name: 'Сохранить настройки отчётов' });
+    expect(save).toBeDisabled();
+    fireEvent.submit(save.closest('form')!);
     expect(localStorage.length).toBe(0);
     expect(readReportPreferences()).toMatchObject({
       language: 'original',
       autoSummary: false,
       authorized: false,
     });
-    await user.click(within(panel).getByRole('button', { name: 'Сохранить настройки отчётов' }));
-    expect(await within(panel).findByRole('status')).toHaveProperty(
-      'textContent',
-      'Настройки сохранены.',
-    );
+    await user.click(within(panel).getByRole('checkbox', { name: /для перевода$/ }));
+    expect(localStorage.length).toBe(0);
+    await user.click(save);
+    expect(await within(panel).findByRole('status')).toHaveProperty('textContent', 'Настройки сохранены.');
     expect(readReportPreferences()).toMatchObject({ language: 'ru', autoSummary: false, authorized: true });
     expect(JSON.parse(localStorage.getItem('report-preferences:v1:preferences-owner')!)).toEqual({
       version: 1,
@@ -275,10 +313,12 @@ describe('optional demo account', () => {
       autoSummary: false,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const summary = within(panel).getByRole('combobox', { name: 'ИИ-разбор' });
+    const summary = within(panel).getByRole('combobox', { name: 'Автоматический ИИ-разбор' });
     await user.selectOptions(summary, 'on');
     expect(readReportPreferences()).toMatchObject({ autoSummary: false });
-    await user.click(within(panel).getByRole('button', { name: 'Сохранить настройки отчётов' }));
+    expect(save).toBeDisabled();
+    await user.click(within(panel).getByRole('checkbox', { name: /для автоматического ИИ-разбора$/ }));
+    await user.click(save);
     expect(readReportPreferences()).toMatchObject({ language: 'ru', autoSummary: true });
     await user.selectOptions(summary, 'off');
     await user.selectOptions(language, 'original');
@@ -312,14 +352,21 @@ describe('optional demo account', () => {
         authorized: currentPolicy,
         revision: currentPolicy ? REPORT_AUTOMATION_REVISION : null,
       });
-      await user.click(within(panel).getByText('Условия ИИ-разбора и перевода'));
       await user.selectOptions(
         within(panel).getByRole('combobox', { name: 'Язык исходных описаний уязвимостей' }),
         'ru',
       );
-      await user.selectOptions(within(panel).getByRole('combobox', { name: 'ИИ-разбор' }), 'off');
+      await user.selectOptions(
+        within(panel).getByRole('combobox', { name: 'Автоматический ИИ-разбор' }),
+        'off',
+      );
       expect(localStorage.getItem(key)).toBe(raw);
       expect(readReportPreferences().authorized).toBe(currentPolicy);
+
+      if (!currentPolicy) {
+        await user.click(within(panel).getByRole('checkbox', { name: /для перевода$/ }));
+      }
+
       await user.click(within(panel).getByRole('button', { name: 'Сохранить настройки отчётов' }));
       expect(readReportPreferences()).toMatchObject({
         language: 'ru',
@@ -347,6 +394,7 @@ describe('optional demo account', () => {
     await openPreferences();
     const language = await screen.findByRole('combobox', { name: 'Язык исходных описаний уязвимостей' });
     await user.selectOptions(language, 'ru');
+    await user.click(screen.getByRole('checkbox', { name: /для перевода$/ }));
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('Unavailable');
     });
@@ -385,15 +433,23 @@ describe('optional demo account', () => {
     let authenticated = false;
     fetchMock.mockImplementation(async (input, init) => {
       const path = String(input);
-      if (path === '/api/v1/auth/me') return authenticated ? response(200, identity) : response(401);
+
+      if (path === '/api/v1/auth/me') {
+        return authenticated ? response(200, identity) : response(401);
+      }
+
       if (path === '/api/v1/auth/register' && init?.method === 'POST') {
         authenticated = true;
+
         return response(201, identity);
       }
+
       if (path === '/api/v1/auth/logout' && init?.method === 'POST') {
         authenticated = false;
+
         return response(204);
       }
+
       throw new Error(`Unexpected controlled auth route: ${path}`);
     });
     const client = setup('/register');
@@ -414,7 +470,7 @@ describe('optional demo account', () => {
     );
     const agreement = screen.getByRole('checkbox', { name: 'Принимаю пользовательское соглашение' });
     expect(agreement).toHaveFocus();
-    expect(screen.getByRole('link', { name: 'Открыть текст соглашения' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'пользовательское соглашение' })).toHaveAttribute(
       'href',
       '/agreement',
     );
@@ -454,20 +510,20 @@ describe('optional demo account', () => {
     expect(fetchMock.mock.calls.at(-1)![0]).toBe('/api/v1/auth/me');
     expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(2);
   });
-  it('explains the login password byte limits when rejecting an out-of-range password locally', async () => {
+  it('describes a short password on the login field without a running counter', async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(response(401));
     setup('/login');
 
     const password = screen.getByLabelText('Пароль');
     expect(password).not.toHaveAccessibleDescription();
-    expect(screen.queryByText(/От 12 до 128 байт UTF-8/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/От 12 до 128 символов/)).not.toBeInTheDocument();
     await user.type(screen.getByLabelText('Email'), 'login@example.test');
     await user.type(password, 'too-short');
     await user.click(screen.getByRole('button', { name: 'Войти' }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Пароль должен быть от 12 до 128 байт.');
-    expect(password).toHaveAccessibleDescription('Пароль должен быть от 12 до 128 байт.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Пароль слишком короткий.');
+    expect(password).toHaveAccessibleDescription('Пароль слишком короткий.');
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
   });
   it.each([
@@ -484,7 +540,7 @@ describe('optional demo account', () => {
     await user.type(email, 'entry@example.test');
     await user.type(password, 'short');
     await user.click(submit);
-    expect(screen.getByRole('alert')).toHaveTextContent('Пароль должен быть от 12 до 128 байт.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Пароль слишком короткий.');
 
     await user.type(email, 'x');
     expect(password).toHaveAttribute('aria-invalid', 'true');
@@ -494,8 +550,13 @@ describe('optional demo account', () => {
     await user.type(password, '-now-valid');
     expect(password).not.toHaveAttribute('aria-invalid');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    if (path === '/register') expect(password).toHaveAccessibleDescription(/12–128 байт/);
-    else expect(password).not.toHaveAccessibleDescription();
+
+    if (path === '/register') {
+      expect(password).toHaveAccessibleDescription(/Рекомендации для надёжности/);
+    } else {
+      expect(password).not.toHaveAccessibleDescription();
+    }
+
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
   });
   it('masks the registration password and shows brief standards with a strength estimate', async () => {
@@ -504,20 +565,25 @@ describe('optional demo account', () => {
     setup('/register');
     const password = screen.getByLabelText('Пароль');
     expect(password).toHaveAttribute('type', 'password');
-    expect(screen.queryByText('Стандарты пароля')).not.toBeInTheDocument();
-    expect(screen.queryByText(/От 12 до 128 байт UTF-8/)).not.toBeInTheDocument();
-    await user.click(password);
-    const guide = screen.getByText('Стандарты пароля').closest('.demo-auth__password-guide')!;
-    expect(guide).toBeVisible();
-    expect(within(guide as HTMLElement).getByRole('status')).toHaveTextContent('Введите пароль');
+    expect(password).toHaveAccessibleDescription(/Рекомендации для надёжности/);
+    const submit = screen.getByRole('button', { name: 'Создать аккаунт' });
+    expect(submit).toBeEnabled();
+    password.focus();
+    fireEvent.change(password, { target: { value: 'я'.repeat(5) + 'a' } });
+    expect(password).not.toHaveAccessibleDescription(/Введено символов|Добавьте символов|От 12 до 128/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await user.tab();
+    expect(screen.getByRole('alert')).toHaveTextContent('Пароль слишком короткий.');
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+    const guide = screen.getByText('Рекомендации для надёжности').closest('.demo-auth__password-guide')!;
     expect(guide).toBeVisible();
-    await user.type(password, 'Strong-pass-2026!');
+    fireEvent.change(password, { target: { value: 'Passphrase1?' } });
+    expect(submit).toBeEnabled();
+    expect(within(guide as HTMLElement).getByRole('status')).toHaveTextContent('Средний пароль');
+    expect(within(guide as HTMLElement).getByText('От 16 символов')).not.toHaveAttribute('data-met');
+    await user.type(password, 'more');
     expect(within(guide as HTMLElement).getByRole('status')).toHaveTextContent('Надёжный пароль');
-    const lengthRule = within(guide as HTMLElement)
-      .getAllByRole('listitem')
-      .find((item) => item.textContent?.includes('12–128 байт'));
-    expect(lengthRule).toHaveAttribute('data-met');
+    expect(within(guide as HTMLElement).getByText('От 16 символов')).toHaveAttribute('data-met');
     await user.click(screen.getByRole('button', { name: 'Показать пароль' }));
     expect(password).toHaveAttribute('type', 'text');
     expect(screen.getByRole('button', { name: 'Скрыть пароль' })).toHaveAttribute('aria-pressed', 'true');
@@ -536,9 +602,9 @@ describe('optional demo account', () => {
     await user.type(screen.getByLabelText('Пароль'), 'long-unique-password');
     await user.click(screen.getByRole('button', { name: 'Войти' }));
     await waitFor(() =>
-      expect(showError.mock.calls.map(([text]) => text)).toEqual(['Неверный email или пароль.']),
+      expect(showError).toHaveBeenCalledWith('Неверный email или пароль.', expect.any(Object)),
     );
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
     const demo = screen.getByRole('link', { name: 'Посмотреть пример без входа' });
     expect(demo).toBeVisible();
     expect(demo).toHaveAttribute('href', '/demo/scans');
@@ -551,8 +617,13 @@ describe('optional demo account', () => {
       const showError = vi.spyOn(toast, 'error');
       focusManager.setFocused(false);
       const identity = { id: 'retry-owner', email: 'retry@example.org' };
-      if (failure === 'network') fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-      else fetchMock.mockResolvedValueOnce(response(503));
+
+      if (failure === 'network') {
+        fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      } else {
+        fetchMock.mockResolvedValueOnce(response(503));
+      }
+
       fetchMock.mockResolvedValueOnce(response(200, identity));
       const client = setup('/account');
       client.setQueryData(['live-scans', 0, 'retry-owner', 'private-snapshot'], { secret: 'must clear' });

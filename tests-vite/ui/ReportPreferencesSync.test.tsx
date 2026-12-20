@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { createBrowserRouter, Link, RouterProvider } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SITE_AGREEMENT_STORAGE_KEY, SITE_AGREEMENT_VERSION } from '@/app/agreement/acceptance';
 import { AppProviders } from '@/app/providers/AppProviders';
@@ -24,6 +24,7 @@ function RouteLinks({ onMount }: { onMount: () => void }) {
   useLayoutEffect(() => {
     onMount();
   }, [onMount]);
+
   return paths.map((path) => (
     <Link key={path} to={path}>
       {path}
@@ -54,11 +55,17 @@ it('syncs report preferences only while a matching route is mounted', () => {
   expect(readReportPreferencesSyncStatus()).toBe('inactive');
   expect(fetchMock).not.toHaveBeenCalled();
 
-  const { unmount } = render(
-    <AppProviders>
-      <RouteLinks onMount={() => expect(readReportPreferencesSyncStatus()).toBe('loading')} />
-    </AppProviders>,
-  );
+  const router = createBrowserRouter([
+    {
+      path: '*',
+      element: (
+        <AppProviders>
+          <RouteLinks onMount={() => expect(readReportPreferencesSyncStatus()).toBe('loading')} />
+        </AppProviders>
+      ),
+    },
+  ]);
+  const { unmount } = render(<RouterProvider router={router} />);
   expect(fetchMock).toHaveBeenCalledTimes(1);
   const accountSignal = fetchMock.mock.calls[0][1]?.signal;
   expect(accountSignal?.aborted).toBe(false);
@@ -90,6 +97,7 @@ it('syncs report preferences only while a matching route is mounted', () => {
   const timelineSignal = fetchMock.mock.calls[2][1]?.signal;
   expect(timelineSignal?.aborted).toBe(false);
   unmount();
+  router.dispose();
   expect(timelineSignal?.aborted).toBe(true);
   expect(readReportPreferencesSyncStatus()).toBe('inactive');
   expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method])).toEqual(

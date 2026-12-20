@@ -9,7 +9,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-spec = importlib.util.spec_from_file_location("public_llm_config", Path(__file__).with_name("public-llm-config.py"))
+spec = importlib.util.spec_from_file_location(
+    "public_llm_config", Path(__file__).with_name("public-llm-config.py")
+)
 helper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helper)
 KEY = "sk-or-disposable-synthetic-public-test-123456"
@@ -28,7 +30,12 @@ class PublicLlmConfigTests(unittest.TestCase):
 
     def run_main(self, args):
         stdout, stderr = io.StringIO(), io.StringIO()
-        with mock.patch.object(helper, "state_path", return_value=self.state), mock.patch.object(helper.sys, "argv", ["public-llm-config.py", *args]), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        with (
+            mock.patch.object(helper, "state_path", return_value=self.state),
+            mock.patch.object(helper.sys, "argv", ["public-llm-config.py", *args]),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
             code = helper.main()
         output = stdout.getvalue() + stderr.getvalue()
         self.assertNotIn(KEY, output)
@@ -62,7 +69,9 @@ class PublicLlmConfigTests(unittest.TestCase):
 
     def test_status_is_boolean_metadata_only(self):
         helper.install_key(self.fd, KEY)
-        with mock.patch.object(helper.os, "open", side_effect=AssertionError("status must not open existing key")):
+        with mock.patch.object(
+            helper.os, "open", side_effect=AssertionError("status must not open existing key")
+        ):
             self.assertTrue(helper.present(self.fd, helper.KEY_NAME))
             self.assertFalse(helper.present(self.fd, helper.CONFIG_NAME))
         code, output = self.run_main(["--status"])
@@ -126,7 +135,10 @@ class PublicLlmConfigTests(unittest.TestCase):
             self.assertNotIn('openrouter.key', str(path))
             return stated(path, *args, **kwargs)
 
-        with mock.patch.object(helper.os, 'open', side_effect=guarded_open), mock.patch.object(helper.os, 'stat', side_effect=guarded_stat):
+        with (
+            mock.patch.object(helper.os, 'open', side_effect=guarded_open),
+            mock.patch.object(helper.os, 'stat', side_effect=guarded_stat),
+        ):
             self.upgrade()
         self.assertEqual((self.state / helper.CONFIG_NAME).read_bytes(), helper.XING_CONFIG.encode('ascii'))
         backup = self.state / helper.TIMEOUT_BACKUP
@@ -140,12 +152,15 @@ class PublicLlmConfigTests(unittest.TestCase):
         self.assertEqual(backup.read_bytes(), helper.LEGACY_CONFIG.encode('ascii'))
 
     def test_timeout_only_exact_original_source_is_eligible(self):
-        for payload in (helper.CONFIG, helper.LEGACY_CONFIG + '# drift\n',
-                        helper.LEGACY_CONFIG.replace('phala', 'novita'),
-                        helper.LEGACY_CONFIG.replace('LLM_TIMEOUT_MS=30000', 'LLM_TIMEOUT_MS=60000'),
-                        helper.LEGACY_CONFIG.replace('LLM_REQUEST_PRICE_USD=0', 'LLM_REQUEST_PRICE_USD=1'),
-                        helper.LEGACY_CONFIG.replace('no-storage', 'unknown'),
-                        helper.LEGACY_CONFIG + 'OPENROUTER_API_KEY=forbidden\n'):
+        for payload in (
+            helper.CONFIG,
+            helper.LEGACY_CONFIG + '# drift\n',
+            helper.LEGACY_CONFIG.replace('phala', 'novita'),
+            helper.LEGACY_CONFIG.replace('LLM_TIMEOUT_MS=30000', 'LLM_TIMEOUT_MS=60000'),
+            helper.LEGACY_CONFIG.replace('LLM_REQUEST_PRICE_USD=0', 'LLM_REQUEST_PRICE_USD=1'),
+            helper.LEGACY_CONFIG.replace('no-storage', 'unknown'),
+            helper.LEGACY_CONFIG + 'OPENROUTER_API_KEY=forbidden\n',
+        ):
             with self.subTest(payload=payload):
                 self.legacy_config(payload.encode('ascii'))
                 with self.assertRaises(helper.Refusal):
@@ -221,8 +236,14 @@ class PublicLlmConfigTests(unittest.TestCase):
         def run(manifest, fd=lock, *, receipt=None, intent=None):
             payload = {'sources': manifest, **({'eligibility': receipt} if receipt is not None else {})}
             stdin = io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode('ascii')))
-            with mock.patch.object(helper, '__file__', str(scripts / names[1])), mock.patch.object(helper, 'state_path', return_value=self.state), mock.patch.object(helper.sys, 'stdin', stdin):
-                return helper.coordinator_upgrade(fd, intent if intent is not None else self.fd, check_only=receipt is None)
+            with (
+                mock.patch.object(helper, '__file__', str(scripts / names[1])),
+                mock.patch.object(helper, 'state_path', return_value=self.state),
+                mock.patch.object(helper.sys, 'stdin', stdin),
+            ):
+                return helper.coordinator_upgrade(
+                    fd, intent if intent is not None else self.fd, check_only=receipt is None
+                )
 
         intent = None
         try:
@@ -234,8 +255,12 @@ class PublicLlmConfigTests(unittest.TestCase):
             receipt = run(expected)
             self.assertEqual((self.state / helper.CONFIG_NAME).read_text(), helper.LEGACY_CONFIG)
             self.assertEqual(list(lock_path.iterdir()), [])
-            for body in (None, b'{}', helper.MIGRATION_INTENT.replace(b'false', b'true'),
-                         helper.MIGRATION_INTENT[:-1] + b',"extra":1}'):
+            for body in (
+                None,
+                b'{}',
+                helper.MIGRATION_INTENT.replace(b'false', b'true'),
+                helper.MIGRATION_INTENT[:-1] + b',"extra":1}',
+            ):
                 with self.subTest(body=body):
                     if body is not None:
                         (lock_path / 'mutation.json').write_bytes(body)
@@ -301,7 +326,10 @@ class PublicLlmConfigTests(unittest.TestCase):
                 raise OSError('Synthetic durable outcome unknown')
             sync(fd)
 
-        with mock.patch.object(helper.os, 'rename', side_effect=commit), mock.patch.object(helper.os, 'fsync', side_effect=failed_sync):
+        with (
+            mock.patch.object(helper.os, 'rename', side_effect=commit),
+            mock.patch.object(helper.os, 'fsync', side_effect=failed_sync),
+        ):
             with self.assertRaises(OSError):
                 self.upgrade()
         self.assertEqual((self.state / helper.CONFIG_NAME).read_text(), helper.XING_CONFIG)
@@ -337,17 +365,27 @@ class PublicLlmConfigTests(unittest.TestCase):
         # Existing timeout evidence is unrelated and must survive the new migration.
         evidence = self.state / helper.TIMEOUT_BACKUP
         evidence.write_text(helper.LEGACY_CONFIG)
-        for name in (helper.KEY_NAME, 'key-volume.json', 'scan-jwt', 'llm-history.sqlite', 'llm-usage.sqlite'):
+        for name in (
+            helper.KEY_NAME,
+            'key-volume.json',
+            'scan-jwt',
+            'llm-history.sqlite',
+            'llm-usage.sqlite',
+        ):
             (self.state / name).symlink_to('/forbidden-protected-state')
         opened, stated = helper.os.open, helper.os.stat
 
         def guarded(operation, path, *args, **kwargs):
-            self.assertFalse(any(name in str(path) for name in ('openrouter.key', 'key-volume.json', 'scan-jwt', 'sqlite')))
+            self.assertFalse(
+                any(name in str(path) for name in ('openrouter.key', 'key-volume.json', 'scan-jwt', 'sqlite'))
+            )
             return operation(path, *args, **kwargs)
 
         before = sorted(p.name for p in self.state.iterdir())
-        with mock.patch.object(helper.os, 'open', side_effect=lambda p, *a, **k: guarded(opened, p, *a, **k)), \
-                mock.patch.object(helper.os, 'stat', side_effect=lambda p, *a, **k: guarded(stated, p, *a, **k)):
+        with (
+            mock.patch.object(helper.os, 'open', side_effect=lambda p, *a, **k: guarded(opened, p, *a, **k)),
+            mock.patch.object(helper.os, 'stat', side_effect=lambda p, *a, **k: guarded(stated, p, *a, **k)),
+        ):
             receipt = self.nvidia(check_only=True)
             self.assertEqual(sorted(p.name for p in self.state.iterdir()), before)
             self.nvidia(expected=receipt)
@@ -364,11 +402,15 @@ class PublicLlmConfigTests(unittest.TestCase):
             self.nvidia()
 
     def test_nvidia_refuses_nonexact_prior_and_existing_evidence_before_writes(self):
-        for payload in (helper.LEGACY_CONFIG, helper.CONFIG, helper.XING_CONFIG + '# drift\n',
-                        helper.XING_CONFIG.replace('phala', 'nvidia'),
-                        helper.XING_CONFIG.replace('no-storage', 'no-training'),
-                        helper.XING_CONFIG.replace('90000', '90001'),
-                        helper.XING_CONFIG + 'OPENROUTER_API_KEY=forbidden\n'):
+        for payload in (
+            helper.LEGACY_CONFIG,
+            helper.CONFIG,
+            helper.XING_CONFIG + '# drift\n',
+            helper.XING_CONFIG.replace('phala', 'nvidia'),
+            helper.XING_CONFIG.replace('no-storage', 'no-training'),
+            helper.XING_CONFIG.replace('90000', '90001'),
+            helper.XING_CONFIG + 'OPENROUTER_API_KEY=forbidden\n',
+        ):
             self.legacy_config(payload.encode('ascii'))
             with self.assertRaises(helper.Refusal):
                 self.nvidia(check_only=True)
@@ -409,8 +451,12 @@ class PublicLlmConfigTests(unittest.TestCase):
 
     def test_nvidia_cli_has_no_direct_migration_or_profile_bypass(self):
         self.legacy_config(helper.XING_CONFIG.encode('ascii'))
-        for args in (['--migrate-nvidia'], ['--coordinator-commit-nvidia'],
-                     ['--coordinator-check-nvidia'], ['--prepare', '--force']):
+        for args in (
+            ['--migrate-nvidia'],
+            ['--coordinator-commit-nvidia'],
+            ['--coordinator-check-nvidia'],
+            ['--prepare', '--force'],
+        ):
             self.assertEqual(self.run_main(args)[0], 1)
         self.assertEqual((self.state / helper.CONFIG_NAME).read_text(), helper.XING_CONFIG)
         self.assertFalse((self.state / helper.NVIDIA_BACKUP).exists())
@@ -421,21 +467,34 @@ class PublicLlmConfigTests(unittest.TestCase):
 
     def test_dots_exact_nvidia90_private_original_and_no_protected_access(self):
         self.legacy_config(helper.NVIDIA_CONFIG.encode('ascii'))
-        for name, text in ((helper.TIMEOUT_BACKUP, helper.LEGACY_CONFIG),
-                           (helper.NVIDIA_BACKUP, helper.XING_CONFIG)):
+        for name, text in (
+            (helper.TIMEOUT_BACKUP, helper.LEGACY_CONFIG),
+            (helper.NVIDIA_BACKUP, helper.XING_CONFIG),
+        ):
             (self.state / name).write_text(text)
-        for name in (helper.KEY_NAME, 'key-volume.json', 'scan-jwt', 'auth.sqlite',
-                     'ledger.sqlite', 'llm-history.sqlite', 'llm-usage.sqlite'):
+        for name in (
+            helper.KEY_NAME,
+            'key-volume.json',
+            'scan-jwt',
+            'auth.sqlite',
+            'ledger.sqlite',
+            'llm-history.sqlite',
+            'llm-usage.sqlite',
+        ):
             (self.state / name).symlink_to('/forbidden-protected-state')
         opened, stated = helper.os.open, helper.os.stat
 
         def guarded(operation, path, *args, **kwargs):
-            self.assertFalse(any(name in str(path) for name in ('openrouter.key', 'key-volume.json', 'scan-jwt', 'sqlite')))
+            self.assertFalse(
+                any(name in str(path) for name in ('openrouter.key', 'key-volume.json', 'scan-jwt', 'sqlite'))
+            )
             return operation(path, *args, **kwargs)
 
         before = sorted(p.name for p in self.state.iterdir())
-        with mock.patch.object(helper.os, 'open', side_effect=lambda p, *a, **k: guarded(opened, p, *a, **k)), \
-                mock.patch.object(helper.os, 'stat', side_effect=lambda p, *a, **k: guarded(stated, p, *a, **k)):
+        with (
+            mock.patch.object(helper.os, 'open', side_effect=lambda p, *a, **k: guarded(opened, p, *a, **k)),
+            mock.patch.object(helper.os, 'stat', side_effect=lambda p, *a, **k: guarded(stated, p, *a, **k)),
+        ):
             receipt = self.dots(check_only=True)
             self.assertEqual(sorted(p.name for p in self.state.iterdir()), before)
             self.dots(expected=receipt)
@@ -452,11 +511,16 @@ class PublicLlmConfigTests(unittest.TestCase):
             self.dots()
 
     def test_dots_refuses_nonexact_prior_and_existing_evidence_before_writes(self):
-        for payload in (helper.LEGACY_CONFIG, helper.XING_CONFIG, helper.CONFIG,
-                        helper.NVIDIA_CONFIG + '# drift\n', helper.NVIDIA_CONFIG.replace('90000', '30000'),
-                        helper.NVIDIA_CONFIG.replace('nvidia\n', 'atlas-cloud/fp8\n'),
-                        helper.NVIDIA_CONFIG.replace('no-training', 'no-storage'),
-                        helper.NVIDIA_CONFIG + 'OPENROUTER_API_KEY=forbidden\n'):
+        for payload in (
+            helper.LEGACY_CONFIG,
+            helper.XING_CONFIG,
+            helper.CONFIG,
+            helper.NVIDIA_CONFIG + '# drift\n',
+            helper.NVIDIA_CONFIG.replace('90000', '30000'),
+            helper.NVIDIA_CONFIG.replace('nvidia\n', 'atlas-cloud/fp8\n'),
+            helper.NVIDIA_CONFIG.replace('no-training', 'no-storage'),
+            helper.NVIDIA_CONFIG + 'OPENROUTER_API_KEY=forbidden\n',
+        ):
             self.legacy_config(payload.encode('ascii'))
             with self.assertRaises(helper.Refusal):
                 self.dots(check_only=True)
@@ -472,8 +536,12 @@ class PublicLlmConfigTests(unittest.TestCase):
 
     def test_dots_cli_has_no_direct_migration_or_profile_bypass(self):
         self.legacy_config(helper.NVIDIA_CONFIG.encode('ascii'))
-        for args in (['--migrate-dots'], ['--coordinator-commit-dots'],
-                     ['--coordinator-check-dots'], ['--prepare', '--force']):
+        for args in (
+            ['--migrate-dots'],
+            ['--coordinator-commit-dots'],
+            ['--coordinator-check-dots'],
+            ['--prepare', '--force'],
+        ):
             self.assertEqual(self.run_main(args)[0], 1)
         self.assertEqual((self.state / helper.CONFIG_NAME).read_text(), helper.NVIDIA_CONFIG)
         self.assertFalse((self.state / helper.DOTS_BACKUP).exists())
@@ -483,28 +551,45 @@ class PublicLlmConfigTests(unittest.TestCase):
             return helper.migrate_report4k(self.fd, verify, **kwargs)
 
     def test_report4k_exact_dots2048_private_original_no_protected_access_or_retry(self):
-        self.assertEqual(helper.CONFIG, helper.DOTS_CONFIG.replace(
-            'LLM_OUTPUT_TOKENS=2048\n', 'LLM_OUTPUT_TOKENS=4096\n').replace(
-            'public-8081-dots-v1', 'public-8081-remediation-4k-v1'))
+        self.assertEqual(
+            helper.CONFIG,
+            helper.DOTS_CONFIG.replace('LLM_OUTPUT_TOKENS=2048\n', 'LLM_OUTPUT_TOKENS=4096\n').replace(
+                'public-8081-dots-v1', 'public-8081-remediation-4k-v1'
+            ),
+        )
         for config in (helper.LEGACY_CONFIG, helper.XING_CONFIG, helper.NVIDIA_CONFIG, helper.DOTS_CONFIG):
             self.assertIn('LLM_OUTPUT_TOKENS=2048\n', config)
         self.legacy_config(helper.DOTS_CONFIG.encode('ascii'))
-        evidence = {helper.TIMEOUT_BACKUP: helper.LEGACY_CONFIG, helper.NVIDIA_BACKUP: helper.XING_CONFIG,
-                    helper.DOTS_BACKUP: helper.NVIDIA_CONFIG}
+        evidence = {
+            helper.TIMEOUT_BACKUP: helper.LEGACY_CONFIG,
+            helper.NVIDIA_BACKUP: helper.XING_CONFIG,
+            helper.DOTS_BACKUP: helper.NVIDIA_CONFIG,
+        }
         for name, text in evidence.items():
             (self.state / name).write_text(text)
-        for name in (helper.KEY_NAME, 'key-volume.json', 'scan-jwt', 'auth.sqlite', 'ledger.sqlite',
-                     'llm-history.sqlite', 'llm-usage.sqlite'):
+        for name in (
+            helper.KEY_NAME,
+            'key-volume.json',
+            'scan-jwt',
+            'auth.sqlite',
+            'ledger.sqlite',
+            'llm-history.sqlite',
+            'llm-usage.sqlite',
+        ):
             (self.state / name).symlink_to('/forbidden-protected-state')
         opened, stated = helper.os.open, helper.os.stat
 
         def guarded(operation, path, *args, **kwargs):
-            self.assertFalse(any(name in str(path) for name in ('openrouter.key', 'key-volume.json', 'scan-jwt', 'sqlite')))
+            self.assertFalse(
+                any(name in str(path) for name in ('openrouter.key', 'key-volume.json', 'scan-jwt', 'sqlite'))
+            )
             return operation(path, *args, **kwargs)
 
         before = sorted(p.name for p in self.state.iterdir())
-        with mock.patch.object(helper.os, 'open', side_effect=lambda p, *a, **k: guarded(opened, p, *a, **k)), \
-                mock.patch.object(helper.os, 'stat', side_effect=lambda p, *a, **k: guarded(stated, p, *a, **k)):
+        with (
+            mock.patch.object(helper.os, 'open', side_effect=lambda p, *a, **k: guarded(opened, p, *a, **k)),
+            mock.patch.object(helper.os, 'stat', side_effect=lambda p, *a, **k: guarded(stated, p, *a, **k)),
+        ):
             receipt = self.report4k(check_only=True)
             self.assertEqual(sorted(p.name for p in self.state.iterdir()), before)
             self.report4k(expected=receipt)
@@ -521,10 +606,19 @@ class PublicLlmConfigTests(unittest.TestCase):
             self.report4k()
 
     def test_report4k_only_exact_v4_all_fields_and_exclusive_evidence(self):
-        payloads = [helper.LEGACY_CONFIG, helper.XING_CONFIG, helper.NVIDIA_CONFIG, helper.CONFIG,
-                    helper.DOTS_CONFIG + '# drift\n', helper.DOTS_CONFIG + 'OPENROUTER_API_KEY=forbidden\n']
-        payloads.extend(helper.DOTS_CONFIG.replace(line, line + 'changed')
-                        for line in helper.DOTS_CONFIG.splitlines() if line and not line.startswith('#'))
+        payloads = [
+            helper.LEGACY_CONFIG,
+            helper.XING_CONFIG,
+            helper.NVIDIA_CONFIG,
+            helper.CONFIG,
+            helper.DOTS_CONFIG + '# drift\n',
+            helper.DOTS_CONFIG + 'OPENROUTER_API_KEY=forbidden\n',
+        ]
+        payloads.extend(
+            helper.DOTS_CONFIG.replace(line, line + 'changed')
+            for line in helper.DOTS_CONFIG.splitlines()
+            if line and not line.startswith('#')
+        )
         for payload in payloads:
             self.legacy_config(payload.encode('ascii'))
             with self.assertRaises(helper.Refusal):
@@ -541,8 +635,12 @@ class PublicLlmConfigTests(unittest.TestCase):
 
     def test_report4k_cli_has_no_direct_migration_or_profile_bypass(self):
         self.legacy_config(helper.DOTS_CONFIG.encode('ascii'))
-        for args in (['--migrate-report4k'], ['--coordinator-commit-report4k'],
-                     ['--coordinator-check-report4k'], ['--prepare', '--force']):
+        for args in (
+            ['--migrate-report4k'],
+            ['--coordinator-commit-report4k'],
+            ['--coordinator-check-report4k'],
+            ['--prepare', '--force'],
+        ):
             self.assertEqual(self.run_main(args)[0], 1)
         self.assertEqual((self.state / helper.CONFIG_NAME).read_text(), helper.DOTS_CONFIG)
         self.assertFalse((self.state / helper.REPORT4K_BACKUP).exists())
@@ -550,11 +648,26 @@ class PublicLlmConfigTests(unittest.TestCase):
     def test_hidden_confirmation_and_getpass_fallback(self):
         for values, expected in (([KEY, KEY], 0), ([KEY, KEY + "different"], 1)):
             stdout, stderr = io.StringIO(), io.StringIO()
-            with mock.patch.object(helper, "state_path", return_value=self.state), mock.patch.object(helper.sys, "argv", ["helper", "--set-key"]), mock.patch.object(helper.sys.stdin, "isatty", return_value=True), mock.patch.object(stderr, "isatty", return_value=True), mock.patch.object(helper.getpass, "getpass", side_effect=values), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            with (
+                mock.patch.object(helper, "state_path", return_value=self.state),
+                mock.patch.object(helper.sys, "argv", ["helper", "--set-key"]),
+                mock.patch.object(helper.sys.stdin, "isatty", return_value=True),
+                mock.patch.object(stderr, "isatty", return_value=True),
+                mock.patch.object(helper.getpass, "getpass", side_effect=values),
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(stderr),
+            ):
                 self.assertEqual(helper.main(), expected)
             self.assertNotIn(KEY, stdout.getvalue() + stderr.getvalue())
         (self.state / helper.KEY_NAME).unlink()
-        with mock.patch.object(helper, "state_path", return_value=self.state), mock.patch.object(helper.sys, "argv", ["helper", "--set-key"]), mock.patch.object(helper.sys.stdin, "isatty", return_value=True), mock.patch.object(helper.sys.stderr, "isatty", return_value=True), mock.patch.object(helper.getpass, "getpass", side_effect=helper.getpass.GetPassWarning()), contextlib.redirect_stderr(io.StringIO()):
+        with (
+            mock.patch.object(helper, "state_path", return_value=self.state),
+            mock.patch.object(helper.sys, "argv", ["helper", "--set-key"]),
+            mock.patch.object(helper.sys.stdin, "isatty", return_value=True),
+            mock.patch.object(helper.sys.stderr, "isatty", return_value=True),
+            mock.patch.object(helper.getpass, "getpass", side_effect=helper.getpass.GetPassWarning()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
             self.assertEqual(helper.main(), 1)
         self.assertFalse(helper.present(self.fd, helper.KEY_NAME))
 

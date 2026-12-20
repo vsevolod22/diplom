@@ -1,38 +1,93 @@
-import { Search, Star } from 'lucide-react';
-import { useRef } from 'react';
+import { ChevronLeft, ChevronRight, RefreshCw, Search, Star } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/shared/ui/actions/Button';
+import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import type { useRepositoryPicker } from '../useRepositoryPicker';
 
 type Props = {
   picker: ReturnType<typeof useRepositoryPicker>;
   disabled: boolean;
   onChange: (value: string) => void;
+  onRefresh: () => void;
+  onCommitEnter: () => void;
 };
 
-function description({ error, head, commit, results, page, name }: Props['picker'], invalid: boolean) {
-  if (error) return error;
-  if (invalid) return 'Укажите owner/repo, ссылку на репозиторий или коммит с полным SHA без параметров.';
-  if (head)
+function description({ draft, head, commit, results, page, name, loading }: Props['picker']) {
+  if (loading) {
+    return name ? 'Получаем последний коммит…' : 'Ищем на GitHub…';
+  }
+
+  if (head) {
     return (
       <>
-        Последний коммит основной ветки <strong>{head.branch}</strong>
+        {draft.headStale ? 'Сохранённый коммит ветки' : 'Последний коммит основной ветки'}{' '}
+        <strong>{head.branch}</strong>
       </>
     );
-  if (commit) return 'Выбран конкретный коммит.';
-  if (name) return 'Получаем последний коммит…';
-  if (results)
+  }
+
+  if (commit) {
+    return 'Выбран конкретный коммит.';
+  }
+
+  if (results?.incomplete) {
+    return `Поиск не завершён · страница ${page}`;
+  }
+
+  if (results) {
     return results.items.length
       ? `Результаты GitHub · страница ${page}`
       : 'Репозитории не найдены. Уточните название.';
-  if (page) return 'Ищем на GitHub…';
-  return 'Ищите по названию или вставьте ссылку. Для репозитория выберем последний коммит основной ветки.';
+  }
+
+  return null;
 }
 
-export function GitHubRepositoryPicker({ picker, disabled, onChange }: Props) {
+export function GitHubRepositoryPicker({ picker, disabled, onChange, onRefresh, onCommitEnter }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const { input, name, head, results, page, error, searchable, search, commit } = picker;
-  const invalid = input.length > 1 && !name && !commit && !searchable;
-  const loading = !!(name || page) && !error && !head && !results;
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const [attempted, setAttempted] = useState(false);
+  const { input, name, head, results, page, error, searchable, search, commit, loading } = picker;
+  const retryRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    retryRef.current = error && !disabled ? () => (name ? onRefresh() : search(error.page)) : null;
+
+    return () => {
+      retryRef.current = null;
+    };
+  });
+  useEffect(() => {
+    if (!error) {
+      return;
+    }
+
+    // A fast retry can fail before the previous toast finishes closing.
+    const id = toast.error(error.message, {
+      closeButton: true,
+      action: { label: 'Повторить', onClick: () => retryRef.current?.() },
+    });
+
+    return () => {
+      toast.dismiss(id);
+    };
+  }, [error]);
+  const query = input.trim();
+  const invalid = !name && !commit && !searchable && (attempted || query.length > 1);
+  const issue = !query
+    ? 'Укажите репозиторий или коммит.'
+    : query.length === 1
+      ? 'Для поиска введите хотя бы два символа.'
+      : 'Укажите owner/repo, ссылку на репозиторий или коммит с полным SHA без параметров.';
+
+  function runWithFocus(event: MouseEvent<HTMLButtonElement>, action: () => void) {
+    if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) {
+      statusRef.current?.focus();
+    }
+
+    action();
+  }
+
   return (
     <>
       <label htmlFor="github-commit-url">Репозиторий или коммит GitHub</label>
@@ -49,34 +104,70 @@ export function GitHubRepositoryPicker({ picker, disabled, onChange }: Props) {
           aria-invalid={invalid}
           placeholder="Название, owner/repo или ссылка"
           aria-describedby="github-url-help"
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            setAttempted(false);
+            onChange(event.target.value);
+          }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && searchable && !loading && !event.nativeEvent.isComposing) {
-              event.preventDefault();
+            if (event.key !== 'Enter') {
+              return;
+            }
+
+            event.preventDefault();
+
+            if (disabled || loading || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+              return;
+            }
+
+            if (searchable) {
               search(1);
+            } else if (error && !head) {
+              onRefresh();
+            } else if (commit) {
+              onCommitEnter();
+            } else {
+              setAttempted(true);
             }
           }}
         />
         {searchable && (
-          <Button type="button" variant="secondary" disabled={loading} onClick={() => search(1)}>
+          <GuardedButton disabled={disabled} aria-disabled={loading || undefined} onClick={() => search(1)}>
             <Search size={16} aria-hidden="true" /> Найти
+          </GuardedButton>
+        )}
+      </div>
+      <div className="github-picker__status">
+        <p id="github-url-help" ref={statusRef} role="status" tabIndex={-1} data-invalid={invalid}>
+          {invalid ? issue : description(picker)}
+        </p>
+        {name && !loading && head && (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={disabled}
+            onClick={(event) => runWithFocus(event, onRefresh)}
+          >
+            <RefreshCw size={16} aria-hidden="true" /> Обновить коммит
+          </Button>
+        )}
+        {results?.incomplete && !loading && (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={disabled}
+            onClick={(event) => runWithFocus(event, () => search(page))}
+          >
+            Повторить поиск
           </Button>
         )}
       </div>
-      <p id="github-url-help" role="status">
-        {description(picker, invalid)}
-      </p>
-      {name && !loading && (
-        <Button type="button" variant="secondary" disabled={disabled} onClick={() => onChange(input)}>
-          {error ? 'Повторить запрос' : 'Обновить коммит'}
-        </Button>
-      )}
       {results && (
         <div className="github-picker__results">
           {results.items.map((repo) => (
             <button
               type="button"
               key={repo.full_name}
+              disabled={disabled}
               onClick={() => {
                 onChange(repo.full_name);
                 inputRef.current?.focus();
@@ -91,13 +182,23 @@ export function GitHubRepositoryPicker({ picker, disabled, onChange }: Props) {
           ))}
           <div className="github-scans__actions">
             {page > 1 && (
-              <Button type="button" variant="secondary" onClick={() => search(page - 1)}>
-                Назад
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={disabled || loading}
+                onClick={(event) => runWithFocus(event, () => search(page - 1))}
+              >
+                <ChevronLeft size={16} aria-hidden="true" /> Назад
               </Button>
             )}
             {results.more && (
-              <Button type="button" variant="secondary" onClick={() => search(page + 1)}>
-                Далее
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={disabled || loading}
+                onClick={(event) => runWithFocus(event, () => search(page + 1))}
+              >
+                Далее <ChevronRight size={16} aria-hidden="true" />
               </Button>
             )}
           </div>

@@ -18,8 +18,9 @@ it('all passport variants use the actual inherited A1 dark/lime tokens without l
     'color: var(--passport-bg)',
     'color: var(--passport-ink)',
     'color: var(--passport-muted)',
-  ])
+  ]) {
     expect(scene).toContain(declaration);
+  }
   expect(scene).not.toMatch(/#e8e5ef|#252139|#f6f4fa|#5c536e|#71d7db|#fca58e|animation:|transition:/);
   expect(scene.match(/--passport-accent:/g)).toHaveLength(1);
 });

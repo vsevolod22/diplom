@@ -10,7 +10,10 @@ const text = readFileSync(new URL('task2-small-node-metadata.json', proof), 'utf
 const evidence = JSON.parse(text);
 
 test('two-candidate metadata allowance is exhausted without accepting an oversized layer', () => {
-  assert.deepEqual(evidence.candidates.map(c => c.tag), ['14.0.0-alpine3.11', '16.0.0-alpine3.13']);
+  assert.deepEqual(
+    evidence.candidates.map((c) => c.tag),
+    ['14.0.0-alpine3.11', '16.0.0-alpine3.13'],
+  );
   assert.equal(evidence.requests, 5);
   assert.ok(evidence.wireBytes > 0 && evidence.wireBytes <= 16_000_000);
   assert.ok(Date.parse(evidence.finishedAt) - Date.parse(evidence.startedAt) < 60_000);
@@ -29,8 +32,11 @@ test('both pinned candidates fit total but not per-layer cap; expansion remains 
     assert.match(c.digest, /^sha256:[a-f0-9]{64}$/);
     assert.match(c.config.digest, /^sha256:[a-f0-9]{64}$/);
     assert.ok(c.layers.length > 0 && c.layers.length <= 32);
-    assert.equal(Math.max(...c.layers.map(l => l.size)), largest[i]);
-    assert.equal(c.layers.reduce((sum, l) => sum + l.size, 0), totals[i]);
+    assert.equal(Math.max(...c.layers.map((l) => l.size)), largest[i]);
+    assert.equal(
+      c.layers.reduce((sum, l) => sum + l.size, 0),
+      totals[i],
+    );
     assert.equal(c.compressedBytes, totals[i]);
     assert.ok(totals[i] < 96 * 1024 ** 2);
     assert.ok(largest[i] > 32 * 1024 ** 2);
@@ -42,7 +48,9 @@ test('both pinned candidates fit total but not per-layer cap; expansion remains 
 test('earlier executed evidence is preserved and successor contains no credentials or report bodies', () => {
   const validation = JSON.parse(readFileSync(new URL('task2-qualification-validation.json', proof), 'utf8'));
   for (const name of ['task2-qualification-results.json', 'task2-npm-remote-candidate.json']) {
-    const hash = createHash('sha256').update(readFileSync(new URL(name, proof))).digest('hex');
+    const hash = createHash('sha256')
+      .update(readFileSync(new URL(name, proof)))
+      .digest('hex');
     assert.equal(hash, validation.hashes['server/deploy/proof/' + name]);
   }
   assert.ok(!/Bearer |ghp_[A-Za-z0-9]{36}|eyJ[A-Za-z0-9_-]+\.|BEGIN .*PRIVATE KEY/.test(text));

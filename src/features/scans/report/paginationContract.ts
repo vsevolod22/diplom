@@ -1,5 +1,6 @@
 export type PageDescription = {
   checked: boolean;
+  uncheckedStatus?: string;
   identity: string;
   rowIds: string[];
   rowFingerprint: string;

@@ -51,11 +51,14 @@ export class CallerJournal {
     this.lock = { path: lockPath, fd, inode: fstatSync(fd).ino };
     try {
       this.db = new Database(path, { fileMustExist: true, timeout: 1000 });
+
       if (
         this.db.pragma('application_id', { simple: true }) !== APP ||
         this.db.pragma('user_version', { simple: true }) !== 1
-      )
+      ) {
         throw new Error('RUNTIME_UNAVAILABLE');
+      }
+
       this.db.pragma('journal_mode=WAL');
       this.db.pragma('synchronous=FULL');
       this.db
@@ -77,23 +80,35 @@ export class CallerJournal {
     validateInvalidation(f);
     this.db
       .transaction(() => {
-        if (this.revoked(f)) return;
-        if ((this.db.prepare('SELECT count(*) n FROM revoked').get() as { n: number }).n >= 10000)
+        if (this.revoked(f)) {
+          return;
+        }
+
+        if ((this.db.prepare('SELECT count(*) n FROM revoked').get() as { n: number }).n >= 10000) {
           throw new Error('INDETERMINATE');
+        }
+
         this.db.prepare('INSERT INTO revoked VALUES(?)').run(fenceKey(f));
       })
       .immediate();
   }
   consume(i: LiveIntent, permit: unknown, now = Date.now()): void {
     validateLiveIntent(i);
-    if (!validDispatchPermit(i, this.key, permit) || i.expiresAt <= now || i.expiresAt - now > 300000)
+
+    if (!validDispatchPermit(i, this.key, permit) || i.expiresAt <= now || i.expiresAt - now > 300000) {
       throw new Error('NOT_AUTHORIZED');
+    }
+
     this.db
       .transaction(() => {
-        if (this.revoked(i) || this.db.prepare('SELECT 1 FROM attempts WHERE id=?').get(this.id(i)))
+        if (this.revoked(i) || this.db.prepare('SELECT 1 FROM attempts WHERE id=?').get(this.id(i))) {
           throw new Error('NOT_AUTHORIZED');
-        if ((this.db.prepare('SELECT count(*) n FROM attempts').get() as { n: number }).n >= 10000)
+        }
+
+        if ((this.db.prepare('SELECT count(*) n FROM attempts').get() as { n: number }).n >= 10000) {
           throw new Error('INDETERMINATE');
+        }
+
         try {
           this.db
             .prepare("INSERT INTO attempts VALUES(?,?,?,?,'consumed')")
@@ -127,7 +142,9 @@ export class CallerJournal {
   private releaseLock(): void {
     closeSync(this.lock.fd);
     try {
-      if (lstatSync(this.lock.path).ino === this.lock.inode) unlinkSync(this.lock.path);
+      if (lstatSync(this.lock.path).ino === this.lock.inode) {
+        unlinkSync(this.lock.path);
+      }
     } catch {
       // Best-effort inode-fenced cleanup; never unlink a replacement lock.
     }

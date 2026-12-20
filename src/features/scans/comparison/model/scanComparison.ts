@@ -1,9 +1,12 @@
-import { coverageLabel } from '@/features/scans/report/outcomeLabel';
-import { isSavedScan, pinnedTarget } from '@/features/saved-report/target';
 import type { Check, Dataset, SbomMetadata, SbomRow, VulnMetadata } from '@/features/saved-report';
+import { isSavedScan, pinnedTarget } from '@/features/saved-report/target';
+import { coverageLabel } from '@/features/scans/report/outcomeLabel';
 import { isCveId } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import type { ScanStatus, VulnFinding } from '@/shared/api/scans/scanTransport';
+import { diffRows, type RowComparison } from './diffRows';
 import type { SavedSeverityEvidence } from './scanSeverityEvidence';
+
+export type { AmbiguousRow, OneSidedRow, PairedRow } from './diffRows';
 
 export type VulnRow = Pick<
   VulnFinding,
@@ -15,7 +18,32 @@ export type ScanSnapshot = {
   vuln?: Dataset<VulnMetadata, VulnRow>;
   sbom?: Dataset<SbomMetadata, SbomRow>;
   invalidReports: Check[];
+  unavailableReports?: Check[];
 };
+
+function readFailure(a: ScanSnapshot, b: ScanSnapshot, check: Check) {
+  const sides = [];
+
+  if (a.unavailableReports?.includes(check)) {
+    sides.push('A');
+  }
+
+  if (b.unavailableReports?.includes(check)) {
+    sides.push('B');
+  }
+
+  if (sides.length === 0) {
+    return null;
+  }
+
+  if (check === 'sbom') {
+    const images = sides.length === 2 ? 'образов A и B' : `образа ${sides[0]}`;
+
+    return `Не загрузились пакеты ${images}.`;
+  }
+
+  return `${sides.join(' и ')}: не удалось загрузить список уязвимостей. Повторите сравнение кнопкой «Сравнить».`;
+}
 
 export function comparisonReportGap(a: ScanSnapshot, b: ScanSnapshot, check: Check): string | null {
   for (const [side, snapshot] of [
@@ -23,34 +51,43 @@ export function comparisonReportGap(a: ScanSnapshot, b: ScanSnapshot, check: Che
     ['B', b],
   ] as const) {
     const coverage = snapshot.status.perCheck?.[check];
+
     if (coverage?.outcome !== 'checked') {
-      return `${side}: ${!coverage && snapshot.status.checks && !snapshot.status.checks.includes(check) ? 'Категория не запрашивалась' : coverageLabel(coverage)}.`;
+      const notRequested = !coverage && snapshot.status.checks?.includes(check) === false;
+      const reason = notRequested ? 'Категория не запрашивалась' : coverageLabel(coverage);
+
+      return `${side}: ${reason}.`;
     }
+
     // Older coverage projections can carry a failure reason or error even with a checked outcome.
     if (coverage.reason !== undefined || coverage.errorCode != null) {
       return `${side}: статус «проверено» противоречит сохранённой причине или коду ошибки.`;
     }
+
     if (!coverage.scannerVersion || !coverage.checksVersion) {
       return `${side}: не сохранена версия сканера или набора проверок и нормализации.`;
     }
+
     const report = snapshot[check];
+
     if (!report || snapshot.invalidReports.includes(check)) {
       return `${side}: не удалось подтвердить полный отчёт.`;
     }
+
     // The reader validates pagination; here verify that the projected rows still match both totals.
     // CVE's total includes TEMP/DLA; SBOM's total counts component rows, not distinct package names.
     const [statusCount, reportCount] =
       check === 'vuln'
         ? [coverage.findingCount, snapshot.vuln?.metadata.findingCount]
         : [coverage.componentCount, snapshot.sbom?.metadata.componentCount];
-    if (
-      report.rows.length !== statusCount ||
-      report.rows.length !== reportCount ||
-      (check === 'sbom' && reportCount === 0)
-    ) {
+    const countsMatch = report.rows.length === statusCount && report.rows.length === reportCount;
+    const emptyInventory = check === 'sbom' && reportCount === 0;
+
+    if (!countsMatch || emptyInventory) {
       return `${side}: число строк не соответствует полному отчёту.`;
     }
   }
+
   return null;
 }
 
@@ -58,22 +95,39 @@ export function comparisonReportGap(a: ScanSnapshot, b: ScanSnapshot, check: Che
 function commonReason(a: ScanSnapshot, b: ScanSnapshot, check: Check): string | null {
   const targetA = pinnedTarget(a.status);
   const targetB = pinnedTarget(b.status);
-  if (!targetA || !targetB) return 'Не подтверждена закреплённая цель одной из проверок.';
-  if (targetA.repository !== targetB.repository) return 'Проверки относятся к разным репозиториям.';
-  if (targetA.platform !== targetB.platform) return 'Платформы сборок различаются.';
-  if (!isSavedScan(a.status) || !isSavedScan(b.status)) return 'Одна из проверок ещё не завершена.';
+
+  if (!targetA || !targetB) {
+    return 'Не подтверждена закреплённая цель одной из проверок.';
+  }
+
+  if (targetA.repository !== targetB.repository) {
+    return 'Проверки относятся к разным репозиториям.';
+  }
+
+  if (targetA.platform !== targetB.platform) {
+    return 'Платформы сборок различаются.';
+  }
+
+  if (!isSavedScan(a.status) || !isSavedScan(b.status)) {
+    return 'Одна из проверок ещё не завершена.';
+  }
+
   const gap = comparisonReportGap(a, b, check);
-  if (gap) return gap;
+
+  if (gap) {
+    return gap;
+  }
 
   const left = a.status.perCheck?.[check];
   const right = b.status.perCheck?.[check];
-  if (
-    a.status.profile !== b.status.profile ||
-    left?.scannerVersion !== right?.scannerVersion ||
-    left?.checksVersion !== right?.checksVersion
-  ) {
+  const sameProfile = a.status.profile === b.status.profile;
+  const sameVersions =
+    left?.scannerVersion === right?.scannerVersion && left?.checksVersion === right?.checksVersion;
+
+  if (!sameProfile || !sameVersions) {
     return 'Различаются профиль, версия сканера или набор проверок и нормализации.';
   }
+
   return null;
 }
 
@@ -87,111 +141,125 @@ const dbRelease = (db: NonNullable<VulnMetadata['db']>) =>
     db.dbSha256,
   ]);
 
+function sameCveContract(a: VulnMetadata, b: VulnMetadata): boolean {
+  if (!('resultContractVersion' in a) || !('resultContractVersion' in b)) {
+    return false;
+  }
+
+  if (a.resultContractVersion !== b.resultContractVersion) {
+    return false;
+  }
+
+  return a.dbPolicy.version === b.dbPolicy.version && a.dbPolicy.policy === b.dbPolicy.policy;
+}
+
 function cveReason(a: VulnMetadata, b: VulnMetadata, reassessment: boolean) {
-  if (!a.db || !b.db) return 'Не сохранена идентичность базы CVE для одной из проверок.';
+  if (!a.db || !b.db) {
+    return 'Не сохранена идентичность базы CVE для одной из проверок.';
+  }
+
   const sameRelease = dbRelease(a.db) === dbRelease(b.db);
-  if (a.db.manifestDigest === b.db.manifestDigest && !sameRelease) {
+  const sameManifest = a.db.manifestDigest === b.db.manifestDigest;
+
+  if (sameManifest && !sameRelease) {
     return 'При одинаковом digest релиза хеши базы CVE различаются.';
   }
-  if (reassessment && sameRelease) return 'В обоих отчётах использован один релиз базы CVE.';
-  if (!reassessment && !sameRelease) return 'Проверки использовали разные релизы базы CVE.';
-  if (
-    !('resultContractVersion' in a) ||
-    !('resultContractVersion' in b) ||
-    a.resultContractVersion !== b.resultContractVersion ||
-    a.dbPolicy.version !== b.dbPolicy.version ||
-    a.dbPolicy.policy !== b.dbPolicy.policy
-  ) {
+
+  if (reassessment && sameRelease) {
+    return 'В обоих отчётах использован один релиз базы CVE.';
+  }
+
+  if (!reassessment && !sameRelease) {
+    return 'Проверки использовали разные релизы базы CVE.';
+  }
+
+  if (!sameCveContract(a, b)) {
     return 'Не совпадает или не сохранена версия контракта CVE и политики базы.';
   }
+
   for (const [side, report] of [
     ['A', a],
     ['B', b],
   ] as const) {
-    if (report.os?.outcome !== 'checked')
+    if (report.os?.outcome !== 'checked') {
       return `${side}: охват ОС не подтверждён (${coverageLabel(report.os)}).`;
-    if (report.node?.outcome !== 'checked')
+    }
+
+    if (report.node?.outcome !== 'checked') {
       return `${side}: охват Node.js не подтверждён (${coverageLabel(report.node)}).`;
+    }
   }
+
   return null;
 }
 
-const ascii = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-export type PairedRow<T> = { key: string; before: T; after: T };
-export type OneSidedRow<T> = { key: string; row: T };
-export type AmbiguousRow<T> = { key: string; before: T[]; after: T[] };
-function diff<T>(
-  a: readonly T[],
-  b: readonly T[],
-  keyOf: (row: T) => string,
-  fields: (row: T) => string,
-  evidenceId?: (row: T) => string,
-) {
-  const groups = new Map<string, AmbiguousRow<T>>();
-  const add = (rows: readonly T[], side: 'before' | 'after') => {
-    for (const row of rows) {
-      const key = keyOf(row);
-      let group = groups.get(key);
-      if (!group) {
-        group = { key, before: [], after: [] };
-        groups.set(key, group);
-      }
-      group[side].push(row);
-    }
-  };
-  add(a, 'before');
-  add(b, 'after');
+// A finding ID locates evidence within one scan, so it only breaks ties.
+const cveComparison: RowComparison<VulnRow> = {
+  key: (row) => JSON.stringify([row.cveId, row.ecosystem, row.packageName]),
+  value: (row) => JSON.stringify([row.installedVersion, row.severity]),
+  evidenceId: (row) => row.findingId,
+};
 
-  const added: OneSidedRow<T>[] = [];
-  const removed: OneSidedRow<T>[] = [];
-  const changed: PairedRow<T>[] = [];
-  const unchanged: PairedRow<T>[] = [];
-  const ambiguous: AmbiguousRow<T>[] = [];
-  for (const group of [...groups.values()].sort((left, right) => ascii(left.key, right.key))) {
-    const { key, before, after } = group;
-    if (before.length > 1 || after.length > 1) {
-      const order = (left: T, right: T) =>
-        ascii(fields(left), fields(right)) || (evidenceId ? ascii(evidenceId(left), evidenceId(right)) : 0);
-      ambiguous.push({ key, before: before.sort(order), after: after.sort(order) });
-    } else if (!before.length) added.push({ key, row: after[0] });
-    else if (!after.length) removed.push({ key, row: before[0] });
-    else
-      (fields(before[0]) === fields(after[0]) ? unchanged : changed).push({
-        key,
-        before: before[0],
-        after: after[0],
-      });
-  }
-  return { added, removed, changed, unchanged, ambiguous };
-}
+const inventoryComparison: RowComparison<SbomRow> = {
+  key: (row) => JSON.stringify([row.ecosystem, row.name]),
+  value: (row) => row.version,
+};
 
-function comparisonCveReason(a: ScanSnapshot, b: ScanSnapshot, reassessment: boolean) {
+function comparableCveReports(a: ScanSnapshot, b: ScanSnapshot, reassessment: boolean) {
   const reason = commonReason(a, b, 'vuln');
-  if (reason || !a.vuln || !b.vuln) return reason ?? 'Нет данных CVE.';
-  if (reassessment && a.status.digest !== b.status.digest)
-    return 'Для переоценки нужен один и тот же digest сборки.';
-  return cveReason(a.vuln.metadata, b.vuln.metadata, reassessment);
+
+  if (reason) {
+    return { reason };
+  }
+
+  if (!a.vuln || !b.vuln) {
+    return { reason: 'Нет данных CVE.' };
+  }
+
+  const differentBuilds = a.status.digest !== b.status.digest;
+
+  if (reassessment && differentBuilds) {
+    return { reason: 'Для переоценки нужен один и тот же digest сборки.' };
+  }
+
+  const mismatch = cveReason(a.vuln.metadata, b.vuln.metadata, reassessment);
+
+  if (mismatch) {
+    return { reason: mismatch };
+  }
+
+  return { before: a.vuln.rows, after: b.vuln.rows };
 }
 
 export function canReassessCve(a: ScanSnapshot, b: ScanSnapshot) {
-  return comparisonCveReason(a, b, true) === null;
+  return comparableCveReports(a, b, true).reason === undefined;
 }
 
-// One-image finding IDs locate source evidence, not the package across two reports.
+function selectCveRows(rows: readonly VulnRow[]) {
+  const selected = rows.filter((row) => isCveId(row.cveId));
+
+  return { rows: selected, excluded: rows.length - selected.length };
+}
+
 function compareCveRows(a: ScanSnapshot, b: ScanSnapshot, reassessment: boolean) {
-  const reason = comparisonCveReason(a, b, reassessment);
-  if (reason || !a.vuln || !b.vuln) return { reason: reason ?? 'Нет данных CVE.' };
-  const before = a.vuln.rows.filter((row) => isCveId(row.cveId));
-  const after = b.vuln.rows.filter((row) => isCveId(row.cveId));
+  const failure = readFailure(a, b, 'vuln');
+
+  if (failure) {
+    return { reason: failure, unavailable: true };
+  }
+
+  const reports = comparableCveReports(a, b, reassessment);
+
+  if (reports.reason !== undefined) {
+    return { reason: reports.reason };
+  }
+
+  const before = selectCveRows(reports.before);
+  const after = selectCveRows(reports.after);
+
   return {
-    delta: diff(
-      before,
-      after,
-      (row) => JSON.stringify([row.cveId, row.ecosystem, row.packageName]),
-      (row) => JSON.stringify([row.installedVersion, row.severity]),
-      (row) => row.findingId,
-    ),
-    excluded: [a.vuln.rows.length - before.length, b.vuln.rows.length - after.length] as const,
+    delta: diffRows(before.rows, after.rows, cveComparison),
+    excluded: [before.excluded, after.excluded] as const,
   };
 }
 
@@ -204,14 +272,21 @@ export function compareCveReassessment(a: ScanSnapshot, b: ScanSnapshot) {
 }
 
 export function compareInventories(a: ScanSnapshot, b: ScanSnapshot) {
+  const failure = readFailure(a, b, 'sbom');
+
+  if (failure) {
+    return { reason: failure, unavailable: true };
+  }
+
   const reason = commonReason(a, b, 'sbom');
-  if (reason || !a.sbom || !b.sbom) return { reason: reason ?? 'Нет данных SBOM.' };
-  return {
-    delta: diff(
-      a.sbom.rows,
-      b.sbom.rows,
-      (row) => JSON.stringify([row.ecosystem, row.name]),
-      (row) => row.version,
-    ),
-  };
+
+  if (reason) {
+    return { reason };
+  }
+
+  if (!a.sbom || !b.sbom) {
+    return { reason: 'Нет данных SBOM.' };
+  }
+
+  return { delta: diffRows(a.sbom.rows, b.sbom.rows, inventoryComparison) };
 }

@@ -6,7 +6,7 @@ const baseURL = 'http://127.0.0.1:4186';
 export default defineConfig({
   testDir: '.',
   testMatch: 'scan-scene-task-28.spec.ts',
-    outputDir: '../docs/scan-scene-task-28-screens/playwright-results',
+  outputDir: '../docs/scan-scene-task-28-screens/playwright-results',
   workers: 1,
   use: { baseURL, browserName: 'chromium', storageState: acceptedSiteAgreement(baseURL) },
   webServer: {

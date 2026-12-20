@@ -54,13 +54,17 @@ function paidConsent(): OpenAiSummaryConsent {
     },
   };
 }
+
 function consentContext(consent: OpenAiSummaryConsent) {
   return { enabled: true, policyVersion: consent.policyVersion, disclosure: consent.disclosure };
 }
+
 function loadPaidConsent(origin: 'save' | 'parsed-storage', consent: OpenAiSummaryConsent) {
   const preferences = { language: 'original', autoSummary: true, openAiSummaryConsent: consent } as const;
-  if (origin === 'save') expect(saveReportPreferences(preferences)).toBe(true);
-  else
+
+  if (origin === 'save') {
+    expect(saveReportPreferences(preferences)).toBe(true);
+  } else {
     localStorage.setItem(
       key('owner-a'),
       JSON.stringify({
@@ -69,6 +73,8 @@ function loadPaidConsent(origin: 'save' | 'parsed-storage', consent: OpenAiSumma
         ...preferences,
       }),
     );
+  }
+
   return readReportPreferences();
 }
 
@@ -79,7 +85,11 @@ describe.each(['save', 'parsed-storage'] as const)('nested paid consent from %s'
       const original = paidConsent();
       const accepted = loadPaidConsent(origin, original);
       const nested = accepted.openAiSummaryConsent;
-      if (!nested) throw new Error('Expected parsed paid grant');
+
+      if (!nested) {
+        throw new Error('Expected parsed paid grant');
+      }
+
       const before = JSON.stringify(accepted);
       const stored = localStorage.getItem(key('owner-a'));
       const base = paidConsent();
@@ -126,8 +136,9 @@ describe.each(['save', 'parsed-storage'] as const)('nested paid consent from %s'
       expect(localStorage.getItem(key('owner-a'))).toBe(stored);
       expect(save).not.toHaveBeenCalled();
       expect(writes.every((result) => result === false)).toBe(true);
-      for (const value of [accepted, nested, nested.disclosure, nested.disclosure.estimatedPrice])
+      for (const value of [accepted, nested, nested.disclosure, nested.disclosure.estimatedPrice]) {
         expect(Object.isFrozen(value)).toBe(true);
+      }
     },
   );
 
@@ -136,7 +147,11 @@ describe.each(['save', 'parsed-storage'] as const)('nested paid consent from %s'
     const original = paidConsent();
     const accepted = loadPaidConsent(origin, supplied);
     const nested = accepted.openAiSummaryConsent;
-    if (!nested) throw new Error('Expected parsed paid grant');
+
+    if (!nested) {
+      throw new Error('Expected parsed paid grant');
+    }
+
     expect(nested).not.toBe(supplied);
     expect(nested.disclosure).not.toBe(supplied.disclosure);
     expect(nested.disclosure.estimatedPrice).not.toBe(supplied.disclosure.estimatedPrice);
@@ -275,7 +290,7 @@ describe('owner-scoped report automation preferences', () => {
     JSON.stringify({ ...record, automationRevision: 'report-automation-v0' }),
     JSON.stringify({ ...record, automationRevision: 'report-automation-v2' }),
     JSON.stringify({ ...record, automationRevision: 'report-automation-v2-nvidia-no-training' }),
-        JSON.stringify({ ...record, automationRevision: 'report-automation-v3-dots-no-training' }),
+    JSON.stringify({ ...record, automationRevision: 'report-automation-v3-dots-no-training' }),
     JSON.stringify({ ...record, language: 'en' }),
     JSON.stringify({ ...record, autoSummary: 'true' }),
     JSON.stringify({ language: 'ru', autoSummary: true }),

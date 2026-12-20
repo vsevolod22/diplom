@@ -47,6 +47,7 @@ function mount(kind: 'sbom' | 'secret') {
       />
     ),
   );
+
   return onChange;
 }
 
@@ -55,6 +56,7 @@ async function open(kind: 'sbom' | 'secret') {
   await user.click(
     screen.getByText(`Фильтры и сортировка · ${kind === 'sbom' ? 'Пакеты' : 'Возможные секреты'}`),
   );
+
   return user;
 }
 
@@ -67,8 +69,13 @@ describe.each(scenarios)('$kind filter validation through native interactions', 
       const input = screen.getByRole(scenario.role, { name: scenario.field });
       await user.clear(input);
       await user.type(input, scenario.invalid);
-      if (method === 'click') await user.click(screen.getByRole('button', { name: scenario.submit }));
-      else await user.keyboard('{Enter}');
+
+      if (method === 'click') {
+        await user.click(screen.getByRole('button', { name: scenario.submit }));
+      } else {
+        await user.keyboard('{Enter}');
+      }
+
       const error = await screen.findByRole('alert');
       expect(error).toHaveTextContent(/буквы|латин/);
       expect(error).toHaveTextContent(scenario.kind === 'sbom' ? /128/ : /80/);

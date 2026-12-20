@@ -1,3 +1,4 @@
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { isActiveScanState } from '@/features/scan-status/state';
 import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
@@ -11,22 +12,66 @@ export function isWatchScanId(value: unknown): value is string {
 const storageKey = (owner: string) => `diplom:sbom-watch:v1:${owner}`;
 
 function decodeIds(raw: string | null): string[] {
-  if (!raw || raw.length > 1024) return [];
+  if (!raw || raw.length > 1024) {
+    return [];
+  }
+
   try {
     const value: unknown = JSON.parse(raw);
+
     return Array.isArray(value) ? [...new Set(value.filter(isWatchScanId))].slice(0, SBOM_WATCH_LIMIT) : [];
   } catch {
     return [];
   }
 }
 
-export function readSbomWatch(owner: string): string[] | null {
-  if (!owner) return [];
+const watchChanged = 'oci-vision:sbom-watch';
+
+function watchSnapshot(owner: string) {
+  if (!owner) {
+    return '';
+  }
+
   try {
-    return decodeIds(window.localStorage.getItem(storageKey(owner)));
+    return window.localStorage.getItem(storageKey(owner)) ?? '';
   } catch {
     return null;
   }
+}
+
+export function readSbomWatch(owner: string): string[] | null {
+  const raw = watchSnapshot(owner);
+
+  return raw === null ? null : decodeIds(raw);
+}
+
+export function useSbomWatch(owner: string) {
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const changed = (event: StorageEvent) => {
+        if (event.key === null || event.key === storageKey(owner)) {
+          notify();
+        }
+      };
+      window.addEventListener('storage', changed);
+      window.addEventListener(watchChanged, notify);
+      window.addEventListener('focus', notify);
+
+      return () => {
+        window.removeEventListener('storage', changed);
+        window.removeEventListener(watchChanged, notify);
+        window.removeEventListener('focus', notify);
+      };
+    },
+    [owner],
+  );
+  const raw = useSyncExternalStore(
+    subscribe,
+    () => watchSnapshot(owner),
+    () => '',
+  );
+
+  return useMemo(() => (raw === null ? null : decodeIds(raw)), [raw]);
 }
 
 export function setSbomWatch(
@@ -34,15 +79,30 @@ export function setSbomWatch(
   scanId: string,
   marked: boolean,
 ): 'saved' | 'full' | 'unavailable' {
-  if (!owner || !isWatchScanId(scanId)) return 'unavailable';
+  if (!owner || !isWatchScanId(scanId)) {
+    return 'unavailable';
+  }
+
   const ids = readSbomWatch(owner);
-  if (!ids) return 'unavailable';
-  if (marked && !ids.includes(scanId) && ids.length >= SBOM_WATCH_LIMIT) return 'full';
+
+  if (!ids) {
+    return 'unavailable';
+  }
+
+  if (marked && !ids.includes(scanId) && ids.length >= SBOM_WATCH_LIMIT) {
+    return 'full';
+  }
 
   const next = marked ? [...new Set([scanId, ...ids])] : ids.filter((id) => id !== scanId);
   try {
-    if (next.length > 0) window.localStorage.setItem(storageKey(owner), JSON.stringify(next));
-    else window.localStorage.removeItem(storageKey(owner));
+    if (next.length > 0) {
+      window.localStorage.setItem(storageKey(owner), JSON.stringify(next));
+    } else {
+      window.localStorage.removeItem(storageKey(owner));
+    }
+
+    window.dispatchEvent(new Event(watchChanged));
+
     return 'saved';
   } catch {
     return 'unavailable';
@@ -53,16 +113,26 @@ export type SbomWatchStatus = 'waiting' | 'ready' | 'not-produced' | 'unknown';
 
 export function sbomWatchStatus(status: ScanStatus): SbomWatchStatus {
   const entry = scanCheckSnapshot(status).entries.find(({ check }) => check === 'sbom');
-  if (!entry) return 'unknown';
+
+  if (!entry) {
+    return 'unknown';
+  }
+
   // Active progress can confirm a checkpoint, but cannot prove report publication.
-  if (isActiveScanState(status.state))
+  if (isActiveScanState(status.state)) {
     return 'waiting';
-  if (entry.result) return entry.outcome === 'checked' ? 'ready' : 'not-produced';
+  }
+
+  if (entry.result) {
+    return entry.outcome === 'checked' ? 'ready' : 'not-produced';
+  }
+
   if (
     entry.outcome === null &&
     (status.perCheck?.sbom === null || status.state === 'failed' || status.state === 'cancelled')
   ) {
     return 'not-produced';
   }
+
   return 'unknown';
 }

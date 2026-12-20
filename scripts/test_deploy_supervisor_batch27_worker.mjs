@@ -5,7 +5,10 @@ try {
   const lease = requireDeploySupervisor(root);
   lease.verify();
   console.log(JSON.stringify({ ready: true, pid: process.pid, identity: lease.identity }));
-  if (mode === 'hold') setTimeout(() => process.exit(0), 12000);
+
+  if (mode === 'hold') {
+    setTimeout(() => process.exit(0), 12000);
+  }
 } catch {
   console.log(JSON.stringify({ ready: false, pid: process.pid }));
   process.exitCode = 23;

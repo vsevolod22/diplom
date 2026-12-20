@@ -13,8 +13,24 @@ import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSessio
 import { saveReportPreferences } from '@/shared/api/preferences/reportPreferences';
 import { createChatClient, type ChatClient } from '@/shared/api/scans/llmChatClient';
 import { usageSchema } from '@/shared/api/scans/llmUsageClient';
-import { MODULEAPI_COST_BASIS, MODULEAPI_MODEL, moduleApiDisclosureSchema } from '@/shared/api/scans/llmPublicContract';
-import { binding, chatApi, context, history, json, reply, source, sourceTransport, status, turnId, usage } from '../llmChatFixtures';
+import {
+  MODULEAPI_COST_BASIS,
+  MODULEAPI_MODEL,
+  moduleApiDisclosureSchema,
+} from '@/shared/api/scans/llmPublicContract';
+import {
+  binding,
+  chatApi,
+  context,
+  history,
+  json,
+  reply,
+  source,
+  sourceTransport,
+  status,
+  turnId,
+  usage,
+} from '../llmChatFixtures';
 import { findErrorToast, mountAiToasts, queryErrorToast } from '../aiToasts';
 import { lifetimeContext, lifetimeUsage } from '../lifetimeBudgetFixtures';
 
@@ -25,39 +41,82 @@ beforeEach(() => {
   transitionScanSession('parity-owner', new QueryClient(), true);
   saveReportPreferences({ language: 'ru', autoSummary: false });
   let id = 20;
-  vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `00000000-0000-4000-8000-${String(id++).padStart(12, '0')}`);
-  vi.stubGlobal('fetch', vi.fn(() => { throw new Error('No network in chat characterization'); }));
+  vi.spyOn(crypto, 'randomUUID').mockImplementation(
+    () => `00000000-0000-4000-8000-${String(id++).padStart(12, '0')}`,
+  );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => {
+      throw new Error('No network in chat characterization');
+    }),
+  );
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+
   return { promise, resolve };
 }
+
 async function settled() {
-  await waitFor(() => expect(document.getElementById('scan-report-chat')).toHaveAttribute('aria-busy', 'false'));
+  await waitFor(() =>
+    expect(document.getElementById('scan-report-chat')).toHaveAttribute('aria-busy', 'false'),
+  );
   await waitFor(() => expect(document.querySelector('[aria-label="Вопрос чату"]')).not.toBeNull());
 }
-function setup(options: { widget?: boolean; intercept?: typeof fetch; historical?: boolean; failed?: boolean } = {}) {
+
+function setup(
+  options: { widget?: boolean; intercept?: typeof fetch; historical?: boolean; failed?: boolean } = {},
+) {
   const api = chatApi();
+
   if (options.historical || options.failed) {
     const report = options.historical ? { ...binding, reportVersion: 'd'.repeat(64) } : binding;
-    api.head = { ...history, turns: [{ id: turnId, mutationId: turnId,
-      question: 'Что проверить?', report, createdAt: 0,
-      ...(options.failed ? { state: 'failed' as const } : { state: 'completed' as const,
-        reply: { ...reply, ...report, sources: reply.sources.map(source => ({ ...source, ...report })) } }),
-    }] };
+    api.head = {
+      ...history,
+      turns: [
+        {
+          id: turnId,
+          mutationId: turnId,
+          question: 'Что проверить?',
+          report,
+          createdAt: 0,
+          ...(options.failed
+            ? { state: 'failed' as const }
+            : {
+                state: 'completed' as const,
+                reply: {
+                  ...reply,
+                  ...report,
+                  sources: reply.sources.map((source) => ({ ...source, ...report })),
+                },
+              }),
+        },
+      ],
+    };
   }
+
   const trace: string[] = [];
   const fetcher: typeof fetch = async (input, init) => {
     trace.push(`${init?.method ?? 'GET'} ${String(input)}`);
+
     return options.intercept ? options.intercept(input, init) : api.fetcher(input, init);
   };
   const transport = sourceTransport();
   const results = transport.results;
-  transport.results = async (...args) => { trace.push(`SOURCES ${args[0]} ${args[1] ?? '<first>'}`); return results(...args); };
+  transport.results = async (...args) => {
+    trace.push(`SOURCES ${args[0]} ${args[1] ?? '<first>'}`);
+
+    return results(...args);
+  };
   const client = createChatClient(scanSession(), fetcher);
   const navigate = vi.fn(() => true);
   const Component = options.widget ? ScanChatWidget : ScanChatPanel;
@@ -66,13 +125,21 @@ function setup(options: { widget?: boolean; intercept?: typeof fetch; historical
       <Component status={status} transport={transport} client={client} onNavigateSource={navigate} />
     </MemoryRouter>,
   );
+
   return { api, trace, transport, client, navigate, view };
 }
 
 it('preloads behind a hidden widget, then retains the draft and focus across minimize/reopen without requests', async () => {
   const gate = deferred<void>();
   const api = chatApi();
-  const fixture = setup({ widget: true, intercept: async (...args) => { await gate.promise; return api.fetcher(...args); } });
+  const fixture = setup({
+    widget: true,
+    intercept: async (...args) => {
+      await gate.promise;
+
+      return api.fetcher(...args);
+    },
+  });
   const launcher = screen.getByRole('button', { name: 'Открыть чат по отчёту' });
   const widget = document.getElementById(launcher.getAttribute('aria-controls')!)!;
   const panel = within(widget).getByLabelText('Чат по отчёту');
@@ -83,7 +150,7 @@ it('preloads behind a hidden widget, then retains the draft and focus across min
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(panel).toHaveAttribute('aria-busy', 'true');
   expect(panel.querySelector('.scan-chat-skeleton')).toHaveAttribute('aria-hidden', 'true');
-  expect(within(panel).getByRole('button', { hidden: true, name: 'Отправить вопрос' })).toBeDisabled();
+  expect(await within(panel).findByRole('button', { hidden: true, name: 'Отправить вопрос' })).toBeDisabled();
   expect(fixture.trace).toHaveLength(1);
 
   await act(async () => gate.resolve());
@@ -130,27 +197,26 @@ it('characterizes UTF-8, one explicit send, source navigation and privacy-only d
   await settled();
   const editor = screen.getByRole('textbox', { name: 'Вопрос чату' });
   const send = screen.getByRole('button', { name: 'Отправить вопрос' });
-  const count = document.getElementById('scan-chat-input-count');
   const feedback = document.getElementById('scan-chat-input-error');
-  expect(count).toHaveAttribute('hidden');
+  expect(document.getElementById('scan-chat-input-count')).toBeNull();
   fireEvent.change(editor, { target: { value: 'я '.repeat(683) } });
   expect(editor).toHaveAttribute('aria-invalid', 'true');
   expect(send).toBeDisabled();
-  expect(count).toBeVisible();
-  expect(count).toHaveTextContent('2049 / 2048 байт UTF-8');
+  expect(screen.queryByText(/В вопросе:/)).toBeNull();
   expect(feedback).toHaveAttribute('aria-live', 'polite');
-  expect(feedback).toHaveTextContent(/Сократите его минимум на 1 байт/);
-  expect(editor).toHaveAccessibleDescription(/2049 \/ 2048 байт UTF-8.*Текст слишком длинный/);
+  expect(feedback).toHaveTextContent('Уберите 1 символ с конца.');
+  expect(editor).toHaveAccessibleDescription(/Текст слишком длинный/);
   expect(send).toHaveAccessibleDescription(/Текст слишком длинный/);
 
   const markdown = '**Проверить** образ\n\n- Пересобрать';
   fireEvent.change(editor, { target: { value: markdown } });
   expect(editor).toHaveAttribute('aria-invalid', 'false');
   expect(feedback).toBeEmptyDOMElement();
-  expect(count).toHaveAttribute('hidden');
+  expect(screen.queryByText(/В вопросе:/)).toBeNull();
   expect(send).toBeEnabled();
-  expect(editor).toHaveAccessibleDescription(/Shift\+Enter — новая строка.*Отправка в OpenRouter · \$0/);
-  expect(fixture.api.requests.every(request => request.init.method === 'GET')).toBe(true);
+  expect(editor).toHaveAccessibleDescription(/Shift\+Enter — новая строка/);
+  expect(editor).not.toHaveAccessibleDescription(/OpenRouter|согласие|\$0/);
+  expect(fixture.api.requests.every((request) => request.init.method === 'GET')).toBe(true);
   fireEvent.click(send);
   await settled();
   expect(await screen.findByText(/исходную находку/)).toBeVisible();
@@ -178,13 +244,13 @@ it('characterizes UTF-8, one explicit send, source navigation and privacy-only d
   trigger.focus();
   await user.keyboard('{Enter}');
   const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
-  expect(dialog).toHaveAccessibleDescription('Покрытие отчёта, история и условия чата.');
+  expect(dialog).toHaveAccessibleDescription('Покрытие отчёта и история чата.');
   expect(dialog).toHaveTextContent(context.policyVersion!);
   expect(dialog).toHaveTextContent(binding.reportVersion);
   expect(dialog).toHaveTextContent(/История хранится на сервере.*без автоматического срока удаления/);
   expect(dialog).toHaveTextContent(context.disclosure!.provider);
   expect(dialog).not.toHaveTextContent(/Последний ответ|100\/10|стоимост|токен|бюджет|счётчики/i);
-  expect(within(dialog).getByRole('link', { name: 'Лимиты ИИ — в аккаунте' })).toHaveAttribute('href', '/account#account-ai-limits');
+  expect(within(dialog).queryByRole('link', { name: /Лимиты ИИ/ })).toBeNull();
   await user.keyboard('{Escape}');
   expect(dialog).not.toBeInTheDocument();
   expect(trigger).toHaveFocus();
@@ -196,9 +262,14 @@ it('characterizes UTF-8, one explicit send, source navigation and privacy-only d
   expect(screen.queryByRole('button', { name: 'Сохранить решение' })).not.toBeInTheDocument();
   expect(fixture.api.head.decisions).toEqual([]);
   expect(fixture.trace).toEqual(reads);
-  expect(fixture.api.requests.filter(request => request.init.method === 'POST').map(request => ({
-    path: request.path, body: JSON.parse(String(request.init.body)),
-  }))).toMatchInlineSnapshot(`
+  expect(
+    fixture.api.requests
+      .filter((request) => request.init.method === 'POST')
+      .map((request) => ({
+        path: request.path,
+        body: JSON.parse(String(request.init.body)),
+      })),
+  ).toMatchInlineSnapshot(`
     [
       {
         "body": {
@@ -240,14 +311,17 @@ it('characterizes UTF-8, one explicit send, source navigation and privacy-only d
 it('characterizes failed initial read and explicit GET-only retry without discarding the draft', async () => {
   const api = chatApi();
   let fail = true;
-  const fixture = setup({ intercept: async (...args) => fail ? json({ errorCode: 'LLM_HISTORY_UNAVAILABLE' }, 503) : api.fetcher(...args) });
+  const fixture = setup({
+    intercept: async (...args) =>
+      fail ? json({ errorCode: 'LLM_HISTORY_UNAVAILABLE' }, 503) : api.fetcher(...args),
+  });
   await settled();
   const editor = screen.getByRole('textbox', { name: 'Вопрос чату' });
   const send = screen.getByRole('button', { name: 'Отправить вопрос' });
   fireEvent.change(editor, { target: { value: 'Сохранить черновик' } });
-  expect(await findErrorToast()).toHaveTextContent('Новый вопрос не отправлялся');
+  expect(await findErrorToast()).toHaveTextContent('История чата временно недоступна.');
   expect(send).toBeDisabled();
-  expect(editor).toHaveAccessibleDescription(/Не вводите секреты/);
+  expect(editor).toHaveAccessibleDescription(/Shift\+Enter — новая строка/);
   const retry = screen.getByRole('button', { name: 'Повторить загрузку' });
   fail = false;
   fireEvent.click(retry);
@@ -275,11 +349,28 @@ it('keeps retry draft-only and focus stable, preserves scroll opt-out and follow
   const api = chatApi();
   // The shared fake API uses turnId for the new completed turn. The failed turn must be distinct.
   const failedTurnId = '00000000-0000-4000-8000-000000000003';
-  api.head = { ...history, turns: [{ id: failedTurnId, mutationId: failedTurnId, state: 'failed', question: 'Что проверить?', report: binding, createdAt: 0 }] };
-  const fixture = setup({ intercept: async (input, init) => {
-    if (init?.method === 'POST') await gate.promise;
-    return api.fetcher(input, init);
-  } });
+  api.head = {
+    ...history,
+    turns: [
+      {
+        id: failedTurnId,
+        mutationId: failedTurnId,
+        state: 'failed',
+        question: 'Что проверить?',
+        report: binding,
+        createdAt: 0,
+      },
+    ],
+  };
+  const fixture = setup({
+    intercept: async (input, init) => {
+      if (init?.method === 'POST') {
+        await gate.promise;
+      }
+
+      return api.fetcher(input, init);
+    },
+  });
   await settled();
   const content = document.querySelector<HTMLDivElement>('.scan-chat-content')!;
   Object.defineProperties(content, { scrollHeight: { value: 1000 }, clientHeight: { value: 100 } });
@@ -294,7 +385,7 @@ it('keeps retry draft-only and focus stable, preserves scroll opt-out and follow
   fireEvent.change(editor, { target: { value: '' } });
   const retry = screen.getByRole('button', { name: 'Подготовить повтор вопроса' });
   const send = screen.getByRole('button', { name: 'Отправить вопрос' });
-  expect(retry).toHaveAccessibleDescription('Вернуть черновик без отправки.');
+  expect(retry).toBeEnabled();
   fireEvent.click(retry);
   expect(editor).toHaveValue('Что проверить?');
   expect(editor).toHaveFocus();
@@ -317,7 +408,7 @@ it('keeps retry draft-only and focus stable, preserves scroll opt-out and follow
   expect(editor).toBeEnabled();
   expect(editor).toHaveValue('');
   expect(content.scrollTop).toBe(150);
-  expect(fixture.trace.filter(line => line.startsWith('POST'))).toHaveLength(1);
+  expect(fixture.trace.filter((line) => line.startsWith('POST'))).toHaveLength(1);
   expect(fixture.trace).toMatchInlineSnapshot(`
     [
       "GET /api/v1/browser/scans/00000000-0000-4000-8000-000000000016/llm/chat/context",
@@ -341,14 +432,31 @@ it('fences late history from an injected client ignoring abort on owner change a
   const trace: string[] = [];
   const api = chatApi();
   const oldClient: ChatClient = {
-    ...createChatClient(scanSession(), api.fetcher), current: () => true,
-    context: async () => { trace.push('old:context'); return context; },
-    history: async () => { trace.push('old:history'); return late.promise; },
-    usage: async () => { trace.push('old:usage'); return usageSchema.parse(usage); }
+    ...createChatClient(scanSession(), api.fetcher),
+    current: () => true,
+    context: async () => {
+      trace.push('old:context');
+
+      return context;
+    },
+    history: async () => {
+      trace.push('old:history');
+
+      return late.promise;
+    },
+    usage: async () => {
+      trace.push('old:usage');
+
+      return usageSchema.parse(usage);
+    },
   };
   const transport = sourceTransport();
   const results = transport.results;
-  transport.results = async (...args) => { trace.push(`sources:${args[1] ?? '<first>'}`); return results(...args); };
+  transport.results = async (...args) => {
+    trace.push(`sources:${args[1] ?? '<first>'}`);
+
+    return results(...args);
+  };
   const view = render(<ScanChatPanel status={status} transport={transport} client={oldClient} />);
   await waitFor(() => expect(trace).toContain('sources:1'));
   const oldEditor = screen.getByLabelText('Вопрос чату');
@@ -357,6 +465,7 @@ it('fences late history from an injected client ignoring abort on owner change a
     transitionScanSession('next-owner', new QueryClient(), true);
     const nextClient = createChatClient(scanSession(), async (...args) => {
       trace.push(`new:${args[1]?.method} ${String(args[0])}`);
+
       return api.fetcher(...args);
     });
     view.rerender(<ScanChatPanel status={status} transport={transport} client={nextClient} />);
@@ -364,8 +473,22 @@ it('fences late history from an injected client ignoring abort on owner change a
   await settled();
   expect(oldEditor).not.toBeInTheDocument();
   expect(screen.getByLabelText('Вопрос чату')).toHaveValue('');
-  await act(async () => late.resolve({ ...history, turns: [{ id: turnId, mutationId: turnId, state: 'completed',
-    question: 'Чужой вопрос', report: binding, createdAt: 0, reply: { ...reply, text: 'Поздний чужой ответ' } }] }));
+  await act(async () =>
+    late.resolve({
+      ...history,
+      turns: [
+        {
+          id: turnId,
+          mutationId: turnId,
+          state: 'completed',
+          question: 'Чужой вопрос',
+          report: binding,
+          createdAt: 0,
+          reply: { ...reply, text: 'Поздний чужой ответ' },
+        },
+      ],
+    }),
+  );
   expect(screen.queryByText('Чужой вопрос')).toBeNull();
   expect(screen.queryByText('Поздний чужой ответ')).toBeNull();
   expect(screen.getByRole('textbox', { name: 'Вопрос чату' })).toHaveValue('');
@@ -420,13 +543,28 @@ it('keeps historical source disclosures readable without navigation and checks l
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Повторить загрузку' })).not.toBeInTheDocument();
   await settled();
-  expect(current.trace.slice(beforePreferences.length)).toContainEqual(expect.stringMatching(/GET .*\/llm\/history$/));
+  expect(current.trace.slice(beforePreferences.length)).toContainEqual(
+    expect.stringMatching(/GET .*\/llm\/history$/),
+  );
   expect(screen.queryByRole('button', { name: 'Подготовить повтор вопроса' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Отправить вопрос' })).toBeEnabled();
-  expect(current.trace.every(line => !line.startsWith('POST'))).toBe(true);
+  expect(current.trace.every((line) => !line.startsWith('POST'))).toBe(true);
   current.view.unmount();
   const last = setup();
-  last.api.head = { ...history, turns: [{ id: turnId, mutationId: turnId, state: 'completed', question: 'Что проверить?', report: binding, createdAt: 0, reply }] };
+  last.api.head = {
+    ...history,
+    turns: [
+      {
+        id: turnId,
+        mutationId: turnId,
+        state: 'completed',
+        question: 'Что проверить?',
+        report: binding,
+        createdAt: 0,
+        reply,
+      },
+    ],
+  };
   await settled();
   const currentSources = screen.getByLabelText('Источники ответа');
   fireEvent.click(within(currentSources).getByText('Источники (1)', { selector: 'summary' }));
@@ -440,35 +578,49 @@ it('keeps historical source disclosures readable without navigation and checks l
 
 it('characterizes unknown readiness and paid consent without lifetime counters or a provider call', async () => {
   const api = chatApi();
-  api.policy.disclosure = { ...moduleApiDisclosureSchema.options[1].parse({ ...lifetimeContext.disclosure,
-    provider: 'ModuleAPI', model: MODULEAPI_MODEL, costBasis: MODULEAPI_COST_BASIS,
-    retention: 'unknown', tariffVerified: false }),
-    sentData: api.policy.disclosure!.sentData, localRetention: api.policy.disclosure!.localRetention };
-  const fixture = setup({ intercept: async (input, init) => {
-    if (String(input).endsWith('/readiness')) return json({ errorCode: 'LLM_DISABLED' }, 503);
-    if (String(input).endsWith('/chat/usage')) return json({ ...lifetimeUsage(), admission: { status: 'unavailable' } });
-    return api.fetcher(input, init);
-  } });
+  api.policy.disclosure = {
+    ...moduleApiDisclosureSchema.options[1].parse({
+      ...lifetimeContext.disclosure,
+      provider: 'ModuleAPI',
+      model: MODULEAPI_MODEL,
+      costBasis: MODULEAPI_COST_BASIS,
+      retention: 'unknown',
+      tariffVerified: false,
+    }),
+    sentData: api.policy.disclosure!.sentData,
+    localRetention: api.policy.disclosure!.localRetention,
+  };
+  const fixture = setup({
+    intercept: async (input, init) => {
+      if (String(input).endsWith('/readiness')) {
+        return json({ errorCode: 'LLM_DISABLED' }, 503);
+      }
+
+      if (String(input).endsWith('/chat/usage')) {
+        return json({ ...lifetimeUsage(), admission: { status: 'unavailable' } });
+      }
+
+      return api.fetcher(input, init);
+    },
+  });
   await settled();
   const editor = screen.getByRole('textbox', { name: 'Вопрос чату' });
   const send = screen.getByRole('button', { name: 'Отправить вопрос' });
   fireEvent.change(editor, { target: { value: 'Что проверить?' } });
   expect(editor).toHaveAttribute('aria-invalid', 'false');
-  expect(send).toBeDisabled();
-  expect(editor).toHaveAccessibleDescription(/Отправка кнопкой или Enter — согласие на платный запрос в ModuleAPI/);
-  fireEvent.click(screen.getByRole('button', { name: 'Условия запроса' }));
-  const terms = screen.getByRole('dialog', { name: 'Условия чата · ModuleAPI' });
-  expect(terms).toHaveTextContent('Запрос платный; тариф провайдера не подтверждён.');
-  expect(terms).toHaveTextContent('Условия хранения и обучения неизвестны.');
-  expect(terms).not.toHaveTextContent(/бюджет|счётчики/i);
-  fireEvent.click(within(terms).getByRole('button', { name: 'Закрыть' }));
-  expect(screen.getByRole('heading', { name: 'Сообщений пока нет' })).toBeVisible();
-  fireEvent.submit(screen.getByRole('form', { name: 'Отправка вопроса по отчёту' }));
+  expect(send).toBeEnabled();
+  expect(editor).not.toHaveAccessibleDescription(/платный запрос|ModuleAPI/);
+  expect(screen.queryByRole('button', { name: 'Условия запроса' })).toBeNull();
+  fireEvent.click(send);
+  expect(await findErrorToast()).toHaveTextContent('Чат временно недоступен.');
+  expect(fixture.trace.every((entry) => !entry.startsWith('POST'))).toBe(true);
   expect(editor).toHaveValue('Что проверить?');
   fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
   const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
   expect(dialog).toHaveTextContent('ModuleAPI');
-  expect(within(dialog).getByRole('region', { name: 'Готовность генерации' })).toHaveTextContent(/Готовность генерации неизвестна.*новая отправка запрещена/);
+  expect(within(dialog).getByRole('region', { name: 'Настройки подключения' })).toHaveTextContent(
+    /Настройки подключения не подтверждены.*новая отправка запрещена/,
+  );
   expect(dialog).not.toHaveTextContent(/Последний ответ|счётчики|токен|стоимост|бюджет/i);
   expect(fixture.trace).toMatchInlineSnapshot(`
     [
@@ -487,9 +639,15 @@ it('preserves StrictMode GET-only mount/cleanup traces', async () => {
   const api = chatApi();
   const trace: string[] = [];
   const client = createChatClient(scanSession(), async (...args) => {
-    trace.push(`${args[1]?.method} ${String(args[0])}`); return api.fetcher(...args);
+    trace.push(`${args[1]?.method} ${String(args[0])}`);
+
+    return api.fetcher(...args);
   });
-  render(<StrictMode><ScanChatPanel status={status} transport={sourceTransport()} client={client} /></StrictMode>);
+  render(
+    <StrictMode>
+      <ScanChatPanel status={status} transport={sourceTransport()} client={client} />
+    </StrictMode>,
+  );
   await settled();
   expect(trace).toMatchInlineSnapshot(`
     [

@@ -28,35 +28,57 @@ export function prepareDependencyGraph(
   data: ScanDependencies,
   status: ScanStatus,
 ): PreparedGraph | GraphProblem | 'limit' {
-  if (data.scanId !== status.scanId) return 'mismatch';
-  if (data.outcome === 'unavailable') return data.reason;
+  if (data.scanId !== status.scanId) {
+    return 'mismatch';
+  }
+
+  if (data.outcome === 'unavailable') {
+    return data.reason;
+  }
+
   if (
     !status.digest ||
     !status.platform ||
     data.platform !== status.platform ||
     data.image !== status.imageReference ||
     !data.image.endsWith(`@${status.digest}`)
-  )
+  ) {
     return 'mismatch';
+  }
 
   const {
     components,
     dependencyGraph: { version, edges },
   } = data;
-  if (version !== 1) return 'invalid';
-  if (components.length > MAX_DEPENDENCY_COMPONENTS || edges.length > MAX_DEPENDENCY_EDGES) return 'limit';
+
+  if (version !== 1) {
+    return 'invalid';
+  }
+
+  if (components.length > MAX_DEPENDENCY_COMPONENTS || edges.length > MAX_DEPENDENCY_EDGES) {
+    return 'limit';
+  }
 
   const adjacent = new Map<number, number[]>();
   const validNode = (index: number) =>
     Number.isInteger(index) && !Object.is(index, -0) && index >= OS_NODE && index < components.length;
   for (const [from, to] of edges) {
-    if (!validNode(from) || !validNode(to)) return 'invalid';
+    if (!validNode(from) || !validNode(to)) {
+      return 'invalid';
+    }
+
     const outgoing = adjacent.get(from);
-    if (outgoing) outgoing.push(to);
-    else adjacent.set(from, [to]);
+
+    if (outgoing) {
+      outgoing.push(to);
+    } else {
+      adjacent.set(from, [to]);
+    }
   }
   // Break equal-length ties by node index, independent of edge order.
-  for (const outgoing of adjacent.values()) outgoing.sort((a, b) => a - b);
+  for (const outgoing of adjacent.values()) {
+    outgoing.sort((a, b) => a - b);
+  }
 
   const targets = new Map<string, number | null>();
   components.forEach((component, index) => {
@@ -72,8 +94,15 @@ export function findDependencyPath(
   target: ComponentIdentity,
 ): PathResult | 'missing' | 'ambiguous' {
   const index = graph.targets.get(componentKey(target));
-  if (index === undefined) return 'missing';
-  if (index === null) return 'ambiguous';
+
+  if (index === undefined) {
+    return 'missing';
+  }
+
+  if (index === null) {
+    return 'ambiguous';
+  }
+
   return pathTo(graph.tree, index);
 }
 
@@ -83,7 +112,11 @@ export function findDependencyDetour(
   excluded: number,
 ): PathResult | null {
   const position = chain.indexOf(excluded);
-  if (chain[0] !== IMAGE_NODE || position <= 0 || position === chain.length - 1) return null;
+
+  if (chain[0] !== IMAGE_NODE || position <= 0 || position === chain.length - 1) {
+    return null;
+  }
+
   return pathTo(searchTree(graph.adjacent, excluded), chain[chain.length - 1]);
 }
 
@@ -95,16 +128,21 @@ function searchTree(adjacent: PreparedGraph['adjacent'], excluded?: number): Sea
   for (let index = 0; index < queue.length; index++) {
     const { node, depth } = queue[index];
     for (const next of adjacent.get(node) ?? []) {
-      if (next === excluded || parent.has(next)) continue;
+      if (next === excluded || parent.has(next)) {
+        continue;
+      }
+
       if (depth === MAX_DEPTH) {
         // BFS has already discovered every node within the depth bound.
         depthLimited = true;
         continue;
       }
+
       parent.set(next, node);
       queue.push({ node: next, depth: depth + 1 });
     }
   }
+
   return { parent, depthLimited };
 }
 
@@ -113,9 +151,14 @@ function pathTo({ parent, depthLimited }: SearchTree, index: number): PathResult
   let node = index;
   while (node !== IMAGE_NODE) {
     const previous = parent.get(node);
-    if (previous === undefined) return depthLimited ? 'limit' : 'unrooted';
+
+    if (previous === undefined) {
+      return depthLimited ? 'limit' : 'unrooted';
+    }
+
     path.push(previous);
     node = previous;
   }
+
   return path.reverse();
 }

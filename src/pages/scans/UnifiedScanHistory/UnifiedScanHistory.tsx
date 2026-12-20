@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import { Box, ChevronDown, ChevronRight, GitCommitHorizontal, SlidersHorizontal } from 'lucide-react';
+import { Box, ChevronDown, ChevronRight, GitCommitHorizontal, SlidersHorizontal, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -9,17 +9,27 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type MouseEvent,
 } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import type { LiveContext } from '@/features/scans/liveScanContext';
-import { stateLabels } from '@/features/scans/scanStateLabels';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
-  ScanFavoriteButton,
-  ScanFavoritesList,
-  scanFavoriteKind,
-} from '@/features/scan-favorites';
+  activeHistoryInterval,
+  refreshHistoryOnReturn,
+  useRememberHistory,
+  validateHistoryPage,
+} from '@/features/scan-history';
+import type { LiveContext } from '@/features/scans/liveScanContext';
+import {
+  formatScanTime,
+  scanCommitTarget,
+  scanImageTagReference,
+  scanImageTarget,
+  shortScanId,
+} from '@/features/scans/scanDisplay';
+import { stateLabels } from '@/features/scans/scanStateLabels';
+import { useSubmittedImageTag } from '@/features/scans/submittedImageTag';
+import { ScanFavoriteButton, ScanFavoritesList, scanFavoriteKind } from '@/features/scan-favorites';
 import { requestBrowserSessionCheck } from '@/shared/api/auth/readBrowserSession';
-import { canonicalGitHubCommitUrl } from '@/shared/api/scans/githubScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import {
   isValidScanHistorySearch,
@@ -32,23 +42,22 @@ import {
   type ScanHistoryRow,
 } from '@/shared/api/scans/scanHistoryTransport';
 import { ScanListIdentityError } from '@/shared/api/scans/scanTransport';
+import { utf8Bytes } from '@/shared/api/scans/vulnAdvisory';
 import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { Button } from '@/shared/ui/actions/Button';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { Alert } from '@/shared/ui/feedback/Alert';
 import { Badge } from '@/shared/ui/feedback/Badge';
 import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
-import { ScanListErrorToast } from '../list/ScanListActions/ScanListActions';
-import {
-  ScanListAnnouncement,
-  ScanListLoading,
-  ScanListSnapshot,
-} from '../list/ScanListNotices/ScanListNotices';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
+import { ScanUpdatedStatus } from '../detail/ScanUpdatedStatus/ScanUpdatedStatus';
+import { ScanListAnnouncement, ScanListLoading } from '../list/ScanListNotices/ScanListNotices';
 import './unified-scan-history.css';
 import '../list/ScanListRows/scan-records.css';
 
 const DEFAULT_FILTERS: ScanHistoryFilters = { source: 'all', state: '', q: '' };
 const SOURCE_LABELS = { all: 'Все типы', image: 'Образ', github: 'Коммит GitHub' };
+const FILTER_NAMES = { source: 'Тип', state: 'Статус', q: 'Поиск' };
 const SOURCE_OPTIONS = scanHistorySources.map((value) => ({ value, label: SOURCE_LABELS[value] }));
 const STATE_OPTIONS = [
   { value: '', label: 'Все статусы' },
@@ -62,7 +71,6 @@ const STATE_TONES = {
   failed: 'danger',
   cancelled: 'neutral',
 } as const;
-const dateFormat = new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' });
 
 function filterSource(value: string) {
   return scanHistorySources.find((source) => source === value) ?? 'all';
@@ -74,11 +82,13 @@ function filterState(value: string) {
 
 function readFilterParam(params: URLSearchParams, name: keyof ScanHistoryFilters) {
   const values = params.getAll(name);
+
   return values.length === 1 ? values[0] : '';
 }
 
 function readFilters(params: URLSearchParams): ScanHistoryFilters {
   const search = readFilterParam(params, 'q');
+
   return {
     source: filterSource(readFilterParam(params, 'source')),
     state: filterState(readFilterParam(params, 'state')),
@@ -88,15 +98,51 @@ function readFilters(params: URLSearchParams): ScanHistoryFilters {
 
 function filtersToParams({ source, state, q }: ScanHistoryFilters) {
   const params = new URLSearchParams();
-  if (source !== 'all') params.set('source', source);
-  if (state) params.set('state', state);
-  if (q) params.set('q', q);
+
+  if (source !== 'all') {
+    params.set('source', source);
+  }
+
+  if (state) {
+    params.set('state', state);
+  }
+
+  if (q) {
+    params.set('q', q);
+  }
+
   return params;
+}
+
+function searchError(value: string) {
+  const query = value.trim();
+
+  if (isValidScanHistorySearch(query)) {
+    return null;
+  }
+
+  let excess = utf8Bytes(query) - MAX_SCAN_HISTORY_SEARCH_BYTES;
+
+  if (excess <= 0) {
+    return 'Уберите табуляцию и другие управляющие символы.';
+  }
+
+  const segments = new Intl.Segmenter('ru').segment(query);
+  let count = 0;
+  for (let end = query.length; excess > 0; ) {
+    const last = segments.containing(end - 1)!;
+    end = last.index;
+    excess -= utf8Bytes(last.segment);
+    count++;
+  }
+  const form = new Intl.PluralRules('ru').select(count);
+  const unit = form === 'one' ? 'символ' : form === 'few' ? 'символа' : 'символов';
+
+  return `Уберите ${count} ${unit} с конца.`;
 }
 
 export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
   const [params, setParams] = useSearchParams();
-  const { key: locationKey } = useLocation();
   const filters = readFilters(params);
   const filterKey = filtersToParams(filters).toString();
   const client = useQueryClient();
@@ -104,54 +150,67 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
   const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
   const [, generation, subject] = scope;
   const queryKey = [...scope, 'scan-history', filters];
-  const [beforeRefresh, setBeforeRefresh] = useState<{
-    filterKey: string;
+  // A manual refresh starts over at page one. Keep the last accepted pages in
+  // the same session cache so switching filters during an outage is reversible.
+  const fallbackKey = [...scope, 'history-before-refresh', filterKey];
+  const beforeRefresh = client.getQueryData<{
     data: InfiniteData<ScanHistoryPage>;
-  } | null>(null);
+    updatedAt: number;
+  }>(fallbackKey);
   const history = useInfiniteQuery({
     queryKey,
-    gcTime: 0,
+    gcTime: 5 * 60_000,
     retry: false,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
+    refetchOnMount: true,
     refetchOnReconnect: false,
-    refetchInterval: false,
+    refetchIntervalInBackground: false,
     networkMode: 'always',
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
       const page = await readScanHistory({ generation, subject }, filters, pageParam, signal);
-      if (pageParam === null) return page;
-
       const previous = client.getQueryData<InfiniteData<ScanHistoryPage, string | null>>(queryKey);
-      const seen = new Set(previous?.pages.flatMap(({ scans }) => scans.map(({ scanId }) => scanId)));
-      if (
-        (page.nextCursor !== null && previous?.pageParams.includes(page.nextCursor)) ||
-        page.scans.some(({ scanId }) => seen.has(scanId))
-      ) {
-        throw new ScanListIdentityError();
-      }
-      return page;
+
+      return validateHistoryPage(page, pageParam, signal, previous);
     },
+    refetchOnWindowFocus: (query) => refreshHistoryOnReturn(query),
+    refetchInterval: (query) => activeHistoryInterval(query, beforeRefresh?.data),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
   const denied = history.error instanceof ScanAccessError;
-  const previous = beforeRefresh?.filterKey === filterKey ? beforeRefresh.data : undefined;
-  if (beforeRefresh && (!previous || denied || (history.data && history.data !== beforeRefresh.data))) {
-    setBeforeRefresh(null);
-  }
+  const previous = beforeRefresh?.data;
+  useLayoutEffect(() => {
+    if (previous && (denied || history.data)) {
+      client.removeQueries({ queryKey: [...scope, 'history-before-refresh', filterKey], exact: true });
+    }
+  }, [client, scope, filterKey, previous, denied, history.data]);
   const showingPrevious = !denied && !history.data && previous !== undefined;
+  const updatedAt = history.dataUpdatedAt || (showingPrevious ? beforeRefresh?.updatedAt : undefined);
+  const lastUpdated = !denied && updatedAt ? new Date(updatedAt).toISOString() : null;
   const scans = denied ? undefined : (history.data ?? previous)?.pages.flatMap((page) => page.scans);
-  const showEmpty = scans?.length === 0 && !showingPrevious && !history.isFetching && !history.error;
+  const loadingRows = history.isPending || history.isFetchingNextPage;
+  const showEmpty = scans?.length === 0 && !showingPrevious && !history.error;
   const filtered = filters.source !== 'all' || filters.state !== '' || filters.q !== '';
-  const activeFilterLabels = [
-    filters.source !== 'all' ? SOURCE_LABELS[filters.source] : null,
-    filters.state ? stateLabels[filters.state] : null,
-    filters.q ? `«${filters.q}»` : null,
-  ].filter((label): label is string => label !== null);
   const canLoadMore = !denied && history.hasNextPage && !(history.error instanceof ScanListIdentityError);
+  const hasNextPage =
+    history.data && !(history.error instanceof ScanListIdentityError) ? history.hasNextPage : undefined;
+  // While the last verified snapshot is shown during a refresh, it still tells whether all of its pages were loaded.
+  const previousHasNext = previous ? previous.pages.at(-1)?.nextCursor != null : undefined;
+  const hasMoreRows = history.data ? history.hasNextPage : previousHasNext;
+  const commitRuns = new Map<string, number>();
+  let githubCount = 0;
+  for (const scan of scans ?? []) {
+    if (scan.source === 'github') {
+      githubCount++;
+      const key = scan.target.toLowerCase();
+      commitRuns.set(key, (commitRuns.get(key) ?? 0) + 1);
+    }
+  }
   const unauthorized = history.error instanceof ScanAccessError && history.error.status === 401;
+  const rememberRow = useRememberHistory(scope, filterKey, !denied && scans !== undefined);
   useEffect(() => {
-    if (unauthorized) void requestBrowserSessionCheck(client);
+    if (unauthorized) {
+      void requestBrowserSessionCheck(client);
+    }
   }, [client, unauthorized]);
   const moreRef = useCallback(
     (button: HTMLButtonElement | null) => trackRemoval(button, () => reload.current),
@@ -164,36 +223,60 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
 
   function applyFilters(next: ScanHistoryFilters) {
     const nextParams = filtersToParams(next);
-    if (nextParams.toString() !== params.toString()) setParams(nextParams);
+
+    if (nextParams.toString() !== params.toString()) {
+      setParams(nextParams);
+    } else if (history.isError && !history.isFetching && !denied) {
+      refreshHistory();
+    }
   }
 
   function refreshHistory() {
-    if (history.data) setBeforeRefresh({ filterKey, data: history.data });
+    if (history.data) {
+      client.setQueryData(fallbackKey, { data: history.data, updatedAt: history.dataUpdatedAt });
+    }
+
     // Start at page one, keeping previously verified rows until the replacement succeeds.
     void client.resetQueries({ queryKey, exact: true });
   }
 
+  useErrorToast(
+    history.isError && !denied && !history.isFetching
+      ? filtered || scans
+        ? 'Не удалось обновить историю'
+        : 'Не удалось загрузить историю'
+      : null,
+    () => {
+      if (history.isFetchNextPageError && canLoadMore) {
+        void history.fetchNextPage({ cancelRefetch: false });
+      } else {
+        refreshHistory();
+      }
+    },
+  );
+
   return (
     <div className="workbench-v2 workbench-v2--list scan-journey-list scan-history">
-      <ScanListErrorToast error={history.error} hasSnapshot={scans !== undefined} />
-      <HistoryFiltersForm
-        filters={filters}
-        activeFilterLabels={activeFilterLabels}
-        locationKey={locationKey}
-        onApply={applyFilters}
-      />
-      <ScanFavoritesList demo={false} />
+      <HistoryFiltersForm filters={filters} filterKey={filterKey} onApply={applyFilters} />
+      <ScanFavoritesList demo={false} scans={scans} metadataAllowed={!denied} />
 
       <ScanListAnnouncement
         canAnnounce={!denied}
-        pending={history.isFetching}
+        pending={loadingRows}
         scanCount={showingPrevious ? undefined : scans?.length}
         showEmptyHistory={showEmpty}
+        hasNextPage={hasNextPage}
       />
       {history.isPending && !showingPrevious ? <ScanListLoading /> : null}
+      {history.error instanceof ScanAccessError ? (
+        <Alert role="alert" tone="warning">
+          {history.error.message}
+        </Alert>
+      ) : null}
       {showingPrevious ? (
         <p className="text-(--wb-muted)">Показаны данные последней успешной загрузки.</p>
       ) : null}
+      {lastUpdated ? <ScanUpdatedStatus updatedAt={lastUpdated} history /> : null}
       {showEmpty ? (
         <div className="workbench-v2__empty scan-records-empty">
           <img
@@ -209,15 +292,27 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
       ) : null}
       {scans?.length ? (
         <>
-          <ScanListSnapshot scanCount={scans.length} />
-          <div className="workbench-v2__history scan-records" aria-busy={history.isFetching}>
+          <p className="scan-history__counts text-(--wb-muted)">
+            {hasMoreRows ? `Загружено ${scans.length}` : `Всего ${scans.length}`}
+            {filters.source === 'all'
+              ? ` · Образы: ${scans.length - githubCount} · Коммиты GitHub: ${githubCount}`
+              : null}
+          </p>
+          <div className="workbench-v2__history scan-records" aria-busy={loadingRows}>
             <div className="workbench-v2__columns" aria-hidden="true">
               <span>Цель проверки</span>
               <span>Статус</span>
             </div>
             <ol className="workbench-v2__records" role="list">
               {scans.map((scan) => (
-                <HistoryRow key={scan.scanId} scan={scan} />
+                <HistoryRow
+                  key={scan.scanId}
+                  scan={scan}
+                  rememberRow={rememberRow}
+                  repeatedCommit={
+                    scan.source === 'github' && (commitRuns.get(scan.target.toLowerCase()) ?? 0) > 1
+                  }
+                />
               ))}
             </ol>
           </div>
@@ -240,7 +335,7 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
             aria-disabled={history.isFetching || undefined}
             onClick={refreshHistory}
           >
-            Обновить список
+            {history.isError && !scans ? 'Повторить' : 'Обновить список'}
           </GuardedButton>
         </div>
       ) : null}
@@ -250,43 +345,49 @@ export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
 
 function HistoryFiltersForm({
   filters,
-  activeFilterLabels,
-  locationKey,
+  filterKey,
   onApply,
 }: {
   filters: ScanHistoryFilters;
-  activeFilterLabels: readonly string[];
-  locationKey: string;
+  filterKey: string;
   onApply: (filters: ScanHistoryFilters) => void;
 }) {
   const id = useId();
   const formId = `${id}-filters`;
   const searchErrorId = `${id}-search-error`;
-  const [draft, setDraft] = useState({ locationKey, values: filters, invalidSearch: false });
+  const [draft, setDraft] = useState({
+    filterKey,
+    values: filters,
+    invalidSearch: false,
+    removingTo: null as string | null,
+  });
   const [open, setOpen] = useState(false);
   const filterToggle = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
 
-  useLayoutEffect(() => {
-    if (!draft.invalidSearch) return;
-    searchInput.current?.focus();
-    searchInput.current?.scrollIntoView?.({ block: 'center' });
-  }, [draft]);
-
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      return;
+    }
+
     function revealFocusedFilter() {
       const active = document.activeElement;
+
       if (active instanceof HTMLElement && searchInput.current?.form?.contains(active)) {
         active.scrollIntoView({ block: 'nearest' });
       }
     }
+
     window.addEventListener('resize', revealFocusedFilter);
+
     return () => window.removeEventListener('resize', revealFocusedFilter);
   }, [open]);
 
   function collapseFilters() {
-    if (!open || !filterToggle.current?.offsetParent) return;
+    if (!open || !filterToggle.current?.offsetParent) {
+      return;
+    }
+
     setOpen(false);
     filterToggle.current.focus();
   }
@@ -294,23 +395,54 @@ function HistoryFiltersForm({
   function closeOnEscape(event: KeyboardEvent<HTMLDivElement>) {
     // Selects render their listbox into a portal: React bubbles those key events here,
     // but the target is outside this shell and keeps its own Escape handling.
-    if (!open || event.key !== 'Escape' || event.defaultPrevented || !filterToggle.current?.offsetParent) return;
-    if (!event.currentTarget.contains(event.target as Node)) return;
+    if (!open || event.key !== 'Escape' || event.defaultPrevented || !filterToggle.current?.offsetParent) {
+      return;
+    }
+
+    if (!event.currentTarget.contains(event.target as Node)) {
+      return;
+    }
+
     event.preventDefault();
     collapseFilters();
   }
-  // Restore the applied values on Back/Forward while keeping the form controls mounted.
-  if (draft.locationKey !== locationKey) setDraft({ locationKey, values: filters, invalidSearch: false });
+
+  // Back/Forward restores applied filters. A chip removal edits only its own field.
+  if (draft.filterKey !== filterKey) {
+    setDraft(
+      draft.removingTo === filterKey
+        ? { ...draft, filterKey, removingTo: null }
+        : { filterKey, values: filters, invalidSearch: false, removingTo: null },
+    );
+  }
+
+  const error = draft.invalidSearch ? searchError(draft.values.q) : null;
+  const activeFilters = (
+    [
+      { key: 'source', label: filters.source === 'all' ? '' : SOURCE_LABELS[filters.source] },
+      { key: 'state', label: filters.state ? stateLabels[filters.state] : '' },
+      { key: 'q', label: filters.q },
+    ] as const
+  ).filter(({ label }) => label);
 
   function editFilters(changes: Partial<ScanHistoryFilters>) {
-    setDraft({ locationKey, values: { ...draft.values, ...changes }, invalidSearch: false });
+    const values = { ...draft.values, ...changes };
+    setDraft({
+      ...draft,
+      values,
+      invalidSearch: draft.invalidSearch && !isValidScanHistorySearch(values.q.trim()),
+    });
   }
 
   function submitFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const q = draft.values.q.trim();
+
     if (!isValidScanHistorySearch(q)) {
       setDraft({ ...draft, invalidSearch: true });
+      searchInput.current?.focus();
+      searchInput.current?.scrollIntoView?.({ block: 'center' });
+
       return;
     }
 
@@ -321,7 +453,7 @@ function HistoryFiltersForm({
 
   function resetFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setDraft({ locationKey, values: DEFAULT_FILTERS, invalidSearch: false });
+    setDraft({ filterKey, values: DEFAULT_FILTERS, invalidSearch: false, removingTo: null });
     collapseFilters();
     onApply(DEFAULT_FILTERS);
   }
@@ -339,20 +471,13 @@ function HistoryFiltersForm({
         >
           <SlidersHorizontal size={16} aria-hidden="true" />
           <span>Фильтры</span>
-          {activeFilterLabels.length ? (
+          {activeFilters.length ? (
             <span className="scan-history__filters-count" aria-hidden="true">
-              {activeFilterLabels.length}
+              {activeFilters.length}
             </span>
           ) : null}
           <ChevronDown size={16} aria-hidden="true" className="scan-history__filters-chevron" />
         </button>
-        {activeFilterLabels.length && !open ? (
-          <div className="scan-history__filters-active" role="group" aria-label="Активные фильтры">
-            {activeFilterLabels.map((label, index) => (
-              <span key={`${label}-${index}`}>{label}</span>
-            ))}
-          </div>
-        ) : null}
       </div>
       <div className="scan-history__filters-collapse" data-state={open ? 'open' : 'closed'}>
         <div className="scan-history__filters-collapse-inner">
@@ -362,7 +487,9 @@ function HistoryFiltersForm({
             aria-label="Фильтры проверок"
             onFocus={() => {
               // Keep the focused control mounted and visible when zoom switches to compact mode.
-              if (!filterToggle.current?.offsetParent) setOpen(true);
+              if (!filterToggle.current?.offsetParent) {
+                setOpen(true);
+              }
             }}
             onBlur={(event) => {
               if (!filterToggle.current?.offsetParent && !event.currentTarget.contains(event.relatedTarget)) {
@@ -399,12 +526,17 @@ function HistoryFiltersForm({
                 type="search"
                 value={draft.values.q}
                 autoComplete="off"
-                aria-invalid={draft.invalidSearch || undefined}
-                aria-describedby={draft.invalidSearch ? searchErrorId : undefined}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? searchErrorId : undefined}
                 maxLength={MAX_SCAN_HISTORY_SEARCH_BYTES}
                 placeholder="Образ, репозиторий, SHA"
                 onChange={(event) => editFilters({ q: event.target.value })}
               />
+              {error ? (
+                <p className="scan-history__search-error" id={searchErrorId} role="alert">
+                  {error}
+                </p>
+              ) : null}
             </div>
             <div className="scan-history__filter-actions">
               <Button type="submit" variant="secondary">
@@ -414,42 +546,76 @@ function HistoryFiltersForm({
                 Сбросить
               </Button>
             </div>
-            {draft.invalidSearch ? (
-              <Alert className="scan-history__search-error" id={searchErrorId} role="alert" tone="danger">
-                Введите более короткий поисковый запрос обычным текстом.
-              </Alert>
-            ) : null}
           </form>
         </div>
       </div>
+      {activeFilters.length ? (
+        <div className="scan-history__filters-active" role="group" aria-label="Активные фильтры">
+          {activeFilters.map(({ key, label }) => (
+            <button
+              type="button"
+              key={key}
+              aria-label={`Снять фильтр: ${FILTER_NAMES[key]}: ${label}`}
+              onClick={() => {
+                const toggle = filterToggle.current;
+
+                if (!open && toggle?.offsetParent) {
+                  toggle.focus();
+                } else {
+                  searchInput.current?.focus();
+                }
+
+                const next = { ...filters, [key]: DEFAULT_FILTERS[key] };
+                setDraft({
+                  ...draft,
+                  removingTo: filtersToParams(next).toString(),
+                  values: { ...draft.values, [key]: DEFAULT_FILTERS[key] },
+                  invalidSearch: key !== 'q' && draft.invalidSearch,
+                });
+                onApply(next);
+              }}
+            >
+              {FILTER_NAMES[key]}: {label} <X size={15} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function readCommitTarget(target: string) {
-  if (!canonicalGitHubCommitUrl(target)) return null;
-  const [owner, repository, , sha] = target.slice('https://github.com/'.length).split('/');
-  return { repository: `${owner}/${repository}`, sha };
-}
-
-function HistoryRow({ scan }: { scan: ScanHistoryRow }) {
+function HistoryRow({
+  scan,
+  repeatedCommit,
+  rememberRow,
+}: {
+  scan: ScanHistoryRow;
+  repeatedCommit: boolean;
+  rememberRow: (event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
   const github = scan.source === 'github';
   const Icon = github ? GitCommitHorizontal : Box;
   const path = github ? '/scans/github' : '/scans';
   const active = scan.state === 'queued' || scan.state === 'running';
   const action = active ? 'Ход проверки' : 'Открыть отчёт';
-  const commit = github ? readCommitTarget(scan.target) : null;
-  const digest = github ? undefined : /@(sha256:[a-f0-9]{64})$/.exec(scan.target)?.[1];
-  const imageTarget = digest ? scan.target.slice(0, -digest.length - 1) : scan.target;
-  const target = commit ? `${commit.repository} · ${commit.sha.slice(0, 12)}` : imageTarget;
-  const fullTarget = commit ? `${commit.repository} · ${commit.sha}` : scan.target;
+  const commit = github ? scanCommitTarget(scan.target) : null;
+  const { image: imageTarget, digest } = scanImageTarget(scan.target);
+  const submitted = useSubmittedImageTag(scan.scanId, github ? undefined : scan.target, false);
+  const apiTagged = github ? undefined : scanImageTagReference(scan.target, scan.imageTag);
+  const tagged = apiTagged ?? submitted;
+  const target = commit ? `${commit.repository} · SHA ${commit.sha.slice(0, 12)}` : (tagged ?? imageTarget);
+  const taggedTarget = tagged && digest ? `${tagged}@${digest}` : tagged;
+  const fullTarget = commit ? `${commit.repository} · SHA ${commit.sha}` : (taggedTarget ?? scan.target);
   const identifier = commit?.sha ?? digest;
+
   return (
     <li className="scan-record-item">
       <Link
+        id={`history-row-${scan.scanId}`}
+        onClick={rememberRow}
         className="workbench-v2__record"
         to={`${path}/${encodeURIComponent(scan.scanId)}`}
-        title={github ? scan.target : undefined}
+        title={github ? scan.target : fullTarget}
       >
         <span className="sr-only">{action}: </span>
         <div className="workbench-v2__target">
@@ -464,17 +630,23 @@ function HistoryRow({ scan }: { scan: ScanHistoryRow }) {
         <p className="workbench-v2__metadata scan-history__metadata">
           <span>{SOURCE_LABELS[scan.source]}</span>{' '}
           {digest ? (
-            <code title={digest}>
+            <code title={digest} aria-hidden="true">
               {digest.slice(0, 19)}…
             </code>
           ) : null}{' '}
           {scan.createdAt ? (
-            <time dateTime={scan.createdAt}>{dateFormat.format(new Date(scan.createdAt))}</time>
+            <time dateTime={scan.createdAt}>{formatScanTime(scan.createdAt)}</time>
           ) : (
             <span>Дата неизвестна</span>
-          )}
+          )}{' '}
+          {repeatedCommit ? <span>Несколько запусков этого коммита</span> : null}
+          <span title={scan.scanId} aria-hidden="true">
+            ID {shortScanId(scan.scanId)}
+          </span>
         </p>
-        <span className="sr-only">{identifier ? `${identifier}, ` : ''}ID {scan.scanId}</span>
+        <span className="sr-only">
+          {identifier ? `${identifier}, ` : ''}ID {scan.scanId}
+        </span>
         <span className="workbench-v2__open" aria-hidden="true">
           <ChevronRight size={19} />
         </span>

@@ -14,11 +14,17 @@ const revisionSchema = z
   .length(32)
   .regex(/^[a-f0-9]{32}$/i)
   .nullable();
-const consentSchema = z.strictObject({
+const consentWriteSchema = z.strictObject({
   subject: z.string(),
   policyVersion: policyVersionSchema,
   revision: revisionSchema,
 });
+const consentSchema = consentWriteSchema
+  .extend({
+    source: z.enum(['github', 'docker']).nullable().optional(),
+    acceptedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  })
+  .refine((value) => value.policyVersion !== null || (!value.source && !value.acceptedAt));
 const conflictSchema = z.strictObject({ errorCode: z.literal('CHAT_CONSENT_CHANGED') });
 
 export type ChatConsent = z.infer<typeof consentSchema>;
@@ -35,7 +41,11 @@ export class ChatConsentError extends Error {
 
 function notifyChange(subject: string) {
   changes.dispatchEvent(new CustomEvent('change', { detail: subject }));
-  if (typeof window === 'undefined') return;
+
+  if (typeof window === 'undefined') {
+    return;
+  }
+
   try {
     // Other tabs re-read for their own session. Storage carries no subject or consent data.
     window.localStorage.setItem(invalidationKey, '1');
@@ -48,31 +58,51 @@ function notifyChange(subject: string) {
 export function subscribeChatConsent(listener: (subject: string) => void): () => void {
   const onChange = (event: Event) => {
     const subject = scanSession().subject;
-    if (subject && (event as CustomEvent<string>).detail === subject) listener(subject);
+
+    if (subject && (event as CustomEvent<string>).detail === subject) {
+      listener(subject);
+    }
   };
   const onStorage = (event: StorageEvent) => {
-    if (event.key !== invalidationKey || event.oldValue !== '1' || event.newValue !== null) return;
-    if (event.storageArea !== window.localStorage) return;
+    if (event.key !== invalidationKey || event.oldValue !== '1' || event.newValue !== null) {
+      return;
+    }
+
+    if (event.storageArea !== window.localStorage) {
+      return;
+    }
+
     const subject = scanSession().subject;
-    if (subject) listener(subject);
+
+    if (subject) {
+      listener(subject);
+    }
   };
   changes.addEventListener('change', onChange);
-  if (typeof window !== 'undefined') window.addEventListener('storage', onStorage);
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', onStorage);
+  }
+
   return () => {
     changes.removeEventListener('change', onChange);
-    if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
+
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('storage', onStorage);
+    }
   };
 }
 
 async function requestConsent(
   subject: string,
   signal: AbortSignal,
-  write?: ChatConsent,
+  write?: z.infer<typeof consentWriteSchema>,
 ): Promise<ChatConsent> {
   const session = scanSession();
   const sessionAbort = new AbortController();
   const current = () => {
     signal.throwIfAborted();
+
     if (!subject || session.subject !== subject || scanSession().generation !== session.generation) {
       throw new DOMException('Chat consent session changed', 'AbortError');
     }
@@ -95,24 +125,36 @@ async function requestConsent(
       throw new ChatConsentError('request-failed');
     }
     current();
+
     if (response.status !== 200) {
       if (write && response.status === 409) {
         const conflict = conflictSchema.safeParse(await response.json().catch(() => null));
         current();
-        if (conflict.success) throw new ChatConsentError(conflict.data.errorCode, response.status);
+
+        if (conflict.success) {
+          throw new ChatConsentError(conflict.data.errorCode, response.status);
+        }
       }
+
       throw new ChatConsentError('request-failed', response.status);
     }
 
     const data = await response.json().catch((error: unknown) => {
       current();
+
       // Fetch may resolve at headers and then lose the body of an already committed PUT.
-      if (write && (error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError')))
+      if (
+        write &&
+        (error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError'))
+      ) {
         throw new ChatConsentError('request-failed');
+      }
+
       return null;
     });
     current();
     const result = consentSchema.safeParse(data);
+
     if (
       !result.success ||
       result.data.subject !== subject ||
@@ -121,10 +163,18 @@ async function requestConsent(
     ) {
       throw new ChatConsentError('invalid-response');
     }
+
     if (write) {
       notifyChange(subject);
       current();
     }
+
+    const source = response.headers.get('X-Chat-Consent-Source');
+
+    if (result.data.policyVersion && (source === 'github' || source === 'docker')) {
+      return { ...result.data, source };
+    }
+
     return result.data;
   } finally {
     unsubscribe();
@@ -141,7 +191,11 @@ export async function saveChatConsent(
   revision: string | null,
   signal: AbortSignal,
 ): Promise<ChatConsent> {
-  const write = consentSchema.safeParse({ subject, policyVersion, revision });
-  if (!write.success) throw new ChatConsentError('invalid-input');
+  const write = consentWriteSchema.safeParse({ subject, policyVersion, revision });
+
+  if (!write.success) {
+    throw new ChatConsentError('invalid-input');
+  }
+
   return requestConsent(subject, signal, write.data);
 }

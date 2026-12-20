@@ -4,6 +4,7 @@ Run with python3 -I moduleapi.py --serve only inside a reviewed API-only egress
 network. TLS identity and the exact /v1/chat/completions path are enforced by
 moduleapi-transport.ts, not inspected by this opaque tunnel. No secrets are read.
 """
+
 import argparse
 import ipaddress
 import queue
@@ -37,14 +38,27 @@ def public_answers(host, lookup=socket.getaddrinfo):
     answers = addresses_for(host, lookup=lookup, policy=POLICY)
     for family, kind, protocol, _, sockaddr in answers:
         address = ipaddress.ip_address(sockaddr[0])
-        if (protocol not in (0, socket.IPPROTO_TCP) or sockaddr[1] != 443 or
-                address.is_multicast or address.is_reserved or address.is_loopback or
-                address.is_link_local or address.is_unspecified or '%' in sockaddr[0]):
+        if (
+            protocol not in (0, socket.IPPROTO_TCP)
+            or sockaddr[1] != 443
+            or address.is_multicast
+            or address.is_reserved
+            or address.is_loopback
+            or address.is_link_local
+            or address.is_unspecified
+            or '%' in sockaddr[0]
+        ):
             raise OSError('DNS refused')
         if family == socket.AF_INET6:
-            if (address.version != 6 or len(sockaddr) != 4 or sockaddr[2:] != (0, 0) or
-                    address not in ipaddress.ip_network('2000::/3') or address.ipv4_mapped or
-                    address.sixtofour or address.teredo):
+            if (
+                address.version != 6
+                or len(sockaddr) != 4
+                or sockaddr[2:] != (0, 0)
+                or address not in ipaddress.ip_network('2000::/3')
+                or address.ipv4_mapped
+                or address.sixtofour
+                or address.teredo
+            ):
                 raise OSError('DNS refused')
         elif address.version != 4 or len(sockaddr) != 2:
             raise OSError('DNS refused')
@@ -106,14 +120,20 @@ class Handler(socketserver.BaseRequestHandler):
             raw, _, extra = header.partition(b'\r\n\r\n')
             lines = raw.split(b'\r\n')
             request = lines[0].decode('ascii').split(' ')
-            if (extra or len(request) != 3 or request[0] != 'CONNECT' or request[2] != 'HTTP/1.1' or
-                    len(lines) not in (2, 3)):
+            if (
+                extra
+                or len(request) != 3
+                or request[0] != 'CONNECT'
+                or request[2] != 'HTTP/1.1'
+                or len(lines) not in (2, 3)
+            ):
                 raise ValueError('CONNECT only')
             host = authority(request[1], POLICY)
             fields = [line.lower() for line in lines[1:]]
             expected = b'host: moduleapi.pro:443'
-            if fields.count(expected) != 1 or any(line not in (
-                    expected, b'connection: close', b'connection: keep-alive') for line in fields):
+            if fields.count(expected) != 1 or any(
+                line not in (expected, b'connection: close', b'connection: keep-alive') for line in fields
+            ):
                 raise ValueError('CONNECT only')
             answers = resolve(host, remaining(deadline, DNS_SECONDS))
             family, kind, protocol, _, sockaddr = answers[0]
@@ -146,7 +166,9 @@ class Handler(socketserver.BaseRequestHandler):
             if not established:
                 try:
                     self.request.settimeout(remaining(deadline, 1))
-                    self.request.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+                    self.request.sendall(
+                        b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+                    )
                 except OSError:
                     pass
         finally:
@@ -187,7 +209,9 @@ class Server(socketserver.ThreadingTCPServer):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--serve', action='store_true', help='explicitly start the isolated ModuleAPI listener')
+    parser.add_argument(
+        '--serve', action='store_true', help='explicitly start the isolated ModuleAPI listener'
+    )
     args = parser.parse_args(argv)
     if not args.serve:
         return

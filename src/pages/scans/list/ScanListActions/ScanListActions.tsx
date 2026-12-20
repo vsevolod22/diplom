@@ -8,10 +8,16 @@ import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 const historyActionClassName = 'aria-disabled:cursor-wait aria-disabled:opacity-75';
 
 export function ScanListErrorToast({ error, hasSnapshot }: { error: Error | null; hasSnapshot: boolean }) {
-  const message = error instanceof ScanAccessError && error.status === 403
-    ? 'Нет доступа к проверкам'
-    : error ? (hasSnapshot ? 'Не удалось обновить список' : 'Не удалось загрузить проверки') : null;
+  const message =
+    error instanceof ScanAccessError && error.status === 403
+      ? 'Нет доступа к проверкам'
+      : error
+        ? hasSnapshot
+          ? 'Не удалось обновить список'
+          : 'Не удалось загрузить проверки'
+        : null;
   useErrorToast(message);
+
   return null;
 }
 

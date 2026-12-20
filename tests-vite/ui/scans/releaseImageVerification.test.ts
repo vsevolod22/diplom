@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES, parseReleaseImages } from '@/features/release-verification/images';
+import {
+  MAX_RELEASE_INPUT_LENGTH,
+  MAX_RELEASE_LINES,
+  parseReleaseImages,
+} from '@/features/release-verification/images';
 import { matchReleaseImages } from '@/features/release-verification/releaseImageVerification';
 import type { ScanSummary } from '@/shared/api/scans/scanTransport';
 
@@ -22,7 +26,11 @@ function row(overrides: Partial<ScanSummary> = {}): ScanSummary {
 
 function match(text: string, scans: ScanSummary[]) {
   const parsed = parseReleaseImages(text);
-  if (parsed.kind !== 'lines') throw new Error(`Unexpected input: ${parsed.kind}`);
+
+  if (parsed.kind !== 'lines') {
+    throw new Error(`Unexpected input: ${parsed.kind}`);
+  }
+
   return matchReleaseImages(parsed.lines, scans);
 }
 

@@ -89,9 +89,12 @@ export function publicChatApi(metadata: object = publicMetadata) {
   api.fetcher = vi.fn(async (input, init) => {
     if (String(input).endsWith('/readiness')) {
       api.requests.push({ path: String(input), init: init ?? {} });
+
       return json(readinessWire());
     }
+
     return baseFetch(input, init);
   });
+
   return api;
 }

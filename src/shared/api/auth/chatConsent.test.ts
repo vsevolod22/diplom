@@ -18,6 +18,22 @@ afterEach(() => {
   localStorage.clear();
 });
 
+it('uses only a known source for an active account grant', async () => {
+  const grant = { subject: owner, policyVersion: version, revision };
+  const headers = { 'X-Chat-Consent-Source': 'github' };
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(grant, { headers }))
+      .mockResolvedValueOnce(Response.json(grant, { headers: { 'X-Chat-Consent-Source': 'unknown' } }))
+      .mockResolvedValueOnce(Response.json({ ...grant, policyVersion: null }, { headers })),
+  );
+  expect((await readChatConsent(owner, signal())).source).toBe('github');
+  expect((await readChatConsent(owner, signal())).source).toBeUndefined();
+  expect((await readChatConsent(owner, signal())).source).toBeUndefined();
+});
+
 it('reads and writes only the exact same-origin consent contract and invalidates after confirmed writes', async () => {
   const missing = { subject: owner, policyVersion: null, revision: null };
   const granted = { subject: owner, policyVersion: version, revision };

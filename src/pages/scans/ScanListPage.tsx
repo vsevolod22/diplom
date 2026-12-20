@@ -1,20 +1,22 @@
-import { ArrowUpRight, GitCompare, History } from 'lucide-react';
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowUpRight, FileArchive, GitCompare, History } from 'lucide-react';
+import { useCallback, useId, useLayoutEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { ScanShell } from '@/widgets/scan-shell';
-import { useScanListPages } from '@/features/scan-history';
-import { ScanFavoritesList } from '@/features/scan-favorites';
+import { useHistoryReturnPath, useScanListPages } from '@/features/scan-history';
+import { ScanFavoritesList, ScanFavoritesWarning } from '@/features/scan-favorites';
 import { useLiveScanSession } from '@/features/scans/liveScanContext';
+import { ScanUpdatedStatus } from './detail/ScanUpdatedStatus/ScanUpdatedStatus';
 import { readScanHistoryTab, scanWorkspacePaths } from '@/features/scans/navigation';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { compareDemoScans } from '@/shared/api/scans/scanComparisonFixture';
 import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
-import { ScanBulletinChecklist, type BulletinDraft } from '@/features/scan-bulletin-checklist';
+import { ScanBulletinChecklist, useBulletinWorkspace } from '@/features/scan-bulletin-checklist';
 import { ScanPackageImpact } from '@/features/scan-package-impact';
 import { ScanReleaseVerification } from '@/features/release-verification';
+import { isSavedScan } from '@/features/saved-report/target';
 import { ScanFailureSummary } from './list/ScanFailureSummary/ScanFailureSummary';
 import { ScanSbomWatchPanel } from '@/features/scan-sbom-watch';
 import { ScanListErrorToast, ScanListPagination } from './list/ScanListActions/ScanListActions';
@@ -39,12 +41,14 @@ const demoPackageScans = compareDemoScans().flatMap((scan) =>
 export function ScanListPage({ demo = false, embedded = false }: { demo?: boolean; embedded?: boolean }) {
   const { pathname, search } = useLocation();
   const live = useLiveScanSession();
+
   if (embedded && live && readScanHistoryTab(pathname, search) === 'history') {
     return <UnifiedScanHistory key={JSON.stringify(live.scope)} scope={live.scope} />;
   }
 
   const transport = demo ? fixtureScanTransport : (live?.transport ?? unavailableScanTransport);
   const scope = demo ? ['scans', 'fixture'] : (live?.scope ?? ['live-scans', 'unavailable']);
+
   return (
     <ScanListSession
       key={JSON.stringify(scope)}
@@ -71,6 +75,7 @@ function ScanListSession({
   embedded: boolean;
 }) {
   const paths = scanWorkspacePaths(demo);
+  const historyPath = useHistoryReturnPath(demo);
   const listTitle = demo ? 'Примеры проверок' : 'Мои проверки';
   const stateId = useId();
   const list = useScanListPages(transport, scope, demo);
@@ -82,7 +87,8 @@ function ScanListSession({
     snapshot?.nextCursor === null && !list.pending && !list.error && !list.refreshFailed;
   const emptyHistory = snapshot?.scans.length === 0;
   const showEmptyHistory = emptyHistory && !list.pending && !list.error && !list.refreshFailed;
-  const [bulletinDraft, setBulletinDraft] = useState<BulletinDraft | null>(null);
+  const savedImages = snapshot?.scans.some(isSavedScan);
+  const bulletin = useBulletinWorkspace(scope);
   const heading = useRef<HTMLHeadingElement>(null);
   const reload = useRef<HTMLButtonElement>(null);
   const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
@@ -101,6 +107,28 @@ function ScanListSession({
     restoreFocus(!denied && canList);
   });
 
+  const title = (
+    <Heading
+      id="scan-list"
+      ref={heading}
+      tabIndex={-1}
+      className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--wb-accent)"
+    >
+      {embedded ? 'Инструменты образов' : listTitle}
+    </Heading>
+  );
+  const announcement = (
+    <ScanListAnnouncement
+      demo={demo}
+      canAnnounce={canList && !denied}
+      pending={list.pending}
+      scanCount={snapshot?.scans.length}
+      showEmptyHistory={showEmptyHistory}
+      hasNextPage={snapshot ? Boolean(snapshot.nextCursor) : undefined}
+      imagesOnly={embedded}
+    />
+  );
+
   return (
     <ScanShell demo={demo} compact embedded={embedded}>
       <section
@@ -109,16 +137,22 @@ function ScanListSession({
       >
         <ScanListErrorToast error={list.error} hasSnapshot={snapshot !== null} />
         <header className={embedded ? 'workbench-v2__heading' : 'workbench-v2__heading history-masthead'}>
-          <Heading
-            id="scan-list"
-            ref={heading}
-            tabIndex={-1}
-            className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--wb-accent)"
-          >
-            {embedded ? 'Инструменты образов' : listTitle}
-          </Heading>
+          {demo ? (
+            <div className="flex flex-col items-baseline gap-x-4 sm:flex-row sm:flex-wrap">
+              {title}
+              {announcement}
+            </div>
+          ) : (
+            title
+          )}
           {!embedded ? (
             <div className="workbench-v2__list-actions scan-list__actions">
+              {!demo && owner && canCreate ? (
+                <WorkbenchLink to="/scans/archive">
+                  <FileArchive size={17} aria-hidden="true" />
+                  Архивы образов
+                </WorkbenchLink>
+              ) : null}
               {snapshot && snapshot.scans.length > 0 ? (
                 <>
                   <WorkbenchLink to={paths.compare} aria-label="Сравнить проверки">
@@ -161,20 +195,49 @@ function ScanListSession({
               <strong>Разбор сборки example-web</strong>
               <p>Индекс безопасности, план исправлений и граф зависимостей на учебных данных.</p>
             </div>
-            <WorkbenchLink to="/demo/scans/full-demo">Открыть пример <ArrowUpRight size={16} aria-hidden="true" /></WorkbenchLink>
+            <WorkbenchLink to="/demo/scans/full-demo">
+              Открыть пример <ArrowUpRight size={16} aria-hidden="true" />
+            </WorkbenchLink>
           </div>
         ) : null}
-        {canList && !denied && !embedded ? <ScanFavoritesList demo={demo} /> : null}
-        <ScanListAnnouncement
-          canAnnounce={canList && !denied}
-          pending={list.pending}
-          scanCount={snapshot?.scans.length}
-          showEmptyHistory={showEmptyHistory}
-        />
-        {snapshot && !emptyHistory ? <ScanListSnapshot scanCount={snapshot.scans.length} /> : null}
+        {embedded ? (
+          <div>
+            <p>
+              Инструменты используют отчёты по Docker-образам.
+              {showEmptyHistory ? null : (
+                <>
+                  {' '}
+                  Коммиты GitHub доступны в <WorkbenchLink to={historyPath}>общей истории</WorkbenchLink>.
+                </>
+              )}
+            </p>
+            {snapshot && !savedImages ? (
+              <p>
+                Для сверки релиза и поиска пакетов нужен сохранённый отчёт по образу.{' '}
+                <WorkbenchLink to={paths.create}>Запустить проверку образа</WorkbenchLink>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {canList && !denied && embedded ? <ScanFavoritesWarning demo={demo} /> : null}
+        {canList && !denied && !embedded ? (
+          <ScanFavoritesList
+            demo={demo}
+            scans={snapshot?.scans.map((scan) => ({ ...scan, source: 'image', target: scan.targetLabel }))}
+          />
+        ) : null}
+        {!demo ? announcement : null}
+        {!demo && snapshot ? <ScanUpdatedStatus updatedAt={snapshot.updatedAt} history /> : null}
+        {!demo && snapshot && !emptyHistory ? (
+          <ScanListSnapshot
+            scanCount={snapshot.scans.length}
+            hasNextPage={Boolean(snapshot.nextCursor)}
+            imagesOnly={embedded}
+          />
+        ) : null}
         {!canList ? <ScanListUnavailable /> : null}
         {canList && !denied && !snapshot && list.pending ? <ScanListLoading /> : null}
-        {showEmptyHistory ? <ScanListEmpty /> : null}
+        {showEmptyHistory ? <ScanListEmpty imagesOnly={embedded} /> : null}
         {snapshot && snapshot.scans.length > 0 ? (
           <ScanListRows
             scans={snapshot.scans}
@@ -195,38 +258,42 @@ function ScanListSession({
         {(!demo && owner && canList && !denied) || snapshot ? (
           <div className="scan-list__tools">
             {!demo && owner && canList && !denied ? (
-              <ScanSbomWatchPanel owner={owner} scope={scope} transport={transport} />
+              <ScanSbomWatchPanel owner={owner} scope={scope} transport={transport} scans={snapshot?.scans} />
             ) : null}
             {snapshot ? (
               <>
                 {owner && !list.error ? (
                   <ScanFailureSummary scans={snapshot.scans} transport={transport} demo={demo} />
                 ) : null}
-                {!demo ? (
+                {!demo && (!embedded || savedImages) ? (
                   <ScanReleaseVerification
                     scans={snapshot.scans}
                     complete={historyComplete}
                     transport={transport}
+                    scope={scope}
                   />
                 ) : null}
                 {owner ? (
                   <>
-                    <ScanPackageImpact
-                      scans={demo ? demoPackageScans : snapshot.scans}
-                      complete={historyComplete}
-                      transport={transport}
-                      scope={scope}
-                      demo={demo}
-                      onSaveBulletin={setBulletinDraft}
-                    />
+                    {!embedded || savedImages ? (
+                      <ScanPackageImpact
+                        scans={demo ? demoPackageScans : snapshot.scans}
+                        complete={historyComplete}
+                        transport={transport}
+                        scope={scope}
+                        demo={demo}
+                        onSaveBulletin={bulletin.offer}
+                      />
+                    ) : null}
                     <ScanBulletinChecklist
                       owner={owner}
                       demo={demo}
                       scans={demo ? demoPackageScans : snapshot.scans}
                       transport={transport}
                       scope={scope}
-                      draft={bulletinDraft}
+                      {...bulletin.editor}
                     />
+                    {bulletin.confirmation}
                   </>
                 ) : null}
               </>

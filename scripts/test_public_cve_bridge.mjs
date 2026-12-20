@@ -20,9 +20,11 @@ test('DEFAULT bridge activates through real stable-copy/SQLite backup/restore an
   const parent = join(f.stand, 'cve-backups'),
     audit = join(parent, fs.readdirSync(parent)[0]);
   assert.equal(JSON.parse(fs.readFileSync(join(audit, 'complete.json'))).preserved, true);
-  for (const phase of ['fenced', 'before-api', 'after-api'])
-    for (const role of ['auth', 'ledger'])
+  for (const phase of ['fenced', 'before-api', 'after-api']) {
+    for (const role of ['auth', 'ledger']) {
       assert.equal(fs.statSync(join(audit, phase, `${role}.sqlite`)).mode & 0o777, 0o600);
+    }
+  }
   assert(!fs.existsSync(join(f.stand, '.operation.lock')));
   assert(!f.logs.some((line) => /not-real|base64|credential|Env/.test(line)));
 });
@@ -34,21 +36,25 @@ for (const fault of [
   'epoch',
   'frame',
   'after-api-data',
-])
+]) {
   test(`concrete bridge ${fault} retains shared HOLD/private partials without retry`, async (t) => {
     const f = bridgeFixture(t);
     f.fault = fault;
     await assert.rejects(f.refresh([], { integration: undefined, docker: f.bridgeDocker }), (error) => {
       assert.equal(publicCveFailure(error).hold, true);
+
       return true;
     });
     assert(fs.existsSync(join(f.stand, '.operation.lock/mutation.json')));
     const n = f.helperEvents.length;
     await assert.rejects(f.refresh([], { integration: undefined, docker: f.bridgeDocker }));
     assert.equal(f.helperEvents.length, n);
-    if (['writable-mount', 'copy-up', 'volume-source', 'helper-env'].includes(fault))
+
+    if (['writable-mount', 'copy-up', 'volume-source', 'helper-env'].includes(fault)) {
       assert(!f.helperEvents.includes('start'));
+    }
   });
+}
 
 test('real stable WAL/main copies preserve source bytes and committed WAL rows', async (t) => {
   const f = bridgeFixture(t),
@@ -77,7 +83,7 @@ test('real stable WAL/main copies preserve source bytes and committed WAL rows',
   }
 });
 
-for (const drift of ['worker-epoch', 'api-epoch', 'api-health'])
+for (const drift of ['worker-epoch', 'api-epoch', 'api-health']) {
   test(`post-snapshot ${drift} cannot pass final activation acceptance`, async (t) => {
     const f = bridgeFixture(t);
     let changed = false;
@@ -92,17 +98,23 @@ for (const drift of ['worker-epoch', 'api-epoch', 'api-health'])
         const c = f.containers.find(
           (c) => c.Name === `/dip-public-images-${drift.startsWith('worker') ? 'worker' : 'api'}-1`,
         );
-        if (drift.endsWith('health')) c.State.Health.Status = 'unhealthy';
-        else c.RestartCount++;
+
+        if (drift.endsWith('health')) {
+          c.State.Health.Status = 'unhealthy';
+        } else {
+          c.RestartCount++;
+        }
       }
     };
     await assert.rejects(f.refresh([], { integration: undefined, docker: f.bridgeDocker }), (error) => {
       assert.equal(publicCveFailure(error).hold, true);
+
       return true;
     });
     assert(changed);
     assert(fs.existsSync(join(f.stand, '.operation.lock/mutation.json')));
   });
+}
 
 test('shared exported launcher lock excludes refresh and all existing recovery guards', async (t) => {
   const f = bridgeFixture(t),

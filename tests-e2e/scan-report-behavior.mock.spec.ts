@@ -94,9 +94,11 @@ const translationReadiness = {
 const test = base.extend<{ reportReads: URL[] }>({
   reportReads: async ({ baseURL, context }, run) => {
     const origin = new URL(baseURL ?? '');
+
     if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin.origin)) {
       throw new Error('Run this fixture only against the local Playwright web server');
     }
+
     const reads: URL[] = [];
     const blocked: string[] = [];
     await context.routeWebSocket('**/*', (socket) => socket.close());
@@ -106,10 +108,18 @@ const test = base.extend<{ reportReads: URL[] }>({
       const method = request.method();
       const block = () => {
         blocked.push(`${method} ${url.origin === origin.origin ? url.pathname : 'off-origin'}`);
+
         return route.abort();
       };
-      if (url.origin !== origin.origin || method !== 'GET') return block();
-      if (!url.pathname.startsWith('/api/')) return route.continue();
+
+      if (url.origin !== origin.origin || method !== 'GET') {
+        return block();
+      }
+
+      if (!url.pathname.startsWith('/api/')) {
+        return route.continue();
+      }
+
       reads.push(url);
       switch (url.pathname) {
         case '/api/v1/auth/me':
@@ -165,6 +175,7 @@ const test = base.extend<{ reportReads: URL[] }>({
               url.searchParams.get('findingId') === findingId &&
               url.searchParams.get('assessmentIndex') === String(assessmentIndex),
           );
+
           return selected ? route.fulfill({ json: selected }) : block();
         }
         default:
@@ -180,7 +191,10 @@ test.use({ serviceWorkers: 'block', viewport: { width: 390, height: 700 } });
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   test.describe(`report anchor with ${reducedMotion}`, () => {
-    test('selects coverage and reveals its stable anchor without reloading the report', async ({ page, reportReads }) => {
+    test('selects coverage and reveals its stable anchor without reloading the report', async ({
+      page,
+      reportReads,
+    }) => {
       await page.emulateMedia({ reducedMotion });
       await page.goto(reportPath);
       expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(
@@ -202,7 +216,8 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
         'scroll-behavior',
         reducedMotion === 'no-preference' ? 'smooth' : 'auto',
       );
-      const resultReads = () => reportReads.filter((url) => [apiPath, `${apiPath}/vuln`].includes(url.pathname));
+      const resultReads = () =>
+        reportReads.filter((url) => [apiPath, `${apiPath}/vuln`].includes(url.pathname));
       const beforeNavigation = resultReads().map(String);
       expect(beforeNavigation).toHaveLength(2);
 
@@ -246,15 +261,17 @@ test('shows one translation fallback for a finding with two eligible sources', a
   const coverageTab = tabs.getByRole('tab', { name: 'Что проверено', exact: true });
   const findings = page.getByRole('tabpanel', { name: 'Находки и исправления', exact: true });
   const row = findings.getByRole('listitem').filter({ hasText: finding.packageName });
-  const translation = row.getByRole('region', { name: /^Перевод / });
-  const fallback = page.getByRole('status').filter({ hasText: /^Перевод недоступен\.$/ });
+  const details = row.getByRole('button', { name: 'Подробности находки' });
+  const dialog = page.getByRole('dialog', { name: /Подробности находки/ });
+  const translation = dialog.getByRole('region', { name: /^Перевод / });
+  const fallback = page.getByRole('status').filter({ hasText: /Перевод включён.*не настроен на сервере/ });
   await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
   await expect(row).toBeVisible();
   await expect(fallback).toHaveCount(0);
-  await row.getByText('Подробности · описание уязвимости и источники', { exact: true }).click();
+  await details.click();
 
   for (const item of assessments) {
-    const source = row.getByLabel(`Источник ${item.source}`, { exact: true });
+    const source = dialog.getByLabel(`Источник ${item.source}`, { exact: true });
     await expect(source).toContainText(item.description.value);
     await expect(source.getByText('Язык источника: en', { exact: true })).toBeVisible();
   }
@@ -263,21 +280,24 @@ test('shows one translation fallback for a finding with two eligible sources', a
   await expect(fallback).toBeVisible();
   expect(reportReads.some((url) => url.pathname === preferencesPath)).toBe(true);
   expect(reportReads.some((url) => url.pathname === translationReadinessPath)).toBe(true);
-  const translationReads = () => reportReads.filter(
-    (url) => [translationReadinessPath, translationContextPath].includes(url.pathname),
-  );
+  const translationReads = () =>
+    reportReads.filter((url) => [translationReadinessPath, translationContextPath].includes(url.pathname));
   const beforeTabSwitch = translationReads();
+  await page.keyboard.press('Escape');
+  await expect(details).toBeFocused();
   await coverageTab.click();
   await expect(coverageTab).toHaveAttribute('aria-selected', 'true');
   await expect(fallback).toHaveCount(0);
   await expect(row).toHaveCount(0);
   await findingsTab.click();
   await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
+  expect(translationReads()).toEqual(beforeTabSwitch);
+  await details.click();
   await expect(translation).toHaveCount(1);
   await expect(fallback).toHaveCount(1);
   await expect(fallback).toBeVisible();
-  expect(translationReads()).toEqual(beforeTabSwitch);
-  const requestedAssessments = beforeTabSwitch
+  expect(translationReads().length).toBeLessThanOrEqual(beforeTabSwitch.length * 2);
+  const requestedAssessments = translationReads()
     .filter((url) => url.pathname === translationContextPath)
     .map((url) => url.searchParams.get('assessmentIndex'));
   expect([...new Set(requestedAssessments)]).toEqual(['0']);

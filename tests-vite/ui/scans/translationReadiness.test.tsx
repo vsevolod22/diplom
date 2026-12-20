@@ -1,12 +1,9 @@
 import '@testing-library/jest-dom/vitest';
 import { webcrypto } from 'node:crypto';
 import { QueryClient } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import {
-  AdvisoryTranslationPanel,
-  AdvisoryTranslationScope,
-} from '@/features/advisory-translation';
+import { AdvisoryTranslationPanel, AdvisoryTranslationScope } from '@/features/advisory-translation';
 import { ScanSummaryPanel } from '@/features/report-summary';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { readReportPreferences, saveReportPreferences } from '@/shared/api/preferences/reportPreferences';
@@ -21,6 +18,7 @@ import { readinessWire } from './publicLlmFixtures';
 
 const root = `/api/v1/browser/scans/${binding.scanId}/llm`;
 const dedicated = `${root}/translation/readiness`;
+const missingKeyNotice = 'Перевод недоступен';
 const paidSummary: SummaryContext = {
   ...binding,
   enabled: true,
@@ -70,6 +68,7 @@ function panel(client: ReturnType<typeof createAdvisoryTranslationClient>) {
     </AdvisoryTranslationScope>
   );
 }
+
 beforeEach(() => {
   mountAiToasts();
   vi.stubGlobal('crypto', webcrypto);
@@ -113,8 +112,10 @@ it('capped OpenAI summary selected alongside OpenRouter translation uses dedicat
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     if (String(input) === `${root}/context` && init?.method === 'GET') {
       summaryReads.push(String(input));
+
       return json(paidSummary);
     }
+
     return api.fetcher(input, init);
   });
   vi.stubGlobal('fetch', fetcher);
@@ -153,6 +154,7 @@ it.each(['OpenAI summary', 'legacy OpenRouter summary'] as const)(
     const fetcher = vi.fn<typeof fetch>(async (input, init) => {
       const path = String(input);
       calls.push({ path, method: init?.method ?? 'GET' });
+
       return path === dedicated ? json(wire) : api.fetcher(input, init);
     });
     const client = createAdvisoryTranslationClient(scanSession(), fetcher);
@@ -169,7 +171,12 @@ it.each(['OpenAI summary', 'legacy OpenRouter summary'] as const)(
 
 it('a previously deployed incompatible-quota response shows one fallback and sends no POST', async () => {
   const api = translationApi();
-  api.ready = { ...translationReadinessWire(), localReady: false, status: 'setup-required', blockers: ['quota-policy-incompatible'] };
+  api.ready = {
+    ...translationReadinessWire(),
+    localReady: false,
+    status: 'setup-required',
+    blockers: ['quota-policy-incompatible'],
+  };
   expect(translationReadinessSchema.parse(api.ready)).toMatchObject({
     operation: 'translation',
     quota: 'available',
@@ -180,7 +187,13 @@ it('a previously deployed incompatible-quota response shows one fallback and sen
     provider: { name: 'OpenRouter' },
   });
   render(panel(createAdvisoryTranslationClient(scanSession(), api.fetcher)));
-  expect(await screen.findByText('Перевод недоступен.')).toBeVisible();
+  const translation = within(screen.getByRole('region', { name: /^Перевод / }));
+  expect(
+    await translation.findByText('Перевод недоступен', {
+      selector: '[role="status"]',
+    }),
+  ).toBeVisible();
+  expect(translation.getAllByRole('status')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: /^Перевести$/ })).toBeNull();
   fireEvent.focus(window);
   fireEvent(window, new Event('online'));
@@ -192,7 +205,6 @@ it('a previously deployed incompatible-quota response shows one fallback and sen
 it.each([
   ['missing key', translationReadinessWire('missing')],
   ['unavailable quota', translationReadinessWire('metadata-valid', false)],
-
 ] as const)(
   'readiness refresh with %s keeps the displayed translation without generating again',
   async (_, readiness) => {
@@ -205,16 +217,23 @@ it.each([
     fireEvent.click(screen.getByText('Условия перевода · $0', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: 'Обновить условия перевода' }));
 
-    expect(await screen.findByText('Новый перевод недоступен.')).toBeVisible();
-    expect(screen.queryByText('Перевод недоступен.', { exact: true })).not.toBeInTheDocument();
+    const region = screen.getByRole('region', { name: /^Перевод / });
+    await waitFor(() => expect(region).toHaveAttribute('aria-busy', 'false'));
+    const translation = within(region);
+    expect(translation.queryByText(missingKeyNotice)).toBeNull();
+    expect(translation.queryAllByRole('status')).toHaveLength(0);
+    expect(translation.queryByText('Условия перевода · $0')).toBeNull();
+    expect(translation.getByRole('button', { name: 'Обновить условия перевода' })).toBeEnabled();
     expect(screen.getByText('Пакет содержит уязвимость.')).toBeVisible();
     expect(screen.queryByRole('button', { name: /^Перевести$/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Оригинал' }));
     expect(screen.queryByText('Пакет содержит уязвимость.')).not.toBeInTheDocument();
+    expect(translation.queryByText(missingKeyNotice)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Перевод' }));
     expect(screen.getByText('Пакет содержит уязвимость.')).toBeVisible();
     expect(api.requests.slice(requestCount).map(({ init }) => init.method)).toEqual(['GET', 'GET']);
+    expect(api.requests.slice(requestCount).filter(({ path }) => path === dedicated)).toHaveLength(1);
     expect(api.requests.filter(({ init }) => init.method === 'POST')).toHaveLength(1);
   },
 );
@@ -232,16 +251,20 @@ it.each(['changed policy', 'unverified profile'] as const)(
     } else {
       api.ready = translationReadinessWire('metadata-valid', true, true, null);
     }
+
     fireEvent.click(screen.getByText('Условия перевода · $0', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: 'Обновить условия перевода' }));
 
     if (change === 'changed policy') {
-      expect(await screen.findByText('Перевод недоступен.')).toBeVisible();
+      expect(await screen.findByText(missingKeyNotice, { selector: '[role="status"]' })).toBeVisible();
     } else {
       expect(await findErrorToast()).toHaveTextContent('Отчёт, источник или условия изменились.');
     }
+
     expect(screen.queryByText('Пакет содержит уязвимость.')).not.toBeInTheDocument();
-    expect(screen.queryByText('Новый перевод недоступен.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Оригинал' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Перевод' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Перевести' })).not.toBeInTheDocument();
     expect(api.requests.filter(({ init }) => init.method === 'POST')).toHaveLength(1);
   },
 );
@@ -278,6 +301,7 @@ it.each([
   expect(translationReadinessSchema.safeParse(raw).success).toBe(false);
   const fetcher = vi.fn<typeof fetch>(async (input) => {
     expect(String(input)).toBe(dedicated);
+
     return json(raw);
   });
   await expect(

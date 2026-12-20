@@ -26,6 +26,7 @@ describe('scan progress presentation sources', () => {
     (state) => {
       const value = scanProgressPresentation(scan({ state, percent: 100 }), 25);
       expect(value.percent).not.toBe(100);
+
       if (state === 'running' || state === 'cancelling') {
         expect(value).toEqual({ source: 'unknown', percent: null, awaitingCompletion: true });
       }
@@ -51,7 +52,11 @@ describe('scan progress presentation sources', () => {
       awaitingCompletion: false,
     });
     for (const percent of [NaN, Infinity, -1, 101]) {
-      expect(scanProgressPresentation(scan({ percent }), 20)).toEqual({ source: 'unknown', percent: null, awaitingCompletion: false });
+      expect(scanProgressPresentation(scan({ percent }), 20)).toEqual({
+        source: 'unknown',
+        percent: null,
+        awaitingCompletion: false,
+      });
     }
   });
 
@@ -98,8 +103,10 @@ describe('one snapshot for panel counts and detail outcomes', () => {
       ],
     });
     expect(scanProgressPresentation({ ...value, percent: 90 }, 30)).toEqual({
-          source: 'unknown', percent: null, awaitingCompletion: true,
-        });
+      source: 'unknown',
+      percent: null,
+      awaitingCompletion: true,
+    });
   });
 
   it('does not borrow results from unselected, mismatched or contradicting checks', () => {

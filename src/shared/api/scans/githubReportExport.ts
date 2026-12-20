@@ -35,7 +35,11 @@ const staticRules: Record<GitHubStaticCheck, Record<string, StaticRule>> = {
 export function githubStaticRule(check: GitHubStaticCheck, ruleId: string) {
   const id = ruleId.toLowerCase();
   const rules = staticRules[check];
-  if (Object.hasOwn(rules, id)) return { id, ...rules[id] };
+
+  if (Object.hasOwn(rules, id)) {
+    return { id, ...rules[id] };
+  }
+
   // The v1 schema accepts new rule IDs. Keep the finding without forwarding an unrecognized string.
   return {
     id: `${check}-unrecognized-rule`,
@@ -50,16 +54,21 @@ export function githubStaticFileReference(path: string | null) {
 
 export function githubAdvisoryReference(value: string) {
   const id = value.toUpperCase();
+
   if (/^GHSA-[A-Z0-9]{4}(?:-[A-Z0-9]{4}){2}$/.test(id)) {
     const canonicalId = `GHSA-${id.slice(5).toLowerCase()}`;
+
     return { id: canonicalId, url: `https://github.com/advisories/${canonicalId}` };
   }
+
   const nvd = canonicalReferences(id).find((reference) => reference.authority === 'nvd');
+
   return nvd ? { id, url: nvd.url } : null;
 }
 
 export function githubReportCoverage(report: GitHubSourceReport) {
   const { omittedFiles, dependencies, vulnerabilities, secrets, configuration } = report;
+
   return {
     inventoryPartial: omittedFiles > 0 || dependencies.outcome !== 'checked',
     findingsPartial:
@@ -73,6 +82,7 @@ export function githubReportCoverage(report: GitHubSourceReport) {
 export function gitHubReportCommitIdentity(commitUrl: string) {
   const separator = '/commit/';
   const index = commitUrl.lastIndexOf(separator);
+
   return {
     repositoryUrl: commitUrl.slice(0, index),
     sha: commitUrl.slice(index + separator.length),
@@ -96,8 +106,12 @@ export function buildGitHubCycloneDx(report: GitHubSourceReport) {
     const purlName = parts.map(encodeURIComponent).join('/');
     const purl = `pkg:npm/${purlName}@${encodeURIComponent(item.version)}`;
     const existing = inventory.get(purl);
-    if (existing) existing.lockfiles.add(item.manifest);
-    else inventory.set(purl, { name, group, version: item.version, lockfiles: new Set([item.manifest]) });
+
+    if (existing) {
+      existing.lockfiles.add(item.manifest);
+    } else {
+      inventory.set(purl, { name, group, version: item.version, lockfiles: new Set([item.manifest]) });
+    }
   }
 
   const components = Array.from(inventory, ([purl, item]) => ({
@@ -122,6 +136,7 @@ export function buildGitHubCycloneDx(report: GitHubSourceReport) {
     dependencyOutcome: outcome,
     partialEvidence: inventoryPartial,
   };
+
   return {
     $schema: 'http://cyclonedx.org/schema/bom-1.6.schema.json',
     bomFormat: 'CycloneDX',
@@ -165,8 +180,12 @@ const sarifLevel = {
 
 function lockfileLocation(path: string) {
   // Lone surrogates are not encodable as a URI. A finding can still be exported without a location.
-  if (/[\ud800-\udfff]/u.test(path)) return {};
+  if (/[\ud800-\udfff]/u.test(path)) {
+    return {};
+  }
+
   const uri = path.split('/').map(encodeURIComponent).join('/');
+
   return { locations: [{ physicalLocation: { artifactLocation: { uri } } }] };
 }
 
@@ -176,7 +195,11 @@ export function buildGitHubSarif(report: GitHubSourceReport) {
   const rules = new Map<string, { id: string; shortDescription: { text: string }; helpUri?: string }>();
   const advisories = vulnerabilities.findings.flatMap((item) => {
     const reference = githubAdvisoryReference(item.id);
-    if (!reference) return [];
+
+    if (!reference) {
+      return [];
+    }
+
     rules.set(reference.id, {
       id: reference.id,
       shortDescription: { text: `Dependency advisory ${reference.id}` },
@@ -188,6 +211,7 @@ export function buildGitHubSarif(report: GitHubSourceReport) {
       : fixedVersion === null
         ? 'No fixed version reported.'
         : `Fixed version: ${fixedVersion}.`;
+
     return [
       {
         ruleId: reference.id,
@@ -212,6 +236,7 @@ export function buildGitHubSarif(report: GitHubSourceReport) {
       const message = { text: rule.description };
       rules.set(rule.id, { id: rule.id, shortDescription: message });
       const fileReference = check === 'configuration' ? githubStaticFileReference(item.path) : null;
+
       return {
         ruleId: rule.id,
         level: 'warning',
@@ -224,6 +249,7 @@ export function buildGitHubSarif(report: GitHubSourceReport) {
       };
     }),
   );
+
   return {
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
     version: '2.1.0',

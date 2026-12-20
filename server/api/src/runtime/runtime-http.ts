@@ -6,11 +6,18 @@ type RuntimeHeaders = {
 // Node may discard duplicate header values from `headers`; presence is authoritative even when empty.
 export function hasRuntimeHeader(req: RuntimeHeaders, name: string): boolean {
   const lower = name.toLowerCase();
-  if (Object.keys(req.headers).some(key => key.toLowerCase() === lower)) return true;
+
+  if (Object.keys(req.headers).some((key) => key.toLowerCase() === lower)) {
+    return true;
+  }
+
   const raw = req.rawHeaders ?? [];
   for (let i = 0; i < raw.length; i += 2) {
-    if (raw[i].toLowerCase() === lower) return true;
+    if (raw[i].toLowerCase() === lower) {
+      return true;
+    }
   }
+
   return false;
 }
 
@@ -30,5 +37,6 @@ export function runtimeRequestPath(url: string): { pathname: string; protectedNa
   } catch {
     // A malformed escape in the literal protected namespace is still intercepted and rejected.
   }
+
   return { pathname, protectedNamespace: namespace.test(pathname) || namespace.test(classified) };
 }

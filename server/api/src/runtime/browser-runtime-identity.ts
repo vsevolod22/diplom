@@ -11,11 +11,20 @@ export type RuntimeRequest = {
 export class RuntimeIdentity {
   constructor(@Inject(AuthStore) private readonly auth: AuthStore) {}
   resolve(req: RuntimeRequest, mutation = false): string {
-    if (hasRuntimeHeader(req, 'authorization') || req.headers['sec-fetch-site'] === 'cross-site')
+    if (hasRuntimeHeader(req, 'authorization') || req.headers['sec-fetch-site'] === 'cross-site') {
       throw new ForbiddenException({ errorCode: 'INVALID_BROWSER_REQUEST' });
-    if (mutation) originForRequest(req);
+    }
+
+    if (mutation) {
+      originForRequest(req);
+    }
+
     const user = this.auth.userForToken(tokenFrom(req) ?? '');
-    if (!user) throw new UnauthorizedException({ errorCode: 'UNAUTHORIZED' });
+
+    if (!user) {
+      throw new UnauthorizedException({ errorCode: 'UNAUTHORIZED' });
+    }
+
     // Account authentication is not runtime rights. Store checks enrolled target/consent separately.
     return user.id;
   }

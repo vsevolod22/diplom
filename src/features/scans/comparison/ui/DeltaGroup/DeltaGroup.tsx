@@ -1,23 +1,29 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useComparisonState } from '../../model/useComparisonState';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 
 export function DeltaGroup<T extends { key: string }>({
   label,
   rows,
   render,
+  group = label,
 }: {
   label: string;
   rows: readonly T[];
   render: (row: T) => ReactNode;
+  group?: string;
 }) {
-  const [limit, setLimit] = useState(10);
-  if (!rows.length)
+  const [limit, setLimit] = useComparisonState(`limit:${group}`, 10);
+
+  if (!rows.length) {
     return (
       <p className="scan-compare__group scan-compare__group--empty">
         <span>{label}</span>
         <strong>0</strong>
       </p>
     );
+  }
+
   return (
     <details className="scan-compare__group">
       <summary>
@@ -34,7 +40,9 @@ export function DeltaGroup<T extends { key: string }>({
           variant="ghost"
           aria-disabled={limit >= rows.length || undefined}
           onClick={() => {
-            if (limit < rows.length) setLimit((value) => value + 10);
+            if (limit < rows.length) {
+              setLimit((value) => value + 10);
+            }
           }}
         >
           {limit < rows.length ? 'Показать ещё' : 'Все записи показаны'}{' '}

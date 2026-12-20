@@ -19,10 +19,13 @@ for (const { width, reducedMotion } of cases) {
       await page.emulateMedia({ reducedMotion });
       const apiRequests: string[] = [];
       page.on('request', (request) => {
-        if (request.url().includes('/api/v1/')) apiRequests.push(request.url());
+        if (request.url().includes('/api/v1/')) {
+          apiRequests.push(request.url());
+        }
       });
       await page.route('**/*', (route) => {
         const url = new URL(route.request().url());
+
         return url.origin === 'http://127.0.0.1:4187' && !url.pathname.startsWith('/api/')
           ? route.continue()
           : route.abort();
@@ -58,7 +61,11 @@ for (const { width, reducedMotion } of cases) {
         const failures: string[] = [];
         while (walker.nextNode()) {
           const node = walker.currentNode;
-          if (!node.textContent?.trim()) continue;
+
+          if (!node.textContent?.trim()) {
+            continue;
+          }
+
           const range = document.createRange();
           range.selectNodeContents(node);
           for (const rect of range.getClientRects()) {
@@ -67,20 +74,30 @@ for (const { width, reducedMotion } of cases) {
               rect.right > bounds.right + 1 ||
               rect.top < bounds.top - 1 ||
               rect.bottom > bounds.bottom + 1
-            )
+            ) {
               failures.push(node.textContent);
+            }
           }
         }
+
         return { failures, height: bounds.height };
       });
       expect(geometry.failures).toEqual([]);
-      if (variant === 'detail') expect(geometry.height).toBe(170);
+
+      if (variant === 'detail') {
+        expect(geometry.height).toBe(170);
+      }
+
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       const clippedButtons = await page.getByRole('button').evaluateAll((buttons) =>
         buttons
           .filter((button) => {
             const rect = button.getBoundingClientRect();
-            if (!rect.width || !rect.height) return false;
+
+            if (!rect.width || !rect.height) {
+              return false;
+            }
+
             return (
               rect.left < -1 ||
               rect.right > window.innerWidth + 1 ||
@@ -90,10 +107,15 @@ for (const { width, reducedMotion } of cases) {
           .map((button) => button.textContent),
       );
       expect(clippedButtons).toEqual([]);
+
       if (variant === 'list') {
         const footer = await scene.locator('.scan-a1__passport-footer').boundingBox();
         const cta = await page.locator('.scan-a1__intro-cta').boundingBox();
-        if (!footer || !cta) throw new Error('Missing footer / CTA');
+
+        if (!footer || !cta) {
+          throw new Error('Missing footer / CTA');
+        }
+
         expect(footer.y + footer.height).toBeLessThanOrEqual(cta.y);
         const link = page.getByRole('link', { name: /Открыть деталь/ }).first();
         await link.focus();
@@ -105,6 +127,7 @@ for (const { width, reducedMotion } of cases) {
         await expect(page.getByText('Прогресс: неизвестен', { exact: true })).toBeVisible();
         await expect(page.getByText('База уязвимостей недоступна', { exact: false })).toBeVisible();
       }
+
       await scene.scrollIntoViewIfNeeded();
       await scene.screenshot({
         path: `test-results/scan-scene-task-28-palette/${variant}-${width}-${reducedMotion}.png`,
@@ -129,10 +152,13 @@ test('320px: semantic facts and disabled launch survive absent decoration', asyn
   await page.setViewportSize({ width: 320, height: 900 });
   const apiRequests: string[] = [];
   page.on('request', (request) => {
-    if (request.url().includes('/api/v1/')) apiRequests.push(request.url());
+    if (request.url().includes('/api/v1/')) {
+      apiRequests.push(request.url());
+    }
   });
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
+
     return url.origin === 'http://127.0.0.1:4187' && !url.pathname.startsWith('/api/')
       ? route.continue()
       : route.abort();

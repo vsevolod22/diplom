@@ -74,6 +74,7 @@ function mount(status: ScanStatus = initial, events = false) {
       </QueryClientProvider>
     </StrictMode>
   );
+
   return {
     ...render(content()),
     client,
@@ -91,12 +92,14 @@ function recordUpdates(region: HTMLElement) {
     records.forEach(() => updates.push(region.textContent ?? ''));
   });
   observer.observe(region, { childList: true, characterData: true, subtree: true });
+
   return { updates, disconnect: () => observer.disconnect() };
 }
 
 async function expectReady() {
   await screen.findByLabelText('Показать находки');
   await waitFor(() => expect(announcement()).not.toBeNull());
+
   return announcement()!;
 }
 
@@ -230,7 +233,7 @@ describe('stable terminal live region on the real detail page', () => {
     view.get.mockRejectedValue(new ScanHttpError(503, 'SCANNER_UNAVAILABLE'));
     await refetch(view);
     expect(showError).toHaveBeenCalledWith('Не удалось обновить статус.', { closeButton: true });
-    expect(screen.getByText('Последние подтверждённые данные')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Попробовать ещё раз' })).toBeVisible();
     expect(announcement()).toBeNull();
     expect(first.isConnected).toBe(false);
     expect(screen.queryByText('Этап скана: Проверка продолжается')).toBeNull();
@@ -301,29 +304,41 @@ describe('announcer snapshot transition boundaries', () => {
     const region = document.querySelector<HTMLElement>('[aria-live="polite"]')!;
     const changes = recordUpdates(region);
     const update = async (stage?: string) => {
-      await act(async () => { view.rerender(<ScanStatusAnnouncement scan={{ ...initial, stage }} />); });
+      await act(async () => {
+        view.rerender(<ScanStatusAnnouncement scan={{ ...initial, stage }} />);
+      });
     };
     try {
-      for (const stage of ['INTERNAL_A', 'INTERNAL_B', undefined, '']) await update(stage);
+      for (const stage of ['INTERNAL_A', 'INTERNAL_B', undefined, '']) {
+        await update(stage);
+      }
       expect(changes.updates).toEqual([]);
       for (const [stage, label] of [
-        ['secret', 'Поиск секретов'], ['sbom', 'Состав пакетов (SBOM)'],
-        ['vuln', 'Уязвимости'], ['config', 'Конфигурация образа'],
+        ['secret', 'Поиск секретов'],
+        ['sbom', 'Состав пакетов (SBOM)'],
+        ['vuln', 'Уязвимости'],
+        ['config', 'Конфигурация образа'],
       ]) {
         await update(stage);
         expect(region.textContent).toBe(`Этап скана: ${label}`);
         await update(` ${stage} `);
       }
       await update('INTERNAL_C');
-      for (const stage of ['INTERNAL_D', undefined, '']) await update(stage);
+      for (const stage of ['INTERNAL_D', undefined, '']) {
+        await update(stage);
+      }
       expect(changes.updates).toEqual([
-        'Этап скана: Поиск секретов', 'Этап скана: Состав пакетов (SBOM)',
-        'Этап скана: Уязвимости', 'Этап скана: Конфигурация образа',
+        'Этап скана: Поиск секретов',
+        'Этап скана: Состав пакетов (SBOM)',
+        'Этап скана: Уязвимости',
+        'Этап скана: Конфигурация образа',
         'Этап скана: Проверка продолжается',
       ]);
       expect(region.textContent).not.toContain('INTERNAL');
       expect(document.querySelector('[aria-live="polite"]')).toBe(region);
-    } finally { changes.disconnect(); }
+    } finally {
+      changes.disconnect();
+    }
   });
   it.each(['queued', 'cancelling'] as const)(
     'announces %s → terminal once, preferring the terminal message over the changed stage',

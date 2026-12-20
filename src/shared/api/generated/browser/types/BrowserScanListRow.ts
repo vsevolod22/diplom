@@ -45,6 +45,12 @@ export type BrowserScanListRow = {
     */
     targetLabel: string;
     /**
+     * @description Original tag explicitly submitted with this pinned image. Omitted for digest-only launches and legacy rows without a recorded tag; never inferred from the digest.
+     * @pattern ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$
+     * @type string | undefined
+    */
+    imageTag?: string;
+    /**
      * @description UTC creation timestamp with millisecond precision. Omitted if the stored timestamp cannot be converted to UTC; never null.
      * @type string | undefined, date-time
     */

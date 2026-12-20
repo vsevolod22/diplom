@@ -18,10 +18,17 @@ export const digest = (value: unknown, domain: string) =>
 export function validateCaptureHash(input: unknown): Capture {
   const c = capture(input);
   const { hash: snapshotHash, ...snapshotBody } = c.snapshot;
-  if (createHash('sha256').update(canonical(snapshotBody)).digest('hex') !== snapshotHash)
+
+  if (createHash('sha256').update(canonical(snapshotBody)).digest('hex') !== snapshotHash) {
     fault('INVALID_RUNTIME_INPUT');
+  }
+
   const { hash, ...body } = c;
-  if (digest(body, 'runtime-capture-v1') !== hash) fault('INVALID_RUNTIME_INPUT');
+
+  if (digest(body, 'runtime-capture-v1') !== hash) {
+    fault('INVALID_RUNTIME_INPUT');
+  }
+
   return c;
 }
 export function verifyImport(
@@ -35,6 +42,7 @@ export function verifyImport(
   const c = validateCaptureHash(p.capture);
   str(envelope.hash, HEX);
   str(envelope.signature, /^[A-Za-z0-9_-]{86}$/);
+
   if (
     p.subject !== authority.subject ||
     p.targetId !== authority.target.targetId ||
@@ -46,18 +54,30 @@ export function verifyImport(
     c.snapshot.containerId !== authority.target.containerId ||
     c.snapshot.context.id !== authority.target.context ||
     c.snapshot.context.version !== authority.target.contextVersion
-  )
+  ) {
     fault('NOT_AUTHORIZED', 403);
+  }
+
   if (
     c.binding.nonce !== authority.nonce ||
     c.binding.consentId !== authority.consentId ||
     c.binding.authorityEpoch !== authority.epoch
-  )
+  ) {
     fault('NOT_AUTHORIZED', 403);
+  }
+
   const age = now - Date.parse(c.endedAt);
-  if (age > 300000 || age < -30000) fault('INVALID_RUNTIME_INPUT');
-  if (digest(p, 'runtime-import-v1') !== envelope.hash) fault('INVALID_RUNTIME_INPUT');
+
+  if (age > 300000 || age < -30000) {
+    fault('INVALID_RUNTIME_INPUT');
+  }
+
+  if (digest(p, 'runtime-import-v1') !== envelope.hash) {
+    fault('INVALID_RUNTIME_INPUT');
+  }
+
   const signature = Buffer.from(envelope.signature as string, 'base64url');
+
   if (
     signature.length !== 64 ||
     signature.toString('base64url') !== envelope.signature ||
@@ -67,7 +87,9 @@ export function verifyImport(
       createPublicKey({ key: Buffer.from(enrollment.publicKey, 'base64'), format: 'der', type: 'spki' }),
       signature,
     )
-  )
+  ) {
     fault('NOT_AUTHORIZED', 403);
+  }
+
   return { payload: p, fingerprint: digest(p, 'runtime-import-intent-v1') };
 }

@@ -17,7 +17,10 @@ export function HomeMagicCard({ children, className, reducedMotion }: HomeMagicC
   const background = useMotionTemplate`radial-gradient(170px circle at ${mouseX}px ${mouseY}px, #a58aff50, #a58aff19 56%, transparent 100%)`;
 
   function moveLight(event: PointerEvent<HTMLElement>) {
-    if (event.pointerType !== 'mouse') return;
+    if (event.pointerType !== 'mouse') {
+      return;
+    }
+
     const { left, top } = event.currentTarget.getBoundingClientRect();
     mouseX.set(event.clientX - left);
     mouseY.set(event.clientY - top);
@@ -29,7 +32,9 @@ export function HomeMagicCard({ children, className, reducedMotion }: HomeMagicC
       onPointerEnter={reducedMotion ? undefined : moveLight}
       onPointerMove={reducedMotion ? undefined : moveLight}
     >
-      {!reducedMotion && <motion.div className="home__magic-card-light" style={{ background }} aria-hidden="true" />}
+      {!reducedMotion && (
+        <motion.div className="home__magic-card-light" style={{ background }} aria-hidden="true" />
+      )}
       {children}
     </article>
   );

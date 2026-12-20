@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ScanBulletinChecklist } from '@/features/scan-bulletin-checklist';
 import {
@@ -29,6 +30,7 @@ const storageKey = bulletinStorageKey('owner-a');
 
 function scan(scanId: string, suffix: string): ScanSummary {
   const targetLabel = image(suffix);
+
   return {
     scanId,
     targetLabel,
@@ -46,6 +48,7 @@ function fixture(reports: [ScanSummary, PackageQuery[] | null][]) {
   const sboms = new Map<string, ScanSbom>();
   for (const [summary, components] of reports) {
     const status: ScanStatus = { ...summary, imageReference: summary.targetLabel };
+
     if (components) {
       const componentCount = components.length;
       const metadata = {
@@ -73,8 +76,10 @@ function fixture(reports: [ScanSummary, PackageQuery[] | null][]) {
         },
       });
     }
+
     statuses.set(summary.scanId, status);
   }
+
   return {
     kind: 'live',
     capabilities: { list: true, create: true, cancel: false, events: false },
@@ -85,12 +90,20 @@ function fixture(reports: [ScanSummary, PackageQuery[] | null][]) {
     vuln: vi.fn<ScanTransport['vuln']>().mockRejectedValue(new Error('Must not read vulnerabilities')),
     get: vi.fn<ScanTransport['get']>(async (id) => {
       const status = statuses.get(id);
-      if (!status) throw new Error('Unexpected report');
+
+      if (!status) {
+        throw new Error('Unexpected report');
+      }
+
       return status;
     }),
     sbom: vi.fn<ScanTransport['sbom']>(async (id) => {
       const sbom = sboms.get(id);
-      if (!sbom) throw new Error('Unexpected SBOM');
+
+      if (!sbom) {
+        throw new Error('Unexpected SBOM');
+      }
+
       return sbom;
     }),
   } satisfies ScanTransport;
@@ -116,6 +129,7 @@ function view(transport: ScanTransport, props: Partial<TestProps> = {}) {
 function button(name: string) {
   return screen.getByRole('button', { name });
 }
+
 function row(number: number) {
   return within(screen.getByRole('list', { name: 'Исходные образы и новые цели' })).getAllByRole('listitem')[
     number - 1
@@ -124,6 +138,7 @@ function row(number: number) {
 
 async function confirm(user: ReturnType<typeof userEvent.setup>, label = 'Подтвердить сохранение') {
   const dialog = within(await screen.findByRole('alertdialog'));
+
   return user.click(dialog.getByRole('button', { name: label }));
 }
 
@@ -134,7 +149,11 @@ async function importDraft(user: ReturnType<typeof userEvent.setup>) {
 
 async function choose(number: number, name: string | RegExp, user: ReturnType<typeof userEvent.setup>) {
   const select = screen.getByRole('combobox', { name: `Новый образ, строка ${number}` });
-  if (typeof name === 'string') return chooseScanSelect(select, name, user);
+
+  if (typeof name === 'string') {
+    return chooseScanSelect(select, name, user);
+  }
+
   await user.click(select);
   await user.click(within(await screen.findByRole('listbox')).getByRole('option', { name }));
 }
@@ -144,6 +163,7 @@ function deferStatus() {
   const promise = new Promise<ScanStatus>((done) => {
     resolve = done;
   });
+
   return { promise, resolve };
 }
 
@@ -155,6 +175,7 @@ afterEach(() => {
 
 describe('ScanBulletinChecklist', () => {
   it('keeps the imported draft separate until confirmation, persists only one sheet, and confirms deletion', async () => {
+    const saved = vi.spyOn(toast, 'success');
     const user = userEvent.setup({ skipHover: true });
     const transport = fixture([]);
     window.localStorage.setItem(storageKey, JSON.stringify(makeBulletinSheet(draft)));
@@ -167,7 +188,9 @@ describe('ScanBulletinChecklist', () => {
     const replace = button('Заменить лист черновиком');
     replace.focus();
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription('Прежний лист и его назначения будут заменены.');
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(
+      'Прежний лист и его назначения будут заменены.',
+    );
     expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Отмена' })).toHaveFocus();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(replace).toHaveFocus());
@@ -190,7 +213,8 @@ describe('ScanBulletinChecklist', () => {
     expect(window.localStorage.getItem(storageKey)).not.toBeNull();
     await confirm(user, 'Подтвердить удаление');
     expect(window.localStorage.getItem(storageKey)).toBeNull();
-    expect(screen.getByText('Лист удалён.')).toBeVisible();
+    expect(saved).toHaveBeenCalledWith('Лист удалён.', expect.objectContaining({ id: 'bulletin-storage' }));
+    expect(screen.queryByText('Лист удалён.')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Текущий лист' })).not.toBeInTheDocument();
   });
 
@@ -211,6 +235,7 @@ describe('ScanBulletinChecklist', () => {
   });
 
   it('does not touch storage in demo, and does not carry a received draft to another owner', async () => {
+    const saved = vi.spyOn(toast, 'success');
     const user = userEvent.setup();
     const transport = fixture([]);
     const stored = JSON.stringify(makeBulletinSheet(nextDraft));
@@ -219,14 +244,14 @@ describe('ScanBulletinChecklist', () => {
     const write = vi.spyOn(Storage.prototype, 'setItem');
     const editor = render(view(transport, { demo: true }));
     await importDraft(user);
-    expect(screen.getByText('Лист сохранён до выхода с этой страницы.')).toBeVisible();
+    expect(saved).toHaveBeenCalledWith('Лист сохранён до выхода с этой страницы.', expect.any(Object));
     expect(read).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
     editor.rerender(view(transport, { demo: true, owner: 'owner-b' }));
-    expect(screen.getByText(/Пока нет листа/)).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Лист перепроверки пакета' })).not.toBeInTheDocument();
     expect(screen.queryByText(query.name)).not.toBeInTheDocument();
     editor.rerender(view(transport, { demo: true }));
-    expect(screen.getByText(/Пока нет листа/)).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Лист перепроверки пакета' })).not.toBeInTheDocument();
     editor.rerender(view(transport, { draft: null }));
     expect(screen.getByText(nextDraft.query.name)).toBeVisible();
     expect(window.localStorage.getItem(storageKey)).toBe(stored);
@@ -297,7 +322,8 @@ describe('ScanBulletinChecklist', () => {
     expect(transport.get).not.toHaveBeenCalled();
     const recheck = button('Перепроверить SBOM');
     await user.click(recheck);
-    expect(await within(row(1)).findByText('Эта версия осталась')).toBeVisible();
+    expect(await within(row(1)).findByText('Версия найдена в новом образе')).toBeVisible();
+    expect(screen.queryByText('Эта версия осталась')).not.toBeInTheDocument();
     expect(within(row(1)).queryByText('Обнаружена другая версия')).not.toBeInTheDocument();
     expect(within(row(1)).getByText(/UTC/, { selector: 'time' })).toHaveAttribute('datetime', checkedAt);
     expect(within(row(1)).getByRole('link')).toHaveAttribute('href', '/scans/exact');
@@ -359,6 +385,27 @@ describe('ScanBulletinChecklist', () => {
     expect(screen.getByText('Повторно не проверено')).toBeVisible();
   });
 
+  it('keeps verified SBOM evidence when the same manual target is assigned again', async () => {
+    const user = userEvent.setup({ skipHover: true });
+    const transport = fixture([[exactScan, [query]]]);
+    render(view(transport));
+    await importDraft(user);
+    await choose(1, 'Ввести точный образ вручную', user);
+    const input = screen.getByRole('textbox', { name: 'Точная ссылка на новый образ, строка 1' });
+    await user.click(input);
+    await user.paste(exactScan.targetLabel);
+    const assign = button('Назначить образ');
+    await user.click(assign);
+    await user.click(button('Перепроверить SBOM'));
+    expect(await within(row(1)).findByText('Версия найдена в новом образе')).toBeVisible();
+    await user.click(button('Сохранить назначения'));
+    await confirm(user);
+    await user.click(assign);
+    expect(within(row(1)).getByText('Версия найдена в новом образе')).toBeVisible();
+    expect(within(row(1)).getByRole('link')).toHaveAttribute('href', '/scans/exact');
+    expect(transport.sbom).toHaveBeenCalledTimes(1);
+  });
+
   it('aborts on owner changes and fails closed on scope and access changes', async () => {
     const user = userEvent.setup({ skipHover: true });
     const transport = fixture([[exactScan, [query]]]);
@@ -373,17 +420,120 @@ describe('ScanBulletinChecklist', () => {
     editor.rerender(view(transport, { owner: 'owner-b', scope: ['scans', 2, 'owner-b'] }));
     expect(transport.get.mock.calls[0][1]?.aborted).toBe(true);
     await act(async () => pending.resolve(exactScan));
-    expect(screen.getByText(/Пока нет листа/)).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Лист перепроверки пакета' })).not.toBeInTheDocument();
     expect(transport.sbom).not.toHaveBeenCalled();
     editor.rerender(view(transport, { scope: ['scans', 3, 'owner-a'], draft: null }));
     await user.click(button('Перепроверить SBOM'));
-    expect(await screen.findByText('Эта версия осталась')).toBeVisible();
+    expect(await screen.findByText('Версия найдена в новом образе')).toBeVisible();
     editor.rerender(view(transport, { scope: ['scans', 4, 'owner-a'], draft: null }));
-    expect(screen.queryByText('Эта версия осталась')).not.toBeInTheDocument();
+    expect(screen.queryByText('Версия найдена в новом образе')).not.toBeInTheDocument();
+    const error = vi.spyOn(toast, 'error');
     transport.get.mockRejectedValueOnce(new ScanAccessError(403));
     await user.click(button('Перепроверить SBOM'));
-    expect(await screen.findByText(/Не удалось завершить перепроверку/)).toBeVisible();
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('Не удалось завершить перепроверку')),
+    );
     expect(screen.getByText('Повторно не проверено')).toBeVisible();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('refuses deletion when another tab replaced the sheet after opening the dialog', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(storageKey, JSON.stringify(makeBulletinSheet(draft)));
+    render(view(fixture([]), { draft: null }));
+    await user.click(button('Удалить лист'));
+    const replacement = JSON.stringify(makeBulletinSheet(nextDraft));
+    window.localStorage.setItem(storageKey, replacement);
+    await confirm(user, 'Подтвердить удаление');
+    expect(window.localStorage.getItem(storageKey)).toBe(replacement);
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(nextDraft.query.name);
+    await user.click(button('Загрузить сохранённую версию'));
+    expect(screen.getByText(nextDraft.query.name)).toBeVisible();
+    expect(window.localStorage.getItem(storageKey)).toBe(replacement);
+  });
+
+  it('requires fresh confirmation for a conflicting row, including further changes during confirmation', async () => {
+    const user = userEvent.setup();
+    const saved = makeBulletinSheet(draft)!;
+    window.localStorage.setItem(storageKey, JSON.stringify(saved));
+    render(view(fixture([]), { draft: null }));
+    await choose(1, /проверка exact$/, user);
+    saved.rows[0].target = { image: image('2'), scanId: null };
+    window.localStorage.setItem(storageKey, JSON.stringify(saved));
+    await user.click(button('Сохранить назначения'));
+    await confirm(user);
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Конфликт назначений в строках: 1');
+    await user.click(button('Отмена'));
+    expect(JSON.parse(window.localStorage.getItem(storageKey)!)).toEqual(saved);
+    await user.click(button('Сохранить назначения'));
+    await confirm(user);
+    saved.rows[0].target = { image: image('3'), scanId: null };
+    window.localStorage.setItem(storageKey, JSON.stringify(saved));
+    await confirm(user, 'Сохранить мои назначения');
+    expect(JSON.parse(window.localStorage.getItem(storageKey)!)).toEqual(saved);
+    await confirm(user, 'Сохранить мои назначения');
+    expect(JSON.parse(window.localStorage.getItem(storageKey)!).rows[0].target).toEqual({
+      image: exactScan.targetLabel,
+      scanId: exactScan.scanId,
+    });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('does not replace another tab’s new sheet with an unreviewed draft', async () => {
+    const user = userEvent.setup();
+    render(view(fixture([])));
+    await user.click(button('Сохранить черновик как лист'));
+    const saved = JSON.stringify(makeBulletinSheet(nextDraft));
+    window.localStorage.setItem(storageKey, saved);
+    await confirm(user);
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(nextDraft.query.name);
+    await user.click(button('Загрузить сохранённую версию'));
+    expect(screen.getByRole('region', { name: 'Текущий лист' })).toHaveTextContent(nextDraft.query.name);
+    expect(screen.getByRole('list', { name: 'Исходные образы черновика' })).toHaveTextContent(image('0'));
+    expect(window.localStorage.getItem(storageKey)).toBe(saved);
+  });
+
+  it('keeps independently edited rows, shares a single read and retains evidence during manual entry', async () => {
+    const user = userEvent.setup();
+    const pair = { ...draft, images: [...draft.images, ...nextDraft.images] };
+    const saved = makeBulletinSheet(pair)!;
+    window.localStorage.setItem(storageKey, JSON.stringify(saved));
+    const transport = fixture([[exactScan, [query]]]);
+    render(view(transport, { draft: null }));
+    await choose(1, /проверка exact$/, user);
+    saved.rows[1].target = { image: image('1'), scanId: 'exact' };
+    window.localStorage.setItem(storageKey, JSON.stringify(saved));
+    await user.click(button('Сохранить назначения'));
+    await confirm(user);
+    saved.rows[0].target = saved.rows[1].target;
+    expect(JSON.parse(window.localStorage.getItem(storageKey)!)).toEqual(saved);
+    await user.click(button('Перепроверить SBOM'));
+    expect(await screen.findByText('Состав всех образов подтверждён')).toBeVisible();
+    expect(transport.sbom).toHaveBeenCalledTimes(1);
+    await choose(2, 'Ввести точный образ вручную', user);
+    const input = within(row(2)).getByRole('textbox');
+    await user.clear(input);
+    await user.paste(exactScan.digest!);
+    await user.click(button('Назначить образ'));
+    expect(input).toHaveAccessibleDescription(/Укажите полную ссылку/);
+    expect(within(row(1)).getByRole('link')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Сохранить назначения' })).not.toBeInTheDocument();
+    await choose(1, 'Новый образ не назначен', user);
+    expect(button('Сохранить назначения')).toBeVisible();
+    await choose(1, /проверка exact$/, user);
+    expect(screen.queryByText('Есть несохранённые назначения.')).not.toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem(storageKey)!)).toEqual(saved);
+  });
+
+  it('can reopen a postponed draft without replacing an existing sheet', async () => {
+    const user = userEvent.setup();
+    const stored = JSON.stringify(makeBulletinSheet(draft));
+    window.localStorage.setItem(storageKey, stored);
+    render(view(fixture([]), { draft: nextDraft }));
+    await user.click(button('Отложить черновик'));
+    expect(screen.queryByText(image('f'))).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Открыть черновик:/ }));
+    expect(screen.getByText(image('f'))).toBeVisible();
+    expect(window.localStorage.getItem(storageKey)).toBe(stored);
   });
 });

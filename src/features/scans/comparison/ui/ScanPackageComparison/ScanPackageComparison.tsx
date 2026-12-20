@@ -1,4 +1,6 @@
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, type ReactNode } from 'react';
+import { useComparisonState } from '../../model/useComparisonState';
+import { ComparisonLink } from '../ComparisonLink/ComparisonLink';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { isComparisonFindingId } from '@/shared/api/scans/scanTransport';
@@ -48,17 +50,21 @@ function EvidenceSides({ before, after }: { before: ReactNode; after: ReactNode 
 }
 
 function Versions({ rows, side, report }: { rows?: readonly SbomRow[]; side: Side; report: string }) {
-  if (!rows?.length) return 'Нет записи в SBOM';
+  if (!rows?.length) {
+    return 'Нет записи в SBOM';
+  }
+
   return (
     <ul role="list">
       {rows.map((row) => (
         <li key={row.version}>
-          <WorkbenchLink
+          <ComparisonLink
+            returnId={JSON.stringify([side, row.ecosystem, row.name, row.version])}
             to={`${report}${scanReportEvidenceHash({ kind: 'sbom', row })}`}
             aria-label={`Открыть ${row.name} ${row.version} в SBOM ${side}`}
           >
             <code>{row.version}</code>
-          </WorkbenchLink>
+          </ComparisonLink>
         </li>
       ))}
     </ul>
@@ -71,7 +77,11 @@ function FindingDetails({ row, side, report }: { row: VulnRow; side: Side; repor
       <code>{row.installedVersion}</code> / {row.severity}
     </>
   );
-  if (!isComparisonFindingId(row.findingId)) return value;
+
+  if (!isComparisonFindingId(row.findingId)) {
+    return value;
+  }
+
   return (
     <WorkbenchLink
       to={`${report}${scanReportEvidenceHash({ kind: 'vuln', findingId: row.findingId })}`}
@@ -83,7 +93,10 @@ function FindingDetails({ row, side, report }: { row: VulnRow; side: Side; repor
 }
 
 function FindingRecords({ rows, side, report }: { rows: readonly VulnRow[]; side: Side; report: string }) {
-  if (!rows.length) return 'Нет записей';
+  if (!rows.length) {
+    return 'Нет записей';
+  }
+
   return (
     <ul role="list">
       {rows.map((row) => (
@@ -96,7 +109,10 @@ function FindingRecords({ rows, side, report }: { rows: readonly VulnRow[]; side
 }
 
 function FindingGroup({ title, children }: { title: string; children: ReactNode[] }) {
-  if (!children.length) return null;
+  if (!children.length) {
+    return null;
+  }
+
   return (
     <div className="scan-compare-packages__findings">
       <h4>{title}</h4>
@@ -109,6 +125,7 @@ function PackageFindings({ item, reports }: { item: ComparedPackage; reports: Re
   if (!item.added.length && !item.retained.length && !item.removed.length && !item.ambiguous.length) {
     return <p>Нет записей CVE в A и B.</p>;
   }
+
   return (
     <div className="scan-compare-packages__groups">
       <FindingGroup title="Только в B">
@@ -191,9 +208,14 @@ function PackageDisclosure({
   cveCompared: boolean;
   reports: ReportLinks;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useComparisonState(`package:${item.key}`, false);
+
   return (
-    <details className="scan-compare-packages__item" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details
+      className="scan-compare-packages__item"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary>
         <strong>
           {item.ecosystem} / {item.name}
@@ -232,12 +254,13 @@ export function ScanPackageComparison({
   reports,
 }: PackageComparisonResults & { reports: ReportLinks }) {
   const headingId = useId();
-  const [limit, setLimit] = useState(PAGE_SIZE);
-  const [changesOnly, setChangesOnly] = useState(false);
+  const [limit, setLimit] = useComparisonState('package-limit', PAGE_SIZE);
+  const [changesOnly, setChangesOnly] = useComparisonState('package-changes', false);
   const packages = useMemo(() => groupComparedPackages({ inventory, cve }), [inventory, cve]);
   const displayed = changesOnly ? packages.filter((item) => hasChanges(item) || isAmbiguous(item)) : packages;
   const inventoryCompared = Boolean(inventory.delta);
   const cveCompared = Boolean(cve.delta);
+
   return (
     <section className="scan-compare__delta scan-compare-packages" aria-labelledby={headingId}>
       <h2 id={headingId}>Пакеты</h2>
@@ -300,7 +323,9 @@ export function ScanPackageComparison({
           className="scan-compare-packages__more"
           aria-disabled={limit >= displayed.length || undefined}
           onClick={() => {
-            if (limit < displayed.length) setLimit((value) => value + PAGE_SIZE);
+            if (limit < displayed.length) {
+              setLimit((value) => value + PAGE_SIZE);
+            }
           }}
         >
           {limit < displayed.length ? 'Показать ещё пакеты' : 'Все пакеты показаны'}

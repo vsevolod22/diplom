@@ -11,6 +11,7 @@ const lifetimeBudget = z
   })
   .refine((budget) => {
     const remaining = BigInt(budget.limitMicros) - BigInt(budget.usedMicros) - BigInt(budget.heldMicros);
+
     return BigInt(budget.remainingMicros) === (remaining > 0n ? remaining : 0n);
   });
 
@@ -41,22 +42,30 @@ export function currentAccountBudget(
     session.subject !== subject ||
     snapshot.session.subject !== subject ||
     snapshot.session.generation !== session.generation
-  )
+  ) {
     return null;
+  }
+
   const parsed = accountBudgetSchema.safeParse(snapshot.data);
+
   return parsed.success && parsed.data.subject === subject ? parsed.data : null;
 }
 
 export function formatBudgetUsd(value: number) {
   const amount = BigInt(value);
   const fraction = (amount % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '');
+
   return `$${amount / 1_000_000n}${fraction ? `.${fraction}` : ''}`;
 }
 
 // Fixed internal equivalence, not a live exchange rate or a payment balance.
 export function approximateBudgetRub(micros: number) {
   const value = (micros / 1_000_000) * 150;
-  if (value > 0 && value < 0.01) return '≈ < 0,01 ₽';
+
+  if (value > 0 && value < 0.01) {
+    return '≈ < 0,01 ₽';
+  }
+
   return `≈ ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(value)} ₽`;
 }
 
@@ -64,6 +73,7 @@ export type AccountBudget = z.infer<typeof lifetimeBudget>;
 export function budgetSegments(budget: AccountBudget) {
   const used = Math.min(budget.usedMicros, budget.limitMicros);
   const held = Math.min(budget.heldMicros, budget.limitMicros - used);
+
   return {
     used: (used / budget.limitMicros) * 100,
     held: (held / budget.limitMicros) * 100,
@@ -74,11 +84,16 @@ export function budgetSegments(budget: AccountBudget) {
 export function createAccountBudgetClient(session = scanSession(), fetcher: typeof fetch = fetch) {
   const current = () => {
     const now = scanSession();
+
     return !!session.subject && now.subject === session.subject && now.generation === session.generation;
   };
   async function get(signal: AbortSignal): Promise<AccountBudgetSnapshot> {
     const unavailable = () => new Error('Лимиты ИИ временно недоступны');
-    if (!current() || signal.aborted) throw unavailable();
+
+    if (!current() || signal.aborted) {
+      throw unavailable();
+    }
+
     const controller = new AbortController();
     const abort = () => controller.abort();
     const unsubscribe = subscribeScanSession(abort);
@@ -104,6 +119,7 @@ export function createAccountBudgetClient(session = scanSession(), fetcher: type
         redirect: 'error',
         signal: controller.signal,
       });
+
       if (
         !current() ||
         controller.signal.aborted ||
@@ -114,21 +130,39 @@ export function createAccountBudgetClient(session = scanSession(), fetcher: type
         void response.body?.cancel().catch(() => {});
         throw unavailable();
       }
+
       const length = response.headers.get('content-length');
+
       if (length !== null && (!/^\d+$/.test(length) || Number(length) > 8192)) {
         void response.body?.cancel().catch(() => {});
         throw unavailable();
       }
+
       reader = response.body?.getReader();
-      if (!reader) throw unavailable();
+
+      if (!reader) {
+        throw unavailable();
+      }
+
       const chunks: Uint8Array[] = [];
       let size = 0;
       for (;;) {
         const part = await reader.read();
-        if (!current() || controller.signal.aborted) throw unavailable();
-        if (part.done) break;
+
+        if (!current() || controller.signal.aborted) {
+          throw unavailable();
+        }
+
+        if (part.done) {
+          break;
+        }
+
         size += part.value.byteLength;
-        if (size > 8192) throw unavailable();
+
+        if (size > 8192) {
+          throw unavailable();
+        }
+
         chunks.push(part.value);
       }
       const bytes = new Uint8Array(size);
@@ -140,7 +174,11 @@ export function createAccountBudgetClient(session = scanSession(), fetcher: type
       const data = accountBudgetSchema.parse(
         JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
       );
-      if (!current() || controller.signal.aborted || data.subject !== session.subject) throw unavailable();
+
+      if (!current() || controller.signal.aborted || data.subject !== session.subject) {
+        throw unavailable();
+      }
+
       return { session, data };
     };
     try {
@@ -155,5 +193,6 @@ export function createAccountBudgetClient(session = scanSession(), fetcher: type
       void reader?.cancel().catch(() => {});
     }
   }
+
   return { current, get };
 }

@@ -17,26 +17,36 @@ type Props = {
   onEnableAutomation: MouseEventHandler<HTMLButtonElement>;
 };
 
-export function SummaryConsent({ freeDisclosure, paidProvider, showLimits, disabled, onEnableAutomation }: Props) {
+export function SummaryConsent({
+  freeDisclosure,
+  paidProvider,
+  showLimits,
+  disabled,
+  onEnableAutomation,
+}: Props) {
   return (
     <div className="scan-summary-panel__consent">
       {freeDisclosure ? (
         <div className="scan-summary-panel__terms" id="scan-summary-provider-terms">
           <details>
             <summary>Условия OpenRouter · $0</summary>
-            <h4>{freeDisclosure.provider} → {freeDisclosure.providers.join(', ')} · {freeDisclosure.model}</h4>
+            <h4>
+              {freeDisclosure.provider} → {freeDisclosure.providers.join(', ')} · {freeDisclosure.model}
+            </h4>
             <p>
               Передаются очищенные находки и покрытие проверок
               {freeDisclosure.data === REMEDIATION_SCANNER_DISCLOSURE
                 ? ', имена пакетов, установленные версии и версии исправлений по данным сканеров'
-                : ''}. Без исходных свидетельств и ключей.
+                : ''}
+              . Без исходных свидетельств и ключей.
             </p>
             <p>
-              Запрет обучения заявлен, но хранение возможно.
-              Согласие действует только для указанных провайдера и версии условий.
+              Запрет обучения заявлен, но хранение возможно. Согласие действует только для указанных
+              провайдера и версии условий.
             </p>
             <p>
-              Авторазбор применяется и к новым проверкам. Его можно отключить в <a href="/account">настройках аккаунта</a>.
+              Авторазбор применяется и к новым проверкам. Его можно отключить в{' '}
+              <a href="/account#report-preferences-summary">настройках аккаунта</a>.
             </p>
             <AgreementLink />
           </details>

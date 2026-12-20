@@ -42,8 +42,7 @@ def install_key(server_fd, key):
     if KEY_PATTERN.fullmatch(key) is None:
         raise Refusal("Key format rejected; no file changed.")
     parent = os.fstat(server_fd)
-    if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.geteuid()
-            or parent.st_mode & 0o022):
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.geteuid() or parent.st_mode & 0o022:
         raise Refusal("Unsafe target directory; no file changed.")
     flags = os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
     created = False
@@ -58,8 +57,12 @@ def install_key(server_fd, key):
         if created:
             os.fchmod(fd, 0o600)
         info = os.fstat(fd)
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+        ):
             raise Refusal("Unsafe target file; nothing replaced.")
         expected = b"" if created else EMPTY_FILE
         # Read only the exact blank template, never parse or print existing credentials.
@@ -110,9 +113,14 @@ def main():
         return 1
     except (OSError, EOFError, KeyboardInterrupt, getpass.GetPassWarning):
         # OS/terminal exception text can contain sensitive paths or input: never echo it.
-        print("Installation refused or interrupted. No credential was printed; do not overwrite an existing file.", file=sys.stderr)
+        print(
+            "Installation refused or interrupted. No credential was printed; do not overwrite an existing file.",
+            file=sys.stderr,
+        )
         return 1
-    print("Replacement saved to server/.env.openrouter.local (0600). No application or Docker activation performed.")
+    print(
+        "Replacement saved to server/.env.openrouter.local (0600). No application or Docker activation performed."
+    )
     return 0
 
 

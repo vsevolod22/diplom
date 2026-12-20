@@ -14,8 +14,12 @@ export function PageLoadFailure() {
     const frame = requestAnimationFrame(() => {
       const heading = title.current;
       const active = document.activeElement;
-      if (heading && (active === document.body || active?.contains(heading))) heading.focus();
+
+      if (heading && (active === document.body || active?.contains(heading))) {
+        heading.focus();
+      }
     });
+
     return () => cancelAnimationFrame(frame);
   }, []);
 
@@ -24,10 +28,14 @@ export function PageLoadFailure() {
       <div className="page-load-failure__panel">
         <div className="page-load-failure__copy">
           <div className="page-load-failure__brand" aria-hidden="true">
-            <span className="page-load-failure__mark"><ScanLine size={20} /></span>
+            <span className="page-load-failure__mark">
+              <ScanLine size={20} />
+            </span>
             OCI / VISION
           </div>
-          <h1 id="route-error-title" ref={title} tabIndex={-1}>Страница не загрузилась</h1>
+          <h1 id="route-error-title" ref={title} tabIndex={-1}>
+            Страница не загрузилась
+          </h1>
           <div className="page-load-failure__actions">
             <button type="button" onClick={() => window.location.reload()}>
               <RefreshCw size={17} aria-hidden="true" />

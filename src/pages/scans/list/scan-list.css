@@ -51,7 +51,10 @@ html[data-theme='light'] .scan-list .workbench-v2__pagination-actions .scan-butt
   color: var(--ui-text);
 }
 
-html[data-theme='light'] .scan-list .workbench-v2__pagination-actions .scan-button--secondary:hover:not(:disabled) {
+html[data-theme='light']
+  .scan-list
+  .workbench-v2__pagination-actions
+  .scan-button--secondary:hover:not(:disabled) {
   border-color: var(--ui-muted);
   background: var(--ui-raised);
 }

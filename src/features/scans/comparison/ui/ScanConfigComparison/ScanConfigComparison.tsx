@@ -15,7 +15,10 @@ const labels: Record<UserClassification, string> = {
 };
 
 function evidenceLabel(evidence: UserEvidence): ReactNode {
-  if ('unavailable' in evidence) return evidence.unavailable;
+  if ('unavailable' in evidence) {
+    return evidence.unavailable;
+  }
+
   return (
     <>
       {labels[evidence.classification]}
@@ -35,7 +38,10 @@ export function ScanConfigComparison({ a, b }: { a: ScanSnapshot; b: ScanSnapsho
   const headingId = useId();
   const comparison = compareSavedUser(a.status, b.status);
   const { before, after } = comparison;
-  if (!comparison.visible) return null;
+
+  if (!comparison.visible) {
+    return null;
+  }
 
   return (
     <section

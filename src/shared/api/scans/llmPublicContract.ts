@@ -15,6 +15,7 @@ const reason = z.enum([
   'DB_UNAVAILABLE',
   'OS_EOL',
   'OS_UNKNOWN',
+  'SBOM_INVENTORY_UNKNOWN',
   'NODE_INVENTORY_ABSENT',
   'NODE_INVENTORY_UNKNOWN',
   'OS_UNSUPPORTED',
@@ -99,27 +100,37 @@ export const publicChatMetadataShape = {
 type PublicMetadata = z.infer<z.ZodObject<typeof publicChatMetadataShape>>;
 // Legacy responses have none of these fields. A public group must be complete and internally consistent.
 export function validPublicChatMetadata(value: PublicMetadata): boolean {
-  if (value.findingCount === undefined)
+  if (value.findingCount === undefined) {
     return (
       value.findingCounts === undefined &&
       value.identifierCounts === undefined &&
       value.coverage === undefined
     );
-  if (!value.findingCounts || !value.coverage) return false;
+  }
+
+  if (!value.findingCounts || !value.coverage) {
+    return false;
+  }
+
   if (
     Object.values(value.findingCounts.bySeverity).reduce((n, v) => n + v, 0) !== value.findingCount ||
     Object.values(value.findingCounts.byCheck).reduce<number>((n, v) => n + (v ?? 0), 0) !==
       value.findingCount
-  )
+  ) {
     return false;
+  }
+
   for (const check of ['secret', 'sbom', 'vuln', 'config'] as const) {
     const item = value.coverage[check];
+
     if (
       value.findingCounts.byCheck[check] !==
       (item.outcome === 'checked' ? (check === 'sbom' ? 0 : item.findingCount) : null)
-    )
+    ) {
       return false;
+    }
   }
+
   return value.coverage.vuln.outcome === 'checked'
     ? !!value.identifierCounts &&
         identifierCountsTotal(value.identifierCounts) === value.findingCounts.byCheck.vuln
@@ -153,7 +164,9 @@ export const REMEDIATION_SCANNER_DISCLOSURE =
 export const SOURCE_SCANNER_DISCLOSURE =
   'Sanitized GitHub source findings, package names, installed and reported fixed versions, scanner-provided impact summaries, and coverage; no raw evidence or credentials.';
 export const scannerDisclosureData = z.enum([
-  LEGACY_SCANNER_DISCLOSURE, REMEDIATION_SCANNER_DISCLOSURE, SOURCE_SCANNER_DISCLOSURE,
+  LEGACY_SCANNER_DISCLOSURE,
+  REMEDIATION_SCANNER_DISCLOSURE,
+  SOURCE_SCANNER_DISCLOSURE,
 ]);
 /** New egress is supported only by the exact public remediation profile; legacy DTOs stay readable. */
 export function validScannerDisclosure(value: {
@@ -303,12 +316,27 @@ export const publicReadinessShape = {
 };
 export function validPublicReadiness(value: z.infer<z.ZodObject<typeof publicReadinessShape>>) {
   const expected: z.infer<typeof readinessBlockerSchema>[] = [];
-  if (value.provider.status !== 'catalog-listed-unprobed') expected.push('configuration-required');
-  if (value.credential !== 'metadata-valid')
+
+  if (value.provider.status !== 'catalog-listed-unprobed') {
+    expected.push('configuration-required');
+  }
+
+  if (value.credential !== 'metadata-valid') {
     expected.push(value.credential === 'unsafe' ? 'public-key-unsafe' : 'public-key-required');
-  if (value.quota !== 'available') expected.push('quota-store-unavailable');
-  if (value.history !== 'available') expected.push('history-store-unavailable');
-  if (value.provider.status !== 'catalog-listed-unprobed') expected.push('provider-profile-unavailable');
+  }
+
+  if (value.quota !== 'available') {
+    expected.push('quota-store-unavailable');
+  }
+
+  if (value.history !== 'available') {
+    expected.push('history-store-unavailable');
+  }
+
+  if (value.provider.status !== 'catalog-listed-unprobed') {
+    expected.push('provider-profile-unavailable');
+  }
+
   return (
     JSON.stringify(expected) === JSON.stringify(value.blockers) &&
     value.localReady === !expected.length &&
@@ -349,13 +377,33 @@ export const openAiReadinessShape = {
 };
 export function validOpenAiReadiness(value: z.infer<z.ZodObject<typeof openAiReadinessShape>>) {
   const configured = value.provider.status === 'configured-unprobed';
-  if (configured !== (value.provider.model === OPENAI_MODEL)) return false;
+
+  if (configured !== (value.provider.model === OPENAI_MODEL)) {
+    return false;
+  }
+
   const expected: typeof value.blockers = [];
-  if (!configured) expected.push('configuration-required');
-  if (value.credential !== 'environment-valid') expected.push('environment-key-required');
-  if (value.accounting !== 'configured') expected.push('accounting-configuration-required');
-  if (value.quota !== 'available') expected.push('quota-store-unavailable');
-  if (value.history !== 'available') expected.push('history-store-unavailable');
+
+  if (!configured) {
+    expected.push('configuration-required');
+  }
+
+  if (value.credential !== 'environment-valid') {
+    expected.push('environment-key-required');
+  }
+
+  if (value.accounting !== 'configured') {
+    expected.push('accounting-configuration-required');
+  }
+
+  if (value.quota !== 'available') {
+    expected.push('quota-store-unavailable');
+  }
+
+  if (value.history !== 'available') {
+    expected.push('history-store-unavailable');
+  }
+
   return (
     JSON.stringify(expected) === JSON.stringify(value.blockers) &&
     value.localReady === !expected.length &&
@@ -379,13 +427,33 @@ export const moduleApiReadinessShape = {
 };
 export function validModuleApiReadiness(value: z.infer<z.ZodObject<typeof moduleApiReadinessShape>>) {
   const configured = value.provider.status === 'configured-unprobed';
-  if (configured !== (value.provider.model !== null)) return false;
+
+  if (configured !== (value.provider.model !== null)) {
+    return false;
+  }
+
   const expected: typeof value.blockers = [];
-  if (!configured) expected.push('configuration-required');
-  if (value.credential !== 'environment-valid') expected.push('environment-key-required');
-  if (value.accounting !== 'configured') expected.push('accounting-configuration-required');
-  if (value.quota !== 'available') expected.push('quota-store-unavailable');
-  if (value.history !== 'available') expected.push('history-store-unavailable');
+
+  if (!configured) {
+    expected.push('configuration-required');
+  }
+
+  if (value.credential !== 'environment-valid') {
+    expected.push('environment-key-required');
+  }
+
+  if (value.accounting !== 'configured') {
+    expected.push('accounting-configuration-required');
+  }
+
+  if (value.quota !== 'available') {
+    expected.push('quota-store-unavailable');
+  }
+
+  if (value.history !== 'available') {
+    expected.push('history-store-unavailable');
+  }
+
   return (
     JSON.stringify(expected) === JSON.stringify(value.blockers) &&
     value.localReady === !expected.length &&
@@ -406,6 +474,7 @@ export const providerFailureSchema = z
         : value.status === 401
           ? 'auth_failed'
           : 'unavailable';
+
     return value.kind === kind && (value.retryAfterSeconds === undefined || kind === 'rate_limited');
   })
   .readonly();
@@ -417,13 +486,17 @@ export const providerErrorCodeSchema = z.enum([
 ]);
 export type ProviderErrorCode = z.infer<typeof providerErrorCodeSchema>;
 export function validProviderError(value: { errorCode: string; providerFailure?: ProviderFailure }) {
-  if (!value.providerFailure) return true;
+  if (!value.providerFailure) {
+    return true;
+  }
+
   const code =
     value.providerFailure.kind === 'rate_limited'
       ? 'LLM_PROVIDER_RATE_LIMITED'
       : value.providerFailure.kind === 'auth_failed'
         ? 'LLM_PROVIDER_AUTH_FAILED'
         : 'LLM_PROVIDER_UNAVAILABLE';
+
   return value.errorCode === code;
 }
 export const providerErrorSchema = z
@@ -447,16 +520,24 @@ export function validLlmErrorStatus(
   value: { errorCode: string; providerFailure?: ProviderFailure },
   status: number,
 ) {
-  if (value.errorCode === 'LLM_PROVIDER_RATE_LIMITED')
+  if (value.errorCode === 'LLM_PROVIDER_RATE_LIMITED') {
     return (
       (status === 429 || status === 503) &&
       (!value.providerFailure || value.providerFailure.status === status)
     );
-  if (value.errorCode === 'LLM_PROVIDER_AUTH_FAILED') return status === 503;
+  }
+
+  if (value.errorCode === 'LLM_PROVIDER_AUTH_FAILED') {
+    return status === 503;
+  }
+
   return value.providerFailure === undefined || status === 502;
 }
 export function providerFailureDetails(failure: ProviderFailure | undefined): string {
-  if (!failure) return '';
+  if (!failure) {
+    return '';
+  }
+
   return (
     ` Статус провайдера: HTTP ${failure.status}.` +
     (failure.retryAfterSeconds === undefined

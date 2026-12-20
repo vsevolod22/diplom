@@ -3,6 +3,7 @@
 Run: python3 -m unittest server/deploy/proof/test_production_path.py -v
 No skips or expected failures; only safe fixed labels leave this test process.
 """
+
 import json
 import os
 import pathlib
@@ -12,10 +13,24 @@ import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-BASE = ('docker', 'compose', '-p', 'dip-proof-' + secrets.token_hex(4), '-f', str(ROOT / 'compose.yaml'),
-        '-f', str(pathlib.Path(__file__).with_name('compose.yaml')), '--profile', 'api')
-ENV = {**os.environ, 'SCAN_JWT_SECRET': secrets.token_hex(32),
-       'SCAN_JWT_ISSUER': 'proof-issuer', 'SCAN_JWT_AUDIENCE': 'proof-api'}
+BASE = (
+    'docker',
+    'compose',
+    '-p',
+    'dip-proof-' + secrets.token_hex(4),
+    '-f',
+    str(ROOT / 'compose.yaml'),
+    '-f',
+    str(pathlib.Path(__file__).with_name('compose.yaml')),
+    '--profile',
+    'api',
+)
+ENV = {
+    **os.environ,
+    'SCAN_JWT_SECRET': secrets.token_hex(32),
+    'SCAN_JWT_ISSUER': 'proof-issuer',
+    'SCAN_JWT_AUDIENCE': 'proof-api',
+}
 # Fixed script only returns safe status, receipt IDs and persisted digests; never HTTP bodies/errors.
 JS = '''const crypto=require('node:crypto'),Database=require('better-sqlite3');
 const now=Math.floor(Date.now()/1000),head=Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url');
@@ -64,20 +79,43 @@ class ProductionPathProof(unittest.TestCase):
 
     def control(self, service, name, value=None):
         self.assertIn(service, ('registry', 'egress'))
-        self.assertIn(name, ('mode', 'tag', 'pause', 'release', 'arrived', 'hits', 'leak', 'proof-dns', 'proof-dials'))
+        self.assertIn(
+            name, ('mode', 'tag', 'pause', 'release', 'arrived', 'hits', 'leak', 'proof-dns', 'proof-dials')
+        )
         path = '/tmp/' + name
-        script = "from pathlib import Path; p=Path('" + path + "'); p.write_text(" + repr(value) + ")" if value is not None else "from pathlib import Path; Path('" + path + "').unlink(missing_ok=True)"
+        script = (
+            "from pathlib import Path; p=Path('" + path + "'); p.write_text(" + repr(value) + ")"
+            if value is not None
+            else "from pathlib import Path; Path('" + path + "').unlink(missing_ok=True)"
+        )
         result = compose('exec', '-T', service, 'python', '-c', script)
         self.assertEqual(result.returncode, 0, f'control {service}/{name} failed')
 
     def lines(self, service, name):
-        self.assertIn((service, name), (('registry', 'hits'), ('registry', 'leak'), ('sink', 'hits'), ('egress', 'proof-dials')))
-        result = compose('exec', '-T', service, 'python', '-c',
-                         "from pathlib import Path; p=Path('/tmp/" + name + "'); print(p.read_text() if p.exists() else '',end='')")
+        self.assertIn(
+            (service, name),
+            (('registry', 'hits'), ('registry', 'leak'), ('sink', 'hits'), ('egress', 'proof-dials')),
+        )
+        result = compose(
+            'exec',
+            '-T',
+            service,
+            'python',
+            '-c',
+            "from pathlib import Path; p=Path('/tmp/"
+            + name
+            + "'); print(p.read_text() if p.exists() else '',end='')",
+        )
         self.assertEqual(result.returncode, 0, f'{service} counter unavailable')
         return result.stdout.splitlines()
 
-    def request(self, op='post', key='proof-key-0001', subject='alice', reference='registry-1.docker.io/library/alpine:stable'):
+    def request(
+        self,
+        op='post',
+        key='proof-key-0001',
+        subject='alice',
+        reference='registry-1.docker.io/library/alpine:stable',
+    ):
         result = compose('exec', '-T', 'api', 'node', '-e', JS, op, key, subject, reference, timeout=35)
         self.assertEqual(result.returncode, 0, 'API command failed (safe diagnostics only)')
         try:
@@ -91,11 +129,20 @@ class ProductionPathProof(unittest.TestCase):
     def wait_ready(self):
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
-            result = compose('exec', '-T', 'api', 'node', '--import', 'tsx', '-e',
-                             "import('./src/scans/scan-readiness.ts').then(m=>m.chainReady()).then(x=>console.log(x?'ready':'waiting')).catch(()=>console.log('waiting'))", timeout=10)
+            result = compose(
+                'exec',
+                '-T',
+                'api',
+                'node',
+                '--import',
+                'tsx',
+                '-e',
+                "import('./src/scans/scan-readiness.ts').then(m=>m.chainReady()).then(x=>console.log(x?'ready':'waiting')).catch(()=>console.log('waiting'))",
+                timeout=10,
+            )
             if result.returncode == 0 and result.stdout.strip() == 'ready':
                 return
-            time.sleep(.5)
+            time.sleep(0.5)
         self.fail('actual API worker/gateway readiness unavailable')
 
     def assert_no_canary_in_service_logs_or_ledger(self):
@@ -106,7 +153,9 @@ class ProductionPathProof(unittest.TestCase):
             self.assertNotIn('fixture-token', raw.stdout + raw.stderr, f'{service} logged bearer token')
         script = "const fs=require('node:fs');for(const p of ['/data/ledger.sqlite','/data/ledger.sqlite-wal']){if(fs.existsSync(p)){const b=fs.readFileSync(p).toString('utf8');if(b.includes('CANARY_SIGNED')||b.includes('fixture-token'))process.exit(2)}}console.log('clean')"
         result = compose('exec', '-T', 'api', 'node', '-e', script, timeout=15)
-        self.assertEqual((result.returncode, result.stdout.strip()), (0, 'clean'), 'ledger has signed canary or token')
+        self.assertEqual(
+            (result.returncode, result.stdout.strip()), (0, 'clean'), 'ledger has signed canary or token'
+        )
 
     def reset(self):
         for name in ('mode', 'tag', 'pause', 'release', 'arrived', 'hits', 'leak'):
@@ -115,15 +164,56 @@ class ProductionPathProof(unittest.TestCase):
             self.control('egress', name)
 
     def scanner(self, reference='registry-1.docker.io/library/alpine:stable'):
-        result = compose('exec', '-T', '-e', 'HTTPS_PROXY=http://egress:8080', '-e', 'HTTP_PROXY=http://egress:8080',
-                         '-e', 'NO_PROXY=', 'worker', 'trivy', 'image', '--image-src', 'remote', '--scanners', 'secret',
-                         '--skip-db-update', '--skip-java-db-update', '--offline-scan', '--platform', 'linux/amd64', '--format', 'json',
-                         '--cache-dir', '/tmp/proof-trivy-' + secrets.token_hex(4),
-                         '--timeout', '12s', reference, timeout=30)
+        result = compose(
+            'exec',
+            '-T',
+            '-e',
+            'HTTPS_PROXY=http://egress:8080',
+            '-e',
+            'HTTP_PROXY=http://egress:8080',
+            '-e',
+            'NO_PROXY=',
+            'worker',
+            'trivy',
+            'image',
+            '--image-src',
+            'remote',
+            '--scanners',
+            'secret',
+            '--skip-db-update',
+            '--skip-java-db-update',
+            '--offline-scan',
+            '--platform',
+            'linux/amd64',
+            '--format',
+            'json',
+            '--cache-dir',
+            '/tmp/proof-trivy-' + secrets.token_hex(4),
+            '--timeout',
+            '12s',
+            reference,
+            timeout=30,
+        )
         # raw stdout/stderr can contain signed URLs and must not escape this process.
-        self._scanner_error_flags = {label: label in result.stderr.lower() for label in (
-            'certificate', 'x509', 'permission', 'cache', 'connection', 'denied', 'forbidden',
-            'unauthorized', 'timeout', 'manifest', 'blob', 'no space', 'registry', 'error')}
+        self._scanner_error_flags = {
+            label: label in result.stderr.lower()
+            for label in (
+                'certificate',
+                'x509',
+                'permission',
+                'cache',
+                'connection',
+                'denied',
+                'forbidden',
+                'unauthorized',
+                'timeout',
+                'manifest',
+                'blob',
+                'no space',
+                'registry',
+                'error',
+            )
+        }
         return result.returncode, result.stdout
 
     def test_01_pinned_tag_changes_while_live_worker_is_in_flight(self):
@@ -131,21 +221,51 @@ class ProductionPathProof(unittest.TestCase):
         self.control('registry', 'tag', 'A')
         self.control('registry', 'pause', 'yes')
         first = self.request(key='mutation-proof-1')
-        self.assertEqual(first['status'], 202, f"safe fixture paths: {self.lines('registry', 'hits')}, dials: {self.lines('egress', 'proof-dials')}")
+        self.assertEqual(
+            first['status'],
+            202,
+            f"safe fixture paths: {self.lines('registry', 'hits')}, dials: {self.lines('egress', 'proof-dials')}",
+        )
         self.assertEqual(len(first['rows']), 1)
         self.assertEqual(first['rows'][0]['platform'], 'linux/amd64')
         tag_hits_before_swap = sum('/manifests/stable' in hit for hit in self.lines('registry', 'hits'))
         deadline = time.monotonic() + 23
         while time.monotonic() < deadline:
-            result = compose('exec', '-T', 'registry', 'python', '-c', "from pathlib import Path; print(Path('/tmp/arrived').exists())")
+            result = compose(
+                'exec',
+                '-T',
+                'registry',
+                'python',
+                '-c',
+                "from pathlib import Path; print(Path('/tmp/arrived').exists())",
+            )
             if result.stdout.strip() == 'True':
                 break
-            time.sleep(.3)
+            time.sleep(0.3)
         else:
             self.control('registry', 'pause')
             code, raw = self.scanner('registry-1.docker.io/library/alpine@' + first['rows'][0]['digest'])
-            labels = {label: label in raw.lower() for label in ('not found', 'unauthorized', 'denied', 'timeout', 'blob', 'config', 'manifest', 'json', 'tls', 'certificate', 'platform', 'error', 'invalid')}
-            self.fail(f"live Trivy did not reach digest layer barrier; safe state={self.request('status', first['scanId'])['state']}, scanner_code={code}, labels={labels}, paths={self.lines('registry','hits')}")
+            labels = {
+                label: label in raw.lower()
+                for label in (
+                    'not found',
+                    'unauthorized',
+                    'denied',
+                    'timeout',
+                    'blob',
+                    'config',
+                    'manifest',
+                    'json',
+                    'tls',
+                    'certificate',
+                    'platform',
+                    'error',
+                    'invalid',
+                )
+            }
+            self.fail(
+                f"live Trivy did not reach digest layer barrier; safe state={self.request('status', first['scanId'])['state']}, scanner_code={code}, labels={labels}, paths={self.lines('registry', 'hits')}"
+            )
         self.control('registry', 'tag', 'B')
         self.control('registry', 'release', 'yes')
         deadline = time.monotonic() + 55
@@ -153,7 +273,7 @@ class ProductionPathProof(unittest.TestCase):
             last = self.request('status', first['scanId'])
             if last['state'] in ('completed', 'failed'):
                 break
-            time.sleep(.6)
+            time.sleep(0.6)
         if last['state'] != 'completed':
             code, raw = self.scanner('registry-1.docker.io/library/alpine@' + first['rows'][0]['digest'])
             try:
@@ -165,12 +285,20 @@ class ProductionPathProof(unittest.TestCase):
                     keys.append('Metadata-keys:' + ','.join(decoded.get('Metadata', {}).keys()))
             except ValueError:
                 keys = ['non-json']
-            self.fail(f"pinned worker did not complete; safe result={last['rows']}, scanner_code={code}, schema_keys={keys}, paths={self.lines('registry', 'hits')}")
+            self.fail(
+                f"pinned worker did not complete; safe result={last['rows']}, scanner_code={code}, schema_keys={keys}, paths={self.lines('registry', 'hits')}"
+            )
         self.assertEqual(last['rows'][0]['digest'], first['rows'][0]['digest'])
         self.assertEqual(last['rows'][0]['attempts'], 1)
         hits = self.lines('registry', 'hits')
-        self.assertTrue(any(first['rows'][0]['digest'] in hit for hit in hits), 'Trivy never requested pinned digest')
-        self.assertEqual(sum('/manifests/stable' in hit for hit in hits), tag_hits_before_swap, 'worker resolved mutable tag')
+        self.assertTrue(
+            any(first['rows'][0]['digest'] in hit for hit in hits), 'Trivy never requested pinned digest'
+        )
+        self.assertEqual(
+            sum('/manifests/stable' in hit for hit in hits),
+            tag_hits_before_swap,
+            'worker resolved mutable tag',
+        )
         self.assertEqual(self.lines('registry', 'leak'), [])
         self.assert_no_canary_in_service_logs_or_ledger()
         self.assertEqual(compose('restart', 'api', 'worker', timeout=90).returncode, 0)
@@ -179,7 +307,12 @@ class ProductionPathProof(unittest.TestCase):
         self.assertEqual(replay['status'], 202)
         self.assertEqual(replay['scanId'], first['scanId'])
         self.assertEqual(replay['rows'], last['rows'])
-        self.assertEqual(self.request(key='mutation-proof-1', reference='registry-1.docker.io/library/alpine:other')['status'], 409)
+        self.assertEqual(
+            self.request(key='mutation-proof-1', reference='registry-1.docker.io/library/alpine:other')[
+                'status'
+            ],
+            409,
+        )
         self.assertEqual(len(self.request(key='mutation-proof-1')['rows']), 1)
         conflict = self.request(key='mutation-proof-2', subject='bob')
         self.assertEqual(conflict['status'], 202)
@@ -193,28 +326,47 @@ class ProductionPathProof(unittest.TestCase):
 
     def test_02_api_and_trivy_reject_redirects_and_hostile_token(self):
         self.wait_ready()
-        for mode, marker in (('manifest-redirect', '/manifests/'), ('manifest-sink', '/manifests/'),
-                             ('manifest-host', '/manifests/'), ('blob-redirect', '/blobs/'),
-                             ('blob-metadata', '/blobs/'), ('token-metadata', '/v2/'),
-                             ('token-sink', '/v2/'), ('token-service', '/v2/'), ('token-scope', '/v2/')):
+        for mode, marker in (
+            ('manifest-redirect', '/manifests/'),
+            ('manifest-sink', '/manifests/'),
+            ('manifest-host', '/manifests/'),
+            ('blob-redirect', '/blobs/'),
+            ('blob-metadata', '/blobs/'),
+            ('token-metadata', '/v2/'),
+            ('token-sink', '/v2/'),
+            ('token-service', '/v2/'),
+            ('token-scope', '/v2/'),
+        ):
             with self.subTest(mode=mode):
                 self.reset()
                 self.control('registry', 'tag', 'A')
                 self.control('registry', 'mode', mode)
-                self.assertEqual(self.request(key='negative-' + mode, subject=mode.replace('-', ''))['status'], 503)
+                self.assertEqual(
+                    self.request(key='negative-' + mode, subject=mode.replace('-', ''))['status'], 503
+                )
                 hits = self.lines('registry', 'hits')
-                self.assertTrue(any(marker in hit for hit in hits), f'API did not exercise malicious response; safe hits={hits}')
+                self.assertTrue(
+                    any(marker in hit for hit in hits),
+                    f'API did not exercise malicious response; safe hits={hits}',
+                )
                 source_before = len(hits)
                 code, raw = self.scanner()
                 self.assertNotEqual(code, 0, 'real Trivy accepted hostile fixture')
-                self.assertGreater(len(self.lines('registry', 'hits')), source_before,
-                                   'real Trivy did not receive adversarial source response')
+                self.assertGreater(
+                    len(self.lines('registry', 'hits')),
+                    source_before,
+                    'real Trivy did not receive adversarial source response',
+                )
                 self.assertTrue(any(marker in hit for hit in self.lines('registry', 'hits')))
                 self.assertEqual(self.lines('sink', 'hits'), [], 'forbidden upstream was reached')
-                self.assertTrue(all(line.endswith(' 172.30.92.10') for line in self.lines('egress', 'proof-dials')),
-                                'gateway dialed outside exact fixture pair')
+                self.assertTrue(
+                    all(line.endswith(' 172.30.92.10') for line in self.lines('egress', 'proof-dials')),
+                    'gateway dialed outside exact fixture pair',
+                )
                 self.assertEqual(self.lines('registry', 'leak'), [], 'credential forwarded to CDN')
-                self.assertEqual(self.request(key='negative-' + mode, subject=mode.replace('-', ''))['status'], 503)
+                self.assertEqual(
+                    self.request(key='negative-' + mode, subject=mode.replace('-', ''))['status'], 503
+                )
                 self.assert_no_canary_in_service_logs_or_ledger()
                 # Raw Trivy diagnostics stay only inside the test process; never emit them.
                 del raw
@@ -223,7 +375,11 @@ class ProductionPathProof(unittest.TestCase):
         self.reset()
         self.control('registry', 'tag', 'A')
         code, raw = self.scanner()
-        self.assertEqual(code, 0, f"positive real Trivy control did not run: {self._scanner_error_flags}, hits={self.lines('registry', 'hits')}, dials={self.lines('egress', 'proof-dials')}")
+        self.assertEqual(
+            code,
+            0,
+            f"positive real Trivy control did not run: {self._scanner_error_flags}, hits={self.lines('registry', 'hits')}, dials={self.lines('egress', 'proof-dials')}",
+        )
         del raw
         before = len(self.lines('egress', 'proof-dials'))
         for mode in ('mixed', 'rebind'):
@@ -239,10 +395,24 @@ class ProductionPathProof(unittest.TestCase):
 
     def test_04_rebind_during_one_real_trivy_run_and_no_direct_bypass(self):
         from server.deploy.test_api_docker import NETWORK_PROBE
+
         for service in ('api', 'worker'):
             with self.subTest(service=service):
-                result = compose('exec', '-T', '-e', 'HTTP_PROXY=', '-e', 'HTTPS_PROXY=', '-e',
-                                 'NO_PROXY=*', service, 'node', '-e', NETWORK_PROBE, timeout=30)
+                result = compose(
+                    'exec',
+                    '-T',
+                    '-e',
+                    'HTTP_PROXY=',
+                    '-e',
+                    'HTTPS_PROXY=',
+                    '-e',
+                    'NO_PROXY=*',
+                    service,
+                    'node',
+                    '-e',
+                    NETWORK_PROBE,
+                    timeout=30,
+                )
                 self.assertEqual(result.returncode, 0, f'{service} direct TCP/daemon probe failed')
         for mode in ('rebind-after-one', 'mixed-after-one'):
             with self.subTest(mode=mode):
@@ -250,15 +420,37 @@ class ProductionPathProof(unittest.TestCase):
                 self.control('egress', 'proof-dns', mode)
                 code, raw = self.scanner()
                 self.assertNotEqual(code, 0, 'scanner bypassed per-CONNECT DNS validation')
-                self.assertEqual(len(self.lines('egress', 'proof-dials')), 1, 'second CONNECT dialed after rebind')
+                self.assertEqual(
+                    len(self.lines('egress', 'proof-dials')), 1, 'second CONNECT dialed after rebind'
+                )
                 self.assertTrue(self.lines('registry', 'hits'), 'scanner did not reach first allowed CONNECT')
                 self.assertEqual(self.lines('sink', 'hits'), [])
                 del raw
         self.control('egress', 'proof-dns', 'fixture')
-        result = compose('exec', '-T', '-e', 'HTTP_PROXY=', '-e', 'HTTPS_PROXY=', '-e', 'NO_PROXY=*',
-                         'worker', 'trivy', 'image', '--image-src', 'remote', '--scanners', 'secret',
-                         '--skip-db-update', '--skip-java-db-update', '--offline-scan', '--timeout', '8s',
-                         'registry-1.docker.io/library/alpine:stable', timeout=25)
+        result = compose(
+            'exec',
+            '-T',
+            '-e',
+            'HTTP_PROXY=',
+            '-e',
+            'HTTPS_PROXY=',
+            '-e',
+            'NO_PROXY=*',
+            'worker',
+            'trivy',
+            'image',
+            '--image-src',
+            'remote',
+            '--scanners',
+            'secret',
+            '--skip-db-update',
+            '--skip-java-db-update',
+            '--offline-scan',
+            '--timeout',
+            '8s',
+            'registry-1.docker.io/library/alpine:stable',
+            timeout=25,
+        )
         self.assertNotEqual(result.returncode, 0, 'Trivy bypassed network isolation without gateway')
 
     def test_05_real_tls_ca_and_hostname_verification(self):
@@ -273,13 +465,20 @@ secure.on('secureConnect',()=>{secure.destroy();end(true)});
 secure.on('error',()=>end(false));secure.setTimeout(5000,()=>{secure.destroy();end(false)});});
 req.on('error',()=>end(false));req.on('timeout',()=>{req.destroy();end(false)});req.end();'''
         good = compose('exec', '-T', 'api', 'node', '-e', script, 'registry-1.docker.io', timeout=15)
-        self.assertEqual((good.returncode, good.stdout.strip()), (0, 'verified'), f"safe dial count: {len(self.lines('egress', 'proof-dials'))}")
-        for env, sni in (('NODE_EXTRA_CA_CERTS=', 'registry-1.docker.io'),
-                         ('NODE_EXTRA_CA_CERTS=/trust/cert.pem', 'evil.example.org')):
+        self.assertEqual(
+            (good.returncode, good.stdout.strip()),
+            (0, 'verified'),
+            f"safe dial count: {len(self.lines('egress', 'proof-dials'))}",
+        )
+        for env, sni in (
+            ('NODE_EXTRA_CA_CERTS=', 'registry-1.docker.io'),
+            ('NODE_EXTRA_CA_CERTS=/trust/cert.pem', 'evil.example.org'),
+        ):
             with self.subTest(env=env, sni=sni):
                 bad = compose('exec', '-T', '-e', env, 'api', 'node', '-e', script, sni, timeout=15)
                 self.assertEqual((bad.returncode, bad.stdout.strip()), (3, 'rejected'))
         self.assertEqual(self.lines('sink', 'hits'), [])
+
 
 if __name__ == '__main__':
     unittest.main()

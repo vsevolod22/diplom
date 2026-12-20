@@ -53,9 +53,6 @@ export function Controls({
           />
         </label>
         {children}
-        <p className="scan-report-view-controls__hint">
-          Фильтры применяются ко всему отчёту. При изменении открывается первая страница.
-        </p>
       </fieldset>
     </details>
   );

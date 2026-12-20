@@ -83,6 +83,7 @@ function fixture(now = Date.now()) {
     sourceVersion: 'operator-runtime-v1' as const,
   };
   store.enroll(enrollment);
+
   return {
     dir,
     path,
@@ -94,12 +95,14 @@ function fixture(now = Date.now()) {
     },
   };
 }
+
 function packageFor(
   f: ReturnType<typeof fixture>,
   a: ReturnType<RuntimeStore['consent']>,
   endedAt = f.store.clock(),
 ) {
   const snapshot = project(raw(), pin, endedAt);
+
   return createHistoricalPackage(
     {
       snapshot,
@@ -118,6 +121,7 @@ function packageFor(
     f.keys.privateKey,
   );
 }
+
 const unusedImages = () =>
   ({
     resolve: async () => {
@@ -214,8 +218,9 @@ test('signature/trust/freshness/nonce negatives never persist invalid evidence',
       { ...good, payload: { ...good.payload, subject: 'owner-b' } },
       { ...good, payload: { ...good.payload, trustKey: 'CANARY' } },
     ];
-    for (const p of variants)
+    for (const p of variants) {
       assert.throws(() => api.import(subject, { idempotencyKey: 'e'.repeat(32), package: p }));
+    }
     assert.equal(f.store.history(subject).captures.length, 0);
     f.store.revoke(subject, a.consentId);
     assert.throws(
@@ -449,8 +454,11 @@ test('actual runtime module bootstraps default-deny and explicit initialized sto
   } finally {
     rmSync(f.dir, { recursive: true, force: true });
     for (const [k, v] of Object.entries(previous)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
+      if (v === undefined) {
+        delete process.env[k];
+      } else {
+        process.env[k] = v;
+      }
     }
   }
 });
@@ -674,8 +682,11 @@ test('actual Nest cookie+Origin import above 1KiB -> durable owner report -> str
     f.store.close();
     rmSync(f.dir, { recursive: true, force: true });
     for (const [k, v] of Object.entries(previous)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
+      if (v === undefined) {
+        delete process.env[k];
+      } else {
+        process.env[k] = v;
+      }
     }
   }
 });

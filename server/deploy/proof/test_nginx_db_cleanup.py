@@ -1,4 +1,5 @@
 """Deterministic teardown regressions: synthetic fixtures/processes, no Docker."""
+
 import ast
 import json
 from pathlib import Path
@@ -23,9 +24,20 @@ class NginxDbCleanup(unittest.TestCase):
         self.subject = proof.NginxDbPath()
         self.subject.env_file = self.env
         self.subject.env_before = self.env.read_bytes()
-        self.compose = ['docker', 'compose', '-p', 'dip-nginx-db-synthetic',
-                        '--env-file', str(self.env), '-f', 'base.yaml',
-                        '-f', 'vuln.yaml', '-f', str(self.case / 'compose.yaml')]
+        self.compose = [
+            'docker',
+            'compose',
+            '-p',
+            'dip-nginx-db-synthetic',
+            '--env-file',
+            str(self.env),
+            '-f',
+            'base.yaml',
+            '-f',
+            'vuln.yaml',
+            '-f',
+            str(self.case / 'compose.yaml'),
+        ]
         self.client = Mock()
         self.client.poll.return_value = None
         self.stage = {'pid': 42, 'start': '123'}
@@ -35,31 +47,46 @@ class NginxDbCleanup(unittest.TestCase):
         tree = ast.parse(Path(proof.__file__).read_text())
         scenario = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == 'scenario')
         final = next(n for n in scenario.body if isinstance(n, ast.Try) and n.finalbody)
-        self.finalbody = compile(ast.fix_missing_locations(ast.Module(body=final.finalbody, type_ignores=[])), proof.__file__, 'exec')
+        self.finalbody = compile(
+            ast.fix_missing_locations(ast.Module(body=final.finalbody, type_ignores=[])),
+            proof.__file__,
+            'exec',
+        )
         self.addCleanup(setattr, proof.NginxDbPath, 'preserve_fixtures', False)
 
     def cleanup(self):
-        exec(self.finalbody, {'self': self.subject, 'compose': self.compose,
-                             'stopped_pid': self.stage, 'client': self.client,
-                             'case': self.case})
+        exec(
+            self.finalbody,
+            {
+                'self': self.subject,
+                'compose': self.compose,
+                'stopped_pid': self.stage,
+                'client': self.client,
+                'case': self.case,
+            },
+        )
 
     def assert_teardown(self):
         self.subject.invoke.assert_called_once_with(
-            self.compose + ['down', '--volumes', '--remove-orphans'], 120)
+            self.compose + ['down', '--volumes', '--remove-orphans'], 120
+        )
         self.client.kill.assert_called_once_with()
         self.client.wait.assert_called_once_with(timeout=10)
         self.client.stdout.close.assert_called_once_with()
         self.assertEqual(self.env.read_bytes(), self.subject.env_before)
 
     def test_resume_failures_cannot_skip_cleanup_and_are_redacted(self):
-        for error in [AssertionError('PRIVATE_DB_CANARY'),
-                      OSError('PRIVATE_DB_CANARY'),
-                      subprocess.TimeoutExpired(['PRIVATE_DB_CANARY'], 60,
-                                                output=b'PRIVATE_DB_CANARY')]:
+        for error in [
+            AssertionError('PRIVATE_DB_CANARY'),
+            OSError('PRIVATE_DB_CANARY'),
+            subprocess.TimeoutExpired(['PRIVATE_DB_CANARY'], 60, output=b'PRIVATE_DB_CANARY'),
+        ]:
             with self.subTest(error=type(error).__name__):
-                if not self.case.exists(): self.case.mkdir()
+                if not self.case.exists():
+                    self.case.mkdir()
                 self.subject.resume.side_effect = error
-                with self.assertRaises(AssertionError) as caught: self.cleanup()
+                with self.assertRaises(AssertionError) as caught:
+                    self.cleanup()
                 self.assertIn('resume', str(caught.exception))
                 self.assertNotIn('PRIVATE_DB_CANARY', str(caught.exception))
                 self.assert_teardown()
@@ -92,14 +119,19 @@ class NginxDbCleanup(unittest.TestCase):
     def test_failed_or_timed_out_down_retains_fixtures_through_class_teardown(self):
         for timeout in [False, True]:
             with self.subTest(timeout=timeout):
-                self.subject.invoke.side_effect = subprocess.TimeoutExpired('PRIVATE_DB_CANARY', 120) if timeout else None
+                self.subject.invoke.side_effect = (
+                    subprocess.TimeoutExpired('PRIVATE_DB_CANARY', 120) if timeout else None
+                )
                 self.subject.invoke.return_value = SimpleNamespace(returncode=1)
-                with self.assertRaisesRegex(AssertionError, 'compose-down'): self.cleanup()
+                with self.assertRaisesRegex(AssertionError, 'compose-down'):
+                    self.cleanup()
                 self.assert_teardown()
                 self.assertTrue(self.case.exists())
-                with patch.object(proof.NginxDbPath, 'directory', self.root, create=True), \
-                     patch.object(proof.NginxDbPath, 'env_file', self.env, create=True), \
-                     patch.object(proof.NginxDbPath, 'env_before', self.env.read_bytes(), create=True):
+                with (
+                    patch.object(proof.NginxDbPath, 'directory', self.root, create=True),
+                    patch.object(proof.NginxDbPath, 'env_file', self.env, create=True),
+                    patch.object(proof.NginxDbPath, 'env_before', self.env.read_bytes(), create=True),
+                ):
                     proof.NginxDbPath.tearDownClass()
                 self.assertTrue(self.case.exists())
                 self.subject.invoke.reset_mock()
@@ -107,7 +139,8 @@ class NginxDbCleanup(unittest.TestCase):
 
     def test_env_check_failure_still_disposes_confirmed_down_case(self):
         self.env.write_bytes(b'changed synthetic env')
-        with self.assertRaisesRegex(AssertionError, 'env-check'): self.cleanup()
+        with self.assertRaisesRegex(AssertionError, 'env-check'):
+            self.cleanup()
         self.subject.invoke.assert_called_once()
         self.assertFalse(self.case.exists())
         self.assertEqual(self.env.read_bytes(), b'changed synthetic env')
@@ -118,10 +151,19 @@ class NginxDbCleanup(unittest.TestCase):
         (auth / 'stand.env').write_bytes(b'synthetic setup env')
         for mode in ['build-timeout', 'build-failure', 'fixture-failure']:
             with self.subTest(mode=mode):
-                with patch.object(proof, 'ROOT', self.root), \
-                     patch.object(proof.NginxDbPath, 'invoke', return_value=SimpleNamespace(returncode=1 if mode == 'build-failure' else 0)) as invoke, \
-                     patch.object(proof.NginxDbPath, 'fixture', side_effect=AssertionError('synthetic fixture failure')):
-                    if mode == 'build-timeout': invoke.side_effect = subprocess.TimeoutExpired('synthetic build', 600)
+                with (
+                    patch.object(proof, 'ROOT', self.root),
+                    patch.object(
+                        proof.NginxDbPath,
+                        'invoke',
+                        return_value=SimpleNamespace(returncode=1 if mode == 'build-failure' else 0),
+                    ) as invoke,
+                    patch.object(
+                        proof.NginxDbPath, 'fixture', side_effect=AssertionError('synthetic fixture failure')
+                    ),
+                ):
+                    if mode == 'build-timeout':
+                        invoke.side_effect = subprocess.TimeoutExpired('synthetic build', 600)
                     with self.assertRaises((AssertionError, subprocess.TimeoutExpired)):
                         proof.NginxDbPath.setUpClass()
                     self.assertFalse(proof.NginxDbPath.directory.exists())
@@ -142,21 +184,31 @@ class NginxDbCleanup(unittest.TestCase):
         for mode in ['gone', 'reused', 'wrong-binary', 'valid', 'exec-error', 'exec-timeout']:
             with self.subTest(mode=mode):
                 signals = []
+
                 def invoke(args, timeout=60):
                     self.assertEqual(args[:-1], self.compose + ['exec', '-T', 'worker', 'node', '-e'])
-                    if mode == 'exec-error': return SimpleNamespace(returncode=1)
-                    if mode == 'exec-timeout': raise subprocess.TimeoutExpired('PRIVATE_DB_CANARY', timeout)
+                    if mode == 'exec-error':
+                        return SimpleNamespace(returncode=1)
+                    if mode == 'exec-timeout':
+                        raise subprocess.TimeoutExpired('PRIVATE_DB_CANARY', timeout)
                     harness = """const vm=require('node:vm');const input=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
 const signals=[];let exit=0;const fs={readFileSync(path){if(input.mode==='gone')throw Error('gone');
 if(path.endsWith('/stat'))return '42 (trivy) '+Array(19).fill('0').concat(input.mode==='reused'?'999':'123').join(' ');
 return (input.mode==='wrong-binary'?'/unrelated':'/usr/local/bin/trivy')+'\\0';}};
 try{vm.runInNewContext(input.code,{require(){return fs;},process:{exit(n){exit=n;throw Error('exit');},kill(p,s){signals.push([p,s]);}}});}catch{exit=exit||1;}
 console.log(JSON.stringify({exit,signals}));"""
-                    result = subprocess.run(['node', '-e', harness], input=json.dumps({'mode': mode, 'code': args[-1]}),
-                                            capture_output=True, text=True, timeout=10, check=True)
+                    result = subprocess.run(
+                        ['node', '-e', harness],
+                        input=json.dumps({'mode': mode, 'code': args[-1]}),
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        check=True,
+                    )
                     outcome = json.loads(result.stdout)
                     signals.extend(outcome['signals'])
                     return SimpleNamespace(returncode=outcome['exit'])
+
                 self.subject.invoke = invoke
                 if mode == 'valid':
                     real_resume(self.compose, self.stage)

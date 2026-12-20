@@ -18,14 +18,21 @@ export function selectPackageHistorySample(
   const sample: SampleEntry[] = [];
   // Entries are newest first. Select the representative before inspecting any report.
   for (const entry of entries) {
-    if (seen.has(entry.digest)) continue;
+    if (seen.has(entry.digest)) {
+      continue;
+    }
+
     seen.add(entry.digest);
     sample.push({
       entry,
       source: { scanId: entry.scanId, image: `${repository}@${entry.digest}`, platform },
     });
-    if (sample.length === PACKAGE_LOOKUP_LIMIT) break;
+
+    if (sample.length === PACKAGE_LOOKUP_LIMIT) {
+      break;
+    }
   }
+
   return sample.reverse();
 }
 
@@ -40,6 +47,7 @@ export function buildPackageHistoryRows(
       lookup.kind === 'verified'
         ? lookup.versions.find(({ version }) => version === requestedVersion)
         : undefined;
+
     return { ...item, lookup, exact };
   });
 }

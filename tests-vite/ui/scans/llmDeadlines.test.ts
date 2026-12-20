@@ -23,7 +23,11 @@ const generations = [
   {
     name: 'summary',
     start: (fetcher: typeof fetch, signal: AbortSignal) =>
-      createSummaryClient(scanSession(), fetcher).summary(context as unknown as SummaryContext, signal, 'explicit'),
+      createSummaryClient(scanSession(), fetcher).summary(
+        context as unknown as SummaryContext,
+        signal,
+        'explicit',
+      ),
     responder: () => vi.fn<typeof fetch>(async () => json(summaryReply)),
   },
   {
@@ -36,6 +40,7 @@ const generations = [
     name: 'translation',
     start: (fetcher: typeof fetch, signal: AbortSignal) => {
       const accepted = contextFor();
+
       return createAdvisoryTranslationClient(scanSession(), fetcher).translate(
         accepted,
         { accepted: true, policyVersion: accepted.policyVersion! },
@@ -90,7 +95,11 @@ for (const generation of generations) {
       await vi.advanceTimersByTimeAsync(1);
       await rejected;
       expect(fetcher.mock.calls[0][1]?.signal?.aborted).toBe(true);
-      if (phase === 'body') expect(cancel).toHaveBeenCalledTimes(1);
+
+      if (phase === 'body') {
+        expect(cancel).toHaveBeenCalledTimes(1);
+      }
+
       expect(fetcher).toHaveBeenCalledTimes(1);
     },
   );
@@ -140,11 +149,15 @@ it('extends only the four public generation proxy locations and keeps both chat 
     /location[^\n]+\/llm\/(?:chat|summary|translation)\$" \{[\s\S]*?\n {8}\}/g,
   );
   expect(generationLocations).toHaveLength(4);
-  for (const location of generationLocations!) expect(location).toContain('proxy_read_timeout 100s;');
+  for (const location of generationLocations!) {
+    expect(location).toContain('proxy_read_timeout 100s;');
+  }
   expect(config.match(/proxy_read_timeout 100s;/g)).toHaveLength(4);
   const chats = generationLocations!.filter((location) => location.includes('/llm/chat$'));
   expect(chats).toHaveLength(2);
-  for (const chat of chats) expect(chat).toMatch(/\n +send_timeout 5s;/);
+  for (const chat of chats) {
+    expect(chat).toMatch(/\n +send_timeout 5s;/);
+  }
   expect(config).toMatch(/\/llm\/translation\/context\$[\s\S]*?proxy_read_timeout 15s;/);
   expect(config).toMatch(/\/llm\/\(\?:context\|usage\|readiness\)\$[\s\S]*?proxy_read_timeout 15s;/);
 });

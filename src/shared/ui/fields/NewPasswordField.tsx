@@ -9,15 +9,7 @@ export function NewPasswordField({ id, label, ref, ...props }: Props) {
   return (
     <>
       <label htmlFor={id}>{label}</label>
-      <input
-        {...props}
-        ref={ref}
-        id={id}
-        type="password"
-        autoComplete="new-password"
-        required
-        maxLength={128}
-      />
+      <input {...props} ref={ref} id={id} type="password" autoComplete="new-password" required />
     </>
   );
 }

@@ -45,6 +45,7 @@ describe('saved package SBOM lookup', () => {
       ...fixtureScanTransport,
       sbom: vi.fn(async (...args: Parameters<typeof fixtureScanTransport.sbom>) => {
         const data = await fixtureScanTransport.sbom(...args);
+
         return data.outcome === 'checked' ? { ...data, components: [] } : data;
       }),
     };
@@ -62,6 +63,7 @@ describe('saved package SBOM lookup', () => {
       .mockRejectedValueOnce(failure)
       .mockImplementationOnce((_, abort) => {
         siblingSignal = abort;
+
         return new Promise((_, reject) =>
           abort?.addEventListener('abort', () => reject(abort.reason), { once: true }),
         );

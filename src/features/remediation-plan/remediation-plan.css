@@ -69,12 +69,18 @@
   cursor: pointer;
 }
 
-.remediation-plan__button:hover:not(:disabled) {
+.remediation-plan__button:hover:not(:disabled, [aria-disabled='true']) {
   border-color: var(--ui-accent);
   background: var(--ui-soft);
 }
 
-.remediation-plan__button:disabled {
+.remediation-plan a[aria-disabled='true'] {
+  color: var(--ui-muted);
+  cursor: wait;
+  text-decoration: none;
+}
+
+.remediation-plan__button:is(:disabled, [aria-disabled='true']) {
   opacity: 0.75;
   cursor: wait;
 }

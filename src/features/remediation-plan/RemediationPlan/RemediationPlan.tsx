@@ -1,6 +1,15 @@
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { hashKey, useQuery, type QueryKey } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { hashKey, useIsFetching, useQuery, type QueryKey } from '@tanstack/react-query';
+import { Link, useLocation } from 'react-router-dom';
 import { reportSourceTargets, type ReportSourceNavigate } from '@/features/report-sources/navigation';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
 import { scanWorkspacePaths } from '@/features/scans/navigation';
@@ -12,11 +21,14 @@ import { isTerminalScanState } from '@/features/scan-status/state';
 import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { isCveId, vulnerabilityIdentifierKind } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
-import { isCompareDemoId } from '@/shared/api/scans/scanComparisonFixture';
+import { isComparableDemoReport } from '@/shared/api/scans/fullReportFixture';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { canonicalReferences } from '@/shared/api/scans/vulnAdvisory';
+import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
+import { isSameTabLinkClick } from '@/shared/ui/navigation/agreementNavigation';
 import { buildRemediationPlan, packageLocation, severityLabels, type PlanAction } from '../plan';
-import { readRemediationEvidence, type Evidence } from '../readEvidence';
+import { readRemediationEvidence, type Evidence, type PlanEvidence } from '../readEvidence';
 import { ScoreEvidence } from '@/features/security-score/scoreEvidence';
 import '../remediation-plan.css';
 
@@ -37,20 +49,30 @@ function SourceLink({
 }: {
   category: 'secret' | 'vuln' | 'config';
   reportPath: string;
-  onNavigate?: ReportSourceNavigate;
+  onNavigate?: ReportSourceNavigate | null;
 }) {
   const hash = `#${reportSourceTargets[category]}`;
+  const [blocked, setBlocked] = useState(false);
+  useErrorToast(blocked ? 'Не удалось открыть раздел. Проверьте статус отчёта.' : null);
+
   return (
     <Link
       to={`${reportPath}${hash}`}
+      aria-disabled={onNavigate === null || undefined}
       onClick={(event) => {
-        if (onNavigate && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-          event.preventDefault();
-          onNavigate(category);
+        if (onNavigate === undefined || !isSameTabLinkClick(event)) {
+          return;
+        }
+
+        event.preventDefault();
+
+        if (onNavigate) {
+          setBlocked(!onNavigate(category));
         }
       }}
+      onBlur={() => setBlocked(false)}
     >
-      Открыть раздел отчёта
+      {onNavigate === null ? 'Переход недоступен: обновляем статус…' : 'Открыть раздел отчёта'}
     </Link>
   );
 }
@@ -63,6 +85,7 @@ function PublicAdvisoryLink({ id }: { id: string }) {
       : kind
         ? `https://security-tracker.debian.org/tracker/${id}`
         : undefined;
+
   return url ? <a href={url}>Бюллетень {id}</a> : null;
 }
 
@@ -81,12 +104,14 @@ function PackageStep({
   scanId: string;
   limited: boolean;
   exactLinks: boolean;
-  onNavigate?: ReportSourceNavigate;
+  onNavigate?: ReportSourceNavigate | null;
 }) {
   const [target] = action.targets;
+  const { key: findingsVisit } = useLocation();
   const conflicts = action.advisories.some(({ conflict }) => conflict);
   const missing = action.advisories.filter(({ version }) => version === null).length;
   const hasTarget = action.targets.length === 1 && !conflicts;
+
   return (
     <>
       <header>
@@ -150,6 +175,7 @@ function PackageStep({
                   exactLinks ? (
                     <Link
                       key={findingId}
+                      state={{ findingsVisit }}
                       to={`${reportPath}${scanReportEvidenceHash({ kind: 'vuln', findingId })}`}
                     >
                       Находка <code translate="no">{findingId}</code>
@@ -162,7 +188,10 @@ function PackageStep({
                 )}
                 <PublicAdvisoryLink id={id} />
                 {exactLinks && isCveId(id) ? (
-                  <Link to={`${comparePath}?${new URLSearchParams({ a: scanId, finding: findingIds[0] })}`}>
+                  <Link
+                    aria-label={`Сравнить с новой проверкой: ${action.packageName}, ${id}`}
+                    to={`${comparePath}?${new URLSearchParams({ a: scanId, finding: findingIds[0] })}`}
+                  >
                     Сравнить с новой проверкой
                   </Link>
                 ) : null}
@@ -185,11 +214,12 @@ function OtherStep({
 }: {
   action: Exclude<PlanAction, { kind: 'package' }>;
   reportPath: string;
-  onNavigate?: ReportSourceNavigate;
+  onNavigate?: ReportSourceNavigate | null;
 }) {
   const source = (category: 'config' | 'secret' | 'vuln') => (
     <SourceLink category={category} reportPath={reportPath} onNavigate={onNavigate} />
   );
+
   if (action.kind === 'os-eol') {
     return (
       <>
@@ -204,8 +234,10 @@ function OtherStep({
       </>
     );
   }
+
   if (action.kind === 'config') {
     const { finding, advice } = action;
+
     return (
       <>
         <header>
@@ -227,6 +259,7 @@ function OtherStep({
       </>
     );
   }
+
   return (
     <>
       <header>
@@ -273,24 +306,53 @@ function OtherStep({
 function missingCoverage(status: ScanStatus, check: 'vuln' | 'secret' | 'config') {
   const { requested, entries } = scanCheckSnapshot(status);
   const outcome = entries.find((entry) => entry.check === check)?.outcome;
-  if (outcome) return outcome === 'checked' ? 'Не хватает подтверждённых данных' : coverageLabels[outcome];
+
+  if (outcome) {
+    return outcome === 'checked' ? 'Не хватает подтверждённых данных' : coverageLabels[outcome];
+  }
+
   return requested.length && !requested.includes(check) ? 'Не запрашивалось' : 'Исход не подтверждён';
 }
 
 function evidenceCoverage(status: ScanStatus, check: 'vuln' | 'secret', evidence: Evidence<unknown>) {
   if (evidence.state === 'complete' || evidence.state === 'limited') {
-    return evidence.state === 'limited'
-      ? `Рассмотрено ${evidence.rows.length} из ${evidence.total} · достигнут лимит плана`
-      : `Рассмотрено ${evidence.rows.length} из ${evidence.total}`;
+    const text =
+      evidence.state === 'limited'
+        ? `Рассмотрено ${evidence.rows.length} из ${evidence.total} · достигнут лимит плана`
+        : `Рассмотрено ${evidence.rows.length} из ${evidence.total}`;
+
+    return evidence.refreshFailed ? `${text} · ранее загруженные данные` : text;
   }
-  if (evidence.state === 'error') return 'Не удалось подтвердить страницы отчёта';
+
+  if (evidence.state === 'error') {
+    return 'Не удалось подтвердить страницы отчёта';
+  }
+
   return missingCoverage(status, check);
 }
 
-function PlanContents({ status, transport, demo, scope, onNavigateSource }: RemediationPlanProps) {
+function PlanContents({
+  status,
+  transport,
+  demo,
+  scope,
+  onNavigateSource,
+  onUnavailable,
+}: RemediationPlanProps & { onUnavailable: () => void }) {
   const instance = useId();
   const [visibleCount, setVisibleCount] = useState(ACTIONS_PER_VIEW);
   const list = useRef<HTMLOListElement>(null);
+  const priorSteps = useRef(new Set<HTMLHeadingElement>());
+  const { trackRemoval, restoreFocus } = useFocusAfterRemoval();
+  const trackRetry = useCallback(
+    (button: HTMLButtonElement | null) =>
+      trackRemoval(button, () => {
+        const headings = Array.from(list.current?.querySelectorAll('h4') ?? []);
+
+        return headings.find((heading) => !priorSteps.current.has(heading)) ?? headings[0] ?? null;
+      }),
+    [trackRemoval],
+  );
   useLayoutEffect(() => {
     if (visibleCount > ACTIONS_PER_VIEW) {
       const firstAdded = list.current?.children.item(visibleCount - ACTIONS_PER_VIEW);
@@ -298,9 +360,11 @@ function PlanContents({ status, transport, demo, scope, onNavigateSource }: Reme
     }
   }, [visibleCount]);
   const onAccessLost = useContext(ReportPageSessionExpiryContext);
+  const updatingStatus = useIsFetching({ queryKey: [...scope, 'scan', status.scanId], exact: true }) > 0;
   const report = useQuery({
     queryKey: [...scope, 'remediation-plan', demo, status, instance],
-    queryFn: ({ signal }) => readRemediationEvidence(status, transport, signal),
+    queryFn: ({ signal, client, queryKey }) =>
+      readRemediationEvidence(status, transport, signal, client.getQueryData<PlanEvidence>(queryKey)),
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
@@ -308,11 +372,31 @@ function PlanContents({ status, transport, demo, scope, onNavigateSource }: Reme
   });
   const accessError = report.error instanceof ScanAccessError ? report.error : null;
   useEffect(() => {
-    if (accessError && !demo) onAccessLost?.(accessError);
-  }, [accessError, demo, onAccessLost]);
+    if (accessError && !demo) {
+      onAccessLost?.(accessError);
+    }
 
-  if (report.isPending) return <p role="status">Читаем сохранённые находки…</p>;
-  if (report.isError) return <p role="status">Доступ к сохранённым данным отчёта утрачен.</p>;
+    if (report.isError) {
+      onUnavailable();
+    }
+  }, [accessError, demo, onAccessLost, onUnavailable, report.isError]);
+  const incomplete = [report.data?.vuln, report.data?.secrets].some(
+    (part) => part && (part.state === 'error' || ('rows' in part && part.refreshFailed)),
+  );
+  useErrorToast(
+    report.isSuccess && incomplete && !report.isFetching ? 'Не удалось обновить часть плана.' : null,
+  );
+  useLayoutEffect(() => {
+    restoreFocus(report.isSuccess && !incomplete);
+  }, [incomplete, report.isSuccess, restoreFocus]);
+
+  if (report.isPending) {
+    return <p role="status">Читаем сохранённые находки…</p>;
+  }
+
+  if (report.isError) {
+    return null;
+  }
 
   const { vuln, secrets } = report.data;
   const actions = buildRemediationPlan(
@@ -324,10 +408,13 @@ function PlanContents({ status, transport, demo, scope, onNavigateSource }: Reme
   const reportPath = `${paths.list}/${encodeURIComponent(status.scanId)}`;
   const config = status.config?.config;
   const vulnStatus = status.perCheck?.vuln;
-  const navigateSource = demo ? undefined : onNavigateSource;
+  const navigateSource = demo ? undefined : updatingStatus ? null : onNavigateSource;
+
   return (
     <>
-      {vuln.state === 'complete' ? <ScoreEvidence status={status} rows={vuln.rows} /> : null}
+      {vuln.state === 'complete' && !vuln.refreshFailed ? (
+        <ScoreEvidence status={status} rows={vuln.rows} />
+      ) : null}
       {actions.length ? (
         <ol className="remediation-plan__actions" ref={list}>
           {actions.slice(0, visibleCount).map((action) => (
@@ -347,20 +434,22 @@ function PlanContents({ status, transport, demo, scope, onNavigateSource }: Reme
                   comparePath={paths.compare}
                   scanId={status.scanId}
                   limited={vuln.state === 'limited'}
-                  exactLinks={!demo || isCompareDemoId(status.scanId)}
-                    onNavigate={navigateSource}
+                  exactLinks={!demo || isComparableDemoReport(status.scanId)}
+                  onNavigate={navigateSource}
                 />
               ) : (
-                  <OtherStep action={action} reportPath={reportPath} onNavigate={navigateSource} />
+                <OtherStep action={action} reportPath={reportPath} onNavigate={navigateSource} />
               )}
             </li>
           ))}
         </ol>
       ) : (
         <p role="status">
-          {'rows' in vuln || 'rows' in secrets || config?.outcome === 'checked'
-            ? 'В рассмотренных данных нет находок для плана. Охват проверки указан ниже.'
-            : 'Недостаточно данных для плана. Отсутствие находок не подтверждено. Охват проверки указан ниже.'}
+          {incomplete
+            ? 'Для плана не хватает данных.'
+            : 'rows' in vuln || 'rows' in secrets || config?.outcome === 'checked'
+              ? 'В рассмотренных данных нет находок для плана. Охват проверки указан ниже.'
+              : 'Недостаточно данных для плана. Отсутствие находок не подтверждено. Охват проверки указан ниже.'}
         </p>
       )}
       {actions.length > visibleCount ? (
@@ -380,56 +469,69 @@ function PlanContents({ status, transport, demo, scope, onNavigateSource }: Reme
         </div>
       ) : null}
       <div className="remediation-plan__coverage">
-        <strong>Охват плана</strong>
-        <dl>
-          <div>
-            <dt>Уязвимости пакетов</dt>
-            <dd>{evidenceCoverage(status, 'vuln', vuln)}</dd>
-          </div>
-          <div>
-            <dt>Возможные секреты</dt>
-            <dd>{evidenceCoverage(status, 'secret', secrets)}</dd>
-          </div>
-          <div>
-            <dt>Пользователь образа (USER)</dt>
-            <dd>
-              {config?.outcome === 'checked'
-                ? `Рассмотрено ${status.config?.findings.length ?? 0}`
-                : config
-                  ? coverageLabels[config.outcome]
-                  : missingCoverage(status, 'config')}
-            </dd>
-          </div>
-          {vulnStatus?.outcome === 'checked' || vulnStatus?.os || vulnStatus?.node
-            ? (['os', 'node'] as const).map((kind) => {
-                const part = vulnStatus[kind];
-                return (
-                  <div key={kind}>
-                    <dt>{vulnerabilityCoverageLabels[kind]}</dt>
-                    <dd>
-                      {part?.outcome === 'checked'
-                        ? coverageLabels.checked
-                        : part
-                          ? scanReasonLabel(part.reason)
-                          : 'Охват неизвестен'}
-                    </dd>
-                  </div>
-                );
-              })
-            : null}
-        </dl>
-        <p>
-          План относится к проверенному образу{status.platform ? ` (${status.platform})` : ''}. Dockerfile,
-          IaC и права запущенного контейнера здесь не проверялись.
-        </p>
-        {vuln.state === 'error' || secrets.state === 'error' ? (
+        {!incomplete || actions.length > 0 ? (
+          <>
+            <strong>Охват плана</strong>
+            <dl>
+              <div>
+                <dt>Уязвимости пакетов</dt>
+                <dd>{evidenceCoverage(status, 'vuln', vuln)}</dd>
+              </div>
+              <div>
+                <dt>Возможные секреты</dt>
+                <dd>{evidenceCoverage(status, 'secret', secrets)}</dd>
+              </div>
+              <div>
+                <dt>Пользователь образа (USER)</dt>
+                <dd>
+                  {config?.outcome === 'checked'
+                    ? `Рассмотрено ${status.config?.findings.length ?? 0}`
+                    : config
+                      ? coverageLabels[config.outcome]
+                      : missingCoverage(status, 'config')}
+                </dd>
+              </div>
+              {vulnStatus?.outcome === 'checked' || vulnStatus?.os || vulnStatus?.node
+                ? (['os', 'node'] as const).map((kind) => {
+                    const part = vulnStatus[kind];
+
+                    return (
+                      <div key={kind}>
+                        <dt>{vulnerabilityCoverageLabels[kind]}</dt>
+                        <dd>
+                          {part?.outcome === 'checked'
+                            ? coverageLabels.checked
+                            : part
+                              ? scanReasonLabel(part.reason)
+                              : 'Охват неизвестен'}
+                        </dd>
+                      </div>
+                    );
+                  })
+                : null}
+            </dl>
+            <p>
+              План относится к проверенному образу{status.platform ? ` (${status.platform})` : ''}.
+              Dockerfile, IaC и права запущенного контейнера здесь не проверялись.
+            </p>
+          </>
+        ) : null}
+        {incomplete ? (
           <button
             className="remediation-plan__button"
             type="button"
-            disabled={report.isFetching}
-            onClick={() => void report.refetch()}
+            ref={trackRetry}
+            aria-disabled={report.isFetching}
+            onClick={() => {
+              if (report.isFetching) {
+                return;
+              }
+
+              priorSteps.current = new Set(list.current?.querySelectorAll('h4'));
+              void report.refetch({ cancelRefetch: false });
+            }}
           >
-            {report.isFetching ? 'Повторяем чтение…' : 'Повторить чтение отчёта'}
+            {report.isFetching ? 'Загружаем…' : 'Загрузить ещё раз'}
           </button>
         ) : null}
       </div>
@@ -439,28 +541,35 @@ function PlanContents({ status, transport, demo, scope, onNavigateSource }: Reme
 
 function PlanDisclosure(props: RemediationPlanProps) {
   const contentId = useId();
-  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<'closed' | 'open' | 'unavailable'>('closed');
+  const open = state === 'open';
+  const unavailable = state === 'unavailable';
+  const onUnavailable = useCallback(() => setState('unavailable'), []);
+  useErrorToast(unavailable ? 'Отчёт больше недоступен' : null);
+
   return (
     <section className="remediation-plan" aria-labelledby={`${contentId}-heading`}>
       <div className="remediation-plan__heading">
         <div>
           <h3 id={`${contentId}-heading`}>План исправлений</h3>
-          <p>
-            {props.demo ? 'По демонстрационному отчёту' : 'По сохранённым находкам'} · сначала самое срочное
-          </p>
+          {!unavailable ? (
+            <p>
+              {props.demo ? 'По демонстрационному отчёту' : 'По сохранённым находкам'} · сначала самое срочное
+            </p>
+          ) : null}
         </div>
         <button
           className="remediation-plan__button"
           type="button"
           aria-expanded={open}
           aria-controls={contentId}
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => setState(open ? 'closed' : 'open')}
         >
-          {open ? 'Свернуть план' : 'Показать план'}
+          {unavailable ? 'План недоступен · повторить' : open ? 'Свернуть план' : 'Показать план'}
         </button>
       </div>
       <div id={contentId} className="remediation-plan__body" hidden={!open}>
-        {open ? <PlanContents {...props} /> : null}
+        {open ? <PlanContents {...props} onUnavailable={onUnavailable} /> : null}
       </div>
     </section>
   );
@@ -471,12 +580,20 @@ export function RemediationPlan(props: RemediationPlanProps) {
   const currentOwner = useSyncExternalStore(
     subscribeScanSession,
     () => {
-      if (demo || scope[0] !== 'live-scans') return true;
+      if (demo || scope[0] !== 'live-scans') {
+        return true;
+      }
+
       const { generation, subject } = scanSession();
+
       return !!subject && generation === scope[1] && subject === scope[2];
     },
     () => demo,
   );
-  if (!currentOwner || !isTerminalScanState(status.state)) return null;
+
+  if (!currentOwner || !isTerminalScanState(status.state)) {
+    return null;
+  }
+
   return <PlanDisclosure key={hashKey([demo, scope, status, transport.kind])} {...props} />;
 }

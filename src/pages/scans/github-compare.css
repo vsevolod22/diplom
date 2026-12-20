@@ -11,6 +11,28 @@
   justify-self: start;
 }
 
+.github-compare__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.github-compare__actions > button {
+  min-height: 44px;
+}
+
+.github-compare__search {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.github-scans .github-compare__search input[type='search'] {
+  width: min(100%, 360px);
+}
+
 .github-compare__columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
@@ -29,10 +51,65 @@
   font-weight: 650;
 }
 
-/* The timestamp and ID at the end distinguish repeat scans of one commit. */
-.github-compare__choice .scan-select__trigger > span:first-child {
+.github-compare__choice .scan-select__trigger {
+  width: 100%;
+}
+
+.github-compare__choice .github-compare__shared-sha > span:first-child {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.github-compare__pair {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+}
+
+.github-compare__pair .github-compare__swap {
+  grid-area: 1 / 2;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+
+@media (min-width: 721px) {
+  .github-compare__pair {
+    row-gap: 0;
+  }
+
+  .github-compare__choice {
+    grid-row: 1 / span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+
+  .github-compare__choice label {
+    padding-bottom: 6px;
+  }
+
+  .github-compare__choice p {
+    padding-top: 6px;
+  }
+
+  .github-compare__pair .github-compare__swap {
+    grid-area: 2 / 2;
+    align-self: center;
+  }
+}
+
+@media (max-width: 720px) {
+  .github-compare__pair {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .github-compare__pair .github-compare__swap {
+    grid-area: 1 / 2 / span 2;
+    align-self: center;
+  }
+
+  .github-compare__swap svg {
+    transform: rotate(90deg);
+  }
 }
 
 .github-compare__commit {
@@ -51,14 +128,7 @@
 }
 
 .github-compare__limits {
-  display: grid;
-  gap: 6px;
-  padding: 12px 16px;
-}
-
-.github-compare__limits ul {
-  padding-inline-start: 20px;
-  list-style: disc;
+  justify-self: start;
 }
 
 .github-compare__meta {
@@ -76,6 +146,14 @@
   border-top: 1px solid var(--wb-line);
 }
 
+.github-compare__groups > p {
+  padding-block: 8px;
+}
+
+.github-compare code {
+  overflow-wrap: anywhere;
+}
+
 .github-compare__findings summary {
   align-content: center;
   min-height: 44px;
@@ -91,6 +169,52 @@
   color: var(--wb-muted);
 }
 
+.github-compare__severity-line {
+  color: var(--wb-text);
+}
+
+.github-compare__severity {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--github-report-severity-line, var(--wb-control));
+  border-radius: 999px;
+  background: var(--github-report-severity-soft, transparent);
+  color: var(--github-report-severity, var(--wb-muted));
+  font-size: 0.75rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.github-compare [data-severity='CRITICAL'] {
+  --github-report-severity: #ffabae;
+  --github-report-severity-soft: rgb(255 171 174 / 8%);
+  --github-report-severity-line: rgb(255 171 174 / 34%);
+}
+
+.github-compare [data-severity='HIGH'] {
+  --github-report-severity: #ffbd94;
+  --github-report-severity-soft: rgb(255 189 148 / 8%);
+  --github-report-severity-line: rgb(255 189 148 / 34%);
+}
+
+.github-compare [data-severity='MEDIUM'] {
+  --github-report-severity: #ffe091;
+  --github-report-severity-soft: rgb(255 224 145 / 8%);
+  --github-report-severity-line: rgb(255 224 145 / 30%);
+}
+
+.github-compare [data-severity='LOW'] {
+  --github-report-severity: #b7dfff;
+  --github-report-severity-soft: rgb(183 223 255 / 8%);
+  --github-report-severity-line: rgb(183 223 255 / 30%);
+}
+
+.github-compare [data-severity='UNKNOWN'] {
+  --github-report-severity: #c9cad3;
+  --github-report-severity-soft: rgb(201 202 211 / 7%);
+  --github-report-severity-line: rgb(201 202 211 / 26%);
+}
+
 /* Light theme */
 html[data-theme='light'] .github-compare__commit {
   border-color: var(--ui-line);
@@ -103,6 +227,36 @@ html[data-theme='light'] .github-compare__meta {
 
 html[data-theme='light'] .github-compare__groups > * {
   border-color: var(--ui-line);
+}
+
+html[data-theme='light'] .github-compare [data-severity='CRITICAL'] {
+  --github-report-severity: #b02a33;
+  --github-report-severity-soft: rgb(176 42 51 / 9%);
+  --github-report-severity-line: rgb(176 42 51 / 30%);
+}
+
+html[data-theme='light'] .github-compare [data-severity='HIGH'] {
+  --github-report-severity: #a34500;
+  --github-report-severity-soft: rgb(163 69 0 / 9%);
+  --github-report-severity-line: rgb(163 69 0 / 30%);
+}
+
+html[data-theme='light'] .github-compare [data-severity='MEDIUM'] {
+  --github-report-severity: #7a5900;
+  --github-report-severity-soft: rgb(122 89 0 / 9%);
+  --github-report-severity-line: rgb(122 89 0 / 30%);
+}
+
+html[data-theme='light'] .github-compare [data-severity='LOW'] {
+  --github-report-severity: #145c86;
+  --github-report-severity-soft: rgb(20 92 134 / 8%);
+  --github-report-severity-line: rgb(20 92 134 / 26%);
+}
+
+html[data-theme='light'] .github-compare [data-severity='UNKNOWN'] {
+  --github-report-severity: #555568;
+  --github-report-severity-soft: rgb(85 85 104 / 7%);
+  --github-report-severity-line: rgb(85 85 104 / 24%);
 }
 
 html[data-theme='light'] .github-compare .workbench-v2__text-link {

@@ -1,6 +1,7 @@
 .dependency-graph {
+  --graph-inset: clamp(16px, 2.25vw, 28px);
   min-width: 0;
-  margin-block-start: 16px;
+  margin-block: 24px;
   border: 1px solid var(--ui-line);
   border-radius: 12px;
   background: var(--ui-surface);
@@ -14,11 +15,17 @@
   gap: 10px;
   width: 100%;
   min-height: 48px;
-  padding: 8px 14px;
+  padding: 16px var(--graph-inset);
   border-radius: inherit;
   font-weight: 650;
   text-align: start;
   cursor: pointer;
+}
+
+.dependency-graph > .scan-a1__muted {
+  margin: 0;
+  padding: 14px var(--graph-inset) 18px;
+  line-height: 1.5;
 }
 
 .dependency-graph__summary:hover {
@@ -41,7 +48,7 @@
 .dependency-graph__panel:not([hidden]) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  padding: 14px;
+  padding: var(--graph-inset);
   border-block-start: 1px solid var(--ui-line);
 }
 
@@ -50,7 +57,15 @@
 .dependency-graph__text {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 16px;
+}
+
+.dependency-graph__explorer {
+  gap: 20px;
+}
+
+.dependency-graph__note p + p {
+  padding-block-start: 6px;
 }
 
 .dependency-graph__search {
@@ -180,11 +195,16 @@
   stroke: var(--ui-line);
 }
 
-.dependency-graph__node:hover rect,
+.dependency-graph__node:hover rect {
+  stroke: var(--ui-accent);
+  stroke-dasharray: 4 3;
+}
+
 .dependency-graph__node[data-selected='true'] rect {
   fill: var(--ui-soft);
   stroke: var(--ui-accent);
   stroke-width: 2;
+  stroke-dasharray: none;
 }
 
 .dependency-graph__node-name {

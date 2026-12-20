@@ -1,35 +1,114 @@
 .finding-advice-details {
   display: grid;
-  gap: 10px;
-  margin: 12px 0 0;
+  gap: 14px;
+  margin: 16px 0 0;
   font-size: 0.875rem;
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
-.finding-advice-details > div {
+.finding-advice-details__item,
+.finding-advice-details__applicability {
   display: grid;
-  grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr);
-  gap: 3px 12px;
+  gap: 4px;
+  min-width: 0;
 }
 
-.finding-advice-details dt { font-weight: 650; color: var(--a1-muted, #c2bfd1); }
-.finding-advice-details dd { margin: 0; }
+.finding-advice-details__item + .finding-advice-details__item,
+.finding-advice-details__applicability + .finding-advice-details__item {
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--a1-line, var(--ui-line, #605b74)) 55%, transparent);
+}
+
+.finding-advice-details dt {
+  margin: 0;
+  color: var(--a1-muted, var(--ui-muted, #b6b7c1));
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+}
+
+.finding-advice-details dd {
+  margin: 0;
+  max-width: 78ch;
+  color: var(--a1-ink, var(--ui-text, #f7f7f4));
+}
+
+.finding-advice-details__item--action dd {
+  font-weight: 500;
+}
+
+.finding-advice-details__applicability {
+  padding: 10px 12px;
+  border-left: 2px solid #f1d18c;
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, #f1d18c 9%, transparent);
+}
+
+.finding-advice-details__applicability dt {
+  color: var(--a1-ink, var(--ui-text, #f7f7f4));
+}
+
+.finding-advice-details .finding-advice-details__assessment {
+  margin: 0 0 6px;
+  color: var(--a1-muted, var(--ui-muted, #b6b7c1));
+  font-size: 0.8125rem;
+}
+
+.finding-advice-details__quote {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 0 8px 12px;
+  border-left: 2px solid var(--a1-line, var(--ui-line, #605b74));
+}
+
+.finding-advice-details .finding-advice-details__quote p {
+  margin: 0;
+  font-style: italic;
+  color: var(--a1-ink, var(--ui-text, #f7f7f4));
+}
+
+.finding-advice-details__quote footer {
+  color: var(--a1-muted, var(--ui-muted, #b6b7c1));
+  font-size: 0.75rem;
+  font-style: normal;
+}
+
+.finding-advice-details__item--source dd {
+  color: var(--a1-muted, var(--ui-muted, #b6b7c1));
+  font-size: 0.8125rem;
+}
+
 .finding-advice-details dd a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
-  color: var(--a1-accent, #ddd5f4);
+  min-height: 40px;
+  color: var(--a1-ink, var(--ui-text, #f7f7f4));
   text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
   text-underline-offset: 3px;
+}
+
+.finding-advice-details dd a:hover {
+  color: var(--a1-accent, var(--ui-accent, #d5fb57));
 }
 
 .finding-advice-details__links {
   display: flex;
   flex-wrap: wrap;
   gap: 0 16px;
+  margin-top: 2px;
 }
 
-@media (max-width: 639px) {
-  .finding-advice-details > div { grid-template-columns: minmax(0, 1fr); }
+html[data-theme='light'] .finding-advice-details__applicability {
+  border-left-color: #a3670d;
+  background: #fdf3e3;
+}
+
+html[data-theme='light'] .finding-advice-details__item + .finding-advice-details__item,
+html[data-theme='light'] .finding-advice-details__applicability + .finding-advice-details__item,
+html[data-theme='light'] .finding-advice-details__quote {
+  border-color: var(--ui-line);
 }

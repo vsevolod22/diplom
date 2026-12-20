@@ -2,6 +2,7 @@ import type { AdviceLink, FindingAdvice } from '@/features/scans/report/model/fi
 
 export type ReportDocument = {
   filename: string;
+  omittedSections?: string[];
   title: string;
   label: string;
   target: string;

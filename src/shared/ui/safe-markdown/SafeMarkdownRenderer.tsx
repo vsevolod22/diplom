@@ -6,6 +6,7 @@ import { safeMarkdownUrl } from './safeMarkdownPolicy';
 const components: StreamdownProps['components'] = {
   a: ({ href, children }) => {
     const safe = safeMarkdownUrl(href);
+
     return safe ? (
       <a href={safe} target="_blank" rel="noopener noreferrer nofollow">
         {children}
@@ -31,6 +32,7 @@ const codeBlock: NonNullable<StreamdownProps['components']>['pre'] = ({ children
           : [],
       )
       .join('') ?? '';
+
   return (
     <div className="scan-markdown__code-block">
       <div className="scan-markdown__code-actions">

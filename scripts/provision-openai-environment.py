@@ -7,6 +7,7 @@ Later deployment may inject this into the API process environment ONLY. The API
 reads OPENAI_API_KEY, never this file. Do not source it in frontend/build shells,
 copy it into an image, pass it to a worker, or print/inspect the resolved ENV.
 """
+
 import argparse
 import getpass
 import os
@@ -59,8 +60,9 @@ def provision():
             key = getpass.getpass('New OpenAI API key (hidden; OpenAI stays disabled): ')
         if re.fullmatch(r'[A-Za-z0-9_-]{16,512}', key) is None:
             raise ValueError('invalid credential')
-        file_fd = os.open('server.env', os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                          0o600, dir_fd=directory_fd)
+        file_fd = os.open(
+            'server.env', os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd
+        )
         created = True
         payload = bytearray(('OPENAI_ENABLED=false\nOPENAI_API_KEY=' + key + '\n').encode('ascii'))
         del key
@@ -97,7 +99,10 @@ def main(argv=None):
     try:
         provision()
     except BaseException:
-        print('OpenAI ENV provisioning refused; no secret output. Check terminal, ownership and existing destination.', file=sys.stderr)
+        print(
+            'OpenAI ENV provisioning refused; no secret output. Check terminal, ownership and existing destination.',
+            file=sys.stderr,
+        )
         return 1
     print('Created ~/.diplom-openai/server.env (0600). OpenAI remains disabled; no deployment performed.')
     return 0

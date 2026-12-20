@@ -4,6 +4,7 @@
 Run with isolated Python -I -B. Never invokes observer's native entry, Docker,
 private filesystem, SQLite, controller/helper imports or test fixture writes.
 """
+
 import copy
 import importlib.util
 import io
@@ -33,8 +34,17 @@ def packet(records):
 
 
 def metadata(ino, mode=0o40755, uid=501, gid=20):
-    return SimpleNamespace(st_dev=1, st_ino=ino, st_mode=mode, st_nlink=2,
-        st_uid=uid, st_gid=gid, st_size=0, st_mtime_ns=1, st_ctime_ns=1)
+    return SimpleNamespace(
+        st_dev=1,
+        st_ino=ino,
+        st_mode=mode,
+        st_nlink=2,
+        st_uid=uid,
+        st_gid=gid,
+        st_size=0,
+        st_mtime_ns=1,
+        st_ctime_ns=1,
+    )
 
 
 class FakeFS:
@@ -80,31 +90,69 @@ class FakeFS:
 
 
 def mount(name, source, destination, rw=True, kind='volume'):
-    return {'type': kind, 'name': name, 'source': source, 'destination': destination,
-            'rw': rw, 'propagation': ''}
+    return {
+        'type': kind,
+        'name': name,
+        'source': source,
+        'destination': destination,
+        'rw': rw,
+        'propagation': '',
+    }
 
 
 def fixture():
-    volumes = [{'name': name, 'driver': 'local', 'scope': 'local', 'optionsPresent': False,
-                'mountpoint': '/var/lib/docker/volumes/' + name + '/_data',
-                'created': '2026-10-01T00:00:00Z'} for name in o.VOLUMES.values()]
+    volumes = [
+        {
+            'name': name,
+            'driver': 'local',
+            'scope': 'local',
+            'optionsPresent': False,
+            'mountpoint': '/var/lib/docker/volumes/' + name + '/_data',
+            'created': '2026-10-01T00:00:00Z',
+        }
+        for name in o.VOLUMES.values()
+    ]
     paths = {key: volumes[index]['mountpoint'] for index, key in enumerate(o.VOLUMES)}
     records = []
     for role, (identity, image) in o.TARGETS.items():
         mounts = []
-        for key, dest in ({'api': [('auth', '/auth'), ('data', '/data')],
-                          'worker': [('data', '/data')],
-                          'holder': [('auth', '/source/auth'), ('data', '/source/data')],
-                          'created-holder': [('auth', '/source/auth'), ('data', '/source/data')]}.get(role, [])):
+        for key, dest in {
+            'api': [('auth', '/auth'), ('data', '/data')],
+            'worker': [('data', '/data')],
+            'holder': [('auth', '/source/auth'), ('data', '/source/data')],
+            'created-holder': [('auth', '/source/auth'), ('data', '/source/data')],
+        }.get(role, []):
             mounts.append(mount(o.VOLUMES[key], paths[key], dest))
         if role == 'holder':
             mounts.append(mount('', '/private/' + CANARY + '/helper.mjs', '/helper.mjs', False, 'bind'))
-        records.append({'id': identity, 'status': 'created' if role == 'created-holder' else 'exited',
-            'running': False, 'paused': False, 'restarting': False, 'dead': False, 'oom': False,
-            'exit': 0, 'mounts': mounts, 'image': image,
-            'tmpfs': dict(o.TMPFS) if 'holder' in role else None})
-    records.append({'id': FOREIGN, 'status': 'exited', 'running': False, 'paused': False,
-                    'restarting': False, 'dead': False, 'oom': False, 'exit': 0, 'mounts': []})
+        records.append(
+            {
+                'id': identity,
+                'status': 'created' if role == 'created-holder' else 'exited',
+                'running': False,
+                'paused': False,
+                'restarting': False,
+                'dead': False,
+                'oom': False,
+                'exit': 0,
+                'mounts': mounts,
+                'image': image,
+                'tmpfs': dict(o.TMPFS) if 'holder' in role else None,
+            }
+        )
+    records.append(
+        {
+            'id': FOREIGN,
+            'status': 'exited',
+            'running': False,
+            'paused': False,
+            'restarting': False,
+            'dead': False,
+            'oom': False,
+            'exit': 0,
+            'mounts': [],
+        }
+    )
     return volumes, records
 
 
@@ -115,7 +163,10 @@ def common(r):
 class FakeClient:
     def __init__(self, volumes=None, records=None):
         v, r = fixture()
-        self.volumes, self.records = volumes if volumes is not None else v, records if records is not None else r
+        self.volumes, self.records = (
+            volumes if volumes is not None else v,
+            records if records is not None else r,
+        )
         self.ids = tuple(sorted(item['id'] for item in self.records))
         self.known = tuple(i for i in self.ids if i in {p[0] for p in o.TARGETS.values()})
         rows = {r['id']: r for r in self.records}
@@ -155,8 +206,9 @@ class FakeClient:
 class ObservationTests(unittest.TestCase):
     def observe(self, client=None, fs=None, final=None):
         client, fs = client or FakeClient(), fs or FakeFS()
-        result = o.observe(client, fs, time.monotonic() + 10, uid=501, gid=20,
-                           final_sources=final or (lambda: None))
+        result = o.observe(
+            client, fs, time.monotonic() + 10, uid=501, gid=20, final_sources=final or (lambda: None)
+        )
         self.assertLessEqual(len(o.canonical(result)), o.RECEIPT_CAP)
         self.assertNotIn(CANARY, o.canonical(result).decode())
         self.assertNotIn('/Users/', o.canonical(result).decode())
@@ -205,7 +257,8 @@ class ObservationTests(unittest.TestCase):
             (3, lambda rs: rs[0].update(exit=1)),
             (6, lambda rs: rs[0].update(exit=1)),
             (7, lambda rs: rs[0].update(image='sha256:' + 'f' * 64)),
-            (8, lambda rs: rs[0].update(created='2026-10-02T00:00:00Z'))):
+            (8, lambda rs: rs[0].update(created='2026-10-02T00:00:00Z')),
+        ):
             client = FakeClient()
             rs = [json.loads(line) for line in client.queue[index][1].splitlines()]
             mutate(rs)
@@ -235,13 +288,19 @@ class ObservationTests(unittest.TestCase):
             ('volume', o.VOLUMES['data'], '/unrelated', True),
             ('bind', '', '/var/lib/docker/volumes', True),
             ('bind', '', '/var/lib/docker/volumes/' + o.VOLUMES['data'] + '/_data/file', True),
-            ('bind', '', '/host_mnt/var/lib/docker/volumes/' + o.VOLUMES['data'] + '/_data', False)):
+            ('bind', '', '/host_mnt/var/lib/docker/volumes/' + o.VOLUMES['data'] + '/_data', False),
+        ):
             for state in ('running', 'paused', 'restarting', 'dead', 'removing'):
                 v, rs = fixture()
                 r = rs[-1]
-                r.update(status=state, running=state in ('running', 'paused'), paused=state == 'paused',
-                         restarting=state == 'restarting', dead=state == 'dead',
-                         mounts=[mount(name, source, '/foreign', rw, kind)])
+                r.update(
+                    status=state,
+                    running=state in ('running', 'paused'),
+                    paused=state == 'paused',
+                    restarting=state == 'restarting',
+                    dead=state == 'dead',
+                    mounts=[mount(name, source, '/foreign', rw, kind)],
+                )
                 result, _ = self.observe(FakeClient(v, rs))
                 self.assertTrue(result['ok'])
                 self.assertFalse(result['docker']['noActiveProtectedAttachments'])
@@ -257,13 +316,18 @@ class ObservationTests(unittest.TestCase):
 
     def test_unrelated_active_container_not_reported_as_protected_writer(self):
         v, rs = fixture()
-        rs[-1].update(status='running', running=True,
-                      mounts=[mount('', '/unrelated', '/foreign', True, 'bind')])
+        rs[-1].update(
+            status='running', running=True, mounts=[mount('', '/unrelated', '/foreign', True, 'bind')]
+        )
         result, _ = self.observe(FakeClient(v, rs))
         self.assertTrue(result['docker']['noActiveProtectedAttachments'])
 
     def test_bindings_are_observed_not_repaired_or_adopted(self):
-        for alteration, expected in (('ro', 'MATCH_RO'), ('missing', 'MISSING_TARGET'), ('wrong', 'WRONG_BINDING')):
+        for alteration, expected in (
+            ('ro', 'MATCH_RO'),
+            ('missing', 'MISSING_TARGET'),
+            ('wrong', 'WRONG_BINDING'),
+        ):
             v, rs = fixture()
             api = next(r for r in rs if r['id'] == o.TARGETS['api'][0])
             if alteration == 'ro':
@@ -287,8 +351,13 @@ class ObservationTests(unittest.TestCase):
             self.assertLess(len(client.calls), 11)
 
     def test_volume_options_driver_identity_and_overlap_refuse(self):
-        for field, value in (('optionsPresent', True), ('driver', 'nfs'), ('scope', 'global'),
-                             ('name', 'unknown'), ('mountpoint', '/')):
+        for field, value in (
+            ('optionsPresent', True),
+            ('driver', 'nfs'),
+            ('scope', 'global'),
+            ('name', 'unknown'),
+            ('mountpoint', '/'),
+        ):
             v, rs = fixture()
             v[0][field] = value
             result, client = self.observe(FakeClient(v, rs))
@@ -299,6 +368,7 @@ class ObservationTests(unittest.TestCase):
     def test_final_source_drift_suppresses_positive_fence(self):
         def refuse():
             raise o.Refused('SOURCE_REFUSED')
+
         result, _ = self.observe(final=refuse)
         self.assertEqual(result['checkpoint'], 'SOURCE_FINAL')
         self.assertIsNone(result['docker'])
@@ -334,8 +404,12 @@ class RootTests(unittest.TestCase):
         self.assertTrue(r['stable'])
 
     def test_private_predicates_individually_visible_no_weakening(self):
-        for key, value, flag in (('st_uid', 123, 'uidMatch'), ('st_gid', 123, 'gidMatch'),
-                                ('st_mode', 0o40755, 'mode700'), ('st_mode', 0o40777, 'noGroupWorldWrite')):
+        for key, value, flag in (
+            ('st_uid', 123, 'uidMatch'),
+            ('st_gid', 123, 'gidMatch'),
+            ('st_mode', 0o40755, 'mode700'),
+            ('st_mode', 0o40777, 'noGroupWorldWrite'),
+        ):
             fs = FakeFS()
             setattr(fs.nodes[str(o.ROOTS[0][1])], key, value)
             r = self.check(fs)
@@ -376,16 +450,20 @@ class RootTests(unittest.TestCase):
             fs = FakeFS()
             if fd_drift:
                 original = fs.fstat
+
                 def changed(fd):
                     s = original(fd)
                     s.st_ino += 1000
                     return s
+
                 fs.fstat = changed
             else:
                 target = str(o.ROOTS[0][1])
+
                 def changed(path, fake):
                     if path == target and fake.stats.count(path) == 2:
                         fake.nodes[path].st_mtime_ns += 1
+
                 fs.change = changed
             with self.assertRaises(o.Refused) as error:
                 self.check(fs)
@@ -408,8 +486,12 @@ class ParserTests(unittest.TestCase):
                 o.decode(raw, 4096)
 
     def test_complete_census_not_prefix_or_duplicate(self):
-        for raw in (b'x\n', (FOREIGN + '\n' + FOREIGN + '\n').encode(), FOREIGN.encode(),
-                    ''.join(format(i, '064x') + '\n' for i in range(33)).encode()):
+        for raw in (
+            b'x\n',
+            (FOREIGN + '\n' + FOREIGN + '\n').encode(),
+            FOREIGN.encode(),
+            ''.join(format(i, '064x') + '\n' for i in range(33)).encode(),
+        ):
             with self.assertRaises(o.Refused):
                 o.census(raw)
         self.assertEqual(o.census(b''), ())
@@ -418,8 +500,14 @@ class ParserTests(unittest.TestCase):
         v, rs = fixture()
         original = next(r for r in rs if r['mounts'])['mounts'][0]
         cases = [None, [original] * 2, [original] * 65]
-        for field, value in (('rw', 1), ('source', '/a/../b'), ('source', '//host/a'),
-                             ('type', 'unknown'), ('destination', '/a//b'), ('name', None)):
+        for field, value in (
+            ('rw', 1),
+            ('source', '/a/../b'),
+            ('source', '//host/a'),
+            ('type', 'unknown'),
+            ('destination', '/a//b'),
+            ('name', None),
+        ):
             m = dict(original, **{field: value})
             cases.append([m])
         for case in cases:
@@ -430,15 +518,26 @@ class ParserTests(unittest.TestCase):
     def test_row_coverage_duplicates_and_boolean_integer_confusion(self):
         _, rs = fixture()
         one = common(rs[0])
-        for payload in (packet([one, one]), encoded(dict(one, exit=False)), encoded(dict(one, running=1)),
-                        encoded(dict(one, status='exited', paused=True))):
+        for payload in (
+            packet([one, one]),
+            encoded(dict(one, exit=False)),
+            encoded(dict(one, running=1)),
+            encoded(dict(one, status='exited', paused=True)),
+        ):
             with self.assertRaises(o.Refused):
                 o.rows(payload, (one['id'],))
 
     def test_cli_stdout_template_excludes_sensitive_fields_not_engine_response(self):
         for fmt in (o.COMMON_FORMAT, o.KNOWN_FORMAT, o.VOLUME_FORMAT):
-            for forbidden in ('.Config', '.Labels', '.State.Error', '.State.Health',
-                              'json .State}', 'json .HostConfig}', 'json .Mounts}'):
+            for forbidden in (
+                '.Config',
+                '.Labels',
+                '.State.Error',
+                '.State.Health',
+                'json .State}',
+                'json .HostConfig}',
+                'json .Mounts}',
+            ):
                 self.assertNotIn(forbidden, fmt)
         self.assertNotIn('Env', o.KNOWN_FORMAT)
 
@@ -495,11 +594,14 @@ class TransportTests(unittest.TestCase):
         proc, client = FakeProcess(code), o.DockerClient(time.monotonic() + 5, allow_cli_full_metadata=True)
         client.total = total
         chunks = {10: [stdout, b''], 11: [stderr, b'']}
-        with patch.object(o, 'verify_cli'), patch.object(o, 'config_absent'), \
-             patch.object(o.subprocess, 'Popen', return_value=proc) as popen, \
-             patch.object(o.selectors, 'DefaultSelector', FakeSelector), \
-             patch.object(o.os, 'read', side_effect=lambda fd, count: chunks[fd].pop(0)), \
-             patch.object(o.os, 'killpg') as kill:
+        with (
+            patch.object(o, 'verify_cli'),
+            patch.object(o, 'config_absent'),
+            patch.object(o.subprocess, 'Popen', return_value=proc) as popen,
+            patch.object(o.selectors, 'DefaultSelector', FakeSelector),
+            patch.object(o.os, 'read', side_effect=lambda fd, count: chunks[fd].pop(0)),
+            patch.object(o.os, 'killpg') as kill,
+        ):
             try:
                 result = client(o.INFO)
             except o.Refused as exc:
@@ -511,9 +613,13 @@ class TransportTests(unittest.TestCase):
         result, popen, kill = self.run_fake()
         self.assertEqual(result, b'{}\n')
         args, kwargs = popen.call_args
-        self.assertEqual(args[0][:5], (str(o.DOCKER), '--config', str(o.REPO / 'server/deploy/trust'), '--host', o.SOCKET))
+        self.assertEqual(
+            args[0][:5], (str(o.DOCKER), '--config', str(o.REPO / 'server/deploy/trust'), '--host', o.SOCKET)
+        )
         self.assertEqual(kwargs['env']['HOME'], '/var/empty')
-        self.assertEqual(set(kwargs['env']), {'PATH', 'HOME', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG'})
+        self.assertEqual(
+            set(kwargs['env']), {'PATH', 'HOME', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG'}
+        )
         self.assertNotIn('shell', kwargs)
         self.assertIs(kwargs['stdin'], o.subprocess.DEVNULL)
         kill.assert_not_called()
@@ -523,22 +629,29 @@ class TransportTests(unittest.TestCase):
             (b'x' * 4097, b'', 0, 0, 'OUTPUT_CAP'),
             (b'', b'x' * 4097, 0, 0, 'OUTPUT_CAP'),
             (b'x', b'', 0, o.TRANSPORT_CAP, 'OUTPUT_CAP'),
-            (b'', CANARY.encode(), 1, 0, 'CLIENT_NONZERO')):
+            (b'', CANARY.encode(), 1, 0, 'CLIENT_NONZERO'),
+        ):
             result, _, kill = self.run_fake(stdout, stderr, code, total)
             self.assertEqual(result, expected)
             if code:
                 kill.assert_not_called()  # Never signal a reaped/reused process group.
 
     def test_timeout_and_pipe_io_kill_only_live_fake_client_and_close_streams(self):
-        for failure, category in ((o.Refused('CLIENT_TIMEOUT'), 'CLIENT_TIMEOUT'),
-                                  (OSError(CANARY), 'CLIENT_IO')):
+        for failure, category in (
+            (o.Refused('CLIENT_TIMEOUT'), 'CLIENT_TIMEOUT'),
+            (OSError(CANARY), 'CLIENT_IO'),
+        ):
             proc = FakeProcess()
             client = o.DockerClient(time.monotonic() + 5, allow_cli_full_metadata=True)
-            with patch.object(o, 'verify_cli'), patch.object(o, 'config_absent'), \
-                 patch.object(o.subprocess, 'Popen', return_value=proc), \
-                 patch.object(o.selectors, 'DefaultSelector', FakeSelector), \
-                 patch.object(o.os, 'read', side_effect=failure), \
-                 patch.object(o.os, 'killpg') as kill, self.assertRaises(o.Refused) as error:
+            with (
+                patch.object(o, 'verify_cli'),
+                patch.object(o, 'config_absent'),
+                patch.object(o.subprocess, 'Popen', return_value=proc),
+                patch.object(o.selectors, 'DefaultSelector', FakeSelector),
+                patch.object(o.os, 'read', side_effect=failure),
+                patch.object(o.os, 'killpg') as kill,
+                self.assertRaises(o.Refused) as error,
+            ):
                 client(o.INFO)
             self.assertEqual(error.exception.category, category)
             kill.assert_called_once_with(proc.pid, o.signal.SIGKILL)
@@ -549,11 +662,15 @@ class TransportTests(unittest.TestCase):
         client = o.DockerClient(time.monotonic() + 5, allow_cli_full_metadata=True)
         client.total = o.TRANSPORT_CAP - 2
         chunks = {10: [b'ab', b'x'], 11: [b'']}
-        with patch.object(o, 'verify_cli'), patch.object(o, 'config_absent'), \
-             patch.object(o.subprocess, 'Popen', return_value=proc), \
-             patch.object(o.selectors, 'DefaultSelector', FakeSelector), \
-             patch.object(o.os, 'read', side_effect=lambda fd, cap: chunks[fd].pop(0)) as read, \
-             patch.object(o.os, 'killpg'), self.assertRaises(o.Refused) as caught:
+        with (
+            patch.object(o, 'verify_cli'),
+            patch.object(o, 'config_absent'),
+            patch.object(o.subprocess, 'Popen', return_value=proc),
+            patch.object(o.selectors, 'DefaultSelector', FakeSelector),
+            patch.object(o.os, 'read', side_effect=lambda fd, cap: chunks[fd].pop(0)) as read,
+            patch.object(o.os, 'killpg'),
+            self.assertRaises(o.Refused) as caught,
+        ):
             client(o.INFO)
         self.assertEqual(caught.exception.category, 'OUTPUT_CAP')
         self.assertEqual([call.args[1] for call in read.call_args_list], [3, 1, 1])
@@ -566,8 +683,13 @@ class TransportTests(unittest.TestCase):
     def test_unknown_mutating_or_unbound_commands_refused_before_native(self):
         client = o.DockerClient(time.monotonic() + 5, allow_cli_full_metadata=True)
         with patch.object(o.subprocess, 'Popen') as popen:
-            for args in (('start', FOREIGN), ('exec', FOREIGN, 'true'), ('cp', 'x', 'y'),
-                         ('inspect', FOREIGN), o.inspect_args((FOREIGN,))):
+            for args in (
+                ('start', FOREIGN),
+                ('exec', FOREIGN, 'true'),
+                ('cp', 'x', 'y'),
+                ('inspect', FOREIGN),
+                o.inspect_args((FOREIGN,)),
+            ):
                 with self.assertRaises(o.Refused) as error:
                     client(args)
                 self.assertEqual(error.exception.category, 'COMMAND_REFUSED')
@@ -575,8 +697,10 @@ class TransportTests(unittest.TestCase):
 
     def test_pinned_binary_failure_does_not_spawn_or_fallback(self):
         client = o.DockerClient(time.monotonic() + 5, allow_cli_full_metadata=True)
-        with patch.object(o, 'verify_cli', side_effect=o.Refused('EXEC_IDENTITY')), \
-             patch.object(o.subprocess, 'Popen') as popen:
+        with (
+            patch.object(o, 'verify_cli', side_effect=o.Refused('EXEC_IDENTITY')),
+            patch.object(o.subprocess, 'Popen') as popen,
+        ):
             with self.assertRaises(o.Refused) as error:
                 client(o.INFO)
             self.assertEqual(error.exception.category, 'EXEC_IDENTITY')
@@ -591,15 +715,25 @@ class TransportTests(unittest.TestCase):
             popen.assert_not_called()
 
     def test_config_presence_and_spawn_errors_are_closed(self):
-        with patch.object(o, 'verify_cli'), patch.object(o, 'config_absent', side_effect=o.Refused('SOURCE_REFUSED')), \
-             patch.object(o.subprocess, 'Popen') as popen:
+        with (
+            patch.object(o, 'verify_cli'),
+            patch.object(o, 'config_absent', side_effect=o.Refused('SOURCE_REFUSED')),
+            patch.object(o.subprocess, 'Popen') as popen,
+        ):
             with self.assertRaises(o.Refused):
                 o.DockerClient(time.monotonic() + 5, allow_cli_full_metadata=True)(o.INFO)
             popen.assert_not_called()
-        for error, category in ((FileNotFoundError(CANARY), 'EXEC_NOT_FOUND'),
-                                (PermissionError(CANARY), 'EXEC_DENIED'), (OSError(CANARY), 'EXEC_IO')):
-            with patch.object(o, 'verify_cli'), patch.object(o, 'config_absent'), \
-                 patch.object(o.subprocess, 'Popen', side_effect=error), self.assertRaises(o.Refused) as caught:
+        for error, category in (
+            (FileNotFoundError(CANARY), 'EXEC_NOT_FOUND'),
+            (PermissionError(CANARY), 'EXEC_DENIED'),
+            (OSError(CANARY), 'EXEC_IO'),
+        ):
+            with (
+                patch.object(o, 'verify_cli'),
+                patch.object(o, 'config_absent'),
+                patch.object(o.subprocess, 'Popen', side_effect=error),
+                self.assertRaises(o.Refused) as caught,
+            ):
                 o.DockerClient(time.monotonic() + 5, allow_cli_full_metadata=True)(o.INFO)
             self.assertEqual(caught.exception.category, category)
 
@@ -607,10 +741,14 @@ class TransportTests(unittest.TestCase):
 class EntryTests(unittest.TestCase):
     def test_default_invocation_refuses_before_source_host_or_native_access(self):
         sink = SimpleNamespace(buffer=io.BytesIO())
-        with patch.object(o.sys, 'stdout', sink), \
-             patch.object(o, 'source_gate') as gate, patch.object(o, 'public_hash') as hashed, \
-             patch.object(o, 'DockerClient') as client, patch.object(o, 'MetadataFS') as fs, \
-             patch.object(o.subprocess, 'Popen') as popen:
+        with (
+            patch.object(o.sys, 'stdout', sink),
+            patch.object(o, 'source_gate') as gate,
+            patch.object(o, 'public_hash') as hashed,
+            patch.object(o, 'DockerClient') as client,
+            patch.object(o, 'MetadataFS') as fs,
+            patch.object(o.subprocess, 'Popen') as popen,
+        ):
             code = o.main(['--observe', '--source-sha256', 'b' * 64, '--test-sha256', 'c' * 64])
         result = json.loads(sink.buffer.getvalue())
         self.assertEqual(code, 1)
@@ -623,10 +761,15 @@ class EntryTests(unittest.TestCase):
 
     def test_client_defaults_and_truthy_nonboolean_do_not_grant_consent(self):
         clients = [o.DockerClient(time.monotonic() + 5)]
-        clients.extend(o.DockerClient(time.monotonic() + 5, allow_cli_full_metadata=value)
-                       for value in (None, 0, 1, 'true'))
-        with patch.object(o, 'verify_cli') as verify, patch.object(o, 'config_absent') as config, \
-             patch.object(o.subprocess, 'Popen') as popen:
+        clients.extend(
+            o.DockerClient(time.monotonic() + 5, allow_cli_full_metadata=value)
+            for value in (None, 0, 1, 'true')
+        )
+        with (
+            patch.object(o, 'verify_cli') as verify,
+            patch.object(o, 'config_absent') as config,
+            patch.object(o.subprocess, 'Popen') as popen,
+        ):
             for client in clients:
                 with self.assertRaises(o.Refused) as error:
                     client(o.INFO)
@@ -637,8 +780,9 @@ class EntryTests(unittest.TestCase):
 
     def test_source_gate_itself_requires_consent_before_public_hash(self):
         with patch.object(o, 'public_hash') as hashed, self.assertRaises(o.Refused) as error:
-            o.source_gate(['--observe', '--source-sha256', 'b' * 64, '--test-sha256', 'c' * 64],
-                          time.monotonic() + 5)
+            o.source_gate(
+                ['--observe', '--source-sha256', 'b' * 64, '--test-sha256', 'c' * 64], time.monotonic() + 5
+            )
         self.assertEqual(error.exception.category, 'CLI_FULL_METADATA_CONSENT_REQUIRED')
         hashed.assert_not_called()
 
@@ -646,8 +790,12 @@ class EntryTests(unittest.TestCase):
         base = ['--observe', '--source-sha256', 'b' * 64, '--test-sha256', 'c' * 64]
         self.assertFalse(o.arguments(base))
         self.assertTrue(o.arguments(base + [o.CONSENT_FLAG]))
-        for args in (base + ['--allow-cli-full-metadata=true'], base + [o.CONSENT_FLAG] * 2,
-                     [o.CONSENT_FLAG] + base, base + ['--anything']):
+        for args in (
+            base + ['--allow-cli-full-metadata=true'],
+            base + [o.CONSENT_FLAG] * 2,
+            [o.CONSENT_FLAG] + base,
+            base + ['--anything'],
+        ):
             with self.assertRaises(o.Refused) as error:
                 o.arguments(args)
             self.assertEqual(error.exception.category, 'ARGUMENT_REFUSED')
@@ -667,8 +815,10 @@ class EntryTests(unittest.TestCase):
         for error in (BrokenPipeError(CANARY), OSError(CANARY), ValueError(CANARY)):
             buffer, stderr = Mock(), io.StringIO()
             buffer.write.side_effect = error
-            with patch.object(o.sys, 'stdout', SimpleNamespace(buffer=buffer)), \
-                 patch.object(o.sys, 'stderr', stderr):
+            with (
+                patch.object(o.sys, 'stdout', SimpleNamespace(buffer=buffer)),
+                patch.object(o.sys, 'stderr', stderr),
+            ):
                 code = o.main(['invalid'])
             self.assertEqual(code, o.OUTPUT_FAILURE)
             buffer.write.assert_called_once()
@@ -680,8 +830,10 @@ class EntryTests(unittest.TestCase):
             buffer, stderr = Mock(), io.StringIO()
             buffer.write.side_effect = lambda packet: len(packet)
             buffer.flush.side_effect = error
-            with patch.object(o.sys, 'stdout', SimpleNamespace(buffer=buffer)), \
-                 patch.object(o.sys, 'stderr', stderr):
+            with (
+                patch.object(o.sys, 'stdout', SimpleNamespace(buffer=buffer)),
+                patch.object(o.sys, 'stderr', stderr),
+            ):
                 code = o.main(['invalid'])
             self.assertEqual(code, o.OUTPUT_FAILURE)
             buffer.write.assert_called_once()
@@ -704,10 +856,12 @@ class EntryTests(unittest.TestCase):
             buffer, stderr = Mock(), io.StringIO()
             buffer.write.side_effect = lambda packet: len(packet)
             getattr(buffer, phase).side_effect = BrokenPipeError(CANARY)
-            with patch.object(o.sys, 'stdout', SimpleNamespace(buffer=buffer)), \
-                 patch.object(o.sys, 'stderr', stderr), \
-                 patch.object(o.os, '_exit', side_effect=SystemExit(o.OUTPUT_FAILURE)) as immediate, \
-                 self.assertRaises(SystemExit) as caught:
+            with (
+                patch.object(o.sys, 'stdout', SimpleNamespace(buffer=buffer)),
+                patch.object(o.sys, 'stderr', stderr),
+                patch.object(o.os, '_exit', side_effect=SystemExit(o.OUTPUT_FAILURE)) as immediate,
+                self.assertRaises(SystemExit) as caught,
+            ):
                 o.entrypoint(['invalid'])
             self.assertEqual(caught.exception.code, 74)
             immediate.assert_called_once_with(74)
@@ -717,8 +871,11 @@ class EntryTests(unittest.TestCase):
 
     def test_normal_entry_uses_system_exit_not_immediate_exit(self):
         for code in (0, 1):
-            with patch.object(o, 'main', return_value=code), patch.object(o.os, '_exit') as immediate, \
-                 self.assertRaises(SystemExit) as caught:
+            with (
+                patch.object(o, 'main', return_value=code),
+                patch.object(o.os, '_exit') as immediate,
+                self.assertRaises(SystemExit) as caught,
+            ):
                 o.entrypoint([])
             self.assertEqual(caught.exception.code, code)
             immediate.assert_not_called()
@@ -736,10 +893,16 @@ class EntryTests(unittest.TestCase):
     def test_entry_with_every_external_dependency_fake(self):
         sink, client, fs = SimpleNamespace(buffer=io.BytesIO()), FakeClient(), FakeFS()
         verify = Mock()
-        with patch.object(o.sys, 'stdout', sink), patch.object(o, 'source_gate', return_value=verify), \
-             patch.object(o, 'DockerClient', return_value=client) as factory, patch.object(o, 'MetadataFS', return_value=fs), \
-             patch.object(o.subprocess, 'Popen') as popen:
-            code = o.main(['--observe', '--source-sha256', 'b' * 64, '--test-sha256', 'c' * 64, o.CONSENT_FLAG])
+        with (
+            patch.object(o.sys, 'stdout', sink),
+            patch.object(o, 'source_gate', return_value=verify),
+            patch.object(o, 'DockerClient', return_value=client) as factory,
+            patch.object(o, 'MetadataFS', return_value=fs),
+            patch.object(o.subprocess, 'Popen') as popen,
+        ):
+            code = o.main(
+                ['--observe', '--source-sha256', 'b' * 64, '--test-sha256', 'c' * 64, o.CONSENT_FLAG]
+            )
         self.assertEqual(code, 0)
         self.assertTrue(json.loads(sink.buffer.getvalue())['ok'])
         verify.assert_called_once()
@@ -747,11 +910,17 @@ class EntryTests(unittest.TestCase):
         popen.assert_not_called()
 
     def test_source_pin_mismatch_has_no_client(self):
-        with patch.object(o, 'public_hash', return_value='a' * 64), \
-             patch.object(o, '__file__', str(o.REPO / o.SELF)), \
-             patch.object(o.sys, 'flags', SimpleNamespace(isolated=True, dont_write_bytecode=True)), \
-             patch.object(o.subprocess, 'Popen') as popen, self.assertRaises(o.Refused) as caught:
-            o.source_gate(['--observe', '--source-sha256', 'b' * 64, '--test-sha256', 'c' * 64, o.CONSENT_FLAG], time.monotonic() + 5)
+        with (
+            patch.object(o, 'public_hash', return_value='a' * 64),
+            patch.object(o, '__file__', str(o.REPO / o.SELF)),
+            patch.object(o.sys, 'flags', SimpleNamespace(isolated=True, dont_write_bytecode=True)),
+            patch.object(o.subprocess, 'Popen') as popen,
+            self.assertRaises(o.Refused) as caught,
+        ):
+            o.source_gate(
+                ['--observe', '--source-sha256', 'b' * 64, '--test-sha256', 'c' * 64, o.CONSENT_FLAG],
+                time.monotonic() + 5,
+            )
         self.assertEqual(caught.exception.category, 'SOURCE_REFUSED')
         popen.assert_not_called()
 

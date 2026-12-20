@@ -21,7 +21,10 @@ it.each([
   document.body.append(container);
 
   try {
-    if (ownsFocus) button.focus();
+    if (ownsFocus) {
+      button.focus();
+    }
+
     const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValueOnce(true).mockReturnValue(false);
     const resolveTarget = vi.fn(() => target);
     const detach = result.current.trackRemoval(button, resolveTarget);

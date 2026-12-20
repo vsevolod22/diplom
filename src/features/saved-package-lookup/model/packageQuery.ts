@@ -12,6 +12,7 @@ export function parsePackageQuery(ecosystem: string, name: string, version: stri
     Array.from(value).every((char) => char >= ' ' && char !== '\u007f');
   const trimmedName = name.trim();
   const trimmedVersion = version.trim();
+
   return kind.success && validField(trimmedName, 128) && validField(trimmedVersion, 80)
     ? { ecosystem: kind.data, name: trimmedName, version: trimmedVersion }
     : null;

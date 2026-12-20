@@ -1,5 +1,7 @@
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'sonner';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -20,6 +22,7 @@ const pkg = { ecosystem: 'npm', name: '@team/test+pkg', version: '1.0+build' } a
 function scan(scanId: string, n: number, overrides: Partial<ScanSummary> = {}): ScanSummary {
   const digest = `sha256:${n.toString(16).padStart(64, 'a')}`;
   const imageReference = `registry-1.docker.io/demo/worker@${digest}`;
+
   return {
     scanId,
     digest,
@@ -50,15 +53,23 @@ function sbomStatus(status: ScanStatus, componentCount: number): ScanStatus {
 function makeTransport(scans: ScanSummary[], componentsById: Record<string, SbomRow[]> = {}) {
   const get = vi.fn<ScanTransport['get']>(async (id) => {
     const status = scans.find((entry) => entry.scanId === id);
-    if (!status) throw new ScanNotFoundError();
+
+    if (!status) {
+      throw new ScanNotFoundError();
+    }
+
     const rows = componentsById[id];
+
     return rows ? sbomStatus(status, rows.length) : status;
   });
   const sbom = vi.fn<ScanTransport['sbom']>(async (id, _cursor, _signal, query) => {
     const status = scans.find((entry) => entry.scanId === id);
     const components = componentsById[id];
-    if (!status?.imageReference || status.platform !== platform || !query || !components)
+
+    if (!status?.imageReference || status.platform !== platform || !query || !components) {
       throw new Error('Unexpected SBOM request');
+    }
+
     return {
       outcome: 'checked',
       coverage: 'image',
@@ -92,6 +103,7 @@ function makeTransport(scans: ScanSummary[], componentsById: Record<string, Sbom
     create,
     listPage,
   };
+
   return { transport, get, sbom, list, listPage, create };
 }
 
@@ -109,20 +121,29 @@ function mount(
     demo: false,
     ...overrides,
   };
+  const client = new QueryClient();
   const tree = () => (
-    <MemoryRouter>
-      <ScanPackageImpact {...props} />
-    </MemoryRouter>
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <ScanPackageImpact {...props} />
+      </MemoryRouter>
+    </QueryClientProvider>
   );
   const view = render(tree());
   open();
+
   return (changes: Partial<Props>) => {
     props = { ...props, ...changes };
     view.rerender(tree());
   };
 }
 
-const open = () => fireEvent.click(screen.getByText('Проверить пакет в образах'));
+const panel = () => screen.getByText('Проверить пакет в образах').closest('details')!;
+const open = () => {
+  if (!panel().hasAttribute('open')) {
+    fireEvent.click(screen.getByText('Проверить пакет в образах'));
+  }
+};
 const input = (name: string) => screen.getByRole('textbox', { name });
 const images = () => input('Образы и платформы');
 const selection = (name: string) => screen.getByRole('radio', { name });
@@ -139,6 +160,7 @@ function fillQuery() {
   fireEvent.change(input('Имя пакета'), { target: { value: ` ${pkg.name} ` } });
   fireEvent.change(input('Точная версия'), { target: { value: pkg.version } });
 }
+
 function fillRelease(value: string) {
   fireEvent.click(selection('Состав релиза'));
   fireEvent.change(images(), { target: { value } });
@@ -150,6 +172,7 @@ function deferred<T>() {
   const promise = new Promise<T>((finish) => {
     resolve = finish;
   });
+
   return { promise, resolve };
 }
 
@@ -188,21 +211,45 @@ it('needs an explicit area and checks only the exact release targets, with three
 
   const originalGet = calls.get.getMockImplementation()!;
   calls.get.mockImplementation(async (id, signal) => {
-    if (id === failed.scanId)
+    if (id === failed.scanId) {
       return {
         ...failed,
         perCheck: { sbom: { check: 'sbom', coverage: 'image', outcome: 'failed', checkedAt } },
       };
-    if (id === notFound.scanId) throw new ScanNotFoundError();
+    }
+
+    if (id === notFound.scanId) {
+      throw new ScanNotFoundError();
+    }
+
     return originalGet(id, signal);
   });
   const onSaveBulletin = vi.fn();
   mount(calls, scans, { onSaveBulletin });
+  expect(panel()).toHaveAttribute('open');
+  expect(selection('Состав релиза')).toBeVisible();
+  expect(selection('Загруженная история')).toBeVisible();
   fillQuery();
   expect(selection('Состав релиза')).not.toBeChecked();
   expect(selection('Загруженная история')).not.toBeChecked();
+  const areaGroup = screen.getByRole('group', { name: /Область поиска/ });
+  expect(areaGroup).not.toHaveAttribute('aria-required');
+  expect(areaGroup).toHaveAccessibleName('Область поиска (обязательно)');
+  expect(selection('Состав релиза')).toBeRequired();
+  expect(selection('Загруженная история')).toBeRequired();
+  expect(areaGroup).toHaveAccessibleDescription(
+    'Выберите один из двух источников: «Состав релиза» или «Загруженная история».',
+  );
+  expect(areaGroup).not.toHaveAttribute('aria-invalid');
   fireEvent.click(submit());
-  expect(screen.getByRole('alert')).toHaveTextContent('Выберите область поиска');
+  expect(areaGroup).toHaveAttribute('aria-invalid', 'true');
+  const invalidDescription =
+    'Выберите один из двух источников: «Состав релиза» или «Загруженная история». Выберите область поиска: отметьте один из двух вариантов.';
+  expect(areaGroup).toHaveAccessibleDescription(invalidDescription);
+  expect(invalidDescription.match(/Состав релиза/g)).toHaveLength(1);
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Выберите область поиска: отметьте один из двух вариантов.',
+  );
   expect(calls.get).not.toHaveBeenCalled();
   expect(save()).not.toBeInTheDocument();
 
@@ -220,6 +267,8 @@ it('needs an explicit area and checks only the exact release targets, with three
     scan('missing-pin', 8),
   ];
   fillRelease(targets.map((target) => releaseLine(target)).join('\n'));
+  expect(screen.getByText('Добавить из истории').closest('details')).not.toHaveAttribute('open');
+  expect(screen.getByRole('group', { name: /Область поиска/ })).not.toHaveAttribute('aria-invalid');
   fireEvent.click(submit());
   await ready();
   expect(calls.get.mock.calls.map(([id]) => id)).toEqual([
@@ -235,9 +284,10 @@ it('needs an explicit area and checks only the exact release targets, with three
   expect(screen.getByText(/История загружена не полностью/)).toBeVisible();
 
   const foundGroup = group(/^Версия найдена \(1\)$/);
-  expect(foundGroup.getByText(found.targetLabel)).toBeVisible();
+  expect(foundGroup.getByTitle(found.targetLabel)).toBeVisible();
+  expect(foundGroup.getByTitle(found.targetLabel)).not.toHaveTextContent(found.targetLabel);
   expect(foundGroup.getByText(platform)).toBeVisible();
-  expect(foundGroup.getByText(checkedAt)).toHaveAttribute('datetime', checkedAt);
+  expect(foundGroup.getByText(/GMT|UTC/, { selector: 'time' })).toHaveAttribute('datetime', checkedAt);
   const exactLink = foundGroup.getByRole('link', { name: `Открыть версию ${pkg.version} в SBOM` });
   const href = exactLink.getAttribute('href')!;
   expect(href.split('#')[0]).toBe('/scans/saved%2Fone');
@@ -260,7 +310,8 @@ it('needs an explicit area and checks only the exact release targets, with three
   const unavailableGroup = group(/^Нет достоверного SBOM \(6\)$/);
   expect(unavailableGroup.getAllByRole('link')).toHaveLength(1);
   expect(unavailableGroup.getByRole('link')).toHaveAttribute('href', '/scans/failed');
-  expect(unavailableGroup.getByText(checkedAt)).toBeVisible();
+  expect(unavailableGroup.queryByText(/GMT|UTC/, { selector: 'time' })).not.toBeInTheDocument();
+  expect(unavailableGroup.getAllByText('Дата SBOM: недоступна.')).toHaveLength(6);
   expect(unavailableGroup.getByText('Выбранная запись недоступна.')).toBeVisible();
   expect(unavailableGroup.getAllByText(/В загруженной истории нет записи/)).toHaveLength(4);
   expect(onSaveBulletin).not.toHaveBeenCalled();
@@ -271,7 +322,19 @@ it('needs an explicit area and checks only the exact release targets, with three
   });
 });
 
-it('caps history at unique pinned pairs, keeps uncovered pairs separate and freezes the scope until the next submit', async () => {
+it('keeps pasted release targets when changing the search area', () => {
+  const saved = scan('saved', 1);
+  mount(makeTransport([saved]), [saved]);
+  const value = `${releaseLine(saved)}\n${releaseLine(scan('other', 2))}`;
+  fillRelease(value);
+  fireEvent.click(selection('Загруженная история'));
+  expect(screen.queryByRole('textbox', { name: 'Образы и платформы' })).not.toBeInTheDocument();
+  fireEvent.click(selection('Состав релиза'));
+  expect(images()).toHaveValue(value);
+  expect(input('Точная версия')).toHaveValue(pkg.version);
+});
+
+it('updates the live history count and labels the old result until the next submit', async () => {
   const withNoPackage = scan('empty-for-query', 0);
   const activeOnly = scan('active', 1, { state: 'running' });
   const page = Array.from({ length: PACKAGE_LOOKUP_LIMIT }, (_, i) => scan(`scan-${i}`, i + 2));
@@ -290,9 +353,7 @@ it('caps history at unique pinned pairs, keeps uncovered pairs separate and free
   fillQuery();
   fireEvent.click(submit());
   await ready();
-  expect(screen.getByText(/Выборка: 12 из 15/)).toHaveTextContent(
-    'лимит — 12. Часть пар не входит в выборку из-за лимита.',
-  );
+  expect(screen.getByText(/Образы и платформы: 12 из 15/)).toBeVisible();
   expect(calls.get.mock.calls.map(([id]) => id)).toEqual([
     withNoPackage.scanId,
     ...page.slice(0, 10).map(({ scanId }) => scanId),
@@ -302,12 +363,18 @@ it('caps history at unique pinned pairs, keeps uncovered pairs separate and free
   ).toBeVisible();
   expect(group(/^Нет достоверного SBOM \(11\)$/).getByText(/только незавершённые проверки/)).toBeVisible();
   expect(save()).not.toBeInTheDocument();
+  update({ scans: [page.at(-1)!, ...scans] });
+  expect(screen.getByText(/Образы и платформы: 12 из 15/)).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('История изменилась');
   update({ scans: [withNoPackage], complete: true });
-  expect(screen.getByText(/Выборка: 12 из 15/)).toBeVisible();
-  expect(screen.getByText(/История загружена не полностью/)).toBeVisible();
+  expect(screen.getByText(/Образы и платформы: 1 из 1/)).toBeVisible();
+  expect(screen.queryByText(/История загружена не полностью/)).not.toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('История изменилась');
+  expect(group(/^Нет достоверного SBOM \(11\)$/).getByText(/только незавершённые проверки/)).toBeVisible();
   fireEvent.click(submit());
   await ready();
-  expect(screen.getByText(/Выборка: 1 из 1/)).toBeVisible();
+  expect(screen.getByRole('status')).not.toHaveTextContent('История изменилась');
+  expect(screen.getByText(/Образы и платформы: 1 из 1/)).toBeVisible();
   expect(screen.queryByText(/История загружена не полностью/)).not.toBeInTheDocument();
 });
 
@@ -319,8 +386,14 @@ it('does not turn a changed status identity or an incomplete report into absence
   const calls = makeTransport(scans, { incomplete: [pkg] });
   const originalGet = calls.get.getMockImplementation()!;
   calls.get.mockImplementation(async (id, signal) => {
-    if (id === foreign.scanId) return { ...foreign, scanId: 'different-owner-record' };
-    if (id === reopened.scanId) return { ...reopened, state: 'running' };
+    if (id === foreign.scanId) {
+      return { ...foreign, scanId: 'different-owner-record' };
+    }
+
+    if (id === reopened.scanId) {
+      return { ...reopened, state: 'running' };
+    }
+
     return originalGet(id, signal);
   });
   const originalSbom = calls.sbom.getMockImplementation()!;
@@ -333,7 +406,9 @@ it('does not turn a changed status identity or an incomplete report into absence
   fireEvent.click(submit());
   await ready();
   expect(group(/^Нет достоверного SBOM \(3\)$/).queryByRole('link')).not.toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'Не найдена в проверенном SBOM (0)' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: /^Не найдена в проверенном SBOM/ })).not.toBeInTheDocument();
+  expect(screen.queryByText('Нет целей в этой группе.')).not.toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Проверено SBOM: 0 из 3');
   expect(calls.sbom.mock.calls.map(([id]) => id)).toEqual([incomplete.scanId]);
 });
 
@@ -439,6 +514,7 @@ it('erases rendered evidence, input and late responses after a session change ev
 });
 
 it.each([401, 403] as const)('discards all report results after an access error (%s)', async (status) => {
+  const errorToast = vi.spyOn(toast, 'error');
   const allowed = scan('allowed', 1);
   const denied = scan('denied', 2);
   const scans = [allowed, denied];
@@ -452,9 +528,15 @@ it.each([401, 403] as const)('discards all report results after an access error 
   calls.get.mockRejectedValueOnce(new ScanAccessError(status));
   fireEvent.change(images(), { target: { value: scans.map((target) => releaseLine(target)).join('\n') } });
   fireEvent.click(submit());
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    status === 401 ? 'Сессия больше не действует' : 'Нет доступа к сохранённым отчётам',
+  await waitFor(() =>
+    expect(errorToast).toHaveBeenCalledWith(
+      expect.stringContaining(
+        status === 401 ? 'Сессия больше не действует' : 'Нет доступа к сохранённым отчётам',
+      ),
+    ),
   );
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  errorToast.mockRestore();
   expect(screen.queryByRole('link')).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Результаты поиска пакета' })).not.toBeInTheDocument();
   fireEvent.click(save()!);
@@ -464,6 +546,25 @@ it.each([401, 403] as const)('discards all report results after an access error 
   });
 });
 
+it('normalizes accepted separators for history choices and opens an invalid release for correction', () => {
+  const saved = scan('saved', 1);
+  mount(makeTransport([saved]), [saved]);
+  fillRelease(`${saved.targetLabel}  \t${platform}`);
+  fireEvent.click(screen.getByText('Добавить из истории'));
+  const choice = screen.getByTitle(releaseLine(saved));
+  expect(choice).toBeDisabled();
+  expect(choice.querySelector('svg')).toBeInTheDocument();
+  fireEvent.change(images(), { target: { value: 'nginx:latest linux/amd64' } });
+  expect(choice).toBeEnabled();
+  const details = images().closest('.scan-package-impact__targets')!;
+  fireEvent.click(details.querySelector('summary')!);
+  expect(details).not.toHaveAttribute('open');
+  fireEvent.click(submit());
+  expect(details).toHaveAttribute('open');
+  expect(images()).toHaveFocus();
+  expect(images()).toHaveAccessibleDescription(/Строка 1: нужна полная ссылка/);
+});
+
 it('reports zero eligible targets without querying or implying the package is absent', async () => {
   const calls = makeTransport([]);
   mount(calls, []);
@@ -471,7 +572,7 @@ it('reports zero eligible targets without querying or implying the package is ab
   fillQuery();
   fireEvent.click(submit());
   expect(await screen.findByText(/Поиск по SBOM не выполнялся/)).toBeVisible();
-  expect(screen.getByText(/Выборка: 0 из 0/)).toBeVisible();
+  expect(screen.getByText(/Образы и платформы: 0 из 0/)).toBeVisible();
   expect(screen.getByText(/История загружена не полностью/)).toBeVisible();
   expect(calls.get).not.toHaveBeenCalled();
 });

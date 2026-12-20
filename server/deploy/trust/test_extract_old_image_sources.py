@@ -47,20 +47,49 @@ def archive(path, data=b"export const value = 1;\n", kind=tarfile.REGTYPE, name=
 
 
 def image_value(image, default_main):
-    return {"id": image, "os": "linux", "arch": "arm64", "user": "65532:65532",
-            "workdir": "/app/server/api", "volumes": None,
-            "entrypoint": ["docker-entrypoint.sh"], "cmd": ["node", "--import", "tsx", default_main]}
+    return {
+        "id": image,
+        "os": "linux",
+        "arch": "arm64",
+        "user": "65532:65532",
+        "workdir": "/app/server/api",
+        "volumes": None,
+        "entrypoint": ["docker-entrypoint.sh"],
+        "cmd": ["node", "--import", "tsx", default_main],
+    }
 
 
 def container_value(owned):
-    return {"id": owned["id"], "image": owned["image"], "name": "/" + owned["name"],
-            "status": "created", "running": False, "paused": False, "restarting": False,
-            "dead": False, "started": x.ZERO_TIME, "finished": x.ZERO_TIME,
-            "mounts": 0, "binds": 0, "tmpfs": 0, "devices": 0, "privileged": False,
-            "readonly": True, "network": "none", "user": "65532:65532", "workdir": "/app/server/api",
-            "entrypoint": ["/bin/false"], "cmd": None, "path": "/bin/false", "args": [],
-            "caps": ["ALL"], "security": ["no-new-privileges:true"], "restart": "no",
-            "health": ["NONE"], "ownLabel": x.LABEL_VALUE}
+    return {
+        "id": owned["id"],
+        "image": owned["image"],
+        "name": "/" + owned["name"],
+        "status": "created",
+        "running": False,
+        "paused": False,
+        "restarting": False,
+        "dead": False,
+        "started": x.ZERO_TIME,
+        "finished": x.ZERO_TIME,
+        "mounts": 0,
+        "binds": 0,
+        "tmpfs": 0,
+        "devices": 0,
+        "privileged": False,
+        "readonly": True,
+        "network": "none",
+        "user": "65532:65532",
+        "workdir": "/app/server/api",
+        "entrypoint": ["/bin/false"],
+        "cmd": None,
+        "path": "/bin/false",
+        "args": [],
+        "caps": ["ALL"],
+        "security": ["no-new-privileges:true"],
+        "restart": "no",
+        "health": ["NONE"],
+        "ownLabel": x.LABEL_VALUE,
+    }
 
 
 class MemoryOutput:
@@ -92,9 +121,19 @@ class FakeDocker:
         self.before_remove_change = None
         self.guard_after_copies = 1
         self.metadata = {
-            "/app/server/api/package.json": x.encoded({"type": "module", "dependencies": {
-                "@nestjs/common": "11.1.0", "reflect-metadata": "0.2.2", "better-sqlite3": "12.11.1"}}),
-            "/app/server/api/tsconfig.json": x.encoded({"compilerOptions": x.TS_OPTIONS, "include": ["src/**/*.ts"]}),
+            "/app/server/api/package.json": x.encoded(
+                {
+                    "type": "module",
+                    "dependencies": {
+                        "@nestjs/common": "11.1.0",
+                        "reflect-metadata": "0.2.2",
+                        "better-sqlite3": "12.11.1",
+                    },
+                }
+            ),
+            "/app/server/api/tsconfig.json": x.encoded(
+                {"compilerOptions": x.TS_OPTIONS, "include": ["src/**/*.ts"]}
+            ),
             "/app/package.json": b'{"type":"module"}',
             "/app/pnpm-workspace.yaml": b"packages:\n  - server/api\n",
             "/app/pnpm-lock.yaml": b"lockfileVersion: '9.0'\n",
@@ -127,12 +166,20 @@ class FakeDocker:
             name = argv[argv.index("--name") + 1]
             target = next(item for item in x.TARGETS if item[2] == name)
             identifier = ("a" if target[0] == "api" else "b") * 64
-            self.containers[identifier] = {"id": identifier, "image": target[1], "name": name, "role": target[0]}
+            self.containers[identifier] = {
+                "id": identifier,
+                "image": target[1],
+                "name": name,
+                "role": target[0],
+            }
             return self.create_reply if self.create_reply is not None else (identifier + "\n").encode()
         if argv[:3] == ["docker", "container", "inspect"]:
             owned = self.containers[argv[-1]]
             change = self.guard_change
-            if self.before_remove_change and sum(call[0][:2] == ["docker", "cp"] for call in self.calls) >= self.guard_after_copies:
+            if (
+                self.before_remove_change
+                and sum(call[0][:2] == ["docker", "cp"] for call in self.calls) >= self.guard_after_copies
+            ):
                 change = self.before_remove_change
             return x.encoded(dict(container_value(owned), **change))
         if argv[:2] == ["docker", "cp"]:
@@ -152,27 +199,42 @@ class ProjectionTests(unittest.TestCase):
     """Static template text + synthetic JSON schema ONLY; no Go evaluation."""
 
     def setUp(self):
-        self.enterContext(patch.object(x.subprocess, 'Popen', side_effect=AssertionError('no child permitted')))
+        self.enterContext(
+            patch.object(x.subprocess, 'Popen', side_effect=AssertionError('no child permitted'))
+        )
         self.enterContext(patch.object(x.os, 'open', side_effect=AssertionError('no filesystem permitted')))
         self.owned = {'id': 'a' * 64, 'image': x.API_IMAGE, 'name': x.TARGETS[0][2]}
 
     def test_nullable_mount_template_accepts_only_exact_nil_or_typed_empty(self):
         # Model only these explicit string-equality branches, not a Go interpreter.
-        for key, lookup, empty in (('mounts', '(index . "Mounts")', '[]'),
-                                   ('binds', '(index .HostConfig "Binds")', '[]'),
-                                   ('tmpfs', '(index .HostConfig "Tmpfs")', '{}'),
-                                   ('devices', '(index .HostConfig "Devices")', '[]')):
-            fragment = ('"' + key + '":{{if or (eq (json ' + lookup + ') "null") '
-                        '(eq (json ' + lookup + ') "' + empty + '")}}0{{else}}-1{{end}},')
+        for key, lookup, empty in (
+            ('mounts', '(index . "Mounts")', '[]'),
+            ('binds', '(index .HostConfig "Binds")', '[]'),
+            ('tmpfs', '(index .HostConfig "Tmpfs")', '{}'),
+            ('devices', '(index .HostConfig "Devices")', '[]'),
+        ):
+            fragment = (
+                '"' + key + '":{{if or (eq (json ' + lookup + ') "null") '
+                '(eq (json ' + lookup + ') "' + empty + '")}}0{{else}}-1{{end}},'
+            )
             self.assertIn(fragment, x.CONTAINER_FORMAT)
         for forbidden in ('len .Mounts', '.HostConfig.Binds', '.HostConfig.Tmpfs', '.HostConfig.Devices'):
             self.assertNotIn(forbidden, x.CONTAINER_FORMAT)
         for key, empty in (('mounts', '[]'), ('binds', '[]'), ('tmpfs', '{}'), ('devices', '[]')):
             typed_empty = {} if empty == '{}' else []
             wrong_empty = [] if empty == '{}' else {}
-            cases = ((None, 0), (typed_empty, 0), (wrong_empty, -1), ('', -1),
-                     (False, -1), (0, -1), ('[]', -1), ('{}', -1),
-                     (['CANARY_UNREVIEWED_MOUNT'], -1), ({'CANARY_UNREVIEWED_MOUNT': {}}, -1))
+            cases = (
+                (None, 0),
+                (typed_empty, 0),
+                (wrong_empty, -1),
+                ('', -1),
+                (False, -1),
+                (0, -1),
+                ('[]', -1),
+                ('{}', -1),
+                (['CANARY_UNREVIEWED_MOUNT'], -1),
+                ({'CANARY_UNREVIEWED_MOUNT': {}}, -1),
+            )
             for value, expected in cases:
                 with self.subTest(key=key, value=value):
                     text = json.dumps(value, separators=(',', ':'))
@@ -197,8 +259,10 @@ class ProjectionTests(unittest.TestCase):
         x.check_container(container_value(self.owned), self.owned)
 
     def test_health_template_guards_parent_without_disabled_fallback(self):
-        self.assertIn('"health":{{with (index .Config "Healthcheck")}}{{json (index . "Test")}}'
-                      '{{else}}null{{end}},', x.CONTAINER_FORMAT)
+        self.assertIn(
+            '"health":{{with (index .Config "Healthcheck")}}{{json (index . "Test")}}{{else}}null{{end}},',
+            x.CONTAINER_FORMAT,
+        )
         self.assertNotIn('.Config.Healthcheck', x.CONTAINER_FORMAT)
         self.assertNotIn('["NONE"]', x.CONTAINER_FORMAT)
         self.assertEqual(x.create_argv(x.API_IMAGE, self.owned['name']).count('--no-healthcheck'), 1)
@@ -207,8 +271,17 @@ class ProjectionTests(unittest.TestCase):
             self.assertNotIn('.History', projection)
 
     def test_absent_unknown_or_enabled_health_is_not_disabled(self):
-        for health in (None, [], {}, False, 'NONE', ['CMD', 'probe'], ['CMD-SHELL', 'probe'],
-                       ['NONE', 'extra'], ['none']):
+        for health in (
+            None,
+            [],
+            {},
+            False,
+            'NONE',
+            ['CMD', 'probe'],
+            ['CMD-SHELL', 'probe'],
+            ['NONE', 'extra'],
+            ['none'],
+        ):
             with self.subTest(health=health), self.assertRaises(x.Refusal) as raised:
                 x.check_container(dict(container_value(self.owned), health=health), self.owned)
             self.assertEqual(raised.exception.code, 'OWN_CONTAINER_GUARD')
@@ -222,10 +295,12 @@ class ProjectionTests(unittest.TestCase):
         host = {}
         root = {}
         candidate = container_value(self.owned)
-        for key, field, mapping, empty in (('mounts', 'Mounts', root, '[]'),
-                                           ('binds', 'Binds', host, '[]'),
-                                           ('tmpfs', 'Tmpfs', host, '{}'),
-                                           ('devices', 'Devices', host, '[]')):
+        for key, field, mapping, empty in (
+            ('mounts', 'Mounts', root, '[]'),
+            ('binds', 'Binds', host, '[]'),
+            ('tmpfs', 'Tmpfs', host, '{}'),
+            ('devices', 'Devices', host, '[]'),
+        ):
             self.assertNotIn(field, mapping)
             text = json.dumps(mapping.get(field), separators=(',', ':'))
             candidate[key] = 0 if text in ('null', empty) else -1
@@ -235,12 +310,19 @@ class ProjectionTests(unittest.TestCase):
                 x.check_container(dict(candidate, **{key: -1}), self.owned)
 
     def test_missing_health_test_and_label_keys_model_fail_closed(self):
-        self.assertIn('"ownLabel":{{with (index .Config "Labels")}}'
-                      '{{json (index . "dip.public-source-extraction")}}{{else}}null{{end}}', x.CONTAINER_FORMAT)
+        self.assertIn(
+            '"ownLabel":{{with (index .Config "Labels")}}'
+            '{{json (index . "dip.public-source-extraction")}}{{else}}null{{end}}',
+            x.CONTAINER_FORMAT,
+        )
         self.assertNotIn('.Config.Labels', x.CONTAINER_FORMAT)
         # Missing parent/key and explicit null are NOT disabled health or OWN label.
-        for config in ({}, {'Healthcheck': None, 'Labels': None}, {'Healthcheck': {}, 'Labels': {}},
-                       {'Healthcheck': {'Other': []}, 'Labels': {'other': 'value'}}):
+        for config in (
+            {},
+            {'Healthcheck': None, 'Labels': None},
+            {'Healthcheck': {}, 'Labels': {}},
+            {'Healthcheck': {'Other': []}, 'Labels': {'other': 'value'}},
+        ):
             health = config.get('Healthcheck')
             labels = config.get('Labels')
             modeled_health = health.get('Test') if isinstance(health, dict) else None
@@ -265,8 +347,16 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(x.single_file_tar(archive(self.path, b""), self.path), b"")
 
     def test_links_devices_directories_extensions_refuse(self):
-        for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.DIRTYPE, tarfile.CHRTYPE,
-                     tarfile.BLKTYPE, tarfile.FIFOTYPE, tarfile.XHDTYPE, tarfile.GNUTYPE_LONGNAME):
+        for kind in (
+            tarfile.SYMTYPE,
+            tarfile.LNKTYPE,
+            tarfile.DIRTYPE,
+            tarfile.CHRTYPE,
+            tarfile.BLKTYPE,
+            tarfile.FIFOTYPE,
+            tarfile.XHDTYPE,
+            tarfile.GNUTYPE_LONGNAME,
+        ):
             with self.subTest(kind=kind), self.assertRaises(x.Refusal):
                 x.single_file_tar(archive(self.path, kind=kind), self.path)
 
@@ -286,8 +376,13 @@ class ArchiveTests(unittest.TestCase):
                 x.single_file_tar(bad, self.path)
 
     def test_per_file_and_stream_boundaries(self):
-        self.assertEqual(len(x.single_file_tar(archive(self.path, b"a" * x.MAX_FILE_BYTES), self.path)), x.MAX_FILE_BYTES)
-        for data in (archive(self.path, b"a" * (x.MAX_FILE_BYTES + 1)), b"a" * (x.MAX_FILE_BYTES + x.TAR_OVERHEAD + 1)):
+        self.assertEqual(
+            len(x.single_file_tar(archive(self.path, b"a" * x.MAX_FILE_BYTES), self.path)), x.MAX_FILE_BYTES
+        )
+        for data in (
+            archive(self.path, b"a" * (x.MAX_FILE_BYTES + 1)),
+            b"a" * (x.MAX_FILE_BYTES + x.TAR_OVERHEAD + 1),
+        ):
             with self.assertRaises(x.Refusal):
                 x.single_file_tar(data, self.path)
 
@@ -303,7 +398,10 @@ class ImportTests(unittest.TestCase):
 import type { A } from './a.js'; import { A, type B } from '../b.js';
 export type { C } from './c.js'; export * from './d.js';
 export const x = import('./e.js'); const y = require('./f.js');"""
-        self.assertEqual(x.import_specifiers(source), ['../b.js', './a.js', './c.js', './d.js', './e.js', './f.js', 'reflect-metadata'])
+        self.assertEqual(
+            x.import_specifiers(source),
+            ['../b.js', './a.js', './c.js', './d.js', './e.js', './f.js', 'reflect-metadata'],
+        )
 
     def test_comments_strings_regex_and_template_text_are_not_edges(self):
         source = rb"""// import secret from './fake.js';
@@ -319,17 +417,33 @@ const d = new URL('./public-resource', import.meta.url); export const from = 'ig
             x.import_specifiers(b"const a = `text ${`inner ${import(config)}`}`;")
 
     def test_dynamic_nonliteral_loader_aliases_escaped_imports_refuse(self):
-        for source in (b"import(config)", b"require(path)", b"import(`./a.js`)", b"const r = require;",
-                       b"require.resolve('./a.js')", b"createRequire(import.meta.url)", b"eval(code)",
-                       b"new Function(code)", b"import('./a.js', options)", b"import './a\\x2ejs';",
-                       b"import x = resolve(name);", b"export * from variable;",
-                       b"module['require'](config);", b"globalThis['eval'](code);"):
+        for source in (
+            b"import(config)",
+            b"require(path)",
+            b"import(`./a.js`)",
+            b"const r = require;",
+            b"require.resolve('./a.js')",
+            b"createRequire(import.meta.url)",
+            b"eval(code)",
+            b"new Function(code)",
+            b"import('./a.js', options)",
+            b"import './a\\x2ejs';",
+            b"import x = resolve(name);",
+            b"export * from variable;",
+            b"module['require'](config);",
+            b"globalThis['eval'](code);",
+        ):
             with self.subTest(source=source), self.assertRaises(x.Refusal):
                 x.import_specifiers(source)
 
     def test_unterminated_unicode_and_invalid_utf8_refuse(self):
-        for source in (b"import 'unterminated", b"/* unterminated", b"const a = `oops", b"\xff",
-                       b"import './a.js'; \\u0069mport(name)"):
+        for source in (
+            b"import 'unterminated",
+            b"/* unterminated",
+            b"const a = `oops",
+            b"\xff",
+            b"import './a.js'; \\u0069mport(name)",
+        ):
             with self.subTest(source=source), self.assertRaises(x.Refusal):
                 x.import_specifiers(source)
 
@@ -338,16 +452,22 @@ const d = new URL('./public-resource', import.meta.url); export const from = 'ig
             x.import_specifiers(b"if (ok) /pattern/.test(value); import(config);")
 
     def test_sourced_call_division_nested_grouping_and_templates(self):
-        snippets = (b"const minute = Math.floor(Date.now() / 60000);",
-                    b"const unit = length() / 4096;",
-                    b"const unit = Math.floor((length()) / (4096));",
-                    b"const value = `text ${Math.floor(Date.now() / 60000)}`;",
-                    b"if (ok) { const unit = length() / 4096; }")
+        snippets = (
+            b"const minute = Math.floor(Date.now() / 60000);",
+            b"const unit = length() / 4096;",
+            b"const unit = Math.floor((length()) / (4096));",
+            b"const value = `text ${Math.floor(Date.now() / 60000)}`;",
+            b"if (ok) { const unit = length() / 4096; }",
+        )
         for source in snippets:
             with self.subTest(source=source):
                 self.assertEqual(x.import_specifiers(source + b" import './known.js';"), ['./known.js'])
-        for source in (b"if ((ok)) /pattern/.test(value);", b"while (ok()) /pattern/.test(value);",
-                       b"for (;;) /pattern/.test(value);", b"if (ok) {} /pattern/.test(value);"):
+        for source in (
+            b"if ((ok)) /pattern/.test(value);",
+            b"while (ok()) /pattern/.test(value);",
+            b"for (;;) /pattern/.test(value);",
+            b"if (ok) {} /pattern/.test(value);",
+        ):
             with self.subTest(source=source), self.assertRaises(x.Refusal):
                 x.import_specifiers(source)
 
@@ -364,32 +484,55 @@ const d = new URL('./public-resource', import.meta.url); export const from = 'ig
         expected = x.SOURCE_ROOT + 'worker/cve-db-policy.mjs'
         self.assertEqual(x.resolve_relative(origin, '../worker/cve-db-policy.mjs'), expected)
         self.assertEqual(x.MJS_SOURCE_NAMES, {'worker/cve-db-policy.mjs'})
-        for specifier in ('../worker/arbitrary.mjs', '../llm/tests/history-wire-native.client.mjs',
-                          '../../../runtime/src/contract.js', '../../../runtime/src/live-port.js'):
+        for specifier in (
+            '../worker/arbitrary.mjs',
+            '../llm/tests/history-wire-native.client.mjs',
+            '../../../runtime/src/contract.js',
+            '../../../runtime/src/live-port.js',
+        ):
             with self.subTest(specifier=specifier), self.assertRaises(x.Refusal):
                 x.resolve_relative(origin, specifier)
         self.assertFalse(x.KNOWN_OUT_OF_SCOPE_PATHS & x.PUBLIC_PATHS)
 
     def test_exact_js_to_ts_resolution(self):
         origin = x.SOURCE_ROOT + "oci/nginx-local.main.ts"
-        self.assertEqual(x.resolve_relative(origin, '../parent-ingress.js'), x.SOURCE_ROOT + 'parent-ingress.ts')
-        self.assertEqual(x.resolve_relative(origin, './nginx-local.module.ts'), x.SOURCE_ROOT + 'oci/nginx-local.module.ts')
+        self.assertEqual(
+            x.resolve_relative(origin, '../parent-ingress.js'), x.SOURCE_ROOT + 'parent-ingress.ts'
+        )
+        self.assertEqual(
+            x.resolve_relative(origin, './nginx-local.module.ts'), x.SOURCE_ROOT + 'oci/nginx-local.module.ts'
+        )
 
     def test_no_resolution_guesses_or_private_test_proof_paths(self):
         origin = x.SOURCE_ROOT + "oci/nginx-local.main.ts"
-        for specifier in ('../parent-ingress', '../auth', './missing.js', './nginx-proof.main.js',
-                          '../llm/history-init.js', '../llm/tests/fixtures.js', '../../../../auth/auth.sqlite',
-                          './nginx-local.module.js?secret', '/data/private.ts', './x\\evil.js'):
+        for specifier in (
+            '../parent-ingress',
+            '../auth',
+            './missing.js',
+            './nginx-proof.main.js',
+            '../llm/history-init.js',
+            '../llm/tests/fixtures.js',
+            '../../../../auth/auth.sqlite',
+            './nginx-local.module.js?secret',
+            '/data/private.ts',
+            './x\\evil.js',
+        ):
             with self.subTest(specifier=specifier), self.assertRaises(x.Refusal):
                 x.resolve_relative(origin, specifier)
 
     def test_externals_declared_finite_and_not_resolved(self):
         x.external_package('node:fs/promises', set())
         x.external_package('drizzle-orm/sqlite-core', {'drizzle-orm'})
-        for name, declared in (('fs', set()), ('http://host/x', set()), ('#alias', set()),
-                               ('unreviewed', {'unreviewed'}), ('better-sqlite3', set()),
-                               ('node:unknown', set()), ('node:module', set()),
-                               ('drizzle-orm/../private', {'drizzle-orm'})):
+        for name, declared in (
+            ('fs', set()),
+            ('http://host/x', set()),
+            ('#alias', set()),
+            ('unreviewed', {'unreviewed'}),
+            ('better-sqlite3', set()),
+            ('node:unknown', set()),
+            ('node:module', set()),
+            ('drizzle-orm/../private', {'drizzle-orm'}),
+        ):
             with self.subTest(name=name), self.assertRaises(x.Refusal):
                 x.external_package(name, declared)
 
@@ -408,9 +551,27 @@ class AcquisitionTests(unittest.TestCase):
         self.assertFalse(result['startupQualified'])
         self.assertFalse(result['provenanceIndependentlyEstablishedByExtractor'])
         self.assertEqual(len([call for call in docker.calls if call[0][1] == 'create']), 2)
-        self.assertEqual([call[0] for call in docker.calls if call[0][1] == 'rm'], [['docker', 'rm', 'a' * 64], ['docker', 'rm', 'b' * 64]])
+        self.assertEqual(
+            [call[0] for call in docker.calls if call[0][1] == 'rm'],
+            [['docker', 'rm', 'a' * 64], ['docker', 'rm', 'b' * 64]],
+        )
         for index, (argv, seconds, cap) in enumerate(docker.calls):
-            self.assertNotIn(argv[1], ('run', 'start', 'exec', 'stop', 'kill', 'pause', 'compose', 'pull', 'build', 'save', 'export'))
+            self.assertNotIn(
+                argv[1],
+                (
+                    'run',
+                    'start',
+                    'exec',
+                    'stop',
+                    'kill',
+                    'pause',
+                    'compose',
+                    'pull',
+                    'build',
+                    'save',
+                    'export',
+                ),
+            )
             self.assertNotIn('--env', argv)
             self.assertNotIn('--mount', argv)
             self.assertNotIn('--volumes', argv)
@@ -424,8 +585,13 @@ class AcquisitionTests(unittest.TestCase):
         worker_ledger = output.files[('worker', 'server', 'api', 'src', 'ledger', 'ledger.ts')]
         api_ledger = output.files[('api', 'server', 'api', 'src', 'ledger', 'ledger.ts')]
         self.assertEqual(worker_ledger, api_ledger)  # They were separately acquired, not substituted.
-        self.assertTrue(any(call[0][2].startswith('b' * 64 + ':' + x.SOURCE_ROOT + 'ledger/ledger.ts')
-                            for call in docker.calls if call[0][1] == 'cp'))
+        self.assertTrue(
+            any(
+                call[0][2].startswith('b' * 64 + ':' + x.SOURCE_ROOT + 'ledger/ledger.ts')
+                for call in docker.calls
+                if call[0][1] == 'cp'
+            )
+        )
 
     def test_cve_mjs_collected_separately_for_both_images_without_widening(self):
         docker, output, acquisition = self.setup_candidate()
@@ -433,8 +599,13 @@ class AcquisitionTests(unittest.TestCase):
         docker.source['worker/cve-db-policy.mjs'] = b'export const minute = Math.floor(Date.now() / 60000);'
         result = acquisition.run()
         requests = [call[0][2] for call in docker.calls if call[0][1] == 'cp' and '.mjs' in call[0][2]]
-        self.assertEqual(requests, ['a' * 64 + ':' + x.SOURCE_ROOT + 'worker/cve-db-policy.mjs',
-                                    'b' * 64 + ':' + x.SOURCE_ROOT + 'worker/cve-db-policy.mjs'])
+        self.assertEqual(
+            requests,
+            [
+                'a' * 64 + ':' + x.SOURCE_ROOT + 'worker/cve-db-policy.mjs',
+                'b' * 64 + ':' + x.SOURCE_ROOT + 'worker/cve-db-policy.mjs',
+            ],
+        )
         self.assertFalse(result['semanticClosureQualified'])
         self.assertFalse(result['fullSourceClosureQualified'])
         self.assertFalse(result['startupQualified'])
@@ -454,7 +625,9 @@ class AcquisitionTests(unittest.TestCase):
 
         docker.run = ordered
         result = acquisition.run()
-        receipts = [json.loads(data)['member'] for key, data in output.files.items() if key[0].startswith('member-')]
+        receipts = [
+            json.loads(data)['member'] for key, data in output.files.items() if key[0].startswith('member-')
+        ]
         self.assertEqual(len(receipts), result['files'])
         self.assertEqual(receipts, acquisition.inventory)
         for member in receipts:
@@ -471,8 +644,16 @@ class AcquisitionTests(unittest.TestCase):
         self.assertEqual(acquisition.owned, [])
 
     def test_image_volumes_identity_platform_defaults_refuse_before_create(self):
-        changes = ({'volumes': {'/data': {}}}, {'id': 'sha256:' + 'c' * 64}, {'arch': 'amd64'},
-                   {'os': 'windows'}, {'user': '0'}, {'workdir': '/root'}, {'entrypoint': ['sh']}, {'cmd': ['secret']})
+        changes = (
+            {'volumes': {'/data': {}}},
+            {'id': 'sha256:' + 'c' * 64},
+            {'arch': 'amd64'},
+            {'os': 'windows'},
+            {'user': '0'},
+            {'workdir': '/root'},
+            {'entrypoint': ['sh']},
+            {'cmd': ['secret']},
+        )
         for change in changes:
             docker, output, acquisition = self.setup_candidate()
             docker.image_change = change
@@ -481,11 +662,29 @@ class AcquisitionTests(unittest.TestCase):
             self.assertFalse(any(call[0][1] == 'create' for call in docker.calls))
 
     def test_foreign_running_previously_started_mounted_or_spoofed_retained(self):
-        changes = ({'id': 'c' * 64}, {'image': x.WORKER_IMAGE}, {'name': '/foreign'}, {'status': 'exited'},
-                   {'running': True}, {'started': '2026-10-11T00:00:00Z'}, {'finished': '2026-10-11T00:00:00Z'},
-                   {'mounts': 1}, {'binds': 1}, {'tmpfs': 1}, {'ownLabel': 'foreign'}, {'entrypoint': ['node']},
-                   {'privileged': True}, {'readonly': False}, {'network': 'bridge'}, {'user': '0'}, {'args': ['app']},
-                   {'health': ['CMD', 'probe']}, {'running': 0}, {'readonly': 1}, {'mounts': False})
+        changes = (
+            {'id': 'c' * 64},
+            {'image': x.WORKER_IMAGE},
+            {'name': '/foreign'},
+            {'status': 'exited'},
+            {'running': True},
+            {'started': '2026-10-11T00:00:00Z'},
+            {'finished': '2026-10-11T00:00:00Z'},
+            {'mounts': 1},
+            {'binds': 1},
+            {'tmpfs': 1},
+            {'ownLabel': 'foreign'},
+            {'entrypoint': ['node']},
+            {'privileged': True},
+            {'readonly': False},
+            {'network': 'bridge'},
+            {'user': '0'},
+            {'args': ['app']},
+            {'health': ['CMD', 'probe']},
+            {'running': 0},
+            {'readonly': 1},
+            {'mounts': False},
+        )
         for change in changes:
             docker, output, acquisition = self.setup_candidate()
             docker.guard_change = change
@@ -501,9 +700,11 @@ class AcquisitionTests(unittest.TestCase):
             with self.subTest(reply=reply), self.assertRaises(x.Refusal):
                 acquisition.run()
             self.assertFalse(any(call[0][1] in ('cp', 'rm') for call in docker.calls))
-            record = next(json.loads(data) for key, data in output.files.items()
-                          if key[0].startswith('attribution-') and
-                          json.loads(data)['operation']['kind'] == 'create')
+            record = next(
+                json.loads(data)
+                for key, data in output.files.items()
+                if key[0].startswith('attribution-') and json.loads(data)['operation']['kind'] == 'create'
+            )
             self.assertEqual(record['containers'][0]['disposition'], 'create_pending')
             self.assertIsNone(record['containers'][0]['id'])
         docker, output, acquisition = self.setup_candidate()
@@ -590,9 +791,11 @@ class AcquisitionTests(unittest.TestCase):
         self.assertFalse(any(call[0][1] in ('create', 'cp', 'rm') for call in docker.calls))
 
     def test_tsconfig_paths_extends_type_corruption_and_package_alias_refuse(self):
-        for config in (dict(compilerOptions=dict(x.TS_OPTIONS, paths={'*': ['private/*']}), include=['src/**/*.ts']),
-                       dict(compilerOptions=x.TS_OPTIONS, include=['src/**/*.ts'], extends='private'),
-                       dict(compilerOptions=dict(x.TS_OPTIONS, strict=1), include=['src/**/*.ts'])):
+        for config in (
+            dict(compilerOptions=dict(x.TS_OPTIONS, paths={'*': ['private/*']}), include=['src/**/*.ts']),
+            dict(compilerOptions=x.TS_OPTIONS, include=['src/**/*.ts'], extends='private'),
+            dict(compilerOptions=dict(x.TS_OPTIONS, strict=1), include=['src/**/*.ts']),
+        ):
             docker, output, acquisition = self.setup_candidate()
             docker.metadata[x.METADATA_PATHS[1]] = x.encoded(config)
             with self.subTest(config=config), self.assertRaises(x.Refusal):
@@ -618,8 +821,11 @@ class OutputTests(unittest.TestCase):
                     x.Output(path, '/checkout/project')
 
     def test_output_collision_and_symlink_ancestor_refuse(self):
-        with patch.object(x.os, 'open', return_value=11), patch.object(x.os, 'close'), \
-                patch.object(x.os, 'mkdir', side_effect=FileExistsError):
+        with (
+            patch.object(x.os, 'open', return_value=11),
+            patch.object(x.os, 'close'),
+            patch.object(x.os, 'mkdir', side_effect=FileExistsError),
+        ):
             with self.assertRaises(x.Refusal):
                 x.Output('/private/tmp/fresh', '/checkout/project')
         with patch.object(x.os, 'open', side_effect=[11, OSError('symlink')]), patch.object(x.os, 'close'):
@@ -628,9 +834,13 @@ class OutputTests(unittest.TestCase):
 
     def test_fresh_root_0700_nofollow_and_parent_fsync(self):
         info = SimpleNamespace(st_uid=os.getuid(), st_mode=stat.S_IFDIR | 0o700)
-        with patch.object(x.os, 'open', return_value=11) as opened, patch.object(x.os, 'close'), \
-                patch.object(x.os, 'mkdir') as made, patch.object(x.os, 'fsync') as synced, \
-                patch.object(x.os, 'fstat', return_value=info):
+        with (
+            patch.object(x.os, 'open', return_value=11) as opened,
+            patch.object(x.os, 'close'),
+            patch.object(x.os, 'mkdir') as made,
+            patch.object(x.os, 'fsync') as synced,
+            patch.object(x.os, 'fstat', return_value=info),
+        ):
             output = x.Output('/private/tmp/fresh', '/checkout/project')
             made.assert_called_once_with('fresh', 0o700, dir_fd=11)
             self.assertTrue(opened.call_args.args[1] & os.O_DIRECTORY)
@@ -642,9 +852,14 @@ class OutputTests(unittest.TestCase):
         output = self.mock_output()
         memory = MagicMock()
         info = SimpleNamespace(st_uid=os.getuid(), st_nlink=1, st_mode=stat.S_IFREG | 0o600)
-        with patch.object(x.os, 'dup', return_value=11), patch.object(x.os, 'open', return_value=12) as opened, \
-                patch.object(x.os, 'fstat', return_value=info), patch.object(x.os, 'fdopen', return_value=memory), \
-                patch.object(x.os, 'close'), patch.object(x.os, 'fsync') as synced:
+        with (
+            patch.object(x.os, 'dup', return_value=11),
+            patch.object(x.os, 'open', return_value=12) as opened,
+            patch.object(x.os, 'fstat', return_value=info),
+            patch.object(x.os, 'fdopen', return_value=memory),
+            patch.object(x.os, 'close'),
+            patch.object(x.os, 'fsync') as synced,
+        ):
             output.write(('member.ts',), b'synthetic')
             flags = opened.call_args.args[1]
             self.assertTrue(flags & os.O_EXCL and flags & os.O_NOFOLLOW and flags & os.O_CREAT)
@@ -657,13 +872,21 @@ class OutputTests(unittest.TestCase):
         for mode, links in ((0o644, 1), (0o600, 2)):
             output = self.mock_output()
             info = SimpleNamespace(st_uid=os.getuid(), st_nlink=links, st_mode=stat.S_IFREG | mode)
-            with patch.object(x.os, 'dup', return_value=11), patch.object(x.os, 'open', return_value=12), \
-                    patch.object(x.os, 'fstat', return_value=info), patch.object(x.os, 'close'), \
-                    patch.object(x.os, 'fdopen') as stream:
+            with (
+                patch.object(x.os, 'dup', return_value=11),
+                patch.object(x.os, 'open', return_value=12),
+                patch.object(x.os, 'fstat', return_value=info),
+                patch.object(x.os, 'close'),
+                patch.object(x.os, 'fdopen') as stream,
+            ):
                 with self.assertRaises(x.Refusal):
                     output.write(('member.ts',), b'synthetic')
                 stream.assert_not_called()
-        with patch.object(x.os, 'dup', return_value=11), patch.object(x.os, 'open', side_effect=FileExistsError), patch.object(x.os, 'close'):
+        with (
+            patch.object(x.os, 'dup', return_value=11),
+            patch.object(x.os, 'open', side_effect=FileExistsError),
+            patch.object(x.os, 'close'),
+        ):
             with self.assertRaises(x.Refusal):
                 self.mock_output().write(('member.ts',), b'synthetic')
 
@@ -677,7 +900,9 @@ class RunnerTests(unittest.TestCase):
         selector = MagicMock()
         active = [True]
         selector.get_map.side_effect = lambda: {123: True} if active[0] else {}
-        selector.select.return_value = [(SimpleNamespace(fd=123, fileobj=process.stdout), None)] if selector_events else []
+        selector.select.return_value = (
+            [(SimpleNamespace(fd=123, fileobj=process.stdout), None)] if selector_events else []
+        )
         selector.unregister.side_effect = lambda fileobj: active.__setitem__(0, False)
         manager = MagicMock()
         manager.__enter__.return_value = selector
@@ -685,22 +910,39 @@ class RunnerTests(unittest.TestCase):
 
     def test_mocked_popen_closed_channels_and_group_cleanup(self):
         process, manager = self.synthetic_runner([b'ok', b''])
-        with patch.object(x.subprocess, 'Popen', return_value=process) as popen, \
-                patch.object(x.selectors, 'DefaultSelector', return_value=manager), \
-                patch.object(x.os, 'set_blocking'), patch.object(x.os, 'read', side_effect=[b'ok', b'']), \
-                patch.object(x.os, 'killpg') as killed:
+        with (
+            patch.object(x.subprocess, 'Popen', return_value=process) as popen,
+            patch.object(x.selectors, 'DefaultSelector', return_value=manager),
+            patch.object(x.os, 'set_blocking'),
+            patch.object(x.os, 'read', side_effect=[b'ok', b'']),
+            patch.object(x.os, 'killpg') as killed,
+        ):
             self.assertEqual(x.Runner(time.monotonic() + 20).run(['docker', 'mock-only'], 5, 16), b'ok')
-            self.assertEqual(popen.call_args.kwargs, {'stdin': x.subprocess.DEVNULL, 'stdout': x.subprocess.PIPE,
-                'stderr': x.subprocess.DEVNULL, 'shell': False, 'start_new_session': True})
+            self.assertEqual(
+                popen.call_args.kwargs,
+                {
+                    'stdin': x.subprocess.DEVNULL,
+                    'stdout': x.subprocess.PIPE,
+                    'stderr': x.subprocess.DEVNULL,
+                    'shell': False,
+                    'start_new_session': True,
+                },
+            )
             killed.assert_called_once_with(process.pid, x.signal.SIGKILL)
 
     def test_mocked_overflow_and_nonzero_no_raw_diagnostics(self):
-        for chunks, status, code in (([b'CANARY_RAW_DIAGNOSTICS'], 0, 'OUTPUT_BOUND'), ([b''], 7, 'CLIENT_FAILED')):
+        for chunks, status, code in (
+            ([b'CANARY_RAW_DIAGNOSTICS'], 0, 'OUTPUT_BOUND'),
+            ([b''], 7, 'CLIENT_FAILED'),
+        ):
             process, manager = self.synthetic_runner(chunks, status)
-            with patch.object(x.subprocess, 'Popen', return_value=process), \
-                    patch.object(x.selectors, 'DefaultSelector', return_value=manager), \
-                    patch.object(x.os, 'set_blocking'), patch.object(x.os, 'read', side_effect=chunks), \
-                    patch.object(x.os, 'killpg'):
+            with (
+                patch.object(x.subprocess, 'Popen', return_value=process),
+                patch.object(x.selectors, 'DefaultSelector', return_value=manager),
+                patch.object(x.os, 'set_blocking'),
+                patch.object(x.os, 'read', side_effect=chunks),
+                patch.object(x.os, 'killpg'),
+            ):
                 with self.assertRaises(x.Refusal) as raised:
                     x.Runner(time.monotonic() + 20).run(['docker', 'mock-only'], 5, 8)
                 self.assertEqual(str(raised.exception), code)
@@ -708,10 +950,13 @@ class RunnerTests(unittest.TestCase):
 
     def test_mocked_timeout_kills_client_group_no_retry(self):
         process, manager = self.synthetic_runner([])
-        with patch.object(x.subprocess, 'Popen', return_value=process) as popen, \
-                patch.object(x.selectors, 'DefaultSelector', return_value=manager), \
-                patch.object(x.os, 'set_blocking'), patch.object(x.time, 'monotonic', side_effect=[0, 0, 6, 6]), \
-                patch.object(x.os, 'killpg') as killed:
+        with (
+            patch.object(x.subprocess, 'Popen', return_value=process) as popen,
+            patch.object(x.selectors, 'DefaultSelector', return_value=manager),
+            patch.object(x.os, 'set_blocking'),
+            patch.object(x.time, 'monotonic', side_effect=[0, 0, 6, 6]),
+            patch.object(x.os, 'killpg') as killed,
+        ):
             with self.assertRaises(x.Refusal) as raised:
                 x.Runner(20).run(['docker', 'mock-only'], 5, 8)
             self.assertEqual(str(raised.exception), 'CLIENT_TIMEOUT')
@@ -721,14 +966,31 @@ class RunnerTests(unittest.TestCase):
 
 class CliAndInertTests(unittest.TestCase):
     def args(self):
-        return ['--extract-public-sources', '--accept-historical-own-build-provenance',
-                '--confirm-independent-command-source-review', '--source-sha256', hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
-                '--output', '/private/tmp/NOT_CREATED_SYNTHETIC-p1-r2', '--max-files', '96', '--max-file-bytes', '2097152',
-                '--max-total-bytes', '25165824', '--overall-seconds', '180']
+        return [
+            '--extract-public-sources',
+            '--accept-historical-own-build-provenance',
+            '--confirm-independent-command-source-review',
+            '--source-sha256',
+            hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
+            '--output',
+            '/private/tmp/NOT_CREATED_SYNTHETIC-p1-r2',
+            '--max-files',
+            '96',
+            '--max-file-bytes',
+            '2097152',
+            '--max-total-bytes',
+            '25165824',
+            '--overall-seconds',
+            '180',
+        ]
 
     def test_required_args_exact_bounds_unknowns_and_no_artifact_as_approval(self):
-        bad = [[], self.args() + ['--unknown', 'CANARY'], self.args()[:-1] + ['181'],
-               [arg for arg in self.args() if arg != '--confirm-independent-command-source-review']]
+        bad = [
+            [],
+            self.args() + ['--unknown', 'CANARY'],
+            self.args()[:-1] + ['181'],
+            [arg for arg in self.args() if arg != '--confirm-independent-command-source-review'],
+        ]
         for artifact in ('DIP-ARTF-407', 'DIP-ARTF-409', 'DIP-ARTF-410', 'DIP-ARTF-411'):
             bad.append(self.args() + ['--review-evidence', artifact])
         with patch.object(x, 'Output', side_effect=AssertionError('no output permitted')):
@@ -741,20 +1003,30 @@ class CliAndInertTests(unittest.TestCase):
     def test_public_source_pin_mismatch_before_daemon_or_output(self):
         args = self.args()
         args[args.index('--source-sha256') + 1] = '0' * 64
-        with patch.object(x, 'Output', side_effect=AssertionError('no output permitted')), \
-                patch.object(x.subprocess, 'Popen', side_effect=AssertionError('no child permitted')):
+        with (
+            patch.object(x, 'Output', side_effect=AssertionError('no output permitted')),
+            patch.object(x.subprocess, 'Popen', side_effect=AssertionError('no child permitted')),
+        ):
             with self.assertRaises(x.Refusal):
                 x.cli(args)
 
     def test_cli_success_only_mock_docker_memory_output_wall_alarm(self):
         output = MemoryOutput()
-        with patch.object(x, 'Output', return_value=output), patch.object(x, 'Runner', return_value=FakeDocker()), \
-                patch.object(x.signal, 'setitimer') as timer:
+        with (
+            patch.object(x, 'Output', return_value=output),
+            patch.object(x, 'Runner', return_value=FakeDocker()),
+            patch.object(x.signal, 'setitimer') as timer,
+        ):
             receipt = x.cli(self.args())
         self.assertEqual(receipt, {'ok': True, 'code': 'CANDIDATE_COLLECTED', 'startupQualified': False})
         self.assertTrue(output.closed)
-        self.assertEqual([call.args for call in timer.call_args_list], [(x.signal.ITIMER_REAL, 180), (x.signal.ITIMER_REAL, 0)])
-        self.assertFalse(json.loads(output.files[('review-assertion.json',)])['evidenceContentsVerifiedByExtractor'])
+        self.assertEqual(
+            [call.args for call in timer.call_args_list],
+            [(x.signal.ITIMER_REAL, 180), (x.signal.ITIMER_REAL, 0)],
+        )
+        self.assertFalse(
+            json.loads(output.files[('review-assertion.json',)])['evidenceContentsVerifiedByExtractor']
+        )
 
     def test_cli_ambiguity_retains_attribution_and_closed_hold(self):
         output = MemoryOutput()
@@ -815,7 +1087,9 @@ class CliAndInertTests(unittest.TestCase):
         self.assertEqual(receipt['reasonCode'], 'CLIENT_TIMEOUT')
         self.assertEqual(receipt['counters']['completedMembers'], 3)
         self.assertEqual(receipt['counters']['validatedFiles'], 3)
-        self.assertEqual([member['path'] for member in receipt['completedInventory']], list(x.METADATA_PATHS[:3]))
+        self.assertEqual(
+            [member['path'] for member in receipt['completedInventory']], list(x.METADATA_PATHS[:3])
+        )
         self.assertEqual(receipt['counters']['completedBytes'], receipt['counters']['validatedBytes'])
         for index, member in enumerate(receipt['completedInventory'], 1):
             self.assertEqual(json.loads(output.files[(f'member-{index:04d}.json',)])['member'], member)
@@ -849,7 +1123,9 @@ class CliAndInertTests(unittest.TestCase):
             elif mode == 'unknown_outside':
                 self.assertIsNone(receipt['operation']['targetPath'])
                 self.assertEqual(receipt['operation']['importIndex'], 0)
-            self.assertFalse(any('/app/server/runtime/' in call[0][2] for call in docker.calls if call[0][1] == 'cp'))
+            self.assertFalse(
+                any('/app/server/runtime/' in call[0][2] for call in docker.calls if call[0][1] == 'cp')
+            )
 
     def test_file_count_refusal_keeps_exact_pending_member_and_counters(self):
         docker = FakeDocker()
@@ -902,7 +1178,9 @@ class CliAndInertTests(unittest.TestCase):
         docker.failure = lambda argv: argv[1] == 'cp' and argv[2].endswith(x.METADATA_PATHS[3])
         output, error = self.refusal_run(docker, NoRefusal())
         self.assertEqual(error.code, 'CLIENT_TIMEOUT')
-        pending = [json.loads(data) for key, data in output.files.items() if key[0].startswith('attribution-')][-1]
+        pending = [
+            json.loads(data) for key, data in output.files.items() if key[0].startswith('attribution-')
+        ][-1]
         self.assertEqual(pending['operation']['kind'], 'cp')
         self.assertEqual(pending['operation']['path'], x.METADATA_PATHS[3])
         self.assertEqual(pending['counters']['completedMembers'], 3)
@@ -931,8 +1209,11 @@ class CliAndInertTests(unittest.TestCase):
 
     def test_unknown_error_console_is_closed_vocabulary_only(self):
         console, diagnostic = io.StringIO(), io.StringIO()
-        with patch.object(x, 'cli', side_effect=x.Refusal('CANARY_UNREVIEWED_REASON', True)), \
-                contextlib.redirect_stdout(console), contextlib.redirect_stderr(diagnostic):
+        with (
+            patch.object(x, 'cli', side_effect=x.Refusal('CANARY_UNREVIEWED_REASON', True)),
+            contextlib.redirect_stdout(console),
+            contextlib.redirect_stderr(diagnostic),
+        ):
             self.assertEqual(x.main(), 1)
         receipt = json.loads(console.getvalue())
         self.assertEqual(receipt['reasonCode'], 'UNEXPECTED_FAILURE')
@@ -941,8 +1222,10 @@ class CliAndInertTests(unittest.TestCase):
         self.assertEqual(diagnostic.getvalue(), '')
 
     def test_definition_only_import_no_io_and_no_main(self):
-        with patch.object(x.subprocess, 'Popen', side_effect=AssertionError('no child permitted')), \
-                patch.object(x.os, 'open', side_effect=AssertionError('no filesystem permitted')):
+        with (
+            patch.object(x.subprocess, 'Popen', side_effect=AssertionError('no child permitted')),
+            patch.object(x.os, 'open', side_effect=AssertionError('no filesystem permitted')),
+        ):
             namespace = {'__name__': 'definition_only_synthetic', '__file__': str(SOURCE)}
             exec(compile(SOURCE.read_bytes(), str(SOURCE), 'exec'), namespace)
         self.assertTrue(callable(namespace['cli']))

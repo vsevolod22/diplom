@@ -52,8 +52,9 @@ test('R4 web stays stopped through final preservation; same original ID resumes 
   const f = bridgeFixture(t),
     id = f.containers.find((c) => c.Name === `/${PROJECT}-web-1`).Id;
   f.beforeDocker = () => {
-    if (f.helperEvents.length && f.helperEvents.filter((e) => e === 'rm').length < 3)
+    if (f.helperEvents.length && f.helperEvents.filter((e) => e === 'rm').length < 3) {
       assert.equal(f.containers.find((c) => c.Id === id).State.Running, false);
+    }
   };
   assert.equal(
     (await f.refresh([], { integration: undefined, docker: f.bridgeDocker })).outcome,
@@ -71,7 +72,10 @@ test('R4 final web health drift after same-ID resume cannot report activated', a
   let resumed = false,
     changedHealth = false;
   f.beforeDocker = (args) => {
-    if (args[0] === 'container' && args[1] === 'start' && args.at(-1) === web.Id) resumed = true;
+    if (args[0] === 'container' && args[1] === 'start' && args.at(-1) === web.Id) {
+      resumed = true;
+    }
+
     if (resumed && args[0] === 'container' && args[1] === 'ls' && !changedHealth) {
       changedHealth = true;
       web.State.Health = { Status: 'unhealthy' };
@@ -94,8 +98,8 @@ test('R2 headroom fails before web/API stop, leaving binding and admission uncha
   assert.equal(f.read('profile.json'), prior);
   assert(!fs.existsSync(join(f.stand, '.operation.lock')));
 });
-for (const at of ['config', 'stop-worker'])
-  for (const replace of [false, true])
+for (const at of ['config', 'stop-worker']) {
+  for (const replace of [false, true]) {
     test(`R3 source ${replace ? 'same-byte inode replacement' : 'byte drift'} at ${at} is fenced`, async (t) => {
       const f = bridgeFixture(t),
         path = join(f.root, 'server/deploy/compose.public-images.yaml');
@@ -108,23 +112,34 @@ for (const at of ['config', 'stop-worker'])
             : args[0] === 'container' &&
               args[1] === 'stop' &&
               args.at(-1) === f.containers.find((c) => c.Name === `/${PROJECT}-worker-1`).Id)
-        )
+        ) {
           return;
+        }
+
         injected = true;
         const bytes = fs.readFileSync(path);
+
         if (replace) {
           fs.writeFileSync(path + '.next', bytes);
           fs.renameSync(path + '.next', path);
-        } else fs.appendFileSync(path, '\n');
+        } else {
+          fs.appendFileSync(path, '\n');
+        }
       };
       await assert.rejects(f.refresh([], { integration: undefined, docker: f.bridgeDocker }));
       assert(injected);
       assert(!f.calls.some((c) => c.kind === 'docker' && c.args.includes('up')));
       assert.equal(fs.existsSync(join(f.stand, '.operation.lock')), at === 'stop-worker');
-      if (at === 'config') assert.deepEqual(changed(f), []);
-      else assert.equal(f.containers.find((c) => c.Name === `/${PROJECT}-web-1`).State.Running, false);
+
+      if (at === 'config') {
+        assert.deepEqual(changed(f), []);
+      } else {
+        assert.equal(f.containers.find((c) => c.Name === `/${PROJECT}-web-1`).State.Running, false);
+      }
     });
-for (const llm of [false, true])
+  }
+}
+for (const llm of [false, true]) {
   test(`R2 explicit completed ${llm ? 'four' : 'two'}-store archive retains payloads and frees one bounded slot`, async (t) => {
     const f = llm ? llmBridgeFixture(t) : bridgeFixture(t),
       docker = llm ? f.llmDocker : f.bridgeDocker;
@@ -152,7 +167,11 @@ for (const llm of [false, true])
     );
     assert.deepEqual(fs.readFileSync(retained), bytes);
     assert.equal(fs.statSync(retained).ino, ino);
-    if (llm) assert(!fs.existsSync(join(f.stand, 'llm-deployments', 'deploy-' + id)));
+
+    if (llm) {
+      assert(!fs.existsSync(join(f.stand, 'llm-deployments', 'deploy-' + id)));
+    }
+
     for (let i = 0; i < 3; i++) {
       const p = join(parent, 'refresh-' + String(i).repeat(32));
       fs.mkdirSync(p, { mode: 0o700 });
@@ -172,7 +191,8 @@ for (const llm of [false, true])
       lock.release();
     }
   });
-for (const fault of ['partial', 'symlink', 'hardlink', 'corrupt', 'archive-cap', 'shared-lock'])
+}
+for (const fault of ['partial', 'symlink', 'hardlink', 'corrupt', 'archive-cap', 'shared-lock']) {
   test(`R2 archive ${fault} refuses without moving/removing completed payload`, async (t) => {
     const f = bridgeFixture(t);
     assert.equal(
@@ -185,12 +205,20 @@ for (const fault of ['partial', 'symlink', 'hardlink', 'corrupt', 'archive-cap',
       id = name.slice(8),
       payload = join(source, 'fenced/auth.sqlite');
     let lock;
-    if (fault === 'partial') fs.unlinkSync(join(source, 'complete.json'));
+
+    if (fault === 'partial') {
+      fs.unlinkSync(join(source, 'complete.json'));
+    }
+
     if (fault === 'symlink') {
       fs.renameSync(payload, payload + '.original');
       fs.symlinkSync(payload + '.original', payload);
     }
-    if (fault === 'hardlink') fs.linkSync(payload, payload + '.link');
+
+    if (fault === 'hardlink') {
+      fs.linkSync(payload, payload + '.link');
+    }
+
     if (fault === 'corrupt') {
       const fd = fs.openSync(payload, 'r+');
       try {
@@ -199,12 +227,19 @@ for (const fault of ['partial', 'symlink', 'hardlink', 'corrupt', 'archive-cap',
         fs.closeSync(fd);
       }
     }
+
     if (fault === 'archive-cap') {
       const dir = join(f.stand, 'cve-backups-archive');
       fs.mkdirSync(dir, { mode: 0o700 });
-      for (let i = 0; i < 8; i++) fs.mkdirSync(join(dir, 'refresh-' + String(i).repeat(32)), { mode: 0o700 });
+      for (let i = 0; i < 8; i++) {
+        fs.mkdirSync(join(dir, 'refresh-' + String(i).repeat(32)), { mode: 0o700 });
+      }
     }
-    if (fault === 'shared-lock') lock = acquireLock(f.root);
+
+    if (fault === 'shared-lock') {
+      lock = acquireLock(f.root);
+    }
+
     try {
       assert.throws(() => archiveCveBackup(f.root, id));
       assert(fs.existsSync(source));
@@ -214,6 +249,7 @@ for (const fault of ['partial', 'symlink', 'hardlink', 'corrupt', 'archive-cap',
     }
     assert(!fs.existsSync(join(f.stand, '.operation.lock')));
   });
+}
 test('R2 archive rejects foreign LLM audit linkage without moving either generation', async (t) => {
   const f = llmBridgeFixture(t);
   assert.equal(

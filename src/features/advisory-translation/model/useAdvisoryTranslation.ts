@@ -1,6 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { subscribeScanSession } from '@/shared/api/auth/scanSession';
+import { scanSession, subscribeScanSession } from '@/shared/api/auth/scanSession';
+import { checkRemotePreferenceBaseline } from '@/shared/api/preferences/reportPreferenceBaseline';
 import {
+  acceptUpdatedReportPreferences,
+  readReportPreferencesSyncStatus,
   REPORT_AUTOMATION_REVISION,
   subscribeReportPreferences,
   type ReportPreferences,
@@ -55,6 +58,32 @@ type Snapshot = {
 };
 type Operation = 'read' | TranslationIntent;
 
+export async function checkTranslationPreference(preferences: ReportPreferences, signal: AbortSignal) {
+  if (readReportPreferencesSyncStatus() !== 'ready') {
+    return reportPreferencesCurrent(preferences, 'translation');
+  }
+
+  const owner = scanSession();
+  const baseline = await checkRemotePreferenceBaseline(owner.subject, preferences, signal);
+
+  if (signal.aborted || !reportPreferencesCurrent(preferences, 'translation')) {
+    return false;
+  }
+
+  if (typeof baseline !== 'object') {
+    return baseline === 'same';
+  }
+
+  if (baseline.updated.language === 'original') {
+    acceptUpdatedReportPreferences(owner, preferences, baseline.updated);
+
+    return false;
+  }
+
+  // Changing only automatic summaries does not revoke the translation grant.
+  return baseline.updated.revision === preferences.revision;
+}
+
 export function useAdvisoryTranslation({
   status,
   findingId,
@@ -70,10 +99,10 @@ export function useAdvisoryTranslation({
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 
   const [operation, setOperation] = useState<Operation | null>(null);
-  const [notice, setNotice] = useState<{ action: Operation; message: string; cancelled?: true } | null>(null);
+  const [notice, setNotice] = useState<{ action: Operation; message: string; inline?: true } | null>(null);
   const pending = operation !== null;
   const message = notice?.message;
-  const [result, setResult] = useState<TranslationReply | null>(null);
+  const [saved, setSaved] = useState<{ reply: TranslationReply; fence: string } | null>(null);
   const [showTranslation, setShowTranslation] = useState(true);
   const request = useRef<AbortController | null>(null);
   const generation = useRef(0);
@@ -87,20 +116,34 @@ export function useAdvisoryTranslation({
     request.current?.abort();
     request.current = null;
   }
+
   function clear() {
     invalidate();
     setSnapshot(null);
-    setResult(null);
+    setSaved(null);
     setOperation(null);
   }
+
   function readMetadata(signal: AbortSignal, refreshVersion?: number) {
     // An explicit refresh must not rejoin a cancelled read whose queue cleanup is still pending.
     const refresh = refreshVersion === undefined ? null : [panelId, refreshVersion];
-    const key = JSON.stringify(['translation-metadata', status, selection, vulnerabilityId, assessment, refresh]);
+    const key = JSON.stringify([
+      'translation-metadata',
+      status,
+      selection,
+      vulnerabilityId,
+      assessment,
+      refresh,
+    ]);
+
     return runReportMetadata(key, signal, readSnapshot);
   }
+
   async function readSnapshot(signal: AbortSignal): Promise<Snapshot> {
-    if (!status || !allowed || signal.aborted || !current()) throw new TranslationError('STALE');
+    if (!status || !allowed || signal.aborted || !current()) {
+      throw new TranslationError('STALE');
+    }
+
     const [context, rawReadiness, sourceVersion] = await Promise.all([
       client.context(status.scanId, selection, signal),
       client.readiness(status.scanId, signal),
@@ -108,6 +151,7 @@ export function useAdvisoryTranslation({
     ]);
     // Validate injected clients too: neither OpenAI nor legacy summary readiness grants translation.
     const readiness = translationReadinessSchema.parse(rawReadiness);
+
     if (
       context.scanId !== status.scanId ||
       context.findingId !== findingId ||
@@ -117,19 +161,26 @@ export function useAdvisoryTranslation({
       context.sourceVersion !== sourceVersion ||
       !matchesTranslationSource(context, assessment) ||
       !sameChatBinding(readiness, context)
-    )
+    ) {
       throw new TranslationError('STALE');
+    }
+
     if (
       context.enabled &&
       (readiness.provider.status === 'unverified-profile' ||
         readiness.provider.model !== context.disclosure?.model ||
         readiness.provider.endpoint !== context.disclosure?.providers[0])
-    )
+    ) {
       throw new TranslationError('STALE');
-    if (context.enabled && !allowAutomationDisclosure(context.disclosure, 'translation'))
+    }
+
+    if (context.enabled && !allowAutomationDisclosure(context.disclosure, 'translation')) {
       throw new ReportAutomationError('DISCLOSURE');
+    }
+
     return { context, readiness };
   }
+
   async function operate(action: Operation, accepted = snapshot, automate = false) {
     if (
       !available ||
@@ -137,8 +188,9 @@ export function useAdvisoryTranslation({
       !current() ||
       (action !== 'read' &&
         (!accepted?.context.enabled || !accepted.context.policyVersion || !accepted.readiness.localReady))
-    )
+    ) {
       return;
+    }
 
     const controller = new AbortController();
     const version = ++generation.current;
@@ -160,10 +212,12 @@ export function useAdvisoryTranslation({
       ),
     );
     setOperation(action);
+
     if (action !== 'read') {
-      setResult(null);
+      setSaved(null);
       setNotice(null);
     }
+
     let latest: Snapshot | null = null;
     let validated: TranslationReply | null = null;
     const run = async () => {
@@ -171,43 +225,103 @@ export function useAdvisoryTranslation({
       const before = await (action === 'read'
         ? readMetadata(controller.signal, automate ? undefined : version)
         : readSnapshot(controller.signal));
-      if (!live()) return;
-      latest = before;
-      setSnapshot(before);
-      if (action === 'read') {
-        if (accepted && translationContextFence(before.context) !== translationContextFence(accepted.context))
-          setResult(null);
-        setNotice((previous) => (previous?.action === 'read' ? null : previous));
+
+      if (!live()) {
         return;
       }
-      if (!accepted || translationContextFence(before.context) !== translationContextFence(accepted.context))
+
+      latest = before;
+      setSnapshot(before);
+
+      if (action === 'read') {
+        if (saved && translationContextFence(before.context) !== saved.fence) {
+          setSaved(null);
+        }
+
+        setNotice((previous) => (previous?.action === 'read' ? null : previous));
+
+        return;
+      }
+
+      if (
+        !accepted ||
+        translationContextFence(before.context) !== translationContextFence(accepted.context)
+      ) {
         throw new TranslationError('STALE');
-      if (!before.readiness.localReady || !before.context.enabled || !before.context.policyVersion)
+      }
+
+      if (!before.readiness.localReady || !before.context.enabled || !before.context.policyVersion) {
         throw new TranslationError('LLM_CONFIGURATION_UNAVAILABLE');
-      if (!live()) throw new TranslationError('STALE');
+      }
+
+      if (!live()) {
+        throw new TranslationError('STALE');
+      }
+
       const reply = await client.translate(
         before.context,
         { accepted: true, policyVersion: before.context.policyVersion },
         action,
         controller.signal,
       );
-      if (!live()) return;
-      if (!matchesTranslationFields(reply, assessment)) throw new TranslationError('INVALID');
+
+      if (!live()) {
+        return;
+      }
+
+      if (!matchesTranslationFields(reply, assessment)) {
+        throw new TranslationError('INVALID');
+      }
+
       const after = await readSnapshot(controller.signal);
-      if (!live()) return;
+
+      if (!live()) {
+        return;
+      }
+
       latest = after;
       setSnapshot(after);
+
       if (
         !after.readiness.localReady ||
         translationContextFence(after.context) !== translationContextFence(before.context)
-      )
+      ) {
         throw new TranslationError('STALE');
+      }
+
       validated = reply;
     };
     try {
       if (action === 'read') {
         await Promise.race([run(), stopped]);
       } else if (accepted) {
+        // Check before claiming an attempt or reusing a cached reply, including when a tab never lost focus.
+        if (readReportPreferencesSyncStatus() === 'ready') {
+          const confirmed = await Promise.race([
+            runReportMetadata(
+              JSON.stringify([
+                'translation-preferences',
+                preferences.language,
+                preferences.autoSummary,
+                preferences.revision,
+              ]),
+              controller.signal,
+              (signal) => checkTranslationPreference(preferences, signal),
+            ),
+            stopped,
+          ]);
+
+          if (!live()) {
+            return;
+          }
+
+          if (!confirmed) {
+            setNotice({ action, message: 'Не удалось проверить настройки перевода.' });
+
+            return;
+          }
+        }
+
         const key = reportAutomationKey(
           'translation',
           REPORT_AUTOMATION_REVISION,
@@ -230,51 +344,91 @@ export function useAdvisoryTranslation({
             controller.signal,
             async () => {
               await run();
-              if (!live() || !validated) throw new TranslationError('STALE');
+
+              if (!live() || !validated) {
+                throw new TranslationError('STALE');
+              }
+
               return { reply: validated, fence: translationContextFence(accepted.context) };
             },
             action === 'manual',
           ),
           stopped,
         ]);
-        if (!live()) return;
-        if (value.fence !== translationContextFence(accepted.context)) throw new TranslationError('STALE');
+
+        if (!live()) {
+          return;
+        }
+
+        if (value.fence !== translationContextFence(accepted.context)) {
+          throw new TranslationError('STALE');
+        }
+
         const after = await Promise.race([readMetadata(controller.signal), stopped]);
-        if (!live()) return;
+
+        if (!live()) {
+          return;
+        }
+
         if (
           !after.readiness.localReady ||
           translationContextFence(after.context) !== translationContextFence(accepted.context)
-        )
+        ) {
           throw new TranslationError('STALE');
-        if (!live()) return;
+        }
+
+        if (!live()) {
+          return;
+        }
+
         setSnapshot(after);
-        setResult(value.reply);
+        setSaved(value);
         setShowTranslation(true);
       }
     } catch (error) {
       if (generation.current === version && current()) {
         setSnapshot(latest ?? (action === 'read' ? null : accepted));
-        setResult(null);
+
+        if (action !== 'read') {
+          setSaved(null);
+        }
+
         setNotice({
           action,
-          message: reportAutomationMessage(error) ?? translationErrorMessage(error, action === 'read' ? 'read' : 'translate'),
+          message:
+            reportAutomationMessage(error) ??
+            translationErrorMessage(error, action === 'read' ? 'read' : 'translate'),
         });
       }
     } finally {
       clearTimeout(timer);
+
       if (generation.current === version) {
         request.current = null;
         setOperation(null);
       }
+
       controller.abort();
     }
-    if (action === 'read' && automate && latest && generation.current === version && authorized && current())
+
+    if (
+      action === 'read' &&
+      automate &&
+      latest &&
+      generation.current === version &&
+      authorized &&
+      current()
+    ) {
       void operate('automatic', latest);
+    }
   }
+
   useEffect(() => {
     // Only opened cards mount this scope. Saved Russian-language authorization permits one attempt.
     const unsubscribePreferences = subscribeReportPreferences(() => {
-      if (!reportPreferencesCurrent(preferences, 'translation')) clear();
+      if (!reportPreferencesCurrent(preferences, 'translation')) {
+        clear();
+      }
     });
     const unsubscribe = subscribeScanSession(clear);
     void operate('read', null, true);
@@ -289,16 +443,24 @@ export function useAdvisoryTranslation({
   }, [client, preferences]);
 
   const context = snapshot?.context;
+  // Hide a previous reply until a fresh read confirms the exact same source and policy.
+  const result =
+    available && context && saved?.fence === translationContextFence(context) ? saved.reply : null;
   const ready =
     available && !!context?.enabled && !!context.policyVersion && snapshot?.readiness.localReady === true;
-  const snapshotUnavailable = snapshot !== null && (!snapshot.readiness.localReady || !context?.enabled);
+  const unavailableMessage = snapshot && !ready && !result ? 'Перевод недоступен' : null;
 
   function cancel() {
-    if (operation === null) return;
-    clear();
+    if (operation === null) {
+      return;
+    }
+
+    invalidate();
+    setSnapshot(null);
+    setOperation(null);
     setNotice({
       action: operation,
-      cancelled: true,
+      inline: true,
       message:
         operation === 'read'
           ? 'Проверка условий остановлена. Запрос на перевод не отправлен.'
@@ -312,11 +474,11 @@ export function useAdvisoryTranslation({
     available,
     context,
     ready,
-    snapshotUnavailable,
+    unavailableMessage,
     pending,
     operation,
     message,
-    cancelled: notice?.cancelled === true,
+    inlineNotice: notice?.inline ? message : null,
     result,
     showTranslation,
     setShowTranslation,

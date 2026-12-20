@@ -1,6 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type BrowserContext, type Locator, type Page, type Request } from '@playwright/test';
-import { parseReleaseEvidence, serializeReleaseEvidence } from '../src/features/scans/comparison/model/releaseEvidenceFormat';
+import {
+  parseReleaseEvidence,
+  serializeReleaseEvidence,
+} from '../src/features/scans/comparison/model/releaseEvidenceFormat';
 import {
   compareDemoIds,
   compareDemoRevision,
@@ -44,12 +47,17 @@ function liveFixture(id: string) {
     ...extra,
     ...source.vuln.findings.map((finding) =>
       finding.cveId === 'CVE-2099-1002'
-        ? { ...finding, severity: id === aId ? 'MEDIUM' : 'HIGH', severitySources: id === aId ? ['nvd'] : ['ghsa'] }
+        ? {
+            ...finding,
+            severity: id === aId ? 'MEDIUM' : 'HIGH',
+            severitySources: id === aId ? ['nvd'] : ['ghsa'],
+          }
         : finding,
     ),
   ];
   const findingCount = findings.length;
   const identifierCounts = { cve: findingCount, debianTemp: 0 };
+
   return {
     ...source,
     status: {
@@ -70,16 +78,21 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
   const rejected: string[] = [];
   const reads: URL[] = [];
   const nextHistoryCursor = '2:2';
-  const historyCursorsSince = (start: number) => reads.slice(start)
-    .filter((url) => url.pathname === list)
-    .map((url) => url.searchParams.get('cursor'));
-  const scanReadsSince = (start: number) => reads.slice(start)
-    .filter((url) => url.pathname.startsWith(`${list}/`))
-    .map((url) => {
-      const params = new URLSearchParams(url.search);
-      params.sort();
-      return params.size ? `${url.pathname}?${params}` : url.pathname;
-    });
+  const historyCursorsSince = (start: number) =>
+    reads
+      .slice(start)
+      .filter((url) => url.pathname === list)
+      .map((url) => url.searchParams.get('cursor'));
+  const scanReadsSince = (start: number) =>
+    reads
+      .slice(start)
+      .filter((url) => url.pathname.startsWith(`${list}/`))
+      .map((url) => {
+        const params = new URLSearchParams(url.search);
+        params.sort();
+
+        return params.size ? `${url.pathname}?${params}` : url.pathname;
+      });
   let failNextHistoryPage = true;
   let failComparisonHistory = false;
   let failFirstPairRead = true;
@@ -89,14 +102,24 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
+
     if (url.origin !== baseURL || request.method() !== 'GET') {
       rejected.push(`${request.method()} ${path}`);
+
       return route.abort();
     }
-    if (!path.startsWith('/api/')) return route.continue();
+
+    if (!path.startsWith('/api/')) {
+      return route.continue();
+    }
+
     reads.push(url);
-    if (path === '/api/v1/auth/me') return route.fulfill({ json: owner });
-    if (path === '/api/v1/auth/report-preferences')
+
+    if (path === '/api/v1/auth/me') {
+      return route.fulfill({ json: owner });
+    }
+
+    if (path === '/api/v1/auth/report-preferences') {
       return route.fulfill({
         json: {
           subject: owner.id,
@@ -105,17 +128,25 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
           revision: 'comparison-fixture',
         },
       });
+    }
+
     if (path === list) {
       const second = url.searchParams.get('cursor') === nextHistoryCursor;
+
       if (!second && failComparisonHistory) {
         failComparisonHistory = false;
+
         return route.fulfill({ status: 503, json: { errorCode: 'SCANNER_UNAVAILABLE' } });
       }
+
       if (second && failNextHistoryPage) {
         failNextHistoryPage = false;
+
         return route.fulfill({ status: 503, json: { errorCode: 'SCANNER_UNAVAILABLE' } });
       }
+
       const { status } = liveFixture(second ? bId : aId);
+
       return route.fulfill({
         json: {
           scans: [
@@ -131,19 +162,29 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
         },
       });
     }
-    if (path === `${list}/${missing}`) return route.fulfill({ status: missingCode, json: {} });
+
+    if (path === `${list}/${missing}`) {
+      return route.fulfill({ status: missingCode, json: {} });
+    }
+
     const [, id, kind] = path.slice(list.length).split('/');
+
     if (path.startsWith(`${list}/`) && (id === aId || id === bId)) {
       const fixture = liveFixture(id);
+
       if (!kind) {
         if (id === aId && failFirstPairRead) {
           failFirstPairRead = false;
+
           return route.fulfill({ status: 503, json: { errorCode: 'SCANNER_UNAVAILABLE' } });
         }
+
         return route.fulfill({ json: fixture.status });
       }
+
       const cursor = url.searchParams.get('cursor');
       const limit = Number(url.searchParams.get('limit'));
+
       if (
         limit === 50 &&
         url.searchParams.get('view') === 'report-v1' &&
@@ -153,6 +194,7 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
           const offset = cursor ? 50 : 0;
           const findings = fixture.vuln.findings.slice(offset, offset + limit);
           const count = fixture.vuln.findingCount;
+
           return route.fulfill({
             json: {
               ...fixture.vuln,
@@ -171,8 +213,10 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
             },
           });
         }
+
         if (kind === 'sbom' && cursor === null) {
           const count = fixture.sbom.componentCount;
+
           return route.fulfill({
             json: {
               ...fixture.sbom,
@@ -191,21 +235,28 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
         }
       }
     }
+
     rejected.push(path);
+
     return route.abort();
   });
 
-  await page.goto('/scans');
+  await page.goto('/scans?view=image-tools');
   await page.setViewportSize({ width: 320, height: 760 });
-  await page.getByText('Сверить образы релиза', { exact: true }).click();
+  await page.getByRole('button', { name: 'Сверить образы релиза', exact: true }).click();
   const batch = page.getByRole('form', { name: 'Сверка образов релиза' });
-  await batch.getByRole('textbox', { name: 'Образы и платформы' }).fill(
-    `${a.sbom.image} ${a.sbom.platform}\n${a.sbom.image} linux/arm64\n${b.sbom.image} ${b.sbom.platform}`,
-  );
+  await batch
+    .getByRole('textbox', { name: 'Образы и платформы' })
+    .fill(
+      `${a.sbom.image} ${a.sbom.platform}\n${a.sbom.image} linux/arm64\n${b.sbom.image} ${b.sbom.platform}`,
+    );
   const verify = batch.getByRole('button', { name: 'Сверить', exact: true });
   await verify.focus();
   await page.keyboard.press('Enter');
-  await expect(batch.getByRole('link', { name: 'Открыть отчёт — строка 1' })).toHaveAttribute('href', `/scans/${aId}`);
+  await expect(batch.getByRole('link', { name: 'Открыть отчёт — строка 1' })).toHaveAttribute(
+    'href',
+    `/scans/${aId}`,
+  );
   await expect(batch.getByText('Отчёт для другой платформы:')).toBeVisible();
   await expect(batch.getByText('На загруженных страницах отчёта нет.')).toHaveCount(1);
   expect(reads.some((url) => url.searchParams.get('cursor') === nextHistoryCursor)).toBe(false);
@@ -261,10 +312,24 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
   const note = page.getByRole('textbox', { name: 'Заметка к паре' });
   await note.fill('Обновил example-web');
   await page.getByRole('button', { name: 'Сохранить заметку' }).click();
-  await expect(page.getByText('Заметка сохранена.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Заметка сохранена', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(pair(aId, bId));
   await page.reload();
   await expect(note).toHaveValue('Обновил example-web');
+  const secondTab = await context.newPage();
+  await secondTab.goto(pair(aId, bId));
+  const secondNote = secondTab.getByRole('textbox', { name: 'Заметка к паре' });
+  await expect(secondNote).toHaveValue('Обновил example-web');
+  await secondNote.fill('Выпуск остановлен');
+  await secondTab.getByRole('button', { name: 'Сохранить заметку' }).click();
+  await expect(note).toHaveValue('Выпуск остановлен');
+  await note.fill('Проверить новую сборку');
+  await secondNote.fill('Ожидаем исправления');
+  await secondTab.getByRole('button', { name: 'Сохранить заметку' }).click();
+  await expect(note).toHaveValue('Проверить новую сборку');
+  await secondTab.close();
+  await page.reload();
+  await expect(note).toHaveValue('Ожидаем исправления');
   await expect(before.getByText(a.status.digest, { exact: true })).toBeVisible();
   await expect(after.getByText(b.status.digest, { exact: true })).toBeVisible();
   await expect(choice(page, 'B')).toHaveText(`Проверка из ссылки · ${bId}`);
@@ -310,10 +375,7 @@ test('live comparison loads all pages, retains exact builds on reload, and conce
   expect(scanReadsSince(reloadStart)).toEqual(expectedVulnReads);
 
   const sbomEvidence = `/scans/${bId}#scan-evidence?kind=sbom&ecosystem=npm&name=example-web`;
-  const expectedSbomReads = [
-    `${list}/${bId}`,
-    `${list}/${bId}/sbom?limit=50&sort=name%3Aasc&view=report-v1`,
-  ];
+  const expectedSbomReads = [`${list}/${bId}`, `${list}/${bId}/sbom?limit=50&sort=name%3Aasc&view=report-v1`];
   const sbomRecord = page.getByRole('region', { name: 'Запись из SBOM' });
   const sbomStart = reads.length;
   await page.goto(`${sbomEvidence}&version=2.0.0`);
@@ -377,7 +439,9 @@ async function mockPrivateReports(context: BrowserContext, baseURL: string | und
   const session: { owner: keyof typeof accounts | null } = { owner: 'first' };
   const rejected: string[] = [];
   const requests: { method: string; path: string; owner: typeof session.owner }[] = [];
-  let held: { matches: (url: URL) => boolean; wait: Promise<void>; request?: Request; fulfilled?: boolean } | undefined;
+  let held:
+    | { matches: (url: URL) => boolean; wait: Promise<void>; request?: Request; fulfilled?: boolean }
+    | undefined;
   await context.routeWebSocket('**/*', (socket) => socket.close());
   await context.route('**/*', async (route) => {
     const request = route.request();
@@ -390,85 +454,163 @@ async function mockPrivateReports(context: BrowserContext, baseURL: string | und
       route.fulfill({ json: body, status, headers: { 'cache-control': 'no-store' } });
     const deny = () => {
       rejected.push(`${method} ${url.origin === baseURL ? path : url.origin}`);
+
       return route.abort();
     };
-    if (url.origin !== baseURL) return deny();
-    if (!path.startsWith('/api/')) return method === 'GET' ? route.continue() : deny();
+
+    if (url.origin !== baseURL) {
+      return deny();
+    }
+
+    if (!path.startsWith('/api/')) {
+      return method === 'GET' ? route.continue() : deny();
+    }
+
     requests.push({ method, path, owner: sessionOwner });
 
     if (method === 'POST' && path === `${authPath}/logout`) {
       session.owner = null;
+
       return route.fulfill({ status: 204 });
     }
+
     if (method === 'POST' && path === `${authPath}/login`) {
       const credentials = request.postDataJSON();
-      if (account || credentials?.email !== otherOwner.email || credentials?.password !== e4Password) return deny();
+
+      if (account || credentials?.email !== otherOwner.email || credentials?.password !== e4Password) {
+        return deny();
+      }
+
       session.owner = 'second';
+
       return json(otherOwner);
     }
-    if (method !== 'GET') return deny();
-    if (path === `${authPath}/me`) return account ? json(account.user) : json({}, 401);
-    if (path === `${authPath}/password-reset/status`)
+
+    if (method !== 'GET') {
+      return deny();
+    }
+
+    if (path === `${authPath}/me`) {
+      return account ? json(account.user) : json({}, 401);
+    }
+
+    if (path === `${authPath}/password-reset/status`) {
       return json({ available: false, reason: 'DELIVERY_NOT_CONFIGURED', action: 'CONTACT_OPERATOR' });
-    if (path === `${authPath}/report-preferences`)
+    }
+
+    if (path === `${authPath}/report-preferences`) {
       return account
         ? json({ subject: account.user.id, language: 'original', autoSummary: false, revision: null })
         : json({}, 401);
-    if (path !== list && !path.startsWith(`${list}/`)) return deny();
-    if (!account) return json({}, 401);
+    }
+
+    if (path !== list && !path.startsWith(`${list}/`)) {
+      return deny();
+    }
+
+    if (!account) {
+      return json({}, 401);
+    }
+
     const { id, report } = account;
+
     if (path === list) {
       const { state, platform, digest, imageReference } = report.status;
-      return json({ scans: [{ scanId: id, state, platform, digest, targetLabel: imageReference }], nextCursor: null });
+
+      return json({
+        scans: [{ scanId: id, state, platform, digest, targetLabel: imageReference }],
+        nextCursor: null,
+      });
     }
 
     const [scanId, ...suffix] = path.slice(list.length + 1).split('/');
-    if (scanId !== id) return json({}, 404);
+
+    if (scanId !== id) {
+      return json({}, 404);
+    }
+
     const kind = suffix.join('/');
     const params = url.searchParams;
     const limit = Number(params.get('limit'));
     const reply = (body: object) => {
       const pending = held;
-      if (!pending || pending.request || !pending.matches(url)) return json(body);
+
+      if (!pending || pending.request || !pending.matches(url)) {
+        return json(body);
+      }
+
       // Capture the authorized response at request time, not under the session at release time.
       pending.request = request;
+
       return pending.wait.then(async () => {
         await json(body);
         pending.fulfilled = true;
       });
     };
-    if (!kind) return reply({ ...report.status, scanId });
-    if (kind === 'llm/context' || kind === 'llm/readiness' || kind === 'llm/chat/context') return json({}, 403);
-    if (params.get('view') !== 'report-v1' || params.has('cursor')) return deny();
+
+    if (!kind) {
+      return reply({ ...report.status, scanId });
+    }
+
+    if (kind === 'llm/context' || kind === 'llm/readiness' || kind === 'llm/chat/context') {
+      return json({}, 403);
+    }
+
+    if (params.get('view') !== 'report-v1' || params.has('cursor')) {
+      return deny();
+    }
+
     if (kind === 'vuln' && limit === 7) {
       const count = report.vuln.findingCount;
+
       return reply({
         ...report.vuln,
         page: {
-          version: 1, limit, offset: 0, returnedCount: count, totalCount: count, matchedCount: count,
-          sort: 'severity:desc', filters: { severity: null },
+          version: 1,
+          limit,
+          offset: 0,
+          returnedCount: count,
+          totalCount: count,
+          matchedCount: count,
+          sort: 'severity:desc',
+          filters: { severity: null },
         },
       });
     }
+
     if (kind === 'sbom' && (limit === 25 || limit === 50)) {
       const count = report.sbom.componentCount;
+
       return reply({
         ...report.sbom,
         page: {
-          version: 1, limit, offset: 0, returnedCount: count, totalCount: count, matchedCount: count,
-          sort: 'name:asc', filters: { ecosystem: null, name: null },
+          version: 1,
+          limit,
+          offset: 0,
+          returnedCount: count,
+          totalCount: count,
+          matchedCount: count,
+          sort: 'name:asc',
+          filters: { ecosystem: null, name: null },
         },
       });
     }
+
     return deny();
   });
+
   return {
-    session, requests, rejected,
+    session,
+    requests,
+    rejected,
     holdNext(matches: (url: URL) => boolean) {
       let release!: () => void;
-      const wait = new Promise<void>((resolve) => { release = resolve; });
+      const wait = new Promise<void>((resolve) => {
+        release = resolve;
+      });
       const pending: NonNullable<typeof held> = { matches, wait };
       held = pending;
+
       return { pending, release };
     },
   };
@@ -483,7 +625,13 @@ async function expectPrivateCardAbsent(page: Page) {
   await expect(sbomExport(page)).toHaveCount(0);
 }
 
-async function expectOwnReportAndDownload(page: Page, id: string, report: typeof a, cve: string, pkg: string) {
+async function expectOwnReportAndDownload(
+  page: Page,
+  id: string,
+  report: typeof a,
+  cve: string,
+  pkg: string,
+) {
   await expect(page).toHaveURL(reportPath(id));
   await expect(page.getByRole('tab', { name: 'Находки и исправления' })).toBeVisible();
   await expect(page.getByText(cve, { exact: true })).toBeVisible();
@@ -503,7 +651,9 @@ async function expectOwnReportAndDownload(page: Page, id: string, report: typeof
 }
 
 test('TM-02/E4: logout and Back hide the owner report and cancel an in-flight SBOM download', async ({
-  page, context, baseURL,
+  page,
+  context,
+  baseURL,
 }) => {
   const api = await mockPrivateReports(context, baseURL);
   const downloads: string[] = [];
@@ -515,11 +665,14 @@ test('TM-02/E4: logout and Back hide the owner report and cancel an in-flight SB
   await expectOwnReportAndDownload(page, aId, a, 'CVE-2099-1001', 'example-compat');
   expect(downloads).toEqual([`sbom-${aId}.json`]);
 
-  const late = api.holdNext((url) => url.pathname === `${list}/${aId}/sbom` && url.searchParams.get('limit') === '50');
+  const late = api.holdNext(
+    (url) => url.pathname === `${list}/${aId}/sbom` && url.searchParams.get('limit') === '50',
+  );
   try {
     await sbomExport(page).click();
     await expect(page.getByRole('button', { name: 'Готовим SBOM…', exact: true })).toHaveAttribute(
-      'aria-disabled', 'true',
+      'aria-disabled',
+      'true',
     );
     await expect.poll(() => !!late.pending.request).toBe(true);
     const beforeLogout = api.requests.length;
@@ -550,14 +703,18 @@ test('TM-02/E4: logout and Back hide the owner report and cancel an in-flight SB
     await expect.poll(() => late.pending.fulfilled).toBe(true);
     await expect(denied).toBeVisible();
     await expectPrivateCardAbsent(page);
-    expect(api.requests.filter(({ owner, path }) => owner === 'second' && path.startsWith(`${list}/${aId}`)))
-      .toEqual([{ method: 'GET', owner: 'second', path: `${list}/${aId}` }]);
+    expect(
+      api.requests.filter(({ owner, path }) => owner === 'second' && path.startsWith(`${list}/${aId}`)),
+    ).toEqual([{ method: 'GET', owner: 'second', path: `${list}/${aId}` }]);
     expect(downloads).toEqual([`sbom-${aId}.json`]);
   } finally {
     late.release();
   }
 
-  await page.getByRole('navigation', { name: 'Разделы сканирования' }).getByRole('link', { name: 'Мои проверки' }).click();
+  await page
+    .getByRole('navigation', { name: 'Разделы сканирования' })
+    .getByRole('link', { name: 'Мои проверки' })
+    .click();
   await expect(reportLink(page, bId)).toBeVisible();
   await expect(reportLink(page, aId)).toHaveCount(0);
   await reportLink(page, bId).click();
@@ -567,7 +724,9 @@ test('TM-02/E4: logout and Back hide the owner report and cancel an in-flight SB
 });
 
 test('TM-02/E4: an in-place owner change cancels the previous owner’s report request', async ({
-  page, context, baseURL,
+  page,
+  context,
+  baseURL,
 }) => {
   const api = await mockPrivateReports(context, baseURL);
   const downloads: string[] = [];
@@ -613,15 +772,25 @@ test('demo is offline, has keyboard-operable detail and keeps independent SBOM a
   await context.routeWebSocket('**/*', (socket) => socket.close());
   await context.route('**/*', (route) => {
     const url = new URL(route.request().url());
+
     if (url.origin !== baseURL || url.pathname.startsWith('/api/') || route.request().method() !== 'GET') {
       rejected.push(url.pathname);
+
       return route.abort();
     }
+
     return route.continue();
   });
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: () => Promise.reject(new Error('Clipboard unavailable')) },
+      value: {
+        writes: [] as string[],
+        writeText(text: string) {
+          this.writes.push(text);
+
+          return Promise.reject(new Error('Clipboard unavailable'));
+        },
+      },
     });
   });
   await page.setViewportSize({ width: 320, height: 760 });
@@ -689,30 +858,40 @@ test('demo is offline, has keyboard-operable detail and keeps independent SBOM a
   await expect(manualCopy).toHaveCount(0);
   await packageCopy.focus();
   await page.keyboard.press('Enter');
-  await expect(manualCopy).toBeVisible();
-  await expect(manualCopy).toHaveAttribute('readonly');
-  await expect(manualCopy).toHaveValue(/^\[ДЕМО\] Черновик задачи по пакету\n/);
-  const draftLines = (await manualCopy.inputValue()).split('\n');
+  await expect(
+    page.locator('[data-sonner-toast]').filter({ hasText: 'браузер запретил доступ' }),
+  ).toBeVisible();
+  await expect(manualCopy).toHaveCount(0);
+  const draft = await page.evaluate(
+    () => (navigator.clipboard as Clipboard & { writes: string[] }).writes.at(-1)!,
+  );
+  expect(draft).toMatch(/^\[ДЕМО\] Черновик задачи по пакету\n/);
+  const draftLines = draft.split('\n');
   expect(draftLines).toContain('Пакет: example-web');
   expect(draftLines.filter((line) => line.startsWith('Установленная версия:'))).toEqual([
     'Установленная версия: 1.0.0',
     'Установленная версия: 1.0.0',
   ]);
   for (const id of ['a-CVE-2099-1001', 'a-CVE-2099-1002']) {
-    expect(draftLines).toContain(`Открыть находку: /demo/scans/${compareDemoIds.a}#scan-evidence?kind=vuln&id=${id}`);
+    expect(draftLines).toContain(
+      `Открыть находку: /demo/scans/${compareDemoIds.a}#scan-evidence?kind=vuln&id=${id}`,
+    );
   }
   await expect(packageCopy).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await reportModes.getByRole('button', { name: 'Список' }).click();
   await expect(manualCopy).toHaveCount(0);
-  const layer = page.getByText('Слой пакета', { exact: true }).first();
-  await layer.focus();
-  await page.keyboard.press('Enter');
-  await expect(layer.locator('..').getByText('Не сохранён в этом отчёте.', { exact: true })).toBeVisible();
-  await page.keyboard.press('Enter');
+  const details = page.getByRole('button', { name: 'Подробности находки' }).first();
+  await details.press('Enter');
+  const layer = page.getByRole('dialog').getByRole('region', { name: 'Слой пакета' });
+  await expect(layer).toContainText('Не сохранён в этом отчёте.');
+  await page.keyboard.press('Escape');
+  await expect(details).toBeFocused();
   await page.getByText('Сверить образ', { exact: true }).click();
   const verification = page.getByRole('form', { name: 'Сверка образа' });
-  await verification.getByRole('textbox', { name: 'Ссылка на манифест указанной платформы' }).fill(a.sbom.image);
+  await verification
+    .getByRole('textbox', { name: 'Ссылка на манифест указанной платформы' })
+    .fill(a.sbom.image);
   const platform = verification.getByRole('textbox', { name: 'Платформа' });
   await platform.fill(a.sbom.platform);
   await platform.press('Enter');
@@ -747,21 +926,38 @@ test('demo is offline, has keyboard-operable detail and keeps independent SBOM a
   expect(rejected).toEqual([]);
 });
 
-test('copies saved report coverage, hides it on another tab, and stays offline', async ({ context, page, baseURL }) => {
+test('reports denied coverage copy without a manual field and retries only on request, offline', async ({
+  context,
+  page,
+  baseURL,
+}) => {
   const rejected: string[] = [];
   await context.routeWebSocket('**/*', (socket) => socket.close());
   await context.route('**/*', (route) => {
     const request = route.request();
     const url = new URL(request.url());
+
     if (url.origin === baseURL && !url.pathname.startsWith('/api/') && request.method() === 'GET') {
       return route.continue();
     }
+
     rejected.push(`${request.method()} ${url.pathname}`);
+
     return route.abort();
   });
   await page.addInitScript(() => {
+    const writes: string[] = [];
     Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); } },
+      value: {
+        writes,
+        async writeText(text: string) {
+          writes.push(text);
+
+          if (writes.length === 1) {
+            throw new DOMException('Denied', 'NotAllowedError');
+          }
+        },
+      },
     });
   });
   await page.setViewportSize({ width: 320, height: 760 });
@@ -774,14 +970,19 @@ test('copies saved report coverage, hides it on another tab, and stays offline',
   await expect(copy).toBeVisible();
   await copy.press('Enter');
   const preview = page.getByRole('textbox', { name: 'Текст для ручного копирования' });
-  await expect(preview).toHaveAttribute('readonly');
-  await expect(preview).toHaveValue(/^\[ДЕМО\] Охват проверки · сохранённый отчёт\n/);
-  const text = await preview.inputValue();
+  await expect(page.locator('[data-sonner-toast][data-type="error"]')).toBeVisible();
+  await expect(preview).toHaveCount(0);
+  await expect(copy).toBeFocused();
+  const writes = () => page.evaluate(() => (navigator.clipboard as Clipboard & { writes: string[] }).writes);
+  const [text] = await writes();
+  expect(await writes()).toHaveLength(1);
+  expect(text).toMatch(/^\[ДЕМО\] Охват проверки · сохранённый отчёт\n/);
   expect(text).toContain(`Digest: ${a.status.digest}`);
   expect(text).toContain('Платформа: linux/amd64');
   expect(text).toContain('не гарантия безопасности');
   expect(text).not.toContain('CVE-2099-1001');
-  await expect(copy).toBeFocused();
+  await copy.press('Enter');
+  await expect.poll(writes).toEqual([text, text]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('tab', { name: 'Находки и исправления' }).click();
   await expect(copy).toHaveCount(0);
@@ -802,9 +1003,13 @@ test('follows a selected CVE and navigates from the timeline to same-digest reas
   await context.route('**/*', (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (url.origin === baseURL && !url.pathname.startsWith('/api/') && request.method() === 'GET')
+
+    if (url.origin === baseURL && !url.pathname.startsWith('/api/') && request.method() === 'GET') {
       return route.continue();
+    }
+
     rejected.push(`${request.method()} ${url.pathname}`);
+
     return route.abort();
   });
   await page.setViewportSize({ width: 320, height: 760 });
@@ -879,6 +1084,7 @@ test('swap hover keeps dark contrast and does not style a disabled action', asyn
 }) => {
   await context.route('**/*', (route) => {
     const url = new URL(route.request().url());
+
     return url.origin === baseURL && !url.pathname.startsWith('/api/') && route.request().method() === 'GET'
       ? route.continue()
       : route.abort();
@@ -906,6 +1112,7 @@ test.describe('touch interaction', () => {
   test('swap does not retain hover after a tap', async ({ page, context, baseURL }) => {
     await context.route('**/*', (route) => {
       const url = new URL(route.request().url());
+
       return url.origin === baseURL && !url.pathname.startsWith('/api/') && route.request().method() === 'GET'
         ? route.continue()
         : route.abort();
@@ -927,6 +1134,7 @@ test('comparison picks distinct checks with the same digest at 320 px and submit
   await context.routeWebSocket('**/*', (socket) => socket.close());
   await context.route('**/*', (route) => {
     const url = new URL(route.request().url());
+
     return url.origin === baseURL && !url.pathname.startsWith('/api/') && route.request().method() === 'GET'
       ? route.continue()
       : route.abort();
@@ -1017,10 +1225,13 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   await context.routeWebSocket('**/*', (socket) => socket.close());
   await context.route('**/*', (route) => {
     const url = new URL(route.request().url());
+
     if (url.origin === baseURL && !url.pathname.startsWith('/api/') && route.request().method() === 'GET') {
       return route.continue();
     }
+
     rejected.push(`${route.request().method()} ${url.pathname}`);
+
     return route.abort();
   });
   await page.addInitScript(() => {
@@ -1030,6 +1241,7 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
         writes,
         writeText: (text: string) => {
           writes.push(text);
+
           return Promise.resolve();
         },
       },
@@ -1046,17 +1258,26 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   };
 
   await page.goto('/demo/scans');
-  await page.getByText('Проверить пакет в образах', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Проверить пакет в образах', exact: true })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
   const impact = page.getByRole('form', { name: 'Проверить пакет в образах' });
   await impact.getByRole('radio', { name: 'Состав релиза' }).check();
   const unknownImage = `registry-1.docker.io/example/unknown@sha256:${'f'.repeat(64)}`;
-  await impact.locator('textarea').fill([a.sbom.image, b.sbom.image, unknownImage].map((image) => `${image} linux/amd64`).join('\n'));
+  await impact
+    .locator('textarea')
+    .fill([a.sbom.image, b.sbom.image, unknownImage].map((image) => `${image} linux/amd64`).join('\n'));
   await fillPackage(impact, '1.0.0');
   await impact.getByRole('button', { name: 'Проверить пакет' }).press('Enter');
   const results = page.getByRole('region', { name: 'Результаты поиска пакета' });
   await expect(results.getByRole('region', { name: 'Версия найдена (1)' })).toContainText(a.status.digest);
-  await expect(results.getByRole('region', { name: 'Не найдена в проверенном SBOM (1)' })).toContainText(b.status.digest);
-  await expect(results.getByRole('region', { name: 'Нет достоверного SBOM (1)' })).toContainText(unknownImage);
+  await expect(results.getByRole('region', { name: 'Не найдена в проверенном SBOM (1)' })).toContainText(
+    b.status.digest,
+  );
+  await expect(results.getByRole('region', { name: 'Нет достоверного SBOM (1)' })).toContainText(
+    unknownImage,
+  );
   expect(await noOverflow()).toBe(true);
 
   await impact.getByRole('button', { name: 'Сохранить в лист проверки' }).click();
@@ -1064,17 +1285,22 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   await checklist.getByRole('button', { name: 'Сохранить черновик как лист' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Подтвердить сохранение' }).click();
   await checklist.getByRole('combobox', { name: 'Новый образ, строка 1', exact: true }).click();
-  await page.getByRole('listbox').getByRole('option', { name: new RegExp(`проверка ${compareDemoIds.b}$`) }).click();
+  await page
+    .getByRole('listbox')
+    .getByRole('option', { name: new RegExp(`проверка ${compareDemoIds.b}$`) })
+    .click();
   await checklist.getByRole('button', { name: 'Перепроверить SBOM' }).click();
   await expect(checklist.getByText('Обнаружена другая версия', { exact: true })).toBeVisible();
-  await expect(checklist.getByText('Подтверждённых SBOM: 1 из 3.')).toBeVisible();
+  await expect(checklist.getByText('Подтверждён состав образов: 1 из 3.')).toBeVisible();
   expect(await noOverflow()).toBe(true);
 
   await page.goto('/demo/scans/timeline');
   const history = page.getByRole('region', { name: 'История версии пакета' });
   await fillPackage(history, '1.0.0');
   await history.getByRole('button', { name: 'Найти версию' }).press('Enter');
-  await expect(history.getByText('Версия впервые обнаружена среди проверенных в этой выборке.')).toBeVisible();
+  await expect(
+    history.getByText('Версия впервые обнаружена среди проверенных в этой выборке.'),
+  ).toBeVisible();
   await expect(history.getByText('Обнаружены другие версии:', { exact: false })).toContainText('2.0.0');
   expect(await noOverflow()).toBe(true);
 
@@ -1090,6 +1316,11 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
   await fillPackage(decision, '2.0.0');
   await decision.getByRole('button', { name: 'Сверить с SBOM' }).press('Enter');
   await expect(decision.getByText(/^Точная версия в SBOM: A — найдена, B — не найдена\./)).toBeVisible();
+  await decision.getByRole('link', { name: 'Точная запись SBOM A' }).click();
+  await expect(page.getByRole('region', { name: 'Запись из SBOM' })).toContainText('2.0.0');
+  await page.goBack();
+  await expect(decision.getByRole('textbox', { name: 'Точная версия' })).toHaveValue('2.0.0');
+  await expect(decision.getByRole('link', { name: 'Охват SBOM в B' })).toBeVisible();
   await expect(decision.getByText('USER в B: root.', { exact: true })).toBeVisible();
   const copySummary = decision.getByRole('button', { name: 'Скопировать сводку проверки релиза' });
   await expect(copySummary).toBeVisible();
@@ -1144,14 +1375,19 @@ test('checks a release package, hands it off for follow-up, and explains a USER 
 
   await page.goto(pair(compareDemoIds.a, compareDemoIds.partial, true));
   await expect(coverageRule.getByText('INDETERMINATE', { exact: true })).toBeVisible();
-  await expect(coverageRule.getByText(/Не подтверждены обязательные данные для сравнения: CVE/)).toBeVisible();
+  await expect(
+    coverageRule.getByText(/Не подтверждены обязательные данные для сравнения: CVE/),
+  ).toBeVisible();
   await expect(decision.locator('header').getByText('PASS', { exact: true })).toHaveCount(0);
   expect(await noOverflow()).toBe(true);
   expect(rejected).toEqual([]);
 });
 
 test('measures local fixture replay, not scan duration', async ({ browser, baseURL }) => {
-  if (!baseURL) throw new Error('Expected the comparison fixture origin');
+  if (!baseURL) {
+    throw new Error('Expected the comparison fixture origin');
+  }
+
   const context = await browser.newContext({
     baseURL,
     storageState: acceptedSiteAgreement(baseURL),
@@ -1164,6 +1400,7 @@ test('measures local fixture replay, not scan duration', async ({ browser, baseU
     // Playwright routing disables the browser HTTP cache; reuse the same browser and running Vite server.
     await context.route('**/*', (route) => {
       const url = new URL(route.request().url());
+
       return url.origin === baseURL && !url.pathname.startsWith('/api/') && route.request().method() === 'GET'
         ? route.continue()
         : route.abort();

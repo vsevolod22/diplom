@@ -1,0 +1,6 @@
+	@owner path /admin /admin/* /admin.html
+	handle @owner {
+		reverse_proxy 127.0.0.1:17640 {
+			header_up Host {host}
+		}
+	}

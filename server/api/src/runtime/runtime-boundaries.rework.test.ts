@@ -100,6 +100,7 @@ function completed(): Report {
     },
     generateKeyPairSync('ed25519').privateKey,
   );
+
   return {
     captureId: i.captureId,
     subject: 'alice',
@@ -118,11 +119,13 @@ function completed(): Report {
     exclusions: EXCLUSIONS,
   };
 }
+
 const deferred = <T>() => {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((r) => {
     resolve = r;
   });
+
   return { promise, resolve };
 };
 
@@ -230,6 +233,7 @@ test('R3/R7 actual confined caller with fake transport refuses replay with zero 
         inspect: async (_pin, _signal, _bound, dispatch) => {
           dispatch();
           sends++;
+
           return Buffer.from(JSON.stringify({ ...raw(), State: { Running: false } }));
         },
       },
@@ -301,6 +305,7 @@ test('R5 absolute image deadline does not release an uncooperative underlying lo
   const api = new RuntimeApiService(store, undefined, {
     resolve: async () => {
       calls++;
+
       return hold.promise;
     },
   } as unknown as RuntimeImageLinkAdapter);
@@ -358,7 +363,11 @@ test('R5 pre-I/O owner/global2/noqueue admission, coalescing, replay/full8/forei
   const store = {
     read: (s: string) => {
       const row = rows.get(s);
-      if (!row) throw new Error('NOT_FOUND');
+
+      if (!row) {
+        throw new Error('NOT_FOUND');
+      }
+
       return row;
     },
     admit: () => {
@@ -366,6 +375,7 @@ test('R5 pre-I/O owner/global2/noqueue admission, coalescing, replay/full8/forei
     },
     associate: (s: string, _id: string, l: ImageLink) => {
       rows.get(s)!.links.push(l);
+
       return l;
     },
   } as unknown as RuntimeStore;
@@ -430,7 +440,10 @@ test('R6 no-cookie and invalid-cookie partial bodies use zero scarce slots; auth
   process.env.AUTH_ALLOW_INSECURE_LOCAL_HTTP = 'true';
   let next = 0;
   const hook = createRuntimeIntake((req) => {
-    if (req.headers.cookie !== 'test=valid') throw new Error('UNAUTHORIZED');
+    if (req.headers.cookie !== 'test=valid') {
+      throw new Error('UNAUTHORIZED');
+    }
+
     return 'raw-owner';
   });
   const server = createServer((req, res) =>
@@ -463,8 +476,12 @@ test('R6 no-cookie and invalid-cookie partial bodies use zero scarce slots; auth
         },
       );
       req.on('error', reject);
-      if (partial) req.write('{');
-      else req.end('{}');
+
+      if (partial) {
+        req.write('{');
+      } else {
+        req.end('{}');
+      }
     });
   try {
     assert.deepEqual(await Promise.all([post(undefined, true), post('test=invalid', true)]), [401, 401]);
@@ -498,10 +515,18 @@ test('R6 no-cookie and invalid-cookie partial bodies use zero scarce slots; auth
   } finally {
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
-    if (old === undefined) delete process.env.AUTH_ORIGIN;
-    else process.env.AUTH_ORIGIN = old;
-    if (insecure === undefined) delete process.env.AUTH_ALLOW_INSECURE_LOCAL_HTTP;
-    else process.env.AUTH_ALLOW_INSECURE_LOCAL_HTTP = insecure;
+
+    if (old === undefined) {
+      delete process.env.AUTH_ORIGIN;
+    } else {
+      process.env.AUTH_ORIGIN = old;
+    }
+
+    if (insecure === undefined) {
+      delete process.env.AUTH_ALLOW_INSECURE_LOCAL_HTTP;
+    } else {
+      process.env.AUTH_ALLOW_INSECURE_LOCAL_HTTP = insecure;
+    }
   }
 });
 
@@ -533,8 +558,9 @@ test('R8 browser canonical hash, consent/state/source/link/owner and lexical one
     await assert.rejects(verifyRuntimeReport(bad, 'alice'), /INVALID_RUNTIME_INPUT/);
   }
   await assert.rejects(verifyRuntimeReport(r, 'bob'), /RUNTIME_ACCESS_CHANGED/);
-  for (const text of ['{"epoch":1.0}', '{"epoch":1e0}', '{"a":1,"a":2}', '{"__proto__":1}'])
+  for (const text of ['{"epoch":1.0}', '{"epoch":1e0}', '{"a":1,"a":2}', '{"__proto__":1}']) {
     assert.throws(() => parseRuntimeJson(new TextEncoder().encode(text)), /INVALID_RUNTIME_INPUT/);
+  }
   const transportText = canonical(r);
   assert.ok(transportText.length > 1024);
 });

@@ -44,13 +44,13 @@ export function RuntimeScanPanel({ subject, generation }: { subject: string; gen
   const view = useRef(0);
   const selectedCapture = useRef<string | null>(null);
   const sessionCurrent = useCallback(
-      () => scanSession().subject === subject && scanSession().generation === generation,
-      [subject, generation],
-    );
-    const invalidatePending = useCallback(() => {
-      action.current++;
-      view.current++;
-    }, []);
+    () => scanSession().subject === subject && scanSession().generation === generation,
+    [subject, generation],
+  );
+  const invalidatePending = useCallback(() => {
+    action.current++;
+    view.current++;
+  }, []);
   const selected = targets.find((t) => t.targetId === targetId);
   const fail = (e: unknown) =>
     setError(
@@ -90,8 +90,11 @@ export function RuntimeScanPanel({ subject, generation }: { subject: string; gen
         }
       })
       .catch((e) => {
-        if (active && sessionCurrent()) fail(e);
+        if (active && sessionCurrent()) {
+          fail(e);
+        }
       });
+
     return () => {
       active = false;
       mounted.current = false;
@@ -100,7 +103,10 @@ export function RuntimeScanPanel({ subject, generation }: { subject: string; gen
     };
   }, [transport, sessionCurrent, invalidatePending]);
   const run = async (fn: (current: () => boolean) => Promise<void>) => {
-    if (!mounted.current || !sessionCurrent()) return;
+    if (!mounted.current || !sessionCurrent()) {
+      return;
+    }
+
     const token = ++action.current,
       selection = view.current;
     const current = () =>
@@ -110,9 +116,13 @@ export function RuntimeScanPanel({ subject, generation }: { subject: string; gen
     try {
       await fn(current);
     } catch (e) {
-      if (current()) fail(e);
+      if (current()) {
+        fail(e);
+      }
     } finally {
-      if (current()) setBusy(false);
+      if (current()) {
+        setBusy(false);
+      }
     }
   };
   const reset = () => {
@@ -134,21 +144,33 @@ export function RuntimeScanPanel({ subject, generation }: { subject: string; gen
       transport.history(),
       id ? transport.detail(id) : Promise.resolve(null),
     ]);
-    if (!current() || view.current !== selection || selectedCapture.current !== id) return;
+
+    if (!current() || view.current !== selection || selectedCapture.current !== id) {
+      return;
+    }
+
     setHistory(h.captures);
     setCursor(h.nextCursor);
-    if (d) setDetail(d);
+
+    if (d) {
+      setDetail(d);
+    }
   };
   const selectCapture = (id: string) => {
     selectedCapture.current = id;
     view.current++;
     setDetail(null);
     setImageId('');
+
     return run(async (current) => {
       const d = await transport.detail(id);
-      if (current()) setDetail(d);
+
+      if (current()) {
+        setDetail(d);
+      }
     });
   };
+
   return (
     <section
       aria-labelledby="runtime-panel-title"
@@ -228,7 +250,11 @@ export function RuntimeScanPanel({ subject, generation }: { subject: string; gen
         onClick={() =>
           run(async (current) => {
             const c = await transport.consent(targetId, mode, selected);
-            if (!current()) return;
+
+            if (!current()) {
+              return;
+            }
+
             setConsent(c);
             setIntentKey(null);
           })
@@ -253,7 +279,11 @@ export function RuntimeScanPanel({ subject, generation }: { subject: string; gen
             onClick={() =>
               run(async (current) => {
                 await transport.revoke(consent.consentId);
-                if (!current()) return;
+
+                if (!current()) {
+                  return;
+                }
+
                 setConsent(null);
                 setIntentKey(null);
                 setInput('');
@@ -292,18 +322,33 @@ export function RuntimeScanPanel({ subject, generation }: { subject: string; gen
         }
         onClick={() =>
           run(async (current) => {
-            if (!consent) return;
+            if (!consent) {
+              return;
+            }
+
             const key = intentKey ?? newKey();
             setIntentKey(key);
-            if (new TextEncoder().encode(input).length > 65536) throw new Error('INVALID_RUNTIME_INPUT');
+
+            if (new TextEncoder().encode(input).length > 65536) {
+              throw new Error('INVALID_RUNTIME_INPUT');
+            }
+
             const receipt =
               mode === 'imported-historical'
                 ? await transport.submitImport(key, input)
                 : await transport.submitCapture(key, consent);
-            if (!current()) return;
+
+            if (!current()) {
+              return;
+            }
+
             selectedCapture.current = receipt.captureId;
             const d = await transport.detail(receipt.captureId);
-            if (!current()) return;
+
+            if (!current()) {
+              return;
+            }
+
             setDetail(d);
             await refresh(current);
           })
@@ -335,7 +380,11 @@ export function RuntimeScanPanel({ subject, generation }: { subject: string; gen
           onClick={() =>
             run(async (current) => {
               const h = await transport.history(cursor);
-              if (!current()) return;
+
+              if (!current()) {
+                return;
+              }
+
               setHistory((previous) => [
                 ...previous,
                 ...h.captures.filter((r) => !previous.some((p) => p.captureId === r.captureId)),
@@ -403,9 +452,17 @@ export function RuntimeScanPanel({ subject, generation }: { subject: string; gen
               onClick={() =>
                 run(async (current) => {
                   const id = detail.captureId;
-                  if (selectedCapture.current !== id || !current()) return;
+
+                  if (selectedCapture.current !== id || !current()) {
+                    return;
+                  }
+
                   await transport.cancel(id);
-                  if (!current()) return;
+
+                  if (!current()) {
+                    return;
+                  }
+
                   await refresh(current);
                 })
               }
@@ -429,11 +486,22 @@ export function RuntimeScanPanel({ subject, generation }: { subject: string; gen
                 onClick={() =>
                   run(async (current) => {
                     const id = detail.captureId;
-                    if (selectedCapture.current !== id || !current()) return;
+
+                    if (selectedCapture.current !== id || !current()) {
+                      return;
+                    }
+
                     await transport.imageLink(id, imageId);
-                    if (!current()) return;
+
+                    if (!current()) {
+                      return;
+                    }
+
                     const d = await transport.detail(id);
-                    if (current()) setDetail(d);
+
+                    if (current()) {
+                      setDetail(d);
+                    }
                   })
                 }
               >

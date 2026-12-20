@@ -31,11 +31,15 @@ export function DependencyGraphExplorer({ graph }: { graph: PreparedGraph }) {
   );
   const term = useDeferredValue(search.trim().toLowerCase());
   const results = useMemo(() => {
-    if (!term) return [];
+    if (!term) {
+      return [];
+    }
+
     return index.search.filter(({ text }) => text.includes(term));
   }, [index, term]);
   const nodes = subgraph.ids.flatMap((id) => index.byId.get(id) ?? []);
   const active = index.byId.get(selected);
+  const singleSelection = results.length === 1 && results[0].node.id === selected;
   const nodeLink = (node: GraphNode) => (
     <button type="button" aria-pressed={node.id === selected} onClick={() => selectNode(node.id)}>
       {nodeLabel(node)}
@@ -43,14 +47,21 @@ export function DependencyGraphExplorer({ graph }: { graph: PreparedGraph }) {
   );
 
   function resetViewport() {
-    if (!viewport.current) return;
+    if (!viewport.current) {
+      return;
+    }
+
     viewport.current.scrollTop = 0;
     viewport.current.scrollLeft = 0;
   }
 
   function selectNode(id: number) {
     setSelected(id);
-    if (focus === 'overview') setFocus('neighbors');
+
+    if (focus === 'overview') {
+      setFocus('neighbors');
+    }
+
     resetViewport();
   }
 
@@ -85,7 +96,9 @@ export function DependencyGraphExplorer({ graph }: { graph: PreparedGraph }) {
             <p className="dependency-graph__note" role="status">
               {results.length === 0
                 ? 'Узлы не найдены.'
-                : `Найдено: ${results.length}. Показано: ${Math.min(results.length, MAX_SEARCH_RESULTS)}.`}
+                : results.length > MAX_SEARCH_RESULTS
+                  ? `Показано ${MAX_SEARCH_RESULTS} из ${results.length}.`
+                  : `Найдено: ${results.length}.`}
             </p>
             {results.length > 0 ? (
               <ul className="dependency-graph__node-list" aria-label="Результаты поиска узлов">
@@ -98,7 +111,7 @@ export function DependencyGraphExplorer({ graph }: { graph: PreparedGraph }) {
         ) : null}
       </div>
       {active ? (
-        <p className="dependency-graph__selection" role="status">
+        <p className={singleSelection ? 'sr-only' : 'dependency-graph__selection'} role="status">
           Выбранный узел: <strong>{nodeLabel(active)}</strong>
         </p>
       ) : null}
@@ -179,7 +192,11 @@ export function DependencyGraphExplorer({ graph }: { graph: PreparedGraph }) {
               {subgraph.edges.map(([from, to]) => {
                 const start = index.byId.get(from);
                 const end = index.byId.get(to);
-                if (!start || !end) return null;
+
+                if (!start || !end) {
+                  return null;
+                }
+
                 return (
                   <li key={`${from}:${to}`}>
                     {nodeLabel(start)} <span aria-hidden="true">→</span>

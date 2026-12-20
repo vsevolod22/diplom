@@ -27,8 +27,13 @@ try {
     const blocked = [];
     await context.route('**/*', (route) => {
       const url = new URL(route.request().url());
-      if (url.origin === origin && !url.pathname.startsWith('/api/')) return route.continue();
+
+      if (url.origin === origin && !url.pathname.startsWith('/api/')) {
+        return route.continue();
+      }
+
       blocked.push(url.origin + url.pathname);
+
       return route.abort();
     });
     const page = await context.newPage();
@@ -54,6 +59,7 @@ try {
       const parse = (color) => (color.match(/[\d.]+/g) ?? []).map(Number);
       const over = (foreground, background) => {
         const alpha = foreground[3] ?? 1;
+
         return foreground
           .slice(0, 3)
           .map((channel, index) => channel * alpha + background[index] * (1 - alpha));
@@ -63,10 +69,12 @@ try {
           ? over(parse(getComputedStyle(node).backgroundColor), background(node.parentElement))
           : [255, 255, 255];
       }
+
       const luminance = (rgb) =>
         rgb
           .map((channel) => {
             const value = channel / 255;
+
             return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
           })
           .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
@@ -80,18 +88,25 @@ try {
         'textarea',
         '#scan-chat-input-count',
       ];
+
       return selectors.map((selector) => {
         const node = element.querySelector(selector);
-        if (!node) throw new Error(`Missing contrast sample: ${selector}`);
+
+        if (!node) {
+          throw new Error(`Missing contrast sample: ${selector}`);
+        }
+
         const bg = background(node);
         const color = getComputedStyle(node).color;
         const a = luminance(over(parse(color), bg)),
           b = luminance(bg);
+
         return { selector, color, background: bg, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
       });
     });
-    for (const sample of contrast)
+    for (const sample of contrast) {
       assert(sample.ratio >= 4.5, `${width}px ${sample.selector}: contrast ${sample.ratio}`);
+    }
     const bounds = await dialog.boundingBox();
     assert(
       bounds &&
@@ -110,8 +125,9 @@ try {
         document.querySelector('.scan-chat-content').scrollWidth -
         document.querySelector('.scan-chat-content').clientWidth,
     }));
-    for (const [name, pixels] of Object.entries(overflow))
+    for (const [name, pixels] of Object.entries(overflow)) {
       assert(pixels <= 1, `${width}px ${name} horizontal overflow: ${pixels}`);
+    }
     for (const selector of ['.cs-message--incoming table', '.cs-message--incoming pre code']) {
       const sample = dialog.locator(selector);
       await sample.scrollIntoViewIfNeeded();
@@ -148,6 +164,7 @@ try {
     const closedEscapeConsumed = await page.evaluate(() => {
       const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
       document.body.dispatchEvent(event);
+
       return event.defaultPrevented;
     });
     assert.equal(closedEscapeConsumed, false, 'minimized widget must not consume report Escape');

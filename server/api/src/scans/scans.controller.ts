@@ -1,4 +1,16 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import type { ServerResponse } from 'node:http';
 import { ScanAuthGuard, type AuthenticatedRequest } from '../security/scan-auth.guard.js';
 import { ScansService } from './scans.service.js';
@@ -15,7 +27,11 @@ export class ScansController {
   }
 
   @Get()
-  list(@Req() request: AuthenticatedRequest, @Query('cursor') cursor?: string, @Query('limit') limit?: string) {
+  list(
+    @Req() request: AuthenticatedRequest,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ) {
     return this.scans.list(request.identity!, cursor, limit);
   }
 
@@ -46,7 +62,11 @@ export class ScansController {
   }
 
   @Get(':scanId/events')
-  events(@Req() request: AuthenticatedRequest, @Param('scanId') scanId: string, @Res() response: ServerResponse): void {
+  events(
+    @Req() request: AuthenticatedRequest,
+    @Param('scanId') scanId: string,
+    @Res() response: ServerResponse,
+  ): void {
     this.scans.events(request.identity!, scanId, request.headers['last-event-id'], response);
   }
 }

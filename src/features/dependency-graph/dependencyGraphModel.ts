@@ -32,9 +32,14 @@ export function indexGraph(graph: PreparedGraph) {
   const incoming = new Map<number, number[]>();
   for (const [from, to] of dependencyGraph.edges) {
     const sources = incoming.get(to);
-    if (sources) sources.push(from);
-    else incoming.set(to, [from]);
+
+    if (sources) {
+      sources.push(from);
+    } else {
+      incoming.set(to, [from]);
+    }
   }
+
   return {
     incoming,
     nodes,
@@ -49,8 +54,13 @@ export function visibleGraph(
   selected: number,
   focus: GraphFocus,
 ): VisibleGraph {
-  if (focus === 'overview') return overview(graph);
-  if (focus === 'path') return pathFromImage(graph, selected);
+  if (focus === 'overview') {
+    return overview(graph);
+  }
+
+  if (focus === 'path') {
+    return pathFromImage(graph, selected);
+  }
 
   const incoming = index.incoming.get(selected) ?? [];
   const outgoing = graph.adjacent.get(selected) ?? [];
@@ -59,11 +69,14 @@ export function visibleGraph(
   // Give both directions space, even when one side has hundreds of neighbors.
   for (let i = 0; i < Math.max(incoming.length, outgoing.length) && edges.length < MAX_VISIBLE_EDGES; i++) {
     const from = incoming[i];
+
     if (from !== undefined && (ids.has(from) || ids.size < MAX_VISIBLE_NODES)) {
       ids.add(from);
       edges.push([from, selected]);
     }
+
     const to = outgoing[i];
+
     if (
       to !== undefined &&
       edges.length < MAX_VISIBLE_EDGES &&
@@ -73,6 +86,7 @@ export function visibleGraph(
       edges.push([selected, to]);
     }
   }
+
   return { ids: [...ids], edges, clipped: edges.length < incoming.length + outgoing.length };
 }
 
@@ -81,12 +95,21 @@ function overview({ adjacent, data }: PreparedGraph): VisibleGraph {
   const discoveredFrom = new Map<number, number>();
   // A Set iterates newly inserted entries too, giving a bounded breadth-first traversal.
   for (const from of ids) {
-    if (ids.size === MAX_VISIBLE_NODES) break;
+    if (ids.size === MAX_VISIBLE_NODES) {
+      break;
+    }
+
     for (const to of adjacent.get(from) ?? []) {
-      if (ids.has(to)) continue;
+      if (ids.has(to)) {
+        continue;
+      }
+
       ids.add(to);
       discoveredFrom.set(to, from);
-      if (ids.size === MAX_VISIBLE_NODES) break;
+
+      if (ids.size === MAX_VISIBLE_NODES) {
+        break;
+      }
     }
   }
 
@@ -94,16 +117,29 @@ function overview({ adjacent, data }: PreparedGraph): VisibleGraph {
   // Keep SBOM edges outside the image's connected region discoverable as well.
   for (const [from, to] of allEdges) {
     const extra = Number(!ids.has(from)) + Number(!ids.has(to));
-    if (ids.size + extra > MAX_VISIBLE_NODES) continue;
+
+    if (ids.size + extra > MAX_VISIBLE_NODES) {
+      continue;
+    }
+
     ids.add(from);
     ids.add(to);
-    if (ids.size === MAX_VISIBLE_NODES) break;
+
+    if (ids.size === MAX_VISIBLE_NODES) {
+      break;
+    }
   }
   const edges: GraphEdge[] = Array.from(discoveredFrom, ([to, from]) => [from, to]);
   for (const [from, to] of allEdges) {
-    if (edges.length === MAX_VISIBLE_EDGES) break;
-    if (ids.has(from) && ids.has(to) && discoveredFrom.get(to) !== from) edges.push([from, to]);
+    if (edges.length === MAX_VISIBLE_EDGES) {
+      break;
+    }
+
+    if (ids.has(from) && ids.has(to) && discoveredFrom.get(to) !== from) {
+      edges.push([from, to]);
+    }
   }
+
   return {
     ids: [...ids],
     edges,
@@ -118,13 +154,19 @@ function pathFromImage({ tree }: PreparedGraph, selected: number): VisibleGraph 
   // Reuse the report's bounded shortest-path tree, including its direction and tie-breaking.
   while (node !== IMAGE_NODE && ids.length < MAX_VISIBLE_NODES) {
     const parent = tree.parent.get(node);
+
     if (parent === undefined) {
       return { ids: [selected], edges: [], pathProblem: tree.depthLimited ? 'limit' : 'unrooted' };
     }
+
     ids.push(parent);
     edges.push([parent, node]);
     node = parent;
   }
-  if (node !== IMAGE_NODE) return { ids: [selected], edges: [], pathProblem: 'limit' };
+
+  if (node !== IMAGE_NODE) {
+    return { ids: [selected], edges: [], pathProblem: 'limit' };
+  }
+
   return { ids: ids.reverse(), edges: edges.reverse() };
 }

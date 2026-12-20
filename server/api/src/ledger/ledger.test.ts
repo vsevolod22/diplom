@@ -7,8 +7,12 @@ import Database from 'better-sqlite3';
 import { IdempotencyConflict, ScanLedger, type PinnedTarget } from './ledger.js';
 
 const target: PinnedTarget = {
-  subject: 'alice', idempotencyKey: 'request-1', registry: 'registry.lab.test',
-  repository: 'demo', digest: `sha256:${'a'.repeat(64)}`, platform: 'linux/amd64',
+  subject: 'alice',
+  idempotencyKey: 'request-1',
+  registry: 'registry.lab.test',
+  repository: 'demo',
+  digest: `sha256:${'a'.repeat(64)}`,
+  platform: 'linux/amd64',
 };
 
 test('atomic idempotency + outbox persist across reopen; subjects isolated', () => {
@@ -21,19 +25,61 @@ test('atomic idempotency + outbox persist across reopen; subjects isolated', () 
     first.close();
     const reopened = new ScanLedger(file);
     assert.deepEqual(reopened.findByKey('alice', 'request-1'), {
-      scanId: created.scanId, digest: target.digest, platform: target.platform, fingerprint: null,
+      scanId: created.scanId,
+      digest: target.digest,
+      platform: target.platform,
+      fingerprint: null,
     });
     assert.deepEqual(reopened.enqueue(target), { scanId: created.scanId, created: false });
-    assert.deepEqual(reopened.pending(), [{ scanId: created.scanId, digest: target.digest, platform: target.platform }]);
+    assert.deepEqual(reopened.pending(), [
+      { scanId: created.scanId, digest: target.digest, platform: target.platform },
+    ]);
     const secondHandle = new ScanLedger(file);
     assert.deepEqual(secondHandle.enqueue(target), { scanId: created.scanId, created: false });
     secondHandle.close();
     assert.notEqual(reopened.enqueue({ ...target, subject: 'bob' }).scanId, created.scanId);
     assert.equal(reopened.pending().length, 2);
-    assert.throws(() => reopened.enqueue({ ...target, digest: `sha256:${'b'.repeat(64)}` }), IdempotencyConflict);
+    assert.throws(
+      () => reopened.enqueue({ ...target, digest: `sha256:${'b'.repeat(64)}` }),
+      IdempotencyConflict,
+    );
     assert.equal(reopened.pending().length, 2);
     reopened.close();
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a failed outbox write rolls back the scan and frees its request key for retry', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dip-outbox-'));
+  const file = join(dir, 'scan.sqlite');
+  const ledger = new ScanLedger(file);
+  const db = new Database(file);
+  try {
+    db.exec(`
+      CREATE TRIGGER reject_delivery BEFORE INSERT ON outbox
+      BEGIN
+        SELECT RAISE(ABORT, 'outbox unavailable');
+      END;
+    `);
+    const request = { ...target, imageTag: 'stable', fingerprint: 'a'.repeat(64) };
+    assert.throws(() => ledger.enqueue(request), /outbox unavailable/);
+    assert.equal(ledger.findByKey(request.subject, request.idempotencyKey), undefined);
+    assert.deepEqual(ledger.pending(), []);
+
+    db.exec('DROP TRIGGER reject_delivery');
+    const { scanId, created } = ledger.enqueue(request);
+    assert.equal(created, true);
+    assert.deepEqual(ledger.enqueue(request), { scanId, created: false });
+    const conflict = { ...request, fingerprint: 'b'.repeat(64) };
+    assert.throws(() => ledger.enqueue(conflict), IdempotencyConflict);
+    assert.deepEqual(
+      ledger.pending().map((job) => job.scanId),
+      [scanId],
+    );
+  } finally {
+    db.close();
+    ledger.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -48,9 +94,13 @@ test('subject-scoped snapshots and paged list survive reopen without exposing ke
     ledger.enqueue({ ...target, subject: 'bob' });
     ledger.close();
     const reopened = new ScanLedger(file);
-    assert.deepEqual(reopened.snapshot(a, 'alice'), { state: 'queued', digest: target.digest, platform: target.platform });
+    assert.deepEqual(reopened.snapshot(a, 'alice'), {
+      state: 'queued',
+      digest: target.digest,
+      platform: target.platform,
+    });
     assert.equal(reopened.snapshot(a, 'bob'), undefined);
-    assert.deepEqual(reopened.list('bob').scans.map(row => row.scanId).length, 1);
+    assert.deepEqual(reopened.list('bob').scans.map((row) => row.scanId).length, 1);
     assert.deepEqual(reopened.list('nobody'), { scans: [], nextCursor: null });
     const first = reopened.list('alice', undefined, 1);
     assert.equal(first.scans.length, 1);
@@ -81,7 +131,10 @@ test('list cursor excludes later scans even when prune permits scan rowid reuse'
     const first = ledger.list('alice', undefined, 1);
     ledger.close();
     const db = new Database(file);
-    db.prepare("UPDATE scans SET state = 'completed', terminal_at = '2000-01-01' WHERE id IN (?, ?)").run(removedId, removedTop);
+    db.prepare("UPDATE scans SET state = 'completed', terminal_at = '2000-01-01' WHERE id IN (?, ?)").run(
+      removedId,
+      removedTop,
+    );
     db.close();
     const reopened = new ScanLedger(file);
     assert.equal(reopened.prune(), 2);

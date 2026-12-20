@@ -10,6 +10,16 @@ The POST route enqueues and returns 202 only after isolated-chain readiness and 
 
 Before accepting a deployment as production-ready: deploy and verify an independently enforced production gateway and scanner network isolation (NOT the lab `LAB_FIXTURE`/self-signed TLS/`--insecure`), complete manifest config/blob/platform validation and trusted token flow, integrate authenticated request parsing/replay → resolver → SQLite → worker with readiness checks and response handling, verify safe DB availability and normalized findings, and run end-to-end positive/negative tests. The TLS registry in `../security-lab/` is a lab fixture **not** a production gateway.
 
+## GitHub scan admission
+
+`POST /api/v1/browser/github-scans` accepts a pinned GitHub commit from a browser session authorized to create scans. Limits apply to queued and running jobs: see the [shared ledger policy](src/ledger/README.md#current-scan-admission). A capacity or rate refusal returns `429 GITHUB_SCAN_CAPACITY` with `X-Scan-Limit`: `github-active` for the account's GitHub limit, `account-active` for its combined scan limit, `capacity` for either global limit, or `account-minute` for the shared minute budget. `Retry-After` gives the whole seconds until the next window for `account-minute` and a five-second backoff for `capacity` (no slot guarantee). Account concurrency limits require a job to finish or be cancelled.
+
+## Chat history capacity
+
+The local `http://127.0.0.1:8081` profile with both `AUTH_ALLOW_INSECURE_LOCAL_HTTP=true` and `SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS=true` admits up to 512 owner/report histories. Other profiles admit up to 128. Both keep the 16-history and 1 MiB per-owner limits, 8 MiB main database, per-turn reservations and provider quotas. Byte limits can stop admission earlier. A full store refuses a new history before dispatch; it never evicts an existing one.
+
+Snapshot validation can read either profile. Before rolling back a database with more than 128 histories, use a build that supports the larger read bound; older builds reject it. No schema migration or history reset is required.
+
 ## Docker Hub discovery limits (not scan admission)
 
 Cookie-authenticated `GET /api/v1/browser/scans/images?q=...&generation=...&cursor=...` returns `{items,nextCursor,state,loaded,pages,policy}`. Queries are 2–64 characters; the caller starts a fresh generation without a cursor and explicitly requests subsequent pages. Only fixed HTTPS Hub endpoints are requested through the existing CONNECT gateway. Upstream continuation URLs are validated, never followed. Repository `:latest` suggestions do not prove that the tag/platform exists; only Alpine candidates are eligible for the existing authoritative scan admission, with CVE availability conditional on the server DB.

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
-import { imageDiscoveryErrorCode, parseImageDiscoveryPage } from '@/features/scan-create/model/parseImageDiscoveryPage';
+import {
+  imageDiscoveryErrorCode,
+  parseImageDiscoveryPage,
+} from '@/features/scan-create/model/parseImageDiscoveryPage';
 
 const repository = 'acme/widget';
 const tag = 'ReleaseCandidate';
@@ -59,7 +62,9 @@ describe('parseImageDiscoveryPage', () => {
   });
 
   it('rejects a digest presented as a confirmed tag for the matching repository', () => {
-    const data = page([{ ...item, reference: `registry-1.docker.io/${repository}@sha256:${'a'.repeat(64)}` }]);
+    const data = page([
+      { ...item, reference: `registry-1.docker.io/${repository}@sha256:${'a'.repeat(64)}` },
+    ]);
     expect(() => parseImageDiscoveryPage(data, repository)).toThrow('Discovery repository mismatch');
   });
 
@@ -70,12 +75,12 @@ describe('parseImageDiscoveryPage', () => {
 });
 
 describe('imageDiscoveryErrorCode', () => {
-  it.each(['IMAGE_SEARCH_EXPIRED', 'A'.repeat(64), ''])('returns only the bounded code %j', errorCode => {
+  it.each(['IMAGE_SEARCH_EXPIRED', 'A'.repeat(64), ''])('returns only the bounded code %j', (errorCode) => {
     expect(imageDiscoveryErrorCode({ errorCode, detail: 'Synthetic upstream detail' })).toBe(errorCode);
   });
 
   it.each([null, { detail: 'Synthetic upstream detail' }, { errorCode: 410 }, { errorCode: 'A'.repeat(65) }])(
     'returns undefined for invalid error payload %j',
-    data => expect(imageDiscoveryErrorCode(data)).toBeUndefined(),
+    (data) => expect(imageDiscoveryErrorCode(data)).toBeUndefined(),
   );
 });

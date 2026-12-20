@@ -1,5 +1,18 @@
 # Scan ledger (SQLite user_version 15)
 
+## Current scan admission
+
+The shared SQLite ledger counts scans in `queued` or `running` as active:
+
+| Scope | Per account | Across all accounts |
+| --- | ---: | ---: |
+| GitHub commit scans | 2 | 20 |
+| All scans (OCI images and GitHub combined) | 3 | 30 |
+
+Both limits apply to a new GitHub scan, so two commits can be queued for comparison if the shared capacity allows it. A terminal result or cancellation releases the slot. GitHub and OCI share a durable limit of six creation attempts per account per fixed minute. A matching GitHub replay returns the original scan ID before the capacity and minute checks; it creates no new job and uses no additional attempt. The checks, minute charge and new scan/outbox/event writes are in one `BEGIN IMMEDIATE` transaction.
+
+Both sources use the same outbox. The worker claims eligible jobs ordered by creation time and scan ID, using an expiring lease per job. The public worker runs up to three consecutive GitHub jobs together and waits for the batch to finish before claiming again. It never skips an eligible image to fill a batch. Image jobs run exclusively. Admission limits count queued work as well as running work.
+
 ## Current cancellation and deployment boundary
 
 v15 adds `outbox.lease_token` and bounded `scan_checkpoints`. A completed, validated, sanitized check may be checkpointed under its original current claim. Cancellation atomically publishes only these committed checks, acknowledges/revokes the outbox and emits one terminal event; the state remains **cancelled**, even with retained findings. Unfinished checks remain absent/unknown, never checked zero. No raw or in-memory fragments are published. Prior CVE DB evidence/timestamps remain historical; cancellation does not refresh them.
@@ -7,6 +20,10 @@ v15 adds `outbox.lease_token` and bounded `scan_checkpoints`. A completed, valid
 All terminal writers and retry require the original claim token as well as a current attempt and live lease. Replacement/retry revoke older checkpoints. Migrated running rows receive no invented token and must be reclaimed. Checkpoint storage exceptions propagate rather than becoming fabricated scanner failures; a previously committed sibling can still be retained by subsequent cancellation. Ordinary/config/archive paths and owner HTTP/browser reads are covered by disposable tests and a separate ledger/worker re-review.
 
 **Do not deploy this migration alongside old writers.** The original 16 October source-only note did not migrate live volumes. The public8081 composition has since been deployed with durable cancellation and preserved stores; native cancellation/recovery evidence is summarized in `docs/public-finish-20261028.md`. This does not authorize migration or lifecycle work on the separate protected8080 stand. Stop admissions and all old writers, make and verify a consistent compatible backup, then coordinate the v15 API/worker rollout. Rollback requires a compatible binary or verified pre-migration restore, never an old binary against v15. See `docs/partial-cancel-implementation-20261016.md`, `docs/partial-cancel-independent-review-20261016.md` and `docs/partial-cancel-http-ui-20261016.md`.
+
+## Requested image tag metadata
+
+`scan_requested_tags(scan_id PRIMARY KEY REFERENCES scans(id) ON DELETE CASCADE, tag TEXT NOT NULL)` is additive metadata alongside the pinned scan row. It is populated only from an explicit image tag accepted by `create` (never from a digest, and never for GitHub scans); historical rows have no entry and remain digest-only. The table is created lazily inside the first tagged `enqueue` transaction, so opening a legacy v15 database (including deploy qualification/snapshot comparison) does not alter its logical schema. Readers re-check `sqlite_master` on every list/history call rather than caching absence, so an already-open second connection sees tags written by another connection. The pinned `user_version=15` (or the fresh opt-in finding-review v16) contract is unchanged, and tags are pruned with their parent scans. List and unified-history projections expose its `tag` as optional `imageTag`; tag search is matched in addition to the pinned target.
 
 ## Historical schema/proof notes
 

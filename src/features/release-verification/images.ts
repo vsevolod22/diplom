@@ -19,22 +19,36 @@ export function validReleasePlatform(value: string) {
 }
 
 export function parseReleaseImages(input: string): ReleaseInput {
-  if (input.length > MAX_RELEASE_INPUT_LENGTH) return { kind: 'too-long' };
+  if (input.length > MAX_RELEASE_INPUT_LENGTH) {
+    return { kind: 'too-long' };
+  }
 
   const lines: ReleaseLine[] = [];
   for (const [index, raw] of input.split(/\r\n|\n|\r/).entries()) {
     const text = raw.trim();
-    if (!text) continue;
-    if (lines.length === MAX_RELEASE_LINES) return { kind: 'too-many-lines' };
+
+    if (!text) {
+      continue;
+    }
+
+    if (lines.length === MAX_RELEASE_LINES) {
+      return { kind: 'too-many-lines' };
+    }
 
     const fields = text.split(/[ \t]+/);
     const [image, platform] = fields;
     const row = { line: index + 1, text };
-    if (fields.length !== 2) lines.push({ ...row, kind: 'invalid', reason: 'format' });
-    else if (!pinnedPublicImage.safeParse(image).success)
+
+    if (fields.length !== 2) {
+      lines.push({ ...row, kind: 'invalid', reason: 'format' });
+    } else if (!pinnedPublicImage.safeParse(image).success) {
       lines.push({ ...row, kind: 'invalid', reason: 'image' });
-    else if (!validReleasePlatform(platform)) lines.push({ ...row, kind: 'invalid', reason: 'platform' });
-    else lines.push({ ...row, kind: 'valid', image, platform });
+    } else if (!validReleasePlatform(platform)) {
+      lines.push({ ...row, kind: 'invalid', reason: 'platform' });
+    } else {
+      lines.push({ ...row, kind: 'valid', image, platform });
+    }
   }
+
   return lines.length ? { kind: 'lines', lines } : { kind: 'empty' };
 }

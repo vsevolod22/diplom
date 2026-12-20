@@ -6,13 +6,18 @@ export class CaptureAuthority {
   #used = new Set();
   used(value) {
     binding(value);
+
     return this.#used.has(`nonce:${value.nonce}`) || this.#used.has(`consent:${value.consentId}`);
   }
   consume(value) {
-    if (this.used(value) || this.#used.size >= 256) return false;
+    if (this.used(value) || this.#used.size >= 256) {
+      return false;
+    }
+
     // Synchronous: both identifiers are reserved before any runner/await/first observation.
     this.#used.add(`nonce:${value.nonce}`);
     this.#used.add(`consent:${value.consentId}`);
+
     return true;
   }
 }

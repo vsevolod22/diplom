@@ -21,12 +21,14 @@ const ScanListPage = lazy(() =>
   import('@/pages/scans/ScanListPage').then((module) => ({ default: module.ScanListPage })),
 );
 const ScanHistoryWorkspace = lazy(() =>
-  import('@/pages/scans/ScanHistoryWorkspace/ScanHistoryWorkspace')
-    .then((module) => ({ default: module.ScanHistoryWorkspace })),
+  import('@/pages/scans/ScanHistoryWorkspace/ScanHistoryWorkspace').then((module) => ({
+    default: module.ScanHistoryWorkspace,
+  })),
 );
 const ScanCreatePage = lazy(() =>
   import('@/pages/scans/ScanCreatePage').then((module) => ({ default: module.ScanCreatePage })),
 );
+const ArchivePage = lazy(() => import('@/pages/scans/archive/ArchivePage/ArchivePage'));
 const GitHubScansPage = lazy(() =>
   import('@/pages/scans/GitHubScansPage').then((module) => ({ default: module.GitHubScansPage })),
 );
@@ -48,11 +50,20 @@ function RouteFallback() {
   const path = pathname.replace(/\/+$/, '').toLowerCase();
   const demo = path.startsWith('/demo/');
   const root = demo ? '/demo/scans' : '/scans';
-  if (path !== root && !path.startsWith(`${root}/`)) return <RouteLoading />;
+
+  if (path !== root && !path.startsWith(`${root}/`)) {
+    return <RouteLoading />;
+  }
+
   const creating = path === `${root}/new`;
+
   return (
     <ScanShell demo={demo} compact>
-      {creating ? <ScanCreateLoading demo={demo} /> : <WorkspaceShellLoading demo={demo} history={path === root} />}
+      {creating ? (
+        <ScanCreateLoading demo={demo} />
+      ) : (
+        <WorkspaceShellLoading demo={demo} history={path === root} />
+      )}
     </ScanShell>
   );
 }
@@ -92,6 +103,7 @@ export function ScanRoutes() {
   const githubEnabled = import.meta.env.VITE_GITHUB_SCAN_ENABLED === 'true';
   const tab = githubEnabled ? readScanHistoryTab(pathname, search) : null;
   const routeKey = tab ? 'scan-history-workspace' : pathname;
+
   return (
     <SiteLayout focusKey={routeKey}>
       <RouteErrorBoundary key={routeKey}>
@@ -104,7 +116,13 @@ export function ScanRoutes() {
             <Route path="/account" element={<DemoAuthPage mode="account" />} />
             <Route path="/forgot-password" element={<PasswordResetPage key="request" mode="request" />} />
             <Route path="/reset-password" element={<PasswordResetPage key="confirm" mode="confirm" />} />
-            <Route element={<LiveScanSession>{githubEnabled ? <WorkspaceOutlet tab={tab ?? 'history'} /> : <Outlet />}</LiveScanSession>}>
+            <Route
+              element={
+                <LiveScanSession>
+                  {githubEnabled ? <WorkspaceOutlet tab={tab ?? 'history'} /> : <Outlet />}
+                </LiveScanSession>
+              }
+            >
               <Route path="/scans" element={<ScanListPage embedded={githubEnabled} />} />
               <Route path="/scans/compare" element={<ScanComparePage embedded={githubEnabled} />} />
               <Route path="/scans/timeline" element={<ScanTimelinePage embedded={githubEnabled} />} />
@@ -124,12 +142,24 @@ export function ScanRoutes() {
             />
             {!githubEnabled ? <Route path="/scans/github/compare" element={<NotFoundPage />} /> : null}
             <Route
-              path="/scans/github/:scanId?"
-              element={githubEnabled ? (
+              path="/scans/archive/:scanId?"
+              element={
                 <LiveScanSession>
-                  <GitHubScansPage />
+                  <ArchivePage />
                 </LiveScanSession>
-              ) : <NotFoundPage />}
+              }
+            />
+            <Route
+              path="/scans/github/:scanId?"
+              element={
+                githubEnabled ? (
+                  <LiveScanSession>
+                    <GitHubScansPage />
+                  </LiveScanSession>
+                ) : (
+                  <NotFoundPage />
+                )
+              }
             />
             <Route
               path="/scans/:scanId"

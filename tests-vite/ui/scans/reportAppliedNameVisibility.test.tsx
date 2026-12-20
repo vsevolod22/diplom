@@ -8,12 +8,23 @@ import type { SbomReportQuery } from '@/shared/api/scans/reportView';
 
 function Controls({ onQuery }: { onQuery: (query: SbomReportQuery) => void }) {
   const [query, setQuery] = useState<SbomReportQuery>({
-    view: 'report-v1', limit: 10, sort: 'name:desc', ecosystem: 'npm', name: null,
+    view: 'report-v1',
+    limit: 10,
+    sort: 'name:desc',
+    ecosystem: 'npm',
+    name: null,
   });
-  return <SbomReportControls query={query} disabled={false} onChange={next => {
-    onQuery(next);
-    setQuery(next);
-  }} />;
+
+  return (
+    <SbomReportControls
+      query={query}
+      disabled={false}
+      onChange={(next) => {
+        onQuery(next);
+        setQuery(next);
+      }}
+    />
+  );
 }
 
 afterEach(cleanup);
@@ -27,7 +38,11 @@ it('keeps the applied package name visible with collapsed filters, distinct from
   const input = screen.getByRole('combobox', { name: 'Название пакета' });
   await user.type(input, 'openssl{Enter}');
   expect(onQuery).toHaveBeenCalledExactlyOnceWith({
-    view: 'report-v1', limit: 10, sort: 'name:desc', ecosystem: 'npm', name: 'openssl',
+    view: 'report-v1',
+    limit: 10,
+    sort: 'name:desc',
+    ecosystem: 'npm',
+    name: 'openssl',
   });
 
   await user.clear(input);
@@ -44,6 +59,10 @@ it('keeps the applied package name visible with collapsed filters, distinct from
   expect(input).toHaveValue('');
   expect(screen.queryByText(/Применённое название пакета:/)).not.toBeInTheDocument();
   expect(onQuery).toHaveBeenLastCalledWith({
-    view: 'report-v1', limit: 10, sort: 'name:desc', ecosystem: 'npm', name: null,
+    view: 'report-v1',
+    limit: 10,
+    sort: 'name:desc',
+    ecosystem: 'npm',
+    name: null,
   });
 });

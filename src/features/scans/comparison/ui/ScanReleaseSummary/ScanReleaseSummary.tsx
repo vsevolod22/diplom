@@ -1,4 +1,6 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
+import { useComparisonState } from '../../model/useComparisonState';
+import { shortScanId } from '@/features/scans/scanDisplay';
 import { CopyReportText } from '@/shared/ui/actions/CopyReportText';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
@@ -67,16 +69,13 @@ function Rule({
 
 function CveEvidenceLinks({ decision, reports }: Pick<Props, 'decision' | 'reports'>) {
   const example = decision.cve.example;
+
   return (
     <>
       {decision.cveComparable ? (
         <>
-          <WorkbenchLink to={`${reports.A}${cveSection}`}>
-            CVE в A
-          </WorkbenchLink>
-          <WorkbenchLink to={`${reports.B}${cveSection}`}>
-            CVE в B
-          </WorkbenchLink>
+          <WorkbenchLink to={`${reports.A}${cveSection}`}>CVE в A</WorkbenchLink>
+          <WorkbenchLink to={`${reports.B}${cveSection}`}>CVE в B</WorkbenchLink>
           {example && isComparisonFindingId(example.findingId) ? (
             <WorkbenchLink
               to={`${reports.B}${scanReportEvidenceHash({ kind: 'vuln', findingId: example.findingId })}`}
@@ -88,12 +87,8 @@ function CveEvidenceLinks({ decision, reports }: Pick<Props, 'decision' | 'repor
         </>
       ) : (
         <>
-          <WorkbenchLink to={`${reports.A}${coverage}`}>
-            Охват CVE в A
-          </WorkbenchLink>
-          <WorkbenchLink to={`${reports.B}${coverage}`}>
-            Охват CVE в B
-          </WorkbenchLink>
+          <WorkbenchLink to={`${reports.A}${coverage}`}>Охват CVE в A</WorkbenchLink>
+          <WorkbenchLink to={`${reports.B}${coverage}`}>Охват CVE в B</WorkbenchLink>
         </>
       )}
     </>
@@ -107,25 +102,24 @@ function UserEvidenceLinks({ decision, reports }: Pick<Props, 'decision' | 'repo
     </a>
   ) : (
     <>
-      <WorkbenchLink to={`${reports.A}${coverage}`}>
-        Охват USER в A
-      </WorkbenchLink>
-      <WorkbenchLink to={`${reports.B}${coverage}`}>
-        Охват USER в B
-      </WorkbenchLink>
+      <WorkbenchLink to={`${reports.A}${coverage}`}>Охват USER в A</WorkbenchLink>
+      <WorkbenchLink to={`${reports.B}${coverage}`}>Охват USER в B</WorkbenchLink>
     </>
   );
 }
 
 function PackageEvidence({ query, snapshots, inventory, decision, reports }: Props & { query: SbomRow }) {
   const result = compareBulletinPackage(snapshots, inventory, query);
+
   if (result.kind === 'unavailable') {
     return <p>SBOM: {result.reason}</p>;
   }
+
   const { before, after } = result;
   const exactMatch = scanReportEvidenceHash({ kind: 'sbom', row: query });
   const disappeared = before.exact && !after.exact;
   const otherVersions = [before.otherVersions && 'A', after.otherVersions && 'B'].filter(Boolean).join(' и ');
+
   return (
     <>
       <p>
@@ -148,60 +142,150 @@ function PackageEvidence({ query, snapshots, inventory, decision, reports }: Pro
       </div>
       {disappeared && decision.user.outcome === 'FAIL' ? (
         <p>
-          <strong>USER в B: root.</strong>{' '}
-          <UserEvidenceLinks decision={decision} reports={reports} />
+          <strong>USER в B: root.</strong> <UserEvidenceLinks decision={decision} reports={reports} />
         </p>
       ) : null}
     </>
   );
 }
 
+type BulletinState = {
+  open: boolean;
+  ecosystem: string;
+  name: string;
+  version: string;
+  query: SbomRow | 'invalid' | null;
+};
+
+const initialBulletinState: BulletinState = {
+  open: false,
+  ecosystem: '',
+  name: '',
+  version: '',
+  query: null,
+};
+
+function bulletinError(value: string, limit: number, label: string) {
+  const text = value.trim();
+
+  if (!text) {
+    return `Укажите ${label}.`;
+  }
+
+  if (text.length > limit) {
+    return `Допустимо до ${limit} символов.`;
+  }
+
+  if (/\s/u.test(text)) {
+    return 'Уберите пробелы.';
+  }
+
+  if (Array.from(text).some((char) => char < ' ' || char === '\u007f')) {
+    return 'Уберите управляющие символы.';
+  }
+}
+
 function BulletinPackage(props: Props) {
-  const [query, setQuery] = useState<SbomRow | 'invalid' | null>(null);
+  const id = useId();
+  const [state, setState] = useComparisonState('bulletin', initialBulletinState);
+  const errors = {
+    ecosystem: state.ecosystem ? undefined : 'Выберите экосистему.',
+    name: bulletinError(state.name, 128, 'имя пакета'),
+    version: bulletinError(state.version, 80, 'точную версию'),
+  };
+  const invalid = state.query === 'invalid';
+  const errorProps = (field: keyof typeof errors) =>
+    invalid && errors[field] ? { 'aria-invalid': true, 'aria-describedby': `${id}-${field}` } : {};
+  const error = (field: keyof typeof errors) =>
+    invalid && errors[field] ? (
+      <span id={`${id}-${field}`} className="scan-compare__error" role="alert">
+        {errors[field]}
+      </span>
+    ) : null;
+  const updateField = (field: 'ecosystem' | 'name' | 'version', value: string) => {
+    setState((previous) => ({
+      ...previous,
+      [field]: value,
+      query: previous.query === 'invalid' ? 'invalid' : null,
+    }));
+  };
+
   return (
-    <details className="scan-release-summary__bulletin">
+    <details
+      className="scan-release-summary__bulletin"
+      open={state.open}
+      onToggle={(event) => {
+        const open = event.currentTarget.open;
+        setState((previous) => (previous.open === open ? previous : { ...previous, open }));
+      }}
+    >
       <summary>Проверить версию пакета из бюллетеня</summary>
       <form
-        onChange={() => setQuery(null)}
         onSubmit={(event) => {
           event.preventDefault();
-          const fields = new FormData(event.currentTarget);
-          setQuery(
-            parsePackageQuery(
-              String(fields.get('ecosystem') ?? ''),
-              String(fields.get('name') ?? ''),
-              String(fields.get('version') ?? ''),
-            ) ?? 'invalid',
-          );
+          const query = parsePackageQuery(state.ecosystem, state.name, state.version);
+          setState({ ...state, query: query ?? 'invalid' });
+
+          if (!query) {
+            const field = errors.ecosystem ? 'ecosystem' : errors.name ? 'name' : 'version';
+            const control = event.currentTarget.elements.namedItem(field);
+
+            if (control instanceof HTMLElement) {
+              control.focus();
+            }
+          }
         }}
       >
         <fieldset className="scan-release-summary__fields" aria-label="Координаты пакета">
-          <label>
-            Экосистема
-            <select name="ecosystem" defaultValue="">
+          <div>
+            <label htmlFor={`${id}-ecosystem-input`}>Экосистема</label>
+            <select
+              id={`${id}-ecosystem-input`}
+              {...errorProps('ecosystem')}
+              name="ecosystem"
+              value={state.ecosystem}
+              onChange={(event) => updateField('ecosystem', event.target.value)}
+            >
               <option value="">Выберите</option>
               {REPORT_ECOSYSTEMS.map((ecosystem) => (
                 <option key={ecosystem}>{ecosystem}</option>
               ))}
             </select>
-          </label>
-          <label>
-            Имя пакета
-            <input name="name" autoComplete="off" spellCheck={false} maxLength={128} />
-          </label>
-          <label>
-            Точная версия
-            <input name="version" autoComplete="off" spellCheck={false} maxLength={80} />
-          </label>
+            {error('ecosystem')}
+          </div>
+          <div>
+            <label htmlFor={`${id}-name-input`}>Имя пакета</label>
+            <input
+              id={`${id}-name-input`}
+              {...errorProps('name')}
+              name="name"
+              autoComplete="off"
+              spellCheck={false}
+              value={state.name}
+              onChange={(event) => updateField('name', event.target.value)}
+            />
+            {error('name')}
+          </div>
+          <div>
+            <label htmlFor={`${id}-version-input`}>Точная версия</label>
+            <input
+              id={`${id}-version-input`}
+              {...errorProps('version')}
+              name="version"
+              autoComplete="off"
+              spellCheck={false}
+              value={state.version}
+              onChange={(event) => updateField('version', event.target.value)}
+            />
+            {error('version')}
+          </div>
           <Button variant="secondary" type="submit">
             Сверить с SBOM
           </Button>
         </fieldset>
         <div className="scan-release-summary__package-result" aria-live="polite">
-          {query === 'invalid' ? (
-            <p>Выберите экосистему, укажите имя и версию без пробелов.</p>
-          ) : query ? (
-            <PackageEvidence {...props} query={query} />
+          {state.query && state.query !== 'invalid' ? (
+            <PackageEvidence {...props} query={state.query} />
           ) : null}
         </div>
       </form>
@@ -215,6 +299,7 @@ export function ScanReleaseSummary(props: Props & { canCopy?: () => boolean }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const reviewText = canCopy ? formatReleaseReviewText(props, window.location.origin) : null;
   const evidence = canCopy ? createReleaseEvidence({ decision, snapshots, reports }) : null;
+
   return (
     <section className="scan-compare__delta scan-release-summary" aria-labelledby={headingId}>
       <header className="scan-release-summary__line">
@@ -249,6 +334,9 @@ export function ScanReleaseSummary(props: Props & { canCopy?: () => boolean }) {
           </a>
         </p>
       ) : null}
+      <p>
+        Сводка: A · {shortScanId(snapshots[0].status.scanId)} → B · {shortScanId(snapshots[1].status.scanId)}
+      </p>
       {reviewText !== null ? (
         <CopyReportText
           key={reviewText}

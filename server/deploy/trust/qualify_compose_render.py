@@ -40,20 +40,40 @@ SCHEMA_MODE = 'public-plugin-schema-observation-v1'
 # PUBLIC Docker CLI v28.0.1 cli-plugins/manager/metadata.go field names only.
 # No discovery-driven names, aliases or unknown-key hashes are exported.
 PUBLIC_SCHEMA_FIELDS = (
-    ('SchemaVersion', 'SCHEMA_VERSION'), ('Vendor', 'VENDOR'), ('Version', 'VERSION'),
-    ('ShortDescription', 'SHORT_DESCRIPTION'), ('URL', 'URL'))
-SCHEMA_TYPES = {str: 'STRING', bool: 'BOOLEAN', int: 'INTEGER', type(None): 'NULL',
-                dict: 'OBJECT', list: 'ARRAY'}
+    ('SchemaVersion', 'SCHEMA_VERSION'),
+    ('Vendor', 'VENDOR'),
+    ('Version', 'VERSION'),
+    ('ShortDescription', 'SHORT_DESCRIPTION'),
+    ('URL', 'URL'),
+)
+SCHEMA_TYPES = {
+    str: 'STRING',
+    bool: 'BOOLEAN',
+    int: 'INTEGER',
+    type(None): 'NULL',
+    dict: 'OBJECT',
+    list: 'ARRAY',
+}
 # compose-go/v2 v2.4.9 types.NetworkConfig JSON fields. Diagnostic recognition
 # never admits an extra field; unknown names/values remain unexported.
 PUBLIC_NETWORK_FIELDS = (
-    ('attachable', 'ATTACHABLE'), ('driver', 'DRIVER'), ('driver_opts', 'DRIVER_OPTS'),
-    ('enable_ipv4', 'ENABLE_IPV4'), ('enable_ipv6', 'ENABLE_IPV6'),
-    ('external', 'EXTERNAL'), ('internal', 'INTERNAL'), ('ipam', 'IPAM'),
-    ('labels', 'LABELS'), ('name', 'NAME'))
+    ('attachable', 'ATTACHABLE'),
+    ('driver', 'DRIVER'),
+    ('driver_opts', 'DRIVER_OPTS'),
+    ('enable_ipv4', 'ENABLE_IPV4'),
+    ('enable_ipv6', 'ENABLE_IPV6'),
+    ('external', 'EXTERNAL'),
+    ('internal', 'INTERNAL'),
+    ('ipam', 'IPAM'),
+    ('labels', 'LABELS'),
+    ('name', 'NAME'),
+)
 # Exact public ServiceConfig JSON tags from the same pinned types.go; exclude
 # json:"-" Name/CustomLabels/Extensions. Uppercase ONLY these fixed literals.
-PUBLIC_SERVICE_FIELDS = tuple((key, key.upper()) for key in sorted('''
+PUBLIC_SERVICE_FIELDS = tuple(
+    (key, key.upper())
+    for key in sorted(
+        '''
 profiles annotations attach build develop blkio_config cap_add cap_drop
 cgroup_parent cgroup cpu_count cpu_percent cpu_period cpu_quota cpu_rt_period
 cpu_rt_runtime cpus cpuset cpu_shares command configs container_name
@@ -66,20 +86,58 @@ oom_kill_disable oom_score_adj pid pids_limit platform ports privileged pull_pol
 read_only restart runtime scale secrets security_opt shm_size stdin_open
 stop_grace_period stop_signal storage_opt sysctls tmpfs tty ulimits user
 userns_mode uts volume_driver volumes volumes_from working_dir post_start pre_stop
-'''.split()))
-DIAGNOSTIC_GATES = frozenset((
-    'ARGUMENTS', 'SOURCE_PINS', 'ROOT_PREPARE', 'SOURCE_DURABILITY',
-    'CLIENT_CONFIG_DURABILITY', 'PLUGIN_CANONICAL', 'PLUGIN_STAT', 'PLUGIN_TYPE',
-    'PLUGIN_OWNER_MODE', 'PLUGIN_SIZE', 'PLUGIN_OPEN', 'PLUGIN_FD_IDENTITY',
-    'PLUGIN_HASH', 'PLUGIN_STABILITY', 'ATTEMPT_DURABILITY', 'PRE_CHILD_IDENTITY',
-    'SOCKET_GUARD', 'CLIENT_LAUNCH', 'CLIENT_READ', 'CLIENT_EXIT', 'METADATA_JSON',
-    'METADATA_SCHEMA', 'METADATA_SCHEMA_VERSION', 'METADATA_VENDOR',
-    'METADATA_VERSION', 'METADATA_DESCRIPTION', 'METADATA_URL',
-    'POST_CHILD_IDENTITY', 'PROOF_DURABILITY', 'FINAL_DEADLINE',
-    'RECEIPT_DURABILITY', 'OUTPUT', 'COMPLETE'))
-DIAGNOSTIC_CATEGORIES = frozenset((
-    'PREDICATE_REFUSED', 'IO_FAILED', 'CLIENT_NONZERO', 'CLIENT_TIMEOUT',
-    'OUTPUT_CAP', 'STDERR_PRESENT', 'DECODE_REFUSED', 'UNEXPECTED'))
+'''.split()
+    )
+)
+DIAGNOSTIC_GATES = frozenset(
+    (
+        'ARGUMENTS',
+        'SOURCE_PINS',
+        'ROOT_PREPARE',
+        'SOURCE_DURABILITY',
+        'CLIENT_CONFIG_DURABILITY',
+        'PLUGIN_CANONICAL',
+        'PLUGIN_STAT',
+        'PLUGIN_TYPE',
+        'PLUGIN_OWNER_MODE',
+        'PLUGIN_SIZE',
+        'PLUGIN_OPEN',
+        'PLUGIN_FD_IDENTITY',
+        'PLUGIN_HASH',
+        'PLUGIN_STABILITY',
+        'ATTEMPT_DURABILITY',
+        'PRE_CHILD_IDENTITY',
+        'SOCKET_GUARD',
+        'CLIENT_LAUNCH',
+        'CLIENT_READ',
+        'CLIENT_EXIT',
+        'METADATA_JSON',
+        'METADATA_SCHEMA',
+        'METADATA_SCHEMA_VERSION',
+        'METADATA_VENDOR',
+        'METADATA_VERSION',
+        'METADATA_DESCRIPTION',
+        'METADATA_URL',
+        'POST_CHILD_IDENTITY',
+        'PROOF_DURABILITY',
+        'FINAL_DEADLINE',
+        'RECEIPT_DURABILITY',
+        'OUTPUT',
+        'COMPLETE',
+    )
+)
+DIAGNOSTIC_CATEGORIES = frozenset(
+    (
+        'PREDICATE_REFUSED',
+        'IO_FAILED',
+        'CLIENT_NONZERO',
+        'CLIENT_TIMEOUT',
+        'OUTPUT_CAP',
+        'STDERR_PRESENT',
+        'DECODE_REFUSED',
+        'UNEXPECTED',
+    )
+)
 PLUGIN = Path('/Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose')
 SEMANTIC_VERSION = '2.34.0-desktop.1'
 # Finite, explicit metadata spellings; no suffix stripping/SemVer range/fallback.
@@ -147,8 +205,7 @@ OVERLAY = b'''services:
 '''
 REQUIRED = b'ORDER=first\nKEEP=preserved\nEMPTY_FROM_FILE=\nNUM_FROM_FILE=0042\nBOOL_FROM_FILE=false\n'
 OVERRIDE = b'ORDER=second\nEXTRA=override\n'
-FIXTURES = {'base.yaml': BASE, 'overlay.yaml': OVERLAY,
-            'required.env': REQUIRED, 'override.env': OVERRIDE}
+FIXTURES = {'base.yaml': BASE, 'overlay.yaml': OVERLAY, 'required.env': REQUIRED, 'override.env': OVERRIDE}
 
 
 class Refused(Exception):
@@ -191,10 +248,13 @@ class Diagnostic:
             raise
 
     def receipt(self, success=False):
-        return {'mode': DIAGNOSTIC_MODE, 'boundary': 'NO_ACTIVATION',
-                'outcome': 'PROVENANCE' if success else 'REFUSED',
-                'checkpoint': 'COMPLETE' if success else self.checkpoint,
-                'category': 'NONE' if success else (self.category or 'UNEXPECTED')}
+        return {
+            'mode': DIAGNOSTIC_MODE,
+            'boundary': 'NO_ACTIVATION',
+            'outcome': 'PROVENANCE' if success else 'REFUSED',
+            'checkpoint': 'COMPLETE' if success else self.checkpoint,
+            'category': 'NONE' if success else (self.category or 'UNEXPECTED'),
+        }
 
 
 class SchemaDiagnostic(Diagnostic):
@@ -203,31 +263,59 @@ class SchemaDiagnostic(Diagnostic):
     def receipt(self, success=False):
         # Failure only: successful schema receipt is built from bounded public keys.
         need(not success)
-        return {'code': 'REFUSED', 'mode': SCHEMA_MODE, 'boundary': 'NO_ACTIVATION',
-                'checkpoint': self.checkpoint, 'category': self.category or 'UNEXPECTED'}
+        return {
+            'code': 'REFUSED',
+            'mode': SCHEMA_MODE,
+            'boundary': 'NO_ACTIVATION',
+            'checkpoint': self.checkpoint,
+            'category': self.category or 'UNEXPECTED',
+        }
 
 
 class RenderDiagnostic(Diagnostic):
-    gates = DIAGNOSTIC_GATES | frozenset((
-        'ACCEPTED_PROOF_PIN', 'ACCEPTED_PROOF_READ', 'INITIAL_IDENTITY',
-        'FIXTURE_DURABILITY', 'ACCEPTED_PROOF_DURABILITY',
-        'FIRST_IDENTITY', 'FIRST_SOCKET', 'FIRST_RENDER',
-        'FIRST_CLIENT_LAUNCH', 'FIRST_CLIENT_READ', 'FIRST_CLIENT_EXIT',
-        'FIRST_JSON', 'FIRST_ORACLE', 'FIRST_DURABILITY', 'NORMALIZED_DURABILITY',
-        'SECOND_IDENTITY', 'SECOND_SOCKET', 'SECOND_RENDER',
-        'SECOND_CLIENT_LAUNCH', 'SECOND_CLIENT_READ', 'SECOND_CLIENT_EXIT',
-        'SECOND_JSON', 'SECOND_EQUALITY', 'FINAL_IDENTITY', 'SECOND_DURABILITY'))
+    gates = DIAGNOSTIC_GATES | frozenset(
+        (
+            'ACCEPTED_PROOF_PIN',
+            'ACCEPTED_PROOF_READ',
+            'INITIAL_IDENTITY',
+            'FIXTURE_DURABILITY',
+            'ACCEPTED_PROOF_DURABILITY',
+            'FIRST_IDENTITY',
+            'FIRST_SOCKET',
+            'FIRST_RENDER',
+            'FIRST_CLIENT_LAUNCH',
+            'FIRST_CLIENT_READ',
+            'FIRST_CLIENT_EXIT',
+            'FIRST_JSON',
+            'FIRST_ORACLE',
+            'FIRST_DURABILITY',
+            'NORMALIZED_DURABILITY',
+            'SECOND_IDENTITY',
+            'SECOND_SOCKET',
+            'SECOND_RENDER',
+            'SECOND_CLIENT_LAUNCH',
+            'SECOND_CLIENT_READ',
+            'SECOND_CLIENT_EXIT',
+            'SECOND_JSON',
+            'SECOND_EQUALITY',
+            'FINAL_IDENTITY',
+            'SECOND_DURABILITY',
+        )
+    )
 
     def __init__(self):
         super().__init__()
         self.oracle = None
 
     def receipt(self, success=False):
-        return {'mode': RENDER_MODE, 'boundary': 'NO_ACTIVATION',
-                'outcome': 'PASS' if success else 'REFUSED',
-                'checkpoint': 'COMPLETE' if success else self.checkpoint,
-                'category': 'NONE' if success else (self.category or 'UNEXPECTED'),
-                'oracle': None if success else self.oracle}
+        return {
+            'mode': RENDER_MODE,
+            'boundary': 'NO_ACTIVATION',
+            'outcome': 'PASS' if success else 'REFUSED',
+            'checkpoint': 'COMPLETE' if success else self.checkpoint,
+            'category': 'NONE' if success else (self.category or 'UNEXPECTED'),
+            'oracle': None if success else self.oracle,
+        }
 
 
 class RenderPhase:
@@ -246,8 +334,9 @@ def need(condition):
 
 
 def canonical(value):
-    return (json.dumps(value, ensure_ascii=False, sort_keys=True,
-                       separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+    return (
+        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False) + '\n'
+    ).encode('utf-8')
 
 
 def dollar_escape(value):
@@ -276,8 +365,7 @@ def parse_model(raw):
     def invalid_constant(_):
         raise Refused()
 
-    value = json.loads(raw.decode('utf-8'), object_pairs_hook=pairs,
-                       parse_constant=invalid_constant)
+    value = json.loads(raw.decode('utf-8'), object_pairs_hook=pairs, parse_constant=invalid_constant)
     budget = [4096]
 
     def walk(item, depth):
@@ -295,6 +383,7 @@ def parse_model(raw):
             item.encode('utf-8')
         else:
             need(item is None or type(item) in (bool, int))
+
     walk(value, 0)
     need(type(value) is dict)
     return value
@@ -306,31 +395,59 @@ def expected_model():
     # A second config parse consumes those pairs and emits the same pairs.
     return {
         'name': PROJECT,
-        'services': {'probe': {
-            'image': 'busybox:1.36.1',
-            'command': ['echo', '$$literal', '$$$$pair', '$${INERT_LITERAL}'],
-            'entrypoint': None,  # ServiceConfig JSON tag has no omitempty.
-            'read_only': True, 'restart': 'no',
-            'tmpfs': ['/tmp/replaced:rw,mode=0700'],
-            'environment': {
-                'ORDER': 'second', 'KEEP': 'preserved', 'EMPTY_FROM_FILE': '',
-                'NUM_FROM_FILE': '0042', 'BOOL_FROM_FILE': 'false',
-                'EXTRA': 'override', 'EMPTY': '', 'NUMERIC': '007',
-                'BOOLEAN': 'false', 'INTERPOLATED': 'public-marker',
-                'DOLLAR': '$$literal', 'PAIR': '$$$$pair',
-                'BRACED': '$${INERT_LITERAL}', 'UNICODE': 'public-café'},
-            'labels': {'public.literal': '$${INERT_LITERAL}'},
-            'ports': [{'target': 8080, 'published': '18080',
-                       'host_ip': '127.0.0.1', 'protocol': 'tcp', 'mode': 'ingress'}],
-            'volumes': [{'type': 'volume', 'source': 'probe_data',
-                         'target': '/public-data', 'read_only': True,
-                         'volume': {'nocopy': True}}],
-            'networks': {'probe_net': None}}},
+        'services': {
+            'probe': {
+                'image': 'busybox:1.36.1',
+                'command': ['echo', '$$literal', '$$$$pair', '$${INERT_LITERAL}'],
+                'entrypoint': None,  # ServiceConfig JSON tag has no omitempty.
+                'read_only': True,
+                'restart': 'no',
+                'tmpfs': ['/tmp/replaced:rw,mode=0700'],
+                'environment': {
+                    'ORDER': 'second',
+                    'KEEP': 'preserved',
+                    'EMPTY_FROM_FILE': '',
+                    'NUM_FROM_FILE': '0042',
+                    'BOOL_FROM_FILE': 'false',
+                    'EXTRA': 'override',
+                    'EMPTY': '',
+                    'NUMERIC': '007',
+                    'BOOLEAN': 'false',
+                    'INTERPOLATED': 'public-marker',
+                    'DOLLAR': '$$literal',
+                    'PAIR': '$$$$pair',
+                    'BRACED': '$${INERT_LITERAL}',
+                    'UNICODE': 'public-café',
+                },
+                'labels': {'public.literal': '$${INERT_LITERAL}'},
+                'ports': [
+                    {
+                        'target': 8080,
+                        'published': '18080',
+                        'host_ip': '127.0.0.1',
+                        'protocol': 'tcp',
+                        'mode': 'ingress',
+                    }
+                ],
+                'volumes': [
+                    {
+                        'type': 'volume',
+                        'source': 'probe_data',
+                        'target': '/public-data',
+                        'read_only': True,
+                        'volume': {'nocopy': True},
+                    }
+                ],
+                'networks': {'probe_net': None},
+            }
+        },
         'volumes': {'probe_data': {'name': PROJECT + '_probe_data'}},
         # compose-go v2.4.9 NetworkConfig.Ipam is a non-pointer IPAMConfig.
         # Go1.23.6 encoding/json.isEmptyValue does NOT omit zero structs.
-        'networks': {'probe_net': {'name': PROJECT + '_probe_net',
-                                  'driver': 'bridge', 'internal': True, 'ipam': {}}}}
+        'networks': {
+            'probe_net': {'name': PROJECT + '_probe_net', 'driver': 'bridge', 'internal': True, 'ipam': {}}
+        },
+    }
 
 
 def assert_oracle(model):
@@ -347,9 +464,13 @@ def oracle_difference(actual):
 
     def note(path, kind, left, right, extras=0, missing=False):
         need(0 <= extras <= 4096)
-        return {'path': path, 'kind': kind, 'expected_type': type_name(left),
-                'actual_type': 'MISSING' if missing else type_name(right),
-                'extra_count': extras}
+        return {
+            'path': path,
+            'kind': kind,
+            'expected_type': type_name(left),
+            'actual_type': 'MISSING' if missing else type_name(right),
+            'extra_count': extras,
+        }
 
     def walk(left, right, path):
         if type(left) is not type(right):
@@ -360,17 +481,24 @@ def oracle_difference(actual):
             if extras:
                 result = note(path, 'EXTRAS', left, right, extras)
                 if path == '/networks/probe_net':
-                    known = [{'field': label, 'type': type_name(right[key])}
-                             for key, label in PUBLIC_NETWORK_FIELDS if key in extra_keys]
-                    result['network_extras'] = {
-                        'known': known, 'unknown_count': extras - len(known)}
+                    known = [
+                        {'field': label, 'type': type_name(right[key])}
+                        for key, label in PUBLIC_NETWORK_FIELDS
+                        if key in extra_keys
+                    ]
+                    result['network_extras'] = {'known': known, 'unknown_count': extras - len(known)}
                 elif path == '/services/probe':
-                    known = [{'field': label, 'type': type_name(right[key])}
-                             for key, label in PUBLIC_SERVICE_FIELDS if key in extra_keys]
+                    known = [
+                        {'field': label, 'type': type_name(right[key])}
+                        for key, label in PUBLIC_SERVICE_FIELDS
+                        if key in extra_keys
+                    ]
                     # Bound receipt even if every public field is unexpectedly present.
-                    result['service_extras'] = {'known': known[:8],
+                    result['service_extras'] = {
+                        'known': known[:8],
                         'known_omitted_count': max(0, len(known) - 8),
-                        'unknown_count': extras - len(known)}
+                        'unknown_count': extras - len(known),
+                    }
                 return result
             for key in sorted(left):
                 child_path = path + '/' + key
@@ -389,25 +517,42 @@ def oracle_difference(actual):
         elif canonical(left) != canonical(right):
             return note(path, 'VALUE', left, right)
         return None
+
     return walk(expected, actual, '')
 
 
 def stamp(info):
-    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
-            info.st_uid, info.st_gid, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return (
+        info.st_dev,
+        info.st_ino,
+        info.st_mode,
+        info.st_nlink,
+        info.st_uid,
+        info.st_gid,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+    )
 
 
 def read_own(path):
     before = path.lstat()
-    need(stat.S_ISREG(before.st_mode) and before.st_nlink == 1
-         and before.st_size <= FILE_CAP and before.st_uid == os.getuid())
+    need(
+        stat.S_ISREG(before.st_mode)
+        and before.st_nlink == 1
+        and before.st_size <= FILE_CAP
+        and before.st_uid == os.getuid()
+    )
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     try:
         need(stamp(os.fstat(fd)) == stamp(before))
         with os.fdopen(fd, 'rb', closefd=False) as handle:
             raw = handle.read(FILE_CAP + 1)
-        need(len(raw) <= FILE_CAP and stamp(os.fstat(fd)) == stamp(before)
-             and stamp(path.lstat()) == stamp(before))
+        need(
+            len(raw) <= FILE_CAP
+            and stamp(os.fstat(fd)) == stamp(before)
+            and stamp(path.lstat()) == stamp(before)
+        )
         return raw
     finally:
         os.close(fd)
@@ -434,12 +579,25 @@ class Packet:
         fsync_dir(root)
 
     def write(self, name, raw):
-        need(type(raw) is bytes and len(raw) <= FILE_CAP
-             and self.bytes + len(raw) <= PACKET_CAP)
-        need(name in {'base.yaml', 'overlay.yaml', 'required.env', 'override.env',
-                      'attempt.json', 'normalized.json', 'first.json', 'second.json',
-                      'receipt.json', 'qualify_compose_render.py',
-                      'test_qualify_compose_render.py', 'client/config.json', 'provenance.json'})
+        need(type(raw) is bytes and len(raw) <= FILE_CAP and self.bytes + len(raw) <= PACKET_CAP)
+        need(
+            name
+            in {
+                'base.yaml',
+                'overlay.yaml',
+                'required.env',
+                'override.env',
+                'attempt.json',
+                'normalized.json',
+                'first.json',
+                'second.json',
+                'receipt.json',
+                'qualify_compose_render.py',
+                'test_qualify_compose_render.py',
+                'client/config.json',
+                'provenance.json',
+            }
+        )
         path = self.root / name
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
@@ -454,8 +612,7 @@ class Packet:
 
 
 def pin_valid(pin):
-    return (type(pin) is str and len(pin) == 64
-            and all(char in '0123456789abcdef' for char in pin))
+    return type(pin) is str and len(pin) == 64 and all(char in '0123456789abcdef' for char in pin)
 
 
 def sources(source_pin, test_pin):
@@ -475,8 +632,12 @@ def plugin_identity(deadline, diagnostic=None):
     checked('PLUGIN_CANONICAL', lambda: need(PLUGIN.resolve(strict=True) == PLUGIN))
     before = checked('PLUGIN_STAT', lambda: PLUGIN.lstat())
     checked('PLUGIN_TYPE', lambda: need(stat.S_ISREG(before.st_mode) and before.st_nlink >= 1))
-    checked('PLUGIN_OWNER_MODE', lambda: need(before.st_uid in (0, os.getuid())
-            and before.st_mode & 0o111 and not before.st_mode & 0o6022))
+    checked(
+        'PLUGIN_OWNER_MODE',
+        lambda: need(
+            before.st_uid in (0, os.getuid()) and before.st_mode & 0o111 and not before.st_mode & 0o6022
+        ),
+    )
     checked('PLUGIN_SIZE', lambda: need(0 < before.st_size <= BINARY_CAP))
     fd = checked('PLUGIN_OPEN', lambda: os.open(PLUGIN, os.O_RDONLY | os.O_NOFOLLOW))
     try:
@@ -498,8 +659,10 @@ def plugin_identity(deadline, diagnostic=None):
             return digest.hexdigest()
 
         digest = checked('PLUGIN_HASH', hash_file)
-        checked('PLUGIN_STABILITY', lambda: need(stamp(os.fstat(fd)) == stamp(before)
-                and stamp(PLUGIN.lstat()) == stamp(before)))
+        checked(
+            'PLUGIN_STABILITY',
+            lambda: need(stamp(os.fstat(fd)) == stamp(before) and stamp(PLUGIN.lstat()) == stamp(before)),
+        )
         return {'path': str(PLUGIN), 'stat': list(stamp(before)), 'sha256': digest}
     finally:
         os.close(fd)
@@ -512,18 +675,23 @@ def metadata_schema(value):
 
 
 def metadata_url(value):
-    return ('URL' not in value or (type(value['URL']) is str
-            and value['URL'] == 'https://github.com/docker/compose'))
+    return 'URL' not in value or (
+        type(value['URL']) is str and value['URL'] == 'https://github.com/docker/compose'
+    )
 
 
 def metadata_model(raw):
     need(type(raw) is bytes and len(raw) <= METADATA_CAP)
     value = parse_model(raw)
     need(metadata_schema(value))
-    need(value['SchemaVersion'] == '0.1.0' and value['Vendor'] == 'Docker Inc.'
-         and type(value['Version']) is str and value['Version'] in METADATA_VERSIONS
-         and value['ShortDescription'] == 'Docker Compose'
-         and metadata_url(value))
+    need(
+        value['SchemaVersion'] == '0.1.0'
+        and value['Vendor'] == 'Docker Inc.'
+        and type(value['Version']) is str
+        and value['Version'] in METADATA_VERSIONS
+        and value['ShortDescription'] == 'Docker Compose'
+        and metadata_url(value)
+    )
     return value
 
 
@@ -539,22 +707,40 @@ def observe_plugin(root, source_pin, test_pin):
         identity = plugin_identity(deadline)
         env = child_env(root)
         argv = [str(PLUGIN), 'docker-cli-plugin-metadata']
-        packet.write('attempt.json', canonical({
-            'kind': 'public-compose-plugin-observation-v1',
-            'source_sha256': source_pin, 'test_sha256': test_pin,
-            'plugin': identity, 'command': argv, 'environment': env,
-            'shared_seconds': OBSERVATION_SECONDS, 'client_seconds': CLIENT_SECONDS,
-            'output_cap': METADATA_CAP, 'caller_timeout_ms_required': 15000}))
-        need(plugin_identity(deadline) == identity
-             and not (root / 'no-engine.sock').exists())
-        metadata = metadata_model(bounded_client(argv, env, str(root), deadline,
-                                                output_cap=METADATA_CAP))
+        packet.write(
+            'attempt.json',
+            canonical(
+                {
+                    'kind': 'public-compose-plugin-observation-v1',
+                    'source_sha256': source_pin,
+                    'test_sha256': test_pin,
+                    'plugin': identity,
+                    'command': argv,
+                    'environment': env,
+                    'shared_seconds': OBSERVATION_SECONDS,
+                    'client_seconds': CLIENT_SECONDS,
+                    'output_cap': METADATA_CAP,
+                    'caller_timeout_ms_required': 15000,
+                }
+            ),
+        )
+        need(plugin_identity(deadline) == identity and not (root / 'no-engine.sock').exists())
+        metadata = metadata_model(bounded_client(argv, env, str(root), deadline, output_cap=METADATA_CAP))
         need(plugin_identity(deadline) == identity)
-        packet.write('provenance.json', canonical({
-            'code': 'PLUGIN_PROVENANCE', 'source_sha256': source_pin,
-            'test_sha256': test_pin, 'plugin': identity, 'metadata': metadata,
-            'semantic_version': SEMANTIC_VERSION,
-            'historical514_binary_identity': 'NOT_ESTABLISHED'}))
+        packet.write(
+            'provenance.json',
+            canonical(
+                {
+                    'code': 'PLUGIN_PROVENANCE',
+                    'source_sha256': source_pin,
+                    'test_sha256': test_pin,
+                    'plugin': identity,
+                    'metadata': metadata,
+                    'semantic_version': SEMANTIC_VERSION,
+                    'historical514_binary_identity': 'NOT_ESTABLISHED',
+                }
+            ),
+        )
         need(time.monotonic() < deadline)
         packet.write('receipt.json', b'{"code":"PROVENANCE"}\n')
         return 'PROVENANCE'
@@ -572,43 +758,79 @@ def diagnose_plugin(root, source_pin, test_pin, diagnostic):
     source_bytes, test_bytes = diagnostic.check('SOURCE_PINS', lambda: sources(source_pin, test_pin))
     packet = diagnostic.check('ROOT_PREPARE', lambda: Packet(root))
     try:
+
         def write_sources():
             packet.write('qualify_compose_render.py', source_bytes)
             packet.write('test_qualify_compose_render.py', test_bytes)
+
         diagnostic.check('SOURCE_DURABILITY', write_sources)
         diagnostic.check('CLIENT_CONFIG_DURABILITY', lambda: packet.write('client/config.json', b'{}\n'))
         identity = diagnostic.check('PLUGIN_CANONICAL', lambda: plugin_identity(deadline, diagnostic))
         env = child_env(root)
         argv = [str(PLUGIN), 'docker-cli-plugin-metadata']
-        diagnostic.check('ATTEMPT_DURABILITY', lambda: packet.write('attempt.json', canonical({
-            'kind': DIAGNOSTIC_MODE, 'source_sha256': source_pin, 'test_sha256': test_pin,
-            'producer_root': str(root), 'plugin': identity, 'command': argv,
-            'environment': env, 'shared_seconds': OBSERVATION_SECONDS,
-            'client_seconds': CLIENT_SECONDS, 'output_cap': METADATA_CAP,
-            'caller_timeout_ms_required': 15000})))
+        diagnostic.check(
+            'ATTEMPT_DURABILITY',
+            lambda: packet.write(
+                'attempt.json',
+                canonical(
+                    {
+                        'kind': DIAGNOSTIC_MODE,
+                        'source_sha256': source_pin,
+                        'test_sha256': test_pin,
+                        'producer_root': str(root),
+                        'plugin': identity,
+                        'command': argv,
+                        'environment': env,
+                        'shared_seconds': OBSERVATION_SECONDS,
+                        'client_seconds': CLIENT_SECONDS,
+                        'output_cap': METADATA_CAP,
+                        'caller_timeout_ms_required': 15000,
+                    }
+                ),
+            ),
+        )
         diagnostic.check('PRE_CHILD_IDENTITY', lambda: need(plugin_identity(deadline) == identity))
         diagnostic.check('SOCKET_GUARD', lambda: need(not (root / 'no-engine.sock').exists()))
-        raw = bounded_client(argv, env, str(root), deadline, output_cap=METADATA_CAP,
-                             diagnostic=diagnostic)
-        metadata = diagnostic.check('METADATA_JSON', lambda: parse_model(raw),
-                                    predicate_category='DECODE_REFUSED')
+        raw = bounded_client(argv, env, str(root), deadline, output_cap=METADATA_CAP, diagnostic=diagnostic)
+        metadata = diagnostic.check(
+            'METADATA_JSON', lambda: parse_model(raw), predicate_category='DECODE_REFUSED'
+        )
         diagnostic.check('METADATA_SCHEMA', lambda: need(metadata_schema(metadata)))
         diagnostic.check('METADATA_SCHEMA_VERSION', lambda: need(metadata['SchemaVersion'] == '0.1.0'))
         diagnostic.check('METADATA_VENDOR', lambda: need(metadata['Vendor'] == 'Docker Inc.'))
-        diagnostic.check('METADATA_VERSION', lambda: need(type(metadata['Version']) is str
-                         and metadata['Version'] in METADATA_VERSIONS))
-        diagnostic.check('METADATA_DESCRIPTION', lambda: need(metadata['ShortDescription'] == 'Docker Compose'))
+        diagnostic.check(
+            'METADATA_VERSION',
+            lambda: need(type(metadata['Version']) is str and metadata['Version'] in METADATA_VERSIONS),
+        )
+        diagnostic.check(
+            'METADATA_DESCRIPTION', lambda: need(metadata['ShortDescription'] == 'Docker Compose')
+        )
         diagnostic.check('METADATA_URL', lambda: need(metadata_url(metadata)))
         diagnostic.check('POST_CHILD_IDENTITY', lambda: need(plugin_identity(deadline) == identity))
-        diagnostic.check('PROOF_DURABILITY', lambda: packet.write('provenance.json', canonical({
-            'code': 'PLUGIN_PROVENANCE', 'source_sha256': source_pin,
-            'test_sha256': test_pin, 'plugin': identity, 'metadata': metadata,
-            'semantic_version': SEMANTIC_VERSION,
-            'historical514_binary_identity': 'NOT_ESTABLISHED',
-            'producer_mode': DIAGNOSTIC_MODE, 'producer_root': str(root)})))
+        diagnostic.check(
+            'PROOF_DURABILITY',
+            lambda: packet.write(
+                'provenance.json',
+                canonical(
+                    {
+                        'code': 'PLUGIN_PROVENANCE',
+                        'source_sha256': source_pin,
+                        'test_sha256': test_pin,
+                        'plugin': identity,
+                        'metadata': metadata,
+                        'semantic_version': SEMANTIC_VERSION,
+                        'historical514_binary_identity': 'NOT_ESTABLISHED',
+                        'producer_mode': DIAGNOSTIC_MODE,
+                        'producer_root': str(root),
+                    }
+                ),
+            ),
+        )
         diagnostic.check('FINAL_DEADLINE', lambda: need(time.monotonic() < deadline))
-        diagnostic.check('RECEIPT_DURABILITY', lambda: packet.write(
-            'receipt.json', canonical(diagnostic.receipt(success=True))))
+        diagnostic.check(
+            'RECEIPT_DURABILITY',
+            lambda: packet.write('receipt.json', canonical(diagnostic.receipt(success=True))),
+        )
         return diagnostic.receipt(success=True)
     except BaseException:
         # Only a successfully created OWN Packet object may receive a failure
@@ -622,8 +844,12 @@ def diagnose_plugin(root, source_pin, test_pin, diagnostic):
 
 def schema_keys(metadata):
     need(type(metadata) is dict and len(metadata) <= 16)
-    need(all(type(key) is str and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}', key,
-                                             flags=re.ASCII) for key in metadata))
+    need(
+        all(
+            type(key) is str and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}', key, flags=re.ASCII)
+            for key in metadata
+        )
+    )
 
 
 def public_schema(metadata):
@@ -631,12 +857,19 @@ def public_schema(metadata):
     # hashed or saved. Missing known names are absence, not a value assertion.
     schema_keys(metadata)
     need(all(type(value) in SCHEMA_TYPES for value in metadata.values()))
-    fields = [{'field': identifier, 'type': SCHEMA_TYPES[type(metadata[name])]}
-              for name, identifier in sorted(PUBLIC_SCHEMA_FIELDS, key=lambda item: item[1])
-              if name in metadata]
-    receipt = {'code': 'SCHEMA', 'mode': SCHEMA_MODE, 'outcome': 'SCHEMA',
-               'boundary': 'NO_ACTIVATION', 'fields': fields,
-               'unknown_key_count': len(metadata) - len(fields)}
+    fields = [
+        {'field': identifier, 'type': SCHEMA_TYPES[type(metadata[name])]}
+        for name, identifier in sorted(PUBLIC_SCHEMA_FIELDS, key=lambda item: item[1])
+        if name in metadata
+    ]
+    receipt = {
+        'code': 'SCHEMA',
+        'mode': SCHEMA_MODE,
+        'outcome': 'SCHEMA',
+        'boundary': 'NO_ACTIVATION',
+        'fields': fields,
+        'unknown_key_count': len(metadata) - len(fields),
+    }
     need(len(canonical(receipt)) <= 2048)
     return receipt
 
@@ -647,26 +880,42 @@ def observe_public_schema(root, source_pin, test_pin, diagnostic):
     source_bytes, test_bytes = diagnostic.check('SOURCE_PINS', lambda: sources(source_pin, test_pin))
     packet = diagnostic.check('ROOT_PREPARE', lambda: Packet(root))
     try:
+
         def write_sources():
             packet.write('qualify_compose_render.py', source_bytes)
             packet.write('test_qualify_compose_render.py', test_bytes)
+
         diagnostic.check('SOURCE_DURABILITY', write_sources)
         diagnostic.check('CLIENT_CONFIG_DURABILITY', lambda: packet.write('client/config.json', b'{}\n'))
         identity = diagnostic.check('PLUGIN_CANONICAL', lambda: plugin_identity(deadline, diagnostic))
         env = child_env(root)
         argv = [str(PLUGIN), 'docker-cli-plugin-metadata']
-        diagnostic.check('ATTEMPT_DURABILITY', lambda: packet.write('attempt.json', canonical({
-            'kind': SCHEMA_MODE, 'source_sha256': source_pin, 'test_sha256': test_pin,
-            'producer_root': str(root), 'plugin': identity, 'command': argv,
-            'shared_seconds': OBSERVATION_SECONDS,
-            'client_seconds': CLIENT_SECONDS, 'output_cap': METADATA_CAP,
-            'caller_timeout_ms_required': 15000})))
+        diagnostic.check(
+            'ATTEMPT_DURABILITY',
+            lambda: packet.write(
+                'attempt.json',
+                canonical(
+                    {
+                        'kind': SCHEMA_MODE,
+                        'source_sha256': source_pin,
+                        'test_sha256': test_pin,
+                        'producer_root': str(root),
+                        'plugin': identity,
+                        'command': argv,
+                        'shared_seconds': OBSERVATION_SECONDS,
+                        'client_seconds': CLIENT_SECONDS,
+                        'output_cap': METADATA_CAP,
+                        'caller_timeout_ms_required': 15000,
+                    }
+                ),
+            ),
+        )
         diagnostic.check('PRE_CHILD_IDENTITY', lambda: need(plugin_identity(deadline) == identity))
         diagnostic.check('SOCKET_GUARD', lambda: need(not (root / 'no-engine.sock').exists()))
-        raw = bounded_client(argv, env, str(root), deadline, output_cap=METADATA_CAP,
-                             diagnostic=diagnostic)
-        metadata = diagnostic.check('METADATA_JSON', lambda: parse_model(raw),
-                                    predicate_category='DECODE_REFUSED')
+        raw = bounded_client(argv, env, str(root), deadline, output_cap=METADATA_CAP, diagnostic=diagnostic)
+        metadata = diagnostic.check(
+            'METADATA_JSON', lambda: parse_model(raw), predicate_category='DECODE_REFUSED'
+        )
         diagnostic.check('SCHEMA_KEYS', lambda: schema_keys(metadata))
         receipt = diagnostic.check('SCHEMA_TYPES', lambda: public_schema(metadata))
         diagnostic.check('POST_CHILD_IDENTITY', lambda: need(plugin_identity(deadline) == identity))
@@ -688,42 +937,74 @@ def read_provenance(pin, source_pin, test_pin):
     raw = read_own(DIAGNOSTIC_PACKET / 'provenance.json')
     need(hashlib.sha256(raw).hexdigest() == pin)
     value = parse_model(raw)
-    need(set(value) == {'code', 'source_sha256', 'test_sha256', 'plugin', 'metadata',
-                       'semantic_version', 'historical514_binary_identity',
-                       'producer_mode', 'producer_root'})
-    need(value['producer_mode'] == DIAGNOSTIC_MODE
-         and value['producer_root'] == str(DIAGNOSTIC_PACKET))
-    need(value['code'] == 'PLUGIN_PROVENANCE' and value['source_sha256'] == source_pin
-         and value['test_sha256'] == test_pin
-         and value['semantic_version'] == SEMANTIC_VERSION
-         and value['historical514_binary_identity'] == 'NOT_ESTABLISHED')
+    need(
+        set(value)
+        == {
+            'code',
+            'source_sha256',
+            'test_sha256',
+            'plugin',
+            'metadata',
+            'semantic_version',
+            'historical514_binary_identity',
+            'producer_mode',
+            'producer_root',
+        }
+    )
+    need(value['producer_mode'] == DIAGNOSTIC_MODE and value['producer_root'] == str(DIAGNOSTIC_PACKET))
+    need(
+        value['code'] == 'PLUGIN_PROVENANCE'
+        and value['source_sha256'] == source_pin
+        and value['test_sha256'] == test_pin
+        and value['semantic_version'] == SEMANTIC_VERSION
+        and value['historical514_binary_identity'] == 'NOT_ESTABLISHED'
+    )
     metadata_model(canonical(value['metadata']))
     identity = value['plugin']
-    need(type(identity) is dict and set(identity) == {'path', 'stat', 'sha256'}
-         and identity['path'] == str(PLUGIN) and pin_valid(identity['sha256'])
-         and type(identity['stat']) is list and len(identity['stat']) == 9
-         and all(type(item) is int for item in identity['stat']))
+    need(
+        type(identity) is dict
+        and set(identity) == {'path', 'stat', 'sha256'}
+        and identity['path'] == str(PLUGIN)
+        and pin_valid(identity['sha256'])
+        and type(identity['stat']) is list
+        and len(identity['stat']) == 9
+        and all(type(item) is int for item in identity['stat'])
+    )
     return value
 
 
 def child_env(root):
     # NEVER copy ambient os.environ, credentials, proxy, context or interpolation.
-    return {'PATH': PUBLIC_PATH, 'HOME': str(root / 'home'),
-            'XDG_CONFIG_HOME': str(root / 'xdg'),
-            'DOCKER_CONFIG': str(root / 'client'),
-            'DOCKER_HOST': 'unix://' + str(root / 'no-engine.sock'),
-            'DOCKER_CONTEXT': '', 'COMPOSE_DISABLE_ENV_FILE': '1',
-            'INERT_PUBLIC': 'public-marker', 'INERT_LITERAL': 'ambient-poison',
-            'LC_ALL': 'C', 'LANG': 'C'}
+    return {
+        'PATH': PUBLIC_PATH,
+        'HOME': str(root / 'home'),
+        'XDG_CONFIG_HOME': str(root / 'xdg'),
+        'DOCKER_CONFIG': str(root / 'client'),
+        'DOCKER_HOST': 'unix://' + str(root / 'no-engine.sock'),
+        'DOCKER_CONTEXT': '',
+        'COMPOSE_DISABLE_ENV_FILE': '1',
+        'INERT_PUBLIC': 'public-marker',
+        'INERT_LITERAL': 'ambient-poison',
+        'LC_ALL': 'C',
+        'LANG': 'C',
+    }
 
 
 def compose_argv(plugin, root, second):
     # Standalone Compose V2 entrypoint: no docker CLI/plugin search. Docker client
     # config/endpoint isolation comes from the exact child environment below.
     need(plugin == str(PLUGIN))
-    argv = [plugin, '--ansi', 'never',
-            '--project-name', PROJECT, '--project-directory', str(root),
-            '--env-file', '/dev/null']
+    argv = [
+        plugin,
+        '--ansi',
+        'never',
+        '--project-name',
+        PROJECT,
+        '--project-directory',
+        str(root),
+        '--env-file',
+        '/dev/null',
+    ]
     files = ('normalized.json',) if second else ('base.yaml', 'overlay.yaml')
     for name in files:
         argv.extend(['-f', str(root / name)])
@@ -732,6 +1013,7 @@ def compose_argv(plugin, root, second):
 
 def bounded_client(argv, env, cwd, deadline, output_cap=None, diagnostic=None):
     """Same bounded transport; optional diagnostic observes lazy phase thunks."""
+
     def checked(gate, operation):
         return operation() if diagnostic is None else diagnostic.check(gate, operation)
 
@@ -741,9 +1023,16 @@ def bounded_client(argv, env, cwd, deadline, output_cap=None, diagnostic=None):
         remaining = min(CLIENT_SECONDS, deadline - time.monotonic())
         if remaining <= 0:
             raise Classified('CLIENT_TIMEOUT')
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, cwd=cwd, env=env,
-                                start_new_session=True, close_fds=True)
+        proc = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=cwd,
+            env=env,
+            start_new_session=True,
+            close_fds=True,
+        )
         return proc, cap, min(deadline, time.monotonic() + remaining)
 
     proc, cap, stop = checked('CLIENT_LAUNCH', launch)
@@ -813,15 +1102,28 @@ def execute(root, source_pin, test_pin, provenance_pin):
         packet.write('provenance.json', canonical(provenance))
         env = child_env(root)
         commands = [compose_argv(str(PLUGIN), root, second) for second in (False, True)]
-        packet.write('attempt.json', canonical({
-            'kind': 'public-compose-two-render-v2', 'source_sha256': source_pin,
-            'test_sha256': test_pin, 'plugin': identity,
-            'provenance_sha256': provenance_pin, 'metadata': provenance['metadata'],
-            'commands': commands, 'environment': env, 'shared_seconds': SHARED_SECONDS,
-            'client_seconds': CLIENT_SECONDS, 'caller_timeout_ms_required': 45000,
-            'plugin_identity_against_prior_measurement': 'NOT_ESTABLISHED',
-            'fixture_sha256': {name: hashlib.sha256(raw).hexdigest()
-                               for name, raw in FIXTURES.items()}}))
+        packet.write(
+            'attempt.json',
+            canonical(
+                {
+                    'kind': 'public-compose-two-render-v2',
+                    'source_sha256': source_pin,
+                    'test_sha256': test_pin,
+                    'plugin': identity,
+                    'provenance_sha256': provenance_pin,
+                    'metadata': provenance['metadata'],
+                    'commands': commands,
+                    'environment': env,
+                    'shared_seconds': SHARED_SECONDS,
+                    'client_seconds': CLIENT_SECONDS,
+                    'caller_timeout_ms_required': 45000,
+                    'plugin_identity_against_prior_measurement': 'NOT_ESTABLISHED',
+                    'fixture_sha256': {
+                        name: hashlib.sha256(raw).hexdigest() for name, raw in FIXTURES.items()
+                    },
+                }
+            ),
+        )
         # No subprocess before ALL fixtures/source/provenance are durable.
         need(plugin_identity(deadline) == identity and not (root / 'no-engine.sock').exists())
         first = parse_model(bounded_client(commands[0], env, str(root), deadline))
@@ -861,55 +1163,86 @@ def diagnose_renders(root, source_pin, test_pin, proof_pin, diagnostic):
     diagnostic.check('INITIAL_IDENTITY', lambda: need(plugin_identity(deadline) == identity))
     packet = diagnostic.check('ROOT_PREPARE', lambda: Packet(root))
     try:
+
         def write_sources():
             packet.write('qualify_compose_render.py', source_bytes)
             packet.write('test_qualify_compose_render.py', test_bytes)
+
         def write_fixtures():
             for name, raw in FIXTURES.items():
                 packet.write(name, raw)
+
         diagnostic.check('SOURCE_DURABILITY', write_sources)
         diagnostic.check('FIXTURE_DURABILITY', write_fixtures)
         diagnostic.check('CLIENT_CONFIG_DURABILITY', lambda: packet.write('client/config.json', b'{}\n'))
-        diagnostic.check('ACCEPTED_PROOF_DURABILITY', lambda: packet.write('provenance.json', canonical(proof)))
+        diagnostic.check(
+            'ACCEPTED_PROOF_DURABILITY', lambda: packet.write('provenance.json', canonical(proof))
+        )
         env = child_env(root)
         commands = [compose_argv(str(PLUGIN), root, second) for second in (False, True)]
-        diagnostic.check('ATTEMPT_DURABILITY', lambda: packet.write('attempt.json', canonical({
-            'kind': RENDER_MODE, 'consumer_source_sha256': source_pin,
-            'consumer_test_sha256': test_pin, 'producer_source_sha256': ACCEPTED_PRODUCER_SOURCE,
-            'producer_test_sha256': ACCEPTED_PRODUCER_TEST, 'producer_root': str(ACCEPTED_PRODUCER_ROOT),
-            'provenance_sha256': proof_pin, 'commands': commands,
-            'shared_seconds': SHARED_SECONDS, 'client_seconds': CLIENT_SECONDS,
-            'output_cap': OUTPUT_CAP, 'caller_timeout_ms_required': 45000})))
+        diagnostic.check(
+            'ATTEMPT_DURABILITY',
+            lambda: packet.write(
+                'attempt.json',
+                canonical(
+                    {
+                        'kind': RENDER_MODE,
+                        'consumer_source_sha256': source_pin,
+                        'consumer_test_sha256': test_pin,
+                        'producer_source_sha256': ACCEPTED_PRODUCER_SOURCE,
+                        'producer_test_sha256': ACCEPTED_PRODUCER_TEST,
+                        'producer_root': str(ACCEPTED_PRODUCER_ROOT),
+                        'provenance_sha256': proof_pin,
+                        'commands': commands,
+                        'shared_seconds': SHARED_SECONDS,
+                        'client_seconds': CLIENT_SECONDS,
+                        'output_cap': OUTPUT_CAP,
+                        'caller_timeout_ms_required': 45000,
+                    }
+                ),
+            ),
+        )
         diagnostic.check('FIRST_IDENTITY', lambda: need(plugin_identity(deadline) == identity))
         diagnostic.check('FIRST_SOCKET', lambda: need(not (root / 'no-engine.sock').exists()))
-        raw = diagnostic.check('FIRST_RENDER', lambda: bounded_client(
-            commands[0], env, str(root), deadline, diagnostic=RenderPhase(diagnostic, 'FIRST_')))
+        raw = diagnostic.check(
+            'FIRST_RENDER',
+            lambda: bounded_client(
+                commands[0], env, str(root), deadline, diagnostic=RenderPhase(diagnostic, 'FIRST_')
+            ),
+        )
         first = diagnostic.check('FIRST_JSON', lambda: parse_model(raw), 'DECODE_REFUSED')
 
         def first_oracle():
             if canonical(first) != canonical(expected_model()):
                 diagnostic.oracle = oracle_difference(first)
             assert_oracle(first)  # Keep original complete independent oracle.
+
         diagnostic.check('FIRST_ORACLE', first_oracle)
         diagnostic.check('FIRST_DURABILITY', lambda: packet.write('first.json', canonical(first)))
-        diagnostic.check('NORMALIZED_DURABILITY', lambda: packet.write(
-            'normalized.json', canonical(first)))
+        diagnostic.check('NORMALIZED_DURABILITY', lambda: packet.write('normalized.json', canonical(first)))
         diagnostic.check('SECOND_IDENTITY', lambda: need(plugin_identity(deadline) == identity))
         diagnostic.check('SECOND_SOCKET', lambda: need(not (root / 'no-engine.sock').exists()))
-        raw = diagnostic.check('SECOND_RENDER', lambda: bounded_client(
-            commands[1], env, str(root), deadline, diagnostic=RenderPhase(diagnostic, 'SECOND_')))
+        raw = diagnostic.check(
+            'SECOND_RENDER',
+            lambda: bounded_client(
+                commands[1], env, str(root), deadline, diagnostic=RenderPhase(diagnostic, 'SECOND_')
+            ),
+        )
         second = diagnostic.check('SECOND_JSON', lambda: parse_model(raw), 'DECODE_REFUSED')
 
         def second_equality():
             if canonical(second) != canonical(first):
                 diagnostic.oracle = oracle_difference(second)
             need(canonical(second) == canonical(first))  # ALL fields, no normalization.
+
         diagnostic.check('SECOND_EQUALITY', second_equality)
         diagnostic.check('FINAL_IDENTITY', lambda: need(plugin_identity(deadline) == identity))
         diagnostic.check('SECOND_DURABILITY', lambda: packet.write('second.json', canonical(second)))
         diagnostic.check('FINAL_DEADLINE', lambda: need(time.monotonic() < deadline))
-        diagnostic.check('RECEIPT_DURABILITY', lambda: packet.write(
-            'receipt.json', canonical(diagnostic.receipt(success=True))))
+        diagnostic.check(
+            'RECEIPT_DURABILITY',
+            lambda: packet.write('receipt.json', canonical(diagnostic.receipt(success=True))),
+        )
         return diagnostic.receipt(success=True)
     except BaseException:
         try:
@@ -947,22 +1280,26 @@ def main(argv=None):
             diagnostic = RenderDiagnostic()
 
         def arguments():
-            need(len(args) in (5, 7) and args[1] == '--source-sha256'
-                 and args[3] == '--test-sha256')
+            need(len(args) in (5, 7) and args[1] == '--source-sha256' and args[3] == '--test-sha256')
             if render_mode:
                 need(len(args) == 7 and args[5] == '--provenance-sha256')
             elif diagnostic_mode:
                 need(len(args) == 5)
+
         diagnostic.check('ARGUMENTS', arguments)
         if render_mode:
             payload = diagnose_renders(RENDER_PACKET, args[2], args[4], args[6], diagnostic)
             need(payload == diagnostic.receipt(success=True))
         elif schema_mode:
             payload = observe_public_schema(SCHEMA_PACKET, args[2], args[4], diagnostic)
-            need(type(payload) is dict and set(payload) ==
-                 {'code', 'mode', 'outcome', 'boundary', 'fields', 'unknown_key_count'}
-                 and payload['code'] == 'SCHEMA' and payload['mode'] == SCHEMA_MODE
-                 and payload['outcome'] == 'SCHEMA' and payload['boundary'] == 'NO_ACTIVATION')
+            need(
+                type(payload) is dict
+                and set(payload) == {'code', 'mode', 'outcome', 'boundary', 'fields', 'unknown_key_count'}
+                and payload['code'] == 'SCHEMA'
+                and payload['mode'] == SCHEMA_MODE
+                and payload['outcome'] == 'SCHEMA'
+                and payload['boundary'] == 'NO_ACTIVATION'
+            )
         elif diagnostic_mode:
             payload = diagnose_plugin(DIAGNOSTIC_PACKET, args[2], args[4], diagnostic)
             need(payload == diagnostic.receipt(success=True))
@@ -971,8 +1308,11 @@ def main(argv=None):
             need(code == 'PROVENANCE')
             payload = {'code': code}
         else:
-            need(len(args) == 7 and args[0] == '--execute-public-two-renders'
-                 and args[5] == '--provenance-sha256')
+            need(
+                len(args) == 7
+                and args[0] == '--execute-public-two-renders'
+                and args[5] == '--provenance-sha256'
+            )
             code = execute(PACKET, args[2], args[4], args[6])
             need(code == 'PASS')
             payload = {'code': code}
@@ -984,6 +1324,7 @@ def main(argv=None):
         receipt = canonical(payload).decode('utf-8')
         need(sys.stdout.write(receipt) == len(receipt))
         sys.stdout.flush()
+
     try:
         # On a prior failure retain its FIRST checkpoint/category, not OUTPUT.
         if diagnostic_mode and success:

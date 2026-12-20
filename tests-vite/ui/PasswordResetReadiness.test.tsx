@@ -24,7 +24,9 @@ function mountReadiness(respond: () => Response | Promise<Response>) {
   const fetchMock = vi.fn<typeof fetch>(async () => respond());
   vi.stubGlobal('fetch', fetchMock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: 0 } } });
-  const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
 
   return {
     ...renderHook(() => usePasswordResetReadiness({ active: true, busy: false }), { wrapper }),
@@ -48,7 +50,10 @@ it.each([
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   const [input, init] = fetchMock.mock.calls[0];
-  const request = new Request(input instanceof Request ? input : new URL(input, window.location.origin), init);
+  const request = new Request(
+    input instanceof Request ? input : new URL(input, window.location.origin),
+    init,
+  );
   expect(request.url).toBe(new URL(readinessPath, window.location.origin).href);
   expect(request.method).toBe('GET');
   expect(request.body).toBeNull();
@@ -59,7 +64,12 @@ it.each([
   expect(signal).toBeInstanceOf(AbortSignal);
   expect(signal?.aborted).toBe(false);
 
-  expect(client.getQueryCache().getAll().map((query) => query.queryKey)).toStrictEqual([readinessKey]);
+  expect(
+    client
+      .getQueryCache()
+      .getAll()
+      .map((query) => query.queryKey),
+  ).toStrictEqual([readinessKey]);
   expect(client.getQueryData(readinessKey)).toStrictEqual(payload);
   expect(result.current.data).toStrictEqual(payload);
 });

@@ -17,7 +17,9 @@ from dataclasses import dataclass
 from typing import Callable
 
 # hub.docker.com is only for bounded public discovery in the API; image/DB pulls stay on existing hosts.
-HOSTS = frozenset(("registry-1.docker.io", "auth.docker.io", "production.cloudfront.docker.com", "hub.docker.com"))
+HOSTS = frozenset(
+    ("registry-1.docker.io", "auth.docker.io", "production.cloudfront.docker.com", "hub.docker.com")
+)
 MAX_CONNECTIONS = 64
 MAX_BYTES = 64 * 1024 * 1024
 PUBLIC_BLOB_BYTES = 272 * 1024 * 1024
@@ -42,10 +44,19 @@ def authority(value, policy=PRODUCTION_POLICY):
     if not isinstance(value, str) or value.count(":") != 1:
         raise ValueError("invalid CONNECT authority")
     host, port = value.split(":")
-    if (host not in policy.hosts or port != "443" or len(host) > 253 or
-            any(not label or len(label) > 63 or label.startswith("-") or label.endswith("-") or
-                any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in label)
-                for label in host.split("."))):
+    if (
+        host not in policy.hosts
+        or port != "443"
+        or len(host) > 253
+        or any(
+            not label
+            or len(label) > 63
+            or label.startswith("-")
+            or label.endswith("-")
+            or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in label)
+            for label in host.split(".")
+        )
+    ):
         raise ValueError("destination denied")
     return host
 
@@ -56,9 +67,13 @@ def addresses_for(host, lookup=socket.getaddrinfo, policy=PRODUCTION_POLICY):
     if not answers or len(answers) > 64:
         raise OSError("DNS refused")
     for family, kind, protocol, _, sockaddr in answers:
-        if (family not in (socket.AF_INET, socket.AF_INET6) or kind != socket.SOCK_STREAM or
-                not (ipaddress.ip_address(sockaddr[0]).is_global or
-                                     (host, sockaddr[0]) in policy.fixture_pairs)):
+        if (
+            family not in (socket.AF_INET, socket.AF_INET6)
+            or kind != socket.SOCK_STREAM
+            or not (
+                ipaddress.ip_address(sockaddr[0]).is_global or (host, sockaddr[0]) in policy.fixture_pairs
+            )
+        ):
             raise OSError("DNS refused")
     return answers
 
@@ -104,12 +119,26 @@ class Handler(socketserver.BaseRequestHandler):
             raw, sep, extra = header.partition(b"\r\n\r\n")
             lines = raw.split(b"\r\n")
             request = lines[0].decode("ascii").split(" ")
-            if (not sep or extra or len(header) > 8192 or len(request) != 3 or
-                    request[0] != "CONNECT" or request[2] != "HTTP/1.1" or
-                    any(line.lower() not in (b"host: " + request[1].encode("ascii"), b"connection: close", b"connection: keep-alive",
-                                             b"user-agent: go-http-client/1.1")
-                                            for line in lines[1:]) or len(lines) > 4 or
-                                        sum(line.lower().startswith(b"host:") for line in lines[1:]) != 1):
+            if (
+                not sep
+                or extra
+                or len(header) > 8192
+                or len(request) != 3
+                or request[0] != "CONNECT"
+                or request[2] != "HTTP/1.1"
+                or any(
+                    line.lower()
+                    not in (
+                        b"host: " + request[1].encode("ascii"),
+                        b"connection: close",
+                        b"connection: keep-alive",
+                        b"user-agent: go-http-client/1.1",
+                    )
+                    for line in lines[1:]
+                )
+                or len(lines) > 4
+                or sum(line.lower().startswith(b"host:") for line in lines[1:]) != 1
+            ):
                 raise ValueError("CONNECT only")
             policy = getattr(self.server, 'policy', self.default_policy)
             host = authority(request[1], policy)
@@ -139,7 +168,9 @@ class Handler(socketserver.BaseRequestHandler):
         except (OSError, UnicodeError, ValueError):
             if upstream is None:
                 try:
-                    self.request.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    self.request.sendall(
+                        b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
                 except OSError:
                     pass
         finally:
@@ -233,8 +264,11 @@ class Server(socketserver.ThreadingTCPServer):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--public-images-v2', action='store_true',
-                        help='fixed 272MiB registry/blob cap and HTTPS access to codeload.github.com')
+    parser.add_argument(
+        '--public-images-v2',
+        action='store_true',
+        help='fixed 272MiB registry/blob cap and HTTPS access to codeload.github.com',
+    )
     args = parser.parse_args(argv)
     handler = PublicImageV2Handler if args.public_images_v2 else Handler
     stop_requested = False
@@ -245,12 +279,10 @@ def main(argv=None):
         nonlocal stop_requested
         stop_requested = True
 
-    previous = {sig: signal.signal(sig, request_stop)
-                for sig in (signal.SIGTERM, signal.SIGINT)}
+    previous = {sig: signal.signal(sig, request_stop) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
         with Server(("0.0.0.0", 8080), handler) as server:
-            thread = threading.Thread(target=server.serve_forever,
-                                      kwargs={'poll_interval': 0.1}, daemon=True)
+            thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.1}, daemon=True)
             thread.start()
             while not stop_requested:
                 if not thread.is_alive():

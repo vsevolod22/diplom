@@ -8,13 +8,17 @@ const denied = () => ({ host: 'not_authorized', engineQueried: false });
 
 export function supervise(work, { processLike = process, timers = { setTimeout, clearTimeout } } = {}) {
   const controller = new AbortController();
+
   return new Promise((resolve) => {
     let settled = false,
       stopped = false,
       exitCode = 0,
       shutdownTimer;
     const finish = (result) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       settled = true;
       timers.clearTimeout(invocationTimer);
       timers.clearTimeout(shutdownTimer);
@@ -23,7 +27,10 @@ export function supervise(work, { processLike = process, timers = { setTimeout, 
       resolve({ result, exitCode: result?.host === 'blocked' ? 1 : exitCode });
     };
     const stop = (code) => {
-      if (settled || stopped) return;
+      if (settled || stopped) {
+        return;
+      }
+
       stopped = true;
       exitCode = code;
       // Register finite fallback before notifying work; no successful late publication allowed.
@@ -39,8 +46,11 @@ export function supervise(work, { processLike = process, timers = { setTimeout, 
       .then(() => work(controller.signal))
       .then(
         (result) => {
-          if (stopped) finish(result?.host === 'blocked' ? blocked() : denied());
-          else finish(result);
+          if (stopped) {
+            finish(result?.host === 'blocked' ? blocked() : denied());
+          } else {
+            finish(result);
+          }
         },
         () => {
           // A thrown supervisor work callback cannot certify child cleanup.

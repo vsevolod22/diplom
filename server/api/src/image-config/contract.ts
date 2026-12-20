@@ -22,7 +22,9 @@ export interface AuthorizedImageInput {
  * Returning bytes asserts upstream authorization, NOT local content verification.
  */
 export interface TrustedCallerPort {
-  resolveAuthorizedTarget(handle: unknown): AuthorizedImageInput | undefined | Promise<AuthorizedImageInput | undefined>;
+  resolveAuthorizedTarget(
+    handle: unknown,
+  ): AuthorizedImageInput | undefined | Promise<AuthorizedImageInput | undefined>;
 }
 
 // Unknown fields deliberately allowed, but never forwarded to the port or echoed.
@@ -35,9 +37,17 @@ export interface AnalyzeRequest {
 }
 
 export type Outcome = 'checked' | 'unsupported' | 'failed' | 'skipped';
-export type Reason = 'CHECK_DISABLED' | 'INVALID_CHECK_FLAG' | 'INVALID_RESOURCE_POLICY' |
-  'OCI_IDENTITY_REJECTED' | 'CONFIG_LIMIT_EXCEEDED' | 'INVALID_CONFIG' | 'USER_NOT_RESOLVABLE' |
-  'RULE_NOT_IMPLEMENTED' | 'SOURCE_NOT_PROVIDED' | 'SOURCE_ANALYZER_UNSUPPORTED';
+export type Reason =
+  | 'CHECK_DISABLED'
+  | 'INVALID_CHECK_FLAG'
+  | 'INVALID_RESOURCE_POLICY'
+  | 'OCI_IDENTITY_REJECTED'
+  | 'CONFIG_LIMIT_EXCEEDED'
+  | 'INVALID_CONFIG'
+  | 'USER_NOT_RESOLVABLE'
+  | 'RULE_NOT_IMPLEMENTED'
+  | 'SOURCE_NOT_PROVIDED'
+  | 'SOURCE_ANALYZER_UNSUPPORTED';
 export interface Coverage {
   outcome: Outcome;
   reason?: Reason;

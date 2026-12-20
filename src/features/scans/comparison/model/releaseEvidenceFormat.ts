@@ -41,10 +41,14 @@ const releaseEvidence = z
   })
   .superRefine(({ snapshots: { A, B }, rules: { cve, user, coverage }, outcome }, ctx) => {
     const invalid = (path: string[], message: string) => ctx.addIssue({ code: 'custom', path, message });
-    if (A.digest === B.digest) invalid(['snapshots', 'B', 'digest'], 'Expected distinct image digests');
+
+    if (A.digest === B.digest) {
+      invalid(['snapshots', 'B', 'digest'], 'Expected distinct image digests');
+    }
 
     const { cveComparable, sbomComparable, userComparable } = coverage.facts;
     const expectedCoverage = cveComparable && sbomComparable && userComparable ? 'PASS' : 'INDETERMINATE';
+
     if (coverage.outcome !== expectedCoverage) {
       invalid(['rules', 'coverage', 'outcome'], 'Coverage outcome contradicts comparability');
     }
@@ -60,6 +64,7 @@ const releaseEvidence = z
         'Comparable CVE reports require the same non-null DB digest',
       );
     }
+
     if (!cveComparable) {
       if (cve.facts !== null || cve.outcome !== 'INDETERMINATE') {
         invalid(
@@ -82,6 +87,7 @@ const releaseEvidence = z
     } else {
       const expectedUser =
         user.facts?.before === 'NONZERO_UID' && user.facts.after !== 'NONZERO_UID' ? 'FAIL' : 'PASS';
+
       if (!user.facts || user.outcome !== expectedUser) {
         invalid(['rules', 'user'], 'USER outcome contradicts the recorded classifications');
       }
@@ -93,7 +99,10 @@ const releaseEvidence = z
       : outcomes.includes('INDETERMINATE')
         ? 'INDETERMINATE'
         : 'PASS';
-    if (outcome !== expectedOutcome) invalid(['outcome'], 'Aggregate outcome contradicts rule outcomes');
+
+    if (outcome !== expectedOutcome) {
+      invalid(['outcome'], 'Aggregate outcome contradicts rule outcomes');
+    }
   });
 
 export type ReleaseEvidence = z.infer<typeof releaseEvidence>;

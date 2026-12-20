@@ -29,8 +29,13 @@ def stream(items):
 
 
 def actor(identifier=ACTOR, image=OTHER, state='exited'):
-    return {'id': identifier, 'image': image, 'state': state,
-            'name': 'retained-' + identifier[-12:], 'size': '0B (virtual 10MB)'}
+    return {
+        'id': identifier,
+        'image': image,
+        'state': state,
+        'name': 'retained-' + identifier[-12:],
+        'size': '0B (virtual 10MB)',
+    }
 
 
 def image(identifier=IMAGE, repository=TAG.rsplit(':', 1)[0], tag='local'):
@@ -38,10 +43,14 @@ def image(identifier=IMAGE, repository=TAG.rsplit(':', 1)[0], tag='local'):
 
 
 def plan(count=1):
-    return {'version': 3,
-            'images': [{'image': identifier, 'tag': tag, 'namespace': namespace}
-                       for identifier, (tag, namespace) in list(v.SNAPSHOTS.items())[:count]],
-            'source': {'path': v.RUNNER, 'sha256': v.RUNNER_SHA256}}
+    return {
+        'version': 3,
+        'images': [
+            {'image': identifier, 'tag': tag, 'namespace': namespace}
+            for identifier, (tag, namespace) in list(v.SNAPSHOTS.items())[:count]
+        ],
+        'source': {'path': v.RUNNER, 'sha256': v.RUNNER_SHA256},
+    }
 
 
 def image_rows(exact):
@@ -57,8 +66,13 @@ def argv(exact=None):
     if exact is not None:
         raw = v.canonical(exact)
         result[0] = '--remove-exact-batch-once'
-        result += [v.AUTHORIZATION, '--plan-sha256', hashlib.sha256(raw).hexdigest(),
-                   '--plan-json', raw.decode()]
+        result += [
+            v.AUTHORIZATION,
+            '--plan-sha256',
+            hashlib.sha256(raw).hexdigest(),
+            '--plan-json',
+            raw.decode(),
+        ]
     return result
 
 
@@ -99,16 +113,19 @@ class CleanupTests(unittest.TestCase):
     def runner(self, replies):
         client = FakeClient(replies)
         instances = []
+
         class Bounded:
             def __init__(self, repo, deadline):
                 self.calls = 0
                 self.deadline = deadline
                 instances.append(self)
+
             def __call__(self, args, cap):
                 if self.calls >= 8:
                     raise AssertionError('captured transport per-instance guard')
                 self.calls += 1
                 return client(args, cap)
+
         transport = types.SimpleNamespace(Refused=FakeRefused, Client=mock.Mock(side_effect=Bounded))
         runner = v.Cleanup(transport, time.monotonic() + 60)
         runner.test_transport_instances = instances
@@ -133,10 +150,17 @@ class CleanupTests(unittest.TestCase):
         return result
 
     def test_reported_scale_two_listings_no_delete_or_eligibility(self):
-        actors = [actor(format(index, '064x'), TAG if index == 0 else OTHER,
-                        tuple(sorted(v.STATES))[index % len(v.STATES)]) for index in range(18)]
-        listing = [image('sha256:' + format(index, '064x'), 'dip-api', 'v' + str(index))
-                   for index in range(24)]
+        actors = [
+            actor(
+                format(index, '064x'),
+                TAG if index == 0 else OTHER,
+                tuple(sorted(v.STATES))[index % len(v.STATES)],
+            )
+            for index in range(18)
+        ]
+        listing = [
+            image('sha256:' + format(index, '064x'), 'dip-api', 'v' + str(index)) for index in range(24)
+        ]
         listing[0] = image()
         listing[1] = image(OTHER, '<none>', '<none>')
         runner, client = self.runner([stream(actors), stream(listing)])
@@ -163,15 +187,25 @@ class CleanupTests(unittest.TestCase):
 
     def test_maximum_rows_and_byte_cap_and_no_followup_on_container_failure(self):
         self.assertEqual(len(v.containers(stream([actor(format(i, '064x')) for i in range(80)]))), 80)
-        self.assertEqual(len(v.images(stream([image('sha256:' + format(i, '064x'), 'repo', str(i))
-                                             for i in range(100)]))), 100)
-        for raw in (stream([actor(format(i, '064x')) for i in range(81)]),
-                    stream([actor(), actor()]), b'\n', b'{}', b'x' * 32769):
+        self.assertEqual(
+            len(v.images(stream([image('sha256:' + format(i, '064x'), 'repo', str(i)) for i in range(100)]))),
+            100,
+        )
+        for raw in (
+            stream([actor(format(i, '064x')) for i in range(81)]),
+            stream([actor(), actor()]),
+            b'\n',
+            b'{}',
+            b'x' * 32769,
+        ):
             runner, client = self.runner([raw])
             self.refuse(runner.inventory, 'OUTPUT_CAP' if len(raw) > 32768 else 'PREDICATE_REFUSED')
             self.assertEqual(len(client.calls), 1)
-        self.refuse(lambda: v.images(stream([image('sha256:' + format(i, '064x'), 'repo', str(i))
-                                            for i in range(101)])))
+        self.refuse(
+            lambda: v.images(
+                stream([image('sha256:' + format(i, '064x'), 'repo', str(i)) for i in range(101)])
+            )
+        )
 
     def test_malformed_json_duplicates_extra_private_fields_and_unknown_state_closed(self):
         self.refuse(lambda: v.decode(b'{"a":1,"a":2}'), 'DECODE_REFUSED')
@@ -190,17 +224,29 @@ class CleanupTests(unittest.TestCase):
         second = image(tag='also-retained')
         result = v.images(stream([image(), second]))
         self.assertEqual(result[0]['tags'], sorted([TAG.rsplit(':', 1)[0] + ':also-retained', TAG]))
-        for listing in ([image(), image()], [image(), image(OTHER)],
-                        [image(), dict(second, size='11MB')], [image(tag='<none>')]):
+        for listing in (
+            [image(), image()],
+            [image(), image(OTHER)],
+            [image(), dict(second, size='11MB')],
+            [image(tag='<none>')],
+        ):
             self.refuse(lambda: v.images(stream(listing)))
 
     def test_exact_batch_plan_pinned_canonical_exclusive_held_authorization_only(self):
         self.assertIsNone(v.arguments(argv()))
         self.assertEqual(v.arguments(argv(plan(7))), plan(7))
-        for change in ({'images': []}, {'images': plan(7)['images'] + [plan()['images'][0]]},
-                       {'provenance': 'name-match-only'}, {'version': True}, {'version': 1}, {'version': 2},
-                       {'source': {'path': v.RUNNER, 'sha256': '0' * 64}},
-                       {'afterParentDeployment': False}, {'afterParentDeployment': True}, {'extra': 'private'}):
+        for change in (
+            {'images': []},
+            {'images': plan(7)['images'] + [plan()['images'][0]]},
+            {'provenance': 'name-match-only'},
+            {'version': True},
+            {'version': 1},
+            {'version': 2},
+            {'source': {'path': v.RUNNER, 'sha256': '0' * 64}},
+            {'afterParentDeployment': False},
+            {'afterParentDeployment': True},
+            {'extra': 'private'},
+        ):
             self.refuse(lambda: v.arguments(argv(dict(plan(), **change))))
         self.assertEqual(len(v.SNAPSHOTS), 7)
         for protected in (*v.PROTECTED, OTHER):
@@ -209,8 +255,13 @@ class CleanupTests(unittest.TestCase):
             self.refuse(lambda: v.arguments(argv(altered)))
         self.assertEqual(len(v.PROTECTED), 9)
         self.assertIn('sha256:c09ce4c8e6185784fad2c263b462952092fa89058d16363ebd543e0cd4bbd50d', v.PROTECTED)
-        for change in ({'tag': 'dip-cve14-snapshot-foreign:local'}, {'tag': '<none>:<none>'},
-                       {'tag': '--force:x'}, {'namespace': 'diagnostic-source-build'}, {'extra': True}):
+        for change in (
+            {'tag': 'dip-cve14-snapshot-foreign:local'},
+            {'tag': '<none>:<none>'},
+            {'tag': '--force:x'},
+            {'namespace': 'diagnostic-source-build'},
+            {'extra': True},
+        ):
             altered = plan()
             altered['images'][0].update(change)
             self.refuse(lambda: v.arguments(argv(altered)))
@@ -226,8 +277,12 @@ class CleanupTests(unittest.TestCase):
         altered[9] = json.dumps(plan())
         altered[7] = hashlib.sha256(altered[9].encode()).hexdigest()
         self.refuse(lambda: v.arguments(altered))
-        for rejected_flag in ('--force', '--consent-exact-obsolete-image-batch-removal',
-                              '--consent-exact-obsolete-image-removal', '--after-deployment'):
+        for rejected_flag in (
+            '--force',
+            '--consent-exact-obsolete-image-batch-removal',
+            '--consent-exact-obsolete-image-removal',
+            '--after-deployment',
+        ):
             altered = argv(plan())
             altered[5] = rejected_flag
             self.refuse(lambda: v.arguments(altered))
@@ -237,8 +292,10 @@ class CleanupTests(unittest.TestCase):
 
     def test_independently_selected_two_publicly_documented_ids_supported_no_auto_fallback(self):
         exact = plan(7)
-        documented = {'sha256:4ca80cff07620171413cdd48c7697547f04829089c5937430e970fc20ac64b5d',
-                      'sha256:d060e223a5e927c134ffbc5c885eea6a0cd9bdbaf1bf218eefc6478b20c6eb25'}
+        documented = {
+            'sha256:4ca80cff07620171413cdd48c7697547f04829089c5937430e970fc20ac64b5d',
+            'sha256:d060e223a5e927c134ffbc5c885eea6a0cd9bdbaf1bf218eefc6478b20c6eb25',
+        }
         exact['images'] = [entry for entry in exact['images'] if entry['image'] in documented]
         self.assertEqual(v.arguments(argv(exact)), exact)
         runner, client = self.runner(self.removal_replies(exact=exact))
@@ -258,24 +315,38 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(result['attemptedImages'], list(v.SNAPSHOTS))
         self.assertEqual(result['notAttemptedImages'], [])
         self.assertIsNone(result['uncertainImage'])
-        self.assertEqual(client.calls[:3], [(v.IMAGES, 16384), (v.CONTAINERS, 16384),
-            (('container', 'inspect', '--format', v.REFERENCE_FORMAT, ACTOR), 16384)])
-        self.assertEqual(client.calls[3:], [(('image', 'rm', '--no-prune', identifier), 2048)
-                                          for identifier in v.SNAPSHOTS])
+        self.assertEqual(
+            client.calls[:3],
+            [
+                (v.IMAGES, 16384),
+                (v.CONTAINERS, 16384),
+                (('container', 'inspect', '--format', v.REFERENCE_FORMAT, ACTOR), 16384),
+            ],
+        )
+        self.assertEqual(
+            client.calls[3:],
+            [(('image', 'rm', '--no-prune', identifier), 2048) for identifier in v.SNAPSHOTS],
+        )
         self.assertEqual(sum(cap for _, cap in client.calls), 63488)
         self.assertEqual((runner.metadata_calls, runner.mutation_calls), (3, 7))
         self.assertEqual(runner.transport.Client.call_count, 2)
         self.assertEqual([instance.calls for instance in runner.test_transport_instances], [3, 7])
-        self.assertTrue(all(instance.deadline == runner.deadline for instance in runner.test_transport_instances))
+        self.assertTrue(
+            all(instance.deadline == runner.deadline for instance in runner.test_transport_instances)
+        )
         self.refuse(lambda: runner.remove(exact))
         self.assertEqual(len(client.calls), 10)
 
     def test_entire_batch_reference_fence_before_first_mutation_any_lifecycle_tag_moved(self):
         exact = plan(7)
         for state in v.STATES:
-            runner, client = self.runner(self.removal_replies(exact=exact,
-                actors=[actor(image='moved:tag', state=state)],
-                refs=[{'id': ACTOR, 'image': exact['images'][-1]['image']}]))
+            runner, client = self.runner(
+                self.removal_replies(
+                    exact=exact,
+                    actors=[actor(image='moved:tag', state=state)],
+                    refs=[{'id': ACTOR, 'image': exact['images'][-1]['image']}],
+                )
+            )
             self.refuse(lambda: runner.remove(exact))
             self.assertEqual(len(client.calls), 3)
             self.assertFalse(runner.removal_attempted)
@@ -283,8 +354,11 @@ class CleanupTests(unittest.TestCase):
 
     def test_untagged_changed_multi_tagged_or_absent_later_member_blocks_entire_batch(self):
         exact = plan(7)
-        for replacement in (None, dict(image_rows(exact)[-1], tag='changed'),
-                            dict(image_rows(exact)[-1], repository='<none>', tag='<none>')):
+        for replacement in (
+            None,
+            dict(image_rows(exact)[-1], tag='changed'),
+            dict(image_rows(exact)[-1], repository='<none>', tag='<none>'),
+        ):
             listing = image_rows(exact)[:-1] + ([] if replacement is None else [replacement])
             runner, client = self.runner([stream(listing)])
             self.refuse(lambda: runner.remove(exact))
@@ -295,10 +369,13 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(len(client.calls), 1)
 
     def test_reference_recheck_every_listed_id_once_and_only_immutable_images(self):
-        for refs in ([], [{'id': ACTOR, 'image': 'dip-api:tag'}],
-                     [{'id': ACTOR, 'image': OTHER}] * 2,
-                     [{'id': 'd' * 64, 'image': OTHER}],
-                     [{'id': ACTOR, 'image': OTHER, 'Env': 'PRIVATE_CANARY'}]):
+        for refs in (
+            [],
+            [{'id': ACTOR, 'image': 'dip-api:tag'}],
+            [{'id': ACTOR, 'image': OTHER}] * 2,
+            [{'id': 'd' * 64, 'image': OTHER}],
+            [{'id': ACTOR, 'image': OTHER, 'Env': 'PRIVATE_CANARY'}],
+        ):
             runner, client = self.runner(self.removal_replies(refs=refs))
             self.refuse(lambda: runner.remove(plan()))
             self.assertEqual(len(client.calls), 3)
@@ -314,16 +391,23 @@ class CleanupTests(unittest.TestCase):
         exact = plan(7)
         identifiers = list(v.SNAPSHOTS)
         for failed_index in (0, 3, 6):
-            for failure in (FakeRefused('CLIENT_NONZERO'), FakeRefused('CLIENT_TIMEOUT'),
-                            FakeRefused('OUTPUT_CAP'), b'PRIVATE_CANARY\n', b'',
-                            ('Deleted: ' + OTHER + '\n').encode(),
-                            acknowledgement(exact['images'][failed_index]) + b'Untagged: unexpected:digest\n'):
+            for failure in (
+                FakeRefused('CLIENT_NONZERO'),
+                FakeRefused('CLIENT_TIMEOUT'),
+                FakeRefused('OUTPUT_CAP'),
+                b'PRIVATE_CANARY\n',
+                b'',
+                ('Deleted: ' + OTHER + '\n').encode(),
+                acknowledgement(exact['images'][failed_index]) + b'Untagged: unexpected:digest\n',
+            ):
                 replies = self.removal_replies(exact=exact)
                 replies[3 + failed_index] = failure
                 runner, client = self.runner(replies)
                 output = types.SimpleNamespace(buffer=io.BytesIO())
-                with mock.patch.object(v, 'load_transport', return_value=runner.transport), \
-                     mock.patch.object(v.sys, 'stdout', output):
+                with (
+                    mock.patch.object(v, 'load_transport', return_value=runner.transport),
+                    mock.patch.object(v.sys, 'stdout', output),
+                ):
                     status = v.main(argv(exact))
                 self.assertEqual(status, 1)
                 result = json.loads(output.buffer.getvalue())
@@ -332,17 +416,19 @@ class CleanupTests(unittest.TestCase):
                 self.assertEqual(result['checkpoint'], 'REMOVE')
                 self.assertEqual(result['confirmedRemovedImages'], identifiers[:failed_index])
                 self.assertEqual(result['uncertainImage'], identifiers[failed_index])
-                self.assertEqual(result['notAttemptedImages'], identifiers[failed_index + 1:])
+                self.assertEqual(result['notAttemptedImages'], identifiers[failed_index + 1 :])
                 self.assertNotIn(b'PRIVATE_CANARY', output.buffer.getvalue())
                 self.assertEqual(len(client.calls), 4 + failed_index)
 
     def test_deadline_between_removals_has_confirmed_subset_and_no_uncertain_next_attempt(self):
         runner, client = self.runner(self.removal_replies(exact=plan(7)))
         real_tick = v.tick
+
         def stop_after_first(deadline):
             if runner.confirmed_images:
                 raise v.Refused('CLIENT_TIMEOUT')
             real_tick(deadline)
+
         with mock.patch.object(v, 'tick', side_effect=stop_after_first):
             self.refuse(lambda: runner.remove(plan(7)), 'CLIENT_TIMEOUT')
         self.assertEqual(len(client.calls), 4)
@@ -354,8 +440,10 @@ class CleanupTests(unittest.TestCase):
         exact = plan(7)
         runner, client = self.runner([stream(image_rows(exact)), FakeRefused('CLIENT_NONZERO')])
         output = types.SimpleNamespace(buffer=io.BytesIO())
-        with mock.patch.object(v, 'load_transport', return_value=runner.transport), \
-             mock.patch.object(v.sys, 'stdout', output):
+        with (
+            mock.patch.object(v, 'load_transport', return_value=runner.transport),
+            mock.patch.object(v.sys, 'stdout', output),
+        ):
             self.assertEqual(v.main(argv(exact)), 1)
         result = json.loads(output.buffer.getvalue())
         self.assertEqual(result['notAttemptedImages'], list(v.SNAPSHOTS))
@@ -396,14 +484,20 @@ class CleanupTests(unittest.TestCase):
         raw = {v.SELF: b'self', v.TEST: b'test', v.TRANSPORT: transport_raw}
         args = argv()
         args[2], args[4] = (hashlib.sha256(raw[key]).hexdigest() for key in (v.SELF, v.TEST))
-        with mock.patch.object(v, 'PINS', pins), \
-             mock.patch.object(v, 'public_bytes', side_effect=lambda path, deadline: raw[str(path.relative_to(v.REPO))]) as read:
+        with (
+            mock.patch.object(v, 'PINS', pins),
+            mock.patch.object(
+                v, 'public_bytes', side_effect=lambda path, deadline: raw[str(path.relative_to(v.REPO))]
+            ) as read,
+        ):
             loaded = v.load_transport(args, time.monotonic() + 60)
             self.assertTrue(loaded.CAPTURED_VERIFIED)
             self.assertEqual(read.call_count, 3)
             raw[v.TRANSPORT] = b'raise AssertionError("MUST NOT EXECUTE")\n'
             self.refuse(lambda: v.load_transport(args, time.monotonic() + 60))
-        self.assertEqual(set(v.PINS), {v.RUNNER, v.TRANSPORT, 'server/deploy/trust/test_discover_preservation_holder.py'})
+        self.assertEqual(
+            set(v.PINS), {v.RUNNER, v.TRANSPORT, 'server/deploy/trust/test_discover_preservation_holder.py'}
+        )
         for relative, digest in v.PINS.items():
             self.assertEqual(hashlib.sha256((v.REPO / relative).read_bytes()).hexdigest(), digest)
 
@@ -412,7 +506,9 @@ class CleanupTests(unittest.TestCase):
         original = CleanupTests._real_no_config
         with mock.patch.object(v.os, 'stat', side_effect=FileNotFoundError) as metadata:
             original()
-            metadata.assert_called_once_with(v.REPO / 'server/deploy/trust/config.json', follow_symlinks=False)
+            metadata.assert_called_once_with(
+                v.REPO / 'server/deploy/trust/config.json', follow_symlinks=False
+            )
         with mock.patch.object(v.os, 'stat', return_value=object()):
             self.refuse(original)
 
@@ -423,13 +519,21 @@ class CleanupTests(unittest.TestCase):
         transport = v.load_transport(args, time.monotonic() + 60)
         self.assertEqual(transport.SOCKET, 'unix:///Users/vsevolod/.docker/run/docker.sock')
         self.assertEqual(str(transport.DOCKER_PATH), '/opt/homebrew/Cellar/docker/28.1.1/bin/docker')
-        self.assertEqual(transport.DOCKER_SHA256,
-                         '5cfddb229b6278953fdbb5016619e0f786ac8291969183fb28e3717a92f8bd52')
+        self.assertEqual(
+            transport.DOCKER_SHA256, '5cfddb229b6278953fdbb5016619e0f786ac8291969183fb28e3717a92f8bd52'
+        )
         client = transport.Client(v.REPO, time.monotonic() + 60)
         self.assertEqual(client.calls, 0)
-        self.assertEqual(client.env, {'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': '/var/empty',
-            'DOCKER_HOST': transport.SOCKET, 'DOCKER_CONTEXT': '',
-            'DOCKER_CONFIG': str(v.REPO / 'server/deploy/trust')})
+        self.assertEqual(
+            client.env,
+            {
+                'PATH': '/usr/local/bin:/usr/bin:/bin',
+                'HOME': '/var/empty',
+                'DOCKER_HOST': transport.SOCKET,
+                'DOCKER_CONTEXT': '',
+                'DOCKER_CONFIG': str(v.REPO / 'server/deploy/trust'),
+            },
+        )
 
     def test_no_config_failure_prevents_child_and_closed_main_failure(self):
         runner, client = self.runner([])
@@ -437,8 +541,10 @@ class CleanupTests(unittest.TestCase):
         self.refuse(runner.inventory)
         self.assertEqual(client.calls, [])
         output = types.SimpleNamespace(buffer=io.BytesIO())
-        with mock.patch.object(v, 'load_transport', side_effect=OSError('PRIVATE_CANARY')), \
-             mock.patch.object(v.sys, 'stdout', output):
+        with (
+            mock.patch.object(v, 'load_transport', side_effect=OSError('PRIVATE_CANARY')),
+            mock.patch.object(v.sys, 'stdout', output),
+        ):
             self.assertEqual(v.main(argv()), 1)
         result = json.loads(output.buffer.getvalue())
         self.assertEqual(result['checkpoint'], 'PUBLIC_SOURCES')
@@ -450,9 +556,14 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(raw).hexdigest(), v.RUNNER_SHA256)
         text = raw.decode()
         tree = ast.parse(text)
-        functions = {node.name: ast.get_source_segment(text, node) for node in tree.body
-                     if isinstance(node, ast.FunctionDef)}
-        self.assertIn('relative in INPUTS or relative in PROOFS or source_path(relative)', functions['public_read'])
+        functions = {
+            node.name: ast.get_source_segment(text, node)
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef)
+        }
+        self.assertIn(
+            'relative in INPUTS or relative in PROOFS or source_path(relative)', functions['public_read']
+        )
         self.assertIn('files = {p: b for p, b in data.items() if p in embedded}', functions['context_files'])
         self.assertIn('files = context_files(data,hashes,source_sha,base,receipt)', functions['make_context'])
         self.assertIn('COPY proof /proof', functions['dockerfile'])
@@ -464,12 +575,23 @@ class CleanupTests(unittest.TestCase):
             for private in ('own.env', 'release_dir', 'ledger.sqlite', 'recovery.json'):
                 self.assertNotIn(private, functions[name])
         calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
-        self.assertFalse(any(isinstance(arg, ast.Constant) and arg.value == 'commit'
-                             for node in calls for arg in node.args))
+        self.assertFalse(
+            any(
+                isinstance(arg, ast.Constant) and arg.value == 'commit' for node in calls for arg in node.args
+            )
+        )
 
     def test_formats_only_safe_projection_no_full_inspect_and_parent_preservation(self):
-        self.assertEqual(set(v.decode(v.REFERENCE_FORMAT.replace('{{json .Id}}', '"x"')
-            .replace('{{json .Image}}', '"y"').encode())), {'id', 'image'})
+        self.assertEqual(
+            set(
+                v.decode(
+                    v.REFERENCE_FORMAT.replace('{{json .Id}}', '"x"')
+                    .replace('{{json .Image}}', '"y"')
+                    .encode()
+                )
+            ),
+            {'id', 'image'},
+        )
         formats = v.CONTAINER_FORMAT + v.IMAGE_FORMAT + v.REFERENCE_FORMAT
         for forbidden in ('.Env', '.Args', '.Cmd', '.Mount', '.Labels', '.Error', '{{json .Config}}'):
             self.assertNotIn(forbidden, formats)
@@ -480,7 +602,19 @@ class CleanupTests(unittest.TestCase):
         runner, client = self.runner(self.removal_replies())
         runner.remove(plan())
         for args, _ in client.calls:
-            for forbidden in ('--force', '-f', '-v', 'prune', 'build', 'volume', 'create', 'logs', 'exec', 'start', 'stop'):
+            for forbidden in (
+                '--force',
+                '-f',
+                '-v',
+                'prune',
+                'build',
+                'volume',
+                'create',
+                'logs',
+                'exec',
+                'start',
+                'stop',
+            ):
                 self.assertNotIn(forbidden, args)
 
 

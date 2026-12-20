@@ -11,17 +11,25 @@ export function ScanStatusAnnouncement({ scan }: { scan: ScanStatus }) {
 
   useEffect(() => {
     const last = previous.current;
+
     if (last?.scanId === scan.scanId) {
       const enteredTerminal = isTerminalScanState(scan.state) && !isTerminalScanState(last.state);
       const changedStage = !isTerminalScanState(scan.state) && stage !== last.stage;
-      const message = enteredTerminal ? `Итог скана: ${stateLabels[scan.state]}` : changedStage ? `Этап скана: ${stage}` : '';
-      if (message && region.current) region.current.textContent = message;
+      const message = enteredTerminal
+        ? `Итог скана: ${stateLabels[scan.state]}`
+        : changedStage
+          ? `Этап скана: ${stage}`
+          : '';
+
+      if (message && region.current) {
+        region.current.textContent = message;
+      }
     } else if (region.current) {
       region.current.textContent = '';
     }
+
     previous.current = { scanId: scan.scanId, state: scan.state, stage };
   }, [scan.scanId, stage, scan.state]);
 
   return <p ref={region} aria-live="polite" aria-atomic="true" className="sr-only" />;
 }
-

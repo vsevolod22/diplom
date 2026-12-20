@@ -33,11 +33,22 @@ export function readScanHistoryTab(pathname: string, search = ''): ScanHistoryTa
   } catch {
     return null;
   }
+
   if (path === WORKSPACE_PATHS.list) {
     return new URLSearchParams(search).get('view') === 'image-tools' ? 'image-tools' : 'history';
   }
-  if (path === WORKSPACE_PATHS.compare) return 'compare-images';
-  if (path === scanHistoryTabPaths['compare-github']) return 'compare-github';
-  if (path === WORKSPACE_PATHS.timeline) return 'timeline';
+
+  if (path === WORKSPACE_PATHS.compare) {
+    return 'compare-images';
+  }
+
+  if (path === scanHistoryTabPaths['compare-github']) {
+    return 'compare-github';
+  }
+
+  if (path === WORKSPACE_PATHS.timeline) {
+    return 'timeline';
+  }
+
   return null;
 }

@@ -28,8 +28,12 @@ def initialize(directory, source, owner=(UID, GID)):
         payload = source.read(514)
         if not isinstance(payload, bytes) or re.fullmatch(rb"[A-Za-z0-9_-]{16,512}\n", payload) is None:
             raise ValueError("invalid input")
-        fd = os.open(KEY_NAME, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                     0o600, dir_fd=directory_fd)
+        fd = os.open(
+            KEY_NAME,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o600,
+            dir_fd=directory_fd,
+        )
         try:
             offset = 0
             while offset < len(payload):
@@ -41,7 +45,11 @@ def initialize(directory, source, owner=(UID, GID)):
             os.fchown(fd, *owner)
             os.fsync(fd)
             final = os.fstat(fd)
-            if (final.st_uid, final.st_gid) != owner or stat.S_IMODE(final.st_mode) != 0o400 or final.st_nlink != 1:
+            if (
+                (final.st_uid, final.st_gid) != owner
+                or stat.S_IMODE(final.st_mode) != 0o400
+                or final.st_nlink != 1
+            ):
                 raise ValueError("unsafe result")
         finally:
             os.close(fd)

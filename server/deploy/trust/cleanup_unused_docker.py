@@ -26,6 +26,7 @@ through the entire preflight/removal boundary; no HOLD/lock read or change.
 mandatory. Failure after removal ATTEMPT means HOLD/manual reconciliation, no
 query/retry. Successful acknowledgement is not a post-inventory or integrity proof.
 """
+
 import hashlib
 import json
 import os
@@ -47,54 +48,84 @@ RUNNER_SHA256 = '945404d04957c86523de0490b5a65f17787010f6733a9a7ead1f76dfcfb4adc
 # custody. Explicit USER authorization permits discarding selected exact IDs if
 # freshly unreferenced, without claiming historical custody or proving contents.
 SNAPSHOTS = {
-    'sha256:15197100f752c1fe10615a85b1b33633dd35eb716dce1789320791de86693032':
-        ('dip-cve14-snapshot-c68e78d102921bfc:local', 'combined-source-build'),
-    'sha256:23ffa5aa37f93186a943c5c92b47d2d6eec2df4da37729057c86ab3dd6fb790a':
-        ('dip-cve14-snapshot-db0036568330ec7e:local', 'combined-source-build'),
-    'sha256:4ca2b8083033b718f490ae08ff614c3f593e35d782130e2e5c7f46acc86dcf40':
-        ('dip-cve14-snapshot-d8fdd66d9bf40de5:local', 'combined-source-build'),
-    'sha256:4ca80cff07620171413cdd48c7697547f04829089c5937430e970fc20ac64b5d':
-        ('dip-cve14-snapshot-50a215ff36203a77:local', 'combined-source-build'),
-    'sha256:63602c1f062b998107d827faaadfb9acc486f445d9775a587f5ccfbb65864d25':
-        ('dip-cve14-diag-snapshot-7c6ab13aed49881d:local', 'diagnostic-source-build'),
-    'sha256:d060e223a5e927c134ffbc5c885eea6a0cd9bdbaf1bf218eefc6478b20c6eb25':
-        ('dip-cve14-snapshot-50c9f4bae2cec49b:local', 'combined-source-build'),
-    'sha256:edc9f4875438b5caba2722a67ccf1508fa001db4199b0ef3362bf1b767ce1260':
-        ('dip-cve14-snapshot-4b5a7fbb46389420:local', 'combined-source-build'),
+    'sha256:15197100f752c1fe10615a85b1b33633dd35eb716dce1789320791de86693032': (
+        'dip-cve14-snapshot-c68e78d102921bfc:local',
+        'combined-source-build',
+    ),
+    'sha256:23ffa5aa37f93186a943c5c92b47d2d6eec2df4da37729057c86ab3dd6fb790a': (
+        'dip-cve14-snapshot-db0036568330ec7e:local',
+        'combined-source-build',
+    ),
+    'sha256:4ca2b8083033b718f490ae08ff614c3f593e35d782130e2e5c7f46acc86dcf40': (
+        'dip-cve14-snapshot-d8fdd66d9bf40de5:local',
+        'combined-source-build',
+    ),
+    'sha256:4ca80cff07620171413cdd48c7697547f04829089c5937430e970fc20ac64b5d': (
+        'dip-cve14-snapshot-50a215ff36203a77:local',
+        'combined-source-build',
+    ),
+    'sha256:63602c1f062b998107d827faaadfb9acc486f445d9775a587f5ccfbb65864d25': (
+        'dip-cve14-diag-snapshot-7c6ab13aed49881d:local',
+        'diagnostic-source-build',
+    ),
+    'sha256:d060e223a5e927c134ffbc5c885eea6a0cd9bdbaf1bf218eefc6478b20c6eb25': (
+        'dip-cve14-snapshot-50c9f4bae2cec49b:local',
+        'combined-source-build',
+    ),
+    'sha256:edc9f4875438b5caba2722a67ccf1508fa001db4199b0ef3362bf1b767ce1260': (
+        'dip-cve14-snapshot-4b5a7fbb46389420:local',
+        'combined-source-build',
+    ),
 }
 PINS = {
     RUNNER: RUNNER_SHA256,
     TRANSPORT: '4afb0bc484d34aca428fee956bd939d7b322727285eef0f721425849bb32a1f4',
-    'server/deploy/trust/test_discover_preservation_holder.py':
-        'cc1a168804cb9a07f9c53724730bfbbaae7596c44c88743b0dc169f26a1bf312',
+    'server/deploy/trust/test_discover_preservation_holder.py': 'cc1a168804cb9a07f9c53724730bfbbaae7596c44c88743b0dc169f26a1bf312',
 }
-PROTECTED = frozenset((
-    'sha256:487c3909d3eeee08d60840a81c1adeb61c292aee0a31df17b2a8cf92f6dbb58c',
-    'sha256:8748cbebba753603d79f320c2fb476c46ab676ce12e0aa08bee0021a3e14e57a',
-    'sha256:1659b39c98d5183c91feae78a8d9eb1d4c6ee527d541c1e1d74dfe842adee8c0',
-    'sha256:2b9eff3b381979c82bf42c310fcd7941805d42adeda67c8814143d6503490655',
-    'sha256:3ccbd5a6c3348b7b1c99e23b29d9bdca485dfd48f690a408a119e06163a59a8d',
-    'sha256:4b3a3d4b3c2658ec9a36209afcac69eda2b64cef6e055a5e2716e2602e5338d1',
-    'sha256:891b5adccbe469345cea585e75dc71c6d3bf93405c5a18386795af1b012b314d',
-    'sha256:3d14f3d9e7347a9609fe3ae53b46efd70293aacae64da48c001ed6e826155817',
-    'sha256:c09ce4c8e6185784fad2c263b462952092fa89058d16363ebd543e0cd4bbd50d',
-))
+PROTECTED = frozenset(
+    (
+        'sha256:487c3909d3eeee08d60840a81c1adeb61c292aee0a31df17b2a8cf92f6dbb58c',
+        'sha256:8748cbebba753603d79f320c2fb476c46ab676ce12e0aa08bee0021a3e14e57a',
+        'sha256:1659b39c98d5183c91feae78a8d9eb1d4c6ee527d541c1e1d74dfe842adee8c0',
+        'sha256:2b9eff3b381979c82bf42c310fcd7941805d42adeda67c8814143d6503490655',
+        'sha256:3ccbd5a6c3348b7b1c99e23b29d9bdca485dfd48f690a408a119e06163a59a8d',
+        'sha256:4b3a3d4b3c2658ec9a36209afcac69eda2b64cef6e055a5e2716e2602e5338d1',
+        'sha256:891b5adccbe469345cea585e75dc71c6d3bf93405c5a18386795af1b012b314d',
+        'sha256:3d14f3d9e7347a9609fe3ae53b46efd70293aacae64da48c001ed6e826155817',
+        'sha256:c09ce4c8e6185784fad2c263b462952092fa89058d16363ebd543e0cd4bbd50d',
+    )
+)
 HEX = re.compile(r'[a-f0-9]{64}\Z')
 IMAGE_ID = re.compile(r'sha256:[a-f0-9]{64}\Z')
 TEXT = re.compile(r'[A-Za-z0-9_./:@+() -]{1,512}\Z')
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,255}\Z')
 STATES = frozenset(('created', 'restarting', 'running', 'removing', 'paused', 'exited', 'dead'))
 AUTHORIZATION = '--authorize-exclusive-held-stand-unused-images'
-CONTAINER_FORMAT = ('{"id":{{json .ID}},"image":{{json .Image}},'
-                    '"state":{{json .State}},"name":{{json .Names}},"size":{{json .Size}}}')
-IMAGE_FORMAT = ('{"id":{{json .ID}},"repository":{{json .Repository}},'
-                '"tag":{{json .Tag}},"size":{{json .Size}}}')
+CONTAINER_FORMAT = (
+    '{"id":{{json .ID}},"image":{{json .Image}},'
+    '"state":{{json .State}},"name":{{json .Names}},"size":{{json .Size}}}'
+)
+IMAGE_FORMAT = (
+    '{"id":{{json .ID}},"repository":{{json .Repository}},"tag":{{json .Tag}},"size":{{json .Size}}}'
+)
 REFERENCE_FORMAT = '{"id":{{json .Id}},"image":{{json .Image}}}'
 CONTAINERS = ('container', 'ls', '--all', '--no-trunc', '--size', '--format', CONTAINER_FORMAT)
 IMAGES = ('image', 'ls', '--all', '--no-trunc', '--format', IMAGE_FORMAT)
-CATEGORIES = frozenset(('PREDICATE_REFUSED', 'CLIENT_TIMEOUT', 'CLIENT_NONZERO',
-    'CLIENT_EXEC_IDENTITY', 'CLIENT_EXEC_NOT_FOUND', 'CLIENT_EXEC_DENIED',
-    'CLIENT_EXEC_OS_REFUSED', 'OUTPUT_CAP', 'DECODE_REFUSED', 'IO_REFUSED', 'UNEXPECTED'))
+CATEGORIES = frozenset(
+    (
+        'PREDICATE_REFUSED',
+        'CLIENT_TIMEOUT',
+        'CLIENT_NONZERO',
+        'CLIENT_EXEC_IDENTITY',
+        'CLIENT_EXEC_NOT_FOUND',
+        'CLIENT_EXEC_DENIED',
+        'CLIENT_EXEC_OS_REFUSED',
+        'OUTPUT_CAP',
+        'DECODE_REFUSED',
+        'IO_REFUSED',
+        'UNEXPECTED',
+    )
+)
 
 
 class Refused(Exception):
@@ -114,8 +145,9 @@ def tick(deadline):
 
 
 def canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True,
-                      allow_nan=False).encode('ascii')
+    return json.dumps(
+        value, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False
+    ).encode('ascii')
 
 
 def decode(raw):
@@ -125,19 +157,34 @@ def decode(raw):
             need(key not in result)
             result[key] = value
         return result
+
     def invalid(_):
         raise Refused('DECODE_REFUSED')
+
     try:
         need(type(raw) is bytes and 0 < len(raw) <= 65536)
-        return json.loads(raw.decode('utf-8', 'strict'), object_pairs_hook=pairs,
-                          parse_float=invalid, parse_constant=invalid)
+        return json.loads(
+            raw.decode('utf-8', 'strict'),
+            object_pairs_hook=pairs,
+            parse_float=invalid,
+            parse_constant=invalid,
+        )
     except Exception:
         raise Refused('DECODE_REFUSED') from None
 
 
 def stamp(st):
-    return (st.st_dev, st.st_ino, st.st_mode, st.st_nlink, st.st_uid, st.st_gid,
-            st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    return (
+        st.st_dev,
+        st.st_ino,
+        st.st_mode,
+        st.st_nlink,
+        st.st_uid,
+        st.st_gid,
+        st.st_size,
+        st.st_mtime_ns,
+        st.st_ctime_ns,
+    )
 
 
 def public_bytes(path, deadline):
@@ -154,9 +201,13 @@ def public_bytes(path, deadline):
             need(stamp(before) == stamp(os.fstat(fds[-1])))
             edges.append((fds[-2], part, stamp(before)))
         before = os.stat(path.name, dir_fd=fds[-1], follow_symlinks=False)
-        need(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and
-             before.st_uid == os.geteuid() and not before.st_mode & 0o022 and
-             0 < before.st_size <= 512 * 1024)
+        need(
+            stat.S_ISREG(before.st_mode)
+            and before.st_nlink == 1
+            and before.st_uid == os.geteuid()
+            and not before.st_mode & 0o022
+            and 0 < before.st_size <= 512 * 1024
+        )
         fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fds[-1])
         need(stamp(before) == stamp(os.fstat(fd)))
         data = bytearray()
@@ -167,8 +218,11 @@ def public_bytes(path, deadline):
                 break
             data.extend(block)
             need(len(data) <= 512 * 1024)
-        need(len(data) == before.st_size and stamp(before) == stamp(os.fstat(fd)) and
-             stamp(before) == stamp(os.stat(path.name, dir_fd=fds[-1], follow_symlinks=False)))
+        need(
+            len(data) == before.st_size
+            and stamp(before) == stamp(os.fstat(fd))
+            and stamp(before) == stamp(os.stat(path.name, dir_fd=fds[-1], follow_symlinks=False))
+        )
         for parent, name, metadata in edges:
             need(stamp(os.stat(name, dir_fd=parent, follow_symlinks=False)) == metadata)
         return bytes(data)
@@ -188,13 +242,23 @@ def no_config():
 
 
 def arguments(argv):
-    need(len(argv) in (5, 10) and argv[1] == '--source-sha256' and
-         argv[3] == '--test-sha256' and HEX.fullmatch(argv[2]) and HEX.fullmatch(argv[4]))
+    need(
+        len(argv) in (5, 10)
+        and argv[1] == '--source-sha256'
+        and argv[3] == '--test-sha256'
+        and HEX.fullmatch(argv[2])
+        and HEX.fullmatch(argv[4])
+    )
     if len(argv) == 5:
         need(argv[0] == '--inventory-once')
         return None
-    need(argv[0] == '--remove-exact-batch-once' and argv[5] == AUTHORIZATION and
-         argv[6] == '--plan-sha256' and HEX.fullmatch(argv[7]) and argv[8] == '--plan-json')
+    need(
+        argv[0] == '--remove-exact-batch-once'
+        and argv[5] == AUTHORIZATION
+        and argv[6] == '--plan-sha256'
+        and HEX.fullmatch(argv[7])
+        and argv[8] == '--plan-json'
+    )
     need(len(argv[9].encode()) <= 4096)
     raw = argv[9].encode('ascii')
     plan = decode(raw)
@@ -203,18 +267,28 @@ def arguments(argv):
 
 
 def validate_plan(plan):
-    need(type(plan) is dict and set(plan) ==
-         {'version', 'images', 'source'} and
-         type(plan['version']) is int and plan['version'] == 3 and
-         type(plan['source']) is dict and plan['source'] == {'path': RUNNER, 'sha256': RUNNER_SHA256} and
-         type(plan['images']) is list and 1 <= len(plan['images']) <= 7)
+    need(
+        type(plan) is dict
+        and set(plan) == {'version', 'images', 'source'}
+        and type(plan['version']) is int
+        and plan['version'] == 3
+        and type(plan['source']) is dict
+        and plan['source'] == {'path': RUNNER, 'sha256': RUNNER_SHA256}
+        and type(plan['images']) is list
+        and 1 <= len(plan['images']) <= 7
+    )
     seen = set()
     for entry in plan['images']:
-        need(type(entry) is dict and set(entry) == {'image', 'tag', 'namespace'} and
-             type(entry['image']) is str and IMAGE_ID.fullmatch(entry['image']) and
-             entry['image'] not in seen and entry['image'] not in PROTECTED and
-             entry['image'] in SNAPSHOTS and
-             (entry['tag'], entry['namespace']) == SNAPSHOTS[entry['image']])
+        need(
+            type(entry) is dict
+            and set(entry) == {'image', 'tag', 'namespace'}
+            and type(entry['image']) is str
+            and IMAGE_ID.fullmatch(entry['image'])
+            and entry['image'] not in seen
+            and entry['image'] not in PROTECTED
+            and entry['image'] in SNAPSHOTS
+            and (entry['tag'], entry['namespace']) == SNAPSHOTS[entry['image']]
+        )
         seen.add(entry['image'])
     return plan
 
@@ -241,8 +315,14 @@ def valid_text(value):
 
 
 def valid_tag(value):
-    return (valid_text(value) and '<' not in value and ' ' not in value and ':' in value and
-            not value.startswith(('-', 'sha256:')) and '@' not in value)
+    return (
+        valid_text(value)
+        and '<' not in value
+        and ' ' not in value
+        and ':' in value
+        and not value.startswith(('-', 'sha256:'))
+        and '@' not in value
+    )
 
 
 def lines(raw, maximum):
@@ -259,10 +339,17 @@ def containers(raw):
     for line in lines(raw, 80):
         item = decode(line)
         need(type(item) is dict and set(item) == {'id', 'image', 'state', 'name', 'size'})
-        need(type(item['id']) is str and HEX.fullmatch(item['id']) and item['id'] not in ids and
-             valid_text(item['image']) and item['state'] in STATES and
-             type(item['name']) is str and NAME.fullmatch(item['name']) and item['name'] not in names and
-             valid_text(item['size']))
+        need(
+            type(item['id']) is str
+            and HEX.fullmatch(item['id'])
+            and item['id'] not in ids
+            and valid_text(item['image'])
+            and item['state'] in STATES
+            and type(item['name']) is str
+            and NAME.fullmatch(item['name'])
+            and item['name'] not in names
+            and valid_text(item['size'])
+        )
         ids.add(item['id'])
         names.add(item['name'])
         result.append(item)
@@ -299,9 +386,15 @@ def references(raw, expected):
     found = {}
     for line in lines(raw, 80):
         item = decode(line)
-        need(type(item) is dict and set(item) == {'id', 'image'} and
-             type(item['id']) is str and item['id'] in expected and item['id'] not in found and
-             type(item['image']) is str and IMAGE_ID.fullmatch(item['image']))
+        need(
+            type(item) is dict
+            and set(item) == {'id', 'image'}
+            and type(item['id']) is str
+            and item['id'] in expected
+            and item['id'] not in found
+            and type(item['image']) is str
+            and IMAGE_ID.fullmatch(item['image'])
+        )
         found[item['id']] = item['image']
     need(set(found) == set(expected))
     return found
@@ -321,8 +414,12 @@ class Cleanup:
         tick(self.deadline)
         need(self.calls < (10 if removal else 2))
         if mutation:
-            need(removal and self.mutator is not None and self.mutation_calls < 7 and
-                 args == ('image', 'rm', '--no-prune', self.current_image))
+            need(
+                removal
+                and self.mutator is not None
+                and self.mutation_calls < 7
+                and args == ('image', 'rm', '--no-prune', self.current_image)
+            )
             cap, client = 2048, self.mutator
         else:
             need(self.metadata_calls < (3 if removal else 2))
@@ -341,13 +438,16 @@ class Cleanup:
             raise Refused(exc.category) from None
 
     def partial_receipt(self):
-        return {'planSha256': self.plan_sha256,
-                'attemptedImages': list(self.attempted_images),
-                'confirmedRemovedImages': list(self.confirmed_images),
-                'uncertainImage': self.current_image,
-                'notAttemptedImages': [image for image in self.planned_images
-                                       if image not in self.attempted_images],
-                'postInventory': False}
+        return {
+            'planSha256': self.plan_sha256,
+            'attemptedImages': list(self.attempted_images),
+            'confirmedRemovedImages': list(self.confirmed_images),
+            'uncertainImage': self.current_image,
+            'notAttemptedImages': [
+                image for image in self.planned_images if image not in self.attempted_images
+            ],
+            'postInventory': False,
+        }
 
     def inventory(self):
         need(not self.used)
@@ -357,11 +457,20 @@ class Cleanup:
         self.stage = 'IMAGE_LIST'
         listing = images(self.call(IMAGES))
         for item in listing:
-            item['listedReferences'] = [actor['id'] for actor in actors
-                if actor['image'] == item['id'] or actor['image'] in item['tags']]
+            item['listedReferences'] = [
+                actor['id']
+                for actor in actors
+                if actor['image'] == item['id'] or actor['image'] in item['tags']
+            ]
         self.stage = 'COMPLETE'
-        return {'ok': True, 'mode': 'inventory-only', 'containers': actors, 'images': listing,
-                'referencesAuthoritative': False, 'removalAuthorized': False}
+        return {
+            'ok': True,
+            'mode': 'inventory-only',
+            'containers': actors,
+            'images': listing,
+            'referencesAuthoritative': False,
+            'removalAuthorized': False,
+        }
 
     def remove(self, plan):
         need(not self.used)
@@ -378,8 +487,9 @@ class Cleanup:
         self.stage = 'IMMUTABLE_REFERENCE_RECHECK'
         if actors:
             ids = tuple(item['id'] for item in actors)
-            actual = references(self.call(('container', 'inspect', '--format', REFERENCE_FORMAT, *ids),
-                                          removal=True), ids)
+            actual = references(
+                self.call(('container', 'inspect', '--format', REFERENCE_FORMAT, *ids), removal=True), ids
+            )
             # Validate the WHOLE batch before any mutation; never delete an earlier
             # member when a later member is still referenced (in ANY lifecycle).
             need(not set(self.planned_images).intersection(actual.values()))
@@ -402,8 +512,12 @@ class Cleanup:
             self.confirmed_images.append(entry['image'])
             self.current_image = None
         self.stage = 'COMPLETE'
-        return {'ok': True, 'mode': 'exact-image-batch-removal',
-                'manualReconciliationRequired': False, **self.partial_receipt()}
+        return {
+            'ok': True,
+            'mode': 'exact-image-batch-removal',
+            'manualReconciliationRequired': False,
+            **self.partial_receipt(),
+        }
 
 
 def main(argv=None):
@@ -422,10 +536,20 @@ def main(argv=None):
         sys.stdout.buffer.write(output)
         return 0
     except BaseException as exc:
-        category = exc.category if isinstance(exc, Refused) else 'IO_REFUSED' if isinstance(exc, OSError) else 'UNEXPECTED'
-        result = {'ok': False, 'category': category, 'checkpoint': runner.stage if runner else stage,
-                  'removalAttempted': bool(runner and runner.removal_attempted),
-                  'manualReconciliationRequired': bool(runner and runner.removal_attempted)}
+        category = (
+            exc.category
+            if isinstance(exc, Refused)
+            else 'IO_REFUSED'
+            if isinstance(exc, OSError)
+            else 'UNEXPECTED'
+        )
+        result = {
+            'ok': False,
+            'category': category,
+            'checkpoint': runner.stage if runner else stage,
+            'removalAttempted': bool(runner and runner.removal_attempted),
+            'manualReconciliationRequired': bool(runner and runner.removal_attempted),
+        }
         if runner and runner.plan_sha256 is not None:
             result.update(runner.partial_receipt())
         sys.stdout.buffer.write(canonical(result) + b'\n')

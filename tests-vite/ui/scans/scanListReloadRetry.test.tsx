@@ -24,6 +24,7 @@ function deferPage() {
     resolve = onResolve;
     reject = onReject;
   });
+
   return { promise, resolve, reject };
 }
 
@@ -42,6 +43,7 @@ function mountList(listPage: NonNullable<ScanTransport['listPage']>, get = vi.fn
     get,
   };
   const client = new QueryClient();
+
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/scans']}>
@@ -108,7 +110,9 @@ it('keeps one refresh action and its focus through an initial failure, another f
     .mockReturnValueOnce(successfulRetry.promise);
   mountList(listPage);
 
-  await waitFor(() => expect(notify).toHaveBeenCalledWith('Не удалось загрузить проверки', expect.any(Object)));
+  await waitFor(() =>
+    expect(notify).toHaveBeenCalledWith('Не удалось загрузить проверки', expect.any(Object)),
+  );
   const retry = screen.getByRole('button', { name: 'Обновить список' });
   retry.focus();
   await user.keyboard('{Enter}');
@@ -194,6 +198,10 @@ it('keeps pagination focused through failure and append, then hands off when the
   await user.keyboard('{Enter}');
   await act(async () => lastPage.resolve({ scans: [row('third')], nextCursor: null }));
   expect(screen.getByRole('link', { name: 'Открыть отчёт: image/third, ID third' })).toBeVisible();
+  expect(screen.getByRole('status', { name: 'Список проверок загружен' })).toHaveTextContent(
+    'Показано проверок: 3. Следующих страниц нет.',
+  );
+  expect(screen.queryByRole('status', { name: 'Загрузка списка проверок' })).not.toBeInTheDocument();
   expect(more).not.toBeInTheDocument();
   expect(reload).toHaveFocus();
   expect(listPage.mock.calls.map(([cursor]) => cursor)).toEqual([
@@ -221,7 +229,11 @@ it.each(['row', 'body'] as const)(
     await user.keyboard('{Enter}');
     await user.tab({ shift: true });
     expect(link).toHaveFocus();
-    if (destination === 'body') link.blur();
+
+    if (destination === 'body') {
+      link.blur();
+    }
+
     await act(async () => pending.resolve({ scans: [], nextCursor: null }));
     expect(more).not.toBeInTheDocument();
     expect(destination === 'body' ? document.body : link).toHaveFocus();

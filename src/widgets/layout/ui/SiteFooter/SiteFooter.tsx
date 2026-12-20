@@ -3,7 +3,10 @@ import { ThemeToggle } from '@/shared/ui/ThemeToggle';
 import { AgreementLink } from '@/shared/ui/navigation/AgreementLink';
 
 function sectionCurrent(currentPath: string | undefined, section: string) {
-  if (currentPath === section) return 'page';
+  if (currentPath === section) {
+    return 'page';
+  }
+
   return currentPath?.startsWith(`${section}/`) ? 'location' : undefined;
 }
 
@@ -24,7 +27,18 @@ export function SiteFooter({ currentPath }: { currentPath?: string }) {
         <Link to="/account" aria-current={currentPath === '/account' ? 'page' : undefined}>
           Аккаунт
         </Link>
-        <AgreementLink label="Пользовательское соглашение" />
+        {currentPath === '/reset-password' || currentPath === '/forgot-password' ? (
+          <a
+            href="/agreement"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-description="Откроется в новой вкладке"
+          >
+            Пользовательское соглашение
+          </a>
+        ) : (
+          <AgreementLink label="Пользовательское соглашение" />
+        )}
         {!currentPath || currentPath === '/agreement' ? <ThemeToggle /> : null}
       </nav>
     </footer>

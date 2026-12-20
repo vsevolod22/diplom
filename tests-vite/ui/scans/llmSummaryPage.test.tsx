@@ -14,6 +14,7 @@ import {
   saveReportPreferences,
 } from '@/shared/api/preferences/reportPreferences';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
+import { PUBLIC_CHAT_SENT_DATA } from '@/shared/api/scans/llmChatContract';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
 import { usageSchema } from '@/shared/api/scans/llmUsageClient';
@@ -40,6 +41,7 @@ const summaryUsage = usageSchema.parse({
   admission: { status: 'fits', reserve: { input: 2048, output: 4096, costMicros: 0 }, signals: [] },
 });
 const findingId = `vuln-${'f'.repeat(64)}`;
+const consentGrant = 'a'.repeat(32);
 const row = {
   findingId,
   cveId: 'CVE-2026-12345',
@@ -102,7 +104,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  for (const client of clients.splice(0)) client.clear();
+  for (const client of clients.splice(0)) {
+    client.clear();
+  }
   transitionScanSession(null, new QueryClient(), true);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -147,14 +151,26 @@ function summaryReply(current = tuple, fixedVersion: string | null = row.fixedVe
 function languageFailureReply() {
   return new Response(JSON.stringify({ errorCode: 'LLM_INVALID_RESPONSE' }), {
     status: 502,
-    headers: { 'Content-Type': 'application/json', 'X-LLM-Failure-Phase': 'language', 'X-LLM-Failure-Reason': 'not_russian',
-      'X-LLM-Language-Reason': 'residual_latin', 'X-LLM-Language-Index': '0', 'X-LLM-Language-Token-Class': 'unknown' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-LLM-Failure-Phase': 'language',
+      'X-LLM-Failure-Reason': 'not_russian',
+      'X-LLM-Language-Reason': 'residual_latin',
+      'X-LLM-Language-Index': '0',
+      'X-LLM-Language-Token-Class': 'unknown',
+    },
   });
 }
+
 function mockApi() {
   const requests: Array<{ path: string; method: string; body: unknown }> = [];
   const summaries = new Map<string, unknown>();
   const heads = new Map<string, { revision: number; turns: unknown[] }>();
+  let chatConsent: { subject: string; policyVersion: string | null; revision: string | null } = {
+    subject: 'alice',
+    policyVersion: null,
+    revision: null,
+  };
   const api = {
     state: 'completed' as ScanStatus['state'],
     failSummary: false,
@@ -167,6 +183,11 @@ function mockApi() {
     summaryGets: () => requests.filter((r) => r.path.endsWith('/llm/summary') && r.method === 'GET'),
     summaryPosts: () => requests.filter((r) => r.path.endsWith('/llm/summary') && r.method === 'POST'),
     chatPosts: () => requests.filter((r) => r.path.endsWith('/llm/chat') && r.method === 'POST'),
+    consentPosts: () => requests.filter((r) => r.path === '/api/v1/auth/chat-consent' && r.method === 'PUT'),
+    chatOrConsentWrites: () =>
+      requests.filter(
+        (r) => r.method !== 'GET' && (r.path === '/api/v1/auth/chat-consent' || r.path.endsWith('/llm/chat')),
+      ),
   };
   vi.stubGlobal(
     'fetch',
@@ -175,9 +196,27 @@ function mockApi() {
       const method = init?.method ?? 'GET';
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       requests.push({ path, method, body });
-      if (path === '/api/v1/auth/me') return json({ id: 'alice', email: 'alice@example.com' });
+
+      if (path === '/api/v1/auth/me') {
+        return json({ id: 'alice', email: 'alice@example.com' });
+      }
+
+      if (path === '/api/v1/auth/chat-consent') {
+        if (method === 'PUT') {
+          const input = body as { subject: string; policyVersion: string };
+          chatConsent = {
+            subject: input.subject,
+            policyVersion: input.policyVersion,
+            revision: consentGrant,
+          };
+        }
+
+        return json(chatConsent);
+      }
+
       const current = path.includes(other) ? { ...tuple, scanId: other } : tuple;
       const head = heads.get(current.scanId) ?? { revision: 0, turns: [] };
+
       if (path.endsWith('/llm/context')) {
         // Use the actual public disclosure, without chat-only additions.
         return json({
@@ -188,38 +227,66 @@ function mockApi() {
           ...metadata,
         });
       }
+
       if (path.endsWith('/llm/summary')) {
-        if (method === 'GET')
+        if (method === 'GET') {
           return summaries.has(current.scanId)
             ? json(summaries.get(current.scanId))
             : json({ errorCode: 'LLM_SUMMARY_MISSING' }, 404);
-        if (api.languageFailure) return languageFailureReply();
-        if (api.failSummary)
+        }
+
+        if (api.languageFailure) {
+          return languageFailureReply();
+        }
+
+        if (api.failSummary) {
           return json({ errorCode: 'LLM_PROVIDER_UNAVAILABLE', diagnostic: 'PRIVATE_CANARY' }, 503);
+        }
+
         const reply = api.transformSummary(summaryReply(current, api.fixedVersion));
         summaries.set(current.scanId, reply);
+
         return json(reply);
       }
-      if (path.endsWith('/llm/chat/context'))
+
+      if (path.endsWith('/llm/chat/context')) {
         return api.chatAvailable
           ? json({
               ...context,
               ...current,
               revision: head.revision,
-              disclosure: publicDisclosure,
+              requiresSavedConsent: true,
+              disclosure: { ...publicDisclosure, sentData: PUBLIC_CHAT_SENT_DATA },
               ...metadata,
             })
           : json({ errorCode: 'LLM_UNAVAILABLE' }, 503);
+      }
+
       if (path.endsWith('/llm/history')) {
-        if (api.historyGate) await api.historyGate;
+        if (api.historyGate) {
+          await api.historyGate;
+        }
+
         return json({ ...history, ...current, revision: head.revision, turns: head.turns });
       }
-      if (path.endsWith('/llm/readiness')) return json({ ...readinessWire(), ...current });
-      if (path.endsWith('/llm/usage')) return json({ ...summaryUsage, ...current });
-      if (path.endsWith('/llm/chat/usage'))
+
+      if (path.endsWith('/llm/readiness')) {
+        return json({ ...readinessWire(), ...current });
+      }
+
+      if (path.endsWith('/llm/usage')) {
+        return json({ ...summaryUsage, ...current });
+      }
+
+      if (path.endsWith('/llm/chat/usage')) {
         return json({ ...usage, ...current, integrationEnabled: true, quotaEnabled: true });
+      }
+
       if (path.endsWith('/llm/chat') && method === 'POST') {
-        if (api.languageFailure) return languageFailureReply();
+        if (api.languageFailure) {
+          return languageFailureReply();
+        }
+
         const reply = {
           ...current,
           kind: 'hypothesis',
@@ -241,6 +308,7 @@ function mockApi() {
             },
           ],
         });
+
         return ndjson(
           frameLines(body.mutationId, reply.text, revision).map((frame) => ({
             ...frame,
@@ -249,9 +317,12 @@ function mockApi() {
           })),
         );
       }
+
       const url = new URL(path, window.location.origin);
+
       if (url.pathname.endsWith('/vuln')) {
         const limit = Number(url.searchParams.get('limit'));
+
         return json({
           ...evidence,
           profile: PUBLIC_IMAGE_PROFILE,
@@ -281,7 +352,8 @@ function mockApi() {
             : {}),
         });
       }
-      if (url.pathname === `/api/v1/browser/scans/${current.scanId}`)
+
+      if (url.pathname === `/api/v1/browser/scans/${current.scanId}`) {
         return json({
           ...current,
           profile: PUBLIC_IMAGE_PROFILE,
@@ -292,9 +364,12 @@ function mockApi() {
           perCheck: { vuln: api.state === 'queued' ? null : coverage },
           result: api.state === 'queued' ? null : coverage,
         });
+      }
+
       throw new Error(`Unexpected page-test request: ${method} ${path}`);
     }),
   );
+
   return api;
 }
 
@@ -319,8 +394,10 @@ function mount(demo = false) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+
   return { ...view, client };
 }
+
 const explanationLabel = 'Прочитать объяснение и проверить его источники';
 
 async function selectReportTab(name: string) {
@@ -329,6 +406,7 @@ async function selectReportTab(name: string) {
   expect(tab).toHaveAttribute('aria-selected', 'true');
   const panel = screen.getByRole('tabpanel', { name });
   expect(panel).toBeVisible();
+
   return panel;
 }
 
@@ -340,21 +418,14 @@ async function readExplanation(panel: HTMLElement, text = paragraphs[0]) {
   expect(await within(panel).findByText(text)).toBeVisible();
 }
 
-function expectChatTerms(region: HTMLElement) {
+function expectChatSurface(region: HTMLElement) {
   const chat = within(region);
-  const toggle = chat.getByText('Отправка в OpenRouter · $0', { selector: 'summary' });
-  const disclosure = toggle.closest('details')!;
-  const terms = within(disclosure).getByText(/Отправка кнопкой или Enter — согласие на передачу провайдеру/);
-  const send = chat.getByRole('button', { name: 'Отправить вопрос' });
-  expect(toggle).toBeVisible();
-  expect(disclosure).not.toHaveAttribute('open');
-  expect(terms).not.toBeVisible();
-  expect(send).toHaveAccessibleDescription(/Отправка в OpenRouter · \$0/);
-  fireEvent.click(toggle);
-  expect(terms).toBeVisible();
-  expect(terms).toHaveTextContent('Не вводите секреты.');
-  expect(send).toHaveAccessibleDescription(/провайдеру OpenRouter.*очищенный вопрос/);
-  fireEvent.click(toggle);
+  expect(chat.queryByText('Отправка в OpenRouter · $0', { selector: 'summary' })).not.toBeInTheDocument();
+  expect(chat.queryByText(/Отправка кнопкой или Enter/)).not.toBeInTheDocument();
+  expect(chat.queryByText('Не вводите секреты')).not.toBeInTheDocument();
+  expect(chat.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(chat.queryByRole('dialog', { name: 'Отправка вопроса' })).not.toBeInTheDocument();
+  expect(chat.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
 }
 
 async function openChat({ hasDisclosure = true } = {}) {
@@ -367,46 +438,115 @@ async function openChat({ hasDisclosure = true } = {}) {
   await waitFor(() => expect(region).toHaveAttribute('aria-busy', 'false'));
   const chat = within(region);
   expect(await chat.findByRole('textbox', { name: 'Вопрос чату' })).toBeVisible();
+
   if (hasDisclosure) {
-    expectChatTerms(region);
+    expectChatSurface(region);
   } else {
-    expect(chat.getByText('Не вводите секреты')).toBeVisible();
-    expect(chat.queryByText('Отправка в OpenRouter · $0', { selector: 'summary' })).not.toBeInTheDocument();
+    const inline = await findErrorToast();
+    expect(inline).toHaveTextContent('Не удалось загрузить чат.');
+    expect(inline).toHaveAttribute('data-title');
+    expect(chat.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
     expect(chat.getByRole('button', { name: 'Отправить вопрос' })).toBeDisabled();
+    expect(
+      chat.queryByText(/Отправка в OpenRouter|Отправка кнопкой или Enter|Не вводите секреты/),
+    ).not.toBeInTheDocument();
   }
+
   expect(chat.getByRole('button', { name: 'Данные и использование' })).toBeVisible();
+
   return region;
 }
+
+async function openConsentModal(region: HTMLElement, question: string) {
+  const chat = within(region);
+  const editor = chat.getByRole('textbox', { name: 'Вопрос чату' });
+  fireEvent.change(editor, { target: { value: question } });
+  const send = chat.getByRole('button', { name: 'Отправить вопрос' });
+  await waitFor(() => expect(send).toBeEnabled());
+  fireEvent.click(send);
+  const dialog = await screen.findByRole('dialog', { name: 'Отправка вопроса' });
+  expect(dialog).toBeVisible();
+  expect(within(dialog).getByRole('link', { name: 'пользовательским соглашением' })).toHaveAttribute(
+    'href',
+    '/agreement#chat',
+  );
+  expect(within(dialog).getByRole('button', { name: 'Отмена' })).toBeVisible();
+  const confirm = within(dialog).getByRole('button', { name: 'Согласен и отправить' });
+  expect(confirm).toBeVisible();
+
+  return { editor, send, dialog, confirm };
+}
+
 async function loaded() {
   await readExplanation(await selectReportTab('Объяснение ИИ'));
   await openChat();
 }
 
 it.each([
-  { language: 'original', failure: false }, { language: 'ru', failure: false },
-  { language: 'original', failure: true }, { language: 'ru', failure: true },
-] as const)('summary/chat under $language with language failure=$failure never request advisory translation', async ({ language, failure }) => {
-  const preferencesClient = new QueryClient();
-  transitionScanSession('alice', preferencesClient, true);
-  saveReportPreferences({ language, autoSummary: true });
-  transitionScanSession(null, preferencesClient, true);
-  preferencesClient.clear();
-  const api = mockApi(); api.languageFailure = failure;
-  const view = mount();
-  const aiPanel = await selectReportTab('Объяснение ИИ');
-  if (failure) expect(await findErrorToast('Ответ ИИ не прошёл проверку.')).toBeVisible();
-  else await readExplanation(aiPanel);
-  const chat = within(await openChat());
-  fireEvent.change(chat.getByRole('textbox', { name: 'Вопрос чату' }), { target: { value: 'Что проверить?' } });
-  fireEvent.click(chat.getByRole('button', { name: 'Отправить вопрос' }));
-  if (failure) expect(await findErrorToast(/^Не удалось проверить ответ\./)).toBeVisible();
-  else await chat.findByText('Проверьте обновление пакета, затем пересоберите образ.');
-  fireEvent.focus(window); fireEvent(window, new Event('online'));
-  await act(async () => { await view.client.invalidateQueries({ predicate: query => query.queryKey[0] === 'live-scans' }); });
-  expect(api.summaryPosts()).toHaveLength(1); expect(api.chatPosts()).toHaveLength(1);
-  expect(api.requests.filter(request => request.path.includes('/llm/translation'))).toEqual([]);
-  expect(screen.queryByRole('region', { name: /^Перевод / })).not.toBeInTheDocument();
-});
+  { language: 'original', failure: false },
+  { language: 'ru', failure: false },
+  { language: 'original', failure: true },
+  { language: 'ru', failure: true },
+] as const)(
+  'summary/chat under $language with language failure=$failure never request advisory translation',
+  async ({ language, failure }) => {
+    const preferencesClient = new QueryClient();
+    transitionScanSession('alice', preferencesClient, true);
+    saveReportPreferences({ language, autoSummary: true });
+    transitionScanSession(null, preferencesClient, true);
+    preferencesClient.clear();
+    const api = mockApi();
+    api.languageFailure = failure;
+    const view = mount();
+    const aiPanel = await selectReportTab('Объяснение ИИ');
+
+    if (failure) {
+      expect(await findErrorToast('Ответ ИИ не прошёл проверку.')).toBeVisible();
+    } else {
+      await readExplanation(aiPanel);
+    }
+
+    const region = await openChat();
+    const chat = within(region);
+    const modal = await openConsentModal(region, 'Что проверить?');
+    expect(api.chatOrConsentWrites()).toEqual([]);
+    fireEvent.click(within(modal.dialog).getByRole('button', { name: 'Отмена' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Отправка вопроса' })).not.toBeInTheDocument(),
+    );
+    expect(modal.editor).toHaveValue('Что проверить?');
+    expect(api.chatOrConsentWrites()).toEqual([]);
+    fireEvent.click(modal.send);
+    const again = await screen.findByRole('dialog', { name: 'Отправка вопроса' });
+    fireEvent.click(within(again).getByRole('button', { name: 'Согласен и отправить' }));
+
+    if (failure) {
+      const notice = await findErrorToast(/^ИИ не смог дать проверенный ответ\.$/);
+      expect(notice).toBeVisible();
+      expect(notice).not.toHaveTextContent(/Повторная отправка|платн/i);
+      expect(chat.queryByText(notice.textContent!)).toBeNull();
+      expect(chat.getByRole('textbox', { name: 'Вопрос чату' })).toHaveValue('Что проверить?');
+    } else {
+      await chat.findByText('Проверьте обновление пакета, затем пересоберите образ.');
+    }
+
+    fireEvent.focus(window);
+    fireEvent(window, new Event('online'));
+    await act(async () => {
+      await view.client.invalidateQueries({ predicate: (query) => query.queryKey[0] === 'live-scans' });
+    });
+    expect(api.summaryPosts()).toHaveLength(1);
+    expect(api.chatPosts()).toHaveLength(1);
+    expect(api.consentPosts()).toHaveLength(1);
+    expect(api.consentPosts()[0].body).toEqual({
+      subject: 'alice',
+      policyVersion: context.policyVersion,
+      revision: null,
+    });
+    expect(api.requests.filter((request) => request.path.includes('/llm/translation'))).toEqual([]);
+    expect(screen.queryByRole('region', { name: /^Перевод / })).not.toBeInTheDocument();
+  },
+);
 
 it('autoloads once on confirmed completion without having to open the AI tab', async () => {
   const api = mockApi();
@@ -420,10 +560,12 @@ it('autoloads once on confirmed completion without having to open the AI tab', a
   expect(api.requests.some((r) => r.path.includes('/llm/'))).toBe(false);
   api.state = 'completed';
   await act(async () => {
-    await view.client.invalidateQueries({ predicate: query => query.queryKey[0] === 'live-scans' });
+    await view.client.invalidateQueries({ predicate: (query) => query.queryKey[0] === 'live-scans' });
   });
   const findings = await screen.findByRole('tabpanel', { name: 'Находки и исправления' });
-  expect(await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' })).toBeVisible();
+  expect(
+    await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' }),
+  ).toBeVisible();
   expect(screen.queryByRole('tabpanel', { name: 'Объяснение ИИ' })).not.toBeInTheDocument();
   await waitFor(() => expect(api.summaryPosts()).toHaveLength(1));
   expect(api.summaryGets()).toHaveLength(1);
@@ -440,7 +582,7 @@ it('autoloads once on confirmed completion without having to open the AI tab', a
   fireEvent.focus(window);
   fireEvent(window, new Event('online'));
   await act(async () => {
-    await view.client.invalidateQueries({ predicate: query => query.queryKey[0] === 'live-scans' });
+    await view.client.invalidateQueries({ predicate: (query) => query.queryKey[0] === 'live-scans' });
   });
   expect(api.summaryGets()).toHaveLength(1);
   expect(api.summaryPosts()).toHaveLength(1);
@@ -488,9 +630,13 @@ it('uses three linked tabs and a separate chat action without repeating reads or
   expect(disclosure.closest('details')).not.toHaveAttribute('open');
   const prose = [...aiPanel.querySelectorAll('.scan-summary-explanation > div > p')];
   expect(prose.map((p) => p.textContent)).toEqual(paragraphs);
-  for (const paragraph of prose) expect(paragraph).not.toBeVisible();
+  for (const paragraph of prose) {
+    expect(paragraph).not.toBeVisible();
+  }
   await user.click(disclosure);
-  for (const paragraph of prose) expect(paragraph).toBeVisible();
+  for (const paragraph of prose) {
+    expect(paragraph).toBeVisible();
+  }
   expect(within(aiPanel).getByLabelText('Источники абзаца 1')).toBeVisible();
   expect(aiPanel.textContent).not.toMatch(
     /OpenRouter|dots-studio|atlas-cloud|no-training|ZDR|бюджет|квот|маршрутизац|гипотез|Пункт 1/i,
@@ -523,7 +669,9 @@ it('uses three linked tabs and a separate chat action without repeating reads or
   expect(chatLink).toHaveFocus();
   await user.click(coverage);
   await user.click(ai);
-  expect(within(screen.getByRole('tabpanel', { name: 'Объяснение ИИ' })).getByText(paragraphs[0])).toBeVisible();
+  expect(
+    within(screen.getByRole('tabpanel', { name: 'Объяснение ИИ' })).getByText(paragraphs[0]),
+  ).toBeVisible();
   expect(await openChat()).toBe(chat);
   expect(api.requests).toEqual(settledRequests);
   expect(api.summaryGets()).toHaveLength(1);
@@ -551,19 +699,21 @@ it('keeps findings and an operational separate chat when AI summary fails; only 
   const aiPanel = await selectReportTab('Объяснение ИИ');
   expect(await findErrorToast('Не удалось получить разбор ИИ.')).toBeVisible();
   const findings = await selectReportTab('Находки и исправления');
-  expect(await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' })).toBeVisible();
+  expect(
+    await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' }),
+  ).toBeVisible();
   const coverage = await selectReportTab('Что проверено');
   const disclosure = within(coverage).getByText('Исходы и ограничения проверок', { selector: 'summary' });
   expect(disclosure.closest('details')).toHaveAttribute('open');
   expect(within(disclosure.closest('details')!).getByText('Уязвимости')).toBeVisible();
-  const chat = within(await openChat());
-  fireEvent.change(chat.getByRole('textbox', { name: 'Вопрос чату' }), {
-    target: { value: 'Что исправить первым?' },
-  });
-  fireEvent.click(chat.getByRole('button', { name: 'Отправить вопрос' }));
+  const region = await openChat();
+  const chat = within(region);
+  const modal = await openConsentModal(region, 'Что исправить первым?');
+  fireEvent.click(modal.confirm);
   expect(await chat.findByText('Проверьте обновление пакета, затем пересоберите образ.')).toBeVisible();
   await selectReportTab('Объяснение ИИ');
   expect(api.chatPosts()).toHaveLength(1);
+  expect(api.consentPosts()).toHaveLength(1);
   expect(api.summaryPosts()).toHaveLength(1);
   expect(within(aiPanel).queryByText(paragraphs[0])).not.toBeInTheDocument();
   expect(document.body.textContent).not.toContain('PRIVATE_CANARY');
@@ -582,9 +732,13 @@ it('keeps the summary and findings readable in their tabs if independent chat ca
   await readExplanation(await selectReportTab('Объяснение ИИ'));
   await openChat({ hasDisclosure: false });
   const findings = await selectReportTab('Находки и исправления');
-  expect(await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' })).toBeVisible();
+  expect(
+    await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' }),
+  ).toBeVisible();
   const aiPanel = await selectReportTab('Объяснение ИИ');
   expect(within(aiPanel).getByText(paragraphs[0])).toBeVisible();
+  expect(screen.queryByRole('dialog', { name: 'Ассистент отчёта' })).toBeNull();
+  await openChat({ hasDisclosure: false });
   await waitFor(() =>
     expect(screen.getByRole('status', { name: 'Состояние подключения чата' })).not.toHaveTextContent(
       'Подключаем',
@@ -613,7 +767,9 @@ it.each([row.fixedVersion, null])(
     await waitFor(() => expect(heading).toHaveFocus());
     expect(findings).toContainElement(heading);
     expect(heading).toBeVisible();
-    expect(await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' })).toBeVisible();
+    expect(
+      await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' }),
+    ).toBeVisible();
     expect(api.requests.some((r) => r.path.endsWith('/vuln?limit=50'))).toBe(true);
     expect(api.summaryPosts()).toHaveLength(1);
   },
@@ -641,12 +797,18 @@ it.each(['partial-trio', 'credential-name', 'invalid-version', 'foreign-source',
     });
     mount();
     const aiPanel = await selectReportTab('Объяснение ИИ');
-    expect(await findErrorToast(
-      invalid === 'foreign-report' ? 'Отчёт или условия разбора изменились.' : 'Не удалось получить разбор ИИ.',
-    )).toBeVisible();
+    expect(
+      await findErrorToast(
+        invalid === 'foreign-report'
+          ? 'Отчёт или условия разбора изменились.'
+          : 'Не удалось получить разбор ИИ.',
+      ),
+    ).toBeVisible();
     expect(within(aiPanel).queryByText(paragraphs[0])).not.toBeInTheDocument();
     const findings = await selectReportTab('Находки и исправления');
-    expect(await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' })).toBeVisible();
+    expect(
+      await within(findings).findByText(row.cveId, { selector: '.scan-vuln-row__identifier' }),
+    ).toBeVisible();
     await openChat();
     expect(document.body.textContent).not.toContain('PRIVATE_CANARY');
     expect(api.summaryPosts()).toHaveLength(1);
@@ -674,7 +836,9 @@ it('does not migrate old consent or generate until one explicit enable click sav
   fireEvent.change(editor, { target: { value: draft } });
   expect(send).toBeEnabled();
   expect(within(aiPanel).getByText('Сохранённого ИИ-разбора пока нет.')).toBeVisible();
-  expect(within(aiPanel).queryByRole('button', { name: 'Проверить сохранённый разбор' })).not.toBeInTheDocument();
+  expect(
+    within(aiPanel).queryByRole('button', { name: 'Проверить сохранённый разбор' }),
+  ).not.toBeInTheDocument();
   expect(within(aiPanel).getByRole('button', { name: 'Включить авторазбор' })).toBe(enable);
   fireEvent.click(within(aiPanel).getByText('Условия OpenRouter · $0', { selector: 'summary' }));
   expect(enable).toHaveAccessibleDescription(/очищенные находки.*имена пакетов.*хранение возможно/);
@@ -688,17 +852,26 @@ it('does not migrate old consent or generate until one explicit enable click sav
     releaseHistory = resolve;
   });
   const beforeOptIn = api.requests.length;
-  const recoveryRequests = () => api.requests.slice(beforeOptIn).filter(({ path }) =>
-    /\/llm\/(chat(?:\/|$)|history$|readiness$)/.test(path),
-  );
+  const recoveryRequests = () =>
+    api.requests
+      .slice(beforeOptIn)
+      .filter(({ path }) => /\/llm\/(chat(?:\/|$)|history$|readiness$)/.test(path));
   const historyReads = () => recoveryRequests().filter(({ path }) => path.endsWith('/llm/history'));
   fireEvent.click(enable);
   await readExplanation(aiPanel);
 
-  await waitFor(() => expect(historyReads()).toEqual([
-    { path: `/api/v1/browser/scans/${id}/llm/history`, method: 'GET', body: undefined },
-  ]));
-  expect(chat.queryByText(/Отправка кнопкой или Enter — согласие на передачу провайдеру/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Ассистент отчёта' })).toBeNull();
+  expect(historyReads()).toHaveLength(0);
+  fireEvent.click(screen.getByRole('link', { name: 'Задать вопрос' }));
+  await waitFor(() =>
+    expect(historyReads()).toEqual([
+      { path: `/api/v1/browser/scans/${id}/llm/history`, method: 'GET', body: undefined },
+    ]),
+  );
+  expect(
+    chat.queryByText(/Отправка кнопкой или Enter|Отправка в OpenRouter · \$0|Не вводите секреты/),
+  ).not.toBeInTheDocument();
+  expect(chat.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(chat.getByRole('textbox', { name: 'Вопрос чату' })).toBe(editor);
   expect(editor).toHaveValue(draft);
   expect(send).toBeDisabled();
@@ -707,7 +880,7 @@ it('does not migrate old consent or generate until one explicit enable click sav
 
   await act(async () => releaseHistory());
   await waitFor(() => expect(send).toBeEnabled());
-  expect(send).toHaveAccessibleDescription(/Отправка в OpenRouter · \$0/);
+  expect(send).not.toHaveAccessibleDescription(/Отправка в OpenRouter/);
   await waitFor(() => expect(queryErrorToast()).not.toBeInTheDocument());
   expect(chat.queryByRole('button', { name: 'Повторить загрузку' })).not.toBeInTheDocument();
   expect(editor).toHaveValue(draft);
@@ -730,6 +903,7 @@ it('does not migrate old consent or generate until one explicit enable click sav
   const reopenedAi = await selectReportTab('Объяснение ИИ');
   expect(within(reopenedAi).getByText(paragraphs[0])).toBeVisible();
   expect(within(reopenedAi).queryByRole('button', { name: 'Включить авторазбор' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('link', { name: 'Задать вопрос' }));
   expect(chat.getByRole('textbox', { name: 'Вопрос чату' })).toBe(editor);
   expect(editor).toHaveValue(draft);
   expect(send).toBeEnabled();
@@ -737,19 +911,25 @@ it('does not migrate old consent or generate until one explicit enable click sav
   expect(api.summaryPosts()).toHaveLength(1);
   expect(api.chatPosts()).toHaveLength(0);
   fireEvent.click(send);
+  const consentDialog = await screen.findByRole('dialog', { name: 'Отправка вопроса' });
+  expect(api.chatOrConsentWrites()).toEqual([]);
+  fireEvent.click(within(consentDialog).getByRole('button', { name: 'Согласен и отправить' }));
   expect(await chat.findByText('Проверьте обновление пакета, затем пересоберите образ.')).toBeVisible();
-  expect(api.chatPosts()).toEqual([{
-    path: `/api/v1/browser/scans/${id}/llm/chat`,
-    method: 'POST',
-    body: {
-      epoch: context.epoch,
-      revision: context.revision,
-      mutationId: expect.any(String),
-      reportVersion: tuple.reportVersion,
-      question: draft,
-      consent: { accepted: true, policyVersion: context.policyVersion },
+  expect(api.consentPosts()).toHaveLength(1);
+  expect(api.chatPosts()).toEqual([
+    {
+      path: `/api/v1/browser/scans/${id}/llm/chat`,
+      method: 'POST',
+      body: {
+        epoch: context.epoch,
+        revision: context.revision,
+        mutationId: expect.any(String),
+        reportVersion: tuple.reportVersion,
+        question: draft,
+        consent: { accepted: true, policyVersion: context.policyVersion, grantRevision: consentGrant },
+      },
     },
-  }]);
+  ]);
 });
 
 it('generates once for each new report scope, without sending a chat question automatically', async () => {

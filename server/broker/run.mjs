@@ -41,5 +41,9 @@ try {
   process.exit(1);
 }
 const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', timeout: 120_000 });
-if (result.error) process.stderr.write('broker_process_failed\n');
+
+if (result.error) {
+  process.stderr.write('broker_process_failed\n');
+}
+
 process.exit(result.status ?? 1);

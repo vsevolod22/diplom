@@ -1,37 +1,29 @@
-import { useId, useMemo, type FormEvent } from 'react';
+import { useId, useMemo, useState, type FormEvent } from 'react';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { Alert } from '@/shared/ui/feedback/Alert';
 import { Button } from '@/shared/ui/actions/Button';
-import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
 import { EcosystemSelect } from '@/features/saved-package-lookup/ecosystem-select';
 import { scanReportEvidenceHash } from '@/features/saved-report/evidence';
+import { formatScanTime } from '@/features/scans/scanDisplay';
 import { selectPackageHistorySample, type PackageRecord } from '../../model/packageHistorySample';
 import type { TimelineEntry } from '../../model/scanTimeline';
 import { usePackageHistoryLookup, type PackageHistoryRun } from '../../model/usePackageHistoryLookup';
 import './scan-package-history.css';
 
-const utcDate = new Intl.DateTimeFormat('ru-RU', {
-  dateStyle: 'medium',
-  timeStyle: 'medium',
-  timeZone: 'UTC',
-});
 const gapReason = {
   'not-checked': 'У последней записи нет подтверждённого результата SBOM.',
   'not-found': 'Сохранённая проверка или её SBOM недоступны.',
   unconfirmed: 'Не удалось подтвердить сборку или загрузить полный SBOM.',
 } as const;
 
-function UtcTime({ iso }: { iso: string }) {
-  return <time dateTime={iso}>{utcDate.format(new Date(iso))} UTC</time>;
-}
-
 function HistoryRecord({ row, first, demo }: { row: PackageRecord; first: boolean; demo: boolean }) {
   const { entry, source, lookup, exact } = row;
   const report = `${demo ? '/demo' : ''}/scans/${encodeURIComponent(source.scanId)}`;
   const canLink = lookup.kind === 'verified' || lookup.reason === 'not-checked';
+
   return (
     <li data-result={lookup.kind === 'unavailable' ? 'gap' : exact ? 'found' : 'absent'}>
       <h3>
@@ -63,10 +55,15 @@ function HistoryRecord({ row, first, demo }: { row: PackageRecord; first: boolea
       </p>
       <p className="scan-timeline__meta">
         {entry.date?.kind === 'checked' ? 'Время проверки (история): ' : 'Дата записи в истории: '}
-        {entry.date ? <UtcTime iso={entry.date.iso} /> : 'недоступна'}
+        {entry.date ? <time dateTime={entry.date.iso}>{formatScanTime(entry.date.iso)}</time> : 'недоступна'}
       </p>
       <p className="scan-timeline__meta">
-        Дата SBOM: {lookup.kind === 'verified' ? <UtcTime iso={lookup.checkedAt} /> : 'недоступна'}
+        Дата SBOM:{' '}
+        {lookup.kind === 'verified' ? (
+          <time dateTime={lookup.checkedAt}>{formatScanTime(lookup.checkedAt)}</time>
+        ) : (
+          'недоступна'
+        )}
       </p>
       {canLink ? (
         <WorkbenchLink
@@ -124,19 +121,22 @@ function ScanPackageHistoryView({
   demo,
   current,
   stale,
-  invalid,
-  editQuery,
   submit,
+  draft,
+  onDraftChange,
 }: PackageHistoryInfo & {
   id: string;
   sampleSize: number;
   current: PackageHistoryRun | null;
   stale: boolean;
-  invalid: boolean;
-  editQuery: () => void;
   submit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+  draft: { ecosystem: string; name: string; version: string };
+  onDraftChange: (change: Partial<{ ecosystem: string; name: string; version: string }>) => void;
 }) {
   const pending = current?.kind === 'pending';
+  const [submitted, setSubmitted] = useState(false);
+  const nameError = submitted && fieldError(draft.name, 128, 'имя пакета');
+  const versionError = submitted && fieldError(draft.version, 80, 'точную версию');
   const first = current?.kind === 'done' ? current.rows.findIndex(({ exact }) => exact) : -1;
   const gaps =
     current?.kind === 'done' ? current.rows.filter(({ lookup }) => lookup.kind === 'unavailable').length : 0;
@@ -145,27 +145,16 @@ function ScanPackageHistoryView({
     <section className="scan-timeline__track scan-package-history" aria-labelledby={`${id}-heading`}>
       <header>
         <h2 id={`${id}-heading`}>История версии пакета</h2>
-        <p className="scan-timeline__status">
-          Только загруженная история выбранного репозитория и платформы: {sampleSize} из {builds} digest.
-          Берём до {PACKAGE_LOOKUP_LIMIT} самых недавних уникальных digest: по одной последней записи с
-          итоговым статусом на каждый digest.
-        </p>
-        {builds > sampleSize ? (
-          <p className="scan-timeline__status">За пределами лимита: {builds - sampleSize} digest.</p>
-        ) : null}
-        {hasOlder ? (
-          <p className="scan-timeline__status">Незагруженные ранние страницы не входят в выборку.</p>
-        ) : null}
-        {unverified > 0 ? (
-          <p className="scan-timeline__status">
-            Во всей загруженной истории исключено записей без подтверждённой сборки: {unverified}.
-          </p>
+        {builds > sampleSize || hasOlder || unverified > 0 ? (
+          <p className="scan-timeline__status">Выборка неполная · Сборок: {sampleSize}</p>
         ) : null}
       </header>
       <form
         className="scan-package-history__form"
-        onChange={editQuery}
-        onSubmit={(event) => void submit(event)}
+        onSubmit={(event) => {
+          setSubmitted(true);
+          void submit(event);
+        }}
       >
         <p id={`${id}-hint`} className="scan-timeline__status">
           Укажите имя и точную версию как в SBOM. Поиск читает только сохранённые отчёты.
@@ -173,34 +162,51 @@ function ScanPackageHistoryView({
         <div className="scan-package-history__fields">
           <label>
             Экосистема
-            <EcosystemSelect placeholder="Выберите экосистему" />
+            <EcosystemSelect
+              placeholder="Выберите экосистему"
+              value={draft.ecosystem}
+              onChange={(ecosystem) => onDraftChange({ ecosystem })}
+            />
           </label>
-          <label>
-            Имя пакета
+          <div className="scan-package-history__field">
+            <label htmlFor={`${id}-name`}>Имя пакета</label>
             <input
+              id={`${id}-name`}
               name="packageName"
+              value={draft.name}
+              onChange={(event) => onDraftChange({ name: event.currentTarget.value })}
               required
               autoComplete="off"
               spellCheck={false}
-              aria-describedby={invalid ? `${id}-error` : `${id}-hint`}
+              aria-invalid={nameError ? true : undefined}
+              aria-describedby={nameError ? `${id}-name-error` : `${id}-hint`}
             />
-          </label>
-          <label>
-            Точная версия
+            {nameError ? (
+              <span id={`${id}-name-error`} role="alert">
+                {nameError}
+              </span>
+            ) : null}
+          </div>
+          <div className="scan-package-history__field">
+            <label htmlFor={`${id}-version`}>Точная версия</label>
             <input
+              id={`${id}-version`}
               name="version"
+              value={draft.version}
+              onChange={(event) => onDraftChange({ version: event.currentTarget.value })}
               required
               autoComplete="off"
               spellCheck={false}
-              aria-describedby={invalid ? `${id}-error` : `${id}-hint`}
+              aria-invalid={versionError ? true : undefined}
+              aria-describedby={versionError ? `${id}-version-error` : `${id}-hint`}
             />
-          </label>
+            {versionError ? (
+              <span id={`${id}-version-error`} role="alert">
+                {versionError}
+              </span>
+            ) : null}
+          </div>
         </div>
-        {invalid ? (
-          <Alert id={`${id}-error`} role="alert">
-            Укажите имя (до 128 символов) и версию (до 80 символов) без пробелов внутри.
-          </Alert>
-        ) : null}
         <Button type="submit" variant="secondary" aria-disabled={pending || undefined}>
           Найти версию
         </Button>
@@ -208,10 +214,12 @@ function ScanPackageHistoryView({
           {pending
             ? 'Проверяем сохранённые SBOM…'
             : current?.kind === 'done'
-              ? `Достоверных SBOM: ${current.rows.length - gaps} из ${current.rows.length}. Пробелов: ${gaps}.`
-              : stale
-                ? 'Выбор или загруженная история изменились. Запустите поиск заново.'
-                : ''}
+              ? `Достоверных SBOM: ${current.rows.length - gaps} из ${current.rows.length}.`
+              : current?.kind === 'interrupted'
+                ? 'Поиск прерван. Запустите поиск заново.'
+                : stale
+                  ? 'Выбор или загруженная история изменились. Запустите поиск заново.'
+                  : ''}
         </InlineStatus>
         {current?.kind === 'failed' ? (
           <Alert role="alert" tone="warning">
@@ -245,4 +253,24 @@ function ScanPackageHistoryView({
       ) : null}
     </section>
   );
+}
+
+function fieldError(input: string, limit: number, label: string) {
+  const value = input.trim();
+
+  if (!value) {
+    return `Укажите ${label}.`;
+  }
+
+  if (value.length > limit) {
+    return `Сократите ${label} до ${limit} символов.`;
+  }
+
+  if (/\s/u.test(value)) {
+    return `Укажите ${label} без пробелов внутри.`;
+  }
+
+  return Array.from(value).some((char) => char < ' ' || char === '\u007f')
+    ? 'Уберите непечатаемые символы.'
+    : null;
 }

@@ -36,23 +36,33 @@ export function LiveScanSession({ children }: { children: ReactNode }) {
   const identity = useScanSession();
   useEffect(() => {
     // The workspace keeps this guard mounted between tabs. Preserve the session check on path changes.
-    if (previousPath.current === pathname) return;
+    if (previousPath.current === pathname) {
+      return;
+    }
+
     previousPath.current = pathname;
     void requestBrowserSessionCheck(client);
   }, [client, pathname]);
   const userId = session.data?.id;
-  const scope = userId && identity.subject === userId ? (`${identity.generation}:${userId}`) : null;
-  const value = useMemo(() => scope && userId ? {
-    scope: ['live-scans', identity.generation, userId] as const,
-    transport: createAuthorizedScanTransport({
-      subject: userId,
-      currentSubject: () => {
-        const current = scanSession();
-        return current.generation === identity.generation ? current.subject : null;
-      },
-      onUnauthorized: () => void requestBrowserSessionCheck(client),
-    }),
-  } : null, [client, scope, userId, identity.generation]);
+  const scope = userId && identity.subject === userId ? `${identity.generation}:${userId}` : null;
+  const value = useMemo(
+    () =>
+      scope && userId
+        ? {
+            scope: ['live-scans', identity.generation, userId] as const,
+            transport: createAuthorizedScanTransport({
+              subject: userId,
+              currentSubject: () => {
+                const current = scanSession();
+
+                return current.generation === identity.generation ? current.subject : null;
+              },
+              onUnauthorized: () => void requestBrowserSessionCheck(client),
+            }),
+          }
+        : null,
+    [client, scope, userId, identity.generation],
+  );
 
   if (sessionUnavailable) {
     return (
@@ -71,14 +81,22 @@ export function LiveScanSession({ children }: { children: ReactNode }) {
       </main>
     );
   }
+
   // An old anonymous cache entry is not authoritative while the current session read is pending.
   if (!value && (session.isPending || session.isFetching || session.isPaused || userId)) {
     return <RouteLoading />;
   }
+
   if (!value) {
     const target = safeAuthReturnTo(`${pathname}${search}${hash}`);
     const returnTo = target === '/account' ? safeAuthReturnTo(pathname.replace(/\/+$/, '')) : target;
+
     return <Navigate to="/login" replace state={{ returnTo }} />;
   }
-  return <LiveScanContext.Provider key={scope} value={value}>{children}</LiveScanContext.Provider>;
+
+  return (
+    <LiveScanContext.Provider key={scope} value={value}>
+      {children}
+    </LiveScanContext.Provider>
+  );
 }

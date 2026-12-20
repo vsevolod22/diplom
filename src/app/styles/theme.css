@@ -47,16 +47,39 @@ button.theme-toggle:focus-visible {
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .theme-toggle svg { transition: transform 180ms ease; }
-  .theme-toggle:hover svg { transform: rotate(20deg); }
+  .theme-toggle svg {
+    transition: transform 180ms ease;
+  }
+  .theme-toggle:hover svg {
+    transform: rotate(20deg);
+  }
 }
-.demo-auth__header .theme-toggle { margin-inline-start: auto; }
+.demo-auth__header .theme-toggle {
+  margin-inline-start: auto;
+}
 @media (max-width: 420px) {
-  .demo-auth .demo-auth__header { gap: 6px; }
-  .demo-auth .demo-auth__back { gap: 4px; }
-  .demo-auth .demo-auth__brand { gap: 6px; }
-  .demo-auth .demo-auth__back svg { display: none; }
-  .home .home__header { position: relative; }
-  .home .home__nav { width: 100%; justify-content: space-between; }
-  .home__nav .theme-toggle { position: absolute; top: 10px; right: 0; }
+  .demo-auth .demo-auth__header {
+    gap: 6px;
+  }
+  .demo-auth .demo-auth__back {
+    gap: 4px;
+  }
+  .demo-auth .demo-auth__brand {
+    gap: 6px;
+  }
+  .demo-auth .demo-auth__back svg {
+    display: none;
+  }
+  .home .home__header {
+    position: relative;
+  }
+  .home .home__nav {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .home__nav .theme-toggle {
+    position: absolute;
+    top: 10px;
+    right: 0;
+  }
 }

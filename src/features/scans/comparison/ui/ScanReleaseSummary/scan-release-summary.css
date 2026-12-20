@@ -63,12 +63,12 @@
 .scan-release-summary__fields {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  align-items: start;
   gap: 8px;
   min-width: 0;
 }
 
-.scan-release-summary__fields label {
+.scan-release-summary__fields > div {
   display: grid;
   flex: 1 1 9rem;
   gap: 4px;
@@ -88,8 +88,24 @@
 }
 
 .scan-release-summary__fields button {
+  margin-top: calc(1lh + 4px);
   min-height: 44px;
   white-space: normal;
+}
+
+.scan-release-summary__fields .scan-compare__error {
+  font-size: 0.875rem;
+  color: #ffc0c5;
+}
+
+.scan-release-summary__fields [aria-invalid='true'] {
+  border-color: #ef737e;
+}
+
+@media (max-width: 520px) {
+  .scan-release-summary__fields button {
+    margin-top: 0;
+  }
 }
 
 .scan-release-summary :is(a, button, summary, input, select):focus-visible {
@@ -127,6 +143,9 @@ html[data-theme='light'] .scan-release-summary__fields :is(input, select) {
 }
 html[data-theme='light'] .scan-release-summary__fields :is(input, select):hover:not(:disabled) {
   border-color: var(--ui-accent, #476400);
+}
+html[data-theme='light'] .scan-release-summary__fields :is(input, select)[aria-invalid='true'] {
+  border-color: #8f1d24;
 }
 html[data-theme='light'] .scan-release-summary__fields :is(input, select):disabled {
   border-color: var(--ui-line, #d7d8e2);

@@ -60,12 +60,15 @@ test('standalone admin entry (local Chromium)', { timeout: 45_000 }, async (suit
         const staticType = ['document', 'script', 'stylesheet', 'image', 'font'].includes(
           request.resourceType(),
         );
+
         if (url.origin === origin && request.method() === 'GET' && staticPath && staticType) {
           return route.continue();
         }
+
         blocked.push(
           `${request.method()} ${request.resourceType()} (${url.origin === origin ? 'local' : 'external'})`,
         );
+
         return route.abort();
       });
       const page = await context.newPage();

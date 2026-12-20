@@ -6,7 +6,10 @@ const string = { type: 'string' };
 const citations = { type: 'array', items: string };
 const binding = { scanId: string, digest: string, platform: string, reportVersion: string };
 const objectSchema = (properties: Record<string, unknown>) => ({
-  type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
+  type: 'object',
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
 });
 
 // Provider bounds prevent an open-ended summary array from exhausting output
@@ -15,17 +18,37 @@ const objectSchema = (properties: Record<string, unknown>) => ({
 export function responseFormat(policy: LlmPolicy, operation: Operation) {
   // Require the existing strict schemas for the public profile; unsupported
   // provider parameters fail closed, never downgrade to JSON-object mode.
-  if (!publicFreePolicy(policy))
+  if (!publicFreePolicy(policy)) {
     return { type: 'json_object' };
-  const properties = operation.kind === 'summary' ? { ...binding,
-    hypotheses: { type: 'array', minItems: 1, maxItems: 6,
-          items: objectSchema({ text: { type: 'string', maxLength: 320 },
-            citations: { ...citations, minItems: 1, maxItems: 2 } }) },
-  } : operation.kind === 'chat' ? { ...binding, text: string, citations } : {
-    title: { type: operation.text.title === null ? 'null' : 'string' },
-    description: { type: operation.text.description === null ? 'null' : 'string' },
+  }
+
+  const properties =
+    operation.kind === 'summary'
+      ? {
+          ...binding,
+          hypotheses: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 6,
+            items: objectSchema({
+              text: { type: 'string', maxLength: 320 },
+              citations: { ...citations, minItems: 1, maxItems: 2 },
+            }),
+          },
+        }
+      : operation.kind === 'chat'
+        ? { ...binding, text: string, citations }
+        : {
+            title: { type: operation.text.title === null ? 'null' : 'string' },
+            description: { type: operation.text.description === null ? 'null' : 'string' },
+          };
+
+  return {
+    type: 'json_schema',
+    json_schema: {
+      name: `scanner_${operation.kind}`,
+      strict: true,
+      schema: objectSchema(properties),
+    },
   };
-  return { type: 'json_schema', json_schema: {
-    name: `scanner_${operation.kind}`, strict: true, schema: objectSchema(properties),
-  } };
 }

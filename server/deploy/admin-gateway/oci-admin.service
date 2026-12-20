@@ -1,0 +1,29 @@
+[Unit]
+Description=OCI Vision owner portal
+After=network.target docker.service
+
+[Service]
+ExecStart=/usr/local/lib/oci-admin/gateway
+LoadCredential=gateway.json:/etc/oci-vision/gateway.json
+DynamicUser=yes
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+CapabilityBoundingSet=
+LimitCORE=0
+MemoryMax=160M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

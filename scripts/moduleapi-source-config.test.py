@@ -1,4 +1,5 @@
 """Synthetic protected nonsecret config preparation. Never opens operator state."""
+
 import contextlib
 import importlib.util
 import io
@@ -12,18 +13,29 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('moduleapi_source_config', ROOT / 'scripts/public-llm-config.py')
+spec = importlib.util.spec_from_file_location(
+    'moduleapi_source_config', ROOT / 'scripts/public-llm-config.py'
+)
 helper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helper)
 
 
 def fixture():
     # Import only a pure synthetic fixture, not installed descriptor/private ENV.
-    result = subprocess.run(['node', '--input-type=module', '-e',
-                             "import {syntheticModuleApiDeployment} from './scripts/moduleapi-source.fixture.mjs';"
-                             "process.stdout.write(JSON.stringify(syntheticModuleApiDeployment()));"],
-                            cwd=ROOT, capture_output=True, timeout=10, check=True,
-                            env={'PATH': helper.NODE_VALIDATOR_PATH})
+    result = subprocess.run(
+        [
+            'node',
+            '--input-type=module',
+            '-e',
+            "import {syntheticModuleApiDeployment} from './scripts/moduleapi-source.fixture.mjs';"
+            "process.stdout.write(JSON.stringify(syntheticModuleApiDeployment()));",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        timeout=10,
+        check=True,
+        env={'PATH': helper.NODE_VALIDATOR_PATH},
+    )
     return result.stdout
 
 
@@ -45,10 +57,15 @@ class ModuleApiConfigTests(unittest.TestCase):
     def prepare(self, payload=None, args=None):
         output, error = io.StringIO(), io.StringIO()
         stdin = io.TextIOWrapper(io.BytesIO(self.payload if payload is None else payload), encoding='utf8')
-        with mock.patch.object(helper, 'state_path', return_value=self.state), \
-                mock.patch.object(helper.sys, 'stdin', stdin), \
-                mock.patch.object(helper.sys, 'argv', ['public-llm-config.py', *(args or ['--prepare-moduleapi'])]), \
-                contextlib.redirect_stdout(output), contextlib.redirect_stderr(error):
+        with (
+            mock.patch.object(helper, 'state_path', return_value=self.state),
+            mock.patch.object(helper.sys, 'stdin', stdin),
+            mock.patch.object(
+                helper.sys, 'argv', ['public-llm-config.py', *(args or ['--prepare-moduleapi'])]
+            ),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(error),
+        ):
             code = helper.main()
         text = output.getvalue() + error.getvalue()
         self.assertNotIn('synthetic-moduleapi-policy', text)
@@ -90,8 +107,14 @@ class ModuleApiConfigTests(unittest.TestCase):
         secret['environment']['MODULE_API_KEY'] = 'synthetic-value-never-installed'
         wrong_quota = json.loads(self.payload)
         wrong_quota['environment']['LLM_QUOTA_LIFETIME_USER_COST_MICROS'] = '1'
-        for payload in [b'', b'{', b'x' * 16385, json.dumps(missing_rate).encode(),
-                        json.dumps(secret).encode(), json.dumps(wrong_quota).encode()]:
+        for payload in [
+            b'',
+            b'{',
+            b'x' * 16385,
+            json.dumps(missing_rate).encode(),
+            json.dumps(secret).encode(),
+            json.dumps(wrong_quota).encode(),
+        ]:
             with self.subTest(size=len(payload)):
                 code, text = self.prepare(payload)
                 self.assertEqual(code, 1)
@@ -131,7 +154,9 @@ class ModuleApiConfigTests(unittest.TestCase):
 
     def test_source_tree_destination_refuses_before_validator_or_write(self):
         self.state = ROOT / 'must-not-be-created-moduleapi'
-        with mock.patch.object(helper.subprocess, 'run', side_effect=AssertionError('validator must not run')):
+        with mock.patch.object(
+            helper.subprocess, 'run', side_effect=AssertionError('validator must not run')
+        ):
             self.assertEqual(self.prepare()[0], 1)
         self.assertFalse(self.state.exists())
 
@@ -150,9 +175,14 @@ class ModuleApiConfigTests(unittest.TestCase):
 
     def test_default_descriptor_entry_is_inert_and_bad_options_are_sanitized(self):
         for args, code in [([], 0), (['--unknown'], 1)]:
-            result = subprocess.run(['node', 'scripts/moduleapi-deployment-descriptor.mjs', *args], cwd=ROOT,
-                                    input=self.payload, capture_output=True, timeout=10,
-                                     env={'PATH': helper.NODE_VALIDATOR_PATH})
+            result = subprocess.run(
+                ['node', 'scripts/moduleapi-deployment-descriptor.mjs', *args],
+                cwd=ROOT,
+                input=self.payload,
+                capture_output=True,
+                timeout=10,
+                env={'PATH': helper.NODE_VALIDATOR_PATH},
+            )
             self.assertEqual(result.returncode, code)
             self.assertEqual(result.stdout, b'')
             self.assertNotIn(b'synthetic', result.stderr)

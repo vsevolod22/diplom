@@ -28,18 +28,23 @@ export async function listenApplicationCaller(
   str(credential, HEX);
   const root = dirname(path);
   const stat = lstatSync(root);
+
   if (
     realpathSync(root) !== root ||
     stat.uid !== process.getuid?.() ||
     (stat.mode & 0o777) !== 0o700 ||
     process.platform !== 'linux'
-  )
+  ) {
     throw new Error('QUALIFICATION_MISSING');
+  }
+
   try {
     lstatSync(path);
     throw new Error('IPC_PATH_EXISTS');
   } catch (e) {
-    if (!(e instanceof Error && 'code' in e && e.code === 'ENOENT')) throw e;
+    if (!(e instanceof Error && 'code' in e && e.code === 'ENOENT')) {
+      throw e;
+    }
   }
   let busy = false;
   let disabled = false;
@@ -55,9 +60,14 @@ export async function listenApplicationCaller(
     let duplicate = false;
     for (let n = 0; n < req.rawHeaders.length; n += 2) {
       const name = req.rawHeaders[n].toLowerCase();
-      if (seen.has(name)) duplicate = true;
+
+      if (seen.has(name)) {
+        duplicate = true;
+      }
+
       seen.add(name);
     }
+
     if (
       duplicate ||
       req.headers.expect ||
@@ -78,8 +88,10 @@ export async function listenApplicationCaller(
       typeof req.headers['content-length'] !== 'string' ||
       !/^[1-9][0-9]{0,3}$/.test(req.headers['content-length']) ||
       Number(req.headers['content-length']) > 1024
-    )
+    ) {
       return deny();
+    }
+
     busy = true;
     const chunks: Buffer[] = [];
     let bytes = 0;
@@ -99,27 +111,43 @@ export async function listenApplicationCaller(
     req.on('aborted', indeterminate);
     req.on('error', indeterminate);
     res.on('close', () => {
-      if (!res.writableFinished) indeterminate();
+      if (!res.writableFinished) {
+        indeterminate();
+      }
     });
     req.on('data', (chunk: Buffer) => {
       bytes += chunk.length;
-      if (bytes > 1024) indeterminate();
-      else chunks.push(chunk);
+
+      if (bytes > 1024) {
+        indeterminate();
+      } else {
+        chunks.push(chunk);
+      }
     });
     req.on('end', async () => {
       try {
-        if (bytes !== Number(req.headers['content-length']) || abort.signal.aborted) throw new Error();
+        if (bytes !== Number(req.headers['content-length']) || abort.signal.aborted) {
+          throw new Error();
+        }
+
         const job = parseRuntimeJson(Buffer.concat(chunks));
         const kind = (job as { kind?: unknown })?.kind;
+
         if (kind === 'invalidate') {
           const b = exact(job, ['kind', 'fence']);
           await caller.invalidate(validateInvalidation(b.fence));
           res.end('{"ack":"invalidated"}');
+
           return;
         }
+
         const b = exact(job, ['kind', 'intent', 'permit']);
         str(b.permit, HEX);
-        if (b.kind !== 'capture') throw new Error();
+
+        if (b.kind !== 'capture') {
+          throw new Error();
+        }
+
         const i = exact(b.intent, [
           'subject',
           'target',
@@ -140,8 +168,11 @@ export async function listenApplicationCaller(
         str(i.brokerSubject, SLUG);
         str(i.captureId, ID);
         integer(i.attempt, 1);
-        if (!allowedSubject(i.subject as string, Object.freeze(t), i.brokerSubject as string))
+
+        if (!allowedSubject(i.subject as string, Object.freeze(t), i.brokerSubject as string)) {
           throw new Error();
+        }
+
         let ack: DispatchAck | undefined;
         let evidence: Capture;
         try {
@@ -149,13 +180,19 @@ export async function listenApplicationCaller(
             i as LiveIntent,
             abort.signal,
             (value) => {
-              if (ack) throw new Error('INDETERMINATE');
+              if (ack) {
+                throw new Error('INDETERMINATE');
+              }
+
               ack = value;
             },
             b.permit as string,
           );
         } catch (error: unknown) {
-          if (!ack || abort.signal.aborted || disabled) throw new Error('INDETERMINATE');
+          if (!ack || abort.signal.aborted || disabled) {
+            throw new Error('INDETERMINATE');
+          }
+
           const reason =
             error instanceof Error &&
             ['TARGET_NOT_RUNNING', 'INVALID_RUNTIME_INPUT', 'NOT_AUTHORIZED'].includes(error.message)
@@ -163,15 +200,19 @@ export async function listenApplicationCaller(
               : 'INDETERMINATE';
           res.setHeader('Content-Type', 'application/json');
           res.end(canonical({ ack, reason }));
+
           return;
         }
+
         if (
           !ack ||
           abort.signal.aborted ||
           disabled ||
           !allowedSubject(i.subject as string, Object.freeze(t), i.brokerSubject as string)
-        )
+        ) {
           throw new Error();
+        }
+
         res.setHeader('Content-Type', 'application/json');
         res.end(canonical({ ack, capture: capture(evidence) }));
       } catch {
@@ -193,12 +234,15 @@ export async function listenApplicationCaller(
     });
   });
   const inode = lstatSync(path).ino;
+
   return {
     server,
     close: async () => {
       await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
       try {
-        if (lstatSync(path).ino === inode) unlinkSync(path);
+        if (lstatSync(path).ino === inode) {
+          unlinkSync(path);
+        }
       } catch {
         // Best-effort inode-fenced cleanup; never unlink a replacement socket.
       }
@@ -216,6 +260,7 @@ export class UnixApplicationCaller implements EnrolledCaller {
     str(credential, HEX);
     const s = lstatSync(socket),
       root = lstatSync(dirname(socket));
+
     if (
       process.platform !== 'linux' ||
       realpathSync(socket) !== socket ||
@@ -225,21 +270,28 @@ export class UnixApplicationCaller implements EnrolledCaller {
       (s.mode & 0o777) !== 0o600 ||
       root.uid !== s.uid ||
       (root.mode & 0o777) !== 0o700
-    )
+    ) {
       throw new Error('TRANSPORT_UNSUPPORTED');
+    }
+
     this.inode = s.ino;
   }
   private call(body: unknown, signal?: AbortSignal): Promise<unknown> {
     return new Promise((resolve, reject) => {
       if (lstatSync(this.socket).ino !== this.inode) {
         reject(new Error('INDETERMINATE'));
+
         return;
       }
+
       const bytes = Buffer.from(canonical(body));
+
       if (bytes.length > 1024) {
         reject(new Error('INVALID_RUNTIME_INPUT'));
+
         return;
       }
+
       const req = request(
         {
           socketPath: this.socket,
@@ -259,14 +311,21 @@ export class UnixApplicationCaller implements EnrolledCaller {
           const chunks: Buffer[] = [];
           res.on('data', (chunk: Buffer) => {
             n += chunk.length;
-            if (n > 65536) req.destroy(new Error('INDETERMINATE'));
-            else chunks.push(chunk);
+
+            if (n > 65536) {
+              req.destroy(new Error('INDETERMINATE'));
+            } else {
+              chunks.push(chunk);
+            }
           });
           res.on('aborted', () => reject(new Error('INDETERMINATE')));
           res.on('error', () => reject(new Error('INDETERMINATE')));
           res.on('end', () => {
             try {
-              if (res.statusCode !== 200) throw new Error();
+              if (res.statusCode !== 200) {
+                throw new Error();
+              }
+
               resolve(parseRuntimeJson(Buffer.concat(chunks, n)));
             } catch {
               reject(new Error('INDETERMINATE'));
@@ -292,22 +351,33 @@ export class UnixApplicationCaller implements EnrolledCaller {
     );
     const failed = !!raw && typeof raw === 'object' && 'reason' in raw;
     const result = exact(raw, failed ? ['ack', 'reason'] : ['ack', 'capture']);
-    if (result.ack !== 'dispatched' && result.ack !== 'aborted') throw new Error('INDETERMINATE');
+
+    if (result.ack !== 'dispatched' && result.ack !== 'aborted') {
+      throw new Error('INDETERMINATE');
+    }
+
     ack(result.ack);
+
     if (failed) {
       if (
         !['TARGET_NOT_RUNNING', 'INVALID_RUNTIME_INPUT', 'NOT_AUTHORIZED', 'INDETERMINATE'].includes(
           String(result.reason),
         )
-      )
+      ) {
         throw new Error('INDETERMINATE');
+      }
+
       throw new Error(result.reason as string);
     }
+
     return capture(result.capture);
   }
   async invalidate(fence: Invalidation): Promise<void> {
     validateInvalidation(fence);
     const result = exact(await this.call({ kind: 'invalidate', fence }), ['ack']);
-    if (result.ack !== 'invalidated') throw new Error('INDETERMINATE');
+
+    if (result.ack !== 'invalidated') {
+      throw new Error('INDETERMINATE');
+    }
   }
 }

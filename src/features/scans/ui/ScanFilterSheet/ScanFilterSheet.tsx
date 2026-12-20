@@ -11,6 +11,7 @@ const filterSelectClass =
 export function ScanFilterSheet({ filter, onFilterChange, cveValue = 'cve' }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
   const select = useRef<HTMLSelectElement>(null);
+
   return (
     <Dialog.Root>
       <Dialog.Trigger ref={trigger} className="scan-button scan-button--secondary scan-filter-trigger">

@@ -30,7 +30,11 @@ export async function launchEnrolledRuntime(input: {
     }
   };
   const boundary = verifyPrivateBoundary(input.root, input.tapEndpoint);
-  if (!boundary) throw new Error('QUALIFICATION_MISSING');
+
+  if (!boundary) {
+    throw new Error('QUALIFICATION_MISSING');
+  }
+
   const journal = new CallerJournal(input.callerJournalPath, input.dispatchKey, input.forbiddenDatabasePaths);
   const caller = new EnrolledRuntimeCaller(
     {
@@ -51,6 +55,7 @@ export async function launchEnrolledRuntime(input: {
       caller,
       input.allowedSubject,
     );
+
     return {
       server: listener.server,
       close: async () => {

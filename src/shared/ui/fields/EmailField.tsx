@@ -9,7 +9,7 @@ export function EmailField({ id, label, ref, ...props }: Props) {
   return (
     <>
       <label htmlFor={id}>{label}</label>
-      <input {...props} ref={ref} id={id} type="email" autoComplete="email" required maxLength={254} />
+      <input {...props} ref={ref} id={id} type="email" autoComplete="email" required />
     </>
   );
 }

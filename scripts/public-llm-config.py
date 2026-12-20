@@ -72,19 +72,26 @@ LLM_QUOTA_CLEANUP_BATCH=256
 
 
 # Exact historical bytes remain the only eligible sources for their respective migrations.
-DOTS_CONFIG = (CONFIG.replace('LLM_OUTPUT_TOKENS=4096\n', 'LLM_OUTPUT_TOKENS=2048\n')
-               .replace('public-8081-remediation-4k-v1', 'public-8081-dots-v1'))
-NVIDIA_CONFIG = (DOTS_CONFIG.replace('dots-studio/dots-3-note-preview:free', 'nvidia/nemotron-3.5-super-vl:free')
-                 .replace('LLM_PROVIDER_ALLOWLIST=atlas-cloud/fp8\n', 'LLM_PROVIDER_ALLOWLIST=nvidia\n')
-                 .replace('public-8081-dots-v1', 'public-8081-nvidia-v1'))
-XING_CONFIG = (NVIDIA_CONFIG.replace('nvidia/nemotron-3.5-super-vl:free', 'xingchen-agi/xing4.0-29b-a4b:free')
-               .replace('LLM_PROVIDER_ALLOWLIST=nvidia\n', 'LLM_PROVIDER_ALLOWLIST=phala\n')
-               .replace('public-8081-nvidia-v1', 'public-8081-xing-phala-v1')
-               .replace('LLM_RETENTION=no-training\n', 'LLM_RETENTION=no-storage\n'))
+DOTS_CONFIG = CONFIG.replace('LLM_OUTPUT_TOKENS=4096\n', 'LLM_OUTPUT_TOKENS=2048\n').replace(
+    'public-8081-remediation-4k-v1', 'public-8081-dots-v1'
+)
+NVIDIA_CONFIG = (
+    DOTS_CONFIG.replace('dots-studio/dots-3-note-preview:free', 'nvidia/nemotron-3.5-super-vl:free')
+    .replace('LLM_PROVIDER_ALLOWLIST=atlas-cloud/fp8\n', 'LLM_PROVIDER_ALLOWLIST=nvidia\n')
+    .replace('public-8081-dots-v1', 'public-8081-nvidia-v1')
+)
+XING_CONFIG = (
+    NVIDIA_CONFIG.replace('nvidia/nemotron-3.5-super-vl:free', 'xingchen-agi/xing4.0-29b-a4b:free')
+    .replace('LLM_PROVIDER_ALLOWLIST=nvidia\n', 'LLM_PROVIDER_ALLOWLIST=phala\n')
+    .replace('public-8081-nvidia-v1', 'public-8081-xing-phala-v1')
+    .replace('LLM_RETENTION=no-training\n', 'LLM_RETENTION=no-storage\n')
+)
 LEGACY_CONFIG = XING_CONFIG.replace('LLM_TIMEOUT_MS=90000\n', 'LLM_TIMEOUT_MS=30000\n')
 TIMEOUT_BACKUP = 'llm.env.timeout-30-original'
 TIMEOUT_PENDING = 'llm.env.timeout-90-pending'
-MIGRATION_INTENT = b'{"version":1,"project":"dip-public-images","command":"public-llm-config-30-to-90","lifecycle":false}'
+MIGRATION_INTENT = (
+    b'{"version":1,"project":"dip-public-images","command":"public-llm-config-30-to-90","lifecycle":false}'
+)
 NVIDIA_BACKUP = 'llm.env.xing-90-original-before-nvidia-v1'
 NVIDIA_PENDING = 'llm.env.nvidia-v1-pending'
 NVIDIA_INTENT = b'{"version":1,"project":"dip-public-images","command":"public-llm-config-xing90-to-nvidia-v1","lifecycle":false}'
@@ -137,7 +144,9 @@ def create_file(directory_fd, name, payload):
         raise Refusal("Unsafe public state directory; no file changed.")
     # Serialize directory users; never read, truncate, rename or replace an existing file.
     fcntl.flock(directory_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=directory_fd)
+    fd = os.open(
+        name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=directory_fd
+    )
     try:
         os.fchmod(fd, 0o600)
         offset = 0
@@ -164,29 +173,66 @@ def present(directory_fd, name):
         info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
     except FileNotFoundError:
         return False
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600:
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or info.st_uid != os.geteuid()
+        or stat.S_IMODE(info.st_mode) != 0o600
+    ):
         raise Refusal("Unsafe public state file; refusing without reading it.")
     return True
 
 
 def upgrade_timeout(directory_fd, verify, *, check_only=False, expected=None):
-    return migrate_config(directory_fd, verify, LEGACY_CONFIG, XING_CONFIG, TIMEOUT_BACKUP, TIMEOUT_PENDING,
-                          check_only=check_only, expected=expected)
+    return migrate_config(
+        directory_fd,
+        verify,
+        LEGACY_CONFIG,
+        XING_CONFIG,
+        TIMEOUT_BACKUP,
+        TIMEOUT_PENDING,
+        check_only=check_only,
+        expected=expected,
+    )
 
 
 def migrate_nvidia(directory_fd, verify, *, check_only=False, expected=None):
-    return migrate_config(directory_fd, verify, XING_CONFIG, NVIDIA_CONFIG, NVIDIA_BACKUP, NVIDIA_PENDING,
-                          check_only=check_only, expected=expected)
+    return migrate_config(
+        directory_fd,
+        verify,
+        XING_CONFIG,
+        NVIDIA_CONFIG,
+        NVIDIA_BACKUP,
+        NVIDIA_PENDING,
+        check_only=check_only,
+        expected=expected,
+    )
 
 
 def migrate_dots(directory_fd, verify, *, check_only=False, expected=None):
-    return migrate_config(directory_fd, verify, NVIDIA_CONFIG, DOTS_CONFIG, DOTS_BACKUP, DOTS_PENDING,
-                          check_only=check_only, expected=expected)
+    return migrate_config(
+        directory_fd,
+        verify,
+        NVIDIA_CONFIG,
+        DOTS_CONFIG,
+        DOTS_BACKUP,
+        DOTS_PENDING,
+        check_only=check_only,
+        expected=expected,
+    )
 
 
 def migrate_report4k(directory_fd, verify, *, check_only=False, expected=None):
-    return migrate_config(directory_fd, verify, DOTS_CONFIG, CONFIG, REPORT4K_BACKUP, REPORT4K_PENDING,
-                          check_only=check_only, expected=expected)
+    return migrate_config(
+        directory_fd,
+        verify,
+        DOTS_CONFIG,
+        CONFIG,
+        REPORT4K_BACKUP,
+        REPORT4K_PENDING,
+        check_only=check_only,
+        expected=expected,
+    )
 
 
 def migrate_config(directory_fd, verify, prior, target, backup, pending, *, check_only=False, expected=None):
@@ -206,12 +252,28 @@ def migrate_config(directory_fd, verify, prior, target, backup, pending, *, chec
 
     def read_config():
         before = os.stat(CONFIG_NAME, dir_fd=directory_fd, follow_symlinks=False)
-        if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or
-                before.st_uid != os.geteuid() or stat.S_IMODE(before.st_mode) != 0o600 or before.st_size > 16384):
+        if (
+            not stat.S_ISREG(before.st_mode)
+            or before.st_nlink != 1
+            or before.st_uid != os.geteuid()
+            or stat.S_IMODE(before.st_mode) != 0o600
+            or before.st_size > 16384
+        ):
             raise Refusal('Unsafe public config; no read permitted.')
-        fd = os.open(CONFIG_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=directory_fd)
+        fd = os.open(
+            CONFIG_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=directory_fd
+        )
         try:
-            stamp = lambda s: (s.st_dev, s.st_ino, s.st_uid, s.st_mode, s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+            stamp = lambda s: (
+                s.st_dev,
+                s.st_ino,
+                s.st_uid,
+                s.st_mode,
+                s.st_nlink,
+                s.st_size,
+                s.st_mtime_ns,
+                s.st_ctime_ns,
+            )
             if stamp(before) != stamp(os.fstat(fd)):
                 raise Refusal('Public config identity changed; HOLD.')
             payload = b''
@@ -220,8 +282,11 @@ def migrate_config(directory_fd, verify, prior, target, backup, pending, *, chec
                 if not block:
                     break
                 payload += block
-            if (len(payload) != before.st_size or stamp(before) != stamp(os.fstat(fd)) or
-                    stamp(before) != stamp(os.stat(CONFIG_NAME, dir_fd=directory_fd, follow_symlinks=False))):
+            if (
+                len(payload) != before.st_size
+                or stamp(before) != stamp(os.fstat(fd))
+                or stamp(before) != stamp(os.stat(CONFIG_NAME, dir_fd=directory_fd, follow_symlinks=False))
+            ):
                 raise Refusal('Public config changed during read; HOLD.')
             return payload, stamp(before)
         finally:
@@ -238,7 +303,12 @@ def migrate_config(directory_fd, verify, prior, target, backup, pending, *, chec
         return (s.st_dev, s.st_ino, s.st_uid, s.st_mode, s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
 
     def exclusive(name, payload):
-        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=directory_fd)
+        fd = os.open(
+            name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o600,
+            dir_fd=directory_fd,
+        )
         try:
             os.fchmod(fd, 0o600)
             offset = 0
@@ -257,6 +327,7 @@ def migrate_config(directory_fd, verify, prior, target, backup, pending, *, chec
             s = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
             if stamp_file(s) != identity:
                 raise Refusal('Public config backup/pending identity changed; HOLD.')
+
         verify_file()
         return verify_file
 
@@ -266,9 +337,12 @@ def migrate_config(directory_fd, verify, prior, target, backup, pending, *, chec
     original, stamp = read_config()
     if original != prior.encode('ascii'):
         raise Refusal('Only the exact prior public config is eligible; no file changed.')
-    eligibility = {'version': 1, 'eligible': True,
-                   'directory': [str(v) for v in (identity.st_dev, identity.st_ino, identity.st_uid, identity.st_mode)],
-                   'config': [str(v) for v in stamp]}
+    eligibility = {
+        'version': 1,
+        'eligible': True,
+        'directory': [str(v) for v in (identity.st_dev, identity.st_ino, identity.st_uid, identity.st_mode)],
+        'config': [str(v) for v in stamp],
+    }
     if expected is not None and eligibility != expected:
         raise Refusal('Public config eligibility changed; no file changed.')
     fence()
@@ -297,35 +371,64 @@ def coordinator_upgrade(lock_fd=3, intent_fd=4, *, check_only=False, migration='
     """Inherited directory capability; no arbitrary path, timeout, profile or key arguments."""
     if migration not in ('timeout', 'nvidia', 'dots', 'report4k'):
         raise Refusal('Unsupported public config migration.')
-    intent_bytes = {'timeout': MIGRATION_INTENT, 'nvidia': NVIDIA_INTENT, 'dots': DOTS_INTENT, 'report4k': REPORT4K_INTENT}[migration]
+    intent_bytes = {
+        'timeout': MIGRATION_INTENT,
+        'nvidia': NVIDIA_INTENT,
+        'dots': DOTS_INTENT,
+        'report4k': REPORT4K_INTENT,
+    }[migration]
     root = Path(__file__).absolute().parent.parent
     lock_path = root / '.local-public-images' / '.operation.lock'
     lock_identity = os.fstat(lock_fd)  # inherited fd 3 in the CLI; no path/FD arguments
-    if (not stat.S_ISDIR(lock_identity.st_mode) or lock_identity.st_uid != os.geteuid() or
-            stat.S_IMODE(lock_identity.st_mode) != 0o700):
+    if (
+        not stat.S_ISDIR(lock_identity.st_mode)
+        or lock_identity.st_uid != os.geteuid()
+        or stat.S_IMODE(lock_identity.st_mode) != 0o700
+    ):
         raise Refusal('Public coordinator lock required.')
     if sys.stdin.isatty():
         raise Refusal('Public coordinator source fence required; no interactive migration.')
     inputs = json.loads(sys.stdin.buffer.read(4097))
-    if (not isinstance(inputs, dict) or
-            set(inputs) != ({'sources'} if check_only else {'sources', 'eligibility'})):
+    if not isinstance(inputs, dict) or set(inputs) != (
+        {'sources'} if check_only else {'sources', 'eligibility'}
+    ):
         raise Refusal('Exact public coordinator phase inputs required.')
     expected = inputs['sources']
     names = ('public-llm-stand.mjs', 'public-llm-config.py')
-    if (not isinstance(expected, dict) or set(expected) != set(names) or
-            any(not isinstance(v, str) or re.fullmatch(r'[a-f0-9]{64}', v) is None for v in expected.values())):
+    if (
+        not isinstance(expected, dict)
+        or set(expected) != set(names)
+        or any(not isinstance(v, str) or re.fullmatch(r'[a-f0-9]{64}', v) is None for v in expected.values())
+    ):
         raise Refusal('Public config source fence required.')
     eligibility = None if check_only else inputs['eligibility']
     if not check_only:
-        if (not isinstance(eligibility, dict) or set(eligibility) != {'version', 'eligible', 'directory', 'config'} or
-                type(eligibility['version']) is not int or eligibility['version'] != 1 or eligibility['eligible'] is not True or
-                any(not isinstance(eligibility[k], list) or len(eligibility[k]) != n or
-                    any(not isinstance(v, str) or re.fullmatch(r'[0-9]+', v) is None for v in eligibility[k])
-                    for k, n in (('directory', 4), ('config', 8)))):
+        if (
+            not isinstance(eligibility, dict)
+            or set(eligibility) != {'version', 'eligible', 'directory', 'config'}
+            or type(eligibility['version']) is not int
+            or eligibility['version'] != 1
+            or eligibility['eligible'] is not True
+            or any(
+                not isinstance(eligibility[k], list)
+                or len(eligibility[k]) != n
+                or any(not isinstance(v, str) or re.fullmatch(r'[0-9]+', v) is None for v in eligibility[k])
+                for k, n in (('directory', 4), ('config', 8))
+            )
+        ):
             raise Refusal('Exact read-only eligibility receipt required.')
     source_stamps = {}
     intent_stamp = None
-    stamp = lambda v: (v.st_dev, v.st_ino, v.st_mode, v.st_uid, v.st_nlink, v.st_size, v.st_mtime_ns, v.st_ctime_ns)
+    stamp = lambda v: (
+        v.st_dev,
+        v.st_ino,
+        v.st_mode,
+        v.st_uid,
+        v.st_nlink,
+        v.st_size,
+        v.st_mtime_ns,
+        v.st_ctime_ns,
+    )
 
     def verify():
         nonlocal intent_stamp
@@ -338,17 +441,26 @@ def coordinator_upgrade(lock_fd=3, intent_fd=4, *, check_only=False, migration='
                 raise Refusal('Unexpected public coordinator lock contents; no config access permitted.')
             if not check_only:
                 info = os.fstat(intent_fd)
-                if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid() or
-                        stat.S_IMODE(info.st_mode) != 0o600 or info.st_size != len(intent_bytes) or
-                        fcntl.fcntl(intent_fd, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY):
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_nlink != 1
+                    or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600
+                    or info.st_size != len(intent_bytes)
+                    or fcntl.fcntl(intent_fd, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY
+                ):
                     raise Refusal('Pinned read-only public migration intent required.')
                 if intent_stamp is None:
                     intent_stamp = stamp(info)
-                if (stamp(info) != intent_stamp or
-                        stamp(os.stat('mutation.json', dir_fd=lock, follow_symlinks=False)) != intent_stamp or
-                        os.pread(intent_fd, len(intent_bytes) + 1, 0) != intent_bytes or
-                        stamp(os.fstat(intent_fd)) != intent_stamp):
-                    raise Refusal('Public migration intent changed or unrelated HOLD; no config access permitted.')
+                if (
+                    stamp(info) != intent_stamp
+                    or stamp(os.stat('mutation.json', dir_fd=lock, follow_symlinks=False)) != intent_stamp
+                    or os.pread(intent_fd, len(intent_bytes) + 1, 0) != intent_bytes
+                    or stamp(os.fstat(intent_fd)) != intent_stamp
+                ):
+                    raise Refusal(
+                        'Public migration intent changed or unrelated HOLD; no config access permitted.'
+                    )
         finally:
             os.close(lock)
         for name in names:
@@ -358,8 +470,13 @@ def coordinator_upgrade(lock_fd=3, intent_fd=4, *, check_only=False, migration='
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
             try:
                 s = os.fstat(fd)
-                if (not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or s.st_uid != os.geteuid() or
-                        s.st_mode & 0o022 or s.st_size > 262144):
+                if (
+                    not stat.S_ISREG(s.st_mode)
+                    or s.st_nlink != 1
+                    or s.st_uid != os.geteuid()
+                    or s.st_mode & 0o022
+                    or s.st_size > 262144
+                ):
                     raise Refusal('Unsafe public config source; HOLD.')
                 data = b''
                 while len(data) <= 262144:
@@ -368,9 +485,13 @@ def coordinator_upgrade(lock_fd=3, intent_fd=4, *, check_only=False, migration='
                         break
                     data += block
                 initial = source_stamps.setdefault(name, stamp(s))
-                if (len(data) != s.st_size or initial != stamp(os.fstat(fd)) or
-                        initial != stamp(os.stat(path, follow_symlinks=False)) or path.resolve() != path or
-                        hashlib.sha256(data).hexdigest() != expected[name]):
+                if (
+                    len(data) != s.st_size
+                    or initial != stamp(os.fstat(fd))
+                    or initial != stamp(os.stat(path, follow_symlinks=False))
+                    or path.resolve() != path
+                    or hashlib.sha256(data).hexdigest() != expected[name]
+                ):
                     raise Refusal('Public config source changed; HOLD.')
             finally:
                 os.close(fd)
@@ -378,7 +499,12 @@ def coordinator_upgrade(lock_fd=3, intent_fd=4, *, check_only=False, migration='
     verify()
     fd = open_state(state_path())
     try:
-        migrate = {'timeout': upgrade_timeout, 'nvidia': migrate_nvidia, 'dots': migrate_dots, 'report4k': migrate_report4k}[migration]
+        migrate = {
+            'timeout': upgrade_timeout,
+            'nvidia': migrate_nvidia,
+            'dots': migrate_dots,
+            'report4k': migrate_report4k,
+        }[migration]
         return migrate(fd, verify, check_only=check_only, expected=eligibility)
     finally:
         os.close(fd)
@@ -394,10 +520,16 @@ def prepare_openai():
     if destination == root or root in destination.parents:
         raise Refusal('OpenAI configuration must remain outside the source tree.')
     try:
-        result = subprocess.run(['node', str(root / 'scripts/public-openai-config.mjs')],
-                                input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                 cwd=root, env={'PATH': NODE_VALIDATOR_PATH},
-                                timeout=10, check=False)
+        result = subprocess.run(
+            ['node', str(root / 'scripts/public-openai-config.mjs')],
+            input=payload,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            cwd=root,
+            env={'PATH': NODE_VALIDATOR_PATH},
+            timeout=10,
+            check=False,
+        )
         if result.returncode != 0 or not result.stdout or len(result.stdout) > 16384:
             raise Refusal('OpenAI descriptor refused; no values printed.')
     except (OSError, subprocess.TimeoutExpired):
@@ -419,10 +551,16 @@ def prepare_moduleapi():
     if destination == root or root in destination.parents:
         raise Refusal('ModuleAPI configuration must remain outside the source tree.')
     try:
-        result = subprocess.run(['node', str(root / 'scripts/moduleapi-deployment-descriptor.mjs'), '--normalize'],
-                                input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                 cwd=root, env={'PATH': NODE_VALIDATOR_PATH},
-                                timeout=10, check=False)
+        result = subprocess.run(
+            ['node', str(root / 'scripts/moduleapi-deployment-descriptor.mjs'), '--normalize'],
+            input=payload,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            cwd=root,
+            env={'PATH': NODE_VALIDATOR_PATH},
+            timeout=10,
+            check=False,
+        )
         if result.returncode != 0 or not result.stdout or len(result.stdout) > 16384:
             raise Refusal('ModuleAPI descriptor refused; no values printed.')
     except (OSError, subprocess.TimeoutExpired):
@@ -435,41 +573,74 @@ def prepare_moduleapi():
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in ("--prepare", "--prepare-openai", "--prepare-moduleapi", "--set-key", "--status", "--coordinator-check-timeout", "--coordinator-commit-timeout", "--coordinator-check-nvidia", "--coordinator-commit-nvidia", "--coordinator-check-dots", "--coordinator-commit-dots", "--coordinator-check-report4k", "--coordinator-commit-report4k"):
-        print("Usage: public-llm-config.py --prepare | --prepare-openai | --prepare-moduleapi | --set-key | --status. No key/path arguments accepted.", file=sys.stderr)
+    if len(sys.argv) != 2 or sys.argv[1] not in (
+        "--prepare",
+        "--prepare-openai",
+        "--prepare-moduleapi",
+        "--set-key",
+        "--status",
+        "--coordinator-check-timeout",
+        "--coordinator-commit-timeout",
+        "--coordinator-check-nvidia",
+        "--coordinator-commit-nvidia",
+        "--coordinator-check-dots",
+        "--coordinator-commit-dots",
+        "--coordinator-check-report4k",
+        "--coordinator-commit-report4k",
+    ):
+        print(
+            "Usage: public-llm-config.py --prepare | --prepare-openai | --prepare-moduleapi | --set-key | --status. No key/path arguments accepted.",
+            file=sys.stderr,
+        )
         return 1
     mode = sys.argv[1]
     fd = None
     try:
         if mode == '--prepare-moduleapi':
             prepare_moduleapi()
-            print('ModuleAPI nonsecret v7 descriptor prepared (0600); no key, volume, activation or database operation.')
+            print(
+                'ModuleAPI nonsecret v7 descriptor prepared (0600); no key, volume, activation or database operation.'
+            )
         elif mode == '--prepare-openai':
             prepare_openai()
-            print('OpenAI nonsecret v6 descriptor prepared (0600); no key, volume, activation or database operation.')
+            print(
+                'OpenAI nonsecret v6 descriptor prepared (0600); no key, volume, activation or database operation.'
+            )
         elif mode == '--coordinator-check-timeout':
             print(json.dumps(coordinator_upgrade(check_only=True), separators=(',', ':')))
         elif mode == '--coordinator-commit-timeout':
             coordinator_upgrade()
-            print('Public nonsecret timeout config upgraded 30s to 90s; original exclusive backup retained. No activation performed.')
+            print(
+                'Public nonsecret timeout config upgraded 30s to 90s; original exclusive backup retained. No activation performed.'
+            )
         elif mode == '--coordinator-check-nvidia':
             print(json.dumps(coordinator_upgrade(check_only=True, migration='nvidia'), separators=(',', ':')))
         elif mode == '--coordinator-commit-nvidia':
             coordinator_upgrade(migration='nvidia')
-            print('Public nonsecret config migrated from exact Xing90 to NVIDIA non-ZDR; original backup retained. No activation performed.')
+            print(
+                'Public nonsecret config migrated from exact Xing90 to NVIDIA non-ZDR; original backup retained. No activation performed.'
+            )
         elif mode == '--coordinator-check-dots':
             print(json.dumps(coordinator_upgrade(check_only=True, migration='dots'), separators=(',', ':')))
         elif mode == '--coordinator-commit-dots':
             coordinator_upgrade(migration='dots')
-            print('Public nonsecret config migrated from exact NVIDIA90 to Dots non-ZDR/no-training; original backup retained. No activation performed.')
+            print(
+                'Public nonsecret config migrated from exact NVIDIA90 to Dots non-ZDR/no-training; original backup retained. No activation performed.'
+            )
         elif mode == '--coordinator-check-report4k':
-            print(json.dumps(coordinator_upgrade(check_only=True, migration='report4k'), separators=(',', ':')))
+            print(
+                json.dumps(coordinator_upgrade(check_only=True, migration='report4k'), separators=(',', ':'))
+            )
         elif mode == '--coordinator-commit-report4k':
             coordinator_upgrade(migration='report4k')
-            print('Public nonsecret config migrated from exact Dots2048 to report4096; original backup retained. No activation performed.')
+            print(
+                'Public nonsecret config migrated from exact Dots2048 to report4096; original backup retained. No activation performed.'
+            )
         elif mode == "--set-key":
             if not sys.stdin.isatty() or not sys.stderr.isatty():
-                raise Refusal("An interactive terminal with hidden input is required; stdin pipes are forbidden.")
+                raise Refusal(
+                    "An interactive terminal with hidden input is required; stdin pipes are forbidden."
+                )
             # getpass must never fall back to echoed input.
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
@@ -483,21 +654,30 @@ def main():
         elif mode == "--prepare":
             fd = open_state(state_path(), create=True)
             create_file(fd, CONFIG_NAME, CONFIG.encode("ascii"))
-            print("Public non-secret LLM configuration prepared (0600). No activation or database initialization performed.")
+            print(
+                "Public non-secret LLM configuration prepared (0600). No activation or database initialization performed."
+            )
         else:
             try:
                 fd = open_state(state_path())
             except FileNotFoundError:
                 print("Public LLM configuration present: false; public key present: false")
                 return 0
-            print("Public LLM configuration present: " + str(present(fd, CONFIG_NAME)).lower() +
-                  "; public key present: " + str(present(fd, KEY_NAME)).lower())
+            print(
+                "Public LLM configuration present: "
+                + str(present(fd, CONFIG_NAME)).lower()
+                + "; public key present: "
+                + str(present(fd, KEY_NAME)).lower()
+            )
     except Refusal as error:
         print(str(error), file=sys.stderr)
         return 1
     except (OSError, ValueError, EOFError, KeyboardInterrupt, getpass.GetPassWarning):
         # Do not print OS error details, user input, keys, file contents or private paths.
-        print("Public LLM setup refused or interrupted; no credential printed. For config migration: HOLD, no retry or cleanup.", file=sys.stderr)
+        print(
+            "Public LLM setup refused or interrupted; no credential printed. For config migration: HOLD, no retry or cleanup.",
+            file=sys.stderr,
+        )
         return 1
     finally:
         if fd is not None:

@@ -111,6 +111,7 @@ function userReport(imageDigest: string, root: boolean) {
       : [],
   };
   const { checksVersion, resourcePolicyVersion, supportedRuleIds, completedRuleIds, findings } = config;
+
   return {
     config,
     coverage: {
@@ -215,6 +216,7 @@ export function comparisonFixture(id: DemoId) {
         findings,
         nextCursor: null,
       };
+
   return {
     status,
     sbom,
@@ -224,7 +226,10 @@ export function comparisonFixture(id: DemoId) {
 }
 
 function requireFixture(id: string) {
-  if (!isCompareDemoId(id)) throw new ScanNotFoundError();
+  if (!isCompareDemoId(id)) {
+    throw new ScanNotFoundError();
+  }
+
   return comparisonFixture(id);
 }
 
@@ -237,15 +242,24 @@ export function compareDemoScans(): ScanSummary[] {
     .reverse()
     .map((id) => {
       const { status, targetLabel } = comparisonFixture(id);
+
       return { ...parseCurrentStatus(status), targetLabel };
     });
 }
 
 export function compareDemoVuln(id: string, cursor?: string, query?: VulnReportQuery) {
-  if (cursor !== undefined) throw new Error('Недопустимая страница демо');
+  if (cursor !== undefined) {
+    throw new Error('Недопустимая страница демо');
+  }
+
   const { vuln } = requireFixture(id);
-  if (!query) return parseCurrentVuln(vuln);
+
+  if (!query) {
+    return parseCurrentVuln(vuln);
+  }
+
   const count = 'findingCount' in vuln ? (vuln.findingCount ?? null) : null;
+
   return parseCurrentVuln(
     {
       ...vuln,
@@ -272,6 +286,7 @@ export function compareDemoDependencies(id: string) {
     id === compareDemoIds.a ? [1, 2] : [2, 1],
   ];
   const { image, platform, os, components } = sbom;
+
   return parseScanDependencies(
     {
       outcome: 'available',
@@ -287,9 +302,16 @@ export function compareDemoDependencies(id: string) {
 }
 
 export function compareDemoSbom(id: string, cursor?: string, query?: SbomReportQuery) {
-  if (cursor !== undefined) throw new Error('Недопустимая страница демо');
+  if (cursor !== undefined) {
+    throw new Error('Недопустимая страница демо');
+  }
+
   const { sbom } = requireFixture(id);
-  if (!query) return parseCurrentSbom(sbom);
+
+  if (!query) {
+    return parseCurrentSbom(sbom);
+  }
+
   return parseCurrentSbom(
     {
       ...sbom,

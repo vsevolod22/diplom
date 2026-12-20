@@ -62,10 +62,14 @@ class Socket extends EventEmitter {
   write(value: string) {
     const ready = this.onWrite(++this.writes);
     this.lines.push(value);
+
     return ready;
   }
   end(value?: string) {
-    if (value) this.lines.push(value);
+    if (value) {
+      this.lines.push(value);
+    }
+
     this.writableEnded = true;
     this.writableFinished = true;
     this.emit('finish');
@@ -73,6 +77,7 @@ class Socket extends EventEmitter {
   destroy() {
     this.destroyed = true;
     this.emit('close');
+
     return this;
   }
   get response() {
@@ -84,12 +89,36 @@ const frame = (line: string) => JSON.parse(line);
 test('completed publication uses one fresh guard for the whole bounded wire instead of repeating expensive store reads', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   t.after(() => t.mock.timers.reset());
-  const sources = Array.from({ length: 32 }, (_, index) => ({ ...outcome.reply.sources[0],
-    finding: { ...outcome.reply.sources[0].finding, findingId: `secret-0-${index}`, evidenceRef: `result-0-secret-${index}` } }));
-  const delivery: ChatDelivery = { ...outcome, reply: { ...outcome.reply, sources, text: 'я '.repeat(5461) } };
-  const socket = new Socket(); let guards = 0, releases = 0;
-  await writeCompletedDelivery({ delivery, write(action) { guards++; t.mock.timers.tick(150); action(); },
-    release() { releases++; } }, socket.response, new AbortController().signal);
+  const sources = Array.from({ length: 32 }, (_, index) => ({
+    ...outcome.reply.sources[0],
+    finding: {
+      ...outcome.reply.sources[0].finding,
+      findingId: `secret-0-${index}`,
+      evidenceRef: `result-0-secret-${index}`,
+    },
+  }));
+  const delivery: ChatDelivery = {
+    ...outcome,
+    reply: { ...outcome.reply, sources, text: 'я '.repeat(5461) },
+  };
+  const socket = new Socket();
+  let guards = 0,
+    releases = 0;
+  await writeCompletedDelivery(
+    {
+      delivery,
+      write(action) {
+        guards++;
+        t.mock.timers.tick(150);
+        action();
+      },
+      release() {
+        releases++;
+      },
+    },
+    socket.response,
+    new AbortController().signal,
+  );
   assert.equal(guards, 1);
   assert.equal(releases, 1);
   assert.equal(socket.destroyed, false);
@@ -97,35 +126,101 @@ test('completed publication uses one fresh guard for the whole bounded wire inst
   assert.equal(socket.lines.join(''), encodeDelivery(delivery).lines.join(''));
   assert.equal(encodeDelivery(delivery).lines.length, 51);
   const previous = new Socket();
-  await writeDelivery({ delivery, write(action) { t.mock.timers.tick(150); action(); }, release() {} },
-    previous.response, new AbortController().signal);
-  assert.equal(previous.destroyed, true, 'per-frame store guards exhaust the same absolute delivery deadline');
+  await writeDelivery(
+    {
+      delivery,
+      write(action) {
+        t.mock.timers.tick(150);
+        action();
+      },
+      release() {},
+    },
+    previous.response,
+    new AbortController().signal,
+  );
+  assert.equal(
+    previous.destroyed,
+    true,
+    'per-frame store guards exhaust the same absolute delivery deadline',
+  );
 });
 
 test('completed publication waits for socket finish with bounded abort cleanup and no second write', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] }); t.after(() => t.mock.timers.reset());
-  const socket = new Socket(); let releases = 0, guards = 0;
-  socket.end = value => { if (value) socket.lines.push(value); socket.writableEnded = true; };
-  const writing = writeCompletedDelivery({ delivery: outcome, write(action) { guards++; action(); },
-    release() { releases++; } }, socket.response, new AbortController().signal);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.after(() => t.mock.timers.reset());
+  const socket = new Socket();
+  let releases = 0,
+    guards = 0;
+  socket.end = (value) => {
+    if (value) {
+      socket.lines.push(value);
+    }
+
+    socket.writableEnded = true;
+  };
+  const writing = writeCompletedDelivery(
+    {
+      delivery: outcome,
+      write(action) {
+        guards++;
+        action();
+      },
+      release() {
+        releases++;
+      },
+    },
+    socket.response,
+    new AbortController().signal,
+  );
   assert.equal(releases, 0);
-  t.mock.timers.tick(DELIVERY.timeoutMs + 1); await writing;
-  assert.equal(guards, 1); assert.equal(releases, 1); assert.equal(socket.destroyed, true);
-  assert.equal(socket.listenerCount('finish'), 0); assert.equal(socket.listenerCount('error'), 0);
+  t.mock.timers.tick(DELIVERY.timeoutMs + 1);
+  await writing;
+  assert.equal(guards, 1);
+  assert.equal(releases, 1);
+  assert.equal(socket.destroyed, true);
+  assert.equal(socket.listenerCount('finish'), 0);
+  assert.equal(socket.listenerCount('error'), 0);
 });
 
 for (const mode of ['authority', 'abort', 'deadline'] as const) {
   test(`completed publication suppresses the entire response on prepublication ${mode} loss`, async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] }); t.after(() => t.mock.timers.reset());
-    const socket = new Socket(), controller = new AbortController(); let releases = 0;
-    await assert.rejects(writeCompletedDelivery({ delivery: outcome, write(action) {
-      if (mode === 'authority') throw new Error('PRIVATE');
-      if (mode === 'abort') controller.abort();
-      if (mode === 'deadline') t.mock.timers.tick(DELIVERY.timeoutMs + 1);
-      action();
-    }, release() { releases++; } }, socket.response, controller.signal));
-    assert.equal(socket.headers, undefined); assert.equal(socket.lines.length, 0); assert.equal(releases, 1);
-    assert.equal(socket.listenerCount('finish'), 0); assert.equal(socket.listenerCount('close'), 0);
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    t.after(() => t.mock.timers.reset());
+    const socket = new Socket(),
+      controller = new AbortController();
+    let releases = 0;
+    await assert.rejects(
+      writeCompletedDelivery(
+        {
+          delivery: outcome,
+          write(action) {
+            if (mode === 'authority') {
+              throw new Error('PRIVATE');
+            }
+
+            if (mode === 'abort') {
+              controller.abort();
+            }
+
+            if (mode === 'deadline') {
+              t.mock.timers.tick(DELIVERY.timeoutMs + 1);
+            }
+
+            action();
+          },
+          release() {
+            releases++;
+          },
+        },
+        socket.response,
+        controller.signal,
+      ),
+    );
+    assert.equal(socket.headers, undefined);
+    assert.equal(socket.lines.length, 0);
+    assert.equal(releases, 1);
+    assert.equal(socket.listenerCount('finish'), 0);
+    assert.equal(socket.listenerCount('close'), 0);
   });
 }
 
@@ -151,8 +246,10 @@ function memoryResponse() {
   const response = new ServerResponse(request);
   response.shouldKeepAlive = false;
   response.assignSocket(socket as unknown as NetSocket);
+
   return { socket, response };
 }
+
 const completedDelivery: ChatDelivery = {
   ...outcome,
   reply: {
@@ -183,16 +280,30 @@ test('real Node completed-delivery control emits exact encoded frames and releas
   const { socket, response } = memoryResponse();
   t.after(() => response.destroy());
   const before = JSON.stringify(completedDelivery);
-  let guards = 0, releases = 0;
-  await writeDelivery({
-    delivery: completedDelivery,
-    write(action) { guards++; assert.equal(releases, 0); action(); },
-    release() { releases++; assert.equal(response.writableFinished, true); },
-  }, response, new AbortController().signal);
+  let guards = 0,
+    releases = 0;
+  await writeDelivery(
+    {
+      delivery: completedDelivery,
+      write(action) {
+        guards++;
+        assert.equal(releases, 0);
+        action();
+      },
+      release() {
+        releases++;
+        assert.equal(response.writableFinished, true);
+      },
+    },
+    response,
+    new AbortController().signal,
+  );
   assert.equal(guards, encodeDelivery(completedDelivery).lines.length + 2);
   assert.equal(releases, 1);
   assert.match(socket.wire, /^HTTP\/1\.1 200 /);
-  for (const line of encodeDelivery(completedDelivery).lines) assert.ok(socket.wire.includes(line));
+  for (const line of encodeDelivery(completedDelivery).lines) {
+    assert.ok(socket.wire.includes(line));
+  }
   assert.equal(JSON.stringify(completedDelivery), before);
   assert.doesNotMatch(socket.wire, /X-LLM-/i);
 });
@@ -205,21 +316,43 @@ for (const mode of ['post-preflight-guard', 'next-guard', 'deadline', 'abort'] a
     t.after(() => t.mock.timers.reset());
     const controller = new AbortController();
     const before = JSON.stringify(completedDelivery);
-    let guards = 0, releases = 0;
-    await assert.rejects(writeDelivery({
-      delivery: completedDelivery,
-      write(action) {
-        guards++;
-        if (mode === 'next-guard' && guards === 2) throw new Error('PRIVATE-authority');
-        action();
-        if (guards === 1) {
-          if (mode === 'post-preflight-guard') throw new Error('PRIVATE-authority');
-          if (mode === 'deadline') t.mock.timers.tick(DELIVERY.timeoutMs + 1);
-          if (mode === 'abort') controller.abort();
-        }
-      },
-      release() { releases++; },
-    }, response, controller.signal));
+    let guards = 0,
+      releases = 0;
+    await assert.rejects(
+      writeDelivery(
+        {
+          delivery: completedDelivery,
+          write(action) {
+            guards++;
+
+            if (mode === 'next-guard' && guards === 2) {
+              throw new Error('PRIVATE-authority');
+            }
+
+            action();
+
+            if (guards === 1) {
+              if (mode === 'post-preflight-guard') {
+                throw new Error('PRIVATE-authority');
+              }
+
+              if (mode === 'deadline') {
+                t.mock.timers.tick(DELIVERY.timeoutMs + 1);
+              }
+
+              if (mode === 'abort') {
+                controller.abort();
+              }
+            }
+          },
+          release() {
+            releases++;
+          },
+        },
+        response,
+        controller.signal,
+      ),
+    );
     assert.equal(releases, 1);
     assert.equal(response.headersSent, false);
     assert.equal(response.destroyed, false);
@@ -238,30 +371,65 @@ for (const mode of ['post-preflight-guard', 'next-guard', 'deadline', 'abort'] a
 
 for (const delivery of [
   completedDelivery,
-  { ...binding, epoch: outcome.epoch, revision: 2, mutationId: outcome.mutationId, turnId: outcome.turnId,
-    outcome: 'failed', usage: outcome.usage },
-  { ...binding, epoch: outcome.epoch, revision: 2, mutationId: outcome.mutationId, turnId: outcome.turnId,
-    outcome: 'failed', receipt: 'unavailable' },
-  { ...binding, epoch: outcome.epoch, revision: 2, mutationId: outcome.mutationId, turnId: outcome.turnId,
-    outcome: 'duplicate', state: 'completed' },
+  {
+    ...binding,
+    epoch: outcome.epoch,
+    revision: 2,
+    mutationId: outcome.mutationId,
+    turnId: outcome.turnId,
+    outcome: 'failed',
+    usage: outcome.usage,
+  },
+  {
+    ...binding,
+    epoch: outcome.epoch,
+    revision: 2,
+    mutationId: outcome.mutationId,
+    turnId: outcome.turnId,
+    outcome: 'failed',
+    receipt: 'unavailable',
+  },
+  {
+    ...binding,
+    epoch: outcome.epoch,
+    revision: 2,
+    mutationId: outcome.mutationId,
+    turnId: outcome.turnId,
+    outcome: 'duplicate',
+    state: 'completed',
+  },
 ] satisfies ChatDelivery[]) {
   test(`real Node ${delivery.outcome}${'receipt' in delivery ? '-unavailable' : ''} keeps headers unstaged across both authority guards`, async (t) => {
     const { socket, response } = memoryResponse();
     t.after(() => response.destroy());
     const before = JSON.stringify(delivery);
-    let guards = 0, releases = 0;
-    await assert.rejects(writeDelivery({
-      delivery,
-      write(action) {
-        guards++;
-        assert.equal(response.headersSent, false);
-        assert.equal(socket.wire, '');
-        if (guards === 2) throw new Error('PRIVATE-second-guard');
-        action();
-        assert.equal(response.headersSent, false);
-      },
-      release() { releases++; },
-    }, response, new AbortController().signal), /PRIVATE-second-guard/);
+    let guards = 0,
+      releases = 0;
+    await assert.rejects(
+      writeDelivery(
+        {
+          delivery,
+          write(action) {
+            guards++;
+            assert.equal(response.headersSent, false);
+            assert.equal(socket.wire, '');
+
+            if (guards === 2) {
+              throw new Error('PRIVATE-second-guard');
+            }
+
+            action();
+            assert.equal(response.headersSent, false);
+          },
+          release() {
+            releases++;
+          },
+        },
+        response,
+        new AbortController().signal,
+      ),
+      /PRIVATE-second-guard/,
+    );
     assert.equal(guards, 2);
     assert.equal(releases, 1);
     assert.equal(response.destroyed, false);
@@ -272,12 +440,26 @@ for (const delivery of [
 test('real Node post-first-frame guard failure may still discard corked bytes; never claim every upstream close repaired', async (t) => {
   const { socket, response } = memoryResponse();
   t.after(() => response.destroy());
-  let guards = 0, releases = 0;
-  await writeDelivery({
-    delivery: completedDelivery,
-    write(action) { guards++; action(); if (guards === 2) throw new Error('PRIVATE-post-action'); },
-    release() { releases++; },
-  }, response, new AbortController().signal);
+  let guards = 0,
+    releases = 0;
+  await writeDelivery(
+    {
+      delivery: completedDelivery,
+      write(action) {
+        guards++;
+        action();
+
+        if (guards === 2) {
+          throw new Error('PRIVATE-post-action');
+        }
+      },
+      release() {
+        releases++;
+      },
+    },
+    response,
+    new AbortController().signal,
+  );
   assert.equal(guards, 2);
   assert.equal(releases, 1);
   assert.equal(response.destroyed, true);
@@ -288,21 +470,29 @@ test('real Node post-first-frame authority loss never turns a committed delivery
   const { socket, response } = memoryResponse();
   t.after(() => response.destroy());
   const before = JSON.stringify(completedDelivery);
-  let guards = 0, releases = 0;
-  await writeDelivery({
-    delivery: completedDelivery,
-    write(action) {
-      guards++;
-      action();
-      if (guards === 2) {
-        // Node may buffer the first chunk on the response as well as the socket.
-        response.uncork();
-        socket.uncork();
-        throw new Error('PRIVATE-post-action');
-      }
+  let guards = 0,
+    releases = 0;
+  await writeDelivery(
+    {
+      delivery: completedDelivery,
+      write(action) {
+        guards++;
+        action();
+
+        if (guards === 2) {
+          // Node may buffer the first chunk on the response as well as the socket.
+          response.uncork();
+          socket.uncork();
+          throw new Error('PRIVATE-post-action');
+        }
+      },
+      release() {
+        releases++;
+      },
     },
-    release() { releases++; },
-  }, response, new AbortController().signal);
+    response,
+    new AbortController().signal,
+  );
   assert.equal(releases, 1);
   assert.equal(response.destroyed, true);
   assert.match(socket.wire, /^HTTP\/1\.1 200 /);
@@ -312,50 +502,122 @@ test('real Node post-first-frame authority loss never turns a committed delivery
 });
 
 test('grounding carry is header-only on both failed receipt shapes; immutable delivery/body and successful headers stay unchanged', async () => {
-  const source = diagnoseGrounding(new Error('synthetic-private-raw-text'), 'version_label', 0,
-    { sourceRelation: 'no_cited_value_match', lexicalClass: 'ascii_identity', boundaryClass: 'end' });
+  const source = diagnoseGrounding(new Error('synthetic-private-raw-text'), 'version_label', 0, {
+    sourceRelation: 'no_cited_value_match',
+    lexicalClass: 'ascii_identity',
+    boundaryClass: 'end',
+  });
   for (const receipt of [{ usage: outcome.usage }, { receipt: 'unavailable' as const }]) {
-    const failed: ChatDelivery = Object.freeze({ ...binding, epoch: outcome.epoch, revision: outcome.revision,
-      mutationId: outcome.mutationId, turnId: outcome.turnId, outcome: 'failed', ...receipt });
+    const failed: ChatDelivery = Object.freeze({
+      ...binding,
+      epoch: outcome.epoch,
+      revision: outcome.revision,
+      mutationId: outcome.mutationId,
+      turnId: outcome.turnId,
+      outcome: 'failed',
+      ...receipt,
+    });
     const before: readonly string[] = encodeDelivery(failed).lines;
     carryDiagnostic(source, failed);
-    assert.deepEqual(encodeDelivery(failed).lines, before, 'WeakMap carry must not add fields to the NDJSON contract');
-    const socket = new Socket(); let releases = 0;
-    await writeDelivery({ delivery: failed, write: action => action(), release: () => { releases++; } }, socket.response, new AbortController().signal);
+    assert.deepEqual(
+      encodeDelivery(failed).lines,
+      before,
+      'WeakMap carry must not add fields to the NDJSON contract',
+    );
+    const socket = new Socket();
+    let releases = 0;
+    await writeDelivery(
+      {
+        delivery: failed,
+        write: (action) => action(),
+        release: () => {
+          releases++;
+        },
+      },
+      socket.response,
+      new AbortController().signal,
+    );
     const headers = socket.headers as Record<string, string>;
-    assert.equal(headers['X-LLM-Grounding-Predicate'], 'version_label'); assert.equal(headers['X-LLM-Grounding-Index'], '0');
-    assert.deepEqual(Object.fromEntries(Object.entries(headers).filter(([key]) => key.startsWith('X-LLM-'))), {
-      'X-LLM-Failure-Phase': 'grounding', 'X-LLM-Failure-Reason': 'unknown_identifier',
-      'X-LLM-Grounding-Predicate': 'version_label', 'X-LLM-Grounding-Index': '0',
-      'X-LLM-Grounding-Source-Relation': 'no_cited_value_match', 'X-LLM-Grounding-Lexical-Class': 'ascii_identity',
-      'X-LLM-Grounding-Boundary-Class': 'end',
-    });
-    assert.deepEqual(socket.lines, before); assert.equal(releases, 1);
-    assert.doesNotMatch(socket.lines.join('') + JSON.stringify(failed), /synthetic-private|version_label|predicate|unknown_identifier|witness|no_cited_value_match|ascii_identity/);
+    assert.equal(headers['X-LLM-Grounding-Predicate'], 'version_label');
+    assert.equal(headers['X-LLM-Grounding-Index'], '0');
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(headers).filter(([key]) => key.startsWith('X-LLM-'))),
+      {
+        'X-LLM-Failure-Phase': 'grounding',
+        'X-LLM-Failure-Reason': 'unknown_identifier',
+        'X-LLM-Grounding-Predicate': 'version_label',
+        'X-LLM-Grounding-Index': '0',
+        'X-LLM-Grounding-Source-Relation': 'no_cited_value_match',
+        'X-LLM-Grounding-Lexical-Class': 'ascii_identity',
+        'X-LLM-Grounding-Boundary-Class': 'end',
+      },
+    );
+    assert.deepEqual(socket.lines, before);
+    assert.equal(releases, 1);
+    assert.doesNotMatch(
+      socket.lines.join('') + JSON.stringify(failed),
+      /synthetic-private|version_label|predicate|unknown_identifier|witness|no_cited_value_match|ascii_identity/,
+    );
   }
   const completed = carryDiagnostic(source, Object.freeze({ ...outcome }));
   const socket = new Socket();
-  await writeDelivery({ delivery: completed, write: action => action(), release() {} }, socket.response, new AbortController().signal);
-  assert.ok(!Object.keys(socket.headers as object).some(key => key.startsWith('X-LLM-')),
-    'successful delivery never publishes failure metadata even if a server-local object was annotated');
+  await writeDelivery(
+    { delivery: completed, write: (action) => action(), release() {} },
+    socket.response,
+    new AbortController().signal,
+  );
+  assert.ok(
+    !Object.keys(socket.headers as object).some((key) => key.startsWith('X-LLM-')),
+    'successful delivery never publishes failure metadata even if a server-local object was annotated',
+  );
 });
 
 test('language carry is finite header-only on both NDJSON failure receipt shapes without changing frames or disclosing raw text', async () => {
   const rejection: LanguageRejection = { reason: 'residual_latin', tokenClass: 'unknown' };
   const source = diagnoseLanguage(new Error('synthetic-private-English-output'), rejection, 0);
   for (const receipt of [{ usage: outcome.usage }, { receipt: 'unavailable' as const }]) {
-    const delivery: ChatDelivery = Object.freeze({ ...binding, epoch: outcome.epoch, revision: outcome.revision,
-      mutationId: outcome.mutationId, turnId: outcome.turnId, outcome: 'failed', ...receipt });
+    const delivery: ChatDelivery = Object.freeze({
+      ...binding,
+      epoch: outcome.epoch,
+      revision: outcome.revision,
+      mutationId: outcome.mutationId,
+      turnId: outcome.turnId,
+      outcome: 'failed',
+      ...receipt,
+    });
     const before: readonly string[] = encodeDelivery(delivery).lines;
     carryDiagnostic(source, delivery);
-    const socket = new Socket(); let releases = 0;
-    await writeDelivery({ delivery, write: action => action(), release: () => { releases++; } }, socket.response, new AbortController().signal);
-    assert.deepEqual(Object.fromEntries(Object.entries(socket.headers as Record<string, string>).filter(([key]) => key.startsWith('X-LLM-'))), {
-      'X-LLM-Failure-Phase': 'language', 'X-LLM-Failure-Reason': 'not_russian',
-      'X-LLM-Language-Reason': 'residual_latin', 'X-LLM-Language-Index': '0', 'X-LLM-Language-Token-Class': 'unknown',
-    });
-    assert.deepEqual(socket.lines, before); assert.equal(releases, 1);
-    assert.doesNotMatch(socket.lines.join('') + JSON.stringify(delivery), /synthetic-private|not_russian|residual_latin|tokenClass|languageDiagnostic|rejection/);
+    const socket = new Socket();
+    let releases = 0;
+    await writeDelivery(
+      {
+        delivery,
+        write: (action) => action(),
+        release: () => {
+          releases++;
+        },
+      },
+      socket.response,
+      new AbortController().signal,
+    );
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(socket.headers as Record<string, string>).filter(([key]) => key.startsWith('X-LLM-')),
+      ),
+      {
+        'X-LLM-Failure-Phase': 'language',
+        'X-LLM-Failure-Reason': 'not_russian',
+        'X-LLM-Language-Reason': 'residual_latin',
+        'X-LLM-Language-Index': '0',
+        'X-LLM-Language-Token-Class': 'unknown',
+      },
+    );
+    assert.deepEqual(socket.lines, before);
+    assert.equal(releases, 1);
+    assert.doesNotMatch(
+      socket.lines.join('') + JSON.stringify(delivery),
+      /synthetic-private|not_russian|residual_latin|tokenClass|languageDiagnostic|rejection/,
+    );
   }
 });
 
@@ -383,29 +645,50 @@ test('TASK16 codec exact literal tuple, receipt first, source projections, UTF8 
   assert.ok(plan.lines.join('').length < DELIVERY.totalBytes && plan.lines.length < DELIVERY.frames);
   assert.throws(() => encodeDelivery({ ...outcome, usage: { ...outcome.usage, output: 2049 } }));
   assert.throws(() => encodeDelivery({ ...outcome, usage: { ...outcome.usage, costMicros: 1 } }));
-  for (const bad of ['<script>', 'javascript:evil', 'https://evil.example', 'x'.repeat(16385)])
+  for (const bad of ['<script>', 'javascript:evil', 'https://evil.example', 'x'.repeat(16385)]) {
     assert.throws(() => encodeDelivery({ ...outcome, reply: { ...outcome.reply, text: bad } }));
+  }
 });
 test('public configured4096 receipt delivery keeps its cap server-local; default/legacy encoding remains2048', async () => {
   const expanded = { ...outcome, usage: { ...outcome.usage, output: 4096 } };
-  const failed: ChatDelivery = { ...binding, epoch: expanded.epoch, revision: expanded.revision,
-    mutationId: expanded.mutationId, turnId: expanded.turnId, outcome: 'failed', usage: expanded.usage };
+  const failed: ChatDelivery = {
+    ...binding,
+    epoch: expanded.epoch,
+    revision: expanded.revision,
+    mutationId: expanded.mutationId,
+    turnId: expanded.turnId,
+    outcome: 'failed',
+    usage: expanded.usage,
+  };
   for (const delivery of [expanded, failed]) {
     assert.throws(() => encodeDelivery(delivery));
     assert.throws(() => encodeDelivery(delivery, 2048));
     const plan = encodeDelivery(delivery, 4096);
     assert.equal(frame(plan.lines[0]).usage.output, 4096);
-    assert.ok(plan.lines.every(line => Buffer.byteLength(line) <= DELIVERY.lineBytes));
+    assert.ok(plan.lines.every((line) => Buffer.byteLength(line) <= DELIVERY.lineBytes));
     assert.doesNotMatch(plan.lines.join(''), /outputTokens/);
     assert.throws(() => encodeDelivery({ ...delivery, usage: { ...delivery.usage, output: 4097 } }, 4096));
-    for (const cap of [0, 4097, 1.5, NaN, Infinity]) assert.throws(() => encodeDelivery(delivery, cap));
+    for (const cap of [0, 4097, 1.5, NaN, Infinity]) {
+      assert.throws(() => encodeDelivery(delivery, cap));
+    }
   }
   const socket = new Socket();
   let releases = 0;
-  await writeDelivery({ delivery: expanded, outputTokens: 4096, write: action => action(), release: () => { releases++; } },
-    socket.response, new AbortController().signal);
+  await writeDelivery(
+    {
+      delivery: expanded,
+      outputTokens: 4096,
+      write: (action) => action(),
+      release: () => {
+        releases++;
+      },
+    },
+    socket.response,
+    new AbortController().signal,
+  );
   assert.equal(frame(socket.lines[0]).usage.output, 4096);
-  assert.equal(frame(socket.lines.at(-1)!).type, 'done'); assert.equal(releases, 1);
+  assert.equal(frame(socket.lines.at(-1)!).type, 'done');
+  assert.equal(releases, 1);
 });
 
 test('TASK16 exact reply/source/count ceilings and escaped encoded bytes are preflight bounded', () => {
@@ -436,16 +719,18 @@ test('TASK16 exact reply/source/count ceilings and escaped encoded bytes are pre
   assert.ok(escaped.lines.every((line) => Buffer.byteLength(line) <= DELIVERY.lineBytes));
 });
 test('TASK16 negotiated opt-in only and duplicate status-only plan never fabricates receipt or reply', () => {
-  for (const accept of [undefined, '*/*', 'application/json'])
+  for (const accept of [undefined, '*/*', 'application/json']) {
     assert.equal(chatRepresentation(accept), 'json');
+  }
   assert.equal(chatRepresentation('application/x-ndjson'), 'ndjson');
   for (const bad of [
     '',
     'text/event-stream',
     'application/x-ndjson, application/json',
     'application/x-ndjson;q=1',
-  ])
+  ]) {
     assert.throws(() => chatRepresentation(bad));
+  }
   const plan = encodeDelivery({
     ...binding,
     epoch: outcome.epoch,
@@ -471,8 +756,10 @@ test('TASK16 actual writer rechecks each write and after drain, holds release un
         assert.equal(releases, 0);
         socket.emit('drain');
       });
+
       return false;
     }
+
     return true;
   };
   await writeDelivery(
@@ -502,13 +789,17 @@ test('TASK16 loss of trusted write authority during drain closes without success
       live = false;
       socket.emit('drain');
     });
+
     return false;
   };
   await writeDelivery(
     {
       delivery: outcome,
       write: (action) => {
-        if (!live) throw new Error('private auth diagnostic');
+        if (!live) {
+          throw new Error('private auth diagnostic');
+        }
+
         action();
       },
       release: () => releases++,
@@ -541,7 +832,10 @@ test('TASK16 later recoverable write fault emits bounded safe terminal error and
   const socket = new Socket();
   let releases = 0;
   socket.onWrite = (n) => {
-    if (n === 2) throw new Error('PRIVATE-disk/path');
+    if (n === 2) {
+      throw new Error('PRIVATE-disk/path');
+    }
+
     return true;
   };
   await writeDelivery(
@@ -564,14 +858,23 @@ test('TASK16 abort and absolute stalled-drain deadline close and release once', 
       controller = new AbortController();
     let releases = 0;
     socket.onWrite = () => false;
-    if (mode === 'deadline') t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+
+    if (mode === 'deadline') {
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    }
+
     const writing = writeDelivery(
       { delivery: outcome, write: (action) => action(), release: () => releases++ },
       socket.response,
       controller.signal,
     );
-    if (mode === 'abort') controller.abort();
-    else t.mock.timers.tick(DELIVERY.timeoutMs + 1);
+
+    if (mode === 'abort') {
+      controller.abort();
+    } else {
+      t.mock.timers.tick(DELIVERY.timeoutMs + 1);
+    }
+
     await writing;
     assert.equal(socket.destroyed, true);
     assert.equal(releases, 1);
@@ -629,24 +932,44 @@ const failed: ChatDelivery = Object.freeze({
   usage: Object.freeze({ ...outcome.usage }),
 });
 test('typed provider errors survive both receipt shapes without content or unbounded metadata', () => {
-  const failure = { errorCode: 'LLM_PROVIDER_RATE_LIMITED' as const,
-    providerFailure: { kind: 'rate_limited' as const, status: 429, retryAfterSeconds: 60 } };
-  for (const base of [failed, { ...binding, epoch: outcome.epoch, revision: outcome.revision,
-    mutationId: outcome.mutationId, turnId: outcome.turnId, outcome: 'failed' as const, receipt: 'unavailable' as const }]) {
+  const failure = {
+    errorCode: 'LLM_PROVIDER_RATE_LIMITED' as const,
+    providerFailure: { kind: 'rate_limited' as const, status: 429, retryAfterSeconds: 60 },
+  };
+  for (const base of [
+    failed,
+    {
+      ...binding,
+      epoch: outcome.epoch,
+      revision: outcome.revision,
+      mutationId: outcome.mutationId,
+      turnId: outcome.turnId,
+      outcome: 'failed' as const,
+      receipt: 'unavailable' as const,
+    },
+  ]) {
     const delivery = { ...base, failure };
-    const plan = encodeDelivery(delivery), frames = plan.lines.map(frame), error = frames.at(-1)!;
-    assert.equal(error.type, 'error'); assert.equal(error.errorCode, failure.errorCode);
+    const plan = encodeDelivery(delivery),
+      frames = plan.lines.map(frame),
+      error = frames.at(-1)!;
+    assert.equal(error.type, 'error');
+    assert.equal(error.errorCode, failure.errorCode);
     assert.deepEqual(error.providerFailure, failure.providerFailure);
     assert.equal(error.receipt, 'usage' in base ? 'accepted' : 'unavailable');
-    assert.deepEqual(frames.map(f => f.type), 'usage' in base ? ['usage', 'error'] : ['error']);
+    assert.deepEqual(
+      frames.map((f) => f.type),
+      'usage' in base ? ['usage', 'error'] : ['error'],
+    );
     for (const bad of [
       { ...failure, raw: 'PRIVATE' },
       { ...failure, providerFailure: { ...failure.providerFailure, raw: 'PRIVATE' } },
       { ...failure, providerFailure: { ...failure.providerFailure, retryAfterSeconds: 86401 } },
       { ...failure, providerFailure: { ...failure.providerFailure, status: 401 } },
       { ...failure, errorCode: 'LLM_PROVIDER_AUTH_FAILED' },
-    ]) assert.throws(() => encodeDelivery({ ...delivery, failure: bad } as ChatDelivery));
-    assert.ok(plan.lines.every(line => Buffer.byteLength(line) <= DELIVERY.lineBytes));
+    ]) {
+      assert.throws(() => encodeDelivery({ ...delivery, failure: bad } as ChatDelivery));
+    }
+    assert.ok(plan.lines.every((line) => Buffer.byteLength(line) <= DELIVERY.lineBytes));
     assert.doesNotMatch(plan.lines.join(''), /PRIVATE|"delta"|"citation"|"done"/);
   }
 });
@@ -680,8 +1003,9 @@ test('TASK16 R4 failed codec emits exact usage/error only; rejects content and u
     { ...failed, usage: { ...failed.usage, input: NaN } },
     { ...failed, usage: { ...failed.usage, costMicros: 1 } },
     { ...failed, usage: { ...failed.usage, source: 'cumulative-counters' } },
-  ])
+  ]) {
     assert.throws(() => encodeDelivery(value as ChatDelivery));
+  }
 });
 test('TASK16 R4 failed writer guards header/usage/error/end, holds lease through drain and finish', async () => {
   const socket = new Socket();
@@ -693,8 +1017,10 @@ test('TASK16 R4 failed writer guards header/usage/error/end, holds lease through
         assert.equal(releases, 0);
         socket.emit('drain');
       });
+
       return false;
     }
+
     return true;
   };
   await writeDelivery(
@@ -726,12 +1052,19 @@ test('TASK16 R4 failed writer authority/abort/deadline loss after usage suppress
     let authorized = true,
       releases = 0;
     socket.onWrite = () => false;
-    if (mode === 'deadline') t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+
+    if (mode === 'deadline') {
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    }
+
     const writing = writeDelivery(
       {
         delivery: failed,
         write: (action) => {
-          if (!authorized) throw new Error('PRIVATE-head');
+          if (!authorized) {
+            throw new Error('PRIVATE-head');
+          }
+
           action();
         },
         release: () => releases++,
@@ -739,11 +1072,16 @@ test('TASK16 R4 failed writer authority/abort/deadline loss after usage suppress
       socket.response,
       controller.signal,
     );
+
     if (mode === 'authority') {
       authorized = false;
       socket.emit('drain');
-    } else if (mode === 'abort') controller.abort();
-    else t.mock.timers.tick(DELIVERY.timeoutMs + 1);
+    } else if (mode === 'abort') {
+      controller.abort();
+    } else {
+      t.mock.timers.tick(DELIVERY.timeoutMs + 1);
+    }
+
     await writing;
     assert.equal(socket.destroyed, true);
     assert.equal(releases, 1);
@@ -787,8 +1125,9 @@ test('TASK16 R5 unavailable codec has exactly error seq0 and rejects any usage/c
     { ...unavailableReceipt, diagnostic: 'PRIVATE' },
     { ...unavailableReceipt, receipt: 'accepted' },
     { ...unavailableReceipt, input: 0 },
-  ])
+  ]) {
     assert.throws(() => encodeDelivery(value as ChatDelivery));
+  }
 });
 test('TASK16 R5 unavailable writer guards header/error/end and retains lease through drain/finish', async () => {
   const socket = new Socket();
@@ -799,6 +1138,7 @@ test('TASK16 R5 unavailable writer guards header/error/end and retains lease thr
       assert.equal(releases, 0);
       socket.emit('drain');
     });
+
     return false;
   };
   await writeDelivery(
@@ -837,27 +1177,41 @@ test('TASK16 R5 unavailable writer faults/authority/abort/deadline release witho
       controller = new AbortController();
     let guards = 0,
       releases = 0;
-    if (mode === 'error-write')
+
+    if (mode === 'error-write') {
       socket.onWrite = () => {
         throw new Error('PRIVATE-error-write');
       };
-    if (mode === 'abort' || mode === 'drain-deadline') socket.onWrite = () => false;
-    if (mode === 'finish-deadline')
+    }
+
+    if (mode === 'abort' || mode === 'drain-deadline') {
+      socket.onWrite = () => false;
+    }
+
+    if (mode === 'finish-deadline') {
       socket.end = () => {
         socket.writableEnded = true;
       };
-    if (mode.includes('deadline')) t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    }
+
+    if (mode.includes('deadline')) {
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    }
+
     const writing = writeDelivery(
       {
         delivery: unavailableReceipt,
         write: (action) => {
           guards++;
+
           if (
             mode === 'preheader' ||
             (mode === 'before-first-frame' && guards === 2) ||
             (mode === 'before-end' && guards === 3)
-          )
+          ) {
             throw new Error('PRIVATE-authority');
+          }
+
           action();
         },
         release: () => releases++,
@@ -865,16 +1219,24 @@ test('TASK16 R5 unavailable writer faults/authority/abort/deadline release witho
       socket.response,
       controller.signal,
     );
+
     if (mode === 'preheader' || mode === 'before-first-frame') {
       await assert.rejects(writing);
       assert.equal(socket.headers, undefined);
       assert.equal(socket.destroyed, false);
     } else {
-      if (mode === 'abort') controller.abort();
-      if (mode.includes('deadline')) t.mock.timers.tick(DELIVERY.timeoutMs + 1);
+      if (mode === 'abort') {
+        controller.abort();
+      }
+
+      if (mode.includes('deadline')) {
+        t.mock.timers.tick(DELIVERY.timeoutMs + 1);
+      }
+
       await writing;
       assert.equal(socket.destroyed, true);
     }
+
     assert.equal(releases, 1);
     assert.ok(socket.lines.length <= 1);
     assert.equal(socket.writableFinished, false);

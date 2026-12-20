@@ -8,6 +8,8 @@
 **/*.local
 .local-auth
 .local-stand
+.venv
+.ruff_cache
 node_modules
 **/node_modules
 dist

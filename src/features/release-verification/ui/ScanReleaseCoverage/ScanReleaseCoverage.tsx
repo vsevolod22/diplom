@@ -1,10 +1,12 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
+import { useHistoryVisitState } from '@/features/scan-history';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
 import { stateLabels } from '@/features/scans/scanStateLabels';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanStatus, ScanSummary } from '@/shared/api/scans/scanTransport';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
+import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import { Button } from '@/shared/ui/actions/Button';
 import {
   coveragePlanKey,
@@ -23,108 +25,209 @@ import {
 import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES } from '../../images';
 import './scan-release-coverage.css';
 
-type Run = { rows: ReleaseService[]; key: string; statuses: Map<string, ScanStatus> | null };
+type CoverageDraft = { expanded: boolean; input: string; result: SavedRun | null };
+type PendingRun = { rows: ReleaseService[]; key: string };
+type SavedRun = PendingRun & { statuses: [string, ScanStatus][] };
+type CoverageProps = {
+  scans: readonly ScanSummary[];
+  complete: boolean;
+  transport: CoverageTransport;
+  scope: readonly unknown[];
+};
+const initialDraft: CoverageDraft = { expanded: false, input: '', result: null };
 const labels = {
   covered: 'Выполнено',
   'not-requested': 'Не запрашивалось',
   unknown: 'Неизвестно',
 };
 
-export function ScanReleaseCoverage({
-  scans,
-  complete,
-  transport,
-}: {
-  scans: readonly ScanSummary[];
-  complete: boolean;
-  transport: CoverageTransport;
-}) {
+function coverageSummary(rows: ReturnType<typeof releaseCoverageResults>) {
+  const outcomes = rows.flatMap((row) => row.checks);
+  const counts = { covered: 0, 'not-requested': 0, unknown: 0 };
+  for (const { kind } of outcomes) {
+    counts[kind]++;
+  }
+
+  if (!counts.unknown) {
+    return `Выполнено проверок: ${counts.covered} из ${outcomes.length}.`;
+  }
+
+  return (Object.keys(counts) as (keyof typeof counts)[])
+    .filter((kind) => counts[kind])
+    .map((kind) => `${labels[kind]}: ${counts[kind]}`)
+    .join(' · ');
+}
+
+function withSharedNote(row: ReturnType<typeof releaseCoverageResults>[number]) {
+  const sharedNote =
+    row.checks.length > 1 && row.checks.every(({ note }) => note === row.checks[0].note)
+      ? row.checks[0].note
+      : undefined;
+
+  return { ...row, sharedNote };
+}
+
+export function ScanReleaseCoverage({ scans, complete, transport, scope }: CoverageProps) {
+  const [draft, setDraft] = useHistoryVisitState(scope, 'release-coverage', initialDraft);
   const id = useId();
-  const field = useRef<HTMLTextAreaElement>(null);
+  const { expanded, input, result } = draft;
+  const form = useRef<HTMLFormElement>(null);
+  const [unreadable, setUnreadable] = useState(false);
   const request = useRef<AbortController | null>(null);
-  const [run, setRun] = useState<Run | null>(null);
+  const previousTransport = useRef(transport);
+  const [pending, setPending] = useState<PendingRun | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [denied, setDenied] = useState(false);
-  const rows = run?.rows;
+  const rows = pending?.rows ?? result?.rows;
   const plan = useMemo(() => (rows ? planReleaseCoverage(rows, scans) : []), [rows, scans]);
   const key = useMemo(() => coveragePlanKey(plan), [plan]);
-  const stale = run !== null && run.key !== key;
-  const results = !stale && run?.statuses ? releaseCoverageResults(plan, run.statuses, complete) : null;
-  const busy = run !== null && run.statuses === null && !stale;
+  const activeKey = pending?.key ?? result?.key;
+  const stale = activeKey !== undefined && activeKey !== key;
+  const statuses = useMemo(() => (result ? new Map(result.statuses) : null), [result]);
+  const results = !stale && result && statuses ? releaseCoverageResults(plan, statuses, complete) : null;
+  const busy = pending !== null && !stale;
+  const canRetry = unreadable && expanded && Boolean(results);
+  useErrorToast(
+    canRetry ? 'Не удалось подтвердить часть отчётов.' : null,
+    canRetry ? () => form.current?.requestSubmit() : undefined,
+  );
 
   // The host is mounted within the owner-keyed list. Never carry reads or drafts across transports either.
   useLayoutEffect(() => {
-    if (field.current) field.current.value = '';
-    setRun(null);
-    setError('');
-    setNotice('');
-    setDenied(false);
+    if (previousTransport.current !== transport) {
+      previousTransport.current = transport;
+      request.current?.abort();
+      request.current = null;
+      setPending(null);
+      setError('');
+      setNotice('');
+      setDenied(false);
+      setDraft((current) => ({ ...current, input: '', result: null }));
+    }
+
     return () => {
       request.current?.abort();
       request.current = null;
     };
-  }, [transport]);
+  }, [setDraft, transport]);
 
   useLayoutEffect(() => {
-    if (!stale) return;
+    if (!stale) {
+      return;
+    }
+
     request.current?.abort();
     request.current = null;
-    setRun(null);
+    setPending(null);
+    setDraft((current) => ({ ...current, result: null }));
     setNotice('Список отчётов изменился. Повторите сверку.');
-  }, [stale]);
+  }, [setDraft, stale]);
 
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (denied || request.current) return;
-    setNotice('');
-    const parsed = parseCoverageManifest(field.current?.value ?? '');
-    if ('error' in parsed) {
-      setRun(null);
-      setError(parsed.error);
+
+    if (denied || request.current) {
       return;
     }
+
+    setUnreadable(false);
+    setDraft((current) => ({ ...current, result: null }));
+    setNotice('');
+    const parsed = parseCoverageManifest(input);
+
+    if ('error' in parsed) {
+      setPending(null);
+      setError(parsed.error);
+
+      return;
+    }
+
     setError('');
     const selected = planReleaseCoverage(parsed.rows, scans);
     const attempt = { rows: parsed.rows, key: coveragePlanKey(selected) };
     const controller = new AbortController();
     request.current = controller;
-    setRun({ ...attempt, statuses: null });
+    setPending(attempt);
     try {
       const statuses = await readReleaseCoverage(selected, transport, controller.signal);
-      if (!controller.signal.aborted) setRun({ ...attempt, statuses });
+
+      if (!controller.signal.aborted) {
+        setPending(null);
+        const saved = { ...attempt, statuses: [...statuses.entries()] };
+        setDraft((current) => ({ ...current, result: saved }));
+        setUnreadable(
+          selected.some(({ candidates }) => candidates.exact.some(({ scanId }) => !statuses.has(scanId))),
+        );
+      }
     } catch (failure) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        return;
+      }
+
       controller.abort();
-      setRun(null);
+      setPending(null);
+
       if (failure instanceof ScanAccessError) {
         setDenied(true);
-        if (field.current) field.current.value = '';
+        setDraft((current) => ({ ...current, input: '', result: null }));
         toast.error('Нет доступа к отчётам.', { id: 'scan-release-coverage' });
-      } else toast.error('Не удалось сверить охват.', { id: 'scan-release-coverage' });
+      } else {
+        toast.error('Не удалось сверить охват.', { id: 'scan-release-coverage' });
+      }
     } finally {
-      if (request.current === controller) request.current = null;
+      if (request.current === controller) {
+        request.current = null;
+      }
     }
   }
-  const outcomes = results?.flatMap((row) => row.checks);
+
+  const summary = results && coverageSummary(results);
+
   return (
     <details
       className="scan-release-verification scan-release-coverage"
+      open={expanded}
       onToggle={(event) => {
-        if (event.currentTarget.open || !request.current) return;
+        const { open } = event.currentTarget;
+
+        if (open === expanded) {
+          return;
+        }
+
+        setDraft((current) => ({ ...current, expanded: open }));
+
+        if (!open) {
+          setUnreadable(false);
+        }
+
+        if (open || !request.current) {
+          return;
+        }
+
         request.current.abort();
         request.current = null;
-        setRun(null);
+        setPending(null);
       }}
     >
-      <summary>Сверить охват релиза</summary>
-      <form aria-label="Сверка охвата релиза" noValidate autoComplete="off" onSubmit={verify}>
+      <summary
+        role="button"
+        aria-expanded={expanded}
+        aria-label="Сверить охват релиза"
+        aria-describedby={`${id}-purpose`}
+      >
+        Сверить охват релиза
+        <small id={`${id}-purpose`}>
+          Проверить, какие обязательные проверки выполнены для каждого сервиса.
+        </small>
+      </summary>
+      <form ref={form} aria-label="Сверка охвата релиза" noValidate autoComplete="off" onSubmit={verify}>
         <label htmlFor={`${id}-manifest`}>Сервисы и требуемые проверки</label>
-        <details>
+        <details className="scan-release-verification__format">
           <summary>Формат и коды проверок</summary>
           <p className="scan-release-verification__hint" id={`${id}-hint`}>
             По одному сервису на строку:{' '}
-            <code>api registry-1.docker.io/team/api@sha256:… linux/amd64 secret,vuln-os</code>.
+            <code>api registry-1.docker.io/team/api@sha256:… linux/amd64 secret,vuln-os</code>
             Вместо многоточия — 64 символа digest. До {MAX_RELEASE_LINES} строк и {MAX_RELEASE_INPUT_LENGTH}{' '}
             символов.
           </p>
@@ -141,56 +244,58 @@ export function ScanReleaseCoverage({
         </details>
         <textarea
           id={`${id}-manifest`}
-          ref={field}
+          placeholder="web registry-1.docker.io/team/web@sha256:… linux/amd64 sbom,vuln-os"
           rows={4}
-          maxLength={MAX_RELEASE_INPUT_LENGTH + 1}
           spellCheck={false}
           autoCapitalize="none"
           required
           disabled={denied}
+          value={input}
           aria-invalid={Boolean(error) || undefined}
-          aria-describedby={`${id}-hint${error ? ` ${id}-status` : ''}`}
-          onChange={() => {
+          aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
             request.current?.abort();
             request.current = null;
-            setRun(null);
+            setPending(null);
             setError('');
             setNotice('');
+            setDraft((current) => ({ ...current, input: value, result: null }));
           }}
         />
-        <Button type="submit" variant="secondary" aria-disabled={busy || denied || undefined}>
+        {error ? (
+          <p role="alert" id={`${id}-error`} className="scan-release-verification__error">
+            {error}
+          </p>
+        ) : null}
+        <Button type="submit" variant="primary" aria-disabled={busy || denied || undefined}>
           {denied ? 'Отчёты недоступны' : 'Сверить охват'}
         </Button>
         <InlineStatus id={`${id}-status`} className="scan-release-verification__status">
-          {error ||
-            notice ||
-            (busy
-              ? 'Читаем статусы отчётов…'
-              : outcomes
-                ? `Выполнено проверок: ${outcomes.filter((r) => r.kind === 'covered').length} из ${outcomes.length}.`
-                : '')}
+          {notice || (busy ? 'Читаем статусы отчётов…' : summary)}
         </InlineStatus>
       </form>
       {results ? (
         <section aria-label="Охват сервисов релиза" className="scan-release-coverage__results">
           {!complete ? <p>История неполная.</p> : null}
-          {results.map((row) => (
+          {results.map(withSharedNote).map((row) => (
             <section key={row.line} aria-label={`Сервис ${row.service}, строка ${row.line}`}>
               <h3>{row.service}</h3>
               <p>
                 <code>{row.image}</code> · <code>{row.platform}</code>
               </p>
+              {row.sharedNote ? <p>{row.sharedNote}</p> : null}
               <dl>
                 {row.checks.map(({ check, kind, note, source }) => (
-                  <div key={check}>
+                  <div key={check} data-outcome={kind}>
                     <dt>{coverageCheckLabels[check]}</dt>
                     <dd>
                       <strong>{labels[kind]}</strong>
-                      {note ? ` — ${note}` : null}
+                      {note && !row.sharedNote ? ` — ${note}` : null}
                       {source ? (
                         <WorkbenchLink
                           to={`/scans/${encodeURIComponent(source.scanId)}`}
-                          aria-label={`Отчёт ${source.scanId}: ${row.service}, ${coverageCheckLabels[check]}, ${source.platform}`}
+                          aria-label={`Отчёт: ${stateLabels[source.state]} — ${row.service}, ${coverageCheckLabels[check]}, ${source.platform}, ${source.scanId}`}
                         >
                           Отчёт: {stateLabels[source.state]}
                         </WorkbenchLink>

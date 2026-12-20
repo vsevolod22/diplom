@@ -15,12 +15,15 @@
     "@nestjs/core": "^11.1.0",
     "@nestjs/platform-express": "^11.1.0",
     "better-sqlite3": "12.11.1",
+    "busboy": "1.6.0",
     "drizzle-orm": "0.44.7",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "zod": "4.1.12"
   },
   "devDependencies": {
     "@types/better-sqlite3": "7.6.13",
+    "@types/busboy": "1.5.4",
     "@types/node": "^24.6.0",
     "drizzle-kit": "0.31.11",
     "tsx": "^4.20.0",

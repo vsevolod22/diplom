@@ -93,7 +93,9 @@ export function HomeOutroLens({ reducedMotion, target }: SceneProps<HTMLElement>
   return (
     <div className="home__outro-sun home__outro-lens" aria-hidden="true">
       {lensHousing}
-      {reducedMotion ? lensAperture : (
+      {reducedMotion ? (
+        lensAperture
+      ) : (
         <>
           <ScrollAperture target={target} />
           <HomeLensBeam />

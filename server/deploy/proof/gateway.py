@@ -1,4 +1,5 @@
 """Proof-image-only exact fixture mapping; not copied into the shipped gateway image."""
+
 import socket
 from pathlib import Path
 

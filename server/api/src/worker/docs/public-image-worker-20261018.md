@@ -6,7 +6,7 @@ This document lives under the worker's exclusive write scope. The coordinator ma
 
 `public-image-worker.main.ts` explicitly calls `runWorker(undefined, PRODUCTION_DB_TRUST_ANCHOR, true)`. The default `worker.main.ts` is unchanged. There is no environment flag, HTTP field, or stored `executionProfile` that enables public archive scanning.
 
-`consumeOne(..., { publicImagePolicy: true })` selects `scanPublicImageArchive` only for canonical non-Alpine image jobs with a validated public Docker Hub digest/platform target and no execution profile. `library/alpine` retains its pinned legacy runners. Explicit exact-nginx LOCAL/proof composition retains its existing exact target/receipt/parser behavior even when the public option is present. An arbitrary execution profile is rejected before config loading or archive/scanner work.
+`consumeOne(..., { publicImagePolicy: true })` selects `scanPublicImageArchive` for canonical image jobs with a validated public Docker Hub digest/platform target and no execution profile. `library/alpine` uses this path when vulnerabilities are requested so the whole set shares one receipt and can report `OS_EOL`; otherwise it retains its pinned legacy runners. Explicit exact-nginx LOCAL/proof composition retains its existing exact target/receipt/parser behavior even when the public option is present. An arbitrary execution profile is rejected before config loading or archive/scanner work.
 
 The OCI module owns reinspection and archive acquisition. Public worker imports its `preparePublicImageArchive`, `validPublicTarget`, `isPublicReceipt`, and limits; it does not download layers through another path or scan a remote tag. The public receipt binds registry, repository, immutable selected manifest digest, config digest, ordered diffIDs/layer digests, archive SHA-256 and these versions:
 
@@ -32,6 +32,8 @@ The dedicated public process requires:
 Resource evidence is checked at startup and during heartbeat/consumption. The tmpfs quota complements the periodic logical 2 GiB scratch audit. Deployment changes are deliberately outside this worker change. No LOCAL nginx readiness/qualification marker is granted to the public composition. DB trust uses the production anchor, not a LOCAL override. Existing deployment variables are read only by runtime code; no existing local environment was loaded during implementation.
 
 ## Coverage and normalization
+
+An identity-bound public CycloneDX document with an explicitly empty `components` array yields `unsupported / SBOM_INVENTORY_UNKNOWN`. No package count is asserted. Unbound, malformed or missing component lists still fail.
 
 Public OS recognition comes exclusively from scanner evidence, never repository names, tags or image config environment variables. Explicit supported families are `alpine`, `debian`, `ubuntu`, `redhat`, `centos`, `rocky`, `alma`, `oracle`, and `amazon`; versions must be bounded numeric release identifiers. Unknown/missing/malformed OS evidence produces explicit `OS_UNKNOWN` unsupported CVE coverage. Validated `EOSL: true` produces `OS_EOL` unsupported coverage after validating the result types/inventory. Omitted/false EOSL is not invented EOL evidence. No additional lifecycle database or support-date inference is performed.
 

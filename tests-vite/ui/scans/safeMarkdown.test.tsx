@@ -12,6 +12,7 @@ function expectOnlyCopyIcons(container: HTMLElement) {
     const icon = button.querySelector(':scope > svg');
     expect(icon?.matches('.lucide-copy, .lucide-check')).toBe(true);
     expect(icon?.getAttribute('aria-hidden')).toBe('true');
+
     return icon;
   });
   // Only direct UI icons are allowed; SVG anywhere in the rendered message still fails.
@@ -47,7 +48,8 @@ it('R4 copy feedback is separated from the button label without changing copied 
   fireEvent.click(screen.getByRole('button', { name: 'Скопировать текст' }));
   await act(async () => {});
   expect(notify).toHaveBeenCalledWith(
-    'Не удалось скопировать. Выделите текст и скопируйте вручную.', expect.any(Object),
+    'Не удалось скопировать. Выделите текст и скопируйте вручную.',
+    expect.any(Object),
   );
   expect(screen.getByRole('status').textContent).toBe('');
   expect(button.getAttribute('aria-label')).toBe('Скопировать текст');
@@ -211,8 +213,9 @@ it('only explicit HTTPS without credentials/controls is active; unsafe and refer
     'data:x',
     '//example.com',
     '#finding',
-  ])
+  ]) {
     expect(safeMarkdownUrl(href)).toBeNull();
+  }
 });
 it('lazy Markdown still renders completed prose and copy failure remains usable plain text', async () => {
   const notify = vi.spyOn(toast, 'error');

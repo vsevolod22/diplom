@@ -1,4 +1,5 @@
 """Disposable TLS OCI registry with deterministic adversarial responses. No credentials."""
+
 import gzip
 import hashlib
 import io
@@ -18,7 +19,9 @@ def digest(blob):
     return "sha256:" + hashlib.sha256(blob).hexdigest()
 
 
-config = encoded({"architecture": "amd64", "os": "linux", "rootfs": {"type": "layers", "diff_ids": []}, "config": {}})
+config = encoded(
+    {"architecture": "amd64", "os": "linux", "rootfs": {"type": "layers", "diff_ids": []}, "config": {}}
+)
 with io.BytesIO() as stream:
     with tarfile.open(fileobj=stream, mode="w") as tar:
         data = b"lab fixture\n"
@@ -26,9 +29,24 @@ with io.BytesIO() as stream:
         info.size = len(data)
         tar.addfile(info, io.BytesIO(data))
     layer = gzip.compress(stream.getvalue(), mtime=0)
-manifest = encoded({"schemaVersion": 2, "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
-                    "config": {"mediaType": "application/vnd.docker.container.image.v1+json", "size": len(config), "digest": digest(config)},
-                    "layers": [{"mediaType": "application/vnd.docker.image.rootfs.diff.tar.gzip", "size": len(layer), "digest": digest(layer)}]})
+manifest = encoded(
+    {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+        "config": {
+            "mediaType": "application/vnd.docker.container.image.v1+json",
+            "size": len(config),
+            "digest": digest(config),
+        },
+        "layers": [
+            {
+                "mediaType": "application/vnd.docker.image.rootfs.diff.tar.gzip",
+                "size": len(layer),
+                "digest": digest(layer),
+            }
+        ],
+    }
+)
 blobs = {digest(config): config, digest(layer): layer}
 
 
@@ -39,8 +57,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path == "/events":
-            self.reply(200, encoded({"hits": Path("/tmp/hits").read_text().splitlines() if Path("/tmp/hits").exists() else [],
-                                      "digest": digest(manifest)}), "application/json")
+            self.reply(
+                200,
+                encoded(
+                    {
+                        "hits": Path("/tmp/hits").read_text().splitlines()
+                        if Path("/tmp/hits").exists()
+                        else [],
+                        "digest": digest(manifest),
+                    }
+                ),
+                "application/json",
+            )
             return
         with open("/tmp/hits", "a") as hits:
             hits.write(path + "\n")

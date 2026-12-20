@@ -9,5 +9,7 @@ export function supportsPublicSummary(report: Pick<ReportContext, 'profile'>): b
   return report.profile === undefined || report.profile === PUBLIC_IMAGE_PROFILE;
 }
 export function requirePublicSummaryReport(report: Pick<ReportContext, 'profile'>): void {
-  if (!supportsPublicSummary(report)) throw new ConflictException({ errorCode: 'LLM_SUMMARY_UNSUPPORTED_REPORT' });
+  if (!supportsPublicSummary(report)) {
+    throw new ConflictException({ errorCode: 'LLM_SUMMARY_UNSUPPORTED_REPORT' });
+  }
 }

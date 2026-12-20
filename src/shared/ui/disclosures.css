@@ -1,4 +1,9 @@
 /* Keep native disclosure semantics. Programmatic jumps need the final height immediately. */
+/* Also unclip nested fields when animations are disabled or skipped. */
+details[open]::details-content {
+  overflow: visible !important;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   @supports selector(details::details-content) and (transition-behavior: allow-discrete) {
     details:not([data-contents-jump])::details-content {
@@ -29,7 +34,6 @@
         block-size: auto;
         /* Clip during expansion only, so focus outlines remain visible afterwards. */
         --disclosure-unclip: 200ms;
-        overflow: visible !important;
       }
     }
   }

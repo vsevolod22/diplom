@@ -534,7 +534,6 @@ html:has(.home) {
   display: grid;
 }
 
-
 .home__section {
   padding-top: 145px;
   padding-bottom: 155px;
@@ -1041,7 +1040,6 @@ html:has(.home) {
   outline-color: var(--home-acid);
 }
 @media (forced-colors: active) {
-
   .home__explore-trigger:focus-visible,
   .home__explore-trigger[data-state='active']:focus-visible {
     outline-color: Highlight;
@@ -1180,19 +1178,27 @@ html:has(.home) {
   /* Keep keyboard switches instant and give outgoing copy a head start to avoid overlapping glyphs. */
   .home__explore-tabs:not(:has(:focus-visible)) .home__explore-panel[data-state='inactive'] {
     opacity: 0;
-    transition: opacity 110ms ease-out, visibility 0s linear 110ms;
+    transition:
+      opacity 110ms ease-out,
+      visibility 0s linear 110ms;
   }
   .home__explore-tabs:not(:has(:focus-visible)) .home__explore-panel[data-state='active'] {
     opacity: 1;
     transition: opacity 220ms ease-out 65ms;
   }
-  .home__explore-tabs:not(:has(:focus-visible)) .home__explore-panel[data-state='active'] .home__explore-copy {
+  .home__explore-tabs:not(:has(:focus-visible))
+    .home__explore-panel[data-state='active']
+    .home__explore-copy {
     animation: home-chapter-copy 295ms cubic-bezier(0.22, 0.68, 0.25, 1) 35ms backwards;
   }
 }
 @keyframes home-chapter-copy {
-  from { transform: translateY(var(--chapter-text-shift)); }
-  to { transform: none; }
+  from {
+    transform: translateY(var(--chapter-text-shift));
+  }
+  to {
+    transform: none;
+  }
 }
 @media (max-width: 1100px) {
   .home__title {
@@ -1374,7 +1380,6 @@ html:has(.home) {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-
   .home__button,
   .home__nav a {
     transition: none;

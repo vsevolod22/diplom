@@ -54,7 +54,9 @@ function mountList(
       </QueryClientProvider>
     );
   }
+
   const view = render(tree('first-owner'));
+
   return { changeOwner: () => view.rerender(tree('second-owner')), get, create, list };
 }
 
@@ -71,6 +73,7 @@ const submit = () => screen.getByRole('button', { name: 'Сверить' });
 async function openVerifier() {
   const trigger = await screen.findByText(listTrigger);
   fireEvent.click(trigger);
+
   return textarea();
 }
 
@@ -97,6 +100,8 @@ it('uses only visible pages and updates all outcomes after explicit pagination, 
   await user.keyboard('{Enter}');
   expect(submit()).toHaveFocus();
   expect(textarea()).toHaveAttribute('aria-invalid', 'true');
+  expect(textarea().nextElementSibling).toHaveTextContent(/Строка 4: .*SHA-256/);
+  expect(textarea()).toHaveAccessibleDescription(/Строка 4: .*SHA-256/);
 
   const results = within(screen.getByRole('list', { name: resultList }));
   const [exact, other, missing, invalid] = results.getAllByRole('listitem').map((item) => within(item));
@@ -196,13 +201,13 @@ it('drops entered text and results on owner change, and hides the tool and rows 
   expect(screen.queryByText(arm64)).not.toBeInTheDocument();
 });
 
-it('rejects a clipped paste instead of matching a prefix and clears feedback on edit', async () => {
+it('preserves an oversized paste, rejects it and clears feedback on edit', async () => {
   const user = userEvent.setup();
   mountList(vi.fn().mockResolvedValue(savedPage()));
   const field = await openVerifier();
   await user.click(field);
   await user.paste(amd64.padEnd(MAX_RELEASE_INPUT_LENGTH + 50, ' '));
-  expect(field.value).toHaveLength(MAX_RELEASE_INPUT_LENGTH + 1);
+  expect(field.value).toHaveLength(MAX_RELEASE_INPUT_LENGTH + 50);
   await user.click(submit());
   expect(screen.getByText(/Сократите ввод до 4096 символов/)).toBeVisible();
   expect(screen.queryByRole('list', { name: resultList })).not.toBeInTheDocument();
@@ -243,6 +248,7 @@ function coverageStatus(scanId = exactId, secretRequested = true) {
     errorCode: null,
     scannerVersion: null,
   };
+
   return parseCurrentStatus({
     scanId,
     state: 'partial',
@@ -258,8 +264,82 @@ function coverageStatus(scanId = exactId, secretRequested = true) {
 
 async function openCoverage() {
   await userEvent.click(await screen.findByText(coverageTrigger));
+
   return coverageInput();
 }
+
+it('keeps duplicates as two matching lines pointing to the same report', async () => {
+  mountList(vi.fn().mockResolvedValue(savedPage()));
+  fireEvent.change(await openVerifier(), { target: { value: `${amd64}\n${amd64}` } });
+  fireEvent.click(submit());
+  expect(screen.getByText(/Строк с точным совпадением: 2/)).toBeVisible();
+  const links = within(screen.getByRole('list', { name: resultList })).getAllByRole('link');
+  expect(links.map((link) => link.getAttribute('href'))).toEqual([`/scans/${exactId}`, `/scans/${exactId}`]);
+});
+
+it('keeps the full check code after shortening an oversized manifest and gives specific field errors', async () => {
+  const user = userEvent.setup();
+  const { get } = mountList(vi.fn().mockResolvedValue(coveragePage()));
+  const field = await openCoverage();
+  const last = `api_ ${amd64} vuln-node`;
+  const oversized = last.padStart(MAX_RELEASE_INPUT_LENGTH + 6, '\n');
+  await user.click(field);
+  await user.paste(oversized);
+  expect(field).toHaveValue(oversized);
+  fireEvent.click(coverageSubmit());
+  expect(field.nextElementSibling).toHaveTextContent(/4096/);
+  for (const [value, message] of [
+    [`_api ${amd64} sbom`, /с буквы или цифры/],
+    [`api_ ${amd64} sbom, vuln`, /уберите пробелы.*sbom,vuln/],
+  ] as const) {
+    fireEvent.change(field, { target: { value } });
+    fireEvent.click(coverageSubmit());
+    expect(field).toHaveAccessibleDescription(message);
+    expect(field.nextElementSibling).toHaveTextContent(message);
+  }
+  expect(get).not.toHaveBeenCalled();
+  get.mockResolvedValue(coverageStatus());
+  fireEvent.change(field, { target: { value: last } });
+  fireEvent.click(coverageSubmit());
+  expect(await screen.findByText('CVE пакетов Node.js')).toBeVisible();
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it('reports unreadable statuses as unknown and offers an explicit retry', async () => {
+  const notify = vi.spyOn(toast, 'error');
+  const get = vi
+    .fn<ScanTransport['get']>()
+    .mockRejectedValueOnce(new Error('500'))
+    .mockResolvedValue(coverageStatus());
+  mountList(vi.fn().mockResolvedValue(coveragePage()), false, get);
+  fireEvent.change(await openCoverage(), { target: { value: `api ${amd64} secret` } });
+  fireEvent.click(coverageSubmit());
+  expect(await screen.findByText('Неизвестно: 1')).toBeVisible();
+  expect(screen.queryByText(/0 из 1/)).not.toBeInTheDocument();
+  expect(get).toHaveBeenCalledTimes(1);
+  const action = notify.mock.lastCall?.[1]?.action;
+
+  if (!action || typeof action !== 'object' || !('onClick' in action)) {
+    throw new Error('Missing retry');
+  }
+
+  expect(action.label).toBe('Повторить');
+  await act(async () => action.onClick({} as React.MouseEvent<HTMLButtonElement>));
+  expect(await screen.findByText('Выполнено проверок: 1 из 1.')).toBeVisible();
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
+it('states a shared platform mismatch once and keeps each check outcome', async () => {
+  const { get } = mountList(vi.fn().mockResolvedValue(coveragePage()));
+  fireEvent.change(await openCoverage(), {
+    target: { value: `api ${arm64} secret,sbom,vuln,config,vuln-os,vuln-node` },
+  });
+  fireEvent.click(coverageSubmit());
+  const service = within(await screen.findByRole('region', { name: 'Сервис api, строка 1' }));
+  expect(service.getByText(/Отчёт для другой платформы: linux\/amd64/)).toBeVisible();
+  expect(service.getAllByText('Неизвестно')).toHaveLength(6);
+  expect(get).not.toHaveBeenCalled();
+});
 
 it('reads only on explicit coverage submission, deduplicates targets, and links a saved report for each outcome', async () => {
   const listPage = vi.fn<NonNullable<ScanTransport['listPage']>>().mockResolvedValue(coveragePage());
@@ -295,8 +375,11 @@ it('reads only on explicit coverage submission, deduplicates targets, and links 
   expect(api.getByText(/Превышено время выполнения проверки/)).toBeVisible();
   const sources = api.getAllByRole('link');
   expect(sources).toHaveLength(3);
-  for (const link of sources) expect(link).toHaveAttribute('href', `/scans/${exactId}`);
-  expect(screen.getByText('Выполнено проверок: 2 из 4.')).toBeVisible();
+  for (const link of sources) {
+    expect(link).toHaveAttribute('href', `/scans/${exactId}`);
+    expect(link).toHaveAccessibleName(/^Отчёт: Частичный результат — api, .*linux\/amd64/);
+  }
+  expect(screen.getByText('Выполнено: 2 · Не запрашивалось: 1 · Неизвестно: 1')).toBeVisible();
   expect(coverageSubmit()).toHaveFocus();
   expect(listPage).toHaveBeenCalledTimes(1);
   expect(create).not.toHaveBeenCalled();
@@ -317,7 +400,9 @@ it('leaves an incomplete absence unknown and waits for explicit resubmission whe
   let results = within(await screen.findByRole('region', { name: coverageResults }));
   expect(results.getByText('Неизвестно')).toBeVisible();
   expect(results.getByText('История неполная.')).toBeVisible();
-  expect(results.getByText(/В прочитанных отчётах проверка не запрашивалась/, { selector: 'dd' })).toBeVisible();
+  expect(
+    results.getByText(/В прочитанных отчётах проверка не запрашивалась/, { selector: 'dd' }),
+  ).toBeVisible();
   expect(listPage.mock.calls.map(([cursor]) => cursor)).toEqual([undefined]);
 
   fireEvent.click(screen.getByRole('button', { name: 'Показать ещё' }));
@@ -395,7 +480,10 @@ it('cancels the peer read and clears the draft on denied coverage access', async
   const field = await openCoverage();
   fireEvent.change(field, { target: { value: `api ${amd64} secret` } });
   fireEvent.click(coverageSubmit());
-  expect(await screen.findByRole('button', { name: 'Отчёты недоступны' })).toHaveAttribute('aria-disabled', 'true');
+  expect(await screen.findByRole('button', { name: 'Отчёты недоступны' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
   expect(showError).toHaveBeenCalledWith('Нет доступа к отчётам.', { id: 'scan-release-coverage' });
   expect(get.mock.calls[1][1]?.aborted).toBe(true);
   expect(field).toBeDisabled();

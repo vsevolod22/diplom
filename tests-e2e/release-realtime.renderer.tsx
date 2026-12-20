@@ -10,13 +10,24 @@ import { scanSession } from '../src/shared/api/auth/scanSession';
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
 const root = createRoot(document.getElementById('root')!);
 const entry = new URLSearchParams(location.search).get('entry') ?? '/scans/new';
-root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[entry]}>
-  <LiveScanSession><Routes>
-    <Route path="/scans/new" element={<ScanCreatePage />} />
-    <Route path="/scans/:scanId" element={<ScanDetailPage />} />
-  </Routes></LiveScanSession>
-</MemoryRouter></QueryClientProvider>);
-Object.assign(window, { releaseRealtime: {
-  session: () => ({ ...scanSession() }),
-  dispose: () => { root.unmount(); client.clear(); },
-} });
+root.render(
+  <QueryClientProvider client={client}>
+    <MemoryRouter initialEntries={[entry]}>
+      <LiveScanSession>
+        <Routes>
+          <Route path="/scans/new" element={<ScanCreatePage />} />
+          <Route path="/scans/:scanId" element={<ScanDetailPage />} />
+        </Routes>
+      </LiveScanSession>
+    </MemoryRouter>
+  </QueryClientProvider>,
+);
+Object.assign(window, {
+  releaseRealtime: {
+    session: () => ({ ...scanSession() }),
+    dispose: () => {
+      root.unmount();
+      client.clear();
+    },
+  },
+});

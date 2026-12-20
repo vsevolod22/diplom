@@ -29,7 +29,9 @@ it('switches scan sources via keyboard-accessible links without requesting scan 
   const imageLink = navigation.getByRole('link', { name: 'Docker Hub', current: 'page' });
   const githubLink = navigation.getByRole('link', { name: 'Проверить коммит GitHub', current: false });
   expect(imageLink).toHaveAttribute('href', '/scans/new');
+  expect(imageLink).toHaveAccessibleDescription('Образ контейнера');
   expect(githubLink).toHaveAttribute('href', '/scans/github');
+  expect(githubLink).toHaveTextContent('Коммит репозитория');
 
   await user.tab();
   expect(imageLink).toHaveFocus();

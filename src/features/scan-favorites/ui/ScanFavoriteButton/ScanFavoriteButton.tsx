@@ -1,5 +1,5 @@
 import { Star } from 'lucide-react';
-import type { MouseEvent } from 'react';
+import { useLayoutEffect, useRef, type MouseEvent } from 'react';
 import {
   SCAN_FAVORITES_LIMIT,
   isScanFavoriteAllowed,
@@ -22,8 +22,19 @@ export function ScanFavoriteButton({
   label: string;
   className?: string;
 }) {
-  const { favorites, isFavorite, toggle, atLimit } = useScanFavorites(demo);
-  if (!isScanFavoriteAllowed({ id: scanId, kind }, demo)) return null;
+  const { favorites, isFavorite, toggle, atLimit, persistenceFailed } = useScanFavorites(demo);
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const node = button.current;
+
+    if (node && node === document.activeElement && node.matches(':focus-visible')) {
+      node.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+    }
+  }, [favorites]);
+
+  if (!isScanFavoriteAllowed({ id: scanId, kind }, demo)) {
+    return null;
+  }
 
   const active = isFavorite(scanId);
   const disabled = !active && atLimit;
@@ -35,12 +46,17 @@ export function ScanFavoriteButton({
     // The star lives beside the row link, but a future row-level click must not navigate.
     event.preventDefault();
     event.stopPropagation();
-    if (disabled) return;
+
+    if (disabled) {
+      return;
+    }
+
     toggle({ id: scanId, kind });
   }
 
   return (
     <button
+      ref={button}
       type="button"
       className={classes}
       aria-pressed={active}
@@ -50,7 +66,9 @@ export function ScanFavoriteButton({
         disabled
           ? `Достигнут лимит избранного (${SCAN_FAVORITES_LIMIT})`
           : active
-            ? 'Убрать из избранного'
+            ? persistenceFailed
+              ? 'Убрать из избранного (не сохранено в браузере)'
+              : 'Убрать из избранного'
             : 'Добавить в избранное'
       }
       onClick={handleClick}
@@ -63,7 +81,9 @@ export function ScanFavoriteButton({
       />
       <span className="scan-favorites__sr">
         {active
-          ? `Сохранено в избранном. Всего ${favorites.length} из ${SCAN_FAVORITES_LIMIT}.`
+          ? persistenceFailed
+            ? `Добавлено в избранное в этой вкладке, но не сохранено в браузере. После обновления останутся прежние данные. Всего ${favorites.length} из ${SCAN_FAVORITES_LIMIT}.`
+            : `Сохранено в избранном. Всего ${favorites.length} из ${SCAN_FAVORITES_LIMIT}.`
           : disabled
             ? `Избранное заполнено: ${SCAN_FAVORITES_LIMIT} из ${SCAN_FAVORITES_LIMIT}.`
             : ''}

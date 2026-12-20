@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
-import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
+import { ScanAccessError, ScanHttpError, ScanNotFoundError } from '@/shared/api/scans/httpScanTransport';
 import { compareDemoIds, compareDemoStatus } from '@/shared/api/scans/scanComparisonFixture';
 import { normalizeReportQuery } from '@/shared/api/scans/reportView';
 import type { ScanStatus, ScanTransport, VulnFinding } from '@/shared/api/scans/scanTransport';
@@ -61,6 +62,7 @@ function makeTransport(rows = [makeFinding(0), makeFinding(1, { fixedVersion: nu
   const vuln = vi.fn<ScanTransport['vuln']>(async (_, cursor) => {
     const offset = Number(cursor ?? 0);
     const findings = rows.slice(offset, offset + 50);
+
     return {
       outcome: 'checked',
       coverage: 'image',
@@ -112,6 +114,7 @@ function makeTransport(rows = [makeFinding(0), makeFinding(1, { fixedVersion: nu
     },
     coverage: [{ check: 'Secrets', status: 'checked', scannerVersion, checkedAt, findingCount: 2 }],
   }));
+
   return { ...fixtureScanTransport, kind: 'live' as const, vuln, results };
 }
 
@@ -131,6 +134,7 @@ function mount(transport = makeTransport(), viewStatus = status) {
       </MemoryRouter>
     </QueryClientProvider>
   );
+
   return { ...render(tree('one')), tree, client, onNavigateSource };
 }
 
@@ -174,7 +178,7 @@ describe('RemediationPlan', () => {
     expect(headings).toEqual([
       'Проверьте возможные секреты',
       'Пакет example-web',
-      'Пользователь не задан: используется root',
+      'USER не задан: по умолчанию root',
     ]);
     expect(screen.getAllByText('Рассмотрено 2 из 2')).toHaveLength(2);
     expect(screen.getByText('2.0.0', { selector: 'strong > code' })).toBeDefined();
@@ -190,8 +194,15 @@ describe('RemediationPlan', () => {
       `/scans/${scanId}#scan-evidence?kind=vuln&id=vuln-0`,
     );
     expect(
-      within(advisory).getByRole('link', { name: 'Сравнить с новой проверкой' }).getAttribute('href'),
+      within(advisory)
+        .getByRole('link', { name: 'Сравнить с новой проверкой: example-web, CVE-2026-1000' })
+        .getAttribute('href'),
     ).toBe(`/scans/compare?a=${scanId}&finding=vuln-0`);
+    expect(
+      screen
+        .getByRole('link', { name: 'Сравнить с новой проверкой: example-web, CVE-2026-1001' })
+        .getAttribute('href'),
+    ).toBe(`/scans/compare?a=${scanId}&finding=vuln-1`);
     expect(screen.getByRole('link', { name: 'Открыть новую проверку образа' }).getAttribute('href')).toBe(
       '/scans/new',
     );
@@ -221,14 +232,81 @@ describe('RemediationPlan', () => {
     expect(screen.queryByText(/Утрачен|Сверьте ветку/i)).toBeNull();
   });
 
+  it('retains expanded verified rules on a transient retry failure but drops every action on denial', async () => {
+    const transport = makeTransport();
+    transport.vuln.mockRejectedValueOnce(new ScanHttpError(503, null));
+    mount(transport);
+    fireEvent.click(screen.getByText('Показать план'));
+    const rules = await screen.findByText('Совпадения по правилам (2)');
+    fireEvent.click(rules);
+    transport.results.mockRejectedValueOnce(new ScanHttpError(503, null));
+    fireEvent.click(screen.getByText('Загрузить ещё раз'));
+    await screen.findByText('example-web');
+    expect(screen.getAllByRole('heading', { level: 4 })[0].textContent).toBe('Проверьте возможные секреты');
+    expect(rules.closest('details')?.open).toBe(true);
+    expect(screen.getByText('secret-0-1')).toBeDefined();
+    expect(screen.getByText(/ранее загруженные данные/)).toBeDefined();
+    transport.results.mockRejectedValueOnce(new ScanNotFoundError());
+    fireEvent.click(screen.getByText('Загрузить ещё раз'));
+    await screen.findByRole('button', { name: 'План недоступен · повторить' });
+    expect(screen.queryByText('secret-0-1')).toBeNull();
+    expect(screen.queryByText('example-web')).toBeNull();
+  });
+
+  it.each([true, false])('focuses newly loaded packages only while retry retains focus: %s', async (stay) => {
+    const transport = makeTransport();
+    transport.vuln.mockRejectedValueOnce(new ScanHttpError(503, null));
+    mount(transport);
+    fireEvent.click(screen.getByText('Показать план'));
+    const retry = await screen.findByText('Загрузить ещё раз');
+    retry.focus();
+    fireEvent.click(retry);
+    const toggle = screen.getByText('Свернуть план');
+
+    if (!stay) {
+      toggle.focus();
+    }
+
+    const heading = (await screen.findByText('example-web')).closest('h4');
+    expect(document.activeElement).toBe(stay ? heading : toggle);
+  });
+
+  it('marks source links unavailable during a status read and restores them on confirmation', async () => {
+    const { client, onNavigateSource } = mount();
+    let release!: () => void;
+    const pending = client.fetchQuery({
+      queryKey: ['owners', 'one', 'scan', scanId],
+      queryFn: () =>
+        new Promise<ScanStatus>((resolve) => {
+          release = () => resolve(status);
+        }),
+    });
+    fireEvent.click(screen.getByText('Показать план'));
+    const source = (await screen.findAllByRole('link', { name: /Переход недоступен/ }))[0];
+    expect(source.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(source);
+    expect(onNavigateSource).not.toHaveBeenCalled();
+    release();
+    await pending;
+    await waitFor(() => expect(source.textContent).toBe('Открыть раздел отчёта'));
+    fireEvent.click(source);
+    expect(onNavigateSource).toHaveBeenCalledWith('secret');
+  });
+
   it('withholds all actions when one category loses access', async () => {
     const transport = makeTransport();
+    const error = vi.spyOn(toast, 'error');
     transport.vuln.mockRejectedValueOnce(new ScanAccessError(403));
     mount(transport);
     fireEvent.click(screen.getByRole('button', { name: 'Показать план' }));
-    expect(await screen.findByText('Доступ к сохранённым данным отчёта утрачен.')).toBeDefined();
+    const retry = await screen.findByRole('button', { name: 'План недоступен · повторить' });
+    expect(error).toHaveBeenCalledWith('Отчёт больше недоступен', expect.anything());
+    error.mockRestore();
+    expect(screen.queryByText(/сначала самое срочное|Доступ к сохранённым данным/)).toBeNull();
     expect(screen.queryByText('Проверьте возможные секреты')).toBeNull();
-    expect(screen.queryByText('Пользователь не задан: используется root')).toBeNull();
+    expect(screen.queryByText('USER не задан: по умолчанию root')).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByText('Проверьте возможные секреты')).toBeDefined();
   });
 });
 
@@ -277,6 +355,17 @@ describe('remediation evidence and version policy', () => {
     expect(transport.results).not.toHaveBeenCalled();
     expect(report.vuln).toMatchObject({ state: 'limited', total: 151 });
     expect('rows' in report.vuln ? report.vuln.rows.length : 0).toBe(150);
+  });
+
+  it('does not reuse past rows when a retry contradicts the saved report', async () => {
+    const transport = makeTransport();
+    const signal = new AbortController().signal;
+    const verified = await readRemediationEvidence(status, transport, signal);
+    expect(verified.vuln.state).toBe('complete');
+    const mismatch = makeTransport([makeFinding(0), makeFinding(0)]);
+    const retry = await readRemediationEvidence(status, mismatch, signal, verified);
+    expect(retry.vuln).toEqual({ state: 'error' });
+    expect(retry.secrets.state).toBe('complete');
   });
 
   it('does not keep a verified prefix after a mismatched report page', async () => {

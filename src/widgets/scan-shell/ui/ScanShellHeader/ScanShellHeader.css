@@ -2,7 +2,10 @@ html[data-theme='light'] .scan-a1 .scan-shell__header {
   background: var(--ui-surface);
   border-color: var(--ui-line);
 }
-html[data-theme='light'] .scan-a1 .scan-shell__header :is(.scan-shell__brand, .scan-nav-link:any-link, .scan-shell__account-links a, .scan-shell__logout) {
+html[data-theme='light']
+  .scan-a1
+  .scan-shell__header
+  :is(.scan-shell__brand, .scan-nav-link:any-link, .scan-shell__account-links a, .scan-shell__logout) {
   color: var(--ui-text);
   border-color: transparent;
 }
@@ -26,7 +29,10 @@ html[data-theme='light'] .scan-a1 .scan-shell__header .scan-shell__demo-badge {
 html[data-theme='light'] .scan-a1 .scan-shell__header .scan-shell__logout {
   border-color: var(--ui-line);
 }
-html[data-theme='light'] .scan-a1 .scan-shell__header :is(.scan-shell__account-links a, .scan-shell__logout, .scan-nav-link):hover:not([aria-current]) {
+html[data-theme='light']
+  .scan-a1
+  .scan-shell__header
+  :is(.scan-shell__account-links a, .scan-shell__logout, .scan-nav-link):hover:not([aria-current]) {
   background: var(--ui-raised);
   color: var(--ui-violet);
 }
@@ -125,7 +131,12 @@ html[data-theme='light'] .scan-a1 .scan-shell__header :is(a, button):focus-visib
   font-weight: 700;
 }
 
-.scan-a1 .scan-shell__header .scan-nav-link:focus-visible,
+.scan-a1 .scan-shell__header .scan-nav-link:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -4px;
+}
+
+.scan-a1 .scan-shell__header .theme-toggle:focus-visible,
 .scan-a1 .scan-shell__header .scan-shell__account-links a:focus-visible,
 .scan-a1 .scan-shell__header .scan-shell__logout:focus-visible {
   outline: 2px solid #d5fb57;
@@ -323,9 +334,18 @@ html[data-theme='light'] .scan-a1 .scan-shell__header :is(a, button):focus-visib
   }
 }
 @media (max-width: 369px) {
-  .scan-a1 .scan-shell__header .scan-shell__top { column-gap: 4px; }
-  .scan-a1 .scan-shell__header .scan-shell__account-links .theme-toggle { width: 32px; }
-  .scan-a1 .scan-shell__header .scan-shell__identity:not(:has(.scan-shell__demo-badge)) .scan-shell__mark {
+  .scan-a1 .scan-shell__header .scan-shell__top {
+    column-gap: 4px;
+  }
+  .scan-a1 .scan-shell__header .scan-shell__account-links .theme-toggle {
+    width: 32px;
+  }
+  .scan-a1 .scan-shell__header .scan-shell__mark {
+    display: none;
+  }
+}
+@media (min-width: 370px) and (max-width: 470px) {
+  .scan-a1 .scan-shell__header .scan-shell__identity:has(.scan-shell__demo-badge) .scan-shell__mark {
     display: none;
   }
 }

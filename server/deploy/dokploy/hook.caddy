@@ -1,0 +1,3 @@
+	handle /hooks/github/oci-vision {
+		reverse_proxy 127.0.0.1:17641
+	}

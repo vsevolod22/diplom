@@ -13,15 +13,24 @@ function applyTheme(theme: 'dark' | 'light') {
 }
 
 function syncTheme(event: StorageEvent) {
-  if (event.key === key || event.key === null) applyTheme(event.newValue === 'light' ? 'light' : 'dark');
+  if (event.key === key || event.key === null) {
+    applyTheme(event.newValue === 'light' ? 'light' : 'dark');
+  }
 }
 
 function subscribe(notify: () => void) {
-  if (!listeners.size) window.addEventListener('storage', syncTheme);
+  if (!listeners.size) {
+    window.addEventListener('storage', syncTheme);
+  }
+
   listeners.add(notify);
+
   return () => {
     listeners.delete(notify);
-    if (!listeners.size) window.removeEventListener('storage', syncTheme);
+
+    if (!listeners.size) {
+      window.removeEventListener('storage', syncTheme);
+    }
   };
 }
 

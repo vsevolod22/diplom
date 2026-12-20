@@ -25,6 +25,7 @@ export function ReportCount({
         : lastDigit >= 2 && lastDigit <= 4
           ? 1
           : 2;
+
   return (
     <>
       {emphasize ? <strong>{value}</strong> : value} {countForms[unit][form]}

@@ -1,4 +1,5 @@
 """Focused inert mocks ONLY. No real child process, signal, Engine, private input or DB."""
+
 import copy
 import hashlib
 import importlib.util
@@ -15,19 +16,31 @@ import unittest
 from unittest.mock import patch
 
 HERE = Path(__file__).parent
-spec = importlib.util.spec_from_file_location('owned_read_diagnostic', HERE / 'diagnose_preservation_preflight.py')
+spec = importlib.util.spec_from_file_location(
+    'owned_read_diagnostic', HERE / 'diagnose_preservation_preflight.py'
+)
 d = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(d)
 SECRET = 'INERT_PRIVATE_SENTINEL_DO_NOT_EXPORT'
 
 
 def argv():
-    result = ['--diagnose-preflight-only', '--authorize-preservation-window', '--preservation-migration',
-              '--authorize-scan-auth-additive-migration', '--authorize-migration-rw-sandbox-2g-240s',
-              '--confirm-old-api-db-reads-reviewed', '--diagnostic-sha256', '0' * 64,
-              '--diagnostic-test-sha256', '1' * 64,
-              '--candidate-source-aggregate', d.AGGREGATE,
-              '--sqlite-helper-relative', 'server/deploy/trust/sqlite_state_snapshot.mjs']
+    result = [
+        '--diagnose-preflight-only',
+        '--authorize-preservation-window',
+        '--preservation-migration',
+        '--authorize-scan-auth-additive-migration',
+        '--authorize-migration-rw-sandbox-2g-240s',
+        '--confirm-old-api-db-reads-reviewed',
+        '--diagnostic-sha256',
+        '0' * 64,
+        '--diagnostic-test-sha256',
+        '1' * 64,
+        '--candidate-source-aggregate',
+        d.AGGREGATE,
+        '--sqlite-helper-relative',
+        'server/deploy/trust/sqlite_state_snapshot.mjs',
+    ]
     for role, (container, image) in d.ORIGINALS.items():
         result += ['--' + role + '-container', container, '--' + role + '-image', 'sha256:' + image]
     for role, image in d.CANDIDATES.items():
@@ -47,26 +60,37 @@ class DependencyBootstrapTests(unittest.TestCase):
         path = list(sys.path)
         execute = exec
         calls = []
+
         def executing(code, namespace):
             self.assertNotIn('stand_composition', sys.modules)
             self.assertNotIn('_dip_pinned_stand_composition_bootstrap', sys.modules)
             calls.append(code.co_filename)
             return execute(code, namespace)
+
         with patch.object(d, 'exec', side_effect=executing, create=True):
             module = d.load_dependencies(d.REPO, self.sources())
         self.assertEqual(calls, [str(d.REPO / d.CONTROLLER)])
         self.assertEqual(module.SELECTOR_SHA256, d.PINS[d.SELECTOR])
         self.assertEqual(sys.path, path)
-        for name in ('stand_composition', '_dip_pinned_stand_composition_bootstrap',
-                     '_dip_pinned_preservation_predicates'):
+        for name in (
+            'stand_composition',
+            '_dip_pinned_stand_composition_bootstrap',
+            '_dip_pinned_preservation_predicates',
+        ):
             self.assertNotIn(name, sys.modules)
 
     def test_preloaded_modules_refused_without_adoption_or_exec(self):
-        for name in ('stand_composition', '_dip_pinned_stand_composition_bootstrap',
-                     '_dip_pinned_preservation_predicates'):
+        for name in (
+            'stand_composition',
+            '_dip_pinned_stand_composition_bootstrap',
+            '_dip_pinned_preservation_predicates',
+        ):
             foreign = SimpleNamespace(private=SECRET)
-            with self.subTest(name=name), patch.dict(sys.modules, {name: foreign}), \
-                 patch.object(d, 'exec', side_effect=AssertionError('NO_EXEC'), create=True) as execute:
+            with (
+                self.subTest(name=name),
+                patch.dict(sys.modules, {name: foreign}),
+                patch.object(d, 'exec', side_effect=AssertionError('NO_EXEC'), create=True) as execute,
+            ):
                 with self.assertRaises(d.ClosedFailure):
                     d.load_dependencies(d.REPO, self.sources())
                 self.assertIs(sys.modules[name], foreign)
@@ -90,18 +114,29 @@ class DependencyBootstrapTests(unittest.TestCase):
         for relative in (d.SELECTOR, d.CONTROLLER):
             sources = self.sources()
             sources[relative] += b'\n# INERT_TAMPER\n'
-            with self.subTest(relative=relative), \
-                 patch.object(d, 'exec', side_effect=AssertionError('NO_UNVERIFIED_EXEC'), create=True) as execute:
+            with (
+                self.subTest(relative=relative),
+                patch.object(
+                    d, 'exec', side_effect=AssertionError('NO_UNVERIFIED_EXEC'), create=True
+                ) as execute,
+            ):
                 with self.assertRaises(d.ClosedFailure):
                     d.load_dependencies(d.REPO, sources)
                 execute.assert_not_called()
         self.assertNotIn('_dip_pinned_preservation_predicates', sys.modules)
 
     def test_bootstrap_exception_is_closed_by_diagnostic_before_any_client(self):
-        with patch.object(d, 'load_dependencies', side_effect=RuntimeError(SECRET)), \
-             patch.object(d, 'ReadRunner', side_effect=AssertionError('NO_CLIENT')) as runner:
-            diagnostic = d.Diagnostic(d.REPO, {}, reader=lambda *args: b'INERT',
-                                      loader=d.load_dependencies, runner_factory=d.ReadRunner)
+        with (
+            patch.object(d, 'load_dependencies', side_effect=RuntimeError(SECRET)),
+            patch.object(d, 'ReadRunner', side_effect=AssertionError('NO_CLIENT')) as runner,
+        ):
+            diagnostic = d.Diagnostic(
+                d.REPO,
+                {},
+                reader=lambda *args: b'INERT',
+                loader=d.load_dependencies,
+                runner_factory=d.ReadRunner,
+            )
             with patch.object(d, 'metadata'), patch.object(d, 'lock_absent'):
                 result = diagnostic.result(argv())
         self.assertEqual(result['outcome'], 'REFUSED')
@@ -115,8 +150,9 @@ class PipelineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # PUBLIC captured sources only. Hash verified before execution; no DB/app imports.
-        cls.m = d.load_dependencies(d.REPO, {
-            relative: (d.REPO / relative).read_bytes() for relative in (d.SELECTOR, d.CONTROLLER)})
+        cls.m = d.load_dependencies(
+            d.REPO, {relative: (d.REPO / relative).read_bytes() for relative in (d.SELECTOR, d.CONTROLLER)}
+        )
 
     def setUp(self):
         self.m = type(self).m
@@ -134,30 +170,79 @@ class PipelineTests(unittest.TestCase):
         self.staged_mode = 0o400
         self.images, self.records = {}, {}
         self.network_id = 'a' * 64
-        self.model = {'name': d.PROJECT, 'services': {},
-                      'networks': {'internal': {'name': d.PROJECT + '_internal', 'internal': True}},
-                      'volumes': {'auth_accounts': {'name': d.PROJECT + '_auth_accounts'},
-                                  'scan_ledger': {'name': d.PROJECT + '_scan_ledger'}}}
+        self.model = {
+            'name': d.PROJECT,
+            'services': {},
+            'networks': {'internal': {'name': d.PROJECT + '_internal', 'internal': True}},
+            'volumes': {
+                'auth_accounts': {'name': d.PROJECT + '_auth_accounts'},
+                'scan_ledger': {'name': d.PROJECT + '_scan_ledger'},
+            },
+        }
         for role, (identity, image) in d.ORIGINALS.items():
-            env = dict(self.m.FREE, SCAN_JWT_SECRET=SECRET + 'j' * 40,
-                       AUTH_ORIGIN='http://127.0.0.1:8080', OPENROUTER_API_KEY=SECRET + '_NEW') if role == 'api' else {}
-            command = ['node', '--import', 'tsx', 'src/oci/nginx-local.main.ts'] if role == 'api' else ['inert-' + role]
-            defaults = {'Env': ['PATH=/inert'], 'User': '65532:65532', 'WorkingDir': '/app/server/api',
-                        'Cmd': ['inert-default'], 'Entrypoint': None, 'OnBuild': None}
-            self.images['sha256:' + image] = {'Id': 'sha256:' + image, 'Os': 'linux', 'Architecture': 'arm64',
-                                              'Config': defaults}
+            env = (
+                dict(
+                    self.m.FREE,
+                    SCAN_JWT_SECRET=SECRET + 'j' * 40,
+                    AUTH_ORIGIN='http://127.0.0.1:8080',
+                    OPENROUTER_API_KEY=SECRET + '_NEW',
+                )
+                if role == 'api'
+                else {}
+            )
+            command = (
+                ['node', '--import', 'tsx', 'src/oci/nginx-local.main.ts']
+                if role == 'api'
+                else ['inert-' + role]
+            )
+            defaults = {
+                'Env': ['PATH=/inert'],
+                'User': '65532:65532',
+                'WorkingDir': '/app/server/api',
+                'Cmd': ['inert-default'],
+                'Entrypoint': None,
+                'OnBuild': None,
+            }
+            self.images['sha256:' + image] = {
+                'Id': 'sha256:' + image,
+                'Os': 'linux',
+                'Architecture': 'arm64',
+                'Config': defaults,
+            }
             mounts, volumes = [], []
-            for logical in (('auth_accounts', 'scan_ledger') if role == 'api' else
-                            ('scan_ledger',) if role == 'worker' else ()):
+            for logical in (
+                ('auth_accounts', 'scan_ledger')
+                if role == 'api'
+                else ('scan_ledger',)
+                if role == 'worker'
+                else ()
+            ):
                 name = d.PROJECT + '_' + logical
                 target = '/auth' if logical == 'auth_accounts' else '/data'
                 volumes.append({'type': 'volume', 'source': logical, 'target': target})
-                mounts.append({'Type': 'volume', 'Name': name, 'Source': '/inert/volumes/' + name,
-                               'Destination': target, 'RW': True, 'Propagation': ''})
-            service = {'environment': env, 'command': command, 'user': '65532:65532',
-                       'read_only': True, 'cap_drop': ['ALL'], 'security_opt': ['no-new-privileges:true'],
-                       'volumes': volumes, 'networks': {'internal': {}}, 'mem_limit': '256m', 'cpus': 1,
-                       'pids_limit': 128}
+                mounts.append(
+                    {
+                        'Type': 'volume',
+                        'Name': name,
+                        'Source': '/inert/volumes/' + name,
+                        'Destination': target,
+                        'RW': True,
+                        'Propagation': '',
+                    }
+                )
+            service = {
+                'environment': env,
+                'command': command,
+                'user': '65532:65532',
+                'read_only': True,
+                'cap_drop': ['ALL'],
+                'security_opt': ['no-new-privileges:true'],
+                'volumes': volumes,
+                'networks': {'internal': {}},
+                'mem_limit': '256m',
+                'cpus': 1,
+                'pids_limit': 128,
+            }
             if role == 'web':
                 service['ports'] = [{'host_ip': '127.0.0.1', 'published': '8080', 'target': 8080}]
             self.model['services'][role] = service
@@ -165,42 +250,104 @@ class PipelineTests(unittest.TestCase):
             if role == 'api':
                 runtime_env['OPENROUTER_API_KEY'] = SECRET + '_OLD'
             self.records[identity] = {
-                'Id': identity, 'Image': 'sha256:' + image, 'Name': '/' + d.PROJECT + '-' + role + '-1',
-                'Config': {'Env': [k + '=' + v for k, v in runtime_env.items()], 'User': '65532:65532',
-                           'WorkingDir': '/app/server/api', 'Cmd': command, 'Entrypoint': None, 'Volumes': None,
-                           'Labels': {'com.docker.compose.project': d.PROJECT, 'com.docker.compose.service': role}},
-                'HostConfig': {'ReadonlyRootfs': True, 'CapDrop': ['ALL'], 'CapAdd': None,
-                               'SecurityOpt': ['no-new-privileges:true'], 'Privileged': False,
-                               'RestartPolicy': {'Name': 'no'}, 'Memory': 256 * d.MIB,
-                               'NanoCpus': 1000000000, 'PidsLimit': 128,
-                               'PortBindings': {'8080/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '8080'}]} if role == 'web' else None},
-                'Mounts': mounts, 'NetworkSettings': {'Networks': {d.PROJECT + '_internal': {'NetworkID': self.network_id}}},
-                'Path': 'node', 'Args': command[1:],
-                'State': {'Running': True, 'Health': {'Status': 'healthy'}, 'Paused': False, 'Restarting': False},
+                'Id': identity,
+                'Image': 'sha256:' + image,
+                'Name': '/' + d.PROJECT + '-' + role + '-1',
+                'Config': {
+                    'Env': [k + '=' + v for k, v in runtime_env.items()],
+                    'User': '65532:65532',
+                    'WorkingDir': '/app/server/api',
+                    'Cmd': command,
+                    'Entrypoint': None,
+                    'Volumes': None,
+                    'Labels': {'com.docker.compose.project': d.PROJECT, 'com.docker.compose.service': role},
+                },
+                'HostConfig': {
+                    'ReadonlyRootfs': True,
+                    'CapDrop': ['ALL'],
+                    'CapAdd': None,
+                    'SecurityOpt': ['no-new-privileges:true'],
+                    'Privileged': False,
+                    'RestartPolicy': {'Name': 'no'},
+                    'Memory': 256 * d.MIB,
+                    'NanoCpus': 1000000000,
+                    'PidsLimit': 128,
+                    'PortBindings': {'8080/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '8080'}]}
+                    if role == 'web'
+                    else None,
+                },
+                'Mounts': mounts,
+                'NetworkSettings': {'Networks': {d.PROJECT + '_internal': {'NetworkID': self.network_id}}},
+                'Path': 'node',
+                'Args': command[1:],
+                'State': {
+                    'Running': True,
+                    'Health': {'Status': 'healthy'},
+                    'Paused': False,
+                    'Restarting': False,
+                },
             }
         self.model['services'].update({'auth-volume-init': {}, 'scan-volume-init': {}})
         for role, image in d.CANDIDATES.items():
             self.images['sha256:' + image] = copy.deepcopy(self.images['sha256:' + d.ORIGINALS[role][1]])
             self.images['sha256:' + image]['Id'] = 'sha256:' + image
-        self.volumes = [{'Name': d.PROJECT + '_' + n, 'Driver': 'local', 'Scope': 'local', 'Options': None,
-                         'Labels': {'com.docker.compose.project': d.PROJECT}, 'Mountpoint': '/inert/volumes/' + d.PROJECT + '_' + n}
-                        for n in ('auth_accounts', 'scan_ledger')]
-        self.network = {'Id': self.network_id, 'Name': d.PROJECT + '_internal', 'Internal': True, 'Containers': {}}
+        self.volumes = [
+            {
+                'Name': d.PROJECT + '_' + n,
+                'Driver': 'local',
+                'Scope': 'local',
+                'Options': None,
+                'Labels': {'com.docker.compose.project': d.PROJECT},
+                'Mountpoint': '/inert/volumes/' + d.PROJECT + '_' + n,
+            }
+            for n in ('auth_accounts', 'scan_ledger')
+        ]
+        self.network = {
+            'Id': self.network_id,
+            'Name': d.PROJECT + '_internal',
+            'Internal': True,
+            'Containers': {},
+        }
         self.env = {'DOCKER_HOST': d.SOCKET, 'DOCKER_CONTEXT': ''}
-        self.selected = SimpleNamespace(profile='nginx-local', llm='openrouter-free', files=d.FILES,
-                                        command=d.ReadRunner(self.repo, self.env).render[:-7])
-        for name in ('activate', 'operate', 'operate_migration', 'preflight', 'fail_stop', 'hold', 'stop',
-                     'compatibility', 'snapshot', 'export', 'migration_exec', 'create_holder'):
-            self.enterContext(patch.object(self.m.Controller, name, side_effect=AssertionError('FORBIDDEN_LIFECYCLE')))
+        self.selected = SimpleNamespace(
+            profile='nginx-local',
+            llm='openrouter-free',
+            files=d.FILES,
+            command=d.ReadRunner(self.repo, self.env).render[:-7],
+        )
+        for name in (
+            'activate',
+            'operate',
+            'operate_migration',
+            'preflight',
+            'fail_stop',
+            'hold',
+            'stop',
+            'compatibility',
+            'snapshot',
+            'export',
+            'migration_exec',
+            'create_holder',
+        ):
+            self.enterContext(
+                patch.object(self.m.Controller, name, side_effect=AssertionError('FORBIDDEN_LIFECYCLE'))
+            )
         self.enterContext(patch.object(d, 'metadata', return_value=(1, 1, stat.S_IFDIR | 0o755, 1, 1, 1, 1)))
         self.lock = self.enterContext(patch.object(d, 'lock_absent'))
         self.enterContext(patch.object(self.m, 'alarm_available'))  # NO real signal/timer calls.
         self.enterContext(patch.object(self.m, 'path_metadata', side_effect=self.secret_metadata))
         self.enterContext(patch.object(self.m, 'select', return_value=self.selected))
-        self.enterContext(patch.object(self.m.shutil, 'disk_usage', return_value=SimpleNamespace(free=4 * self.m.GIB)))
+        self.enterContext(
+            patch.object(self.m.shutil, 'disk_usage', return_value=SimpleNamespace(free=4 * self.m.GIB))
+        )
         self.enterContext(patch.object(subprocess, 'Popen', side_effect=AssertionError('NO_REAL_SUBPROCESS')))
-        self.diag = d.Diagnostic(self.repo, self.env, reader=self.reader, loader=lambda *args: self.m,
-                                 runner_factory=lambda *args, **kw: d.ReadRunner(*args, transport=self.transport, **kw))
+        self.diag = d.Diagnostic(
+            self.repo,
+            self.env,
+            reader=self.reader,
+            loader=lambda *args: self.m,
+            runner_factory=lambda *args, **kw: d.ReadRunner(*args, transport=self.transport, **kw),
+        )
 
     def secret_metadata(self, path, **kwargs):
         # No filesystem access: even private metadata uses synthetic tuples ONLY.
@@ -231,8 +378,19 @@ class PipelineTests(unittest.TestCase):
         elif args[1] == 'ps':
             return ('\n'.join(self.records) + '\n').encode()
         elif args[1] == 'inspect' and '--format' in args:
-            return b'\n'.join(self.m.encoded({'id': i, 'running': self.records[i]['State']['Running'],
-                                            'mounts': self.records[i]['Mounts']}).rstrip() for i in args[6:]) + b'\n'
+            return (
+                b'\n'.join(
+                    self.m.encoded(
+                        {
+                            'id': i,
+                            'running': self.records[i]['State']['Running'],
+                            'mounts': self.records[i]['Mounts'],
+                        }
+                    ).rstrip()
+                    for i in args[6:]
+                )
+                + b'\n'
+            )
         elif args[1] == 'inspect':
             value = [self.records[i] for i in args[4:]]
         elif args[1] == 'compose':
@@ -269,26 +427,42 @@ class PipelineTests(unittest.TestCase):
             self.version = report
             self.assertEqual(self.result()['outcome'], 'READ_SUBSET_PASS')
             self.assertEqual(self.calls.count(('docker', 'compose', 'version', '--short')), 1)
-        for report in (b'2.34.0-desktop.2', b'2.34.0-desktop.10', b'2.34.1', b'2.35.0',
-                       b'v2.34.0', b'2.34.0+build', b'2.34.0 extra', b'2.34.0\nextra',
-                       b'', b'\xff', b'2.34.0\0'):
+        for report in (
+            b'2.34.0-desktop.2',
+            b'2.34.0-desktop.10',
+            b'2.34.1',
+            b'2.35.0',
+            b'v2.34.0',
+            b'2.34.0+build',
+            b'2.34.0 extra',
+            b'2.34.0\nextra',
+            b'',
+            b'\xff',
+            b'2.34.0\0',
+        ):
             self.calls.clear()
             self.version = report
             result = self.result()
-            self.assertEqual((result['checkpoint'], result['outcome'], result['category']),
-                             ('D_COMPOSE_VERSION', 'REFUSED', 'PREDICATE_REFUSED'))
+            self.assertEqual(
+                (result['checkpoint'], result['outcome'], result['category']),
+                ('D_COMPOSE_VERSION', 'REFUSED', 'PREDICATE_REFUSED'),
+            )
             self.assertEqual(self.calls, [('docker', 'compose', 'version', '--short')])
 
     def test_version_clients_fail_closed_without_fallback(self):
         for category in ('CLIENT_NONZERO', 'CLIENT_TIMEOUT', 'OUTPUT_CAP', 'DECODE_REFUSED', 'UNEXPECTED'):
             self.calls.clear()
+
             def refused(args, *rest):
                 self.calls.append(args)
                 raise d.ClosedFailure(category)
+
             self.transport = refused
             result = self.result()
-            self.assertEqual((result['checkpoint'], result['outcome'], result['category']),
-                             ('D_COMPOSE_VERSION', 'REFUSED', category))
+            self.assertEqual(
+                (result['checkpoint'], result['outcome'], result['category']),
+                ('D_COMPOSE_VERSION', 'REFUSED', category),
+            )
             self.assertEqual(self.calls, [('docker', 'compose', 'version', '--short')])
 
     def test_desktop_preserves_candidate_labels_and_model_config(self):
@@ -303,9 +477,11 @@ class PipelineTests(unittest.TestCase):
     def test_serialized_dollars_preserve_raw_env_defaults_jwt_auth(self):
         api = self.records[d.ORIGINALS['api'][0]]['Config']
         env = self.model['services']['api']['environment']
-        env.update(OPENROUTER_API_KEY=SECRET + '_$new$${literal}',
-                   SCAN_JWT_SECRET=SECRET + '_$$JWT_${literal}' + 'j' * 40,
-                   SCAN_BROWSER_ALLOWED_USER_IDS='$one,$$two,${three}')
+        env.update(
+            OPENROUTER_API_KEY=SECRET + '_$new$${literal}',
+            SCAN_JWT_SECRET=SECRET + '_$$JWT_${literal}' + 'j' * 40,
+            SCAN_BROWSER_ALLOWED_USER_IDS='$one,$$two,${three}',
+        )
         for role in d.ROLES:
             defaults = self.images['sha256:' + d.ORIGINALS[role][1]]['Config']['Env']
             defaults.append('RAW_DEFAULT=$$raw${default}')
@@ -318,10 +494,12 @@ class PipelineTests(unittest.TestCase):
         before = copy.deepcopy(api)
         captured = []
         predicate = self.m.Controller.compatibility_input
+
         def private_input(c):
             data = predicate(c)
             captured.append(self.m.decode(data))
             return data
+
         with patch.object(self.m.Controller, 'compatibility_input', private_input):
             self.assertEqual(self.result()['outcome'], 'READ_SUBSET_PASS')
         self.assertEqual(captured, [{k: env.get(k) for k in self.m.AUTH_SETTINGS}])
@@ -331,6 +509,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_unsafe_serialized_dollar_refuses_at_wrapped_model_api(self):
         transport = self.transport
+
         def unsafe(*args):
             output = transport(*args)
             if args[0][1] == 'compose' and 'config' in args[0]:
@@ -338,9 +517,13 @@ class PipelineTests(unittest.TestCase):
                 model['services']['api']['environment']['INERT_ODD'] = '$unsafe'
                 return self.m.encoded(model)
             return output
+
         self.transport = unsafe
         result = self.result()
-        self.assertEqual((result['checkpoint'], result['category']), ('D_P_API__API_PREP_RUNTIME__RUNTIME_DOLLAR_PAIRS', 'PREDICATE_REFUSED'))
+        self.assertEqual(
+            (result['checkpoint'], result['category']),
+            ('D_P_API__API_PREP_RUNTIME__RUNTIME_DOLLAR_PAIRS', 'PREDICATE_REFUSED'),
+        )
         self.assertEqual(self.calls[-1], d.ReadRunner(self.repo, self.env).render)
 
     def test_null_command_entrypoint_inherit_and_empty_override_stays_exact(self):
@@ -388,10 +571,12 @@ class PipelineTests(unittest.TestCase):
         original = self.diag.predicate_event
         for phase in ('ENTER', 'PASS'):
             self.diag.predicate_stack.clear()
+
             def fail(gate, event):
                 if gate == 'MODEL_USER' and event == phase:
                     raise RuntimeError(SECRET)
                 return original(gate, event)
+
             with patch.object(self.diag, 'predicate_event', side_effect=fail):
                 result = self.result()
             self.assertEqual((result['category'], result['outcome']), ('PREDICATE_REFUSED', 'REFUSED'))
@@ -409,19 +594,32 @@ class PipelineTests(unittest.TestCase):
         for phase in ('ENTER', 'PASS'):
             now[0] = 0.0
             self.calls.clear()
+
             def expire(gate, event):
                 if gate == 'MODEL_USER' and event == phase:
                     now[0] = 120.0
                 return original(gate, event)
+
             with patch.object(self.diag, 'predicate_event', side_effect=expire):
                 result = self.result()
-            self.assertEqual(result, {'mode': 'preflight-readonly-v1', 'checkpoint': 'D_P_API__MODEL_USER',
-                                      'category': 'CLIENT_TIMEOUT', 'outcome': 'REFUSED',
-                                      'boundary': 'NO_ACTIVATION'})
+            self.assertEqual(
+                result,
+                {
+                    'mode': 'preflight-readonly-v1',
+                    'checkpoint': 'D_P_API__MODEL_USER',
+                    'category': 'CLIENT_TIMEOUT',
+                    'outcome': 'REFUSED',
+                    'boundary': 'NO_ACTIVATION',
+                },
+            )
             self.assertTrue(self.diag.deadline_expired)
             self.assertEqual(self.calls[-1], d.ReadRunner(self.repo, self.env).render)
-            self.assertFalse(any('network' in a or 'volume' in a or 'exec' in a or 'up' in a or 'stop' in a
-                                 for a in self.calls))
+            self.assertFalse(
+                any(
+                    'network' in a or 'volume' in a or 'exec' in a or 'up' in a or 'stop' in a
+                    for a in self.calls
+                )
+            )
             self.lock.assert_called()  # Read-only absence check only, never an acquisition.
 
     def test_deadline_flag_reset_does_not_reset_shared_budget_or_mask_other_refusal(self):
@@ -431,15 +629,24 @@ class PipelineTests(unittest.TestCase):
             result = self.result()
         self.assertFalse(self.diag.deadline_expired)
         self.assertEqual(self.diag.deadline, deadline)
-        self.assertEqual((result['category'], result['outcome'], result['boundary']),
-                         ('PREDICATE_REFUSED', 'REFUSED', 'NO_ACTIVATION'))
+        self.assertEqual(
+            (result['category'], result['outcome'], result['boundary']),
+            ('PREDICATE_REFUSED', 'REFUSED', 'NO_ACTIVATION'),
+        )
         self.assertEqual(self.calls, [])
 
     def bind_fixture(self):
         mount = {'type': 'bind', 'source': '/inert/release', 'target': '/opt/release', 'read_only': True}
         self.model['services']['api']['volumes'].append(mount)
         self.records[d.ORIGINALS['api'][0]]['Mounts'].append(
-            {'Type': 'bind', 'Source': '/inert/release', 'Destination': '/opt/release', 'RW': False, 'Propagation': ''})
+            {
+                'Type': 'bind',
+                'Source': '/inert/release',
+                'Destination': '/opt/release',
+                'RW': False,
+                'Propagation': '',
+            }
+        )
         return mount
 
     def test_reviewed_present_bind_forms_pass_full_read_subset_without_model_mutation(self):
@@ -453,18 +660,32 @@ class PipelineTests(unittest.TestCase):
 
     def test_bad_bind_forms_and_source_target_rw_drift_refuse_before_next_client(self):
         mount = self.bind_fixture()
-        for absent, options in [(True, None)] + [(False, value) for value in (
-                None, True, [], SECRET, {'create_host_path': True}, {'create_host_path': 0},
-                {'create_host_path': 1}, {'create_host_path': None}, {'create_host_path': 'false'},
-                {'create_host_path': False, 'extra': False}, {'extra': False})]:
+        for absent, options in [(True, None)] + [
+            (False, value)
+            for value in (
+                None,
+                True,
+                [],
+                SECRET,
+                {'create_host_path': True},
+                {'create_host_path': 0},
+                {'create_host_path': 1},
+                {'create_host_path': None},
+                {'create_host_path': 'false'},
+                {'create_host_path': False, 'extra': False},
+                {'extra': False},
+            )
+        ]:
             self.calls.clear()
             if absent:
                 mount.pop('bind', None)
             else:
                 mount['bind'] = options
             result = self.result()
-            self.assertEqual((result['checkpoint'], result['category'], result['boundary']),
-                             ('D_P_API__MODEL_BIND_OPTIONS', 'PREDICATE_REFUSED', 'NO_ACTIVATION'))
+            self.assertEqual(
+                (result['checkpoint'], result['category'], result['boundary']),
+                ('D_P_API__MODEL_BIND_OPTIONS', 'PREDICATE_REFUSED', 'NO_ACTIVATION'),
+            )
             self.assertEqual(self.calls[-1], d.ReadRunner(self.repo, self.env).render)
         for options in ({}, {'create_host_path': False}):
             mount['bind'] = options
@@ -473,16 +694,20 @@ class PipelineTests(unittest.TestCase):
                 original = mount[field]
                 mount[field] = value
                 result = self.result()
-                self.assertEqual((result['checkpoint'], result['category'], result['boundary']),
-                                 ('D_P_API__MODEL_MOUNTS', 'PREDICATE_REFUSED', 'NO_ACTIVATION'))
+                self.assertEqual(
+                    (result['checkpoint'], result['category'], result['boundary']),
+                    ('D_P_API__MODEL_MOUNTS', 'PREDICATE_REFUSED', 'NO_ACTIVATION'),
+                )
                 self.assertEqual(self.calls[-1], d.ReadRunner(self.repo, self.env).render)
                 mount[field] = original
         self.assertFalse(any('up' in a or 'stop' in a or 'exec' in a for a in self.calls))
 
     def classification(self):
         result = self.diag.result(argv() + ['--classify-models-only'])
-        self.assertEqual(set(result), {'mode', 'checkpoint', 'outcome', 'category', 'boundary',
-                                       'firstFailure', 'models', 'mounts'})
+        self.assertEqual(
+            set(result),
+            {'mode', 'checkpoint', 'outcome', 'category', 'boundary', 'firstFailure', 'models', 'mounts'},
+        )
         self.assertEqual(result['mode'], 'model-classification-readonly-v1')
         self.assertEqual(result['boundary'], 'NO_ACTIVATION')
         self.assertIn(result['outcome'], ('MODELS_CLASSIFIED', 'REFUSED'))
@@ -494,12 +719,14 @@ class PipelineTests(unittest.TestCase):
         for flags in result['mounts'].values():
             self.assertEqual(set(flags), set(d.MOUNT_FLAGS))
             self.assertTrue(set(flags.values()) <= {'YES', 'NO', 'BLOCKED'})
-        for checkpoint in [result['checkpoint']] + ([result['firstFailure']['checkpoint']]
-                                                    if result['firstFailure'] else []):
+        for checkpoint in [result['checkpoint']] + (
+            [result['firstFailure']['checkpoint']] if result['firstFailure'] else []
+        ):
             if checkpoint not in d.CHECKPOINTS:
                 identifiers = checkpoint.split('__')
-                self.assertIn(identifiers[0], {'D_P_' + r.upper().replace('-', '_')
-                                              for r in (*d.ROLES, 'all')})
+                self.assertIn(
+                    identifiers[0], {'D_P_' + r.upper().replace('-', '_') for r in (*d.ROLES, 'all')}
+                )
                 self.assertIn(len(identifiers), (2, 3))
                 self.assertTrue(all(gate in self.m.PREDICATE_IDS for gate in identifiers[1:]))
         if result['firstFailure']:
@@ -507,48 +734,71 @@ class PipelineTests(unittest.TestCase):
             self.assertIn(result['firstFailure']['category'], d.CATEGORIES - {'NONE'})
         receipt = json.dumps(result, sort_keys=True, separators=(',', ':'))
         self.assertLessEqual(len(receipt.encode('ascii')), 4096)
-        for private in (SECRET, '/inert', '/auth', '/data', 'OPENROUTER_API_KEY',
-                        d.AGGREGATE, *d.PINS.values(), *d.ORIGINALS['api']):
+        for private in (
+            SECRET,
+            '/inert',
+            '/auth',
+            '/data',
+            'OPENROUTER_API_KEY',
+            d.AGGREGATE,
+            *d.PINS.values(),
+            *d.ORIGINALS['api'],
+        ):
             self.assertNotIn(private, receipt)
         self.assertEqual(self.calls[-1], d.ReadRunner(self.repo, self.env).render)
         self.lock.assert_called_once()  # No final checks, acquisition, or later read clients.
         self.assertEqual(sum(a == d.ReadRunner(self.repo, self.env).render for a in self.calls), 1)
-        self.assertFalse(any(a[1] in ('network', 'volume', 'info', 'ps', 'up', 'stop', 'exec', 'run', 'cp')
-                             for a in self.calls))
+        self.assertFalse(
+            any(
+                a[1] in ('network', 'volume', 'info', 'ps', 'up', 'stop', 'exec', 'run', 'cp')
+                for a in self.calls
+            )
+        )
         return result
 
     def test_classification_all_roles_once_and_stops_after_capture(self):
         original = self.m.Controller.model_matches
         seen = []
+
         def compare(controller, role, *args, **kwargs):
             seen.append(role)
             return original(controller, role, *args, **kwargs)
+
         with patch.object(self.m.Controller, 'model_matches', new=compare):
             result = self.classification()
         self.assertEqual(seen, list(d.ROLES))
         self.assertEqual(result['models'], dict.fromkeys(d.ROLES, 'PASS'))
         self.assertTrue(all(set(flags.values()) == {'NO'} for flags in result['mounts'].values()))
-        self.assertEqual((result['outcome'], result['category'], result['checkpoint'], result['firstFailure']),
-                         ('MODELS_CLASSIFIED', 'NONE', 'D_MODELS_CLASSIFIED', None))
+        self.assertEqual(
+            (result['outcome'], result['category'], result['checkpoint'], result['firstFailure']),
+            ('MODELS_CLASSIFIED', 'NONE', 'D_MODELS_CLASSIFIED', None),
+        )
 
     def test_classification_multirole_failures_keep_first_and_reset_observer(self):
         self.records[d.ORIGINALS['api'][0]]['Mounts'][0]['Name'] = SECRET
         self.records[d.ORIGINALS['worker'][0]]['Config']['User'] = SECRET
         original = self.m.Controller.model_matches
         seen = []
+
         def compare(controller, role, *args, **kwargs):
             self.assertEqual(self.diag.predicate_stack, [])
             seen.append(role)
             return original(controller, role, *args, **kwargs)
+
         with patch.object(self.m.Controller, 'model_matches', new=compare):
             result = self.classification()
         self.assertEqual(seen, list(d.ROLES))
-        self.assertEqual(result['firstFailure'], {'checkpoint': 'D_P_API__MODEL_MOUNTS',
-                                                  'category': 'PREDICATE_REFUSED'})
-        self.assertEqual((result['checkpoint'], result['category'], result['outcome']),
-                         ('D_P_API__MODEL_MOUNTS', 'PREDICATE_REFUSED', 'REFUSED'))
-        self.assertEqual(result['models'], dict(api='FAIL', worker='FAIL', web='PASS',
-                                                egress='PASS', **{'llm-egress': 'PASS'}))
+        self.assertEqual(
+            result['firstFailure'], {'checkpoint': 'D_P_API__MODEL_MOUNTS', 'category': 'PREDICATE_REFUSED'}
+        )
+        self.assertEqual(
+            (result['checkpoint'], result['category'], result['outcome']),
+            ('D_P_API__MODEL_MOUNTS', 'PREDICATE_REFUSED', 'REFUSED'),
+        )
+        self.assertEqual(
+            result['models'],
+            dict(api='FAIL', worker='FAIL', web='PASS', egress='PASS', **{'llm-egress': 'PASS'}),
+        )
         self.assertEqual(result['mounts']['api']['NAMED_VOLUME_SOURCE_MISMATCH'], 'YES')
         self.assertEqual(result['mounts']['api']['BIND_SOURCE_MISMATCH'], 'NO')
 
@@ -556,25 +806,32 @@ class PipelineTests(unittest.TestCase):
         self.records[d.ORIGINALS['api'][0]]['Config']['Env'].append('PATH=' + SECRET)
         original = self.m.Controller.model_matches
         seen = []
+
         def compare(controller, role, *args, **kwargs):
             seen.append(role)
             return original(controller, role, *args, **kwargs)
+
         with patch.object(self.m.Controller, 'model_matches', new=compare):
             result = self.classification()
         self.assertEqual(seen, list(d.ROLES[1:]))
         self.assertEqual(result['models'], dict.fromkeys(d.ROLES[1:], 'PASS') | {'api': 'BLOCKED'})
-        self.assertEqual(result['firstFailure']['checkpoint'],
-                         'D_P_API__API_PREP_ACTUAL_ENV__API_OLD_ENV_ENTRY_UNIQUE')
+        self.assertEqual(
+            result['firstFailure']['checkpoint'], 'D_P_API__API_PREP_ACTUAL_ENV__API_OLD_ENV_ENTRY_UNIQUE'
+        )
         self.assertTrue(all(set(flags.values()) == {'NO'} for flags in result['mounts'].values()))
 
     def test_classification_whole_decoder_failure_blocks_all(self):
         self.model['services']['web']['command'] = ['UNSAFE_$' + SECRET]
         transport = self.transport
+
         def unsafe(args, *rest):
             data = transport(args, *rest)
             return data.replace(b'UNSAFE_$$', b'UNSAFE_$') if args[1] == 'compose' else data
+
         self.diag.runner_factory = lambda *args, **kw: d.ReadRunner(*args, transport=unsafe, **kw)
-        with patch.object(self.m.Controller, 'model_matches', side_effect=AssertionError('NO_COMPARATOR')) as compare:
+        with patch.object(
+            self.m.Controller, 'model_matches', side_effect=AssertionError('NO_COMPARATOR')
+        ) as compare:
             result = self.classification()
         compare.assert_not_called()
         self.assertEqual(result['models'], dict.fromkeys(d.ROLES, 'BLOCKED'))
@@ -589,28 +846,38 @@ class PipelineTests(unittest.TestCase):
         observer = self.diag.predicate_event
         original = self.m.Controller.model_matches
         seen = []
+
         def expire(gate, event):
             if self.diag.predicate_role == 'worker' and gate == 'MODEL_USER' and event == 'ENTER':
                 now[0] = 120.0
             return observer(gate, event)
+
         def compare(controller, role, *args, **kwargs):
             seen.append(role)
             return original(controller, role, *args, **kwargs)
-        with patch.object(self.diag, 'predicate_event', side_effect=expire), \
-             patch.object(self.m.Controller, 'model_matches', new=compare):
+
+        with (
+            patch.object(self.diag, 'predicate_event', side_effect=expire),
+            patch.object(self.m.Controller, 'model_matches', new=compare),
+        ):
             result = self.classification()
         self.assertEqual(seen, ['api', 'worker'])
-        self.assertEqual(result['firstFailure'], {'checkpoint': 'D_P_API__MODEL_MOUNTS',
-                                                  'category': 'PREDICATE_REFUSED'})
-        self.assertEqual((result['checkpoint'], result['category'], result['outcome']),
-                         ('D_P_WORKER__MODEL_USER', 'CLIENT_TIMEOUT', 'REFUSED'))
+        self.assertEqual(
+            result['firstFailure'], {'checkpoint': 'D_P_API__MODEL_MOUNTS', 'category': 'PREDICATE_REFUSED'}
+        )
+        self.assertEqual(
+            (result['checkpoint'], result['category'], result['outcome']),
+            ('D_P_WORKER__MODEL_USER', 'CLIENT_TIMEOUT', 'REFUSED'),
+        )
         self.assertEqual(result['models'], dict.fromkeys(d.ROLES, 'BLOCKED') | {'api': 'FAIL'})
 
     def test_classification_step_timeout_blocks_role_without_observer_event(self):
         now = [0.0]
         self.diag.clock, self.diag.deadline = lambda: now[0], 120.0
+
         def expire(*args, **kwargs):
             now[0] = 120.0
+
         with patch.object(self.m.Controller, 'model_matches', new=expire):
             result = self.classification()
         self.assertEqual(result['models'], dict.fromkeys(d.ROLES, 'BLOCKED'))
@@ -630,8 +897,10 @@ class PipelineTests(unittest.TestCase):
         actual['Mounts'][2]['Name'] = SECRET
         actual['Mounts'][2]['RW'] = False
         flags = d.classify_mounts(runtime, 'api', actual)
-        self.assertEqual({k for k, v in flags.items() if v == 'YES'},
-                         {'BIND_SOURCE_MISMATCH', 'NAMED_VOLUME_SOURCE_MISMATCH', 'RW_MISMATCH'})
+        self.assertEqual(
+            {k for k, v in flags.items() if v == 'YES'},
+            {'BIND_SOURCE_MISMATCH', 'NAMED_VOLUME_SOURCE_MISMATCH', 'RW_MISMATCH'},
+        )
         actual['Mounts'][1]['Type'] = 'volume'
         actual['Mounts'][1]['Name'] = SECRET
         flags = d.classify_mounts(runtime, 'api', actual)
@@ -643,9 +912,11 @@ class PipelineTests(unittest.TestCase):
     def test_classification_projection_duplicates_unmatched_cardinality_block_dependents(self):
         runtime = self.m.compose_runtime_model(self.model)
         original = self.records[d.ORIGINALS['api'][0]]
-        for change, yes in (('duplicate', {'CARDINALITY_MISMATCH', 'DUPLICATE_TARGETS'}),
-                            ('target', {'UNMATCHED_TARGETS'}),
-                            ('missing', {'CARDINALITY_MISMATCH', 'UNMATCHED_TARGETS'})):
+        for change, yes in (
+            ('duplicate', {'CARDINALITY_MISMATCH', 'DUPLICATE_TARGETS'}),
+            ('target', {'UNMATCHED_TARGETS'}),
+            ('missing', {'CARDINALITY_MISMATCH', 'UNMATCHED_TARGETS'}),
+        ):
             record = copy.deepcopy(original)
             if change == 'duplicate':
                 record['Mounts'].append(copy.deepcopy(record['Mounts'][0]))
@@ -663,8 +934,12 @@ class PipelineTests(unittest.TestCase):
 
     def test_classification_projection_malformed_and_bounded(self):
         runtime = self.m.compose_runtime_model(self.model)
-        for mounts in (None, [None], [{'Type': 'volume', 'Name': SECRET, 'Destination': '/inert', 'RW': 0}],
-                       self.records[d.ORIGINALS['api'][0]]['Mounts'] * d.MOUNT_CLASSIFY_LIMIT):
+        for mounts in (
+            None,
+            [None],
+            [{'Type': 'volume', 'Name': SECRET, 'Destination': '/inert', 'RW': 0}],
+            self.records[d.ORIGINALS['api'][0]]['Mounts'] * d.MOUNT_CLASSIFY_LIMIT,
+        ):
             flags = d.classify_mounts(runtime, 'api', {'Mounts': mounts})
             self.assertEqual(flags, dict.fromkeys(d.MOUNT_FLAGS, 'BLOCKED') | {'MALFORMED': 'YES'})
         self.records[d.ORIGINALS['worker'][0]]['Mounts'] = None
@@ -677,16 +952,21 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaises(d.ClosedFailure):
             d.arguments(argv() + ['--classify-models'])
         result = self.result()
-        self.assertEqual((result['mode'], result['outcome'], result['checkpoint']),
-                         ('preflight-readonly-v1', 'READ_SUBSET_PASS', 'D_COMPLETE'))
+        self.assertEqual(
+            (result['mode'], result['outcome'], result['checkpoint']),
+            ('preflight-readonly-v1', 'READ_SUBSET_PASS', 'D_COMPLETE'),
+        )
         self.assertNotIn('models', result)
 
     def alignment_fixture(self):
         api_bind = self.bind_fixture()
         api_bind['bind'] = {}
-        pins = {'SCAN_VULN_ENABLED': 'true', 'SCAN_VULN_RELEASE_DIR': '/opt/release',
-                'SCAN_VULN_MANIFEST_DIGEST': 'sha256:' + '1' * 64,
-                'SCAN_VULN_ARTIFACT_SHA256': '2' * 64}
+        pins = {
+            'SCAN_VULN_ENABLED': 'true',
+            'SCAN_VULN_RELEASE_DIR': '/opt/release',
+            'SCAN_VULN_MANIFEST_DIGEST': 'sha256:' + '1' * 64,
+            'SCAN_VULN_ARTIFACT_SHA256': '2' * 64,
+        }
         for role in ('api', 'worker'):
             service = self.model['services'][role]
             service['environment'].update(pins)
@@ -695,42 +975,79 @@ class PipelineTests(unittest.TestCase):
             if role == 'api':
                 record['Mounts'][-1]['Source'] = '/inert/old-release'
             else:
-                for source, target in (('/inert/release', '/opt/release'), ('/inert/release/db', '/tmp/trivy/db')):
-                    service['volumes'].append({'type': 'bind', 'source': source, 'target': target,
-                                               'read_only': True, 'bind': {}})
-                    record['Mounts'].append({'Type': 'bind', 'Source': source, 'Destination': target,
-                                            'RW': False, 'Propagation': ''})
-            record['HostConfig']['Mounts'] = [{'Type': 'bind', 'Source': v['Source'],
-                'Target': v['Destination'], 'ReadOnly': True} for v in record['Mounts'] if v['Type'] == 'bind']
+                for source, target in (
+                    ('/inert/release', '/opt/release'),
+                    ('/inert/release/db', '/tmp/trivy/db'),
+                ):
+                    service['volumes'].append(
+                        {'type': 'bind', 'source': source, 'target': target, 'read_only': True, 'bind': {}}
+                    )
+                    record['Mounts'].append(
+                        {
+                            'Type': 'bind',
+                            'Source': source,
+                            'Destination': target,
+                            'RW': False,
+                            'Propagation': '',
+                        }
+                    )
+            record['HostConfig']['Mounts'] = [
+                {'Type': 'bind', 'Source': v['Source'], 'Target': v['Destination'], 'ReadOnly': True}
+                for v in record['Mounts']
+                if v['Type'] == 'bind'
+            ]
         verifier = 'server/deploy/trust/verify_preservation_release.py'
         verifier_test = 'server/deploy/trust/test_verify_preservation_release.py'
-        return ['--align-api-cve-release', '--release-verifier-relative', verifier,
-                '--release-verifier-test-relative', verifier_test,
-                '--source-sha256', verifier + '=' + d.RELEASE_VERIFIER_PINS[verifier],
-                '--source-sha256', verifier_test + '=' + d.RELEASE_VERIFIER_PINS[verifier_test]]
+        return [
+            '--align-api-cve-release',
+            '--release-verifier-relative',
+            verifier,
+            '--release-verifier-test-relative',
+            verifier_test,
+            '--source-sha256',
+            verifier + '=' + d.RELEASE_VERIFIER_PINS[verifier],
+            '--source-sha256',
+            verifier_test + '=' + d.RELEASE_VERIFIER_PINS[verifier_test],
+        ]
 
     def test_alignment_diagnostic_is_shape_only_no_gate_no_later_client(self):
         suffix = self.alignment_fixture()
-        with patch.object(self.m.Controller, 'verify_release', side_effect=AssertionError('NO_ACTOR')), \
-             patch.object(self.m.Controller, 'recheck_release', side_effect=AssertionError('NO_ACTOR')):
+        with (
+            patch.object(self.m.Controller, 'verify_release', side_effect=AssertionError('NO_ACTOR')),
+            patch.object(self.m.Controller, 'recheck_release', side_effect=AssertionError('NO_ACTOR')),
+        ):
             result = self.diag.result(argv() + ['--classify-models-only'] + suffix)
-        self.assertEqual((result['mode'], result['outcome'], result['releaseAuthentication'], result['boundary']),
-                         ('model-alignment-shape-readonly-v1', 'SHAPE_ONLY_CLASSIFIED', 'NOT_PERFORMED', 'NO_ACTIVATION'))
+        self.assertEqual(
+            (result['mode'], result['outcome'], result['releaseAuthentication'], result['boundary']),
+            ('model-alignment-shape-readonly-v1', 'SHAPE_ONLY_CLASSIFIED', 'NOT_PERFORMED', 'NO_ACTIVATION'),
+        )
         self.assertEqual(result['models'], dict.fromkeys(d.ROLES, 'PASS'))
         self.assertIsNone(result['firstFailure'])
-        self.assertEqual(result['mounts']['api']['BIND_SOURCE_MISMATCH'], 'YES')  # Raw observation not rewritten.
+        self.assertEqual(
+            result['mounts']['api']['BIND_SOURCE_MISMATCH'], 'YES'
+        )  # Raw observation not rewritten.
         self.assertEqual(self.calls[-1], d.ReadRunner(self.repo, self.env).render)
         self.lock.assert_called_once()
         receipt = json.dumps(result)
         self.assertLessEqual(len(receipt), 4096)
         for value in (SECRET, '/inert', d.AGGREGATE, *d.PINS.values()):
             self.assertNotIn(value, receipt)
-        self.assertFalse(any(a[1] in ('network', 'volume', 'info', 'ps', 'up', 'stop', 'exec', 'run', 'cp') for a in self.calls))
+        self.assertFalse(
+            any(
+                a[1] in ('network', 'volume', 'info', 'ps', 'up', 'stop', 'exec', 'run', 'cp')
+                for a in self.calls
+            )
+        )
 
     def test_alignment_profile_cannot_claim_full_read_subset_or_accept_unpinned_peer(self):
         suffix = self.alignment_fixture()
-        for extra in (suffix, ['--classify-models-only'] + suffix[:-2],
-                      ['--classify-models-only'] + suffix + ['--source-sha256', 'server/deploy/trust/stray.py=' + 'c' * 64]):
+        for extra in (
+            suffix,
+            ['--classify-models-only'] + suffix[:-2],
+            ['--classify-models-only']
+            + suffix
+            + ['--source-sha256', 'server/deploy/trust/stray.py=' + 'c' * 64],
+        ):
             result = self.diag.result(argv() + extra)
             self.assertEqual((result['checkpoint'], result['outcome']), ('D_ARGUMENTS', 'REFUSED'))
         self.assertEqual(self.calls, [])
@@ -751,8 +1068,12 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256((d.REPO / relative).read_bytes()).hexdigest(), pin)
 
     def test_strict_args_unknown_abbreviation_activation_and_binding_change(self):
-        for suffix in (['--activate-existing-api'], ['--diagnose-preflight'], ['--arbitrary'],
-                       ['--api-container', 'f' * 64]):
+        for suffix in (
+            ['--activate-existing-api'],
+            ['--diagnose-preflight'],
+            ['--arbitrary'],
+            ['--api-container', 'f' * 64],
+        ):
             result = self.diag.result(argv() + suffix)
             self.assertEqual(result['checkpoint'], 'D_ARGUMENTS')
             self.assertEqual(result['outcome'], 'REFUSED')
@@ -763,10 +1084,12 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(self.result()['checkpoint'], 'D_ROOT_ANCESTRY')
         self.assertEqual(self.calls, [])
         self.assertEqual(self.reads, [])
-        with patch.object(d.os, 'open', side_effect=AssertionError('NO_PRIVATE_OPEN')), \
-             patch.object(d.os, 'mkdir', side_effect=AssertionError('NO_LOCK_OR_BACKUP')), \
-             patch.object(d.os, 'chmod', side_effect=AssertionError('NO_PERMISSION_REPAIR')), \
-             patch.object(self.m, 'private_write', side_effect=AssertionError('NO_PRIVATE_WRITE')):
+        with (
+            patch.object(d.os, 'open', side_effect=AssertionError('NO_PRIVATE_OPEN')),
+            patch.object(d.os, 'mkdir', side_effect=AssertionError('NO_LOCK_OR_BACKUP')),
+            patch.object(d.os, 'chmod', side_effect=AssertionError('NO_PERMISSION_REPAIR')),
+            patch.object(self.m, 'private_write', side_effect=AssertionError('NO_PRIVATE_WRITE')),
+        ):
             self.assertEqual(self.result()['outcome'], 'READ_SUBSET_PASS')
 
     def test_owned_public_source_pins(self):
@@ -785,7 +1108,9 @@ class PipelineTests(unittest.TestCase):
         self.fail = lambda kind, item: kind == 'source' and item.endswith(d.CONTROLLER)
         self.assertEqual(self.result()['checkpoint'], 'D_PUBLIC_01')
         self.assertEqual(self.calls, [])
-        self.fail = lambda kind, item: kind == 'source' and item.endswith(d.CONTROLLER) and self.reads.count(item) > 1
+        self.fail = lambda kind, item: (
+            kind == 'source' and item.endswith(d.CONTROLLER) and self.reads.count(item) > 1
+        )
         self.reads.clear()
         self.assertEqual(self.result()['checkpoint'], 'D_PUBLIC_FINAL_01')
 
@@ -820,10 +1145,16 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(d.main(argv()), 1)
         output = stdout.buffer.getvalue()
         self.assertNotIn(SECRET.encode(), output)
-        self.assertEqual(json.loads(output), {'mode': 'preflight-readonly-v1',
-                                             'checkpoint': 'D_P_API__API_PREP_ACTUAL_ENV__API_OLD_ENV_ENTRY_UNIQUE',
-                                             'outcome': 'REFUSED', 'category': 'PREDICATE_REFUSED',
-                                             'boundary': 'NO_ACTIVATION'})
+        self.assertEqual(
+            json.loads(output),
+            {
+                'mode': 'preflight-readonly-v1',
+                'checkpoint': 'D_P_API__API_PREP_ACTUAL_ENV__API_OLD_ENV_ENTRY_UNIQUE',
+                'outcome': 'REFUSED',
+                'category': 'PREDICATE_REFUSED',
+                'boundary': 'NO_ACTIVATION',
+            },
+        )
         self.assertEqual(self.calls[-1], d.ReadRunner(self.repo, self.env).render)
         self.lock.assert_called_once()  # No later observation/acquisition after first refusal.
 
@@ -834,10 +1165,16 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(d.main(argv()), 1)
         output = stdout.buffer.getvalue()
         self.assertNotIn(SECRET.encode(), output)
-        self.assertEqual(json.loads(output), {'mode': 'preflight-readonly-v1',
-                                             'checkpoint': 'D_P_API__API_PREP_SERVICE_ENV__API_SERVICE_ENV_DICT_STRINGS',
-                                             'outcome': 'REFUSED', 'category': 'PREDICATE_REFUSED',
-                                             'boundary': 'NO_ACTIVATION'})
+        self.assertEqual(
+            json.loads(output),
+            {
+                'mode': 'preflight-readonly-v1',
+                'checkpoint': 'D_P_API__API_PREP_SERVICE_ENV__API_SERVICE_ENV_DICT_STRINGS',
+                'outcome': 'REFUSED',
+                'category': 'PREDICATE_REFUSED',
+                'boundary': 'NO_ACTIVATION',
+            },
+        )
         self.assertEqual(self.calls[-1], d.ReadRunner(self.repo, self.env).render)
         self.lock.assert_called_once()  # No later observation/acquisition after first refusal.
 
@@ -849,6 +1186,7 @@ class PipelineTests(unittest.TestCase):
     def test_final_original_drift_refuses(self):
         original = self.transport
         full_inspections = 0
+
         def drift(*args):
             nonlocal full_inspections
             if args[0][1] == 'inspect' and '--format' not in args[0]:
@@ -856,11 +1194,14 @@ class PipelineTests(unittest.TestCase):
                 if full_inspections == 2:
                     self.records[d.ORIGINALS['worker'][0]]['State']['Running'] = False
             return original(*args)
+
         self.transport = drift
         self.assertEqual(self.result()['checkpoint'], 'D_STABLE_FINAL')
 
     def test_untrusted_exception_never_exported_and_no_followup(self):
-        self.fail = lambda kind, item: kind == 'command' and item == ('docker', 'compose', 'version', '--short')
+        self.fail = lambda kind, item: (
+            kind == 'command' and item == ('docker', 'compose', 'version', '--short')
+        )
         result = self.result()
         self.assertEqual(result['category'], 'UNEXPECTED')
         self.assertEqual(result['checkpoint'], 'D_COMPOSE_VERSION')
@@ -868,7 +1209,10 @@ class PipelineTests(unittest.TestCase):
 
     def test_main_output_closed_and_no_traceback(self):
         stdout = SimpleNamespace(buffer=io.BytesIO())
-        with patch.object(d, 'Diagnostic', side_effect=RuntimeError(SECRET)), patch.object(d.sys, 'stdout', stdout):
+        with (
+            patch.object(d, 'Diagnostic', side_effect=RuntimeError(SECRET)),
+            patch.object(d.sys, 'stdout', stdout),
+        ):
             self.assertEqual(d.main([]), 1)
         text = stdout.buffer.getvalue()
         self.assertNotIn(SECRET.encode(), text)
@@ -877,31 +1221,42 @@ class PipelineTests(unittest.TestCase):
 
 class RunnerTests(unittest.TestCase):
     def runner(self, transport):
-        return d.ReadRunner(Path('/inert'), {'DOCKER_HOST': d.SOCKET, 'DOCKER_CONTEXT': ''},
-                            clock=lambda: 10, transport=transport, deadline=130)
+        return d.ReadRunner(
+            Path('/inert'),
+            {'DOCKER_HOST': d.SOCKET, 'DOCKER_CONTEXT': ''},
+            clock=lambda: 10,
+            transport=transport,
+            deadline=130,
+        )
 
     def test_allowlist_rejects_mutation_helper_logs_foreign_fullinspect_and_unknown_network(self):
         calls = []
         run = self.runner(lambda *args: calls.append(args))
-        for args in (('docker', 'stop', d.ORIGINALS['api'][0]), ('docker', 'exec', d.ORIGINALS['api'][0], 'node'),
-                     ('docker', 'logs', d.ORIGINALS['api'][0]), ('docker', 'compose', 'up'),
-                     ('docker', 'inspect', '--type', 'container', 'f' * 64),
-                     ('docker', 'network', 'inspect', 'f' * 64), ('sh', '-c', SECRET)):
+        for args in (
+            ('docker', 'stop', d.ORIGINALS['api'][0]),
+            ('docker', 'exec', d.ORIGINALS['api'][0], 'node'),
+            ('docker', 'logs', d.ORIGINALS['api'][0]),
+            ('docker', 'compose', 'up'),
+            ('docker', 'inspect', '--type', 'container', 'f' * 64),
+            ('docker', 'network', 'inspect', 'f' * 64),
+            ('sh', '-c', SECRET),
+        ):
             with self.assertRaises(d.ClosedFailure):
                 run(args)
         self.assertEqual(calls, [])
 
     def test_decode_cap_timeout_nonzero_categories_without_private_output(self):
-        for data, category in ((b'{"a":1,"a":2}', 'DECODE_REFUSED'),
-                               (SECRET.encode() * 400, 'OUTPUT_CAP')):
+        for data, category in ((b'{"a":1,"a":2}', 'DECODE_REFUSED'), (SECRET.encode() * 400, 'OUTPUT_CAP')):
             run = self.runner(lambda *args: data)
             with self.assertRaises(d.ClosedFailure) as caught:
                 run(('docker', 'info', '--format', '{{json .ID}}'), cap=4096)
             self.assertEqual(caught.exception.category, category)
             self.assertNotIn(SECRET, str(caught.exception))
         for category in ('CLIENT_NONZERO', 'CLIENT_TIMEOUT'):
+
             def refused(*args):
                 raise d.ClosedFailure(category)
+
             with self.assertRaises(d.ClosedFailure) as caught:
                 self.runner(refused)(('docker', 'compose', 'version', '--short'), cap=4096)
             self.assertEqual(caught.exception.category, category)
@@ -914,11 +1269,13 @@ class RunnerTests(unittest.TestCase):
     def test_foreign_mount_projection_requires_validated_enumeration_no_env(self):
         foreign = 'f' * 64
         calls = []
+
         def transport(args, *rest):
             calls.append(args)
             if args[1] == 'ps':
                 return (foreign + '\n').encode()
             return b'{"id":"' + foreign.encode() + b'","running":true,"mounts":[]}\n'
+
         run = self.runner(transport)
         projection = ('docker', 'inspect', '--type', 'container', '--format', d.MOUNT_FORMAT, foreign)
         with self.assertRaises(d.ClosedFailure):
@@ -931,48 +1288,86 @@ class RunnerTests(unittest.TestCase):
         class Pipe:
             def __init__(self, fd):
                 self.fd, self.closed = fd, False
+
             def fileno(self):
                 return self.fd
+
             def close(self):
                 self.closed = True
+
         class Streams:
             def __init__(self):
                 self.entries = {}
+
             def __enter__(self):
                 return self
+
             def __exit__(self, *args):
                 pass
+
             def register(self, pipe, event, data):
                 self.entries[pipe.fd] = SimpleNamespace(fileobj=pipe, data=data)
+
             def unregister(self, pipe):
                 del self.entries[pipe.fd]
+
             def get_map(self):
                 return self.entries
+
             def select(self, timeout):
                 return [(e, selectors.EVENT_READ) for e in list(self.entries.values())]
+
         for scenario in ('stderr_cap', 'nonzero', 'wait_timeout', 'success'):
             with self.subTest(scenario=scenario):
                 stdout, stderr = Pipe(10), Pipe(11)
                 proc = SimpleNamespace(stdout=stdout, stderr=stderr, pid=12345)
+
                 def wait(timeout):
                     if scenario == 'wait_timeout' and timeout != 5:
                         raise subprocess.TimeoutExpired('INERT', timeout, stderr=SECRET)
                     return 1 if scenario == 'nonzero' else 0
+
                 proc.wait = unittest.mock.Mock(side_effect=wait)
                 outputs = {10: [b'{}', b''], 11: [SECRET.encode() if scenario == 'stderr_cap' else b'', b'']}
-                with patch.object(d.selectors, 'DefaultSelector', Streams), \
-                     patch.object(d.os, 'set_blocking'), patch.object(d.os, 'read', side_effect=lambda fd, n: outputs[fd].pop(0)), \
-                     patch.object(d.os, 'killpg') as kill:
+                with (
+                    patch.object(d.selectors, 'DefaultSelector', Streams),
+                    patch.object(d.os, 'set_blocking'),
+                    patch.object(d.os, 'read', side_effect=lambda fd, n: outputs[fd].pop(0)),
+                    patch.object(d.os, 'killpg') as kill,
+                ):
                     if scenario == 'success':
-                        self.assertEqual(d.capture(('INERT',), Path('/inert'), {}, 15, 4,
-                                                   clock=lambda: 10, spawn=lambda *a, **k: proc), b'{}')
+                        self.assertEqual(
+                            d.capture(
+                                ('INERT',),
+                                Path('/inert'),
+                                {},
+                                15,
+                                4,
+                                clock=lambda: 10,
+                                spawn=lambda *a, **k: proc,
+                            ),
+                            b'{}',
+                        )
                         kill.assert_not_called()
                     else:
                         with self.assertRaises(d.ClosedFailure) as caught:
-                            d.capture(('INERT',), Path('/inert'), {}, 15, 4,
-                                      clock=lambda: 10, spawn=lambda *a, **k: proc)
-                        self.assertEqual(caught.exception.category, {'stderr_cap': 'OUTPUT_CAP',
-                                         'nonzero': 'CLIENT_NONZERO', 'wait_timeout': 'CLIENT_TIMEOUT'}[scenario])
+                            d.capture(
+                                ('INERT',),
+                                Path('/inert'),
+                                {},
+                                15,
+                                4,
+                                clock=lambda: 10,
+                                spawn=lambda *a, **k: proc,
+                            )
+                        self.assertEqual(
+                            caught.exception.category,
+                            {
+                                'stderr_cap': 'OUTPUT_CAP',
+                                'nonzero': 'CLIENT_NONZERO',
+                                'wait_timeout': 'CLIENT_TIMEOUT',
+                            }[scenario],
+                        )
                         kill.assert_called_once()
                         self.assertEqual(proc.wait.call_args.kwargs['timeout'], 5)
                 self.assertTrue(stdout.closed and stderr.closed)

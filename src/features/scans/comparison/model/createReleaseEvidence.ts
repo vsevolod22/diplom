@@ -1,5 +1,5 @@
 import { scanWorkspacePaths } from '@/features/scans/navigation';
-import { isCompareDemoId } from '@/shared/api/scans/scanComparisonFixture';
+import { isComparableDemoReport } from '@/shared/api/scans/fullReportFixture';
 import { serializeReleaseEvidence } from './releaseEvidenceFormat';
 import { compareInventories, compareVulnerabilities, type ScanSnapshot } from './scanComparison';
 import { evaluateReleaseDecision, type ReleaseDecision } from './scanReleasePolicy';
@@ -8,7 +8,8 @@ import { evaluateReleaseDecision, type ReleaseDecision } from './scanReleasePoli
 const SAVED_SCAN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function matchesReportPath(path: string, scanId: string, demo: boolean): boolean {
-  const validId = demo ? isCompareDemoId(scanId) : SAVED_SCAN_ID.test(scanId);
+  const validId = demo ? isComparableDemoReport(scanId) : SAVED_SCAN_ID.test(scanId);
+
   return validId && path === `${scanWorkspacePaths(demo).list}/${scanId}`;
 }
 
@@ -16,7 +17,10 @@ function matchesDecisionTarget(
   target: ReleaseDecision['targets']['A'] | undefined,
   status: ScanSnapshot['status'],
 ): boolean {
-  if (!target) return false;
+  if (!target) {
+    return false;
+  }
+
   return (
     target.scanId === status.scanId &&
     target.digest === status.digest &&
@@ -27,7 +31,10 @@ function matchesDecisionTarget(
 
 function dbManifestDigest(snapshot: ScanSnapshot): string | null {
   // Only metadata from the loaded, validated report; status alone does not confirm the DB.
-  if (snapshot.invalidReports.includes('vuln')) return null;
+  if (snapshot.invalidReports.includes('vuln')) {
+    return null;
+  }
+
   return snapshot.vuln?.metadata.db?.manifestDigest ?? null;
 }
 
@@ -69,6 +76,7 @@ export function createReleaseEvidence({
   reports: Readonly<Record<'A' | 'B', string>>;
 }): string | null {
   const [a, b] = snapshots;
+
   if (
     !decision ||
     !matchesDecisionTarget(decision.targets?.A, a.status) ||
@@ -81,7 +89,10 @@ export function createReleaseEvidence({
     matchesReportPath(reports.A, a.status.scanId, demo) &&
     matchesReportPath(reports.B, b.status.scanId, demo);
   const demo = matchesPair(true);
-  if (!demo && !matchesPair(false)) return null;
+
+  if (!demo && !matchesPair(false)) {
+    return null;
+  }
 
   try {
     // Target IDs can still match after the loaded evidence changes. Verify the decision, do not replace it.
@@ -91,7 +102,10 @@ export function createReleaseEvidence({
       compareInventories(a, b),
       false,
     );
-    if (!current) return null;
+
+    if (!current) {
+      return null;
+    }
 
     const { A, B } = current.targets;
     const envelope = {
@@ -103,6 +117,7 @@ export function createReleaseEvidence({
       },
     };
     const bytes = serializeReleaseEvidence({ ...envelope, ...projectDecision(decision) });
+
     return bytes === serializeReleaseEvidence({ ...envelope, ...projectDecision(current) }) ? bytes : null;
   } catch {
     return null;

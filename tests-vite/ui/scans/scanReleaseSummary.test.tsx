@@ -28,7 +28,11 @@ const policy = (a: ScanSnapshot, b: ScanSnapshot, reevaluation = false) =>
 function withUser(snapshot: ScanSnapshot, root?: Root): ScanSnapshot {
   const { status } = snapshot;
   const coverage = status.perCheck?.config;
-  if (!status.config || !coverage || !status.digest) throw new Error('Expected a checked USER fixture');
+
+  if (!status.config || !coverage || !status.digest) {
+    throw new Error('Expected a checked USER fixture');
+  }
+
   const findings: ImageConfigReport['findings'] = root
     ? [
         {
@@ -50,6 +54,7 @@ function withUser(snapshot: ScanSnapshot, root?: Root): ScanSnapshot {
         },
       ]
     : [];
+
   return {
     ...snapshot,
     status: {
@@ -62,14 +67,22 @@ function withUser(snapshot: ScanSnapshot, root?: Root): ScanSnapshot {
 
 function syncCveCounts({ status, vuln }: ScanSnapshot) {
   const coverage = status.perCheck?.vuln;
-  if (!coverage || !vuln) throw new Error('Expected a checked CVE fixture');
+
+  if (!coverage || !vuln) {
+    throw new Error('Expected a checked CVE fixture');
+  }
+
   coverage.findingCount = vuln.metadata.findingCount = vuln.rows.length;
   status.identifierCounts = vuln.metadata.identifierCounts = countVulnerabilityIdentifiers(vuln.rows);
 }
 
 function addSbomRows({ status, sbom }: ScanSnapshot, ...rows: SbomRow[]) {
   const coverage = status.perCheck?.sbom;
-  if (!coverage || !sbom) throw new Error('Expected a checked SBOM fixture');
+
+  if (!coverage || !sbom) {
+    throw new Error('Expected a checked SBOM fixture');
+  }
+
   sbom.rows.push(...rows);
   coverage.componentCount = sbom.metadata.componentCount = sbom.rows.length;
 }
@@ -101,7 +114,11 @@ describe('read-only release policy', () => {
   it('passes all three rules and does not treat changed severity as a new entry', async () => {
     const [a, b] = await loadPair();
     const retained = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1002');
-    if (!retained) throw new Error('Missing retained CVE fixture');
+
+    if (!retained) {
+      throw new Error('Missing retained CVE fixture');
+    }
+
     retained.severity = 'HIGH';
     expect(policy(withUser(a), withUser(b))).toMatchObject({
       policyVersion: 'oci-release-v1',
@@ -119,7 +136,11 @@ describe('read-only release policy', () => {
   it('reports both confirmed failures even when required coverage is indeterminate', async () => {
     const [a, b] = await loadPair();
     const added = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1003');
-    if (!added) throw new Error('Missing added CVE fixture');
+
+    if (!added) {
+      throw new Error('Missing added CVE fixture');
+    }
+
     b.invalidReports.push('sbom');
     expect(policy(withUser(a), withUser(b))).toMatchObject({
       outcome: 'INDETERMINATE',
@@ -149,7 +170,11 @@ describe('read-only release policy', () => {
   it('distinguishes new repeated HIGH or LOW keys, singleton additions and an unknown new rating', async () => {
     const [a, b] = await loadPair();
     const original = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1003');
-    if (!original || !b.vuln) throw new Error('Missing added CVE fixture');
+
+    if (!original || !b.vuln) {
+      throw new Error('Missing added CVE fixture');
+    }
+
     const second = { ...original, findingId: 'second-install', installedVersion: '2.0.0' };
     b.vuln.rows.push(second);
     syncCveCounts(b);
@@ -286,7 +311,11 @@ it('copies the policy version and all three rules in A → B order only on expli
   const before = withUser(a);
   const after = withUser(b, 'DEFAULT_ROOT');
   const decision = policy(before, after);
-  if (!decision) throw new Error('Expected a release decision');
+
+  if (!decision) {
+    throw new Error('Expected a release decision');
+  }
+
   const user = userEvent.setup();
   const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
   renderResults(before, after);
@@ -328,7 +357,10 @@ it('checks the copy guard at activation without writing a stale summary', async 
   await user.click(copyButton());
   expect(canCopy).toHaveBeenCalledTimes(1);
   expect(writeText).not.toHaveBeenCalled();
-  expect(notify).toHaveBeenCalledWith('Данные изменились. Откройте актуальный результат.', expect.any(Object));
+  expect(notify).toHaveBeenCalledWith(
+    'Данные изменились. Откройте актуальный результат.',
+    expect.any(Object),
+  );
 });
 
 function stubDownload() {
@@ -342,6 +374,7 @@ function stubDownload() {
     },
   );
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
   return { create, revoke, click };
 }
 
@@ -366,21 +399,22 @@ it('refuses a stale JSON download before making a Blob and hands off keyboard fo
   expect(click).not.toHaveBeenCalled();
   expect(button).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: title })).toHaveFocus();
-  expect(showError).toHaveBeenCalledWith(
-    'Данные изменились. Откройте актуальный результат.',
-    { id: 'scan-release-download' },
-  );
+  expect(showError).toHaveBeenCalledWith('Данные изменились. Откройте актуальный результат.', {
+    id: 'scan-release-download',
+  });
 });
 
 it.each([false, true])('cleans up the JSON download URL when browser click fails=%s', async (fails) => {
   const [a, b] = await loadPair();
   const { create, revoke, click } = stubDownload();
   const showError = vi.spyOn(toast, 'error');
+
   if (fails) {
     click.mockImplementationOnce(() => {
       throw new Error('Internal browser error');
     });
   }
+
   renderResults(a, b);
   const button = screen.getByRole('button', { name: downloadName });
   button.focus();
@@ -393,10 +427,14 @@ it.each([false, true])('cleans up the JSON download URL when browser click fails
   expect(link).toHaveProperty('download', 'evidence-v1.json');
   expect(link).not.toBeInTheDocument();
   expect(button).toHaveFocus();
+
   if (fails) {
-    expect(showError).toHaveBeenCalledWith('Не удалось скачать JSON-паспорт.', { id: 'scan-release-download' });
+    expect(showError).toHaveBeenCalledWith('Не удалось скачать JSON-паспорт.', {
+      id: 'scan-release-download',
+    });
     expect(screen.queryByText('Internal browser error')).not.toBeInTheDocument();
   }
+
   await vi.waitFor(() => expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:release-evidence'));
 });
 
@@ -450,7 +488,11 @@ it('renders the preview first, reports opposite CVE/USER changes without input, 
   const before = withUser(a);
   const after = withUser(b, 'DEFAULT_ROOT');
   const decision = policy(before, after);
-  if (!decision) throw new Error('Expected a release decision');
+
+  if (!decision) {
+    throw new Error('Expected a release decision');
+  }
+
   renderResults(before, after);
   const summary = screen.getByRole('region', { name: title });
   const card = within(summary);
@@ -508,7 +550,13 @@ it.each(['DEFAULT_ROOT', 'NUMERIC_ROOT'] as const)(
     expect(card.getByText(new RegExp(root))).toBeVisible();
     await user.click(card.getByText('Проверить версию пакета из бюллетеня'));
     await user.click(card.getByRole('button', { name: 'Сверить с SBOM' }));
-    expect(card.getByText(/укажите имя и версию/)).toBeVisible();
+    expect(card.getByRole('combobox', { name: 'Экосистема' })).toHaveFocus();
+    expect(card.getByRole('textbox', { name: 'Имя пакета' })).toHaveAccessibleDescription(
+      'Укажите имя пакета.',
+    );
+    expect(card.getByRole('textbox', { name: 'Точная версия' })).toHaveAccessibleDescription(
+      'Укажите точную версию.',
+    );
     await user.selectOptions(card.getByRole('combobox', { name: 'Экосистема' }), query.ecosystem);
     await user.type(card.getByRole('textbox', { name: 'Имя пакета' }), query.name);
     const version = card.getByRole('textbox', { name: 'Точная версия' });
@@ -539,7 +587,11 @@ it.each(['DEFAULT_ROOT', 'NUMERIC_ROOT'] as const)(
 it('links a confirmed new CVE in B even when both USER checks were not requested', async () => {
   const [a, b] = await loadPair();
   const added = b.vuln?.rows.find((row) => row.cveId === 'CVE-2099-1003');
-  if (!added) throw new Error('Missing added CVE fixture');
+
+  if (!added) {
+    throw new Error('Missing added CVE fixture');
+  }
+
   added.severity = 'CRITICAL';
   a.status.checks = b.status.checks = ['vuln', 'sbom'];
   renderResults(a, b);

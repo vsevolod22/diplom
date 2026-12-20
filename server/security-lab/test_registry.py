@@ -7,6 +7,7 @@ from registry import blobs, digest, manifest
 class RegistryFixtureTests(unittest.TestCase):
     def test_manifest_references_exact_fixture_blobs(self):
         import json
+
         parsed = json.loads(manifest)
         self.assertIn(parsed["config"]["digest"], blobs)
         self.assertIn(parsed["layers"][0]["digest"], blobs)

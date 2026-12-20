@@ -59,6 +59,7 @@ export const finding: VulnFinding = {
 export const status: ScanStatus = { ...binding, state: 'completed' };
 export function contextFor(value = finding, assessmentIndex = 0): TranslationContext {
   const selected = backendTranslation.selectedTranslation(value.advisory, assessmentIndex, value.cveId);
+
   return translationContextSchema.parse({
     ...binding,
     findingId: value.findingId,
@@ -83,6 +84,7 @@ export function replyFor(context = contextFor()) {
     source,
     targetLanguage,
   } = context;
+
   return {
     scanId,
     digest,
@@ -111,14 +113,24 @@ export function translationApi(value = finding, index = 0) {
   api.fetcher.mockImplementation(async (input, init) => {
     const path = String(input);
     api.requests.push({ path, init: init ?? {} });
+
     if (
       path === `/api/v1/browser/scans/${api.context.scanId}/llm/translation/readiness` &&
       init?.method === 'GET'
-    )
+    ) {
       return json(api.ready);
-    if (path.includes('/translation/context?')) return json(api.context);
-    if (path.endsWith('/translation') && init?.method === 'POST') return api.post();
+    }
+
+    if (path.includes('/translation/context?')) {
+      return json(api.context);
+    }
+
+    if (path.endsWith('/translation') && init?.method === 'POST') {
+      return api.post();
+    }
+
     throw new Error('Unexpected translation route');
   });
+
   return api;
 }

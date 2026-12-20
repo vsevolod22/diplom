@@ -4,6 +4,7 @@ Run with pinned hashes from independently reviewed provisioning records:
  python3 server/deploy/proof/offline_vuln_db_proof.py DB_DIRECTORY DB_SHA256 BUNDLE_SHA256
 Does not change the running stand, grant admission, fetch DB, or print raw scanner output.
 """
+
 import gzip
 import hashlib
 import json
@@ -11,24 +12,36 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'trust'))
 from cve_db_policy import evaluate_metadata
 
 TRIVY = 'aquasec/trivy:0.69.3'
-MAX_DB = 2 * 1024 ** 3
-MAX_BUNDLE = 512 * 1024 ** 2
+MAX_DB = 2 * 1024**3
+MAX_BUNDLE = 512 * 1024**2
 DOCKERFILE = 'FROM scratch\nCOPY etc/alpine-release /etc/alpine-release\nCOPY lib/apk/db/installed /lib/apk/db/installed\nCOPY package-lock.json /app/package-lock.json\nCOPY package.json /app/package.json\nCOPY node_modules/lodash/package.json /app/node_modules/lodash/package.json\n'
 APK = 'P:openssl\nV:3.3.2-r0\nA:x86_64\nS:10000\nI:10000\nT:OpenSSL\nU:https://www.openssl.org/\nL:Apache-2.0\n\n'
-LOCK = {'name': 'offline-vuln-proof', 'version': '1.0.0', 'lockfileVersion': 2,
-        'requires': True,
-        'packages': {'': {'name': 'offline-vuln-proof', 'version': '1.0.0',
-                         'dependencies': {'lodash': '4.17.20'}},
-                     'node_modules/lodash': {'version': '4.17.20',
-                                             'resolved': 'https://registry.npmjs.org/lodash/-/lodash-4.17.20.tgz',
-                                             'integrity': 'sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='}},
-        'dependencies': {'lodash': {'version': '4.17.20',
-                                    'resolved': 'https://registry.npmjs.org/lodash/-/lodash-4.17.20.tgz',
-                                    'integrity': 'sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='}}}
+LOCK = {
+    'name': 'offline-vuln-proof',
+    'version': '1.0.0',
+    'lockfileVersion': 2,
+    'requires': True,
+    'packages': {
+        '': {'name': 'offline-vuln-proof', 'version': '1.0.0', 'dependencies': {'lodash': '4.17.20'}},
+        'node_modules/lodash': {
+            'version': '4.17.20',
+            'resolved': 'https://registry.npmjs.org/lodash/-/lodash-4.17.20.tgz',
+            'integrity': 'sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+        },
+    },
+    'dependencies': {
+        'lodash': {
+            'version': '4.17.20',
+            'resolved': 'https://registry.npmjs.org/lodash/-/lodash-4.17.20.tgz',
+            'integrity': 'sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+        }
+    },
+}
 
 
 def digest(stream, limit):
@@ -43,8 +56,7 @@ def digest(stream, limit):
 
 
 def run(*args, timeout=120):
-    return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          timeout=timeout, check=False)
+    return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, check=False)
 
 
 def assert_fresh(metadata):
@@ -52,31 +64,62 @@ def assert_fresh(metadata):
 
 
 def scanner(db, image, cache, *, with_db=True):
-    command = ['docker', 'run', '--rm', '--network', 'none', '--read-only',
-               '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL',
-               '--memory', '2g', '--pids-limit', '100',
-               '--tmpfs', '/tmp:rw,noexec,nosuid,size=512m',
-               '--mount', f'type=bind,src={image},dst=/image.tar,readonly']
+    command = [
+        'docker',
+        'run',
+        '--rm',
+        '--network',
+        'none',
+        '--read-only',
+        '--security-opt',
+        'no-new-privileges',
+        '--cap-drop',
+        'ALL',
+        '--memory',
+        '2g',
+        '--pids-limit',
+        '100',
+        '--tmpfs',
+        '/tmp:rw,noexec,nosuid,size=512m',
+        '--mount',
+        f'type=bind,src={image},dst=/image.tar,readonly',
+    ]
     if with_db:
         command += ['--mount', f'type=bind,src={db},dst=/tmp/cache/db,readonly']
-    command += [TRIVY, 'image', '--quiet', '--scanners', 'vuln',
-                '--skip-db-update', '--skip-java-db-update', '--offline-scan',
-                '--cache-dir', cache, '--format', 'json', '--input', '/image.tar']
+    command += [
+        TRIVY,
+        'image',
+        '--quiet',
+        '--scanners',
+        'vuln',
+        '--skip-db-update',
+        '--skip-java-db-update',
+        '--offline-scan',
+        '--cache-dir',
+        cache,
+        '--format',
+        'json',
+        '--input',
+        '/image.tar',
+    ]
     return run(*command, timeout=120)
 
 
 def main():
-    if len(sys.argv) != 4 or any(len(x) != 64 or any(c not in '0123456789abcdef' for c in x)
-                                 for x in sys.argv[2:]):
+    if len(sys.argv) != 4 or any(
+        len(x) != 64 or any(c not in '0123456789abcdef' for c in x) for x in sys.argv[2:]
+    ):
         raise SystemExit('usage: offline_vuln_db_proof.py DB_DIRECTORY DB_SHA256 BUNDLE_SHA256')
     root = pathlib.Path(sys.argv[1]).resolve(strict=True)
     db = root / 'db'
     metadata = json.loads((db / 'metadata.json').read_text())
     policy = assert_fresh(metadata)
     print('Operator usability: ' + json.dumps(policy))
-    for broken in ({**metadata, 'NextUpdate': '2020-01-01T00:00:00Z'},
-                   {**metadata, 'UpdatedAt': '2020-01-01T00:00:00Z'},
-                   {**metadata, 'Version': 3}):
+    for broken in (
+        {**metadata, 'NextUpdate': '2020-01-01T00:00:00Z'},
+        {**metadata, 'UpdatedAt': '2020-01-01T00:00:00Z'},
+        {**metadata, 'Version': 3},
+    ):
         try:
             assert_fresh(broken)
         except (AssertionError, KeyError, ValueError):
@@ -101,12 +144,28 @@ def main():
         (context / 'etc/alpine-release').write_text('3.21.0\n')
         (context / 'lib/apk/db/installed').write_text(APK)
         (context / 'package-lock.json').write_text(json.dumps(LOCK))
-        (context / 'package.json').write_text(json.dumps({'name': 'offline-vuln-proof', 'version': '1.0.0', 'dependencies': {'lodash': '4.17.20'}}))
-        (context / 'node_modules/lodash/package.json').write_text(json.dumps({'name': 'lodash', 'version': '4.17.20'}))
+        (context / 'package.json').write_text(
+            json.dumps(
+                {'name': 'offline-vuln-proof', 'version': '1.0.0', 'dependencies': {'lodash': '4.17.20'}}
+            )
+        )
+        (context / 'node_modules/lodash/package.json').write_text(
+            json.dumps({'name': 'lodash', 'version': '4.17.20'})
+        )
         name = 'dip-offline-vuln-proof:local'
         try:
-            build = run('docker', 'build', '--network', 'none', '--platform', 'linux/amd64',
-                        '-t', name, str(context), timeout=120)
+            build = run(
+                'docker',
+                'build',
+                '--network',
+                'none',
+                '--platform',
+                'linux/amd64',
+                '-t',
+                name,
+                str(context),
+                timeout=120,
+            )
             assert build.returncode == 0, 'local scratch image build failed'
             image = base / 'image.tar'
             saved = run('docker', 'save', '-o', str(image), name)
@@ -116,17 +175,29 @@ def main():
             report = json.loads(ok.stdout)
             results = report.get('Results')
             assert isinstance(results, list), 'invalid Trivy Results'
+
             def found(kind, ecosystem, package, version, cve):
-                return any(r.get('Class') == kind and r.get('Type') == ecosystem and
-                           any(v.get('PkgName') == package and
-                               v.get('InstalledVersion') == version and
-                               v.get('VulnerabilityID') == cve
-                               for v in r.get('Vulnerabilities') or []) for r in results)
+                return any(
+                    r.get('Class') == kind
+                    and r.get('Type') == ecosystem
+                    and any(
+                        v.get('PkgName') == package
+                        and v.get('InstalledVersion') == version
+                        and v.get('VulnerabilityID') == cve
+                        for v in r.get('Vulnerabilities') or []
+                    )
+                    for r in results
+                )
+
             assert found('os-pkgs', 'alpine', 'openssl', '3.3.2-r0', 'CVE-2021-3711'), 'OS CVE missing'
             assert found('lang-pkgs', 'node-pkg', 'lodash', '4.17.20', 'CVE-2021-23337'), 'Node CVE missing'
             missing = scanner(db, image, '/tmp/empty-cache', with_db=False)
-            assert missing.returncode != 0 and not missing.stdout.strip(), 'missing DB falsely reported success'
-            print('PASS: pinned archive matches DB; operator metadata usable; offline image has OS+Node CVEs; missing DB and invalid metadata rejected; NOT combined admission proof')
+            assert missing.returncode != 0 and not missing.stdout.strip(), (
+                'missing DB falsely reported success'
+            )
+            print(
+                'PASS: pinned archive matches DB; operator metadata usable; offline image has OS+Node CVEs; missing DB and invalid metadata rejected; NOT combined admission proof'
+            )
         finally:
             run('docker', 'image', 'rm', '-f', name, timeout=30)
 

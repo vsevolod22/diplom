@@ -6,12 +6,21 @@ const fail = (): never => {
   throw new SafeFailure('upstream');
 };
 const object = (v: unknown): Record<string, unknown> => {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return fail();
+  if (!v || typeof v !== 'object' || Array.isArray(v)) {
+    return fail();
+  }
+
   return v as Record<string, unknown>;
 };
 const optionalString = (o: Record<string, unknown>, key: string): string | undefined => {
-  if (!(key in o)) return;
-  if (typeof o[key] !== 'string') return fail();
+  if (!(key in o)) {
+    return;
+  }
+
+  if (typeof o[key] !== 'string') {
+    return fail();
+  }
+
   return o[key] as string;
 };
 const bool = (v: unknown) => (typeof v === 'boolean' ? v : fail());
@@ -21,18 +30,29 @@ const capabilities = new Set(
   ),
 );
 function cap(v: unknown): string[] | typeof unknown {
-  if (v === undefined || v === null) return unknown;
-  if (!Array.isArray(v) || v.length > 64) return fail();
+  if (v === undefined || v === null) {
+    return unknown;
+  }
+
+  if (!Array.isArray(v) || v.length > 64) {
+    return fail();
+  }
+
   return [
     ...new Set(
       v.map((item) => {
-        if (typeof item !== 'string') return fail();
+        if (typeof item !== 'string') {
+          return fail();
+        }
+
         const name = item.toUpperCase().replace(/^CAP_/, '');
+
         return capabilities.has(name) ? name : unknown;
       }),
     ),
   ].sort();
 }
+
 const privateNamespaceModes = {
   network: ['bridge', 'none'],
   pid: [''],
@@ -40,22 +60,52 @@ const privateNamespaceModes = {
   user: [],
 } as const;
 function namespace(v: string | undefined, kind: keyof typeof privateNamespaceModes): string {
-  if (v === undefined) return unknown;
-  if (v === 'host') return 'host';
+  if (v === undefined) {
+    return unknown;
+  }
+
+  if (v === 'host') {
+    return 'host';
+  }
+
   // Empty user mode depends on daemon UID mappings; inspect does not establish them.
-  if (kind === 'user') return unknown;
-  if ((privateNamespaceModes[kind] as readonly string[]).includes(v)) return 'private';
-  if (v.startsWith('container:') && v.length > 10) return 'shared-container';
+  if (kind === 'user') {
+    return unknown;
+  }
+
+  if ((privateNamespaceModes[kind] as readonly string[]).includes(v)) {
+    return 'private';
+  }
+
+  if (v.startsWith('container:') && v.length > 10) {
+    return 'shared-container';
+  }
+
   return unknown;
 }
+
 function security(v: unknown): { seccomp: string; apparmor: string } {
-  if (v === undefined || v === null) return { seccomp: unknown, apparmor: unknown };
-  if (!Array.isArray(v) || v.length > 64 || v.some((x) => typeof x !== 'string')) return fail();
+  if (v === undefined || v === null) {
+    return { seccomp: unknown, apparmor: unknown };
+  }
+
+  if (!Array.isArray(v) || v.length > 64 || v.some((x) => typeof x !== 'string')) {
+    return fail();
+  }
+
   const classify = (name: string) => {
     const matches = (v as string[]).filter((x) => x.startsWith(`${name}=`) || x.startsWith(`${name}:`));
-    if (!matches.length) return 'default';
-    if (matches.length !== 1) return unknown;
+
+    if (!matches.length) {
+      return 'default';
+    }
+
+    if (matches.length !== 1) {
+      return unknown;
+    }
+
     const profile = matches[0].slice(name.length + 1);
+
     return profile === 'unconfined'
       ? 'unconfined'
       : profile === 'default'
@@ -64,11 +114,19 @@ function security(v: unknown): { seccomp: string; apparmor: string } {
           ? 'custom'
           : unknown;
   };
+
   return { seccomp: classify('seccomp'), apparmor: classify('apparmor') };
 }
+
 function mounts(v: unknown) {
-  if (v === undefined) return { groups: unknown, socketPresent: unknown };
-  if (!Array.isArray(v) || v.length > 256) return fail();
+  if (v === undefined) {
+    return { groups: unknown, socketPresent: unknown };
+  }
+
+  if (!Array.isArray(v) || v.length > 256) {
+    return fail();
+  }
+
   const counts = new Map<string, { type: string; readOnly: boolean | typeof unknown; count: number }>();
   let socketPresent: boolean | typeof unknown = v.length ? unknown : false;
   for (const item of v) {
@@ -79,34 +137,57 @@ function mounts(v: unknown) {
     const readOnly = m.RW === undefined ? unknown : !bool(m.RW);
     const source = optionalString(m, 'Source');
     const destination = optionalString(m, 'Destination');
-    if ([source, destination].some((s) => s && /(?:^|\/)docker\.sock$/.test(s))) socketPresent = true;
+
+    if ([source, destination].some((s) => s && /(?:^|\/)docker\.sock$/.test(s))) {
+      socketPresent = true;
+    }
+
     const key = `${classification}:${readOnly}`;
     const count = counts.get(key) ?? { type: classification, readOnly, count: 0 };
     count.count++;
     counts.set(key, count);
   }
+
   return {
     groups: [...counts.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, v]) => v),
     socketPresent,
   };
 }
+
 function ports(v: unknown) {
-  if (v === undefined || v === null) return unknown;
+  if (v === undefined || v === null) {
+    return unknown;
+  }
+
   const bindings = object(v);
-  if (Object.keys(bindings).length > 256) return fail();
+
+  if (Object.keys(bindings).length > 256) {
+    return fail();
+  }
+
   return Object.entries(bindings)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([key, value]) => {
       const match = /^([1-9][0-9]{0,4})\/(tcp|udp|sctp)$/.exec(key);
-      if (!match || Number(match[1]) > 65535) return fail();
-      if (value !== null && (!Array.isArray(value) || value.length > 256)) return fail();
+
+      if (!match || Number(match[1]) > 65535) {
+        return fail();
+      }
+
+      if (value !== null && (!Array.isArray(value) || value.length > 256)) {
+        return fail();
+      }
+
       for (const binding of value ?? []) {
         const b = object(binding);
         const port = optionalString(b, 'HostPort');
         optionalString(b, 'HostIp');
-        if (port === undefined || !/^(?:0|[1-9][0-9]{0,4})$/.test(port) || Number(port) > 65535)
+
+        if (port === undefined || !/^(?:0|[1-9][0-9]{0,4})$/.test(port) || Number(port) > 65535) {
           return fail();
+        }
       }
+
       return {
         port: Number(match[1]),
         protocol: match[2],
@@ -114,30 +195,51 @@ function ports(v: unknown) {
       };
     });
 }
+
 function resource(v: unknown): number | typeof unknown {
-  if (v === undefined || v === null) return unknown;
-  if (!Number.isSafeInteger(v) || Number(v) < 0) return fail();
+  if (v === undefined || v === null) {
+    return unknown;
+  }
+
+  if (!Number.isSafeInteger(v) || Number(v) < 0) {
+    return fail();
+  }
+
   return v as number;
 }
+
 export function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (value && typeof value === 'object')
+  if (Array.isArray(value)) {
+    return `[${value.map(canonical).join(',')}]`;
+  }
+
+  if (value && typeof value === 'object') {
     return `{${Object.keys(value)
       .sort()
       .map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`)
       .join(',')}}`;
+  }
+
   return JSON.stringify(value);
 }
 export function project(raw: unknown, pin: Pin, observedAt: number, bound: Limits = LIMITS) {
   const top = object(raw);
-  if (top.Id !== pin.id) return fail();
+
+  if (top.Id !== pin.id) {
+    return fail();
+  }
+
   const config = object(top.Config);
   const host = object(top.HostConfig);
   const user = optionalString(config, 'User');
   let configuredUser: string = unknown;
-  if (user === '' || /^(?:root|0+)(?::[^:]*)?$/.test(user ?? '')) configuredUser = 'root';
-  else if (/^[0-9]+(?::[^:]*)?$/.test(user ?? '') && Number.isSafeInteger(Number(user!.split(':')[0])))
+
+  if (user === '' || /^(?:root|0+)(?::[^:]*)?$/.test(user ?? '')) {
+    configuredUser = 'root';
+  } else if (/^[0-9]+(?::[^:]*)?$/.test(user ?? '') && Number.isSafeInteger(Number(user!.split(':')[0]))) {
     configuredUser = 'non-root';
+  }
+
   const envelope = {
     schemaVersion: 'inspect-snapshot-v1' as const,
     containerId: pin.id,
@@ -170,6 +272,10 @@ export function project(raw: unknown, pin: Pin, observedAt: number, bound: Limit
   };
   const hash = createHash('sha256').update(canonical(envelope)).digest('hex');
   const snapshot = { ...envelope, hash };
-  if (Buffer.byteLength(canonical(snapshot)) > bound.outputBytes) return fail();
+
+  if (Buffer.byteLength(canonical(snapshot)) > bound.outputBytes) {
+    return fail();
+  }
+
   return snapshot;
 }

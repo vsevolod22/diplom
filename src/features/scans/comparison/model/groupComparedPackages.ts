@@ -36,14 +36,17 @@ export function groupComparedPackages({ inventory, cve }: PackageComparisonResul
   const packageFor = (ecosystem: string, name: string) => {
     const key = JSON.stringify([ecosystem, name]);
     let item = packages.get(key);
+
     if (!item) {
       item = { key, ecosystem, name, added: [], retained: [], removed: [], ambiguous: [] };
       packages.set(key, item);
     }
+
     return item;
   };
 
   const sbom = inventory.delta;
+
   if (sbom) {
     for (const { row } of sbom.added) {
       packageFor(row.ecosystem, row.name).inventory = { before: [], after: [row], state: 'changed' };
@@ -63,16 +66,24 @@ export function groupComparedPackages({ inventory, cve }: PackageComparisonResul
   }
 
   const vuln = cve.delta;
+
   if (vuln) {
     const packageForFinding = (row: VulnRow) => packageFor(row.ecosystem, row.packageName);
-    for (const entry of vuln.added) packageForFinding(entry.row).added.push(entry);
-    for (const entry of vuln.removed) packageForFinding(entry.row).removed.push(entry);
-    for (const entry of vuln.changed)
+    for (const entry of vuln.added) {
+      packageForFinding(entry.row).added.push(entry);
+    }
+    for (const entry of vuln.removed) {
+      packageForFinding(entry.row).removed.push(entry);
+    }
+    for (const entry of vuln.changed) {
       packageForFinding(entry.before).retained.push({ ...entry, changed: true });
-    for (const entry of vuln.unchanged)
+    }
+    for (const entry of vuln.unchanged) {
       packageForFinding(entry.before).retained.push({ ...entry, changed: false });
-    for (const entry of vuln.ambiguous)
+    }
+    for (const entry of vuln.ambiguous) {
       packageForFinding(entry.before[0] ?? entry.after[0]).ambiguous.push(entry);
+    }
   }
 
   return [...packages.values()].sort(

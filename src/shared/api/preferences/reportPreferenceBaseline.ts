@@ -1,10 +1,10 @@
-import type { ReportPreferences } from './reportPreferences';
+import { remotePreferencesSchema, type RemotePreferences, type ReportPreferences } from './reportPreferences';
 
-export async function matchesRemotePreferenceBaseline(
+export async function checkRemotePreferenceBaseline(
   subject: string | null,
   source: Pick<ReportPreferences, 'language' | 'autoSummary' | 'revision'>,
   signal: AbortSignal,
-) {
+): Promise<'same' | 'changed' | 'unavailable' | { updated: RemotePreferences }> {
   try {
     // Verify the shared fields without publishing a new snapshot or touching any device grants.
     const response = await fetch('/api/v1/auth/report-preferences', {
@@ -14,16 +14,29 @@ export async function matchesRemotePreferenceBaseline(
       redirect: 'error',
       signal,
     });
-    if (response.status !== 200) return false;
-    const value: unknown = await response.json();
-    return (
-      value !== null && typeof value === 'object' && Object.keys(value).length === 4 &&
-      'subject' in value && value.subject === subject &&
-      'language' in value && value.language === source.language &&
-      'autoSummary' in value && value.autoSummary === source.autoSummary &&
-      'revision' in value && value.revision === source.revision
-    );
+
+    if (response.status >= 500 || response.status === 429) {
+      return 'unavailable';
+    }
+
+    if (response.status !== 200) {
+      return 'changed';
+    }
+
+    const result = remotePreferencesSchema.safeParse(await response.json());
+
+    if (!result.success || result.data.subject !== subject) {
+      return 'changed';
+    }
+
+    const value = result.data;
+
+    if (value.language !== source.language || value.autoSummary !== source.autoSummary) {
+      return { updated: value };
+    }
+
+    return value.revision === source.revision ? 'same' : 'changed';
   } catch {
-    return false;
+    return 'unavailable';
   }
 }

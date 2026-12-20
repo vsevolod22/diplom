@@ -9,6 +9,7 @@ COPY index.html admin.html vite.config.ts tsconfig.json ./
 COPY src ./src
 COPY public ./public
 COPY server/runtime/src/contract.ts server/runtime/src/runtime-json.ts ./server/runtime/src/
+COPY server/api/src/archive/contract.ts server/api/src/archive/public-contract.ts ./server/api/src/archive/
 RUN node -e "require('node:fs').writeFileSync('tsconfig.public.json',JSON.stringify({extends:'./tsconfig.json',include:['src','vite.config.ts']}))" \
     && pnpm exec tsc --project tsconfig.public.json \
     && VITE_GITHUB_SCAN_ENABLED=true pnpm exec vite build

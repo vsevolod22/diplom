@@ -3,6 +3,7 @@
 Run from diplom:
   python3 -I -B scripts/test_provision_moduleapi_environment.py
 """
+
 import contextlib
 import importlib.util
 import io
@@ -39,11 +40,12 @@ class ProvisionTests(unittest.TestCase):
         self.destination = self.home / '.diplom-moduleapi'
         self.target = self.destination / 'server.env'
         patches = [
-            patch.object(provisioner.pwd, 'getpwuid', return_value=types.SimpleNamespace(pw_dir=str(self.home))),
+            patch.object(
+                provisioner.pwd, 'getpwuid', return_value=types.SimpleNamespace(pw_dir=str(self.home))
+            ),
             patch.object(provisioner.sys.stdin, 'isatty', return_value=True),
             patch.object(provisioner.sys, 'gettrace', return_value=None),
             patch.object(provisioner.sys, 'getprofile', return_value=None),
-
             patch.object(provisioner.resource, 'setrlimit'),
             patch.object(provisioner.resource, 'getrlimit', return_value=(0, 0)),
             patch.object(provisioner.os, 'umask'),
@@ -55,8 +57,11 @@ class ProvisionTests(unittest.TestCase):
 
     def run_main(self, argv=None, stderr_tty=True):
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
-                patch.object(err, 'isatty', return_value=stderr_tty):
+        with (
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+            patch.object(err, 'isatty', return_value=stderr_tty),
+        ):
             result = provisioner.main(['--create'] if argv is None else argv)
         self.output = out.getvalue() + err.getvalue()
         self.assertNotIn(KEY, self.output)
@@ -64,8 +69,10 @@ class ProvisionTests(unittest.TestCase):
 
     def test_exact_disabled_payload_permissions_and_single_prompt(self):
         self.assertEqual(self.run_main(), 0)
-        self.assertEqual(self.target.read_bytes(),
-                         b'MODULEAPI_ENABLED=false\nMODULE_API_KEY=' + KEY.encode('ascii') + b'\n')
+        self.assertEqual(
+            self.target.read_bytes(),
+            b'MODULEAPI_ENABLED=false\nMODULE_API_KEY=' + KEY.encode('ascii') + b'\n',
+        )
         self.assertEqual(stat.S_IMODE(self.destination.stat().st_mode), 0o700)
         info = self.target.stat()
         self.assertEqual(stat.S_IMODE(info.st_mode), 0o600)
@@ -79,15 +86,33 @@ class ProvisionTests(unittest.TestCase):
 
     def test_key_length_boundaries(self):
         for length in (16, 512):
-            with self.subTest(length=length), patch.object(provisioner.getpass, 'getpass', return_value='z' * length):
+            with (
+                self.subTest(length=length),
+                patch.object(provisioner.getpass, 'getpass', return_value='z' * length),
+            ):
                 self.assertEqual(self.run_main(), 0)
                 self.assertEqual(self.target.stat().st_size, len(provisioner.PREFIX) + length + 1)
                 self.target.unlink()
 
     def test_invalid_input_never_creates_file_or_echoes_input(self):
-        for key in ('', 'x' * 15, 'x' * 513, KEY + '\n', KEY + '\r', KEY + '\x00',
-                    KEY + ' ', KEY + '=', KEY + '$', KEY + 'é', KEY + '"', KEY + '\\'):
-            with self.subTest(length=len(key)), patch.object(provisioner.getpass, 'getpass', return_value=key):
+        for key in (
+            '',
+            'x' * 15,
+            'x' * 513,
+            KEY + '\n',
+            KEY + '\r',
+            KEY + '\x00',
+            KEY + ' ',
+            KEY + '=',
+            KEY + '$',
+            KEY + 'é',
+            KEY + '"',
+            KEY + '\\',
+        ):
+            with (
+                self.subTest(length=len(key)),
+                patch.object(provisioner.getpass, 'getpass', return_value=key),
+            ):
                 self.assertEqual(self.run_main(), 1)
                 if key:
                     self.assertNotIn(key, self.output)
@@ -105,9 +130,13 @@ class ProvisionTests(unittest.TestCase):
             with patch.object(provisioner.sys, name, return_value=object()):
                 self.assertEqual(self.run_main(), 1)
         for name in ('debug', 'inspect'):
-            flags = types.SimpleNamespace(**{field: getattr(provisioner.sys.flags, field)
-                                             for field in dir(provisioner.sys.flags)
-                                             if not field.startswith('_')})
+            flags = types.SimpleNamespace(
+                **{
+                    field: getattr(provisioner.sys.flags, field)
+                    for field in dir(provisioner.sys.flags)
+                    if not field.startswith('_')
+                }
+            )
             setattr(flags, name, 1)
             with patch.object(provisioner.sys, 'flags', flags):
                 self.assertEqual(self.run_main(), 1)
@@ -126,6 +155,7 @@ class ProvisionTests(unittest.TestCase):
         def warn(*args):
             warnings.warn(KEY, provisioner.getpass.GetPassWarning)
             return KEY
+
         with patch.object(provisioner.getpass, 'getpass', side_effect=warn):
             self.assertEqual(self.run_main(), 1)
         self.assertFalse(self.target.exists())
@@ -147,6 +177,7 @@ class ProvisionTests(unittest.TestCase):
         original = os.fstat
         for bad_call in (1, 2):
             calls = 0
+
             def wrong_owner(fd):
                 nonlocal calls
                 calls += 1
@@ -154,6 +185,7 @@ class ProvisionTests(unittest.TestCase):
                 if calls == bad_call:
                     return types.SimpleNamespace(st_uid=os.getuid() + 1, st_mode=value.st_mode)
                 return value
+
             with patch.object(provisioner.os, 'fstat', side_effect=wrong_owner):
                 self.assertEqual(self.run_main(), 1)
         provisioner.getpass.getpass.assert_not_called()
@@ -183,7 +215,9 @@ class ProvisionTests(unittest.TestCase):
         provisioner.getpass.getpass.assert_not_called()
 
     def test_home_environment_and_credential_environment_are_not_used(self):
-        with patch.dict(os.environ, {'HOME': '/unused-synthetic-home', 'MODULE_API_KEY': 'unused_synthetic_value'}):
+        with patch.dict(
+            os.environ, {'HOME': '/unused-synthetic-home', 'MODULE_API_KEY': 'unused_synthetic_value'}
+        ):
             self.assertEqual(self.run_main(), 0)
         self.assertEqual(self.target.read_text(), provisioner.PREFIX + KEY + '\n')
         provisioner.getpass.getpass.assert_called_once()
@@ -200,10 +234,12 @@ class ProvisionTests(unittest.TestCase):
             lambda: os.mkfifo(self.target, 0o600),
         )
         original_open = os.open
+
         def no_target_open(path, *args, **kwargs):
             if path == 'server.env':
                 self.fail('existing credential must not be opened')
             return original_open(path, *args, **kwargs)
+
         for factory in factories:
             factory()
             with patch.object(provisioner.os, 'open', side_effect=no_target_open):
@@ -215,9 +251,11 @@ class ProvisionTests(unittest.TestCase):
     def test_creation_race_cannot_overwrite_or_follow_symlink(self):
         other = self.home / 'synthetic-race-target'
         other.write_text('synthetic unchanged')
+
         def race(*args):
             self.target.symlink_to(other)
             return KEY
+
         with patch.object(provisioner.getpass, 'getpass', side_effect=race):
             self.assertEqual(self.run_main(), 1)
         self.assertTrue(self.target.is_symlink())
@@ -226,9 +264,11 @@ class ProvisionTests(unittest.TestCase):
     def test_partial_writes_are_completed_and_payload_is_cleared(self):
         original_write = os.write
         buffers = []
+
         def short_write(fd, data):
             buffers.append(data.obj)
             return original_write(fd, data[:3])
+
         with patch.object(provisioner.os, 'write', side_effect=short_write):
             self.assertEqual(self.run_main(), 0)
         self.assertEqual(self.target.read_text(), provisioner.PREFIX + KEY + '\n')
@@ -245,11 +285,13 @@ class ProvisionTests(unittest.TestCase):
         self.assertFalse(self.target.exists())
         for bad_call in (1, 2):
             calls = 0
+
             def fail_sync(fd):
                 nonlocal calls
                 calls += 1
                 if calls == bad_call:
                     raise OSError(KEY)
+
             with patch.object(provisioner.os, 'fsync', side_effect=fail_sync):
                 self.assertEqual(self.run_main(), 1)
             self.assertFalse(self.target.exists())
@@ -258,15 +300,25 @@ class ProvisionTests(unittest.TestCase):
         with patch.object(provisioner, 'provision', side_effect=AssertionError('must stay inert')):
             for args in ([], ['--help'], ['-h']):
                 self.assertEqual(self.run_main(args), 0)
-            for args in ([KEY], ['--key', KEY], ['--create', KEY], ['--cre'],
-                         ['--create', '--create'], ['--destination', str(self.home)]):
+            for args in (
+                [KEY],
+                ['--key', KEY],
+                ['--create', KEY],
+                ['--cre'],
+                ['--create', '--create'],
+                ['--destination', str(self.home)],
+            ):
                 self.assertEqual(self.run_main(args), 2)
         self.assertFalse(self.destination.exists())
 
     def test_import_is_inert(self):
-        with patch.object(provisioner.os, 'open', side_effect=AssertionError('no filesystem provisioning')), \
-                patch.object(provisioner.pwd, 'getpwuid', side_effect=AssertionError('no account lookup')), \
-                patch.object(provisioner.resource, 'setrlimit', side_effect=AssertionError('no process mutation')):
+        with (
+            patch.object(provisioner.os, 'open', side_effect=AssertionError('no filesystem provisioning')),
+            patch.object(provisioner.pwd, 'getpwuid', side_effect=AssertionError('no account lookup')),
+            patch.object(
+                provisioner.resource, 'setrlimit', side_effect=AssertionError('no process mutation')
+            ),
+        ):
             module = load_provisioner()
         module.getpass.getpass.assert_not_called()
         self.assertFalse(self.destination.exists())

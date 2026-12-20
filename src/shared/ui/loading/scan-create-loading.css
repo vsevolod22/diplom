@@ -158,11 +158,20 @@
   border-radius: 12px;
   background-color: var(--ui-raised);
 }
-.create-loading__templates > :nth-child(2) { width: 100px; }
-.create-loading__templates > :nth-child(3) { width: 130px; }
-.create-loading__templates > :last-child { width: 180px; margin-inline-start: auto; }
+.create-loading__templates > :nth-child(2) {
+  width: 100px;
+}
+.create-loading__templates > :nth-child(3) {
+  width: 130px;
+}
+.create-loading__templates > :last-child {
+  width: 180px;
+  margin-inline-start: auto;
+}
 @container (max-width: 380px) {
-  .create-loading__templates > :last-child { margin-inline-start: 0; }
+  .create-loading__templates > :last-child {
+    margin-inline-start: 0;
+  }
 }
 .create-loading__cards {
   display: grid;
@@ -399,10 +408,14 @@
 @media (max-width: 359px) {
   .create-loading .create-loading__card:last-child .create-loading__line--meta {
     height: 33.8px;
-    background-image: linear-gradient(var(--ui-line), var(--ui-line)),
-      linear-gradient(var(--ui-line), var(--ui-line));
-    background-size: min(140px, 80%) 13px, min(110px, 60%) 13px;
-    background-position: left 4px, left 17px;
+    background-image:
+      linear-gradient(var(--ui-line), var(--ui-line)), linear-gradient(var(--ui-line), var(--ui-line));
+    background-size:
+      min(140px, 80%) 13px,
+      min(110px, 60%) 13px;
+    background-position:
+      left 4px,
+      left 17px;
   }
 }
 

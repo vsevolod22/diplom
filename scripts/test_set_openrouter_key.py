@@ -42,7 +42,9 @@ class SetterTests(unittest.TestCase):
                 os.umask(previous_umask)
             target = root / setter.ENV_NAME
             self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
-            self.assertEqual(target.read_bytes(), setter.EMPTY_FILE + f"OPENROUTER_API_KEY={FAKE_KEY}\n".encode())
+            self.assertEqual(
+                target.read_bytes(), setter.EMPTY_FILE + f"OPENROUTER_API_KEY={FAKE_KEY}\n".encode()
+            )
             self.assertEqual([item.name for item in root.iterdir()], [setter.ENV_NAME])
 
     def test_canonical_comment_only_file_can_be_filled_once(self):
@@ -59,9 +61,14 @@ class SetterTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), before)
 
     def test_other_content_is_never_overwritten_or_printed(self):
-        samples = [b"", b"# another comment\n", b"OPENROUTER_API_KEY=\n",
-                   b"OPENROUTER_API_KEY=SYNTHETIC_EXISTING_12345\n",
-                   b"X" * len(setter.EMPTY_FILE), setter.EMPTY_FILE + b"\n"]
+        samples = [
+            b"",
+            b"# another comment\n",
+            b"OPENROUTER_API_KEY=\n",
+            b"OPENROUTER_API_KEY=SYNTHETIC_EXISTING_12345\n",
+            b"X" * len(setter.EMPTY_FILE),
+            setter.EMPTY_FILE + b"\n",
+        ]
         for content in samples:
             with self.subTest(size=len(content)), sandbox() as (root, fd):
                 target = root / setter.ENV_NAME
@@ -103,11 +110,15 @@ class SetterTests(unittest.TestCase):
                     raise OSError('SYNTHETIC_PRIVATE_DIAGNOSTIC_' + FAKE_KEY)
                 return fsync(target_fd)
 
-            with patch('sys.argv', ['setter']), patch('sys.stdin', terminal), \
-                    patch('sys.stderr', terminal), patch('sys.stdout', terminal), \
-                    patch.object(setter.getpass, 'getpass', side_effect=[FAKE_KEY, FAKE_KEY]), \
-                    patch.object(setter, 'open_directory', return_value=os.dup(fd)), \
-                    patch.object(setter.os, 'fsync', side_effect=sync):
+            with (
+                patch('sys.argv', ['setter']),
+                patch('sys.stdin', terminal),
+                patch('sys.stderr', terminal),
+                patch('sys.stdout', terminal),
+                patch.object(setter.getpass, 'getpass', side_effect=[FAKE_KEY, FAKE_KEY]),
+                patch.object(setter, 'open_directory', return_value=os.dup(fd)),
+                patch.object(setter.os, 'fsync', side_effect=sync),
+            ):
                 self.assertEqual(setter.main(), 1)
             self.assertNotIn(FAKE_KEY, terminal.getvalue())
             self.assertNotIn('Replacement saved', terminal.getvalue())
@@ -226,25 +237,37 @@ class SetterTests(unittest.TestCase):
     def test_main_refuses_argv_and_noninteractive_input_without_prompt(self):
         for argv in [["setter", "SYNTHETIC_ARGV"], ["setter"]]:
             output = io.StringIO()
-            with patch("sys.argv", argv), patch("sys.stdin", io.StringIO()), patch("sys.stderr", output), \
-                    patch.object(setter.getpass, "getpass", side_effect=AssertionError("prompt forbidden")):
+            with (
+                patch("sys.argv", argv),
+                patch("sys.stdin", io.StringIO()),
+                patch("sys.stderr", output),
+                patch.object(setter.getpass, "getpass", side_effect=AssertionError("prompt forbidden")),
+            ):
                 self.assertEqual(setter.main(), 1)
             self.assertNotIn("SYNTHETIC_ARGV", output.getvalue())
 
     def test_getpass_echo_fallback_refused_before_filesystem_access(self):
         terminal = io.StringIO()
         terminal.isatty = lambda: True
-        with patch("sys.argv", ["setter"]), patch("sys.stdin", terminal), patch("sys.stderr", terminal), \
-                patch.object(setter.getpass, "getpass", side_effect=getpass.GetPassWarning()), \
-                patch.object(setter, "open_directory", side_effect=AssertionError("filesystem forbidden")):
+        with (
+            patch("sys.argv", ["setter"]),
+            patch("sys.stdin", terminal),
+            patch("sys.stderr", terminal),
+            patch.object(setter.getpass, "getpass", side_effect=getpass.GetPassWarning()),
+            patch.object(setter, "open_directory", side_effect=AssertionError("filesystem forbidden")),
+        ):
             self.assertEqual(setter.main(), 1)
 
     def test_confirmation_mismatch_refused_before_filesystem_access(self):
         terminal = io.StringIO()
         terminal.isatty = lambda: True
-        with patch("sys.argv", ["setter"]), patch("sys.stdin", terminal), patch("sys.stderr", terminal), \
-                patch.object(setter.getpass, "getpass", side_effect=[FAKE_KEY, "SYNTHETIC_OTHER_12345"]), \
-                patch.object(setter, "open_directory", side_effect=AssertionError("filesystem forbidden")):
+        with (
+            patch("sys.argv", ["setter"]),
+            patch("sys.stdin", terminal),
+            patch("sys.stderr", terminal),
+            patch.object(setter.getpass, "getpass", side_effect=[FAKE_KEY, "SYNTHETIC_OTHER_12345"]),
+            patch.object(setter, "open_directory", side_effect=AssertionError("filesystem forbidden")),
+        ):
             self.assertEqual(setter.main(), 1)
         self.assertNotIn(FAKE_KEY, terminal.getvalue())
 

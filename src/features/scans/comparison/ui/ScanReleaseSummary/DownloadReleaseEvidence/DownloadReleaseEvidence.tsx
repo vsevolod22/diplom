@@ -13,28 +13,40 @@ export function DownloadReleaseEvidence({
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const [unavailableEvidence, setUnavailableEvidence] = useState<string | null>(null);
-  if (unavailableEvidence !== null && unavailableEvidence !== evidence) setUnavailableEvidence(null);
+
+  if (unavailableEvidence !== null && unavailableEvidence !== evidence) {
+    setUnavailableEvidence(null);
+  }
 
   const buttonRef = useCallback(
     (button: HTMLButtonElement | null) => {
-      if (!button) return;
+      if (!button) {
+        return;
+      }
+
       return () => {
         // Check before removing the button, while it can still own focus.
-        if (button === document.activeElement) headingRef.current?.focus({ preventScroll: true });
+        if (button === document.activeElement) {
+          headingRef.current?.focus({ preventScroll: true });
+        }
       };
     },
     [headingRef],
   );
 
-  if (evidence === null || evidence === unavailableEvidence) return null;
+  if (evidence === null || evidence === unavailableEvidence) {
+    return null;
+  }
 
   function download(evidence: string) {
     try {
       if (!canCopy?.()) {
         setUnavailableEvidence(evidence);
         toast.error('Данные изменились. Откройте актуальный результат.', { id: 'scan-release-download' });
+
         return;
       }
+
       downloadJsonFile('evidence-v1.json', evidence);
     } catch {
       toast.error('Не удалось скачать JSON-паспорт.', { id: 'scan-release-download' });

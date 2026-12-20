@@ -15,9 +15,12 @@ test('local enrollment: full target, audience, scope, consent, current versions 
     { credential: '' },
     { credential: 'b'.repeat(64) },
     { grant: 'forged' },
-  ])
+  ]) {
     assert.equal(store.authorize({ ...request(), ...mutation }, 100_000), undefined);
-  for (const now of [99_999, 160_000]) assert.equal(store.authorize(request(), now), undefined);
+  }
+  for (const now of [99_999, 160_000]) {
+    assert.equal(store.authorize(request(), now), undefined);
+  }
   for (const field of [
     'scope',
     'audience',

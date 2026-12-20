@@ -83,7 +83,10 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
   const [activeStep, setActiveStep] = useState(0);
 
   const stopAutoScroll = useCallback(() => {
-    if (!autoScroll.current) return;
+    if (!autoScroll.current) {
+      return;
+    }
+
     autoScroll.current.stop();
     autoScroll.current = null;
     railRef.current?.removeAttribute('data-chapter-transition');
@@ -93,19 +96,27 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
 
   useEffect(() => {
     const rail = railRef.current;
-    if (!rail) return;
+
+    if (!rail) {
+      return;
+    }
 
     const sync = () => setActiveStep(closestStep(getSnapPoints(rail), rail.scrollLeft));
     sync();
-    if (typeof ResizeObserver === 'undefined') return;
+
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
 
     const observer = new ResizeObserver(sync);
     observer.observe(rail);
+
     return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
     const rail = railRef.current;
+
     if (reducedMotion && rail) {
       // Interrupt both the chapter transition and a manual smooth scroll in flight.
       stopAutoScroll();
@@ -116,12 +127,22 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
   const goToChapter = useCallback(
     (step: number) => {
       const rail = railRef.current;
-      if (!rail) return;
+
+      if (!rail) {
+        return;
+      }
+
       const left = getSnapPoints(rail)[step];
-      if (left === undefined) return;
+
+      if (left === undefined) {
+        return;
+      }
+
       const from = rail.scrollLeft;
+
       if (Math.abs(from - left) < 1) {
         stopAutoScroll();
+
         return;
       }
 
@@ -143,7 +164,10 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
 
   function navigate(action: 'previous' | 'next' | 'first' | 'last') {
     const rail = railRef.current;
-    if (!rail) return;
+
+    if (!rail) {
+      return;
+    }
 
     stopAutoScroll();
     const points = getSnapPoints(rail);
@@ -151,7 +175,10 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
     const destination =
       action === 'first' ? 0 : action === 'last' ? LAST_STEP : current + (action === 'next' ? 1 : -1);
     const left = points[destination];
-    if (left !== undefined && Math.abs(rail.scrollLeft - left) >= 1) rail.scrollTo({ left });
+
+    if (left !== undefined && Math.abs(rail.scrollLeft - left) >= 1) {
+      rail.scrollTo({ left });
+    }
   }
 
   function handleRailKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -234,7 +261,9 @@ export function HomeNextSteps({ reducedMotion }: { reducedMotion: boolean }) {
           onKeyDown={handleRailKeyDown}
           onPointerDown={stopAutoScroll}
           onWheel={(event) => {
-            if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) stopAutoScroll();
+            if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+              stopAutoScroll();
+            }
           }}
           onScroll={({ currentTarget }) =>
             setActiveStep(closestStep(getSnapPoints(currentTarget), currentTarget.scrollLeft))

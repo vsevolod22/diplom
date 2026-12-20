@@ -1,55 +1,50 @@
-const utf8 = new TextEncoder();
+import { authPasswordBytes, PASSWORD_MAX_BYTES, PASSWORD_MIN_BYTES } from '@/shared/api/auth/accountSecurity';
 
-export type PasswordRule = {
-  id: 'length' | 'case' | 'digit' | 'symbol';
-  label: string;
-  met: boolean;
-};
+const RECOMMENDED_CHARACTERS = 16;
+const RECOMMENDED_CLASSES = 3;
 
-export type PasswordGuidance = {
-  bytes: number;
-  score: 0 | 1 | 2 | 3 | 4;
-  label: string;
-  tone: 'empty' | 'weak' | 'medium' | 'strong';
-  rules: PasswordRule[];
-};
+export function passwordLength(value: string) {
+  const size = authPasswordBytes(value);
+  let error = '';
 
-const recommendations = [
-  { id: 'case', label: 'Строчная и заглавная буквы' },
-  { id: 'digit', label: 'Хотя бы одна цифра' },
-  { id: 'symbol', label: 'Специальный символ (!, ?, #)' },
-] as const;
-
-export function passwordGuidance(value: string): PasswordGuidance {
-  const bytes = utf8.encode(value).length;
-  const hasLower = /\p{Ll}/u.test(value);
-  const hasUpper = /\p{Lu}/u.test(value);
-  const hasDigit = /\p{Nd}/u.test(value);
-  const hasSymbol = /[^\p{L}\p{N}\s]/u.test(value);
-  const classes = [hasLower, hasUpper, hasDigit, hasSymbol].filter(Boolean).length;
-  const rules: PasswordRule[] = [
-    { id: 'length', label: '12–128 байт', met: bytes >= 12 && bytes <= 128 },
-    ...recommendations.map((rule) => ({
-      ...rule,
-      met: rule.id === 'case' ? hasLower && hasUpper : rule.id === 'digit' ? hasDigit : hasSymbol,
-    })),
-  ];
-
-  if (bytes === 0) return { bytes, score: 0, label: 'Введите пароль', tone: 'empty', rules };
-  if (bytes < 12 || bytes > 128) {
-    return {
-      bytes,
-      score: 1,
-      label: bytes > 128 ? 'Слишком длинный пароль' : 'Слишком короткий пароль',
-      tone: 'weak',
-      rules,
-    };
+  if (size < PASSWORD_MIN_BYTES) {
+    error = size === 0 ? 'Введите пароль.' : 'Пароль слишком короткий.';
   }
 
-  // A valid password starts at "weak"; length and character variety raise the estimate.
-  const score = Math.min(4, 2 + Number(bytes >= 16) + Number(classes >= 3)) as 2 | 3 | 4;
+  if (size > PASSWORD_MAX_BYTES) {
+    error = 'Пароль слишком длинный.';
+  }
+
+  return { count: Array.from(value).length, error, tooLong: size > PASSWORD_MAX_BYTES };
+}
+
+export function passwordGuidance(
+  value: string,
+  { count, error, tooLong }: ReturnType<typeof passwordLength>,
+) {
+  const classes = [/\p{Ll}/u, /\p{Lu}/u, /\p{Nd}/u, /[^\p{L}\p{N}\s]/u].filter((pattern) =>
+    pattern.test(value),
+  ).length;
+  const rules = [
+    {
+      id: 'length',
+      label: tooLong ? 'Сократите пароль' : `От ${RECOMMENDED_CHARACTERS} символов`,
+      met: !tooLong && count >= RECOMMENDED_CHARACTERS,
+    },
+    {
+      id: 'variety',
+      label: `${RECOMMENDED_CLASSES} из 4 типов: строчные, заглавные, цифры, спецсимволы`,
+      met: classes >= RECOMMENDED_CLASSES,
+    },
+  ];
+
+  if (error) {
+    return { score: 0, label: '', tone: 'empty', rules };
+  }
+
+  const score = 2 + rules.filter((rule) => rule.met).length;
+
   return {
-    bytes,
     score,
     label: score === 4 ? 'Надёжный пароль' : score === 3 ? 'Средний пароль' : 'Слабый пароль',
     tone: score === 4 ? 'strong' : score === 3 ? 'medium' : 'weak',

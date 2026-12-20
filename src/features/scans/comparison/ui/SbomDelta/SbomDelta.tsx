@@ -1,4 +1,5 @@
 import type { SbomRow } from '@/features/saved-report';
+import { Button } from '@/shared/ui/actions/Button';
 import type { compareInventories } from '../../analysis';
 import { DeltaGroup, version } from '../DeltaGroup/DeltaGroup';
 
@@ -8,7 +9,13 @@ const sbomTitle = (row: SbomRow) => (
   </strong>
 );
 
-export function SbomDelta({ result }: { result: ReturnType<typeof compareInventories> }) {
+export function SbomDelta({
+  result,
+  onRetry,
+}: {
+  result: ReturnType<typeof compareInventories>;
+  onRetry?: () => void;
+}) {
   return (
     <section aria-labelledby="compare-sbom" className="scan-compare__delta">
       <h2 id="compare-sbom">Состав пакетов (SBOM)</h2>
@@ -48,6 +55,7 @@ export function SbomDelta({ result }: { result: ReturnType<typeof compareInvento
             {result.delta.ambiguous.length ? (
               <DeltaGroup
                 label="Не сопоставлено: несколько записей"
+                group="sbom-ambiguous"
                 rows={result.delta.ambiguous}
                 render={({ before, after }) => (
                   <>
@@ -64,6 +72,13 @@ export function SbomDelta({ result }: { result: ReturnType<typeof compareInvento
           </div>
           <p>Без изменений: {result.delta.unchanged.length}.</p>
         </>
+      ) : result.unavailable ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <span role="status">{result.reason}</span>
+          <Button type="button" variant="secondary" disabled={!onRetry} onClick={onRetry}>
+            {onRetry ? 'Повторить' : 'Загружаем…'}
+          </Button>
+        </div>
       ) : (
         <p>
           <strong>Несопоставимо.</strong> {result.reason}

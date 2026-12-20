@@ -1,5 +1,6 @@
 import { reportSourceTargets } from '@/features/report-sources/navigation';
 import { isActiveScanState } from '@/features/scan-status/state';
+import { reportCheckReason } from '@/features/scans/report/coverageLabels';
 import { reportCoverageIds } from '@/features/scans/report/navigation';
 import { ReportCount, type ReportCountUnit } from '@/features/scans/report/ui/ReportCount/ReportCount';
 import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
@@ -7,6 +8,7 @@ import type { ScanCheck, ScanStatus } from '@/shared/api/scans/scanTransport';
 import '@/features/scans/scan-journey-motion.css';
 import { ScanImageVerification } from '../ScanImageVerification/ScanImageVerification';
 import { isSavedScan } from '@/features/saved-report/target';
+import { isSameTabLinkClick } from '@/shared/ui/navigation/agreementNavigation';
 
 const categories: ReadonlyArray<{ check: ScanCheck; label: string; unit: ReportCountUnit }> = [
   { check: 'vuln', label: 'Уязвимости пакетов', unit: 'finding' },
@@ -14,6 +16,8 @@ const categories: ReadonlyArray<{ check: ScanCheck; label: string; unit: ReportC
   { check: 'config', label: 'Настройки образа', unit: 'remark' },
   { check: 'sbom', label: 'Состав образа', unit: 'package' },
 ];
+export const scanReportOutcomeId = 'scan-report-outcome';
+
 const outcomes = {
   failed: 'Не удалось проверить',
   unsupported: 'Не поддерживается',
@@ -27,21 +31,27 @@ export function ScanReportOverview({
   onShowCoverage,
 }: {
   status: ScanStatus;
-  onShowFindings: (check: 'secret' | 'vuln') => void;
+  onShowFindings: (check: 'secret' | 'vuln' | 'config') => void;
   onShowCoverage: () => void;
 }) {
   const snapshot = scanCheckSnapshot(status);
   const active = isActiveScanState(status.state);
   const rows = categories.map((category) => {
     const entry = snapshot.entries.find((item) => item.check === category.check);
+    const result = entry?.result;
     // Only a matching, published checked result is evidence of a count, including zero.
     const count =
-      !active && entry?.outcome === 'checked'
+      !active && result?.outcome === 'checked' && result.reason === undefined && result.errorCode == null
         ? category.check === 'sbom'
-          ? entry.result?.componentCount
-          : entry.result?.findingCount
+          ? result.componentCount
+          : result.findingCount
         : null;
-    return { ...category, entry, count: count ?? null };
+    const reason =
+      !active && entry?.outcome !== 'checked'
+        ? reportCheckReason(result?.reason ?? result?.errorCode, result?.failureDetail)
+        : null;
+
+    return { ...category, entry, count: count ?? null, reason };
   });
   const findings = rows.filter((row) => row.check !== 'sbom');
   const hasFindings = findings.some((row) => row.count !== null && row.count > 0);
@@ -66,9 +76,16 @@ export function ScanReportOverview({
     <section
       className="scan-report-overview scan-journey-overview"
       data-terminal={!active}
-      aria-labelledby="scan-report-outcome"
+      aria-labelledby={scanReportOutcomeId}
     >
-      <h2 id="scan-report-outcome">Итоги проверки</h2>
+      <h2 id={scanReportOutcomeId} tabIndex={-1}>
+        Итоги проверки
+      </h2>
+      {status.state === 'completed' &&
+      snapshot.requested.length > 0 &&
+      snapshot.requested.length < categories.length ? (
+        <p>Завершены выбранные проверки. Остальные не запрашивались.</p>
+      ) : null}
       <dl className="scan-report-overview__counts">
         {rows.map((row) => (
           <div
@@ -86,7 +103,11 @@ export function ScanReportOverview({
                   'Неизвестно'
                 )
               ) : row.entry.outcome === 'checked' ? (
-                'Количество неизвестно'
+                active ? (
+                  'Отчёт готовится'
+                ) : (
+                  'Количество неизвестно'
+                )
               ) : row.entry.outcome === null ? (
                 active ? (
                   'Ожидаем результат'
@@ -96,13 +117,21 @@ export function ScanReportOverview({
               ) : (
                 outcomes[row.entry.outcome]
               )}
+              {row.reason ? ` · ${row.reason.label}` : null}
             </dd>
           </div>
         ))}
       </dl>
       {!active && incomplete ? (
         <div className="scan-report-overview__context">
-          <a href={`#${reportCoverageIds.disclosure}`} onClick={onShowCoverage}>
+          <a
+            href={`#${reportCoverageIds.disclosure}`}
+            onClick={(event) => {
+              if (isSameTabLinkClick(event)) {
+                onShowCoverage();
+              }
+            }}
+          >
             Что осталось непроверенным
           </a>
         </div>
@@ -113,14 +142,28 @@ export function ScanReportOverview({
           <ul className="scan-report-actions">
             {secretCount !== null && secretCount > 0 ? (
               <li>
-                <a href={`#${reportSourceTargets.secret}`} onClick={() => onShowFindings('secret')}>
+                <a
+                  href={`#${reportSourceTargets.secret}`}
+                  onClick={(event) => {
+                    if (isSameTabLinkClick(event)) {
+                      onShowFindings('secret');
+                    }
+                  }}
+                >
                   Посмотреть возможные секреты
                 </a>
               </li>
             ) : null}
             {vulnCount !== null && vulnCount > 0 ? (
               <li>
-                <a href={`#${reportSourceTargets.vuln}`} onClick={() => onShowFindings('vuln')}>
+                <a
+                  href={`#${reportSourceTargets.vuln}`}
+                  onClick={(event) => {
+                    if (isSameTabLinkClick(event)) {
+                      onShowFindings('vuln');
+                    }
+                  }}
+                >
                   Открыть пакеты и исправления
                 </a>
               </li>
@@ -129,7 +172,17 @@ export function ScanReportOverview({
               <li>
                 <a
                   href={status.config ? `#${reportSourceTargets.config}` : `#${reportCoverageIds.disclosure}`}
-                  onClick={status.config ? undefined : onShowCoverage}
+                  onClick={(event) => {
+                    if (!isSameTabLinkClick(event)) {
+                      return;
+                    }
+
+                    if (status.config) {
+                      onShowFindings('config');
+                    } else {
+                      onShowCoverage();
+                    }
+                  }}
                 >
                   Открыть замечание к настройкам
                 </a>

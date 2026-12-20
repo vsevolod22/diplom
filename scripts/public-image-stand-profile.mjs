@@ -16,15 +16,24 @@ export const PUBLIC_IMAGE_ACTIVATION_BLOCKED =
   'Public-image activation BLOCKED: source-only profile; reviewed rollout acknowledgement, drained writers and a consistent verified backup are required. Profile-persistent up/status/stop/refresh and rollback are not implemented. Do not bypass with direct Compose or migrate the live database.';
 
 export function assertStandProfile(profile) {
-  if (!['default', PUBLIC_IMAGE_PROFILE].includes(profile)) throw new Error('Unknown LOCAL stand profile.');
+  if (!['default', PUBLIC_IMAGE_PROFILE].includes(profile)) {
+    throw new Error('Unknown LOCAL stand profile.');
+  }
 }
 
 // Offline structural validation only: no filesystem, key, DB or Docker access.
 // Live release verification remains the responsibility of validateCveRelease.
 export function publicImageCveConfig(root, value, profileVersion = 1) {
-  if (![1, 2].includes(profileVersion)) throw new Error('Invalid public CVE profile version.');
-  if (value === null) return null;
+  if (![1, 2].includes(profileVersion)) {
+    throw new Error('Invalid public CVE profile version.');
+  }
+
+  if (value === null) {
+    return null;
+  }
+
   const keys = ['version', 'release', 'manifestDigest', 'artifactSha256', 'publicKeySha256'];
+
   if (
     !value ||
     Object.values(value).some((v) => typeof v === 'string' && /[\x00-\x1f]/.test(v)) ||
@@ -41,7 +50,9 @@ export function publicImageCveConfig(root, value, profileVersion = 1) {
   ) {
     throw new Error('Invalid public-image CVE planning metadata.');
   }
+
   const state = profileVersion === 2 ? '.local-public-images' : '.local-stand';
+
   return Object.freeze({
     ...value,
     releaseHostDir: join(root, state, value.release),
@@ -58,20 +69,27 @@ export function publicImageCveConfig(root, value, profileVersion = 1) {
 // still established by the backend verifier. This never opens a private key.
 export function validatePublicImageCveRelease(root, value) {
   const cve = publicImageCveConfig(root, value, 2);
-  if (!cve) throw new Error('Public CVE release required.');
+
+  if (!cve) {
+    throw new Error('Public CVE release required.');
+  }
+
   const state = join(root, '.local-public-images');
   directory(state, 0o700);
   directory(join(state, 'trust'), 0o700);
   directory(join(state, 'db-releases'), 0o700);
   layout(cve.releaseHostDir, true, true);
   const key = createPublicKey(readBounded(cve.publicKeyPath, 8192, 0o444));
+
   if (
     key.asymmetricKeyType !== 'ed25519' ||
     createHash('sha256')
       .update(key.export({ type: 'spki', format: 'der' }))
       .digest('hex') !== value.publicKeySha256
-  )
+  ) {
     throw new Error('Public CVE anchor mismatch.');
+  }
+
   return cve;
 }
 

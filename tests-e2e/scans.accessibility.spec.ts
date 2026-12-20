@@ -10,18 +10,33 @@ test.beforeEach(async ({ context, page, baseURL }) => {
   const activity = { pageErrors: [] as string[], unexpectedRequests: [] as string[] };
   browserActivity.set(page, activity);
   page.on('pageerror', (error) => activity.pageErrors.push(error.message));
-  if (!baseURL) throw new Error('The accessibility spec requires a local baseURL');
+
+  if (!baseURL) {
+    throw new Error('The accessibility spec requires a local baseURL');
+  }
+
   const { hostname, origin } = new URL(baseURL);
-  if (hostname !== '127.0.0.1') throw new Error('The accessibility spec runs only on loopback');
+
+  if (hostname !== '127.0.0.1') {
+    throw new Error('The accessibility spec runs only on loopback');
+  }
+
   await context.route('**/*', (route) => {
     const { origin: requestOrigin, pathname } = new URL(route.request().url());
     const method = route.request().method();
+
     if (requestOrigin === origin && method === 'GET') {
-      if (pathname === sessionPath)
+      if (pathname === sessionPath) {
         return route.fulfill({ status: 503, json: { errorCode: 'TEST_BACKEND_OFFLINE' } });
-      if (!/^\/api(?:\/|$)/.test(pathname)) return route.continue();
+      }
+
+      if (!/^\/api(?:\/|$)/.test(pathname)) {
+        return route.continue();
+      }
     }
+
     activity.unexpectedRequests.push(`${method} ${requestOrigin}${pathname}`);
+
     return route.abort();
   });
 });
@@ -55,17 +70,25 @@ async function expectFocusRing(target: Locator) {
 async function tabTo(page: Page, target: Locator, limit = 24) {
   for (let i = 0; i < limit; i++) {
     await page.keyboard.press('Tab');
-    if (await target.evaluate((element) => element === document.activeElement)) break;
+
+    if (await target.evaluate((element) => element === document.activeElement)) {
+      break;
+    }
   }
   await expect(target).toBeFocused();
 }
 
 async function expectTextFits(text: Locator, container: Locator) {
   const bounds = await container.boundingBox();
-  if (!bounds) throw new Error('Missing text container bounds');
+
+  if (!bounds) {
+    throw new Error('Missing text container bounds');
+  }
+
   const fragments = await text.evaluate((element) => {
     const range = document.createRange();
     range.selectNodeContents(element);
+
     return [...range.getClientRects()].map(({ left, right }) => ({ left, right }));
   });
   expect(fragments.length).toBeGreaterThan(0);
@@ -84,14 +107,19 @@ async function expectContrast(
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
     const context = canvas.getContext('2d');
-    if (!context) throw new Error('Cannot sample computed colors');
+
+    if (!context) {
+      throw new Error('Cannot sample computed colors');
+    }
+
     const layers: string[] = [];
     const style = getComputedStyle(element);
     // Inset outlines sit on the control; external outlines sit on the surrounding surface.
     let surface =
       property === 'outlineColor' && parseFloat(style.outlineOffset) >= 0 ? element.parentElement : element;
-    for (; surface; surface = surface.parentElement)
+    for (; surface; surface = surface.parentElement) {
       layers.unshift(getComputedStyle(surface).backgroundColor);
+    }
     const paint = (color: string) => {
       context.fillStyle = color;
       context.fillRect(0, 0, 1, 1);
@@ -101,15 +129,19 @@ async function expectContrast(
     layers.forEach(paint);
     const background = sample();
     paint(style[property]);
+
     return [sample(), background];
   }, property);
   function luminance(rgb: number[]) {
     const [r, g, b] = rgb.map((value) => {
       const channel = value / 255;
+
       return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
     });
+
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
+
   const values = [luminance(foreground), luminance(background)];
   expect((Math.max(...values) + 0.05) / (Math.min(...values) + 0.05)).toBeGreaterThanOrEqual(minimum);
 }
@@ -149,10 +181,18 @@ async function openInfoDialog(page: Page, name: string) {
   await expect(dialog).toBeVisible();
   const close = dialog.getByRole('button', { name: 'Закрыть', exact: true });
   await expectFocusRing(close);
-  await expect.poll(() => dialog.evaluate((element) => {
-    const { top, right, bottom, left } = element.getBoundingClientRect();
-    return top >= -0.5 && left >= -0.5 && bottom <= innerHeight + 0.5 && right <= innerWidth + 0.5;
-  }), { message: `${name} fits inside the viewport after opening` }).toBe(true);
+  await expect
+    .poll(
+      () =>
+        dialog.evaluate((element) => {
+          const { top, right, bottom, left } = element.getBoundingClientRect();
+
+          return top >= -0.5 && left >= -0.5 && bottom <= innerHeight + 0.5 && right <= innerWidth + 0.5;
+        }),
+      { message: `${name} fits inside the viewport after opening` },
+    )
+    .toBe(true);
+
   return { dialog, trigger, close };
 }
 
@@ -191,15 +231,23 @@ for (const width of [320, 375, 768, 1280]) {
           await expect(preview.locator('.home__preview-heading')).toHaveText('alpine:latest');
           await expect(preview.getByText(/ПРИМЕР ОТЧЁТА/)).toBeVisible();
           const stages = preview.getByRole('list', { name: 'Демонстрационный отчёт alpine:latest' });
-          await expect(stages.getByRole('listitem')).toHaveText([/Образ.*По тегу/, /Пакеты.*Сбой/, /Уязвимости.*Сбой/, /Секреты/]);
+          await expect(stages.getByRole('listitem')).toHaveText([
+            /Образ.*По тегу/,
+            /Пакеты.*Сбой/,
+            /Уязвимости.*Сбой/,
+            /Секреты/,
+          ]);
           await expect(preview.getByRole('button').or(preview.getByRole('link'))).toHaveCount(0);
           const tilt = await preview.evaluate((element) => {
             const transform = getComputedStyle(element).transform;
             const { a, b } = new DOMMatrixReadOnly(transform === 'none' ? undefined : transform);
+
             return (Math.atan2(b, a) * 180) / Math.PI;
           });
           expect(tilt, 'restored illustration tilt').toBeCloseTo(3);
-          expect(await preview.evaluate((element) => element.getAnimations().length), 'no hero float').toBe(0);
+          expect(await preview.evaluate((element) => element.getAnimations().length), 'no hero float').toBe(
+            0,
+          );
           expect(
             await page.locator('.home__outro-sun').evaluate((element) => element.getAnimations().length),
             'no continuous rotation behind the final call to action',
@@ -224,6 +272,7 @@ for (const width of [320, 375, 768, 1280]) {
               range.selectNodeContents(element);
               const { left, right } = range.getBoundingClientRect();
               const { top, bottom } = element.getBoundingClientRect();
+
               return { left, right, top, bottom };
             }),
           );
@@ -231,7 +280,10 @@ for (const width of [320, 375, 768, 1280]) {
           for (const [i, line] of lines.entries()) {
             expect(line.left).toBeGreaterThanOrEqual(0);
             expect(line.right).toBeLessThanOrEqual(width);
-            if (i > 0) expect(line.top).toBeGreaterThanOrEqual(lines[i - 1].bottom - 1);
+
+            if (i > 0) {
+              expect(line.top).toBeGreaterThanOrEqual(lines[i - 1].bottom - 1);
+            }
           }
 
           await expect(page.getByText('Поддерживаемые образы', { exact: true })).toHaveCount(0);
@@ -255,7 +307,9 @@ for (const width of [320, 375, 768, 1280]) {
           const coverage = tabs.getByRole('tab', { name: 'Покрытие', exact: true });
           await expect(coverage).toBeFocused();
           await expect(coverage).toHaveAttribute('aria-selected', 'true');
-          await expect(panel).toContainText('Если база уязвимостей недоступна, поиск секретов всё равно может завершиться.');
+          await expect(panel).toContainText(
+            'Если база уязвимостей недоступна, поиск секретов всё равно может завершиться.',
+          );
           await expect(panel).toHaveAccessibleDescription('Схема: пробелы проверки');
           await expect(panel).toHaveCSS('transition-duration', '0s');
           await expect(panel).toHaveCSS('opacity', '1');
@@ -263,14 +317,19 @@ for (const width of [320, 375, 768, 1280]) {
           const diagram = page.locator('.home__explore-diagram');
           await expect(diagram).toHaveAttribute('aria-hidden', 'true');
           await expect(diagram).toHaveAttribute('data-mode', 'coverage');
-          await expect(diagram.locator('.layer-model__plate--runtime')).toHaveCSS('transition-property', 'none');
+          await expect(diagram.locator('.layer-model__plate--runtime')).toHaveCSS(
+            'transition-property',
+            'none',
+          );
           await expect(diagram.locator('a, button, [tabindex="0"]')).toHaveCount(0);
           await expect(page.locator('canvas')).toHaveCount(0);
           await expectNoOverflow(page, width);
+
           if (motion === 'reduce') {
             await expectStill(diagram);
             await page.screenshot({ path: testInfo.outputPath('landing.png'), fullPage: true });
           }
+
           // This local visual override tests independence of the navigation, not motion or layout.
           await page.addStyleTag({
             content: '.home__visual, .home__explore-diagram { display: none !important; }',
@@ -278,11 +337,13 @@ for (const width of [320, 375, 768, 1280]) {
           await startScan.focus();
           await page.keyboard.press('Tab');
           const github = hero.getByRole('link', { name: 'Проверить код на GitHub' });
+
           if (await github.count()) {
             await expectFocusRing(github);
             await expect(github).toHaveAttribute('href', '/scans/github');
             await page.keyboard.press('Tab');
           }
+
           await expectFocusRing(demo);
           await page.keyboard.press('Enter');
           await expect(page).toHaveURL(demoReportPath);
@@ -308,6 +369,16 @@ for (const width of [320, 375, 768, 1280]) {
           await expectFocusRing(listLink);
           await page.keyboard.press('Tab');
           await expectFocusRing(createLink);
+          const ringTop = await createLink.evaluate((element) => {
+            const style = getComputedStyle(element);
+
+            return (
+              element.getBoundingClientRect().top -
+              parseFloat(style.outlineOffset) -
+              parseFloat(style.outlineWidth)
+            );
+          });
+          expect(ringTop).toBeGreaterThanOrEqual(0);
 
           const records = page.getByRole('link', { name: /^(?:Открыть отчёт|Ход проверки):/ });
           const partialRow = records.filter({ hasText: 'partial-demo' });
@@ -326,10 +397,12 @@ for (const width of [320, 375, 768, 1280]) {
           await page.keyboard.press('Tab');
           await expect(nextRow).toBeFocused();
           await expectNoOverflow(page, width);
+
           if (motion === 'reduce') {
             await expectStill(page.getByRole('main'));
             await page.screenshot({ path: testInfo.outputPath('history.png'), fullPage: true });
           }
+
           await partialRow.focus();
           await page.keyboard.press('Enter');
           await expect(page).toHaveURL(demoReportPath);
@@ -340,6 +413,9 @@ for (const width of [320, 375, 768, 1280]) {
           ).toHaveText('Отчёт');
 
           await createLink.focus();
+          await page.keyboard.press('Tab');
+          await expectFocusRing(page.locator('.scan-shell__header .theme-toggle'));
+          await page.keyboard.press('Shift+Tab');
           await page.keyboard.press('Enter');
           await expect(page).toHaveURL('/demo/scans/new');
           await expect(page.getByRole('heading', { name: 'Новая проверка', level: 1 })).toBeVisible();
@@ -352,14 +428,19 @@ for (const width of [320, 375, 768, 1280]) {
           await expect(search).toBeVisible();
           await expect(search).toBeDisabled();
           await expect(search).toHaveAccessibleDescription('');
-          await expect(search).toHaveAttribute('placeholder', 'nginx или owner/name');
+          await expect(search).toHaveAttribute('placeholder', 'nginx или nginx:alpine');
           const { leftGap, rightGap } = await search.evaluate((input) => {
             const [icon, chevron] = input.parentElement?.querySelectorAll(':scope > svg') ?? [];
-            if (!icon || !chevron) throw new Error('Missing Docker Hub search icons');
+
+            if (!icon || !chevron) {
+              throw new Error('Missing Docker Hub search icons');
+            }
+
             const { left, right } = input.getBoundingClientRect();
             const style = getComputedStyle(input);
             const contentLeft = left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
             const contentRight = right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+
             return {
               leftGap: contentLeft - icon.getBoundingClientRect().right,
               rightGap: chevron.getBoundingClientRect().left - contentRight,
@@ -377,10 +458,12 @@ for (const width of [320, 375, 768, 1280]) {
           await expect(submit(page)).toBeDisabled();
 
           const manual = form.getByText('Указать адрес вручную', { exact: true });
+
           if (motion === 'reduce') {
             await expect(manual).toHaveCSS('transition-duration', '0s');
             await expect(checks.locator('.scan-checks__icon').first()).toHaveCSS('transition-duration', '0s');
           }
+
           await manual.focus();
           await expectFocusRing(manual);
           await page.keyboard.press('Enter');
@@ -394,14 +477,20 @@ for (const width of [320, 375, 768, 1280]) {
           await expectFocusRing(form.getByRole('button', { name: 'Использовать адрес' }));
           await page.keyboard.press('Enter');
           const confirmation = form.getByRole('region', { name: '3 Подтверждение' });
-          await expect(confirmation.getByRole('definition').filter({ hasText: 'library/nginx:1.24' })).toHaveCount(1);
-          const confirm = confirmation.getByRole('checkbox', { name: 'Подтверждаю выбранный образ и проверки' });
-          await expect(confirm).toHaveAccessibleDescription(/library\/nginx:1\.24.*Поиск секретов/);
-          await confirm.focus();
-          await page.keyboard.press('Space');
-          await expect(confirm).toBeChecked();
+          await expect(
+            confirmation.getByRole('definition').filter({ hasText: 'library/nginx:1.24' }),
+          ).toHaveCount(1);
+          await expect(
+            confirmation.getByRole('definition').filter({ hasText: 'Поиск секретов' }),
+          ).toHaveCount(1);
+          await expect(confirmation.getByRole('checkbox')).toHaveCount(0);
           await expect(submit(page)).toBeDisabled();
           const limits = page.getByRole('button', { name: 'Ограничения проверки' });
+          const accountForm = confirmation.getByRole('link', { name: 'Открыть форму в аккаунте' });
+          await confirmation.getByRole('heading').focus();
+          await page.keyboard.press('Tab');
+          await expectFocusRing(accountForm);
+          await expect(accountForm).toHaveAttribute('href', '/scans/new');
           await page.keyboard.press('Tab');
           await expect(limits.and(page.locator(':focus-visible'))).toBeFocused();
           // Keep this soft so a missing ring does not mask the dialog and launch-guard checks.
@@ -410,17 +499,18 @@ for (const width of [320, 375, 768, 1280]) {
             .toHaveCSS('outline-style', 'solid');
           const { dialog, trigger, close } = await openInfoDialog(page, 'Ограничения проверки');
           await expect(dialog).toHaveAttribute('data-presentation', 'sheet');
-          await expect(dialog.getByText(/публичные образы Docker Hub для Linux \(amd64\)/)).toBeVisible();
-          await expect(dialog.getByText(/Работающий контейнер и сервер вне проверки/)).toBeVisible();
-          await expect(
-            dialog.getByText(/Перед передачей данных внешнему провайдеру запросим согласие/),
-          ).toBeVisible();
+          await expect(dialog).toContainText(/неточн|неполн|не гарантиру/);
+          const agreement = dialog.locator('a[href="/agreement#scans"]');
+          await expect(agreement).toBeVisible();
           await page.keyboard.press('Tab');
           await expectFocusRing(dialog.getByRole('region', { name: 'Содержимое панели' }));
+          await page.keyboard.press('Tab');
+          await expect(agreement).toBeFocused();
           await page.keyboard.press('Tab');
           await expect(close).toBeFocused();
           await dismissInfoDialog(page, dialog, trigger);
           await expectNoOverflow(page, width);
+
           if (motion === 'reduce') {
             await expectStill(page.getByRole('main'));
             await page.screenshot({ path: testInfo.outputPath('create.png'), fullPage: true });
@@ -440,7 +530,7 @@ for (const width of [320, 375, 768, 1280]) {
           ).toHaveText('1 находка');
           await expect(
             overview.getByText('Уязвимости пакетов', { exact: true }).locator('..').getByRole('definition'),
-          ).toHaveText('Не удалось проверить');
+          ).toHaveText('Не удалось проверить · Сканер недоступен (SCAN_UNAVAILABLE)');
           await expect(page.getByRole('progressbar')).toHaveCount(0);
           await expect(page.getByRole('main')).not.toContainText('100%');
           await expect(page.getByRole('button', { name: 'Отменить скан' })).toHaveCount(0);
@@ -506,12 +596,14 @@ for (const width of [320, 375, 768, 1280]) {
 
           const coverage = page.getByRole('complementary', { name: 'Границы отчёта' });
           const outcomes = coverage.getByText('Исходы и ограничения проверок', { exact: true });
-          const scanFailure = coverage.getByText('Сканер недоступен', { exact: true });
+          const scanFailure = coverage.getByText('Сканер недоступен (SCAN_UNAVAILABLE).', { exact: true });
           await expect(scanFailure).toBeVisible();
           // Let the native toggle event synchronize the controlled disclosure before testing its anchor.
           await outcomes.locator('..').evaluate((element) => {
             element.addEventListener('toggle', () => {
-              if (!element.hasAttribute('open')) element.setAttribute('data-test-closed', '');
+              if (!element.hasAttribute('open')) {
+                element.setAttribute('data-test-closed', '');
+              }
             });
           });
           await outcomes.focus();
@@ -542,7 +634,7 @@ for (const width of [320, 375, 768, 1280]) {
           await page.keyboard.press('Enter');
           await expect(progress).toContainText('Итог скана: Частичный результат');
           await expect(progress).toContainText('Завершено с неполными результатами');
-          await expect(progress).toContainText('Получены результаты: 3 из 3. Выполнено проверок: 1.');
+          await expect(progress).toContainText('Получены исходы: 3 из 3. Успешно: 1.');
           await expect(progress.getByRole('progressbar')).toHaveCount(0);
           await expect(progress).not.toContainText('100%');
           await expect(progressDisclosure).toBeFocused();
@@ -563,6 +655,7 @@ for (const width of [320, 375, 768, 1280]) {
           await expectFocusRing(trigger);
           await expect(stage).toHaveCount(0);
           await expectNoOverflow(page, width);
+
           if (motion === 'reduce') {
             await expectStill(page.getByRole('main'));
             await page.screenshot({ path: testInfo.outputPath('report.png'), fullPage: true });
@@ -608,7 +701,9 @@ for (const width of [320, 375, 768, 1280, 1440]) {
         await expectNoOverflow(page, width);
       }
 
-      const toast = page.locator('[data-sonner-toast]').getByText('Не удалось проверить сессию', { exact: true });
+      const toast = page
+        .locator('[data-sonner-toast]')
+        .getByText('Не удалось проверить сессию', { exact: true });
       await expect(toast).toBeVisible();
       await expect(page).toHaveURL('/scans');
       await expectPrivateContentHidden();
@@ -619,7 +714,10 @@ for (const width of [320, 375, 768, 1280, 1440]) {
       await page.clock.fastForward(30_500);
 
       for (const path of ['/scans', '/scans/new', '/scans/00000000-0000-4000-8000-000000000038']) {
-        if (path !== '/scans') await page.goto(path);
+        if (path !== '/scans') {
+          await page.goto(path);
+        }
+
         await expect(page).toHaveURL('/login');
         await expect(page).toHaveTitle('Вход — OCI / VISION');
         const heading = main.getByRole('heading', { name: 'Вход', exact: true, level: 1 });
@@ -649,12 +747,19 @@ function scrollLanding(page: Page, top: number) {
 function chapterScrollTop(track: Locator, progress: number) {
   return track.evaluate((element, ratio) => {
     const stage = element.firstElementChild;
-    if (!(stage instanceof HTMLElement)) throw new Error('Missing chapter stage');
+
+    if (!(stage instanceof HTMLElement)) {
+      throw new Error('Missing chapter stage');
+    }
+
     const { top, height } = element.getBoundingClientRect();
+
     if (element.hasAttribute('data-chapters-pinned')) {
       const inset = Number.parseFloat(getComputedStyle(stage).insetBlockStart);
+
       return scrollY + top - inset + ratio * (element.clientHeight - stage.offsetHeight);
     }
+
     return scrollY + top - innerHeight * 0.86 + ratio * (height + innerHeight * 0.32);
   }, progress);
 }
@@ -663,9 +768,14 @@ function chapterScrollTop(track: Locator, progress: number) {
 function artworkOffset(frame: Locator, selector: string) {
   return frame.evaluate((element, selector) => {
     const artwork = element.querySelector(selector);
-    if (!artwork) throw new Error(`Missing artwork: ${selector}`);
+
+    if (!artwork) {
+      throw new Error(`Missing artwork: ${selector}`);
+    }
+
     const { left, top } = artwork.getBoundingClientRect();
     const bounds = element.getBoundingClientRect();
+
     return { x: left - bounds.left, y: top - bounds.top };
   }, selector);
 }
@@ -677,6 +787,7 @@ async function beamOffsetY(page: Page) {
 function transformOffset(artwork: Locator, axis: 'm41' | 'm42') {
   return artwork.evaluate((element, axis) => {
     const transform = getComputedStyle(element).transform;
+
     return transform === 'none' ? 0 : new DOMMatrixReadOnly(transform)[axis];
   }, axis);
 }
@@ -684,6 +795,7 @@ function transformOffset(artwork: Locator, axis: 'm41' | 'm42') {
 function ribbonEntryPosition(band: Locator, progress: number) {
   return band.evaluate((element, progress) => {
     const { top, height } = element.getBoundingClientRect();
+
     return window.scrollY + top - document.documentElement.clientHeight + height * progress;
   }, progress);
 }
@@ -694,7 +806,6 @@ async function bringRibbonIntoView(ticker: Locator) {
   );
   await scrollLanding(ticker.page(), top);
 }
-
 
 for (const width of [320, 1280]) {
   test.describe(`${width}px landing motion`, () => {
@@ -711,7 +822,9 @@ for (const width of [320, 1280]) {
       });
     });
 
-    test('landing: visibly follows scroll without native timelines and holds still at idle', async ({ page }, testInfo) => {
+    test('landing: visibly follows scroll without native timelines and holds still at idle', async ({
+      page,
+    }, testInfo) => {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.goto('/');
       expect(await page.evaluate(() => 'ScrollTimeline' in window || 'ViewTimeline' in window)).toBe(false);
@@ -734,9 +847,13 @@ for (const width of [320, 1280]) {
       await expect(page.locator('.home__visual-intro')).toHaveCSS('opacity', '1');
       await page.screenshot({ path: testInfo.outputPath('hero-first-viewport.png') });
       await scrollLanding(page, 24);
-      await expect.poll(beamY, { message: 'the wide scan starts on the first small scroll' }).toBeGreaterThan(startY + 35);
+      await expect
+        .poll(beamY, { message: 'the wide scan starts on the first small scroll' })
+        .toBeGreaterThan(startY + 35);
       await scrollLanding(page, 100);
-      await expect.poll(beamY, { message: 'visible first scroll advances the wide scan' }).toBeGreaterThan(startY + 150);
+      await expect
+        .poll(beamY, { message: 'visible first scroll advances the wide scan' })
+        .toBeGreaterThan(startY + 150);
       await expect(beam).toBeInViewport({ ratio: 0.9 });
       const midY = await beamY();
       await page.screenshot({ path: testInfo.outputPath('hero-first-scroll.png') });
@@ -746,7 +863,9 @@ for (const width of [320, 1280]) {
       await page.waitForTimeout(300);
       expect(await beamY(), 'hero scan does not drift at a fixed scroll position').toBeCloseTo(forwardY, 1);
       await scrollLanding(page, 100);
-      await expect.poll(beamY, { message: 'reverse scroll retraces the same scan position' }).toBeCloseTo(midY, 1);
+      await expect
+        .poll(beamY, { message: 'reverse scroll retraces the same scan position' })
+        .toBeCloseTo(midY, 1);
       await scrollLanding(page, 0);
       await expect.poll(beamY).toBeCloseTo(startY, 1);
 
@@ -759,7 +878,9 @@ for (const width of [320, 1280]) {
       await expect(visual.locator('.home__preview')).toBeInViewport({ ratio: 0.12 });
       const initialPreviewY = await previewY();
       await scrollLanding(page, previewEntry + 230);
-      await expect.poll(previewY, { message: 'the illustration moves relative to the page' }).toBeLessThan(initialPreviewY - 24);
+      await expect
+        .poll(previewY, { message: 'the illustration moves relative to the page' })
+        .toBeLessThan(initialPreviewY - 24);
       await scrollLanding(page, previewEntry);
       await expect.poll(previewY).toBeCloseTo(initialPreviewY, 1);
 
@@ -775,15 +896,20 @@ for (const width of [320, 1280]) {
       const alternate = ticker.getByText(/СОСТАВ ОБРАЗА/).nth(1);
       await expect.poll(rowY).toBeLessThan(midRowY - 8);
       const forwardRowY = await rowY();
-      await expect.poll(horizontalX, { message: 'the visible ribbon travels horizontally at fixed scroll' }).toBeLessThan(-24);
+      await expect
+        .poll(horizontalX, { message: 'the visible ribbon travels horizontally at fixed scroll' })
+        .toBeLessThan(-24);
       const activeX = await horizontalX();
       await expect.poll(horizontalX).toBeLessThan(activeX - 24);
       const timing = await item.evaluate((element) => {
         const timing = element.getAnimations()[0]?.effect?.getTiming();
+
         return { iterations: timing?.iterations, duration: timing?.duration };
       });
       expect(timing).toEqual({ iterations: 1, duration: 4900 });
-      await expect.poll(() => item.evaluate((element) => element.getAnimations()[0]?.playState), { timeout: 6500 }).toBe('finished');
+      await expect
+        .poll(() => item.evaluate((element) => element.getAnimations()[0]?.playState), { timeout: 6500 })
+        .toBe('finished');
       await expect(alternate).toBeInViewport();
       const finalX = await horizontalX();
       await page.waitForTimeout(250);
@@ -804,15 +930,20 @@ for (const width of [320, 1280]) {
       await expectNoOverflow(page, width);
     });
 
-    test('landing: scans the preview, separates layers, shifts the diagram, and aligns the closing lens', async ({ page }) => {
+    test('landing: scans the preview, separates layers, shifts the diagram, and aligns the closing lens', async ({
+      page,
+    }) => {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.goto('/');
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const stack = page.locator('.home__stack-frame');
       const sweep = page.locator('.home__stack-sweep');
-      const scrollAt = (element: Locator, fraction: number) => element.evaluate((node, part) =>
-        Math.max(0, Math.round(window.scrollY + node.getBoundingClientRect().top - innerHeight * part)), fraction,
-      );
+      const scrollAt = (element: Locator, fraction: number) =>
+        element.evaluate(
+          (node, part) =>
+            Math.max(0, Math.round(window.scrollY + node.getBoundingClientRect().top - innerHeight * part)),
+          fraction,
+        );
       const stackStart = await scrollAt(stack, 0.82);
       await scrollLanding(page, stackStart);
       const startSweep = await transformOffset(sweep, 'm42');
@@ -828,9 +959,18 @@ for (const width of [320, 1280]) {
         const art = page.locator(selector);
         await art.scrollIntoViewIfNeeded();
         await expect(art).toHaveAttribute('data-art-revealed', 'true');
-        const states = () => art.evaluate((node, name) => node.getAnimations({ subtree: true })
-          .filter((effect): effect is CSSAnimation => effect instanceof CSSAnimation && effect.animationName === name)
-          .map((effect) => effect.playState), animation);
+        const states = () =>
+          art.evaluate(
+            (node, name) =>
+              node
+                .getAnimations({ subtree: true })
+                .filter(
+                  (effect): effect is CSSAnimation =>
+                    effect instanceof CSSAnimation && effect.animationName === name,
+                )
+                .map((effect) => effect.playState),
+            animation,
+          );
         await expect.poll(async () => (await states()).includes('finished')).toBe(true);
       }
 
@@ -838,14 +978,20 @@ for (const width of [320, 1280]) {
       const runtime = diagram.locator('.layer-model__plate--runtime');
       const secrets = page.getByRole('tab', { name: 'Секреты' });
       const originX = await transformOffset(runtime, 'm41');
-      if (width === 320) await secrets.tap();
-      else await secrets.click();
+
+      if (width === 320) {
+        await secrets.tap();
+      } else {
+        await secrets.click();
+      }
+
       await expect(diagram).toHaveAttribute('data-mode', 'secrets');
       await expect.poll(() => transformOffset(runtime, 'm41')).toBeGreaterThan(originX + 25);
       await expect(diagram.locator('.layer-model__candidate')).toHaveCSS('opacity', '1');
 
       const report = page.locator('.home__report-list');
       const exposure = page.locator('.home__report-exposure-track');
+
       if (await page.locator('.home__hero a[href="/scans/github"]').count()) {
         const reportStart = await scrollAt(report, 0.82);
         await scrollLanding(page, reportStart);
@@ -856,10 +1002,12 @@ for (const width of [320, 1280]) {
 
       const outro = page.locator('.home__outro');
       const lens = page.locator('.home__lens-aperture-track');
-      const lensAngle = () => lens.evaluate((node) => {
-        const { a, b } = new DOMMatrixReadOnly(getComputedStyle(node).transform);
-        return Math.atan2(b, a) * 180 / Math.PI;
-      });
+      const lensAngle = () =>
+        lens.evaluate((node) => {
+          const { a, b } = new DOMMatrixReadOnly(getComputedStyle(node).transform);
+
+          return (Math.atan2(b, a) * 180) / Math.PI;
+        });
       const lensStart = await scrollAt(outro, 0.98);
       await scrollLanding(page, lensStart);
       await expect.poll(lensAngle).toBeCloseTo(-30, 0);
@@ -870,7 +1018,39 @@ for (const width of [320, 1280]) {
       await expectNoOverflow(page, width);
     });
 
-    test('landing: vertical scroll advances each chapter scene only once and keeps manual controls', async ({ page }) => {
+    test('landing: the first scroll through the explorer respects a manual tab choice', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.goto('/');
+      const track = page.locator('.home__explore .home__chapter-track');
+      await expect(track).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await scrollLanding(page, await chapterScrollTop(track, 0.11));
+      const coverage = track.getByRole('tab', { name: 'Покрытие' });
+      await coverage.click();
+      await coverage.blur();
+      await scrollLanding(page, await chapterScrollTop(track, 0.48));
+      await expect(coverage).toHaveAttribute('aria-selected', 'true');
+      await expect(track.getByRole('tabpanel')).toHaveAccessibleDescription('Схема: пробелы проверки');
+    });
+
+    test('landing: closing the previous FAQ answer keeps the next question in view', async ({ page }) => {
+      await page.goto('/');
+      const items = page.locator('#faq details');
+      await items.first().locator('summary').click();
+      const next = items.nth(1);
+      await scrollLanding(
+        page,
+        await next.evaluate((element) => scrollY + element.getBoundingClientRect().top - 24),
+      );
+      await next.locator('summary').click();
+      await expect(items.first()).not.toHaveAttribute('open', '');
+      await expect(next.locator('p')).toBeVisible();
+      await expect(next).toBeInViewport({ ratio: 0.99 });
+    });
+
+    test('landing: vertical scroll advances each chapter scene only once and keeps manual controls', async ({
+      page,
+    }) => {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.goto('/');
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -879,12 +1059,19 @@ for (const width of [320, 1280]) {
       const selected = explorer.getByRole('tab', { selected: true });
       const panel = explorer.getByRole('tabpanel');
       const status = runbook.getByRole('status');
+
       // The longer secrets explanation needs normal flow on short phones.
-      if (width === 320) await expect(explorer).not.toHaveAttribute('data-chapters-pinned');
-      else await expect(explorer).toHaveAttribute('data-chapters-pinned', '');
+      if (width === 320) {
+        await expect(explorer).not.toHaveAttribute('data-chapters-pinned');
+      } else {
+        await expect(explorer).toHaveAttribute('data-chapters-pinned', '');
+      }
+
       await expect(runbook).toHaveAttribute('data-chapters-pinned', '');
-      const to = async (track: Locator, ratio: number) => scrollLanding(page, await chapterScrollTop(track, ratio));
-      const stageTop = (track: Locator) => track.locator('.home__chapter-stage').evaluate((stage) => stage.getBoundingClientRect().top);
+      const to = async (track: Locator, ratio: number) =>
+        scrollLanding(page, await chapterScrollTop(track, ratio));
+      const stageTop = (track: Locator) =>
+        track.locator('.home__chapter-stage').evaluate((stage) => stage.getBoundingClientRect().top);
 
       await to(explorer, 0.11);
       await expect(selected).toHaveText(/Образ/);
@@ -898,14 +1085,30 @@ for (const width of [320, 1280]) {
       await expect(selected).toHaveText(/Секреты/);
       await to(explorer, 0.82);
       await expect(selected).toHaveText(/Покрытие/);
-      await expect(panel).toContainText('Если база уязвимостей недоступна, поиск секретов всё равно может завершиться.');
-      if (width === 320) expect(await stageTop(explorer)).toBeLessThan(pinnedTop);
-      else expect(await stageTop(explorer)).toBeCloseTo(pinnedTop, 0);
+      await expect(panel).toContainText(
+        'Если база уязвимостей недоступна, поиск секретов всё равно может завершиться.',
+      );
+
+      if (width === 320) {
+        expect(await stageTop(explorer)).toBeLessThan(pinnedTop);
+      } else {
+        expect(await stageTop(explorer)).toBeCloseTo(pinnedTop, 0);
+      }
+
       await to(explorer, 0.48);
       await expect(selected).toHaveText(/Покрытие/);
-      await expect(explorer.locator('.home__explore-tabs')).toHaveAttribute('data-chapter-direction', 'forward');
+      await expect(explorer.locator('.home__explore-tabs')).toHaveAttribute(
+        'data-chapter-direction',
+        'forward',
+      );
 
-      for (const [ratio, step] of [[0.10, 1], [0.47, 2], [0.82, 3], [0.47, 3], [0.10, 3]]) {
+      for (const [ratio, step] of [
+        [0.1, 1],
+        [0.47, 2],
+        [0.82, 3],
+        [0.47, 3],
+        [0.1, 3],
+      ]) {
         await to(runbook, ratio);
         await expect(status).toContainText(`Шаг ${step} из 3`);
       }
@@ -923,7 +1126,7 @@ for (const width of [320, 1280]) {
       await to(explorer, 0.82);
       await expect(selected).toHaveText(/Секреты/);
 
-      await to(runbook, 0.10);
+      await to(runbook, 0.1);
       await expect(status).toContainText('Шаг 3 из 3');
       const previous = runbook.getByRole('button', { name: 'Предыдущий шаг' });
       await previous.click();
@@ -940,12 +1143,19 @@ for (const width of [320, 1280]) {
       await expectNoOverflow(page, width);
     });
 
-    test('landing: typography reveals section titles once and stays readable under reduced motion', async ({ page }) => {
+    test('landing: typography reveals section titles once and stays readable under reduced motion', async ({
+      page,
+    }) => {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.addInitScript(() => {
         document.addEventListener('animationstart', (event) => {
-          if (!(event.target instanceof Element) || !event.animationName.startsWith('home-text-')) return;
-          event.target.closest('.home__text-reveal')?.setAttribute('data-observed-text-animation', event.animationName);
+          if (!(event.target instanceof Element) || !event.animationName.startsWith('home-text-')) {
+            return;
+          }
+
+          event.target
+            .closest('.home__text-reveal')
+            ?.setAttribute('data-observed-text-animation', event.animationName);
         });
       });
       await page.goto('/');
@@ -1005,7 +1215,11 @@ for (const width of [320, 1280]) {
       if (width === 320) {
         await rail.scrollIntoViewIfNeeded();
         const box = await rail.boundingBox();
-        if (!box) throw new Error('The manual swipe rail is not rendered');
+
+        if (!box) {
+          throw new Error('The manual swipe rail is not rendered');
+        }
+
         const cdp = await page.context().newCDPSession(page);
         try {
           await cdp.send('Input.synthesizeScrollGesture', {
@@ -1055,7 +1269,9 @@ for (const width of [320, 1280]) {
       await expectNoOverflow(page, width);
     });
 
-    test('landing: hover responds to the mouse without adding motion on touch or in reduced motion', async ({ page }) => {
+    test('landing: hover responds to the mouse without adding motion on touch or in reduced motion', async ({
+      page,
+    }) => {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.goto('/');
       const card = page.locator('.home__magic-card');
@@ -1072,6 +1288,7 @@ for (const width of [320, 1280]) {
         await expect(beam).toBeHidden();
         await expect(iris).toHaveCSS('transform', 'none');
         await expectNoOverflow(page, width);
+
         return;
       }
 
@@ -1082,19 +1299,23 @@ for (const width of [320, 1280]) {
       await expect.poll(() => transformOffset(layer, 'm42')).toBeLessThan(startLayer - 8);
       const violet = page.locator('.home__feature--violet');
       const radar = violet.locator('.home__feature-art--rings i');
-      const radarAngle = () => radar.evaluate((node) => {
-        const { a, b } = new DOMMatrixReadOnly(getComputedStyle(node).transform);
-        return Math.atan2(b, a) * 180 / Math.PI;
-      });
+      const radarAngle = () =>
+        radar.evaluate((node) => {
+          const { a, b } = new DOMMatrixReadOnly(getComputedStyle(node).transform);
+
+          return (Math.atan2(b, a) * 180) / Math.PI;
+        });
       await expect.poll(radarAngle).toBeCloseTo(0, 0);
       await violet.hover();
       await expect.poll(radarAngle).toBeCloseTo(24, 0);
       await expect.poll(() => transformOffset(layer, 'm42')).toBeCloseTo(startLayer, 0);
 
-      const lightX = () => light.evaluate((node) => {
-        const x = getComputedStyle(node).backgroundImage.match(/at (-?\d+(?:\.\d+)?)px/)?.[1];
-        return Number(x);
-      });
+      const lightX = () =>
+        light.evaluate((node) => {
+          const x = getComputedStyle(node).backgroundImage.match(/at (-?\d+(?:\.\d+)?)px/)?.[1];
+
+          return Number(x);
+        });
       await card.hover({ position: { x: 70, y: 100 } });
       await expect(light).toHaveCSS('opacity', '1');
       await expect.poll(lightX).toBeGreaterThan(60);
@@ -1120,7 +1341,9 @@ for (const width of [320, 1280]) {
       await expectStill(lens);
     });
 
-    test('landing: reduced motion is static on load and updates live in both directions', async ({ page }) => {
+    test('landing: reduced motion is static on load and updates live in both directions', async ({
+      page,
+    }) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto('/');
       const beam = page.locator('.home__hero-beam');
@@ -1129,7 +1352,9 @@ for (const width of [320, 1280]) {
       const alternate = ticker.getByText(/СОСТАВ ОБРАЗА/).first();
       const preview = page.locator('.home__visual-shift');
       const art = page.locator('.home__feature-art--layers');
-      const extraMotion = page.locator('.home__stack-sweep, .home__report-exposure-track, .home__lens-aperture-track');
+      const extraMotion = page.locator(
+        '.home__stack-sweep, .home__report-exposure-track, .home__lens-aperture-track',
+      );
       await expect(beam).toHaveCount(0);
       await expect(extraMotion).toHaveCount(0);
       await expect(page.locator('.home__lens-aperture')).toBeAttached();
@@ -1202,12 +1427,14 @@ for (const motion of ['reduce', 'no-preference'] as const) {
     await expect(row).toHaveCSS('transform', 'none');
     await expect(arrow).toHaveCSS('transform', 'none');
     await row.hover();
+
     if (motion === 'reduce') {
       await expect(arrow).toHaveCSS('transition-duration', '0s');
       await expect(arrow).toHaveCSS('transform', 'none');
     } else {
       await expect(arrow).not.toHaveCSS('transform', 'none');
     }
+
     await expect(row).toHaveCSS('transform', 'none');
     await expectFocusRing(row);
   });
@@ -1219,10 +1446,13 @@ test('landing: GitHub checks expand from the keyboard and link to commit scannin
   await page.goto('/');
   await expect(page.locator('.home__hero')).toBeVisible();
   const guide = page.getByRole('region', { name: /Проверка до сборки/i });
+
   if (!(await page.locator('.home__hero a[href="/scans/github"]').count())) {
     await expect(guide).toHaveCount(0);
+
     return;
   }
+
   const rights = guide.getByRole('button', { name: /Права контейнера/ });
   const packages = guide.getByRole('button', { name: /Уязвимые зависимости/ });
   await expect(rights).toHaveAttribute('aria-expanded', 'true');
@@ -1235,21 +1465,28 @@ test('landing: GitHub checks expand from the keyboard and link to commit scannin
   await expect(guide.getByText(/версии JavaScript-пакетов/)).toBeVisible();
   await expectNoOverflow(page, 320);
   await expectStill(guide);
-  await expect(guide.getByRole('link', { name: 'Проверить репозиторий' })).toHaveAttribute('href', '/scans/github');
+  await expect(guide.getByRole('link', { name: 'Проверить репозиторий' })).toHaveAttribute(
+    'href',
+    '/scans/github',
+  );
 });
 
 for (const width of [320, 1280]) {
-  test(`scan limits sheet is anchored and scrolls without moving the page at ${width}px`, async ({ page }) => {
+  test(`scan limits sheet is anchored and scrolls without moving the page at ${width}px`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 360 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/demo/scans/new');
     const { dialog, trigger, close } = await openInfoDialog(page, 'Ограничения проверки');
     const placement = await dialog.evaluate((element) => {
       const { left, right, top, bottom } = element.getBoundingClientRect();
+
       return { left, top, rightGap: innerWidth - right, bottomGap: innerHeight - bottom };
     });
     expect(placement.rightGap).toBeCloseTo(0);
     expect(placement.bottomGap).toBeCloseTo(0);
+
     if (width === 320) {
       expect(placement.left).toBeCloseTo(0);
       expect(placement.top).toBeGreaterThanOrEqual(16);
@@ -1257,10 +1494,12 @@ for (const width of [320, 1280]) {
       expect(placement.top).toBeCloseTo(0);
       expect(placement.left).toBeGreaterThan(0);
     }
+
     await page.keyboard.press('Tab');
     const body = dialog.getByRole('region', { name: 'Содержимое панели' });
     await expectFocusRing(body);
     await expectNoOverflow(page, width);
+
     if (width === 320) {
       const outerScroll = await page.evaluate(() => scrollY);
       await page.keyboard.press('PageDown');
@@ -1268,6 +1507,7 @@ for (const width of [320, 1280]) {
       expect(await page.evaluate(() => scrollY)).toBe(outerScroll);
       await expect(close).toBeInViewport();
     }
+
     await dismissInfoDialog(page, dialog, trigger);
   });
 }
@@ -1290,7 +1530,11 @@ test('unknown long internal stage is replaced with readable status in the 320px 
   await page.evaluate(async () => {
     const { demoScans } = await import('/src/shared/api/scans/fixtureScanTransport.ts');
     const running = demoScans.find((scan: { scanId: string }) => scan.scanId === 'running-demo');
-    if (!running) throw new Error('Missing running demo');
+
+    if (!running) {
+      throw new Error('Missing running demo');
+    }
+
     running.stage = 'unbroken-' + 's'.repeat(280);
   });
   await page.getByRole('link', { name: 'К списку', exact: true }).click();
@@ -1310,17 +1554,22 @@ test('a synthetic database failure is distinct from scanner unavailability and z
   await page.evaluate(async () => {
     const { demoScans, fixtureScanTransport } = await import('/src/shared/api/scans/fixtureScanTransport.ts');
     const status = demoScans[0].perCheck?.vuln;
-    if (!status || demoScans[0].scanId !== 'partial-demo')
+
+    if (!status || demoScans[0].scanId !== 'partial-demo') {
       throw new Error('Missing partial demo vulnerability outcome');
+    }
+
     status.errorCode = 'DB_UNAVAILABLE';
     const readVulnerabilityResult = fixtureScanTransport.vuln;
     fixtureScanTransport.vuln = async (id: string) => {
       const result = await readVulnerabilityResult(id);
+
       return result.outcome === 'failed' ? { ...result, errorCode: 'DB_UNAVAILABLE' } : result;
     };
     const read = fixtureScanTransport.results;
     fixtureScanTransport.results = async (id: string) => {
       const report = await read(id);
+
       return {
         ...report,
         coverage: report.coverage.map((check: { check: string; reason?: string }) =>
@@ -1332,10 +1581,12 @@ test('a synthetic database failure is distinct from scanner unavailability and z
   await page.getByRole('link', { name: 'Посмотреть пример отчёта' }).click();
   await expect(page).toHaveURL(demoReportPath);
   const coverage = page.getByRole('complementary', { name: 'Границы отчёта' });
-  await expect(coverage.getByText('База уязвимостей недоступна', { exact: true })).toBeVisible();
-  await expect(coverage.getByText('Сканер недоступен', { exact: true })).toHaveCount(0);
+  await expect(
+    coverage.getByText('База уязвимостей недоступна (DB_UNAVAILABLE).', { exact: true }),
+  ).toBeVisible();
+  await expect(coverage.getByText(/Сканер недоступен/)).toHaveCount(0);
   const overview = page.getByRole('region', { name: 'Итоги проверки' });
   await expect(
     overview.getByText('Уязвимости пакетов', { exact: true }).locator('..').getByRole('definition'),
-  ).toHaveText('Не удалось проверить');
+  ).toHaveText('Не удалось проверить · База уязвимостей недоступна (DB_UNAVAILABLE)');
 });

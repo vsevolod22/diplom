@@ -25,26 +25,38 @@ export function HomeTextReveal({
     const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
     if (revealed) {
-      if (!entering) return;
+      if (!entering) {
+        return;
+      }
+
       if (reducedMotion || preference?.matches !== false) {
         setState('revealed');
+
         return;
       }
 
       // Drop the animation selector after the longest entrance, including its stagger.
       const timeout = window.setTimeout(() => setState('revealed'), 500);
+
       return () => window.clearTimeout(timeout);
     }
 
     const heading = headingRef.current;
-    if (!heading || typeof window.IntersectionObserver !== 'function') return;
+
+    if (!heading || typeof window.IntersectionObserver !== 'function') {
+      return;
+    }
 
     let observing = true;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (!observing) return;
+        if (!observing) {
+          return;
+        }
+
         if (!entries.some((entry) => entry.isIntersecting)) {
           setState('prepared');
+
           return;
         }
 

@@ -73,8 +73,9 @@ it('uses only the actual five route/method pairs with exact CAS and separate cha
     ['chat', 'POST'],
     ['history/decision', 'POST'],
   ]);
-  for (const r of api.requests)
+  for (const r of api.requests) {
     expect(r.init).toMatchObject({ credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
+  }
   expect(Object.keys(JSON.parse(String(api.requests[4].init.body))).sort()).toEqual([
     'epoch',
     'findingIds',
@@ -105,10 +106,11 @@ it('rejects counter arithmetic, paid/changed profile, receipt output >4096 and n
     { freeOnly: false },
     { requestBudgetUsd: 1 },
     { retention: 'no-training' },
-  ])
+  ]) {
     expect(
       chatContextSchema.safeParse({ ...context, disclosure: { ...context.disclosure, ...patch } }).success,
     ).toBe(false);
+  }
   for (const patch of [{ output: 4097 }, { costMicros: 1 }]) {
     const invalid = createChatClient(
       scanSession(),
@@ -140,6 +142,23 @@ it.each([2048, 2049, 4096])(
     expect(validChatText('я'.repeat(1025))).toBe(false);
   },
 );
+it('preserves web addresses as question text on send and history read, but rejects them in replies', async () => {
+  const question = 'Сравни https://example.test/a и www.example.test';
+  const api = chatApi();
+  await createChatClient(scanSession(), api.fetcher).chat(context, question, turnId, signal());
+  expect(JSON.parse(String(api.requests[0].init.body)).question).toBe(question);
+  const turn = {
+    id: turnId,
+    mutationId: turnId,
+    state: 'completed',
+    report: binding,
+    createdAt: 0,
+    question,
+    reply,
+  };
+  expect(chatHistorySchema.parse({ ...history, turns: [turn] }).turns[0].question).toBe(question);
+  expect(chatReplySchema.safeParse({ ...reply, text: question }).success).toBe(false);
+});
 it('matches server UTF8/control/URL/credential input boundaries and sends zero on invalid text', async () => {
   expect(validChatText('я'.repeat(1024))).toBe(true);
   expect(validChatText('я'.repeat(1025))).toBe(false);
@@ -149,7 +168,8 @@ it('matches server UTF8/control/URL/credential input boundaries and sends zero o
     '',
     '  ',
     '<script>',
-    'https://example.com',
+    'https://user:password@example.com',
+    'https://example.com?token=synthetic',
     'password=foo',
     'javascript:foo',
     '\u202efoo',
@@ -206,10 +226,11 @@ it('rejects public internal fingerprints, duplicate sources/turns, cross-scan hi
     { inputHash: 'a'.repeat(64) },
     { consentPolicyVersion: 'a'.repeat(64) },
     { requestHash: 'a'.repeat(64) },
-  ])
+  ]) {
     expect(chatHistorySchema.safeParse({ ...history, turns: [{ ...completed, ...patch }] }).success).toBe(
       false,
     );
+  }
   expect(chatHistorySchema.safeParse({ ...history, turns: [completed, completed] }).success).toBe(false);
   expect(chatHistorySchema.safeParse({ ...history, pending: { turnId, state: 'pending' } }).success).toBe(
     false,
@@ -234,6 +255,7 @@ it('rejects public internal fingerprints, duplicate sources/turns, cross-scan hi
 it('status-only duplicate is rejected, not treated as cached assistant output, and never retried', async () => {
   const fetcher = vi.fn(async (_input, init) => {
     const { mutationId } = JSON.parse(String(init?.body));
+
     return ndjson([
       {
         ...binding,
@@ -269,8 +291,15 @@ for (const bad of ['html', 'redirect', 'length', 'actual-size', 'utf8', 'magic-k
             : bad === 'magic-key'
               ? new Response('{"__proto__":{}}', { headers: { 'Content-Type': 'application/json' } })
               : json(context);
-    if (bad === 'redirect') Object.defineProperty(response, 'redirected', { value: true });
-    if (bad === 'length') response.headers.set('content-length', '8193');
+
+    if (bad === 'redirect') {
+      Object.defineProperty(response, 'redirected', { value: true });
+    }
+
+    if (bad === 'length') {
+      response.headers.set('content-length', '8193');
+    }
+
     const client = createChatClient(
       scanSession(),
       vi.fn(async () => response),
@@ -331,6 +360,7 @@ function productionLines(mutationId: string, text = reply.text): readonly string
     usage: receipt,
   }).lines;
 }
+
 const framedResponse = (text: string | ReadableStream<Uint8Array>) =>
   new Response(text, { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' } });
 
@@ -365,7 +395,9 @@ it('framed production encoder -> client handles every UTF8/JSON/LF byte split wi
   const bytes = new TextEncoder().encode(productionLines(mutationId, text).join(''));
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      for (const byte of bytes) controller.enqueue(new Uint8Array([byte]));
+      for (const byte of bytes) {
+        controller.enqueue(new Uint8Array([byte]));
+      }
       controller.close();
     },
   });
@@ -395,6 +427,7 @@ it('framed parser publishes nothing before done AND clean EOF', async () => {
   let published = false;
   const pending = client.chat(context, 'Вопрос', mutationId, signal()).then((value) => {
     published = true;
+
     return value;
   });
   writer.enqueue(new TextEncoder().encode(lines.slice(0, -1).join('')));
@@ -429,26 +462,73 @@ it.each([
 ])('framed rejects %s before result publication and performs no retry', async (bad) => {
   const mutationId = crypto.randomUUID();
   const frames: Record<string, unknown>[] = productionLines(mutationId).map((line) => JSON.parse(line));
-  if (bad === 'nonce') frames[0].mutationId = turnId;
-  if (bad === 'seq') frames[1].seq = 0;
-  if (bad === 'type') frames[1].type = 'provider-token';
-  if (bad === 'tuple') frames[2].turnId = epoch;
-  if (bad === 'version') frames[0].v = 2;
-  if (bad === 'native') frames[0].nativeProviderStream = true;
-  if (bad === 'receipt-cost') frames[0].usage = { ...receipt, costMicros: 1 };
-  if (bad === 'receipt-output') frames[0].usage = { ...receipt, output: 4097 };
-  if (bad === 'source-url') frames[1].source = { ...source, url: 'javascript:evil' };
-  if (bad === 'source-tuple') frames[1].source = { ...source, reportVersion: 'e'.repeat(64) };
-  if (bad === 'order') frames.reverse();
-  if (bad === 'counts') frames[3].textBytes = 0;
-  if (bad === 'duplicate-delta') frames.splice(3, 0, { ...frames[2], seq: 3 });
-  if (bad === 'after-done') frames.push({ ...frames[3], seq: 4 });
-  if (bad === 'missing-done') frames.pop();
+
+  if (bad === 'nonce') {
+    frames[0].mutationId = turnId;
+  }
+
+  if (bad === 'seq') {
+    frames[1].seq = 0;
+  }
+
+  if (bad === 'type') {
+    frames[1].type = 'provider-token';
+  }
+
+  if (bad === 'tuple') {
+    frames[2].turnId = epoch;
+  }
+
+  if (bad === 'version') {
+    frames[0].v = 2;
+  }
+
+  if (bad === 'native') {
+    frames[0].nativeProviderStream = true;
+  }
+
+  if (bad === 'receipt-cost') {
+    frames[0].usage = { ...receipt, costMicros: 1 };
+  }
+
+  if (bad === 'receipt-output') {
+    frames[0].usage = { ...receipt, output: 4097 };
+  }
+
+  if (bad === 'source-url') {
+    frames[1].source = { ...source, url: 'javascript:evil' };
+  }
+
+  if (bad === 'source-tuple') {
+    frames[1].source = { ...source, reportVersion: 'e'.repeat(64) };
+  }
+
+  if (bad === 'order') {
+    frames.reverse();
+  }
+
+  if (bad === 'counts') {
+    frames[3].textBytes = 0;
+  }
+
+  if (bad === 'duplicate-delta') {
+    frames.splice(3, 0, { ...frames[2], seq: 3 });
+  }
+
+  if (bad === 'after-done') {
+    frames.push({ ...frames[3], seq: 4 });
+  }
+
+  if (bad === 'missing-done') {
+    frames.pop();
+  }
+
   if (bad === 'attacker-url' || bad === 'script') {
     const text = bad === 'script' ? '<script>alert(1)</script>' : 'javascript:evil';
     frames[2].text = text;
     frames[3].textBytes = new TextEncoder().encode(text).length;
   }
+
   if (bad === 'error-receipt') {
     frames.splice(1);
     frames.push({
@@ -460,6 +540,7 @@ it.each([
     });
     delete frames[1].usage;
   }
+
   const fetcher = vi.fn(async () => ndjson(frames));
   await expect(
     createChatClient(scanSession(), fetcher).chat(context, 'Вопрос', mutationId, signal()),
@@ -476,8 +557,9 @@ it('classifies EOF after verified intermediate frames as delivery loss, never a 
     ['', 'INVALID'],
   ] as const) {
     const fetcher = vi.fn(async () => framedResponse(body));
-    await expect(createChatClient(scanSession(), fetcher).chat(context, 'Вопрос', mutationId, signal()))
-      .rejects.toMatchObject({ code });
+    await expect(
+      createChatClient(scanSession(), fetcher).chat(context, 'Вопрос', mutationId, signal()),
+    ).rejects.toMatchObject({ code });
     expect(fetcher).toHaveBeenCalledTimes(1);
   }
 });
@@ -487,11 +569,16 @@ it.each(['line', 'aggregate', 'truncated-line', 'utf8', 'trailing-byte', 'json-s
     const mutationId = crypto.randomUUID(),
       raw = productionLines(mutationId).join('');
     let response: Response;
-    if (bad === 'line') response = framedResponse(' '.repeat(8192) + '\n');
-    else if (bad === 'aggregate') response = framedResponse(' '.repeat(196609));
-    else if (bad === 'truncated-line') response = framedResponse(raw.slice(0, -1));
-    else if (bad === 'trailing-byte') response = framedResponse(raw + ' ');
-    else if (bad === 'json-success')
+
+    if (bad === 'line') {
+      response = framedResponse(' '.repeat(8192) + '\n');
+    } else if (bad === 'aggregate') {
+      response = framedResponse(' '.repeat(196609));
+    } else if (bad === 'truncated-line') {
+      response = framedResponse(raw.slice(0, -1));
+    } else if (bad === 'trailing-byte') {
+      response = framedResponse(raw + ' ');
+    } else if (bad === 'json-success') {
       response = json({
         ...binding,
         epoch,
@@ -501,10 +588,12 @@ it.each(['line', 'aggregate', 'truncated-line', 'utf8', 'trailing-byte', 'json-s
         reply,
         usage: receipt,
       });
-    else
+    } else {
       response = new Response(new Uint8Array([255, 10]), {
         headers: { 'Content-Type': 'application/x-ndjson' },
       });
+    }
+
     await expect(
       createChatClient(
         scanSession(),
@@ -549,12 +638,17 @@ it('framed stalled EOF remains bounded, cancelled and session-fenced after valid
       code: mode === 'timeout' ? 'TIMEOUT' : mode === 'session' ? 'SESSION' : 'ABORTED',
     });
     await vi.advanceTimersByTimeAsync(1);
+
     if (mode === 'timeout') {
       await vi.advanceTimersByTimeAsync(45_000);
       expect(cancel).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(60_000);
-    } else if (mode === 'session') transitionScanSession('alice', new QueryClient(), true);
-    else controller.abort();
+    } else if (mode === 'session') {
+      transitionScanSession('alice', new QueryClient(), true);
+    } else {
+      controller.abort();
+    }
+
     await assertion;
     expect(cancel).toHaveBeenCalled();
   }

@@ -21,9 +21,14 @@ export function ScanFailureSummary({ scans, transport, demo }: Props) {
   const id = useId();
   const toggleButton = useRef<HTMLButtonElement>(null);
   const trackAction = useCallback((button: HTMLButtonElement | null) => {
-    if (!button) return;
+    if (!button) {
+      return;
+    }
+
     return () => {
-      if (button === button.ownerDocument.activeElement) toggleButton.current?.focus();
+      if (button === button.ownerDocument.activeElement) {
+        toggleButton.current?.focus();
+      }
     };
   }, []);
   const candidates = useMemo(
@@ -50,6 +55,7 @@ export function ScanFailureSummary({ scans, transport, demo }: Props) {
       groupScanFailures(
         candidates.flatMap((scan) => {
           const status = statuses.get(runKey(scan));
+
           return status === undefined ? [] : [{ scan, status }];
         }),
       ),
@@ -57,7 +63,10 @@ export function ScanFailureSummary({ scans, transport, demo }: Props) {
   );
 
   async function load(rows: ScanSummary[]) {
-    if (pending.current || !rows.length) return;
+    if (pending.current || !rows.length) {
+      return;
+    }
+
     const controller = new AbortController();
     const { signal } = controller;
     pending.current = controller;
@@ -72,21 +81,28 @@ export function ScanFailureSummary({ scans, transport, demo }: Props) {
             let status: ScanStatus | null = null;
             try {
               const result = await transport.get(scan.scanId, signal);
+
               if (
                 result.scanId === scan.scanId &&
                 result.state === scan.state &&
                 !(result.digest && scan.digest && result.digest !== scan.digest) &&
                 !(result.platform && scan.platform && result.platform !== scan.platform)
-              )
+              ) {
                 status = result;
+              }
             } catch (error) {
-              if (error instanceof ScanAccessError) throw error;
+              if (error instanceof ScanAccessError) {
+                throw error;
+              }
             }
             updates.set(runKey(scan), status);
           }),
         );
       }
-      if (!signal.aborted) setStatuses((previous) => new Map([...previous, ...updates]));
+
+      if (!signal.aborted) {
+        setStatuses((previous) => new Map([...previous, ...updates]));
+      }
     } catch (error) {
       if (!signal.aborted && error instanceof ScanAccessError) {
         controller.abort();
@@ -101,7 +117,10 @@ export function ScanFailureSummary({ scans, transport, demo }: Props) {
     }
   }
 
-  if (!candidates.length) return null;
+  if (!candidates.length) {
+    return null;
+  }
+
   function toggle() {
     if (open) {
       pending.current?.abort();
@@ -109,7 +128,10 @@ export function ScanFailureSummary({ scans, transport, demo }: Props) {
       setBusy(false);
       setStatuses(new Map());
       setDenied(false);
-    } else void load(candidates);
+    } else {
+      void load(candidates);
+    }
+
     setOpen(!open);
   }
 
@@ -128,8 +150,8 @@ export function ScanFailureSummary({ scans, transport, demo }: Props) {
       <ExpandRegion id={id} open={open}>
         <section aria-label="Причины незавершённых проверок">
           <p>
-            Только неудачные и частичные запуски из загруженной истории. Один запуск может иметь
-            несколько причин.
+            Только неудачные и частичные запуски из загруженной истории. Один запуск может иметь несколько
+            причин.
           </p>
           <p role="status">
             {denied
@@ -147,9 +169,7 @@ export function ScanFailureSummary({ scans, transport, demo }: Props) {
               <ul>
                 {group.scans.map((scan) => (
                   <li key={scan.scanId}>
-                    <WorkbenchLink
-                      to={`${demo ? '/demo' : ''}/scans/${encodeURIComponent(scan.scanId)}`}
-                    >
+                    <WorkbenchLink to={`${demo ? '/demo' : ''}/scans/${encodeURIComponent(scan.scanId)}`}>
                       {scan.targetLabel} · {scan.scanId}
                     </WorkbenchLink>
                   </li>

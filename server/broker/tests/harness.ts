@@ -22,11 +22,13 @@ export function barrier() {
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
+
   return {
     entered,
     release,
     wait: () => {
       enter();
+
       return held;
     },
   };
@@ -49,7 +51,11 @@ export async function harness(
   const calls: { method: string; path: string; headers: IncomingMessage['headers'] }[] = [];
   const upstream = createServer((req, res) => {
     calls.push({ method: req.method!, path: req.url!, headers: req.headers });
-    if (options.handler) return options.handler(req, res);
+
+    if (options.handler) {
+      return options.handler(req, res);
+    }
+
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(inspect()));
   });
@@ -118,6 +124,7 @@ export async function harness(
       socket.on('close', () => resolve(Buffer.concat(chunks).toString()));
       socket.setTimeout(7000, () => socket.destroy());
     });
+
   return {
     root,
     endpoint,

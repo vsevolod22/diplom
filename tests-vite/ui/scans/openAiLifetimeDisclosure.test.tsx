@@ -11,8 +11,10 @@ import {
 import { lifetimeContext } from './lifetimeBudgetFixtures';
 
 const base = lifetimeContext.disclosure;
-if (base?.provider !== 'OpenAI' || base.monetaryLimit !== 'uncapped')
+
+if (base?.provider !== 'OpenAI' || base.monetaryLimit !== 'uncapped') {
   throw new Error('Expected uncapped disclosure');
+}
 
 afterEach(cleanup);
 
@@ -20,7 +22,11 @@ it.each([false, true])(
   'retains concise privacy and provider-specific consent without cost UI, chat=%s',
   (chat) => {
     const view = render(
-      chat ? <PaidProviderDisclosureContent disclosure={base} chat /> : <PaidProviderDisclosure disclosure={base} />,
+      chat ? (
+        <PaidProviderDisclosureContent disclosure={base} chat />
+      ) : (
+        <PaidProviderDisclosure disclosure={base} />
+      ),
     );
     expect(screen.getByText(/Передаются очищенные находки/)).toBeVisible();
     expect(screen.getByText(/ZDR не подтверждён/)).toBeVisible();

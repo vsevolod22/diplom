@@ -7,21 +7,35 @@ const MAX_BYTES = 16 * 1024;
 
 function readEvidence(path) {
   try {
-    if (!lstatSync(path).isFile()) return { error: 'not-regular-file' };
+    if (!lstatSync(path).isFile()) {
+      return { error: 'not-regular-file' };
+    }
+
     const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const stat = fstatSync(fd);
-      if (!stat.isFile()) return { error: 'not-regular-file' };
-      if (stat.size > MAX_BYTES) return { error: 'file-too-large' };
+
+      if (!stat.isFile()) {
+        return { error: 'not-regular-file' };
+      }
+
+      if (stat.size > MAX_BYTES) {
+        return { error: 'file-too-large' };
+      }
 
       // The extra byte detects growth beyond the limit after fstat.
       const buffer = Buffer.alloc(MAX_BYTES + 1);
       let length = 0;
       while (length < buffer.length) {
         const count = readSync(fd, buffer, length, buffer.length - length, null);
-        if (count === 0) return { bytes: buffer.subarray(0, length) };
+
+        if (count === 0) {
+          return { bytes: buffer.subarray(0, length) };
+        }
+
         length += count;
       }
+
       return { error: 'file-too-large' };
     } finally {
       closeSync(fd);
@@ -33,25 +47,26 @@ function readEvidence(path) {
 
 function fail(error, code) {
   process.exitCode = code;
+
   return { status: 'error', error };
 }
 
 async function verify(args) {
   const [path, flag, reference] = args;
-  if (
-    !path ||
-    path.startsWith('-') ||
-    (args.length !== 1 &&
-      (args.length !== 3 ||
-        flag !== '--sha256' ||
-        reference.length !== 64 ||
-        !/^[0-9a-f]{64}$/.test(reference)))
-  ) {
+
+  const hasPath = path && !path.startsWith('-');
+  const hasReference =
+    args.length === 3 && flag === '--sha256' && reference.length === 64 && /^[0-9a-f]{64}$/.test(reference);
+
+  if (!hasPath || (args.length !== 1 && !hasReference)) {
     return fail('invalid-arguments', 2);
   }
 
   const { bytes, error } = readEvidence(path);
-  if (error) return fail(error, 2);
+
+  if (error) {
+    return fail(error, 2);
+  }
 
   let raw;
   try {
@@ -71,9 +86,13 @@ async function verify(args) {
   }
 
   const canonical = Buffer.from(serializeReleaseEvidence(evidence), 'utf8');
-  if (!bytes.equals(canonical)) return fail('non-canonical', 1);
+
+  if (!bytes.equals(canonical)) {
+    return fail('non-canonical', 1);
+  }
 
   const digest = createHash('sha256').update(bytes).digest();
+
   if (reference !== undefined && !timingSafeEqual(digest, Buffer.from(reference, 'hex'))) {
     return fail('sha256-mismatch', 1);
   }

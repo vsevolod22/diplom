@@ -21,6 +21,7 @@ export function ProgressProbe() {
     checks: ['secret', 'sbom'],
     perCheck: { secret: null, sbom: null },
   });
+
   return (
     <main className="scan-a1" style={{ padding: 20, maxWidth: 900, marginInline: 'auto' }}>
       <h1>Synthetic component probe — not composed route evidence</h1>
@@ -55,6 +56,10 @@ export function ProgressProbe() {
 // Standalone component-only renderer; the session driver lives in its own module.
 if (location.pathname.endsWith('/scan-polish-20261117.renderer.html')) {
   const root = document.getElementById('root');
-  if (!root) throw new Error('Missing synthetic renderer root');
+
+  if (!root) {
+    throw new Error('Missing synthetic renderer root');
+  }
+
   createRoot(root).render(<ProgressProbe />);
 }

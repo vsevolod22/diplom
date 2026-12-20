@@ -25,6 +25,7 @@ Records/full ancestry are sealed privately and reread immediately before rm, aft
 an exact unchanged-target reinspection. No private contents/hash/path is emitted.
 Checks are bounded checkpoints, not an atomic daemon/host exclusion guarantee.
 """
+
 import hashlib
 import json
 import os
@@ -49,42 +50,77 @@ CONSENT = '--consent-discard-target-rootfs-logs-and-possibly-sole-tmpfs'
 HEX = re.compile(r'[a-f0-9]{64}\Z')
 PINS = {
     PROFILE: '8e051eeb3c7a4fa913d93a50e19dc21bf32884780d3102fe3cfe36897dce3eb8',
-    'server/deploy/trust/test_diagnose_holder_qualification.py':
-        'e25c7a9e1e7ec78c7a91d83c4f0c6e72b5e40fe42400d9f9f9f37b606a4ca8a0',
+    'server/deploy/trust/test_diagnose_holder_qualification.py': 'e25c7a9e1e7ec78c7a91d83c4f0c6e72b5e40fe42400d9f9f9f37b606a4ca8a0',
     TRANSPORT: '4afb0bc484d34aca428fee956bd939d7b322727285eef0f721425849bb32a1f4',
-    'server/deploy/trust/test_discover_preservation_holder.py':
-        'cc1a168804cb9a07f9c53724730bfbbaae7596c44c88743b0dc169f26a1bf312',
-    'server/deploy/trust/recreate_openrouter_key.py':
-        '8ed5b4994997437afc5ff6d1bdcaecc19fc593f92940f2a7d7f6aed309ffa86c',
-    'server/deploy/trust/test_recreate_openrouter_key.py':
-        'f8872067b4003d17e84a8dbb1bc25e4a7a74cc332b0f720cdae213b72f584d17',
+    'server/deploy/trust/test_discover_preservation_holder.py': 'cc1a168804cb9a07f9c53724730bfbbaae7596c44c88743b0dc169f26a1bf312',
+    'server/deploy/trust/recreate_openrouter_key.py': '8ed5b4994997437afc5ff6d1bdcaecc19fc593f92940f2a7d7f6aed309ffa86c',
+    'server/deploy/trust/test_recreate_openrouter_key.py': 'f8872067b4003d17e84a8dbb1bc25e4a7a74cc332b0f720cdae213b72f584d17',
     HELPER: HELPER_SHA256,
 }
-CATEGORIES = frozenset(('PREDICATE_REFUSED', 'CLIENT_TIMEOUT', 'CLIENT_NONZERO', 'CLIENT_EXEC_IDENTITY',
-    'CLIENT_EXEC_NOT_FOUND', 'CLIENT_EXEC_DENIED', 'CLIENT_EXEC_OS_REFUSED', 'OUTPUT_CAP',
-    'DECODE_REFUSED', 'IO_REFUSED', 'UNEXPECTED'))
-STAGES = frozenset(('ARGUMENTS_CONSENT', 'PUBLIC_SOURCES', 'IMAGE_DEFAULTS', 'VOLUME_BASELINE',
-    'TARGET_METADATA', 'PAUSED_SANDBOX', 'CUSTODY_JOURNALS', 'SOURCE_FINAL', 'TARGET_FINAL',
-    'JOURNALS_FINAL', 'REMOVE', 'COMPLETE'))
+CATEGORIES = frozenset(
+    (
+        'PREDICATE_REFUSED',
+        'CLIENT_TIMEOUT',
+        'CLIENT_NONZERO',
+        'CLIENT_EXEC_IDENTITY',
+        'CLIENT_EXEC_NOT_FOUND',
+        'CLIENT_EXEC_DENIED',
+        'CLIENT_EXEC_OS_REFUSED',
+        'OUTPUT_CAP',
+        'DECODE_REFUSED',
+        'IO_REFUSED',
+        'UNEXPECTED',
+    )
+)
+STAGES = frozenset(
+    (
+        'ARGUMENTS_CONSENT',
+        'PUBLIC_SOURCES',
+        'IMAGE_DEFAULTS',
+        'VOLUME_BASELINE',
+        'TARGET_METADATA',
+        'PAUSED_SANDBOX',
+        'CUSTODY_JOURNALS',
+        'SOURCE_FINAL',
+        'TARGET_FINAL',
+        'JOURNALS_FINAL',
+        'REMOVE',
+        'COMPLETE',
+    )
+)
 INTENT_KEYS = {'version', 'name', 'image', 'backup', 'source', 'sourceSha256', 'preservationMigration'}
 ID_KEYS = {'version', 'id', 'name', 'image', 'backup'}
+
 
 class Refused(Exception):
     def __init__(self, category='PREDICATE_REFUSED'):
         self.category = category if category in CATEGORIES else 'UNEXPECTED'
         super().__init__()
 
+
 def need(value):
     if not value:
         raise Refused()
+
 
 def tick(deadline):
     if time.monotonic() >= deadline:
         raise Refused('CLIENT_TIMEOUT')
 
+
 def stamp(st):
-    return (st.st_dev, st.st_ino, st.st_mode, st.st_nlink, st.st_uid, st.st_gid,
-            st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    return (
+        st.st_dev,
+        st.st_ino,
+        st.st_mode,
+        st.st_nlink,
+        st.st_uid,
+        st.st_gid,
+        st.st_size,
+        st.st_mtime_ns,
+        st.st_ctime_ns,
+    )
+
 
 def read_sealed(path, deadline, *, private=False, root=None, cap=4096):
     """Stable no-follow ancestry + leaf; contents and seals stay in process memory."""
@@ -102,14 +138,22 @@ def read_sealed(path, deadline, *, private=False, root=None, cap=4096):
         parent = os.fstat(fds[-1])
         need(parent.st_uid == os.geteuid())
         if private:
-            need(root is not None and path.parent.parent == root and
-                 path.name in ('holder-intent.json', 'holder-id.json') and
-                 stat.S_IMODE(parent.st_mode) == 0o700)
+            need(
+                root is not None
+                and path.parent.parent == root
+                and path.name in ('holder-intent.json', 'holder-id.json')
+                and stat.S_IMODE(parent.st_mode) == 0o700
+            )
             root_st = os.fstat(fds[-2])
             need(root_st.st_uid == os.geteuid() and not root_st.st_mode & 0o022)
         before = os.stat(path.name, dir_fd=fds[-1], follow_symlinks=False)
-        need(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and before.st_uid == os.geteuid() and
-             not before.st_mode & 0o022 and 0 < before.st_size <= cap)
+        need(
+            stat.S_ISREG(before.st_mode)
+            and before.st_nlink == 1
+            and before.st_uid == os.geteuid()
+            and not before.st_mode & 0o022
+            and 0 < before.st_size <= cap
+        )
         if private:
             need(stat.S_IMODE(before.st_mode) == 0o600)
         fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fds[-1])
@@ -122,8 +166,11 @@ def read_sealed(path, deadline, *, private=False, root=None, cap=4096):
                 break
             data.extend(block)
             need(len(data) <= cap)
-        need(len(data) == before.st_size and stamp(before) == stamp(os.fstat(fd)) and
-             stamp(before) == stamp(os.stat(path.name, dir_fd=fds[-1], follow_symlinks=False)))
+        need(
+            len(data) == before.st_size
+            and stamp(before) == stamp(os.fstat(fd))
+            and stamp(before) == stamp(os.stat(path.name, dir_fd=fds[-1], follow_symlinks=False))
+        )
         for parent_fd, name, metadata in edges:
             need(stamp(os.stat(name, dir_fd=parent_fd, follow_symlinks=False)) == metadata)
         return bytes(data), (tuple(e[2] for e in edges), stamp(before), hashlib.sha256(data).digest())
@@ -133,13 +180,26 @@ def read_sealed(path, deadline, *, private=False, root=None, cap=4096):
         for item in reversed(fds):
             os.close(item)
 
+
 def parse_arguments(argv):
-    need(len(argv) == 6 and argv[0] == '--retire-exact-paused-holder' and argv[1] == CONSENT and
-         argv[2] == '--source-sha256' and argv[4] == '--test-sha256' and
-         HEX.fullmatch(argv[3]) and HEX.fullmatch(argv[5]))
+    need(
+        len(argv) == 6
+        and argv[0] == '--retire-exact-paused-holder'
+        and argv[1] == CONSENT
+        and argv[2] == '--source-sha256'
+        and argv[4] == '--test-sha256'
+        and HEX.fullmatch(argv[3])
+        and HEX.fullmatch(argv[5])
+    )
+
 
 def load_sources(repo, argv, deadline):
-    need(sys.flags.isolated and sys.dont_write_bytecode and repo == REPO and Path(__file__).absolute() == repo / SELF)
+    need(
+        sys.flags.isolated
+        and sys.dont_write_bytecode
+        and repo == REPO
+        and Path(__file__).absolute() == repo / SELF
+    )
     pins = {SELF: argv[3], TEST: argv[5], **PINS}
     captured = {}
     for relative, expected in pins.items():
@@ -161,19 +221,29 @@ def load_sources(repo, argv, deadline):
         modules.append(module)
     return (*modules, pins)
 
+
 def environment(value):
     need(value is None or type(value) is list and len(value) <= 512)
     result = {}
     for item in value or []:
         need(type(item) is str and '\0' not in item and len(item.encode()) <= 8192 and '=' in item)
         key, val = item.split('=', 1)
-        need(re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,255}', key) and key not in result and
-             key not in ('NODE_OPTIONS', 'NODE_PATH'))
+        need(
+            re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,255}', key)
+            and key not in result
+            and key not in ('NODE_OPTIONS', 'NODE_PATH')
+        )
         result[key] = val
     return result
 
+
 def qualify(profile, record, image, baseline):
-    need(type(record) is dict and record.get('Id') == TARGET and type(image) is dict and image.get('Id') == IMAGE)
+    need(
+        type(record) is dict
+        and record.get('Id') == TARGET
+        and type(image) is dict
+        and image.get('Id') == IMAGE
+    )
     need(baseline is not None)
     environment(record['Config']['Env'])
     environment(image['Config']['Env'])
@@ -182,12 +252,20 @@ def qualify(profile, record, image, baseline):
     expected.update(RUN_FALSE=False, UNPAUSED=False)
     need(result['groups'] == expected)
     state = record['State']
-    need(state['Status'] == 'paused' and state['Running'] is True and state['Paused'] is True and
-         state['Restarting'] is False and state['OOMKilled'] is False and state['Dead'] is False and
-         type(state['ExitCode']) is int and state['ExitCode'] == 0)
+    need(
+        state['Status'] == 'paused'
+        and state['Running'] is True
+        and state['Paused'] is True
+        and state['Restarting'] is False
+        and state['OOMKilled'] is False
+        and state['Dead'] is False
+        and type(state['ExitCode']) is int
+        and state['ExitCode'] == 0
+    )
     label = record['Config']['Labels'][profile.LABEL]
     need(type(label) is str and profile.BACKUP.fullmatch(label) is not None)
     return label
+
 
 def custody(profile, transport, label, record, deadline, *, root=ROOT):
     need(type(label) is str and profile.BACKUP.fullmatch(label) is not None)
@@ -196,21 +274,41 @@ def custody(profile, transport, label, record, deadline, *, root=ROOT):
     id_raw, id_seal = read_sealed(folder / 'holder-id.json', deadline, private=True, root=root)
     need(intent_seal[1][:2] != id_seal[1][:2] and intent_seal[0] == id_seal[0])
     intent, bound = transport.decode(intent_raw), transport.decode(id_raw)
-    need(type(intent) is dict and set(intent) == INTENT_KEYS and type(bound) is dict and set(bound) == ID_KEYS)
+    need(
+        type(intent) is dict and set(intent) == INTENT_KEYS and type(bound) is dict and set(bound) == ID_KEYS
+    )
     for value in (intent, bound):
-        need(type(value['version']) is int and value['version'] == 1 and value['image'] == IMAGE and
-             value['backup'] == label and type(value['name']) is str and
-             '/' + value['name'] == record['Name'] and profile.NAME.fullmatch('/' + value['name']) is not None)
-    need(bound['id'] == TARGET and intent['name'] == bound['name'] and intent['source'] == HELPER and
-         intent['sourceSha256'] == HELPER_SHA256 and intent['preservationMigration'] is True)
+        need(
+            type(value['version']) is int
+            and value['version'] == 1
+            and value['image'] == IMAGE
+            and value['backup'] == label
+            and type(value['name']) is str
+            and '/' + value['name'] == record['Name']
+            and profile.NAME.fullmatch('/' + value['name']) is not None
+        )
+    need(
+        bound['id'] == TARGET
+        and intent['name'] == bound['name']
+        and intent['source'] == HELPER
+        and intent['sourceSha256'] == HELPER_SHA256
+        and intent['preservationMigration'] is True
+    )
     return intent_seal, id_seal
+
 
 def target_metadata_signature(transport, record):
     """Ignore only actual Mounts outer order; retain full records and multiplicity."""
-    need(type(record) is dict and type(record.get('Mounts')) is list and
-         len(record['Mounts']) <= 8 and all(type(item) is dict for item in record['Mounts']))
-    return (transport.canonical({key: value for key, value in record.items() if key != 'Mounts'}),
-            tuple(sorted(transport.canonical(item) for item in record['Mounts'])))
+    need(
+        type(record) is dict
+        and type(record.get('Mounts')) is list
+        and len(record['Mounts']) <= 8
+        and all(type(item) is dict for item in record['Mounts'])
+    )
+    return (
+        transport.canonical({key: value for key, value in record.items() if key != 'Mounts'}),
+        tuple(sorted(transport.canonical(item) for item in record['Mounts'])),
+    )
 
 
 class ExactClient:
@@ -224,11 +322,14 @@ class ExactClient:
 
     def __call__(self, args):
         tick(self.deadline)
-        need(args in self.limits and self.used.get(args, 0) < self.limits[args] and not self.removal_attempted)
+        need(
+            args in self.limits and self.used.get(args, 0) < self.limits[args] and not self.removal_attempted
+        )
         self.used[args] = self.used.get(args, 0) + 1  # Consume before launch; no retries.
         if args == self.remove:
             self.removal_attempted = True  # BEFORE an ambiguous daemon request.
         return self.inner(args, cap=4096 if args == self.remove else 65536)
+
 
 def run(argv, repo=REPO):
     deadline, stage, transport, client = time.monotonic() + 60, 'ARGUMENTS_CONSENT', None, None
@@ -254,26 +355,48 @@ def run(argv, repo=REPO):
             need(hashlib.sha256(raw).hexdigest() == pin)
         stage = 'TARGET_FINAL'
         final = transport.decode(client(client.target))
-        need(target_metadata_signature(transport, final) == target_metadata_signature(transport, initial) and
-             qualify(profile, final, image, baseline) == label)
+        need(
+            target_metadata_signature(transport, final) == target_metadata_signature(transport, initial)
+            and qualify(profile, final, image, baseline) == label
+        )
         stage = 'JOURNALS_FINAL'
         need(custody(profile, transport, label, final, deadline) == sealed)
         stage = 'REMOVE'
         need(client(client.remove).strip() == TARGET.encode('ascii'))
         return receipt(True, 'COMPLETE', 'NONE', True, False), 0
     except BaseException as exc:
-        category = (exc.category if type(exc) is Refused or transport is not None and type(exc) is transport.Refused
-                    else 'IO_REFUSED' if isinstance(exc, OSError) else 'UNEXPECTED')
-        return receipt(False, stage, category if category in CATEGORIES else 'UNEXPECTED',
-                       client is not None and client.removal_attempted,
-                       client is not None and client.removal_attempted), 1
+        category = (
+            exc.category
+            if type(exc) is Refused or transport is not None and type(exc) is transport.Refused
+            else 'IO_REFUSED'
+            if isinstance(exc, OSError)
+            else 'UNEXPECTED'
+        )
+        return receipt(
+            False,
+            stage,
+            category if category in CATEGORIES else 'UNEXPECTED',
+            client is not None and client.removal_attempted,
+            client is not None and client.removal_attempted,
+        ), 1
+
 
 def receipt(ok, stage, category, attempted, uncertain):
     need(stage in STAGES and category in CATEGORIES | {'NONE'})
-    return {'code': 'REMOVAL_ACKNOWLEDGED' if ok else 'REFUSED', 'ok': ok, 'checkpoint': stage,
-            'category': category, 'removalAttempted': attempted, 'uncertain': uncertain,
-            'namedVolumeRemovalRequested': False, 'hostWritesRequested': False, 'migrationApplied': False,
-            'preservationVerified': False, 'manualReconciliationRequired': True}
+    return {
+        'code': 'REMOVAL_ACKNOWLEDGED' if ok else 'REFUSED',
+        'ok': ok,
+        'checkpoint': stage,
+        'category': category,
+        'removalAttempted': attempted,
+        'uncertain': uncertain,
+        'namedVolumeRemovalRequested': False,
+        'hostWritesRequested': False,
+        'migrationApplied': False,
+        'preservationVerified': False,
+        'manualReconciliationRequired': True,
+    }
+
 
 def main():
     output = None
@@ -283,16 +406,20 @@ def main():
             os.dup2(sink.fileno(), 1)
             os.dup2(sink.fileno(), 2)
             result, status = run(sys.argv[1:])
-        raw = json.dumps(result, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode('ascii')
+        raw = json.dumps(
+            result, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False
+        ).encode('ascii')
         need(len(raw) <= 4096)
         os.write(output, raw + b'\n')
         return status
     except BaseException:
         # A failed output guard must never manufacture certainty after a request.
         try:
-            os.write(1 if output is None else output,
-                     b'{"code":"REFUSED","ok":false,"category":"UNEXPECTED",'
-                     b'"uncertain":true,"manualReconciliationRequired":true,"preservationVerified":false}\n')
+            os.write(
+                1 if output is None else output,
+                b'{"code":"REFUSED","ok":false,"category":"UNEXPECTED",'
+                b'"uncertain":true,"manualReconciliationRequired":true,"preservationVerified":false}\n',
+            )
         except BaseException:
             pass
         return 1
@@ -302,6 +429,7 @@ def main():
                 os.close(output)
             except BaseException:
                 pass
+
 
 if __name__ == '__main__':
     raise SystemExit(main())

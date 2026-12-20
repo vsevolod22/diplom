@@ -22,6 +22,7 @@ export type UserComparison = { visible: boolean } & (
 
 function configTarget(status: ScanStatus): Target {
   const target = pinnedTarget(status);
+
   return target && pinnedPublicImage.safeParse(target.image).success ? target : null;
 }
 
@@ -29,7 +30,11 @@ function readUserEvidence(status: ScanStatus, target: Target): UserEvidence {
   if (status.checks && !status.checks.includes('config')) {
     return { unavailable: 'Проверка USER не запрашивалась.' };
   }
-  if (!isSavedScan(status)) return { unavailable: 'Сканирование ещё не завершено.' };
+
+  if (!isSavedScan(status)) {
+    return { unavailable: 'Сканирование ещё не завершено.' };
+  }
+
   if (!status.config) {
     return {
       unavailable: status.checks
@@ -39,9 +44,11 @@ function readUserEvidence(status: ScanStatus, target: Target): UserEvidence {
   }
 
   const parsed = imageConfigReport.safeParse(status.config);
+
   if (!parsed.success) {
     return { unavailable: 'Не подтверждены правило, охват или версия проверки USER.' };
   }
+
   const {
     config,
     rules,
@@ -51,7 +58,11 @@ function readUserEvidence(status: ScanStatus, target: Target): UserEvidence {
     checksVersion,
     resourcePolicyVersion,
   } = parsed.data;
-  if (config.outcome !== 'checked') return { unavailable: `${coverageLabel(config)}.` };
+
+  if (config.outcome !== 'checked') {
+    return { unavailable: `${coverageLabel(config)}.` };
+  }
+
   if (
     !supportedRuleIds.includes(RULE_ID) ||
     completedRuleIds[0] !== RULE_ID ||
@@ -62,8 +73,10 @@ function readUserEvidence(status: ScanStatus, target: Target): UserEvidence {
 
   // The saved report carries the rule evidence; a supplied status projection must agree with it.
   const coverage = status.perCheck?.config;
+
   if (coverage !== undefined) {
     const projected = wireConfigCoverage.safeParse(coverage);
+
     if (
       !projected.success ||
       projected.data.outcome !== 'checked' ||
@@ -81,7 +94,9 @@ function readUserEvidence(status: ScanStatus, target: Target): UserEvidence {
   if (!target || target.platform !== 'linux/amd64') {
     return { unavailable: 'Не подтверждена закреплённая цель проверки USER.' };
   }
+
   const finding = findings[0];
+
   if (
     finding &&
     (finding.manifestDigest !== target.digest ||
@@ -89,6 +104,7 @@ function readUserEvidence(status: ScanStatus, target: Target): UserEvidence {
   ) {
     return { unavailable: 'Находка USER не соответствует закреплённой цели.' };
   }
+
   return { classification: finding?.classification ?? 'NONZERO_UID', checksVersion, resourcePolicyVersion };
 }
 
@@ -107,18 +123,28 @@ export function compareSavedUser(a: ScanStatus, b: ScanStatus): UserComparison {
     reason,
   });
 
-  if (!targetA || !targetB) return unavailable('Не подтверждены закреплённые цели.');
-  if (targetA.repository !== targetB.repository)
+  if (!targetA || !targetB) {
+    return unavailable('Не подтверждены закреплённые цели.');
+  }
+
+  if (targetA.repository !== targetB.repository) {
     return unavailable('Проверки относятся к разным репозиториям.');
-  if (targetA.platform !== targetB.platform) return unavailable('Платформы сборок различаются.');
+  }
+
+  if (targetA.platform !== targetB.platform) {
+    return unavailable('Платформы сборок различаются.');
+  }
+
   if ('unavailable' in before || 'unavailable' in after) {
     return unavailable('Нет двух подтверждённых результатов проверки USER.');
   }
+
   if (
     before.checksVersion !== after.checksVersion ||
     before.resourcePolicyVersion !== after.resourcePolicyVersion
   ) {
     return unavailable('Различаются версии правила USER или ресурсной политики.');
   }
+
   return { comparable: true, visible, before, after };
 }

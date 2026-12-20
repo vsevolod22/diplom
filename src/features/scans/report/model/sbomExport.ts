@@ -25,19 +25,27 @@ export async function collectSbomExport(
   displayed: CheckedSbom,
   signal: AbortSignal,
 ) {
-  if (transport.kind !== 'live' || !transport.capabilities.list) throw new Error('Нет доступа к экспорту');
+  if (transport.kind !== 'live' || !transport.capabilities.list) {
+    throw new Error('Нет доступа к экспорту');
+  }
+
   const saved = await loadSavedSbomReport(transport, status, signal);
   signal.throwIfAborted();
+
   if (!saved || !status.digest || metadataKey(saved.metadata) !== metadataKey(displayed)) {
     throw new Error('Не удалось подтвердить состав образа');
   }
+
   // The displayed page may be filtered or sorted differently. Its package
   // coordinates must still belong to the full inventory being downloaded.
   const savedPackages = new Set(saved.rows.map(sbomRowKey));
+
   if (displayed.components.some((row) => !savedPackages.has(sbomRowKey(row)))) {
     throw new Error('Сохранённый состав не совпадает с открытой страницей');
   }
+
   const { image, platform, os, checkedAt, scannerVersion, componentCount } = saved.metadata;
+
   return {
     scanId: status.scanId,
     image,

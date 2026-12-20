@@ -7,7 +7,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ScanChatPanel } from '@/features/report-chat/ui/ScanChatPanel/ScanChatPanel';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
 import { ChatError, createChatClient } from '@/shared/api/scans/llmChatClient';
-import { chatContextSchema, type ChatHistory } from '@/shared/api/scans/llmChatContract';
+import {
+  chatContextSchema,
+  PUBLIC_CHAT_SENT_DATA,
+  type ChatHistory,
+} from '@/shared/api/scans/llmChatContract';
 import {
   binding,
   chatApi,
@@ -57,6 +61,7 @@ function terminal(state: 'failed' | 'cancelled' | 'interrupted' | 'pending'): Ch
     ],
   };
 }
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -64,8 +69,10 @@ function deferred<T>() {
     resolve = yes;
     reject = no;
   });
+
   return { promise, resolve, reject };
 }
+
 function mount(head = completed) {
   const api = chatApi();
   api.head = structuredClone(head);
@@ -74,21 +81,24 @@ function mount(head = completed) {
   const view = render(<ScanChatPanel status={status} transport={transport} client={client} />);
   // Client replacement restarts the GET-only connection effect in the same report scope,
   // preserving the prior snapshot/draft without inventing the removed refresh control.
-  const reconnect = () => view.rerender(
-    <ScanChatPanel status={status} transport={transport} client={{ ...client }} />,
-  );
+  const reconnect = () =>
+    view.rerender(<ScanChatPanel status={status} transport={transport} client={{ ...client }} />);
+
   return { api, client, transport, view, reconnect };
 }
+
 const input = () => screen.getByRole('textbox', { name: 'Вопрос чату' });
 const send = () => screen.getByRole('button', { name: 'Отправить вопрос' });
 const region = () => screen.getByRole('region', { name: 'Чат по отчёту' });
 async function ready() {
   await waitFor(() => expect(region()).toHaveAttribute('aria-busy', 'false'));
 }
+
 function prepare() {
   fireEvent.change(input(), { target: { value: DRAFT } });
   input().focus();
 }
+
 function noPosts(api: ReturnType<typeof chatApi>) {
   expect(api.requests.filter((r) => r.init.method === 'POST')).toHaveLength(0);
 }
@@ -157,9 +167,11 @@ it('failed initial history read retains an explicit GET-only retry without norma
   await ready();
   vi.spyOn(client, 'history').mockRejectedValueOnce(new ChatError('LLM_HISTORY_UNAVAILABLE'));
   // A report remount models reload, not minimizing the still-mounted widget.
-  view.rerender(<ScanChatPanel key="reopened" status={status} transport={sourceTransport()} client={client} />);
+  view.rerender(
+    <ScanChatPanel key="reopened" status={status} transport={sourceTransport()} client={client} />,
+  );
   await ready();
-  expect(await findErrorToast()).toHaveTextContent(/Новый вопрос не отправлялся/);
+  expect(await findErrorToast()).toHaveTextContent('История чата временно недоступна.');
   expect(screen.queryByText(QUESTION)).toBeNull();
   expect(send()).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Обновить историю' })).toBeNull();
@@ -172,8 +184,8 @@ it('failed initial history read retains an explicit GET-only retry without norma
   expect(screen.queryByRole('button', { name: 'Повторить загрузку' })).toBeNull();
   const recovery = api.requests.slice(before);
   expect(recovery.length).toBeGreaterThan(0);
-  expect(recovery.every(request => request.init.method === 'GET')).toBe(true);
-  expect(recovery.filter(request => request.path.endsWith('/history'))).toHaveLength(1);
+  expect(recovery.every((request) => request.init.method === 'GET')).toBe(true);
+  expect(recovery.filter((request) => request.path.endsWith('/history'))).toHaveLength(1);
   noPosts(api);
 });
 
@@ -249,7 +261,11 @@ it.each(['SESSION', 'ACCESS', 'INVALID', 'STALE', 'LLM_HISTORY_UNAVAILABLE', 'UN
     await ready();
     expect(screen.queryByText(QUESTION)).toBeNull();
     expect(screen.queryByText('Источники (1)')).toBeNull();
-    if (code === 'SESSION' || code === 'ACCESS') expect(input()).toHaveValue('');
+
+    if (code === 'SESSION' || code === 'ACCESS') {
+      expect(input()).toHaveValue('');
+    }
+
     expect(send()).toBeDisabled();
     expect(await findErrorToast()).not.toHaveTextContent(/PRIVATE_BATCH26_INTERNAL|LLM_|INVALID/);
     noPosts(api);
@@ -310,14 +326,18 @@ it('completed answer and exact immutable source remain explicitly navigable afte
   fireEvent.click(within(item).getByText('Секреты', { selector: 'summary span' }));
   expect(item).toHaveAttribute('open');
   expect(within(row).getByText(/Подтверждено текущим отчётом/)).toBeVisible();
-  if (source.finding.check !== 'secret') throw new Error('Wrong synthetic fixture');
+
+  if (source.finding.check !== 'secret') {
+    throw new Error('Wrong synthetic fixture');
+  }
+
   expect(row).toHaveTextContent(source.finding.ruleId);
   expect(row).toHaveTextContent(source.finding.evidenceRef);
   expect(row).toHaveTextContent(`Строка: ${source.finding.line}`);
   noPosts(api);
 });
 
-it('capacity failure describes shared storage/admission rather than asserting this chat alone is too long', async () => {
+it('capacity failure shows a short history-full message without claiming this chat alone is too long', async () => {
   const { api, client } = mount();
   await ready();
   vi.spyOn(client, 'chat').mockRejectedValueOnce(new ChatError('LLM_HISTORY_CAPACITY'));
@@ -325,7 +345,7 @@ it('capacity failure describes shared storage/admission rather than asserting th
   fireEvent.click(send());
   const alert = await findErrorToast();
   expect(alert).not.toHaveTextContent('В чате слишком много данных');
-  expect(alert).toHaveTextContent(/хранилищ|мест|ёмкост|сервис|общ|лимит/i);
+  expect(alert).toHaveTextContent('История заполнена. Обратитесь к оператору.');
   expect(alert).not.toHaveTextContent(/удалите|очистите|возврат выполнен|PRIVATE/);
   await ready();
   fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
@@ -352,7 +372,7 @@ it('metadata deadline ends within bounds, hides old private view, never claims g
   await ready();
   expect(screen.queryByText(QUESTION)).toBeNull();
   expect(send()).toBeDisabled();
-  expect(await findErrorToast()).toHaveTextContent(/новый вопрос не отправлялся/i);
+  expect(await findErrorToast()).toHaveTextContent('Загрузка остановлена.');
   expect(getErrorToast()).not.toHaveTextContent('Ответ ещё может сохраниться');
   await act(async () => gate.resolve(chatContextSchema.parse({ ...context, revision: 2 })));
   expect(screen.queryByText(QUESTION)).toBeNull();
@@ -367,6 +387,7 @@ it('unmount aborts metadata reading and a late ignored-abort result cannot publi
   let readSignal: AbortSignal | undefined;
   vi.spyOn(client, 'context').mockImplementationOnce((_scanId, signal) => {
     readSignal = signal;
+
     return gate.promise;
   });
   reconnect();
@@ -410,6 +431,7 @@ it('shows OpenAI consent without billing counters and prepares a retry without s
     'Sanitized scanner findings, package names, installed and reported fixed versions, and coverage; no raw evidence or credentials.' as const;
   api.policy = {
     ...context,
+    requiresSavedConsent: true,
     disclosure: {
       provider: 'OpenAI',
       model: 'gpt-5.4-mini-2026-03-17',
@@ -424,8 +446,7 @@ it('shows OpenAI consent without billing counters and prepares a retry without s
       requestBudgetMicros: null,
       userBudgetMicros: null,
       scanBudgetMicros: null,
-      sentData:
-        'Cleaned question, all user history/accepted decisions and selected findings with complete coverage.',
+      sentData: PUBLIC_CHAT_SENT_DATA,
       localRetention:
         'Durable owner+scan history until separately authorized operator lifecycle; capacity can refuse; context cache only, not output cache.',
     },
@@ -465,14 +486,9 @@ it('shows OpenAI consent without billing counters and prepares a retry without s
   );
   await ready();
   expect(screen.queryByLabelText('Условия OpenAI')).toBeNull();
-  expect(region()).not.toHaveTextContent(/микро-USD|Оконные счётчики/i);
-  expect(send()).toHaveAccessibleDescription(/согласие на платный запрос в OpenAI/);
-  fireEvent.click(screen.getByRole('button', { name: 'Условия запроса' }));
-  const terms = screen.getByRole('dialog', { name: 'Условия чата · OpenAI' });
-  expect(terms).toHaveTextContent('провайдеру OpenAI: очищенный вопрос');
-  expect(terms).toHaveTextContent('Запрет обучения заявлен, но хранение возможно.');
-  expect(terms).toHaveTextContent('Запрос платный; расчёт расходов — оценка, не счёт.');
-  fireEvent.click(within(terms).getByRole('button', { name: 'Закрыть' }));
+  expect(region()).not.toHaveTextContent(/микро-USD|Оконные счётчики|Тариф|стоимост|бюджет|платн|₽|\$/i);
+  expect(screen.queryByRole('button', { name: 'Условия запроса' })).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: /Разрешаю/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Данные и использование' }));
   const dialog = screen.getByRole('dialog', { name: 'Данные и использование' });
   expect(dialog).toHaveTextContent('OpenAI');
@@ -483,5 +499,17 @@ it('shows OpenAI consent without billing counters and prepares a retry without s
   fireEvent.click(screen.getByRole('button', { name: 'Подготовить повтор вопроса' }));
   expect(input()).toHaveValue(QUESTION);
   expect(input()).toHaveFocus();
+  expect(send()).toBeEnabled();
+  fireEvent.click(send());
+  const consent = await screen.findByRole('dialog', { name: 'Отправка вопроса' });
+  expect(consent).toHaveTextContent('Отправляя вопрос, вы соглашаетесь с пользовательским соглашением');
+  expect(within(consent).getByRole('link', { name: 'пользовательским соглашением' })).toHaveAttribute(
+    'href',
+    '/agreement#chat',
+  );
+  expect(within(consent).getByRole('button', { name: 'Согласен и отправить' })).toBeVisible();
+  fireEvent.click(within(consent).getByRole('button', { name: 'Отмена' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Отправка вопроса' })).toBeNull());
+  expect(input()).toHaveValue(QUESTION);
   noPosts(api);
 });

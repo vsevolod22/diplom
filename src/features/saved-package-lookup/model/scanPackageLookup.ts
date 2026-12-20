@@ -18,20 +18,31 @@ export async function lookupSavedPackage(
   signal: AbortSignal,
 ): Promise<PackageLookup> {
   signal.throwIfAborted();
-  if (!pinnedPublicImage.safeParse(source.image).success) return unavailable('unconfirmed');
+
+  if (!pinnedPublicImage.safeParse(source.image).success) {
+    return unavailable('unconfirmed');
+  }
+
   try {
     const status = await transport.get(source.scanId, signal);
     signal.throwIfAborted();
+
     if (
       status.scanId !== source.scanId ||
       status.imageReference !== source.image ||
       status.platform !== source.platform ||
       source.image.split('@')[1] !== status.digest
-    )
+    ) {
       return unavailable('unconfirmed');
+    }
+
     const report = await loadSavedSbomReport(transport, status, signal);
     signal.throwIfAborted();
-    if (!report) return unavailable('not-checked');
+
+    if (!report) {
+      return unavailable('not-checked');
+    }
+
     return {
       kind: 'verified',
       checkedAt: report.metadata.checkedAt,
@@ -39,7 +50,11 @@ export async function lookupSavedPackage(
     };
   } catch (error) {
     signal.throwIfAborted();
-    if (error instanceof ScanAccessError) throw error;
+
+    if (error instanceof ScanAccessError) {
+      throw error;
+    }
+
     return unavailable(error instanceof ScanNotFoundError ? 'not-found' : 'unconfirmed');
   }
 }
@@ -54,7 +69,10 @@ export async function lookupSavedPackages(
   query: PackageQuery,
   signal: AbortSignal,
 ): Promise<PackageLookup[]> {
-  if (sources.length > PACKAGE_LOOKUP_LIMIT) throw new RangeError('Too many saved package reports');
+  if (sources.length > PACKAGE_LOOKUP_LIMIT) {
+    throw new RangeError('Too many saved package reports');
+  }
+
   const controller = new AbortController();
   const abort = () => controller.abort(signal.reason);
   signal.addEventListener('abort', abort, { once: true });
@@ -69,6 +87,7 @@ export async function lookupSavedPackages(
         )),
       );
     }
+
     return result;
   } catch (error) {
     controller.abort();

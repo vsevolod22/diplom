@@ -3,6 +3,7 @@
 Run: python3 -m unittest server/deploy/proof/test_sbom_path.py -v
 No skips. Outputs only fixed labels/counts, never response bodies, tokens or Trivy output.
 """
+
 import json
 import os
 import secrets
@@ -14,8 +15,12 @@ from pathlib import Path
 COMPOSE = Path(__file__).resolve().parents[1] / 'compose.yaml'
 PROJECT = 'dip-sbom-proof-' + secrets.token_hex(4)
 BASE = ('docker', 'compose', '-p', PROJECT, '-f', str(COMPOSE), '--profile', 'api')
-ENV = {**os.environ, 'SCAN_JWT_SECRET': secrets.token_hex(32),
-       'SCAN_JWT_ISSUER': 'sbom-proof', 'SCAN_JWT_AUDIENCE': 'sbom-proof-api'}
+ENV = {
+    **os.environ,
+    'SCAN_JWT_SECRET': secrets.token_hex(32),
+    'SCAN_JWT_ISSUER': 'sbom-proof',
+    'SCAN_JWT_AUDIENCE': 'sbom-proof-api',
+}
 DIGEST = 'sha256:d56c381f961d307a21b3ca004cf1e3910f106644aefb1f43e654c8a56c4fd395'
 CANARY = 'CANARY_SIGNED_SBOM_PROOF_' + secrets.token_hex(12)
 
@@ -122,16 +127,31 @@ class SbomPathProof(unittest.TestCase):
         self.assertTrue(topology['networks']['scan_internal']['internal'])
         self.assertEqual(set(topology['services']['worker']['networks']), {'scan_internal'})
         self.assertEqual(set(topology['services']['api']['networks']), {'scan_internal'})
-        self.assertEqual(set(topology['services']['egress']['networks']), {'scan_internal', 'registry_uplink'})
+        self.assertEqual(
+            set(topology['services']['egress']['networks']), {'scan_internal', 'registry_uplink'}
+        )
         self.assertNotIn('ports', topology['services']['api'])
         self.assertNotIn('ports', topology['services']['worker'])
         try:
             result = compose('up', '-d', '--build', timeout=480)
-            self.assertEqual(result.returncode, 0, f'isolated build/start failed (exit {result.returncode}; raw diagnostics suppressed)')
+            self.assertEqual(
+                result.returncode,
+                0,
+                f'isolated build/start failed (exit {result.returncode}; raw diagnostics suppressed)',
+            )
             ready = False
             for _ in range(35):
-                probe = compose('exec', '-T', 'api', 'node', '--import', 'tsx', '-e',
-                                "import('./src/scans/scan-readiness.ts').then(m=>m.chainReady()).then(x=>console.log(x?'ready':'waiting')).catch(()=>console.log('waiting'))", timeout=15)
+                probe = compose(
+                    'exec',
+                    '-T',
+                    'api',
+                    'node',
+                    '--import',
+                    'tsx',
+                    '-e',
+                    "import('./src/scans/scan-readiness.ts').then(m=>m.chainReady()).then(x=>console.log(x?'ready':'waiting')).catch(()=>console.log('waiting'))",
+                    timeout=15,
+                )
                 if probe.returncode == 0 and probe.stdout.strip() == 'ready':
                     ready = True
                     break
@@ -139,13 +159,33 @@ class SbomPathProof(unittest.TestCase):
             self.assertTrue(ready, 'isolated public-policy API/worker/gateway not ready')
             version = compose('exec', '-T', 'worker', 'trivy', '--version', timeout=20)
             self.assertEqual(version.returncode, 0, 'worker Trivy version unavailable')
-            self.assertTrue(version.stdout.strip().startswith('Version: 0.69.3'), 'worker Trivy is not 0.69.3')
-            cache = compose('exec', '-T', 'worker', 'node', '-e',
-                            "const f=require('node:fs');console.log(f.existsSync('/tmp/trivy/db/trivy.db')?'db-present':'db-absent')", timeout=15)
-            self.assertEqual((cache.returncode, cache.stdout.strip()), (0, 'db-absent'), 'vulnerability DB present in fresh isolated worker')
+            self.assertTrue(
+                version.stdout.strip().startswith('Version: 0.69.3'), 'worker Trivy is not 0.69.3'
+            )
+            cache = compose(
+                'exec',
+                '-T',
+                'worker',
+                'node',
+                '-e',
+                "const f=require('node:fs');console.log(f.existsSync('/tmp/trivy/db/trivy.db')?'db-present':'db-absent')",
+                timeout=15,
+            )
+            self.assertEqual(
+                (cache.returncode, cache.stdout.strip()),
+                (0, 'db-absent'),
+                'vulnerability DB present in fresh isolated worker',
+            )
             for _ in range(25):
-                http = compose('exec', '-T', 'api', 'node', '-e',
-                               "fetch('http://127.0.0.1:3001/api/v1/scans').then(r=>console.log(r.status)).catch(()=>console.log('waiting'))", timeout=12)
+                http = compose(
+                    'exec',
+                    '-T',
+                    'api',
+                    'node',
+                    '-e',
+                    "fetch('http://127.0.0.1:3001/api/v1/scans').then(r=>console.log(r.status)).catch(()=>console.log('waiting'))",
+                    timeout=12,
+                )
                 if http.returncode == 0 and http.stdout.strip() == '401':
                     break
                 time.sleep(1)
@@ -157,16 +197,31 @@ class SbomPathProof(unittest.TestCase):
             except ValueError:
                 self.fail('API proof did not produce safe JSON; raw output suppressed')
             self.assertEqual(proof.returncode, 0, f'SBOM E2E blocked: {outcome}')
-            self.assertEqual(outcome, {'ok': True, 'apk': 16, 'pages': 4, 'attempts': 1,
-                                       'negative': True, 'ledger': True, 'scoped': True, 'clean': True})
+            self.assertEqual(
+                outcome,
+                {
+                    'ok': True,
+                    'apk': 16,
+                    'pages': 4,
+                    'attempts': 1,
+                    'negative': True,
+                    'ledger': True,
+                    'scoped': True,
+                    'clean': True,
+                },
+            )
             for service in ('api', 'worker', 'egress'):
                 logs = compose('logs', '--no-color', service, timeout=20)
                 self.assertEqual(logs.returncode, 0, f'{service} logs unavailable')
                 self.assertNotIn(CANARY, logs.stdout + logs.stderr, f'{service} logged raw canary')
-            print('public-policy Trivy 0.69.3: HTTP 202, checked SQLite/APK 16, scoped GET, negatives and canary clean')
+            print(
+                'public-policy Trivy 0.69.3: HTTP 202, checked SQLite/APK 16, scoped GET, negatives and canary clean'
+            )
         finally:
             stopped = compose('down', '-v', '--remove-orphans', timeout=120)
-            self.assertEqual(stopped.returncode, 0, 'isolated Compose cleanup failed; inspect proof project only')
+            self.assertEqual(
+                stopped.returncode, 0, 'isolated Compose cleanup failed; inspect proof project only'
+            )
 
 
 if __name__ == '__main__':

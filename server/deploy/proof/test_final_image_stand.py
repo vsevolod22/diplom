@@ -1,4 +1,5 @@
 """Source-only safety/contract tests. No Docker, listeners, browser, scans or providers."""
+
 import argparse
 import ast
 import inspect
@@ -34,10 +35,15 @@ def baseline():
     """Synthetic resolved Compose shape, not a substitute for actual Compose validation."""
     services = {}
     for name, source in [('auth-volume-init', 'auth_accounts'), ('scan-volume-init', 'scan_ledger')]:
-        services[name] = {'image': 'busybox:1.37.0', 'command': ['chown', '65532:65532', '/data'],
-                          'network_mode': 'none', 'cap_drop': ['ALL'], 'cap_add': ['CHOWN'],
-                          'security_opt': ['no-new-privileges:true'],
-                          'volumes': [{'type': 'volume', 'source': source, 'target': '/data'}]}
+        services[name] = {
+            'image': 'busybox:1.37.0',
+            'command': ['chown', '65532:65532', '/data'],
+            'network_mode': 'none',
+            'cap_drop': ['ALL'],
+            'cap_add': ['CHOWN'],
+            'security_opt': ['no-new-privileges:true'],
+            'volumes': [{'type': 'volume', 'source': source, 'target': '/data'}],
+        }
     for name, networks, mounts in [
         ('api', ['auth_internal', 'scan_internal'], [('auth_accounts', '/auth'), ('scan_ledger', '/data')]),
         ('worker', ['scan_internal'], [('scan_ledger', '/data')]),
@@ -49,24 +55,38 @@ def baseline():
             'networks': {network: None for network in networks},
             'volumes': [{'type': 'volume', 'source': source, 'target': target} for source, target in mounts],
             'user': '101:101' if name == 'web' else '65532:65532',
-            'read_only': True, 'cap_drop': ['ALL'], 'security_opt': ['no-new-privileges:true'],
+            'read_only': True,
+            'cap_drop': ['ALL'],
+            'security_opt': ['no-new-privileges:true'],
         }
-    services['worker']['environment'] = {'SCAN_LEDGER_PATH': '/data/ledger.sqlite',
-        'SCAN_WORKER_READY_PATH': '/data/worker.ready', 'TRIVY_CACHE_DIR': '/tmp/trivy'}
+    services['worker']['environment'] = {
+        'SCAN_LEDGER_PATH': '/data/ledger.sqlite',
+        'SCAN_WORKER_READY_PATH': '/data/worker.ready',
+        'TRIVY_CACHE_DIR': '/tmp/trivy',
+    }
     services['worker']['restart'] = 'on-failure'
     services['api']['healthcheck'] = {'test': ['CMD', 'node', '-e', 'public-auth-health']}
-    services['api']['depends_on'] = {'worker': {'condition': 'service_started'},
+    services['api']['depends_on'] = {
+        'worker': {'condition': 'service_started'},
         'egress': {'condition': 'service_started'},
         'auth-volume-init': {'condition': 'service_completed_successfully'},
-        'scan-volume-init': {'condition': 'service_completed_successfully'}}
-    return {'name': 'dip-auth-stand', 'services': services,
-            'networks': {name: {} for name in smoke.NETWORKS},
-            'volumes': {name: {} for name in smoke.VOLUMES}}
+        'scan-volume-init': {'condition': 'service_completed_successfully'},
+    }
+    return {
+        'name': 'dip-auth-stand',
+        'services': services,
+        'networks': {name: {} for name in smoke.NETWORKS},
+        'volumes': {name: {} for name in smoke.VOLUMES},
+    }
 
 
 def image_map():
-    return {**smoke.IMAGES, 'web': 'sha256:' + '1' * 64,
-            'egress': 'sha256:' + '2' * 64, 'init': 'sha256:' + '3' * 64}
+    return {
+        **smoke.IMAGES,
+        'web': 'sha256:' + '1' * 64,
+        'egress': 'sha256:' + '2' * 64,
+        'init': 'sha256:' + '3' * 64,
+    }
 
 
 def compiled():
@@ -74,16 +94,26 @@ def compiled():
 
 
 def container(identity=CID, nonce=NONCE, project=PROJECT, service='api'):
-    return {'Id': identity, 'Name': '/' + project + '-' + service + '-1',
-            'State': {'Status': 'exited' if service.endswith('-init') else 'running', 'ExitCode': 0},
-            'Config': {'Labels': {smoke.LABEL: nonce,
-        'com.docker.compose.project': project, 'com.docker.compose.service': service}}}
+    return {
+        'Id': identity,
+        'Name': '/' + project + '-' + service + '-1',
+        'State': {'Status': 'exited' if service.endswith('-init') else 'running', 'ExitCode': 0},
+        'Config': {
+            'Labels': {
+                smoke.LABEL: nonce,
+                'com.docker.compose.project': project,
+                'com.docker.compose.service': service,
+            }
+        },
+    }
 
 
 def resource(kind, identity, created='2026-10-15T12:00:00Z', nonce=NONCE):
-    return {'Id' if kind == 'network' else 'Name': identity,
-            'Created' if kind == 'network' else 'CreatedAt': created,
-            'Labels': {smoke.LABEL: nonce, 'com.docker.compose.project': PROJECT}}
+    return {
+        'Id' if kind == 'network' else 'Name': identity,
+        'Created' if kind == 'network' else 'CreatedAt': created,
+        'Labels': {smoke.LABEL: nonce, 'com.docker.compose.project': PROJECT},
+    }
 
 
 class FakeRunner:
@@ -95,8 +125,14 @@ class FakeRunner:
         self.on_create = None
 
     def container_id(self, name, cleanup=False):
-        return next((identity for (kind, identity), obj in self.resources.items()
-                     if kind == 'container' and obj.get('Name', '').lstrip('/') == name), None)
+        return next(
+            (
+                identity
+                for (kind, identity), obj in self.resources.items()
+                if kind == 'container' and obj.get('Name', '').lstrip('/') == name
+            ),
+            None,
+        )
 
     def inspect(self, kind, identity, cleanup=False):
         return copy.deepcopy(self.resources.get((kind, identity)))
@@ -130,9 +166,11 @@ class FakeRunner:
 
 class InertEntryTests(unittest.TestCase):
     def test_import_and_default_plan_have_no_side_effects(self):
-        with patch.object(subprocess, 'Popen', side_effect=AssertionError('subprocess forbidden')), \
-                patch.object(smoke.socket, 'socket', side_effect=AssertionError('network forbidden')), \
-                patch.object(Path, 'mkdir', side_effect=AssertionError('write forbidden')):
+        with (
+            patch.object(subprocess, 'Popen', side_effect=AssertionError('subprocess forbidden')),
+            patch.object(smoke.socket, 'socket', side_effect=AssertionError('network forbidden')),
+            patch.object(Path, 'mkdir', side_effect=AssertionError('write forbidden')),
+        ):
             fresh_spec = importlib.util.spec_from_file_location('final_image_stand_inert_import', SOURCE)
             fresh = importlib.util.module_from_spec(fresh_spec)
             sys.modules[fresh_spec.name] = fresh
@@ -146,33 +184,61 @@ class InertEntryTests(unittest.TestCase):
             self.assertEqual(smoke.plan()['checks'], ['secret', 'sbom'])
 
     def test_wrong_review_hash_cannot_reach_execute(self):
-        with patch.object(smoke, 'execute', side_effect=AssertionError('actual forbidden')), \
-                contextlib.redirect_stdout(io.StringIO()):
+        with (
+            patch.object(smoke, 'execute', side_effect=AssertionError('actual forbidden')),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             self.assertEqual(smoke.main(['--execute-reviewed', '--reviewed-sha256', '0' * 64]), 1)
 
     def test_tag_only_or_foreign_init_image_is_rejected(self):
         digest = hashlib.sha256(SOURCE.read_bytes()).hexdigest()
-        for image in ('busybox:1.37.0', 'private.example/busybox@sha256:' + '0' * 64,
-                      'busybox:latest@sha256:' + '0' * 64, 'busybox:1.37.0@sha256:' + 'g' * 64):
-            with self.subTest(image=image), self.assertRaisesRegex(smoke.Failure, 'INIT_PUBLIC_DIGEST_REQUIRED'):
-                smoke.authorize(argparse.Namespace(execute_reviewed=True, reviewed_sha256=digest,
-                                init_image=image, chromium_executable='/not-used'))
+        for image in (
+            'busybox:1.37.0',
+            'private.example/busybox@sha256:' + '0' * 64,
+            'busybox:latest@sha256:' + '0' * 64,
+            'busybox:1.37.0@sha256:' + 'g' * 64,
+        ):
+            with (
+                self.subTest(image=image),
+                self.assertRaisesRegex(smoke.Failure, 'INIT_PUBLIC_DIGEST_REQUIRED'),
+            ):
+                smoke.authorize(
+                    argparse.Namespace(
+                        execute_reviewed=True,
+                        reviewed_sha256=digest,
+                        init_image=image,
+                        chromium_executable='/not-used',
+                    )
+                )
 
     def test_review_hash_and_explicit_public_inputs_authorize_only_not_execute(self):
         with tempfile.TemporaryDirectory() as tmp:
             browser = Path(tmp) / 'public-browser-stub'
             browser.write_text('source-only fixture, never executed')
             browser.chmod(0o700)
-            args = argparse.Namespace(execute_reviewed=True,
+            args = argparse.Namespace(
+                execute_reviewed=True,
                 reviewed_sha256=hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
-                init_image='busybox:1.37.0@sha256:' + '0' * 64, chromium_executable=str(browser),
-                                web_image=image_map()['web'], gateway_image=image_map()['egress'],
-                prebuilt_metadata='test-results/own/prebuilt-images.json', prebuilt_sha256='0' * 64)
+                init_image='busybox:1.37.0@sha256:' + '0' * 64,
+                chromium_executable=str(browser),
+                web_image=image_map()['web'],
+                gateway_image=image_map()['egress'],
+                prebuilt_metadata='test-results/own/prebuilt-images.json',
+                prebuilt_sha256='0' * 64,
+            )
             self.assertEqual(smoke.authorize(args), browser)
 
     def test_cli_env_discards_ambient_secrets_context_and_proxies(self):
-        with patch.dict(smoke.os.environ, {'DOCKER_AUTH_CONFIG': 'private', 'OPENROUTER_API_KEY': 'private',
-                        'HTTPS_PROXY': 'private', 'COMPOSE_FILE': 'old-stack', 'DOCKER_CONTEXT': 'old'}):
+        with patch.dict(
+            smoke.os.environ,
+            {
+                'DOCKER_AUTH_CONFIG': 'private',
+                'OPENROUTER_API_KEY': 'private',
+                'HTTPS_PROXY': 'private',
+                'COMPOSE_FILE': 'old-stack',
+                'DOCKER_CONTEXT': 'old',
+            },
+        ):
             env = smoke.clean_env(Path('/own/work'))
         self.assertEqual(set(env), {'PATH', 'HOME', 'DOCKER_CONFIG', 'DOCKER_BUILDKIT', 'LANG'})
         self.assertEqual(env['HOME'], '/own/work')
@@ -198,8 +264,10 @@ class BudgetRunnerTests(unittest.TestCase):
         process = Mock(pid=12345)
         process.communicate.side_effect = [subprocess.TimeoutExpired('mock', 2), (b'', b'')]
         runner = smoke.Runner(Path('/own'), smoke.Budget(lambda: 0))
-        with patch.object(smoke.subprocess, 'Popen', return_value=process) as popen, \
-                patch.object(smoke.os, 'killpg') as kill:
+        with (
+            patch.object(smoke.subprocess, 'Popen', return_value=process) as popen,
+            patch.object(smoke.os, 'killpg') as kill,
+        ):
             with self.assertRaises(subprocess.TimeoutExpired):
                 runner.call(['source-only-command'], cap=2)
         kill.assert_called_once_with(12345, smoke.signal.SIGKILL)
@@ -237,8 +305,13 @@ class BudgetRunnerTests(unittest.TestCase):
 
     def test_actual_runner_rejects_build_pull_and_history_before_subprocess(self):
         runner = smoke.Runner(Path('/own'), smoke.Budget(lambda: 0))
-        for args in [('buildx', 'build'), ('buildx', 'history', 'ls'), ('pull', 'busybox'),
-                     ('build', '.'), ('image', 'pull', 'busybox')]:
+        for args in [
+            ('buildx', 'build'),
+            ('buildx', 'history', 'ls'),
+            ('pull', 'busybox'),
+            ('build', '.'),
+            ('image', 'pull', 'busybox'),
+        ]:
             with self.subTest(args=args), patch.object(runner, 'call') as call:
                 with self.assertRaisesRegex(smoke.Failure, 'RUNTIME_BUILD_PULL_HISTORY_FORBIDDEN'):
                     runner.docker(*args)
@@ -246,19 +319,46 @@ class BudgetRunnerTests(unittest.TestCase):
 
 
 def prebuilt_fixture():
-    args = argparse.Namespace(web_image=image_map()['web'], gateway_image=image_map()['egress'],
-        init_image='busybox:1.37.0@sha256:' + '3' * 64, chromium_executable='/public/chromium')
+    args = argparse.Namespace(
+        web_image=image_map()['web'],
+        gateway_image=image_map()['egress'],
+        init_image='busybox:1.37.0@sha256:' + '3' * 64,
+        chromium_executable='/public/chromium',
+    )
     images = {}
     for role in ('web', 'egress'):
-        images[role] = {'id': image_map()[role], 'exit_code': 0, 'timed_out': False,
-            'os': 'linux', 'architecture': 'arm64', 'user': '101:101' if role == 'web' else '65532:65532',
-            'labels': {smoke.LABEL + '.source': smoke.BASE, smoke.LABEL + '.role': role,
-                       smoke.LABEL + '.context': smoke.CONTEXT_SHA256}}
-    metadata = {'version': 1, 'base': smoke.BASE, 'context_sha256': smoke.CONTEXT_SHA256,
-        'images': images, 'init': {'id': image_map()['init'], 'reference': args.init_image,
-            'repo_digest': 'busybox@sha256:' + '3' * 64, 'os': 'linux', 'architecture': 'arm64'},
-        'chromium': {'executable': args.chromium_executable, 'exists': True,
-                     'executable_access': True, 'playwright': '1.59.1'}}
+        images[role] = {
+            'id': image_map()[role],
+            'exit_code': 0,
+            'timed_out': False,
+            'os': 'linux',
+            'architecture': 'arm64',
+            'user': '101:101' if role == 'web' else '65532:65532',
+            'labels': {
+                smoke.LABEL + '.source': smoke.BASE,
+                smoke.LABEL + '.role': role,
+                smoke.LABEL + '.context': smoke.CONTEXT_SHA256,
+            },
+        }
+    metadata = {
+        'version': 1,
+        'base': smoke.BASE,
+        'context_sha256': smoke.CONTEXT_SHA256,
+        'images': images,
+        'init': {
+            'id': image_map()['init'],
+            'reference': args.init_image,
+            'repo_digest': 'busybox@sha256:' + '3' * 64,
+            'os': 'linux',
+            'architecture': 'arm64',
+        },
+        'chromium': {
+            'executable': args.chromium_executable,
+            'exists': True,
+            'executable_access': True,
+            'playwright': '1.59.1',
+        },
+    }
     return metadata, args
 
 
@@ -266,13 +366,15 @@ class PrebuiltOnlyTests(unittest.TestCase):
     def test_metadata_binds_source_ids_success_public_init_and_browser(self):
         metadata, args = prebuilt_fixture()
         smoke.validate_prebuilt(metadata, args)
-        mutations = [lambda m: m.update(base='unreviewed'),
+        mutations = [
+            lambda m: m.update(base='unreviewed'),
             lambda m: m.update(context_sha256='0' * 64),
             lambda m: m['images']['web'].update(id='nginx:latest'),
             lambda m: m['images']['egress'].update(exit_code=1),
             lambda m: m['images']['web']['labels'].update({smoke.LABEL + '.source': 'wrong'}),
             lambda m: m['init'].update(repo_digest='private.example/busybox@sha256:' + '3' * 64),
-            lambda m: m['chromium'].update(playwright='unreviewed')]
+            lambda m: m['chromium'].update(playwright='unreviewed'),
+        ]
         for mutate in mutations:
             value = copy.deepcopy(metadata)
             mutate(value)
@@ -283,10 +385,16 @@ class PrebuiltOnlyTests(unittest.TestCase):
         metadata, args = prebuilt_fixture()
         objects = {}
         for role, identity in image_map().items():
-            objects[identity] = {'Id': identity, 'Os': 'linux', 'Architecture': 'arm64',
-                'Config': {'Labels': metadata['images'].get(role, {}).get('labels', {}),
-                    'User': metadata['images'].get(role, {}).get('user', '')},
-                'RepoDigests': [metadata['init']['repo_digest']] if role == 'init' else []}
+            objects[identity] = {
+                'Id': identity,
+                'Os': 'linux',
+                'Architecture': 'arm64',
+                'Config': {
+                    'Labels': metadata['images'].get(role, {}).get('labels', {}),
+                    'User': metadata['images'].get(role, {}).get('user', ''),
+                },
+                'RepoDigests': [metadata['init']['repo_digest']] if role == 'init' else [],
+            }
         runner = Mock()
         runner.inspect.side_effect = lambda kind, identity: copy.deepcopy(objects.get(identity))
         self.assertEqual(smoke.verify_prebuilt_images(runner, metadata, args), image_map())
@@ -316,7 +424,11 @@ class PrebuiltOnlyTests(unittest.TestCase):
 
     def test_actual_prepare_has_no_archive_build_pull_or_history_calls(self):
         text = inspect.getsource(smoke.prepare)
-        values = {n.value for n in ast.walk(ast.parse(text)) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        values = {
+            n.value
+            for n in ast.walk(ast.parse(text))
+            if isinstance(n, ast.Constant) and isinstance(n.value, str)
+        }
         self.assertTrue({'build', 'buildx', 'pull', 'archive', 'history'}.isdisjoint(values))
         self.assertNotIn('docker-buildx', inspect.getsource(smoke.execute))
         self.assertNotIn('buildx', inspect.getsource(smoke.verify_prebuilt_images))
@@ -329,7 +441,9 @@ class SpecSafetyTests(unittest.TestCase):
         value = smoke.build_spec(original, PROJECT, NONCE, image_map(), [], '6' * 64)
         self.assertEqual(original, before)
         self.assertEqual(value['services']['api']['environment']['SCAN_BROWSER_ALLOWED_USER_IDS'], '')
-        self.assertEqual(value['services']['api']['environment']['SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS'], 'false')
+        self.assertEqual(
+            value['services']['api']['environment']['SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS'], 'false'
+        )
         self.assertEqual(value['services']['worker']['restart'], 'on-failure')
         self.assertNotIn('command', value['services']['worker'])
         for kind in ('networks', 'volumes'):
@@ -345,7 +459,10 @@ class SpecSafetyTests(unittest.TestCase):
         value = smoke.build_spec(model, PROJECT, NONCE, image_map(), [], '6' * 64)
         self.assertTrue(all('entrypoint' not in service for service in value['services'].values()))
         self.assertTrue(all(service['entrypoint'] is None for service in model['services'].values()))
-        for field, code in [('entrypoint', 'SERVICE_UNSAFE_OVERRIDE'), ('command', 'DEFAULT_ENTRYPOINT_TOPOLOGY')]:
+        for field, code in [
+            ('entrypoint', 'SERVICE_UNSAFE_OVERRIDE'),
+            ('command', 'DEFAULT_ENTRYPOINT_TOPOLOGY'),
+        ]:
             for override in ([], ['node', 'bypass.js']):
                 changed = copy.deepcopy(model)
                 changed['services']['api'][field] = override
@@ -372,7 +489,9 @@ class SpecSafetyTests(unittest.TestCase):
             lambda v: v['services']['worker'].update(entrypoint=['node', 'proof.js']),
             lambda v: v['services']['worker']['environment'].update(SSL_CERT_FILE='/proof/ca.pem'),
             lambda v: v['services']['api']['environment'].update(SCAN_VULN_ENABLED='true'),
-            lambda v: v['services']['api']['environment'].update(SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS='true'),
+            lambda v: v['services']['api']['environment'].update(
+                SCAN_BROWSER_ALLOW_ALL_LOCAL_ACCOUNTS='true'
+            ),
             lambda v: v['services']['api']['environment'].update(AUTH_ORIGIN='http://127.0.0.1:8080'),
             lambda v: v['services']['api']['environment'].update(SCAN_BROWSER_ALLOWED_USER_IDS='*'),
             lambda v: v['services']['api'].update(ports=['3001:3001']),
@@ -383,7 +502,9 @@ class SpecSafetyTests(unittest.TestCase):
             lambda v: v['services']['worker'].update(cap_add=['SYS_ADMIN']),
             lambda v: v['services']['api'].update(extra_hosts=['registry-1.docker.io:127.0.0.1']),
             lambda v: v['services']['egress'].update(dns=['127.0.0.1']),
-            lambda v: v['services']['api']['volumes'].append({'type': 'bind', 'source': '/var/run/docker.sock', 'target': '/sock'}),
+            lambda v: v['services']['api']['volumes'].append(
+                {'type': 'bind', 'source': '/var/run/docker.sock', 'target': '/sock'}
+            ),
             lambda v: v['volumes']['scan_ledger'].update(name='old_ledger'),
             lambda v: v['networks']['scan_internal'].update(name='old_network'),
         ]
@@ -401,7 +522,14 @@ class SpecSafetyTests(unittest.TestCase):
         nginx = (root / 'server/deploy/stand.nginx.conf').read_text()
         readiness = (root / 'server/api/src/scans/scan-readiness.ts').read_text()
         worker = (root / 'server/api/src/worker/outbox-consumer.ts').read_text()
-        for text in ('auth_accounts', 'scan_ledger', 'scan_internal', 'registry_uplink', 'auth_internal', 'web_edge'):
+        for text in (
+            'auth_accounts',
+            'scan_ledger',
+            'scan_internal',
+            'registry_uplink',
+            'auth_internal',
+            'web_edge',
+        ):
             self.assertIn(text, compose)
         self.assertIn('set $runtime_ingress_enabled 0;', nginx)
         self.assertIn('set $history_ingress_enabled 0;', nginx)
@@ -427,17 +555,33 @@ class ActualTopologyShapeTests(unittest.TestCase):
             obj = container(identity, service=service)
             obj['Config'].update(Image=expected['image'], User=expected.get('user', ''))
             memory = {'worker': 1073741824, 'api': 536870912}.get(service, 268435456)
-            obj.update(State={'Status': state}, HostConfig={
-                'Privileged': False, 'ReadonlyRootfs': True, 'CapDrop': ['ALL'],
-                'SecurityOpt': ['no-new-privileges:true'], 'Memory': memory,
-                'MemorySwap': memory, 'NanoCpus': 1_000_000_000, 'PidsLimit': 128,
-                'NetworkMode': 'none' if service.endswith('-init') else PROJECT + '-scan_internal',
-                'PortBindings': {},
-            }, Mounts=[{'Name': PROJECT + '-' + m['source'], 'Destination': m['target'], 'Type': 'volume'}
-                       for m in expected.get('volumes', [])],
-                NetworkSettings={'Networks': {PROJECT + '-' + name: {'NetworkID':
-                    '' if state == 'created' else stand.network_ids[name]}
-                    for name in expected.get('networks', {})}})
+            obj.update(
+                State={'Status': state},
+                HostConfig={
+                    'Privileged': False,
+                    'ReadonlyRootfs': True,
+                    'CapDrop': ['ALL'],
+                    'SecurityOpt': ['no-new-privileges:true'],
+                    'Memory': memory,
+                    'MemorySwap': memory,
+                    'NanoCpus': 1_000_000_000,
+                    'PidsLimit': 128,
+                    'NetworkMode': 'none' if service.endswith('-init') else PROJECT + '-scan_internal',
+                    'PortBindings': {},
+                },
+                Mounts=[
+                    {'Name': PROJECT + '-' + m['source'], 'Destination': m['target'], 'Type': 'volume'}
+                    for m in expected.get('volumes', [])
+                ],
+                NetworkSettings={
+                    'Networks': {
+                        PROJECT + '-' + name: {
+                            'NetworkID': '' if state == 'created' else stand.network_ids[name]
+                        }
+                        for name in expected.get('networks', {})
+                    }
+                },
+            )
             runner.resources[('container', identity)] = obj
         return stand
 
@@ -455,13 +599,17 @@ class ActualTopologyShapeTests(unittest.TestCase):
         stand = self.stand()
         stand.verify()
         obj = stand.r.resources[('container', stand.containers['worker'])]
-        obj['NetworkSettings']['Networks'][PROJECT + '-registry_uplink'] = {'NetworkID': stand.network_ids['registry_uplink']}
+        obj['NetworkSettings']['Networks'][PROJECT + '-registry_uplink'] = {
+            'NetworkID': stand.network_ids['registry_uplink']
+        }
         with self.assertRaisesRegex(smoke.Failure, 'ACTUAL_NETWORK_NAMES'):
             stand.verify()
 
     def test_actual_bind_mount_or_unbounded_cpu_is_refused(self):
-        for mutate in (lambda obj: obj['Mounts'].append({'Type': 'bind', 'Destination': '/sock'}),
-                       lambda obj: obj['HostConfig'].update(NanoCpus=0)):
+        for mutate in (
+            lambda obj: obj['Mounts'].append({'Type': 'bind', 'Destination': '/sock'}),
+            lambda obj: obj['HostConfig'].update(NanoCpus=0),
+        ):
             stand = self.stand()
             mutate(stand.r.resources[('container', stand.containers['api'])])
             with self.assertRaises(smoke.Failure):
@@ -477,15 +625,28 @@ class ArchiveTests(unittest.TestCase):
     def test_public_sources_only(self):
         ancestor = tarfile.TarInfo('server/')
         ancestor.type = tarfile.DIRTYPE
-        self.check_members([ancestor, tarfile.TarInfo('src/app/main.tsx'),
-                            tarfile.TarInfo('server/api/src/scans/report-page.ts')])
+        self.check_members(
+            [
+                ancestor,
+                tarfile.TarInfo('src/app/main.tsx'),
+                tarfile.TarInfo('server/api/src/scans/report-page.ts'),
+            ]
+        )
         with self.assertRaises(smoke.Failure):
             self.check_members([tarfile.TarInfo('server')])
 
     def test_no_escape_private_files_or_links(self):
-        for name in ('/src/file', 'src/../secret', '.local-auth/token', '.env',
-                     'src/.env.local', 'src/keys/file', 'public/private.pem',
-                     'src/state.db', 'server/deploy/proof/history-wire-native.py'):
+        for name in (
+            '/src/file',
+            'src/../secret',
+            '.local-auth/token',
+            '.env',
+            'src/.env.local',
+            'src/keys/file',
+            'public/private.pem',
+            'src/state.db',
+            'server/deploy/proof/history-wire-native.py',
+        ):
             with self.subTest(name=name), self.assertRaises(smoke.Failure):
                 self.check_members([tarfile.TarInfo(name)])
         for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.CHRTYPE, tarfile.FIFOTYPE):
@@ -529,18 +690,22 @@ class ComposeCreateSafetyTests(unittest.TestCase):
         self.assertNotIn('--force-recreate', command)
         self.assertIn('--no-build', command)
         self.assertEqual(command[command.index('--pull') + 1], 'never')
-        self.assertEqual(set(command[command.index('--no-recreate') + 1:]), smoke.SERVICES)
+        self.assertEqual(set(command[command.index('--no-recreate') + 1 :]), smoke.SERVICES)
 
     def test_api_recreation_never_targets_or_recreates_dependencies(self):
         stand = self.stand(smoke.SERVICES - {'api'})
         previous = dict(stand.containers)
+
         def create(_args):
             stand.r.resources[('container', CID)] = container(CID)
+
         stand.r.on_create = create
         stand.create('api')
         command = next(args for args in stand.r.commands if args[0] == 'compose')
-        self.assertEqual(command[command.index('--no-recreate') + 1:], ('api',))
-        self.assertNotIn('--no-deps', command)  # unsupported by installed create; structural isolation instead
+        self.assertEqual(command[command.index('--no-recreate') + 1 :], ('api',))
+        self.assertNotIn(
+            '--no-deps', command
+        )  # unsupported by installed create; structural isolation instead
         self.assertEqual(command[command.index('--file') + 1], '-')
         index = stand.r.commands.index(command)
         reduced = json.loads(stand.r.options[index]['input_data'])
@@ -574,9 +739,11 @@ class ComposeCreateSafetyTests(unittest.TestCase):
     def test_foreign_collision_between_preflight_and_create_is_not_adopted_or_cleaned(self):
         stand = self.stand()
         foreign_id = 'e' * 64
+
         def collide(_args):
             self.populate(stand, smoke.SERVICES - {'api'})
             stand.r.resources[('container', foreign_id)] = container(foreign_id, nonce='f' * 32)
+
         stand.r.on_create = collide
         with self.assertRaisesRegex(smoke.Failure, 'POSTCREATE_EXACT_SERVICE_SET'):
             stand.create()
@@ -597,18 +764,28 @@ class ComposeCreateSafetyTests(unittest.TestCase):
 class CleanupTests(unittest.TestCase):
     def test_cleanup_only_recorded_owned_exact_ids_and_volume_identity(self):
         volume = PROJECT + '-scan_ledger'
-        records = [smoke.Owned('network', NID, 'now'), smoke.Owned('volume', volume, 'now'), smoke.Owned('container', CID)]
+        records = [
+            smoke.Owned('network', NID, 'now'),
+            smoke.Owned('volume', volume, 'now'),
+            smoke.Owned('container', CID),
+        ]
         foreign_id = 'd' * 64
-        runner = FakeRunner({('network', NID): resource('network', NID, 'now'),
-            ('volume', volume): resource('volume', volume, 'now'), ('container', CID): container(),
-            ('container', foreign_id): container(foreign_id, nonce='e' * 32, project='old-stand')})
+        runner = FakeRunner(
+            {
+                ('network', NID): resource('network', NID, 'now'),
+                ('volume', volume): resource('volume', volume, 'now'),
+                ('container', CID): container(),
+                ('container', foreign_id): container(foreign_id, nonce='e' * 32, project='old-stand'),
+            }
+        )
         stand = smoke.Stand(runner, PROJECT, NONCE)
         stand.owned = records
         value = stand.cleanup()
         self.assertEqual(value['status'], 'PASS')
         removals = [args for args in runner.commands if args[1] == 'rm']
-        self.assertEqual(removals, [('container', 'rm', '--force', CID),
-                                    ('volume', 'rm', volume), ('network', 'rm', NID)])
+        self.assertEqual(
+            removals, [('container', 'rm', '--force', CID), ('volume', 'rm', volume), ('network', 'rm', NID)]
+        )
         self.assertIn(('container', foreign_id), runner.resources)
         self.assertTrue(all('down' not in args and 'prune' not in args for args in runner.commands))
 
@@ -670,14 +847,22 @@ class JournalTests(unittest.TestCase):
 
 class HttpContractTests(unittest.TestCase):
     def event(self, seq, state='completed', scan_id=SCAN_ID):
-        return f'id: {seq}\nevent: scan\ndata: ' + json.dumps({'scanId': scan_id, 'state': state, 'percent': None}) + '\n\n'
+        return (
+            f'id: {seq}\nevent: scan\ndata: '
+            + json.dumps({'scanId': scan_id, 'state': state, 'percent': None})
+            + '\n\n'
+        )
 
     def test_sse_replay_parser_strict_owner_id_and_order(self):
         value = smoke.parse_events('retry: 2000\n\n' + self.event(2, 'queued') + self.event(4), SCAN_ID)
         self.assertEqual(value, [{'id': 2, 'state': 'queued'}, {'id': 4, 'state': 'completed'}])
         self.assertEqual(smoke.parse_events('retry: 2000\n\n', SCAN_ID), [])
-        for raw in (self.event(2) + self.event(2), self.event('01'), self.event(2, scan_id='foreign'),
-                    'event: error\ndata: {}\n\n'):
+        for raw in (
+            self.event(2) + self.event(2),
+            self.event('01'),
+            self.event(2, scan_id='foreign'),
+            'event: error\ndata: {}\n\n',
+        ):
             with self.subTest(raw=raw), self.assertRaises(smoke.Failure):
                 smoke.parse_events(raw, SCAN_ID)
 
@@ -705,23 +890,42 @@ class HttpContractTests(unittest.TestCase):
         response.status = 404
         response.getheaders.return_value = [('Content-Type', 'text/html')]
         response.read1.side_effect = [b'<html>404 Not Found</html>', b'']
-        with patch.object(smoke.http.client, 'HTTPConnection', return_value=connection), \
-                patch.object(smoke.json, 'loads', side_effect=AssertionError('not an app response')):
+        with (
+            patch.object(smoke.http.client, 'HTTPConnection', return_value=connection),
+            patch.object(smoke.json, 'loads', side_effect=AssertionError('not an app response')),
+        ):
             _, raw = smoke.expect_status(client, 'GET', '/api/v1/scans', 404)
         self.assertIn(b'404 Not Found', raw)
         connection.close.assert_called_once()
 
     def test_app_json_does_not_fall_back_to_raw_or_accept_malformed_payloads(self):
         client = smoke.Http(smoke.Budget(lambda: 0))
-        cases = [({'Content-Type': 'text/html'}, b'<html>404</html>', 'APP_JSON_CONTENT_TYPE'),
+        cases = [
+            ({'Content-Type': 'text/html'}, b'<html>404</html>', 'APP_JSON_CONTENT_TYPE'),
             ({'Content-Type': 'application/json'}, b'not-json', 'APP_JSON_INVALID'),
-            ({'Content-Type': 'application/json'}, b'{"enabled":false,"enabled":true}', 'APP_JSON_DUPLICATE_KEYS'),
-            ({'Content-Type': 'application/json'}, b'{"value":NaN}', 'APP_JSON_INVALID')]
+            (
+                {'Content-Type': 'application/json'},
+                b'{"enabled":false,"enabled":true}',
+                'APP_JSON_DUPLICATE_KEYS',
+            ),
+            ({'Content-Type': 'application/json'}, b'{"value":NaN}', 'APP_JSON_INVALID'),
+        ]
         for headers, raw, code in cases:
-            with self.subTest(code=code), patch.object(client, 'request_raw', return_value=(404, headers, raw)):
+            with (
+                self.subTest(code=code),
+                patch.object(client, 'request_raw', return_value=(404, headers, raw)),
+            ):
                 with self.assertRaisesRegex(smoke.Failure, code):
                     client.request('GET', smoke.SCAN)
-        with patch.object(client, 'request_raw', return_value=(401, {'content-type': 'application/json; charset=utf-8'}, b'{"errorCode":"UNAUTHORIZED"}')):
+        with patch.object(
+            client,
+            'request_raw',
+            return_value=(
+                401,
+                {'content-type': 'application/json; charset=utf-8'},
+                b'{"errorCode":"UNAUTHORIZED"}',
+            ),
+        ):
             self.assertEqual(client.request('GET', smoke.SCAN)[2], {'errorCode': 'UNAUTHORIZED'})
 
     def test_http_bounds_slow_body_and_maximum_bytes(self):
@@ -737,24 +941,59 @@ class HttpContractTests(unittest.TestCase):
 
     def test_report_pagination_accumulates_exact_real_rows(self):
         client = Mock()
-        rows = [{'ecosystem': 'apk', 'name': 'a', 'version': '1'}, {'ecosystem': 'apk', 'name': 'b', 'version': '1'}]
+        rows = [
+            {'ecosystem': 'apk', 'name': 'a', 'version': '1'},
+            {'ecosystem': 'apk', 'name': 'b', 'version': '1'},
+        ]
+
         def page(offset, items, cursor):
-            return {'page': {'version': 1, 'limit': 25, 'offset': offset, 'returnedCount': len(items),
-                            'totalCount': 2, 'matchedCount': 2}, 'components': items, 'nextCursor': cursor}
-        client.request.side_effect = [(200, {}, page(0, rows[:1], 'opaque')), (200, {}, page(1, rows[1:], None))]
+            return {
+                'page': {
+                    'version': 1,
+                    'limit': 25,
+                    'offset': offset,
+                    'returnedCount': len(items),
+                    'totalCount': 2,
+                    'matchedCount': 2,
+                },
+                'components': items,
+                'nextCursor': cursor,
+            }
+
+        client.request.side_effect = [
+            (200, {}, page(0, rows[:1], 'opaque')),
+            (200, {}, page(1, rows[1:], None)),
+        ]
         _, actual = smoke.collect_report(client, SCAN_ID, 'sbom')
         self.assertEqual(actual, rows)
         self.assertIn('cursor=opaque', client.request.call_args_list[1].args[1])
 
     def test_report_truncation_is_not_pass(self):
         client = Mock()
-        client.request.return_value = (200, {}, {'page': {'version': 1, 'limit': 25, 'offset': 0,
-            'returnedCount': 0, 'totalCount': 3, 'matchedCount': 3}, 'components': [], 'nextCursor': None})
+        client.request.return_value = (
+            200,
+            {},
+            {
+                'page': {
+                    'version': 1,
+                    'limit': 25,
+                    'offset': 0,
+                    'returnedCount': 0,
+                    'totalCount': 3,
+                    'matchedCount': 3,
+                },
+                'components': [],
+                'nextCursor': None,
+            },
+        )
         with self.assertRaisesRegex(smoke.Failure, 'REPORT_TRUNCATED'):
             smoke.collect_report(client, SCAN_ID, 'sbom')
 
     def test_browser_exact_context_policy_and_disabled_contract_in_pure_node(self):
-        script = "import assert from 'node:assert/strict';\n" + smoke.BROWSER_POLICY + r'''
+        script = (
+            "import assert from 'node:assert/strict';\n"
+            + smoke.BROWSER_POLICY
+            + r'''
 const base = '/api/v1/browser/scans/12345678-1234-4234-8234-123456789abc';
 const origin = 'http://127.0.0.1:18080';
 assert.equal(browserRequestAllowed(origin + base + '/llm/context', 'GET', base), true);
@@ -776,8 +1015,14 @@ for (const patch of [{ enabled: true }, { policyVersion: 'enabled' }, { disclosu
 }
 console.log('PURE_BROWSER_POLICY_PASS');
 '''
-        result = subprocess.run(['node', '--input-type=module'], input=script.encode(), capture_output=True,
-            env={'PATH': smoke.PATH, 'HOME': '/nonexistent'}, timeout=5)
+        )
+        result = subprocess.run(
+            ['node', '--input-type=module'],
+            input=script.encode(),
+            capture_output=True,
+            env={'PATH': smoke.PATH, 'HOME': '/nonexistent'},
+            timeout=5,
+        )
         self.assertEqual(result.returncode, 0, result.stderr.decode())
         self.assertEqual(result.stdout.strip(), b'PURE_BROWSER_POLICY_PASS')
 

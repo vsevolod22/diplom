@@ -29,20 +29,26 @@ export function checkVersion(
   count: number,
 ) {
   const result = status.perCheck?.[check];
+
   if (
     result?.outcome !== 'checked' ||
     (result.checkedAt && result.checkedAt !== page.checkedAt) ||
     (result.scannerVersion && result.scannerVersion !== page.scannerVersion) ||
     (check === 'vuln' && result.findingCount != null && result.findingCount !== count) ||
     (check === 'sbom' && result.componentCount != null && result.componentCount !== count)
-  )
+  ) {
     throw new ReportIdentityError();
+  }
 }
 
-export type SectionProps = ReportSectionsProps & { reportKey: string; dependencySource?: ScanDependencyPathSource | null };
+export type SectionProps = ReportSectionsProps & {
+  reportKey: string;
+  dependencySource?: ScanDependencyPathSource | null;
+};
 export function useReportSelection<Q>(initial: Q) {
   const [selection, setSelection] = useState({ query: initial, revision: 0 });
   const select = (query: Q) => setSelection((previous) => ({ query, revision: previous.revision + 1 }));
+
   return [selection.query, select, selection.revision] as const;
 }
 export function usePendingReportLoad<T>(
@@ -67,13 +73,20 @@ export function usePendingReportLoad<T>(
     },
     [identity, load],
   );
+
   return [read, pending?.identity === identity] as const;
 }
-export function viewRowFingerprint(rows: Parameters<typeof fingerprintReportRows>[0], reportView: boolean): string {
+export function viewRowFingerprint(
+  rows: Parameters<typeof fingerprintReportRows>[0],
+  reportView: boolean,
+): string {
   try {
     return fingerprintReportRows(rows);
   } catch (error) {
-    if (reportView) throw new ReportViewContractError();
+    if (reportView) {
+      throw new ReportViewContractError();
+    }
+
     throw error;
   }
 }

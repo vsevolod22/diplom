@@ -13,12 +13,20 @@ export default defineConfig({
   retries: 0,
   timeout: 30000,
   use: {
-    baseURL, browserName: 'chromium', reducedMotion: 'reduce',
-    serviceWorkers: 'block', screenshot: 'off', trace: 'off', video: 'off',
+    baseURL,
+    browserName: 'chromium',
+    reducedMotion: 'reduce',
+    serviceWorkers: 'block',
+    screenshot: 'off',
+    trace: 'off',
+    video: 'off',
     storageState: acceptedSiteAgreement(baseURL),
   },
   webServer: {
-    command: 'pnpm exec vite --config tests-e2e/report-task-39.vite.config.ts --host 127.0.0.1 --port 4197 --strictPort',
-    url: baseURL, reuseExistingServer: false, timeout: 30000,
+    command:
+      'pnpm exec vite --config tests-e2e/report-task-39.vite.config.ts --host 127.0.0.1 --port 4197 --strictPort',
+    url: baseURL,
+    reuseExistingServer: false,
+    timeout: 30000,
   },
 });

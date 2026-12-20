@@ -1,8 +1,8 @@
 import { useId } from 'react';
-import { isCveId } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import {
   compareInventories,
   compareVulnerabilities,
+  selectedFinding,
   type ScanSnapshot,
   type VulnRow,
 } from '../../analysis';
@@ -12,7 +12,7 @@ import '../../styles/scan-finding-followup.css';
 type EvidenceProps = { a: ScanSnapshot; b: ScanSnapshot; finding: VulnRow };
 
 function CveEvidence({ a, b, finding }: EvidenceProps) {
-  const { delta, reason } = compareVulnerabilities(a, b);
+  const { delta, reason, unavailable } = compareVulnerabilities(a, b);
   const matchesFinding = (row: VulnRow) =>
     row.cveId === finding.cveId &&
     row.ecosystem === finding.ecosystem &&
@@ -43,7 +43,7 @@ function CveEvidence({ a, b, finding }: EvidenceProps) {
       </dl>
       {reason ? (
         <p>
-          <strong>Несопоставимо.</strong> {reason}
+          <strong>{unavailable ? 'Данные временно недоступны.' : 'Несопоставимо.'}</strong> {reason}
         </p>
       ) : ambiguous ? (
         <p>Несколько записей CVE для этого пакета.</p>
@@ -63,7 +63,7 @@ function CveEvidence({ a, b, finding }: EvidenceProps) {
 }
 
 function SbomEvidence({ a, b, finding }: EvidenceProps) {
-  const { delta, reason } = compareInventories(a, b);
+  const { delta, reason, unavailable } = compareInventories(a, b);
   const matchesPackage = (row: SbomRow) =>
     row.ecosystem === finding.ecosystem && row.name === finding.packageName;
   const matchesBefore = ({ before }: { before: SbomRow }) => matchesPackage(before);
@@ -79,7 +79,7 @@ function SbomEvidence({ a, b, finding }: EvidenceProps) {
       <h3>Состав пакетов (SBOM)</h3>
       {!delta ? (
         <p>
-          <strong>Несопоставимо.</strong> {reason}
+          <strong>{unavailable ? 'Данные временно недоступны.' : 'Несопоставимо.'}</strong> {reason}
         </p>
       ) : ambiguous ? (
         <p>Несколько записей SBOM для этого пакета.</p>
@@ -109,12 +109,9 @@ export function ScanFindingFollowup({
   findingId: string;
 }) {
   const headingId = useId();
-  const matches =
-    findingId && !a.invalidReports.includes('vuln')
-      ? a.vuln?.rows.filter((row) => row.findingId === findingId)
-      : undefined;
-  const finding = matches?.length === 1 ? matches[0] : undefined;
-  if (!finding || !isCveId(finding.cveId)) {
+  const finding = selectedFinding(a, findingId);
+
+  if (!finding) {
     return (
       <section aria-labelledby={headingId} className="scan-compare__delta">
         <h2 id={headingId}>Сравнение выбранной находки</h2>

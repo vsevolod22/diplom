@@ -16,12 +16,22 @@ export class GitHubScanError extends Error {
 }
 
 function requireResponse(response: ManifestResponse): void {
-  if (response.status === 200) return;
-  if (response.status === 429 || response.status === 403 &&
-      (response.headers['x-ratelimit-remaining'] === '0' || response.headers['retry-after'] !== undefined)) {
+  if (response.status === 200) {
+    return;
+  }
+
+  if (
+    response.status === 429 ||
+    (response.status === 403 &&
+      (response.headers['x-ratelimit-remaining'] === '0' || response.headers['retry-after'] !== undefined))
+  ) {
     throw new GitHubScanError('GITHUB_RATE_LIMITED');
   }
-  if (response.status === 404 || response.status === 403) throw new GitHubScanError('GITHUB_NOT_FOUND');
+
+  if (response.status === 404 || response.status === 403) {
+    throw new GitHubScanError('GITHUB_NOT_FOUND');
+  }
+
   throw new GitHubScanError('GITHUB_UNAVAILABLE');
 }
 
@@ -33,27 +43,52 @@ export async function fetchGitHubCommitArchive(
   request = gatewayGet,
 ): Promise<Buffer> {
   const target = parseGitHubCommitUrl(reference.url);
-  if (!target || target.owner !== reference.owner || target.repository !== reference.repository ||
-      target.commitSha !== reference.commitSha) throw new GitHubScanError('GITHUB_NOT_FOUND');
+
+  if (
+    !target ||
+    target.owner !== reference.owner ||
+    target.repository !== reference.repository ||
+    target.commitSha !== reference.commitSha
+  ) {
+    throw new GitHubScanError('GITHUB_NOT_FOUND');
+  }
+
   const repo = `${target.owner}/${target.repository}`;
   const boundedSignal = AbortSignal.any([signal, AbortSignal.timeout(GITHUB_FETCH_MS)]);
   try {
     boundedSignal.throwIfAborted();
-    const archive = await request(egress, new URL(`https://codeload.github.com/${repo}/tar.gz/${target.commitSha}`),
+    const archive = await request(
+      egress,
+      new URL(`https://codeload.github.com/${repo}/tar.gz/${target.commitSha}`),
       { accept: 'application/x-gzip, application/gzip, application/octet-stream', 'user-agent': userAgent },
-      GITHUB_ARCHIVE_BYTES, GITHUB_FETCH_MS, undefined, boundedSignal);
+      GITHUB_ARCHIVE_BYTES,
+      GITHUB_FETCH_MS,
+      undefined,
+      boundedSignal,
+    );
     requireResponse(archive);
-    if (archive.body.length < 20 || archive.body.length > GITHUB_ARCHIVE_BYTES ||
-        archive.body[0] !== 0x1f || archive.body[1] !== 0x8b) {
+
+    if (
+      archive.body.length < 20 ||
+      archive.body.length > GITHUB_ARCHIVE_BYTES ||
+      archive.body[0] !== 0x1f ||
+      archive.body[1] !== 0x8b
+    ) {
       throw new GitHubScanError('GITHUB_ARCHIVE_UNSUPPORTED');
     }
+
     boundedSignal.throwIfAborted();
+
     return archive.body;
   } catch (error) {
-    if (error instanceof GitHubScanError) throw error;
+    if (error instanceof GitHubScanError) {
+      throw error;
+    }
+
     if (imageFailureDetail(error)?.reason === 'RESOURCE_LIMIT') {
       throw new GitHubScanError('GITHUB_ARCHIVE_UNSUPPORTED');
     }
+
     throw new GitHubScanError('GITHUB_UNAVAILABLE');
   }
 }

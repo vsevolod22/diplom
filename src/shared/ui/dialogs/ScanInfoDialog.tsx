@@ -8,6 +8,8 @@ type Props = {
   triggerLabel?: string;
   description: string;
   children: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   presentation?: 'dialog' | 'sheet';
   onCloseAutoFocus?: ComponentProps<typeof Dialog.Content>['onCloseAutoFocus'];
 };
@@ -18,12 +20,15 @@ export function ScanInfoDialog({
   triggerLabel = title,
   description,
   children,
+  open,
+  onOpenChange,
   presentation = 'dialog',
   onCloseAutoFocus,
 }: Props) {
   const isSheet = presentation === 'sheet';
+
   return (
-    <Dialog.Root>
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Trigger asChild>
         <button type="button" className="scan-info-trigger">
           <Info size={16} aria-hidden="true" /> {triggerLabel}
@@ -40,17 +45,21 @@ export function ScanInfoDialog({
           <header className="scan-info-dialog__header">
             <Dialog.Title className="scan-info-dialog__title">{title}</Dialog.Title>
             <Dialog.Close asChild>
-              <button type="button" className="scan-info-dialog__close" aria-label={isSheet ? 'Закрыть' : undefined}>
+              <button
+                type="button"
+                className="scan-info-dialog__close"
+                aria-label={isSheet ? 'Закрыть' : undefined}
+              >
                 {isSheet ? null : 'Закрыть'} <X size={18} aria-hidden="true" />
               </button>
             </Dialog.Close>
           </header>
           <div
-                      className="scan-info-dialog__body"
-                      role={isSheet ? 'region' : undefined}
-                      aria-label={isSheet ? 'Содержимое панели' : undefined}
-                      tabIndex={isSheet ? 0 : undefined}
-                    >
+            className="scan-info-dialog__body"
+            role={isSheet ? 'region' : undefined}
+            aria-label={isSheet ? 'Содержимое панели' : undefined}
+            tabIndex={isSheet ? 0 : undefined}
+          >
             <Dialog.Description className="scan-info-dialog__description">{description}</Dialog.Description>
             {children}
           </div>

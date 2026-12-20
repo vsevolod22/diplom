@@ -1,1 +1,4 @@
-export { AdvisoryTranslationPanel, AdvisoryTranslationScope } from './ui/AdvisoryTranslationPanel/AdvisoryTranslationPanel';
+export {
+  AdvisoryTranslationPanel,
+  AdvisoryTranslationScope,
+} from './ui/AdvisoryTranslationPanel/AdvisoryTranslationPanel';

@@ -18,5 +18,10 @@ const child = spawn('docker', ['compose', '-f', 'server/deploy/compose.stand.yam
   env,
   stdio: 'inherit',
 });
-child.on('error', error => { console.error(`Cannot start Docker stand: ${error.message}`); process.exitCode = 1; });
-child.on('exit', (code, signal) => { process.exitCode = signal ? 1 : code ?? 1; });
+child.on('error', (error) => {
+  console.error(`Cannot start Docker stand: ${error.message}`);
+  process.exitCode = 1;
+});
+child.on('exit', (code, signal) => {
+  process.exitCode = signal ? 1 : (code ?? 1);
+});

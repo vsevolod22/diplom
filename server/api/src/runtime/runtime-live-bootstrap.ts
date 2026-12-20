@@ -15,11 +15,16 @@ export function createQualifiedRuntimePort(input: {
   dispatchKey: string;
 }): SerializedCaptureCoordinator {
   const permit = acceptOperatorQualification(input.qualification, input.independentReview);
-  if (input.applicationCredential === input.dispatchKey) throw new Error('NOT_AUTHORIZED');
+
+  if (input.applicationCredential === input.dispatchKey) {
+    throw new Error('NOT_AUTHORIZED');
+  }
+
   const caller = new UnixApplicationCaller(
     input.applicationSocket,
     input.applicationCredential,
     input.dispatchKey,
   );
+
   return new SerializedCaptureCoordinator(permit, caller);
 }

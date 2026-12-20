@@ -1,12 +1,15 @@
-import { useId, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
-import type { ScanTransport } from '@/shared/api/scans/scanTransport';
+import { isTerminalScanState } from '@/features/scan-status/state';
+import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
+import { useClickGuard } from '@/shared/hooks/useClickGuard';
 import { Button } from '@/shared/ui/actions/Button';
-import { Card } from '@/shared/ui/surfaces/Card';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
-import { readSbomWatch, sbomWatchStatus, setSbomWatch, type SbomWatchStatus } from '../../scanSbomWatch';
+import { sbomWatchStatus, setSbomWatch, useSbomWatch, type SbomWatchStatus } from '../../scanSbomWatch';
+import './scan-sbom-watch.css';
 
 const statusLabels = {
   waiting: 'Ожидаем SBOM.',
@@ -15,83 +18,120 @@ const statusLabels = {
   unknown: 'Статус SBOM неизвестен.',
 } satisfies Record<SbomWatchStatus, string>;
 
-async function checkWatches(transport: ScanTransport, ids: readonly string[], signal: AbortSignal) {
-  const entries = await Promise.all(
-    ids.map(async (id) => {
-      try {
-        const status = await transport.get(id, signal);
-        if (status.scanId === id)
-          return [id, { kind: sbomWatchStatus(status), image: status.imageReference }] as const;
-      } catch (error) {
-        if (error instanceof ScanAccessError) throw error;
-      }
-      return [id, null] as const;
-    }),
-  );
-  signal.throwIfAborted();
-  return new Map(entries);
-}
-
 // The parent mounts a fresh panel for each history visit and each confirmed session.
 export function ScanSbomWatchPanel({
   owner,
   scope,
   transport,
+  scans,
 }: {
   owner: string;
   scope: readonly unknown[];
   transport: ScanTransport;
+  scans?: readonly ScanSummary[];
 }) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [watchIds] = useState(() => readSbomWatch(owner));
-  const [removed, setRemoved] = useState<string[]>([]);
-  const [feedback, setFeedback] = useState('');
-  const statuses = useQuery({
-    queryKey: [...scope, 'sbom-watch', id],
-    queryFn: ({ signal }) => checkWatches(transport, watchIds ?? [], signal),
-    enabled: Boolean(watchIds?.length),
+  const guard = useClickGuard();
+  const client = useQueryClient();
+  const remaining = useSbomWatch(owner);
+  const [hadWatches, setHadWatches] = useState(Boolean(remaining?.length));
+
+  if (!hadWatches && remaining?.length) {
+    setHadWatches(true);
+  }
+
+  const [denied, setDenied] = useState(false);
+  const checkedTerminal = useRef(new Set<string>());
+  const queries = (remaining ?? []).map((scanId) => ({
+    queryKey: [...scope, 'sbom-watch', id, scanId],
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const status = await transport.get(scanId, signal);
+      signal.throwIfAborted();
+
+      return status.scanId === scanId ? status : null;
+    },
+    enabled: !denied,
     retry: false,
     gcTime: 0,
-    networkMode: 'always',
+    networkMode: 'always' as const,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    refetchInterval: false,
-  });
-  if (watchIds?.length === 0) return null;
+  }));
+  const statuses = useQueries({ queries });
+  const accessLost = denied || statuses.some(({ error }) => error instanceof ScanAccessError);
 
-  const remaining = watchIds?.filter((scanId) => !removed.includes(scanId));
+  if (!denied && accessLost) {
+    setDenied(true);
+  }
+
+  useEffect(() => {
+    if (accessLost || !scans) {
+      return;
+    }
+
+    statuses.forEach(({ data, refetch }, index) => {
+      if (!data || sbomWatchStatus(data) !== 'waiting') {
+        return;
+      }
+
+      const scan = scans.find((row) => row.scanId === data.scanId);
+
+      if (
+        !scan ||
+        !isTerminalScanState(scan.state) ||
+        (scan.digest && data.digest && scan.digest !== data.digest) ||
+        (scan.platform && data.platform && scan.platform !== data.platform)
+      ) {
+        return;
+      }
+
+      // Active row updates include the verified report. A manual list refresh only carries the state.
+      if (scan.perCheck) {
+        client.setQueryData(queries[index].queryKey, scan);
+      } else if (!checkedTerminal.current.has(scan.scanId)) {
+        checkedTerminal.current.add(scan.scanId);
+        void refetch();
+      }
+    });
+  }, [accessLost, client, queries, scans, statuses]);
+
+  if (!hadWatches && remaining?.length === 0) {
+    return null;
+  }
+
   return (
-    <section aria-labelledby={id}>
-      <Card className="grid min-w-0 gap-3">
+    <section aria-labelledby={id} onClickCapture={guard}>
+      <div className="scan-sbom-watch grid min-w-0 gap-3">
         <h2 id={id} ref={heading} tabIndex={-1} className="text-lg font-bold">
           Жду SBOM
         </h2>
-        <p>Проверяем отмеченные сканы при открытии истории. Уведомления не отправляются.</p>
         {remaining ? (
           remaining.length > 0 ? (
-            <ul className="grid gap-3" aria-label="Отмеченные сканы" aria-busy={statuses.isPending}>
-              {remaining.map((scanId) => {
-                const result = statuses.isSuccess ? statuses.data.get(scanId) : null;
+            <ul className="grid gap-3" aria-label="Отмеченные сканы">
+              {remaining.map((scanId, index) => {
+                const status = statuses[index];
+                const result = !accessLost && status.isSuccess ? status.data : null;
+                const kind = result ? sbomWatchStatus(result) : 'unknown';
+
                 return (
-                  <li key={scanId} className="grid min-w-0 gap-1 border-t border-(--wb-line) pt-3">
-                    {result?.image ? (
-                      <p className="[overflow-wrap:anywhere]">{result.image.split('@')[0]}</p>
+                  <li
+                    key={scanId}
+                    aria-busy={!accessLost && status.isPending}
+                    className="grid min-w-0 gap-1 border-t border-(--wb-line) pt-3"
+                  >
+                    {result?.imageReference ? (
+                      <p className="[overflow-wrap:anywhere]">{result.imageReference.split('@')[0]}</p>
                     ) : null}
                     <p className="text-sm [overflow-wrap:anywhere]" id={`${id}-${scanId}`}>
                       ID <code>{scanId}</code>
                     </p>
                     <p role="status" aria-describedby={`${id}-${scanId}`}>
-                      {statuses.isPending
-                        ? 'Проверяем статус SBOM…'
-                        : statusLabels[result?.kind ?? 'unknown']}
+                      {!accessLost && status.isPending ? 'Проверяем статус SBOM…' : statusLabels[kind]}
                     </p>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                      {result?.kind === 'ready' ? (
-                        <WorkbenchLink
-                          to={`/scans/${scanId}`}
-                          aria-describedby={`${id}-${scanId}`}
-                        >
+                      {kind === 'ready' ? (
+                        <WorkbenchLink to={`/scans/${scanId}`} aria-describedby={`${id}-${scanId}`}>
                           Открыть отчёт
                         </WorkbenchLink>
                       ) : null}
@@ -101,13 +141,16 @@ export function ScanSbomWatchPanel({
                         aria-describedby={`${id}-${scanId}`}
                         onClick={(event) => {
                           if (setSbomWatch(owner, scanId, false) !== 'saved') {
-                            setFeedback('Не удалось снять отметку в этом браузере. Попробуйте ещё раз.');
+                            toast.error('Не удалось снять отметку.', { id: `sbom-watch:${scanId}` });
+
                             return;
                           }
-                          if (event.currentTarget.ownerDocument.activeElement === event.currentTarget)
+
+                          if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) {
                             heading.current?.focus();
-                          setRemoved((current) => [...current, scanId]);
-                          setFeedback('Отметка снята.');
+                          }
+
+                          toast.success('Отметка снята.', { id: `sbom-watch:${scanId}` });
                         }}
                       >
                         Снять отметку
@@ -123,8 +166,7 @@ export function ScanSbomWatchPanel({
         ) : (
           <p>Не удалось прочитать отметки. Проверьте настройки хранилища браузера.</p>
         )}
-        <p role="status">{feedback}</p>
-      </Card>
+      </div>
     </section>
   );
 }

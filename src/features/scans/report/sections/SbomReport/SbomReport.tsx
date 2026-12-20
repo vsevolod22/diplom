@@ -1,7 +1,8 @@
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { sbomRowKey } from '@/features/saved-report/sbom-row';
 import { isTerminalScanState } from '@/features/scan-status/state';
 import { SbomReportControls } from '../../controls';
+import { coverageLabels } from '../../coverageLabels';
 import { CursorReportPager, ReportIdentityError, type PageDescription } from '../../pagination';
 import { ScanCheckFailure } from '@/features/scans/ui/ScanCheckFailure/ScanCheckFailure';
 import {
@@ -24,20 +25,26 @@ import {
   type SectionProps,
 } from '../../model/reportSectionModel';
 
-function SbomCurrentPage({ components, onPage }: {
+function SbomCurrentPage({
+  components,
+  onPage,
+}: {
   components: ScanSbom['components'];
   onPage: (components: ScanSbom['components'] | null) => void;
 }) {
   // Publish only the page accepted and rendered by the pager, not the last transport response.
   useLayoutEffect(() => {
     onPage(components);
+
     return () => onPage(null);
   }, [components, onPage]);
+
   return null;
 }
 
 export function SbomReport({ status, transport, reportKey, demo, scope, dependencySource }: SectionProps) {
   const [open, setOpen] = useState(false);
+  const inventory = useRef<HTMLUListElement>(null);
   const [currentPage, setCurrentPage] = useState<ScanSbom['components'] | null>(null);
   const [query, setQuery, revision] = useReportSelection<SbomReportQuery>({
     view: 'report-v1',
@@ -57,18 +64,28 @@ export function SbomReport({ status, transport, reportKey, demo, scope, dependen
   const [loadPage, pending] = usePendingReportLoad(`${reportKey}:${revision}:${JSON.stringify(query)}`, load);
   const describe = useCallback(
     (page: ScanSbom): PageDescription => {
-      if (supported && !page.page) throw new ReportViewContractError();
-      if (page.outcome !== 'checked')
+      if (supported && !page.page) {
+        throw new ReportViewContractError();
+      }
+
+      if (page.outcome !== 'checked') {
         return {
           checked: false,
+          uncheckedStatus: coverageLabels[page.outcome],
           identity: page.outcome,
           rowIds: [],
           rowFingerprint: fingerprintReportRows([]),
           total: null,
           nextCursor: null,
         };
-      if (!matchesTarget(status, page)) throw new ReportIdentityError();
+      }
+
+      if (!matchesTarget(status, page)) {
+        throw new ReportIdentityError();
+      }
+
       checkVersion(status, 'sbom', page, page.componentCount);
+
       return {
         checked: true,
         identity: JSON.stringify([
@@ -88,6 +105,7 @@ export function SbomReport({ status, transport, reportKey, demo, scope, dependen
     },
     [status, supported],
   );
+
   return (
     <details
       aria-label="Пакеты SBOM"
@@ -95,6 +113,10 @@ export function SbomReport({ status, transport, reportKey, demo, scope, dependen
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>Пакеты образа (SBOM)</summary>
+      <p>
+        SBOM — список пакетов и версий, которые сканер распознал в этой сборке. Он не показывает, есть ли в
+        них уязвимости.
+      </p>
       {supported && canFilter ? (
         <SbomReportControls query={query} onChange={setQuery} disabled={pending} currentPage={currentPage} />
       ) : null}
@@ -109,33 +131,47 @@ export function SbomReport({ status, transport, reportKey, demo, scope, dependen
           reportKey,
         ]}
         label="Пакеты"
+        pageStart={inventory}
         load={loadPage}
         describe={describe}
         enabled={enabled}
         waiting={
-          status.state === 'cancelled'
-            ? 'Состав пакетов не сохранён.'
-            : 'Состав пакетов пока недоступен.'
+          status.state === 'cancelled' ? 'Состав пакетов не сохранён.' : 'Состав пакетов пока недоступен.'
         }
       >
         {(page) =>
-          page.outcome === 'failed' ? (
+          page.outcome === 'unsupported' ? (
+            <div className="scan-report-unavailable">
+              <p>Сканер не распознал пакеты в образе. Это не означает, что пакетов нет.</p>
+              <p>
+                Запросите SBOM у поставщика или проверьте сборку с сохранёнными данными пакетного менеджера.
+              </p>
+            </div>
+          ) : page.outcome === 'failed' ? (
             <ScanCheckFailure detail={page.failureDetail} reason={page.reason ?? page.errorCode} />
           ) : (
             <>
               {supported ? <SbomCurrentPage components={page.components} onPage={setCurrentPage} /> : null}
+              {page.componentCount === 0 ? <p>Сканер не включил ни одного пакета в этот инвентарь.</p> : null}
               {open && supported && transport.capabilities.list && scope[0] === 'live-scans' ? (
                 <SbomExportButton status={status} scope={scope} transport={transport} page={page} />
               ) : null}
               <details className="scan-report-section__metadata">
                 <summary>Сведения о составе пакетов</summary>
-                <p>ОС {page.os.name} {page.os.version} · {page.platform}</p>
+                <p>
+                  ОС {page.os.name} {page.os.version} · {page.platform}
+                </p>
                 <p>Образ: {page.image}</p>
                 <p>
                   scanner {page.scannerVersion} · проверено {page.checkedAt}
                 </p>
               </details>
-              <ul className="scan-report-inventory">
+              <ul
+                ref={inventory}
+                tabIndex={-1}
+                aria-label="Пакеты на странице"
+                className="scan-report-inventory"
+              >
                 {page.components.map((component) => (
                   <li key={JSON.stringify(component)}>
                     <strong>{component.name}</strong>

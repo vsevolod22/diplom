@@ -25,7 +25,11 @@ function prepare(edges: Edges, count: number) {
     dependencyGraph: { version: 1, edges },
   };
   const result = prepareDependencyGraph(data, status);
-  if (typeof result === 'string') throw new Error(result);
+
+  if (typeof result === 'string') {
+    throw new Error(result);
+  }
+
   return result;
 }
 
@@ -34,7 +38,9 @@ describe('visible dependency subgraph', () => {
     const edges: Edges = Array.from({ length: 950 }, (_, id) => [IMAGE_NODE, id]);
     for (let from = 0; from < 40; from++) {
       for (let to = 0; to < 40; to++) {
-        if (from !== to) edges.push([from, to]);
+        if (from !== to) {
+          edges.push([from, to]);
+        }
       }
     }
     const graph = prepare(edges, 1000);

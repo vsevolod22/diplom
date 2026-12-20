@@ -238,7 +238,11 @@ html[data-theme='light'] .scan-image-discovery.sid {
   line-height: 1;
 }
 
-.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__input > button.sid__clear:hover:not(:disabled) {
+.workbench-v2
+  .scan-image-selection
+  .scan-image-discovery.sid
+  .sid__input
+  > button.sid__clear:hover:not(:disabled) {
   border: 0;
   background: var(--ui-raised);
   color: var(--ui-text);
@@ -381,7 +385,9 @@ html[data-theme='light'] .scan-image-discovery.sid {
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 130ms, background-color 130ms;
+  transition:
+    color 130ms,
+    background-color 130ms;
 }
 
 .scan-image-discovery.sid .sid__recent-query:hover {
@@ -401,7 +407,9 @@ html[data-theme='light'] .scan-image-discovery.sid {
   background: transparent;
   color: var(--ui-muted);
   cursor: pointer;
-  transition: color 130ms, background-color 130ms;
+  transition:
+    color 130ms,
+    background-color 130ms;
 }
 
 .scan-image-discovery.sid .sid__recent-remove:hover {
@@ -461,19 +469,31 @@ html[data-theme='light'] .scan-image-discovery.sid {
   color: var(--ui-muted);
 }
 
-.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__recent button.sid__recent-clear:hover:not(:disabled) {
+.workbench-v2
+  .scan-image-selection
+  .scan-image-discovery.sid
+  .sid__recent
+  button.sid__recent-clear:hover:not(:disabled) {
   border-color: var(--ui-line);
   background: var(--ui-raised);
   color: var(--ui-accent);
 }
 
-.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__recent button.sid__recent-query:hover:not(:disabled) {
+.workbench-v2
+  .scan-image-selection
+  .scan-image-discovery.sid
+  .sid__recent
+  button.sid__recent-query:hover:not(:disabled) {
   border: 0;
   background: transparent;
   color: var(--ui-accent);
 }
 
-.workbench-v2 .scan-image-selection .scan-image-discovery.sid .sid__recent button.sid__recent-remove:hover:not(:disabled) {
+.workbench-v2
+  .scan-image-selection
+  .scan-image-discovery.sid
+  .sid__recent
+  button.sid__recent-remove:hover:not(:disabled) {
   border: 0;
   border-inline-start: 1px solid var(--ui-line);
   background: var(--ui-soft);
@@ -509,12 +529,6 @@ html[data-theme='light'] .scan-image-discovery.sid {
   color: var(--ui-violet);
 }
 
-.scan-image-discovery.sid .sid__state[data-state='error'] .sid__state-icon,
-.scan-image-discovery.sid .sid__state[data-state='invalid'] .sid__state-icon,
-.scan-image-discovery.sid .sid__state[data-state='limit'] .sid__state-icon {
-  color: var(--ui-warn);
-}
-
 .scan-image-discovery.sid .sid__state-copy {
   display: grid;
   gap: 2px;
@@ -539,8 +553,7 @@ html[data-theme='light'] .scan-image-discovery.sid {
   display: block;
   block-size: 38px;
   border-radius: 8px;
-  background:
-    linear-gradient(90deg, var(--ui-raised) 20%, var(--ui-surface) 50%, var(--ui-raised) 80%);
+  background: linear-gradient(90deg, var(--ui-raised) 20%, var(--ui-surface) 50%, var(--ui-raised) 80%);
   background-size: 240% 100%;
   animation: sid-shimmer 1.1s ease-in-out infinite;
 }
@@ -594,6 +607,21 @@ html[data-theme='light'] .scan-image-discovery.sid {
   box-shadow: inset 0 0 0 1px var(--ui-accent);
 }
 
+.scan-image-discovery.sid .sid__option[data-exact] {
+  border-color: var(--ui-accent);
+  background: var(--ui-soft);
+  box-shadow: inset 3px 0 0 var(--ui-accent);
+}
+
+.scan-image-discovery.sid .sid__option[data-exact] .sid__option-icon {
+  background: var(--ui-soft);
+  color: var(--ui-accent);
+}
+
+.scan-image-discovery.sid .sid__option[data-exact] .sid__option-name {
+  color: var(--ui-accent);
+}
+
 .scan-image-discovery.sid .sid__option[aria-selected='true'] {
   border-color: var(--ui-line);
   background: var(--ui-soft);
@@ -637,17 +665,13 @@ html[data-theme='light'] .scan-image-discovery.sid {
 }
 
 .scan-image-discovery.sid .sid__option-name {
-  display: -webkit-box;
   min-inline-size: 0;
-  overflow: hidden;
   color: var(--ui-text);
   font-size: 13.5px;
   font-weight: 650;
   line-height: 1.4;
   letter-spacing: -0.005em;
   overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .scan-image-discovery.sid .sid__option-meta {
@@ -681,13 +705,6 @@ html[data-theme='light'] .scan-image-discovery.sid {
   border-color: color-mix(in srgb, var(--ui-accent) 45%, var(--ui-line));
   background: transparent;
   color: var(--ui-accent);
-}
-
-.scan-image-discovery.sid .sid__option-detail {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .scan-image-discovery.sid .sid__option-check {
@@ -775,7 +792,6 @@ html[data-theme='light'] .scan-image-discovery.sid {
     border-radius: 6px;
   }
 
-  .scan-image-discovery.sid .sid__option-detail,
   .scan-image-discovery.sid .sid__option-check-label {
     display: none;
   }

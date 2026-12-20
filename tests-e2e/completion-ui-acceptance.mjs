@@ -43,16 +43,23 @@ async function sourceManifest() {
       a.name.localeCompare(b.name),
     )) {
       const path = `${directory}/${entry.name}`;
-      if (entry.isDirectory()) await walk(path);
-      else if (entry.isFile()) paths.push(path);
+
+      if (entry.isDirectory()) {
+        await walk(path);
+      } else if (entry.isFile()) {
+        paths.push(path);
+      }
     }
   }
+
   await walk('src');
   const files = {};
-  for (const path of paths.sort())
+  for (const path of paths.sort()) {
     files[path] = createHash('sha256')
       .update(await readFile(join(root, path)))
       .digest('hex');
+  }
+
   return { files, sha256: createHash('sha256').update(JSON.stringify(files)).digest('hex') };
 }
 
@@ -65,10 +72,12 @@ async function allocateEphemeralPort() {
       probe.once('error', reject);
       probe.listen(0, '127.0.0.1', resolve);
     });
+
     return probe.address().port;
   } finally {
-    if (probe.listening)
+    if (probe.listening) {
       await new Promise((resolve, reject) => probe.close((error) => (error ? reject(error) : resolve())));
+    }
   }
 }
 
@@ -99,15 +108,18 @@ const routes = [
 async function stableReady(page, route) {
   await expect(page.locator(route.ready).first()).toBeVisible();
   await expect(page.locator('.route-loading, .demo-auth__pending')).toHaveCount(0);
+
   if (!route.noMain) {
     await expect(page.locator('main h1')).toHaveCount(1);
     await expect(page.locator('main h1')).toBeVisible();
   }
+
   if (route.name === 'home') {
     for (const selector of ['#home-title', '.home__visual', '.home__hero-bottom']) {
       await expect(page.locator(selector)).toHaveCSS('opacity', '1');
     }
   }
+
   await page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -122,23 +134,35 @@ async function geometry(page) {
     let node;
     while ((node = walker.nextNode())) {
       const parent = node.parentElement;
+
       if (
         !node.textContent.trim() ||
         !parent ||
         parent.closest('script, style, [aria-hidden="true"], .sr-only')
-      )
+      ) {
         continue;
-      if (!parent.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      }
+
+      if (!parent.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+        continue;
+      }
+
       const range = document.createRange();
       range.selectNodeContents(node);
       const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
-      if (!rects.length) continue;
+
+      if (!rects.length) {
+        continue;
+      }
+
       const text = node.textContent.trim().slice(0, 100);
       const css = getComputedStyle(parent);
+
       if (css.textOverflow === 'ellipsis' && parent.scrollWidth > parent.clientWidth + 2) {
         intentionalEllipsis.push({ text, title: parent.getAttribute('title') });
         continue;
       }
+
       for (const rect of rects) {
         let reason = rect.left < -2 || rect.right > innerWidth + 2 ? 'outside horizontal viewport' : null;
         for (
@@ -150,18 +174,24 @@ async function geometry(page) {
           const box = ancestor.getBoundingClientRect();
           const clipsX = /hidden|clip|auto|scroll/.test(style.overflowX);
           const clipsY = /hidden|clip/.test(style.overflowY);
+
           // An independently scrollable dialog body can reveal offscreen text by scrolling.
-          if (clipsX && (rect.left < box.left - 2 || rect.right > box.right + 2))
+          if (clipsX && (rect.left < box.left - 2 || rect.right > box.right + 2)) {
             reason = `horizontal clip: ${ancestor.className}`;
-          if (clipsY && (rect.top < box.top - 2 || rect.bottom > box.bottom + 2))
+          }
+
+          if (clipsY && (rect.top < box.top - 2 || rect.bottom > box.bottom + 2)) {
             reason = `vertical clip: ${ancestor.className}`;
+          }
         }
+
         if (reason) {
           clipped.push({ text, reason, left: rect.left, right: rect.right });
           break;
         }
       }
     }
+
     return {
       innerWidth,
       innerHeight,
@@ -184,6 +214,7 @@ async function sampleContrast(page) {
       context.clearRect(0, 0, 1, 1);
       context.fillStyle = color;
       context.fillRect(0, 0, 1, 1);
+
       return [...context.getImageData(0, 0, 1, 1).data].map((n, i) => (i === 3 ? n / 255 : n));
     };
     const over = (fg, bg) => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3]));
@@ -192,6 +223,7 @@ async function sampleContrast(page) {
         .map((n) => n / 255)
         .map((n) => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4))
         .reduce((sum, n, i) => sum + n * [0.2126, 0.7152, 0.0722][i], 0);
+
     return [
       'main h1',
       '.home__lead',
@@ -200,17 +232,28 @@ async function sampleContrast(page) {
       '.scan-shell__demo-note p',
     ].flatMap((selector) => {
       const el = document.querySelector(selector);
-      if (!el || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return [];
+
+      if (!el || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+        return [];
+      }
+
       const ancestors = [];
-      for (let n = el; n; n = n.parentElement) ancestors.unshift(n);
+      for (let n = el; n; n = n.parentElement) {
+        ancestors.unshift(n);
+      }
+
       if (
         ancestors.some(
           (n) => getComputedStyle(n).backgroundImage !== 'none' || Number(getComputedStyle(n).opacity) !== 1,
         )
-      )
+      ) {
         return [{ selector, status: 'unverified', reason: 'gradient/image/opacity: no flat-color claim' }];
+      }
+
       let background = [255, 255, 255];
-      for (const n of ancestors) background = over(rgba(getComputedStyle(n).backgroundColor), background);
+      for (const n of ancestors) {
+        background = over(rgba(getComputedStyle(n).backgroundColor), background);
+      }
       const style = getComputedStyle(el);
       const foreground = over(rgba(style.color), background);
       const a = luminance(foreground),
@@ -221,6 +264,7 @@ async function sampleContrast(page) {
         (parseFloat(style.fontSize) >= 18.66 && Number(style.fontWeight) >= 700)
           ? 3
           : 4.5;
+
       return [{ selector, ratio, threshold, status: ratio >= threshold ? 'pass' : 'fail' }];
     });
   });
@@ -236,7 +280,10 @@ async function observe(row, name, action) {
 
 async function keyboardTo(page, locator, maximum = 100) {
   for (let index = 0; index <= maximum; index++) {
-    if (await locator.evaluate((el) => el === document.activeElement)) return index;
+    if (await locator.evaluate((el) => el === document.activeElement)) {
+      return index;
+    }
+
     await page.keyboard.press('Tab');
   }
   throw new Error(`Control not reachable within ${maximum} Tab presses`);
@@ -248,6 +295,7 @@ async function dialogReview(page, title, screenshot) {
   await expect(trigger).toBeFocused();
   const focusStyle = await trigger.evaluate((el) => {
     const s = getComputedStyle(el);
+
     return {
       visible: el.matches(':focus-visible'),
       outlineStyle: s.outlineStyle,
@@ -284,6 +332,7 @@ async function dialogReview(page, title, screenshot) {
   const body = dialog.locator('.scan-info-dialog__body');
   const scroll = await body.evaluate((el) => {
     el.scrollTop = el.scrollHeight;
+
     return {
       top: el.scrollTop,
       height: el.scrollHeight,
@@ -306,17 +355,19 @@ async function dialogReview(page, title, screenshot) {
   await page.keyboard.press('Enter');
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
+
   return { tabsToTrigger, focusStyle, bounds, trap, scroll, escapeRestore: true, closeRestore: true };
 }
 
 async function interactions(page, route, row, prefix, reducedMotion) {
-  if (!route.noMain)
+  if (!route.noMain) {
     await observe(row, 'first Tab skip-link / Enter focuses visible content heading', async () => {
       await page.keyboard.press('Tab');
       await expect(page.locator('.site-skip-link')).toBeFocused();
       await page.keyboard.press('Enter');
       row.skipFocus = await page.evaluate(() => {
         const target = document.querySelector('[data-page-focus], main h1:not(.sr-only), main h2');
+
         return {
           activeId: document.activeElement?.id,
           activeClass: document.activeElement?.className,
@@ -332,9 +383,12 @@ async function interactions(page, route, row, prefix, reducedMotion) {
       // Keep the legacy DOM-order candidate above as evidence of the original responsive defect.
       await expect(page.locator('main h1:not(.sr-only)')).toBeFocused();
       assert.equal(row.skipFocus.activeVisible, true, 'Skip destination must be visible');
+
       return row.skipFocus;
     });
-  if (route.name === 'home')
+  }
+
+  if (route.name === 'home') {
     await observe(row, 'accepted landing / HTML / keyboard tabs / reduced motion', async () => {
       await expect(page.locator('.home__hero .home__button--primary')).toHaveAttribute('href', '/scans/new');
       await expect(page.locator('.home__hero .home__button--outline')).toHaveAttribute(
@@ -353,21 +407,28 @@ async function interactions(page, route, row, prefix, reducedMotion) {
       await expect(page.getByRole('tabpanel')).toContainText(
         'Отсутствие находок не гарантирует безопасность',
       );
-      if (reducedMotion === 'reduce')
-        for (const selector of ['.home__preview', '.home__ticker-track', '.home__outro-sun'])
+
+      if (reducedMotion === 'reduce') {
+        for (const selector of ['.home__preview', '.home__ticker-track', '.home__outro-sun']) {
           await expect(page.locator(selector)).toHaveCSS('animation-name', 'none');
+        }
+      }
+
       const disclosure = page.locator('.home__onboarding summary');
       await keyboardTo(page, disclosure);
       await page.keyboard.press('Enter');
       await expect(page.locator('.home__onboarding details')).toHaveAttribute('open', '');
       await expect(page.locator('.home__onboarding details')).toContainText('ИИ-разбор необязателен');
+
       return {
         traversed,
         motionPreference: reducedMotion,
         ctaHeight: (await page.locator('.home__button--primary').first().boundingBox()).height,
       };
     });
-  if (route.name === 'list')
+  }
+
+  if (route.name === 'list') {
     await observe(row, 'fixture history / semantic links / no nested controls', async () => {
       await expect(page.locator('.workbench-v2__record')).toHaveCount(4);
       await expect(page.locator('.scan-shell__demo-note')).toContainText('вымышленные');
@@ -386,9 +447,12 @@ async function interactions(page, route, row, prefix, reducedMotion) {
         routes.find((r) => r.name === 'partial'),
       );
       await expect(page.locator('#site-content')).toBeFocused();
+
       return { routeFocus: 'persistent content region', cards: 4 };
     });
-  if (route.name === 'create')
+  }
+
+  if (route.name === 'create') {
     await observe(row, 'demo launch disabled / local long-reference normalization', async () => {
       await expect(page.getByRole('button', { name: 'Запуск недоступен', exact: true })).toBeDisabled();
       const manual = page.locator('.scan-image-selection__manual summary').first();
@@ -404,9 +468,12 @@ async function interactions(page, route, row, prefix, reducedMotion) {
       await page.screenshot({ path: `${prefix}-long-reference.png`, fullPage: true });
       assert(layout.overflow <= 1);
       assert.deepEqual(layout.clipped, []);
+
       return layout;
     });
-  if (route.name === 'partial')
+  }
+
+  if (route.name === 'partial') {
     await observe(
       row,
       'partial report / keyboard reach + programmatic selectOption / focus retention',
@@ -422,10 +489,13 @@ async function interactions(page, route, row, prefix, reducedMotion) {
         await select.selectOption('all');
         await expect(select).toHaveValue('all');
         await expect(select).toBeFocused();
+
         return { selectionMethod: 'Playwright selectOption', nativePopupKeyboard: 'unverified' };
       },
     );
-  if (route.name === 'partial')
+  }
+
+  if (route.name === 'partial') {
     await observe(row, 'coverage disclosure Enter / focus retention / HTML text', async () => {
       const coverage = page.locator('#scan-a1-coverage');
       await keyboardTo(page, coverage);
@@ -433,29 +503,41 @@ async function interactions(page, route, row, prefix, reducedMotion) {
       await page.keyboard.press('Enter');
       assert.equal((await page.locator('.scan-a1__coverage-panel').getAttribute('open')) !== null, !wasOpen);
       await expect(coverage).toBeFocused();
-      if (wasOpen) await page.keyboard.press('Enter');
+
+      if (wasOpen) {
+        await page.keyboard.press('Enter');
+      }
+
       await expect(page.locator('.scan-a1__coverage-panel')).toHaveAttribute('open', '');
       await expect(page.locator('.scan-a1__coverage-note')).toContainText('не гарантию безопасности');
       await expect(page.locator('canvas')).toHaveCount(0);
+
       return { filter: 'native select (accepted current composition, not Sheet)', focused: true };
     });
-  if (route.name === 'running')
+  }
+
+  if (route.name === 'running') {
     await observe(row, 'unknown progress is indeterminate / semantic status', async () => {
       const progress = page.getByRole('progressbar');
       await expect(progress).toHaveCount(1);
       assert.equal(await progress.getAttribute('value'), null);
       assert.equal(await progress.getAttribute('aria-valuenow'), null);
+
       return {
         indeterminate: true,
         liveRegions: await page.locator('[aria-live], [role="status"]').allTextContents(),
       };
     });
-  if (route.name === 'account')
+  }
+
+  if (route.name === 'account') {
     await observe(row, 'settled anonymous account / no private controls', async () => {
       await expect(page.locator('#account-signin-title')).toHaveText('Войдите в свой аккаунт');
       await expect(page.locator('.demo-auth__identity, #account-settings-title')).toHaveCount(0);
     });
-  if (route.name === 'login')
+  }
+
+  if (route.name === 'login') {
     await observe(row, 'labelled credentials / keyboard order / no submission', async () => {
       const email = page.getByLabel('Email', { exact: true });
       await keyboardTo(page, email);
@@ -463,17 +545,23 @@ async function interactions(page, route, row, prefix, reducedMotion) {
       await expect(page.getByLabel('Пароль', { exact: true })).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeFocused();
+
       return { fieldsEmpty: (await email.inputValue()) === '' };
     });
-  if (route.name === 'auth-gate')
+  }
+
+  if (route.name === 'auth-gate') {
     await observe(row, 'synthetic401 gate / no fixture substitution', async () => {
       await expect(page.locator('#site-content')).toContainText('Вход не выполнен или сессия истекла');
       await expect(page.locator('.workbench-v2__record')).toHaveCount(0);
     });
-  if (route.dialog)
+  }
+
+  if (route.dialog) {
     await observe(row, 'informational modal / keyboard trap / Escape + close focus restore', () =>
       dialogReview(page, route.dialog, `${prefix}-dialog.png`),
     );
+  }
 }
 
 let server;
@@ -516,8 +604,10 @@ try {
       result.escapedApiRequests.push(req.url.split('?')[0]);
       res.statusCode = 503;
       res.end('Synthetic-only runner: API forwarding forbidden');
+
       return;
     }
+
     next();
   });
   await server.listen();
@@ -554,27 +644,38 @@ try {
   await context.route('**/*', (route) => {
     const request = route.request(),
       url = new URL(request.url());
+
     if (url.origin === origin && request.method() === 'GET' && url.pathname === '/api/v1/auth/me') {
       result.auth401Requests++;
+
       return route.fulfill({
         status: 401,
         contentType: 'application/json',
         body: '{"errorCode":"UNAUTHORIZED"}',
       });
     }
-    if (url.origin === origin && request.method() === 'GET' && !url.pathname.startsWith('/api/'))
+
+    if (url.origin === origin && request.method() === 'GET' && !url.pathname.startsWith('/api/')) {
       return route.continue();
+    }
+
     result.deniedRequests.push({
       origin: url.origin === origin ? 'isolated-local' : url.origin,
       path: url.pathname,
       method: request.method(),
     });
+
     return route.abort();
   });
   await context.routeWebSocket('**/*', (socket) => {
     const url = new URL(socket.url());
-    if (url.origin === origin.replace('http:', 'ws:') && url.pathname === '/') result.blockedDevWebSockets++;
-    else result.deniedRequests.push({ method: 'WEBSOCKET', path: url.pathname });
+
+    if (url.origin === origin.replace('http:', 'ws:') && url.pathname === '/') {
+      result.blockedDevWebSockets++;
+    } else {
+      result.deniedRequests.push({ method: 'WEBSOCKET', path: url.pathname });
+    }
+
     // Vite dev-client probes are expected tooling noise, but never connect to the server.
     socket.close();
   });
@@ -583,7 +684,9 @@ try {
     void context.close();
   }, 210000);
   const initialPages = context.pages();
-  for (const page of initialPages) await page.close();
+  for (const page of initialPages) {
+    await page.close();
+  }
 
   async function runRoute(route, width, reducedMotion = 'reduce', zoomFactor = 1, worker = null) {
     const row = {
@@ -605,14 +708,20 @@ try {
       await page.emulateMedia({ reducedMotion });
       await page.goto(origin + route.path, { waitUntil: 'domcontentloaded' });
       await stableReady(page, route);
+
       if (worker) {
         const receipt = await worker.evaluate(
           async ({ origin, factor }) => {
             const tabs = await chrome.tabs.query({});
             const tab = tabs.find((tab) => tab.url?.startsWith(origin));
-            if (!tab) throw new Error('Isolated origin tab not found');
+
+            if (!tab) {
+              throw new Error('Isolated origin tab not found');
+            }
+
             await chrome.tabs.setZoomSettings(tab.id, { mode: 'automatic', scope: 'per-tab' });
             await chrome.tabs.setZoom(tab.id, factor);
+
             return { tabZoom: await chrome.tabs.getZoom(tab.id) };
           },
           { origin, factor: zoomFactor },
@@ -621,6 +730,7 @@ try {
         await stableReady(page, route);
         row.browserZoomReceipt = receipt;
       }
+
       row.ready = true;
       await observe(row, 'ready screenshot / page overflow / semantic text clipping', async () => {
         row.geometry = await geometry(page);
@@ -628,6 +738,7 @@ try {
         await page.screenshot({ path: `${prefix}-full.png`, fullPage: true });
         assert(row.geometry.overflow <= 1, `Page horizontal overflow ${row.geometry.overflow}px`);
         assert.deepEqual(row.geometry.clipped, [], 'Semantic text clipped');
+
         if (zoomFactor === 2) {
           assert.equal(row.geometry.cssZoom, '1');
           assert(
@@ -637,6 +748,7 @@ try {
           assert.equal(row.geometry.visualViewportScale, 1, 'Pinch scale is not browser zoom');
           assert(Math.abs(row.geometry.devicePixelRatio - 2) <= 0.01, 'Expected browser zoom DPR=2');
         }
+
         return row.geometry;
       });
       await observe(row, 'limited flat-color contrast sample (not whole-page audit)', async () => {
@@ -646,6 +758,7 @@ try {
           !samples.some((sample) => sample.status === 'fail'),
           'Sample text contrast below WCAG AA threshold',
         );
+
         return samples;
       });
       await interactions(page, route, row, prefix, reducedMotion);
@@ -656,25 +769,36 @@ try {
         status: 'fail',
         error: String(error.message).slice(0, 2200),
       });
-      if (!page.isClosed()) await page.screenshot({ path: `${prefix}-failure.png` }).catch(() => {});
+
+      if (!page.isClosed()) {
+        await page.screenshot({ path: `${prefix}-failure.png` }).catch(() => {});
+      }
     } finally {
       await page.close().catch(() => {});
     }
   }
 
-  for (const width of [320, 375, 1280]) for (const route of routes) await runRoute(route, width);
-  for (const width of [320, 375, 1280]) await runRoute(routes[0], width, 'no-preference');
+  for (const width of [320, 375, 1280]) {
+    for (const route of routes) {
+      await runRoute(route, width);
+    }
+  }
+  for (const width of [320, 375, 1280]) {
+    await runRoute(routes[0], width, 'no-preference');
+  }
   let worker;
   try {
     worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 5000 }));
   } catch {
     result.zoom.reason = 'Chromium extension worker unavailable; no CSS/pinch substitute used';
   }
+
   if (worker) {
     for (const route of routes.filter((route) =>
       ['home', 'list', 'create', 'partial', 'account', 'login'].includes(route.name),
-    ))
+    )) {
       await runRoute(route, 1280, 'reduce', 2, worker);
+    }
     const zoomRows = result.scenarios.filter((row) => row.zoomFactor === 2);
     result.zoom.status = zoomRows.every(
       (row) =>

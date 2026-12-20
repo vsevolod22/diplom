@@ -44,19 +44,29 @@ export type ScanDependencies = z.infer<typeof response>;
 export function parseScanDependencies(value: unknown, expectedScanId: string): ScanDependencies {
   assertPlainWire(value);
   const parsed = response.parse(value);
-  if (parsed.scanId !== expectedScanId) throw new Error('Graph does not match the requested scan');
-  if (parsed.outcome === 'unavailable') return parsed;
+
+  if (parsed.scanId !== expectedScanId) {
+    throw new Error('Graph does not match the requested scan');
+  }
+
+  if (parsed.outcome === 'unavailable') {
+    return parsed;
+  }
 
   const size = parsed.components.length;
   const distinct = new Set(
     parsed.components.map(({ ecosystem, name, version }) => JSON.stringify([ecosystem, name, version])),
   );
-  if (distinct.size !== size) throw new Error('Ambiguous dependency component identity');
+
+  if (distinct.size !== size) {
+    throw new Error('Ambiguous dependency component identity');
+  }
 
   let previous = -1;
   const columns = size + 2;
   for (const [from, to] of parsed.dependencyGraph.edges) {
     const index = (from + 2) * columns + to + 2;
+
     if (
       from >= size ||
       to >= size ||
@@ -65,9 +75,12 @@ export function parseScanDependencies(value: unknown, expectedScanId: string): S
       Object.is(from, -0) ||
       Object.is(to, -0) ||
       index <= previous
-    )
+    ) {
       throw new Error('Invalid dependency graph edge');
+    }
+
     previous = index;
   }
+
   return parsed;
 }

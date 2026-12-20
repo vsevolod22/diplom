@@ -26,6 +26,7 @@ const status: ScanStatus = {
 function page(offset = 0, limit: 25 | 50 = 50, name: string | null = null): CheckedSbom {
   const matched = components.filter((row) => !name || row.name === name);
   const rows = matched.slice(offset, offset + limit);
+
   return {
     outcome: 'checked',
     coverage: 'image',
@@ -49,6 +50,7 @@ function page(offset = 0, limit: 25 | 50 = 50, name: string | null = null): Chec
     },
   };
 }
+
 const displayed = page(0, 25, 'pkg-100');
 const live = (sbom: ScanTransport['sbom']): ScanTransport => ({
   ...fixtureScanTransport,
@@ -62,8 +64,10 @@ function session() {
   const scope = ['live-scans', scanSession().generation, 'test-owner'] as const;
   const key = [...scope, 'scan', scanId];
   client.setQueryData(key, status);
+
   return { scope, key };
 }
+
 const buttonName = 'Скачать полный SBOM (JSON)';
 afterEach(() => {
   cleanup();
@@ -142,6 +146,45 @@ it('exports every cursor from the start despite an applied name filter, without 
   await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:inventory'));
 });
 
+it('keeps one full export pending when the confirmed pager changes pages', async () => {
+  const { scope } = session();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const read = vi.fn<ScanTransport['sbom']>(async (_, cursor, _signal, query) => {
+    if (query?.limit === 50 && !cursor) {
+      await held;
+    }
+
+    return page(cursor ? Number(cursor.split(':')[1]) : 0, query?.limit === 50 ? 50 : 25);
+  });
+  const download = vi.spyOn(exporter, 'downloadSbom').mockImplementation(() => {});
+  render(
+    <QueryClientProvider client={client}>
+      <ScanReportSections
+        status={status}
+        scope={scope}
+        transport={live(read)}
+        demo={false}
+        filter="all"
+        onResetFilter={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(screen.getByText('Пакеты образа (SBOM)', { selector: 'summary' }));
+  await userEvent.click(await screen.findByRole('button', { name: buttonName }));
+  await userEvent.click(screen.getByRole('button', { name: 'Далее · Пакеты · сверху' }));
+  await screen.findByText('Страница 2');
+  const pending = screen.getByRole('button', { name: 'Готовим SBOM…' });
+  expect(pending).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(pending);
+  await act(async () => release());
+  await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+  expect(download.mock.calls[0][0].components).toEqual(components);
+  expect(read.mock.calls.filter((call) => call[3]?.limit === 50)).toHaveLength(3);
+});
+
 it('does not download a partial file and restarts at page one on explicit retry', async () => {
   const { scope } = session();
   const read = vi
@@ -160,7 +203,9 @@ it('does not download a partial file and restarts at page one on explicit retry'
   );
   const button = screen.getByRole('button', { name: buttonName });
   await userEvent.click(button);
-  await waitFor(() => expect(notify).toHaveBeenCalledWith('Не удалось скачать SBOM.', { id: 'scan-sbom-export' }));
+  await waitFor(() =>
+    expect(notify).toHaveBeenCalledWith('Не удалось скачать SBOM.', { id: 'scan-sbom-export' }),
+  );
   expect(download).not.toHaveBeenCalled();
   expect(button).toHaveFocus();
   await userEvent.click(button);
@@ -212,13 +257,19 @@ it.each(Object.keys(faults))('rejects the entire inventory on %s', async (fault)
 
 it.each([
   ['OS', { ...displayed, os: { ...displayed.os, version: '4' } }],
-  ['package version', { ...displayed, components: displayed.components.map((row) => ({ ...row, version: '2' })) }],
-] as const)('rejects a consistent full read that disagrees with the displayed %s', async (_label, visiblePage) => {
-  const read = live(async (_id, cursor) => page(cursor ? Number(cursor.split(':')[1]) : 0));
-  await expect(
-    exporter.collectSbomExport(read, status, visiblePage, new AbortController().signal),
-  ).rejects.toThrow();
-});
+  [
+    'package version',
+    { ...displayed, components: displayed.components.map((row) => ({ ...row, version: '2' })) },
+  ],
+] as const)(
+  'rejects a consistent full read that disagrees with the displayed %s',
+  async (_label, visiblePage) => {
+    const read = live(async (_id, cursor) => page(cursor ? Number(cursor.split(':')[1]) : 0));
+    await expect(
+      exporter.collectSbomExport(read, status, visiblePage, new AbortController().signal),
+    ).rejects.toThrow();
+  },
+);
 
 it.each(['unmount', 'invalidate', 'same-owner new session'] as const)(
   'discards late responses after %s, even if transport ignores abort',
@@ -246,9 +297,13 @@ it.each(['unmount', 'invalidate', 'same-owner new session'] as const)(
     await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
     expect(button).toHaveAttribute('aria-disabled', 'true');
     act(() => {
-      if (change === 'unmount') view.unmount();
-      else if (change === 'invalidate') void client.invalidateQueries({ queryKey: key });
-      else transitionScanSession('test-owner', client, true);
+      if (change === 'unmount') {
+        view.unmount();
+      } else if (change === 'invalidate') {
+        void client.invalidateQueries({ queryKey: key });
+      } else {
+        transitionScanSession('test-owner', client, true);
+      }
     });
     expect(read.mock.calls[2][2]?.aborted).toBe(true);
     await act(async () => finish(page(100)));

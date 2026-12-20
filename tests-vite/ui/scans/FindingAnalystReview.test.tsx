@@ -48,6 +48,7 @@ function deferredReview() {
   const promise = new Promise<AnalystReview>((accept) => {
     resolve = accept;
   });
+
   return { promise, resolve };
 }
 
@@ -228,7 +229,7 @@ it('enforces the 1024-byte UTF-8 limit, allowing the boundary without truncation
   const atLimit = '🙂'.repeat(256);
   fillDraft(`${atLimit}я`);
   fireEvent.click(saveButton());
-  expect(reasonInput()).toHaveAccessibleDescription(/Причина превышает 1024 байта/);
+  expect(reasonInput()).toHaveAccessibleDescription(/Сократите текст: эмодзи/);
   expect(transport.save).not.toHaveBeenCalled();
 
   fillDraft(atLimit);
@@ -348,11 +349,13 @@ it('does not present an exception as current on a first response delayed across 
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(transport.read).toHaveBeenCalledTimes(1);
   await act(async () => vi.advanceTimersByTimeAsync(100));
-  await act(async () => pending.resolve({
-    ...reviewed,
-    evaluatedAt: Date.parse('2026-03-01T23:59:59.950Z'),
-    history: [firstDecision, { ...exception, reviewOn: '2026-03-02' }],
-  }));
+  await act(async () =>
+    pending.resolve({
+      ...reviewed,
+      evaluatedAt: Date.parse('2026-03-01T23:59:59.950Z'),
+      history: [firstDecision, { ...exception, reviewOn: '2026-03-02' }],
+    }),
+  );
   expect(screen.getByRole('status')).toHaveTextContent('Срок пересмотра наступил');
   expect(screen.queryByText(/Действует временное исключение/)).not.toBeInTheDocument();
   expect(dateInput()).toHaveAttribute('min', '2026-03-03');

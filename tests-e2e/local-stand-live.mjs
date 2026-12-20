@@ -11,16 +11,19 @@ import { chromium, expect as baseExpect } from '@playwright/test';
 import { z } from 'zod';
 
 const args = process.argv.slice(2);
+
 if (args.length > 1 || args.some((arg) => arg !== '--cve')) {
   console.error('Usage: node tests-e2e/local-stand-live.mjs [--cve]');
   process.exit(2);
 }
+
 const cve = args.includes('--cve');
 const workerTimeoutMs = cve ? 240000 : 180000;
 
 const origin = 'http://127.0.0.1:8080';
 const scansPath = '/api/v1/browser/scans';
-const nginxReference = 'registry-1.docker.io/library/nginx@sha256:0dcc88822d45581e65ae329f8be769762bf628d3b2bb7d2a077d4aa5c98b30e3';
+const nginxReference =
+  'registry-1.docker.io/library/nginx@sha256:0dcc88822d45581e65ae329f8be769762bf628d3b2bb7d2a077d4aa5c98b30e3';
 const receiptDirectory = new URL('../test-results/', import.meta.url);
 const receiptPath = new URL('local-stand-live.json', receiptDirectory);
 const expect = baseExpect.configure({ timeout: 8000 });
@@ -70,12 +73,19 @@ async function newPage() {
   await context.route('**/*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+
     if (url.origin !== origin) {
       receipt.blockedExternalRequests++;
+
       return route.abort('blockedbyclient');
     }
+
     const method = request.method();
-    if (['GET', 'HEAD'].includes(method)) return route.continue();
+
+    if (['GET', 'HEAD'].includes(method)) {
+      return route.continue();
+    }
+
     // Permit real auth + read-only eligibility; forbid every LLM/runtime/other mutation.
     if (
       method === 'POST' &&
@@ -85,10 +95,13 @@ async function newPage() {
         '/api/v1/auth/logout',
         `${scansPath}/images/eligibility`,
       ].includes(url.pathname)
-    )
+    ) {
       return route.continue();
+    }
+
     if (method === 'POST' && url.pathname === scansPath) {
       const intent = request.postDataJSON();
+
       if (
         permittedIntent &&
         receipt.scanLaunchRequests === 0 &&
@@ -97,10 +110,13 @@ async function newPage() {
         JSON.stringify(intent.checks) === JSON.stringify(permittedIntent.checks)
       ) {
         receipt.scanLaunchRequests++;
+
         return route.continue();
       }
     }
+
     receipt.blockedMutations.push(`${method} ${url.pathname}`);
+
     return route.abort('blockedbyclient');
   });
   await context.routeWebSocket('**/*', (socket) => {
@@ -112,12 +128,14 @@ async function newPage() {
     page.setDefaultNavigationTimeout(15000);
     page.on('pageerror', (error) => pageErrors.push(error));
   });
+
   return { context, page: await context.newPage() };
 }
 
 // Runs HTTP in the actual isolated browser, with its own HttpOnly session and routing guard.
 async function http(page, path, body, timeoutMs = 10000) {
   assert.ok(path.startsWith('/api/v1/') && !path.startsWith('//'), 'HTTP path must stay on this origin');
+
   return page.evaluate(
     async ({ path, body, timeoutMs }) => {
       const response = await fetch(path, {
@@ -131,6 +149,7 @@ async function http(page, path, body, timeoutMs = 10000) {
           : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
       });
       const value = await response.json().catch(() => null);
+
       return { status: response.status, value };
     },
     { path, body, timeoutMs },
@@ -193,35 +212,54 @@ async function verifyLayout(page, form) {
       const left = bounds.left + parseFloat(css.paddingLeft);
       const right = bounds.right - parseFloat(css.paddingRight);
       const fits = (rect, min, max) => rect.left >= min - 1 && rect.right <= max + 1;
-      if (!fits(bounds, 0, innerWidth)) failures.push('form exceeds viewport');
+
+      if (!fits(bounds, 0, innerWidth)) {
+        failures.push('form exceeds viewport');
+      }
+
       for (let ancestor = root.parentElement; ancestor; ancestor = ancestor.parentElement) {
-        if (['hidden', 'clip'].includes(getComputedStyle(ancestor).overflowX))
+        if (['hidden', 'clip'].includes(getComputedStyle(ancestor).overflowX)) {
           failures.push('ancestor masks overflow');
+        }
       }
       for (const element of root.querySelectorAll('*')) {
-        if (!element.getClientRects().length) continue;
+        if (!element.getClientRects().length) {
+          continue;
+        }
+
         const style = getComputedStyle(element);
-        if (!fits(element.getBoundingClientRect(), left, right)) failures.push('element exceeds form');
+
+        if (!fits(element.getBoundingClientRect(), left, right)) {
+          failures.push('element exceeds form');
+        }
+
         if (
           element.textContent?.trim() &&
           (['hidden', 'clip'].includes(style.overflowX) ||
             style.textOverflow === 'ellipsis' ||
             !['', 'none'].includes(style.getPropertyValue('-webkit-line-clamp')))
-        )
+        ) {
           failures.push('clipped text');
+        }
       }
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
         const node = walker.currentNode;
-        if (!node.textContent?.trim() || !node.parentElement.getClientRects().length) continue;
+
+        if (!node.textContent?.trim() || !node.parentElement.getClientRects().length) {
+          continue;
+        }
+
         const range = document.createRange();
         range.selectNodeContents(node);
         const parent = node.parentElement.getBoundingClientRect();
         for (const rect of range.getClientRects()) {
-          if (!fits(rect, left, right) || !fits(rect, parent.left, parent.right))
+          if (!fits(rect, left, right) || !fits(rect, parent.left, parent.right)) {
             failures.push('text exceeds cell/form');
+          }
         }
       }
+
       return {
         width: innerWidth,
         documentWidth: document.documentElement.scrollWidth,
@@ -322,8 +360,10 @@ function timestampNs(value) {
   const base = `${seconds}.000Z`;
   const ms = Date.parse(base);
   assert.ok(Number.isFinite(ms) && new Date(ms).toISOString() === base, 'Valid DB calendar');
+
   return BigInt(ms) * 1000000n + BigInt(fraction.padEnd(9, '0'));
 }
+
 function verifyCveMetadata(value) {
   const day = 86400000000000n;
   const { db, dbPolicy, workerCheckedAt, checkedAt, usableUntil } = value;
@@ -346,8 +386,15 @@ function verifyCveMetadata(value) {
   }
   const evaluated = BigInt(dbPolicy.evaluatedAt) * 1000000n;
   const warnings = [];
-  if (evaluated - updated > day) warnings.push('DB_DATA_OLDER_THAN_24H');
-  if (evaluated >= next) warnings.push('DB_PUBLICATION_OVERDUE');
+
+  if (evaluated - updated > day) {
+    warnings.push('DB_DATA_OLDER_THAN_24H');
+  }
+
+  if (evaluated >= next) {
+    warnings.push('DB_PUBLICATION_OVERDUE');
+  }
+
   assert.deepEqual(dbPolicy.warnings, warnings, 'Saved policy warnings');
   assert.equal(dbPolicy.status, warnings.length ? 'stale-but-usable' : 'usable', 'Saved policy status');
   const expiry = updated + 14n * day;
@@ -364,8 +411,9 @@ async function verifyCveReport(page, path, snapshot) {
   assert.ok(cveStatus.safeParse(coverage).success, 'Closed checked CVE v2 status contract');
   verifyCveMetadata(report);
   verifyCveMetadata(coverage);
-  for (const key of Object.keys(cveFields))
+  for (const key of Object.keys(cveFields)) {
     assert.ok(isDeepStrictEqual(report[key], coverage[key]), `CVE report/status ${key} identity`);
+  }
   assert.equal(
     report.image,
     snapshot.imageReference ?? `registry-1.docker.io/library/alpine@${snapshot.digest}`,
@@ -380,12 +428,16 @@ async function verifyCveReport(page, path, snapshot) {
     report.findings.length,
     'Unique CVE finding IDs',
   );
-  if (savedCveReport)
+
+  if (savedCveReport) {
     assert.ok(
       isDeepStrictEqual(report, savedCveReport),
       'CVE report, DB identity and saved clocks survive reload/fresh login',
     );
-  else savedCveReport = report;
+  } else {
+    savedCveReport = report;
+  }
+
   receipt.cve = {
     findingCount: report.findingCount,
     firstPageCount: report.findings.length,
@@ -403,17 +455,21 @@ async function verifyCveReport(page, path, snapshot) {
   };
   const section = page.getByRole('region', { name: 'Результаты Уязвимости', exact: true });
   await expect(section).toBeVisible();
-  const findingCount = report.findingCount === 0
-    ? '0 находок в выполненной проверенной области.'
-    : `Всего находок в проверенной области: ${report.findingCount}.`;
+  const findingCount =
+    report.findingCount === 0
+      ? '0 находок в выполненной проверенной области.'
+      : `Всего находок в проверенной области: ${report.findingCount}.`;
   await expect(section).toContainText(findingCount);
   await expect(section.locator('ul.scan-vuln-list > li')).toHaveCount(Math.min(7, report.findingCount));
   const knownCveIds = new Set(report.findings.map((item) => item.cveId));
-  if (report.nextCursor === null)
+
+  if (report.nextCursor === null) {
     assert.ok(
       (await section.locator('.scan-vuln-row__id').allTextContents()).every((id) => knownCveIds.has(id)),
       'Rendered CVE IDs belong to actual persisted findings',
     );
+  }
+
   const coverageGroup = section.getByRole('group', { name: 'Охват проверки уязвимостей' });
   await expect(coverageGroup).toContainText('Системные пакеты: проверены');
   await section.getByRole('button', { name: 'По пакетам', exact: true }).click();
@@ -435,8 +491,9 @@ async function verifyCveReport(page, path, snapshot) {
     report.checkedAt,
     `сохранённый clock ${report.workerCheckedAt}`,
     'result contract 2 · envelope 1 · cve-db-updated-at-14d-v2',
-  ])
+  ]) {
     await expect(metadata).toContainText(text);
+  }
   await expect(metadata).toBeVisible();
   await summary.click();
 }
@@ -473,19 +530,30 @@ async function verifyReport(page, scanId, snapshot) {
     Math.min(25, sbom.value.componentCount),
   );
   await sbomSummary.click();
-  if (snapshot.perCheck.secret.findingCount === 0)
+
+  if (snapshot.perCheck.secret.findingCount === 0) {
     await expect(secretsSection).toContainText('В выполненной проверке секретов находок нет.');
-  else
+  } else {
     await expect(secretsSection.locator('ul.scan-report-inventory > li')).toHaveCount(
       Math.min(25, snapshot.perCheck.secret.findingCount),
     );
-  if (cve) await verifyCveReport(page, path, snapshot);
+  }
+
+  if (cve) {
+    await verifyCveReport(page, path, snapshot);
+  }
+
   await expect(page.getByRole('alert')).toHaveCount(0);
+
   if (snapshot.checks.includes('config')) {
     const configSection = page.getByRole('region', { name: 'Настройки образа', exact: true });
-    await expect(configSection.getByRole('heading', { name: 'Пользователь запуска контейнера' })).toBeVisible();
+    await expect(
+      configSection.getByRole('heading', { name: 'Пользователь запуска контейнера' }),
+    ).toBeVisible();
     await configSection.getByText('Подробности проверки настроек', { exact: true }).click();
-    await expect(configSection.getByText('Поддерживаемые правила: IMGCFG_USER_ROOT', { exact: true })).toBeVisible();
+    await expect(
+      configSection.getByText('Поддерживаемые правила: IMGCFG_USER_ROOT', { exact: true }),
+    ).toBeVisible();
     await configSection.getByText('Подробности проверки настроек', { exact: true }).click();
   }
 }
@@ -495,10 +563,13 @@ async function smoke() {
   await mkdir(receiptDirectory, { recursive: true, mode: 0o700 });
   phase = 'browser launch';
   browser = await chromium.launch({ headless: true, timeout: 15000 });
+
   if (stopping) {
     await browser.close();
+
     return;
   }
+
   const { context, page } = await newPage();
   phase = 'UI registration and session';
   await auth(page, 'register');
@@ -526,14 +597,16 @@ async function smoke() {
   phase = 'safe target eligibility and UI consent';
   await form.getByText('Тестовые образы', { exact: true }).click();
   await form.getByText('Указать адрес вручную', { exact: true }).click();
+
   if (cve) {
     // The pinned nginx profile has positive saved OS coverage and defines exact check sets.
-    await form.getByText('Сохранённый пример для прежнего профиля', { exact: true }).click();
+    await form.getByText('Общий пример адреса nginx', { exact: true }).click();
     await form.getByRole('button', { name: 'Выбрать закреплённый nginx' }).click();
   } else {
     await form.getByLabel('Адрес образа в Docker Hub').fill('alpine:3.20');
     await form.getByRole('button', { name: 'Использовать адрес' }).click();
   }
+
   const imageReference = cve ? nginxReference : 'registry-1.docker.io/library/alpine:3.20';
   await expect(form.locator('#scan-launch-selection dd').first()).toHaveText(imageReference);
   let checks = cve ? ['secret', 'sbom', 'vuln'] : ['secret', 'sbom', 'config'];
@@ -544,6 +617,7 @@ async function smoke() {
   statusIs(eligibility, 200, 'safe image eligibility');
   const allowed = eligibility.value?.allowedCheckSets;
   assert.ok(Array.isArray(allowed), 'Eligibility must expose allowed check sets');
+
   if (cve) {
     assert.ok(
       eligibility.value.eligible === true &&
@@ -554,6 +628,7 @@ async function smoke() {
     );
     receipt.eligibility = { reason: 'READY', checks: [...checks] };
   }
+
   if (
     !cve &&
     (!eligibility.value.eligible || !allowed.some((set) => JSON.stringify(set) === JSON.stringify(checks)))
@@ -568,14 +643,18 @@ async function smoke() {
     );
     receipt.configSkipped = true;
   }
+
   if (cve) {
-    await form.getByRole('radio', { name: 'Поиск секретов + Состав пакетов (SBOM) + Уязвимости', exact: true }).check();
+    await form
+      .getByRole('radio', { name: 'Поиск секретов + Состав пакетов (SBOM) + Уязвимости', exact: true })
+      .check();
   } else {
     await form.getByRole('checkbox', { name: /^Возможные секреты/ }).check();
     await form.getByRole('checkbox', { name: /^Состав образа/ }).check();
     await form.getByRole('checkbox', { name: /^Настройки/ }).setChecked(checks.includes('config'));
     await expect(form.getByRole('checkbox', { name: /^Уязвимости/ })).not.toBeChecked();
   }
+
   const consent = form.getByRole('checkbox', { name: /Подтверждаю выбранную цель и область/ });
   const submit = form.getByRole('button', { name: 'Запустить проверку', exact: true });
   await expect(consent).not.toBeChecked();
@@ -632,7 +711,11 @@ async function smoke() {
           ),
       ]),
     );
-    if (terminal.includes(snapshot.state)) break;
+
+    if (terminal.includes(snapshot.state)) {
+      break;
+    }
+
     await pause(Math.min(2000, Math.max(0, deadline - Date.now())));
   } while (Date.now() < deadline);
   assert.ok(
@@ -648,8 +731,9 @@ async function smoke() {
   assert.deepEqual(snapshot.checks, checks, 'Worker requested check set');
   assert.match(snapshot.digest, /^sha256:[a-f0-9]{64}$/);
   assert.equal(snapshot.platform, 'linux/amd64');
-  for (const name of checks)
+  for (const name of checks) {
     assert.equal(snapshot.perCheck?.[name]?.outcome, 'checked', `${name}: worker outcome`);
+  }
   assert.ok(
     Number.isInteger(snapshot.perCheck.secret.findingCount) && snapshot.perCheck.secret.findingCount >= 0,
     'Confirmed Secrets count, including zero',
@@ -660,12 +744,14 @@ async function smoke() {
     assert.ok(snapshot.perCheck[name].scannerVersion, `${name}: real worker scanner version`);
   }
   assert.ok(snapshot.perCheck.sbom.checkedAt, 'SBOM: real worker completion timestamp');
+
   if (checks.includes('config')) {
     assert.equal(snapshot.config?.config?.outcome, 'checked', 'Image config evidence checked');
     assert.ok(snapshot.config.completedRuleIds.includes('IMGCFG_USER_ROOT'), 'Config rule actually executed');
     receipt.configChecked = true;
     receipt.configFindingCount = snapshot.config.findings.length;
   }
+
   check(
     'real worker completed; Secrets checked with confirmed count; SBOM checked with inventory; optional config evidence',
   );
@@ -675,15 +761,19 @@ async function smoke() {
     await verifyReport(page, value.scanId, snapshot);
     check('real GET /vuln checked count + closed v2 metadata, saved policy clocks and rendered CVE region');
   }
+
   phase = 'persisted report reload';
   await page.reload();
+
   if (cve) {
     const reloaded = await http(page, path);
     statusIs(reloaded, 200, 'reloaded persisted scan');
     assert.ok(isDeepStrictEqual(reloaded.value, snapshot), 'Saved worker evidence unchanged after reload');
   }
+
   await verifyReport(page, value.scanId, snapshot);
   const llm = await http(page, `${path}/llm/context`);
+
   if (cve && llm.status === 409) {
     // The full nginx report can exceed the legacy context budget before the API
     // reaches provider configuration. This must not interrupt report reading.
@@ -694,9 +784,13 @@ async function smoke() {
     assert.equal(llm.value?.enabled, false, 'LLM must remain disabled on this stand');
     check('read-only LLM context reports disabled');
   }
+
   check('report survives reload; real Secrets/SBOM endpoints and rendered rows match');
   phase = 'persisted list and fresh browser session';
-  await page.getByRole('navigation', { name: 'Путь к отчёту' }).getByRole('link', { name: 'Мои проверки' }).click();
+  await page
+    .getByRole('navigation', { name: 'Путь к отчёту' })
+    .getByRole('link', { name: 'Мои проверки' })
+    .click();
   await expect(page.locator(`a[href="/scans/${value.scanId}"]`)).toBeVisible();
   await context.close();
   const fresh = await newPage();
@@ -725,10 +819,13 @@ async function smoke() {
     assert.ok(documentWidth <= width + 1, `Saved report overflows at ${width}px`);
   }
   check('authenticated saved report fits at 320/375/768/1440px');
-  if (cve)
+
+  if (cve) {
     check(
       'CVE count, report identity, DB metadata and saved worker/evaluation clocks durable after reload and fresh UI login',
     );
+  }
+
   check(
     'list persistence + fresh context UI login + same persisted report; anonymous 401/internal JWT route 404',
   );

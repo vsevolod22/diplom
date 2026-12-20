@@ -6,5 +6,6 @@ const sessionGeneration = () => scanSession().generation;
 
 export function useScanSession() {
   useSyncExternalStore(subscribeScanSession, sessionGeneration, sessionGeneration);
+
   return scanSession();
 }

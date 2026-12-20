@@ -15,6 +15,7 @@ const lifetimeBudgetSchema = z
   .refine((value) => {
     // Individual safe integers can still overflow when added; compare the exact balance.
     const remaining = BigInt(value.limitMicros) - BigInt(value.usedMicros) - BigInt(value.heldMicros);
+
     return BigInt(value.remainingMicros) === (remaining > 0n ? remaining : 0n);
   });
 export type LifetimeBudget = z.infer<typeof lifetimeBudgetSchema>;
@@ -32,6 +33,7 @@ const scope = z
     (['input', 'output', 'costMicros'] as const).every((d) => {
       const total = value.used[d] + value.held[d] + value.carried[d];
       const limit = value.limits[d];
+
       return (
         Number.isSafeInteger(total) &&
         (limit === null ? value.remaining[d] === null : value.remaining[d] === Math.max(0, limit - total))
@@ -105,14 +107,23 @@ export const usageSchema = z.discriminatedUnion('available', [
     .refine((value) => {
       const next = value.admission;
       const lifetime = value.lifetimeBudget;
+
       if (lifetime) {
-        if (value.monetaryLimit !== 'uncapped') return false;
-        if (lifetime.usedMicros < value.user.used.costMicros) return false;
+        if (value.monetaryLimit !== 'uncapped') {
+          return false;
+        }
+
+        if (lifetime.usedMicros < value.user.used.costMicros) {
+          return false;
+        }
+
         if (
           BigInt(lifetime.heldMicros) <
           BigInt(value.user.held.costMicros) + BigInt(value.user.carried.costMicros)
-        )
+        ) {
           return false;
+        }
+
         // The owner's daily totals include this scan, in every accounting bucket and dimension.
         if (
           (['used', 'held', 'carried'] as const).some((bucket) =>
@@ -120,22 +131,38 @@ export const usageSchema = z.discriminatedUnion('available', [
               (dimension) => value.user[bucket][dimension] < value.scan[bucket][dimension],
             ),
           )
-        )
+        ) {
           return false;
+        }
       }
+
       for (const name of ['user', 'scan'] as const) {
         const cost = value[name].limits.costMicros;
-        if (value.monetaryLimit === 'uncapped' ? cost !== null : cost === null) return false;
-        if (value.monetaryLimit === 'capped' && (cost === null || cost <= 0)) return false;
+
+        if (value.monetaryLimit === 'uncapped' ? cost !== null : cost === null) {
+          return false;
+        }
+
+        if (value.monetaryLimit === 'capped' && (cost === null || cost <= 0)) {
+          return false;
+        }
       }
+
       if (
         value.monetaryLimit === 'uncapped' &&
         value.signals.some((s) => s.dimension === 'costMicros' && (!lifetime || s.scope !== 'user'))
-      )
+      ) {
         return false;
-      if (next.status === 'unavailable') return true;
-      if (value.monetaryLimit === undefined ? next.reserve.costMicros !== 0 : next.reserve.costMicros <= 0)
+      }
+
+      if (next.status === 'unavailable') {
+        return true;
+      }
+
+      if (value.monetaryLimit === undefined ? next.reserve.costMicros !== 0 : next.reserve.costMicros <= 0) {
         return false;
+      }
+
       const remainingFor = (name: 'user' | 'scan', dimension: 'input' | 'output' | 'costMicros') =>
         lifetime
           ? name === 'user' && dimension === 'costMicros'
@@ -146,13 +173,17 @@ export const usageSchema = z.discriminatedUnion('available', [
         (['input', 'output', 'costMicros'] as const)
           .filter((d) => {
             const remaining = remainingFor(name, d);
+
             return remaining !== null && next.reserve[d] > remaining;
           })
           .map((d) => `${name}:${d}`),
       );
       const shortages = next.signals.filter((s) => s.reason === 'insufficient');
-      if (new Set(next.signals.map((s) => `${s.scope}:${s.dimension}`)).size !== next.signals.length)
+
+      if (new Set(next.signals.map((s) => `${s.scope}:${s.dimension}`)).size !== next.signals.length) {
         return false;
+      }
+
       if (
         shortages.length !== expected.length ||
         !shortages.every(
@@ -161,9 +192,12 @@ export const usageSchema = z.discriminatedUnion('available', [
             s.required === next.reserve[s.dimension] &&
             s.remaining === remainingFor(s.scope, s.dimension),
         )
-      )
+      ) {
         return false;
+      }
+
       const fault = next.signals.some((s) => s.reason === 'policy_fault');
+
       return next.status === (fault ? 'policy_fault' : shortages.length ? 'insufficient' : 'fits');
     }),
 ]);
@@ -180,7 +214,10 @@ export function usageMatchesDisclosure(
     | { provider: 'OpenRouter' }
     | null,
 ) {
-  if (!usage.available || !disclosure) return false;
+  if (!usage.available || !disclosure) {
+    return false;
+  }
+
   return disclosure.provider !== 'OpenRouter'
     ? usage.monetaryLimit === disclosure.monetaryLimit &&
         usage.lifetimeBudget?.limitMicros === disclosure.lifetimeUserCostMicros
@@ -195,15 +232,23 @@ export class UsageError extends Error {
 export function createUsageClient(session = scanSession(), fetcher: typeof fetch = fetch) {
   const current = () => {
     const now = scanSession();
+
     return !!session.subject && session.subject === now.subject && session.generation === now.generation;
   };
   async function get(binding: UsageBinding, signal: AbortSignal): Promise<LlmUsage> {
-    if (!current() || !z.string().uuid().safeParse(binding.scanId).success) throw new UsageError();
+    if (!current() || !z.string().uuid().safeParse(binding.scanId).success) {
+      throw new UsageError();
+    }
+
     const controller = new AbortController();
     const abort = () => controller.abort();
     const unsubscribe = subscribeScanSession(abort);
     signal.addEventListener('abort', abort, { once: true });
-    if (signal.aborted) abort();
+
+    if (signal.aborted) {
+      abort();
+    }
+
     const timer = setTimeout(abort, 15000);
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const stopped = new Promise<never>((_, reject) => {
@@ -212,10 +257,16 @@ export function createUsageClient(session = scanSession(), fetcher: typeof fetch
         reject(new UsageError());
       };
       controller.signal.addEventListener('abort', stop, { once: true });
-      if (controller.signal.aborted) stop();
+
+      if (controller.signal.aborted) {
+        stop();
+      }
     });
     const operation = async () => {
-      if (controller.signal.aborted) throw new UsageError();
+      if (controller.signal.aborted) {
+        throw new UsageError();
+      }
+
       const response = await fetcher(`${BROWSER_SCANS_PATH}/${binding.scanId}/llm/usage`, {
         method: 'GET',
         credentials: 'same-origin',
@@ -223,6 +274,7 @@ export function createUsageClient(session = scanSession(), fetcher: typeof fetch
         redirect: 'error',
         signal: controller.signal,
       });
+
       if (
         !current() ||
         controller.signal.aborted ||
@@ -233,21 +285,39 @@ export function createUsageClient(session = scanSession(), fetcher: typeof fetch
         void response.body?.cancel().catch(() => {});
         throw new UsageError();
       }
+
       const length = response.headers.get('content-length');
+
       if (length !== null && (!/^\d+$/.test(length) || Number(length) > 16384)) {
         void response.body?.cancel().catch(() => {});
         throw new UsageError();
       }
+
       reader = response.body?.getReader();
-      if (!reader) throw new UsageError();
+
+      if (!reader) {
+        throw new UsageError();
+      }
+
       const chunks: Uint8Array[] = [];
       let size = 0;
       for (;;) {
         const part = await reader.read();
-        if (!current() || controller.signal.aborted) throw new UsageError();
-        if (part.done) break;
+
+        if (!current() || controller.signal.aborted) {
+          throw new UsageError();
+        }
+
+        if (part.done) {
+          break;
+        }
+
         size += part.value.byteLength;
-        if (size > 16384) throw new UsageError();
+
+        if (size > 16384) {
+          throw new UsageError();
+        }
+
         chunks.push(part.value);
       }
       const bytes = new Uint8Array(size);
@@ -257,6 +327,7 @@ export function createUsageClient(session = scanSession(), fetcher: typeof fetch
         offset += chunk.length;
       }
       const value = usageSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+
       if (
         !current() ||
         controller.signal.aborted ||
@@ -264,8 +335,10 @@ export function createUsageClient(session = scanSession(), fetcher: typeof fetch
         value.digest !== binding.digest ||
         value.platform !== binding.platform ||
         value.reportVersion !== binding.reportVersion
-      )
+      ) {
         throw new UsageError();
+      }
+
       return value;
     };
     try {
@@ -280,6 +353,7 @@ export function createUsageClient(session = scanSession(), fetcher: typeof fetch
       void reader?.cancel().catch(() => {});
     }
   }
+
   return { get, current };
 }
 export type UsageClient = ReturnType<typeof createUsageClient>;

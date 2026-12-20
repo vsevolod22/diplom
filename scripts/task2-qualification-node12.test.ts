@@ -16,34 +16,65 @@ test('historical runner behavior changed only in its two mandatory final lease a
   const source = read('scripts/task2-qualification-run.ts');
   const current = 'ledger.finishCombined(id, job.attempts, outcomes, undefined, job.leaseToken)';
   assert.equal(source.split(current).length - 1, 2);
-  const original = source.replace(/^\/\* eslint-disable[^\n]+\*\/\n/, '')
-      .replaceAll(current, 'ledger.finishCombined(id, job.attempts, outcomes)');
+  const original = source
+    .replace(/^\/\* eslint-disable[^\n]+\*\/\n/, '')
+    .replaceAll(current, 'ledger.finishCombined(id, job.attempts, outcomes)');
   assert.equal(hash(original), previous.hashes['scripts/task2-qualification-run.ts']);
 });
 
-test('actual TEMP ledger rejects missing/wrong lease, accepts final lease and refuses duplicate', { timeout: 5000 }, () => {
-  const directory = mkdtempSync(join(tmpdir(), 'task2-qualification-lease-'));
-  let ledger: ScanLedger | undefined;
-  try {
-    ledger = new ScanLedger(join(directory, 'ledger.sqlite'));
-    const id = ledger.enqueue({ subject: 'task2-lease-owner', idempotencyKey: 'task2-lease-compatibility',
-      registry: 'registry-1.docker.io', repository: 'library/alpine', digest: `sha256:${'1'.repeat(64)}`,
-      platform: 'linux/amd64', checks: '["secret"]', scope: 'image' }).scanId;
-    const job = ledger.claim()!;
-    assert.equal(job.scanId, id);
-    assert.ok(job.leaseToken);
-    // A normalized synthetic unit fixture, not scanner or remote acquisition evidence.
-    const outcomes = [{ check: 'secret' as const, outcome: 'checked' as const, scannerVersion: '0.69.3' as const,
-      findings: [{ findingId: 'secret-0-0', ruleId: 'rule-22550b936ddce0b0', line: 1, evidenceRef: 'result-0-secret-0' }] }];
-    assert.equal(ledger.finishCombined(id, job.attempts, outcomes, undefined, undefined), false);
-    assert.equal(ledger.finishCombined(id, job.attempts, outcomes, undefined, 'not-the-claimed-lease'), false);
-    assert.equal(ledger.state(id, 'task2-lease-owner'), 'running');
-    assert.equal(ledger.finishCombined(id, job.attempts, outcomes, undefined, job.leaseToken), true);
-    assert.equal(ledger.finishCombined(id, job.attempts, outcomes, undefined, job.leaseToken), false);
-    assert.equal(ledger.state(id, 'task2-lease-owner'), 'completed');
-    assert.equal(ledger.result(id, 'task2-other'), undefined);
-  } finally { ledger?.close(); rmSync(directory, { recursive: true }); }
-});
+test(
+  'actual TEMP ledger rejects missing/wrong lease, accepts final lease and refuses duplicate',
+  { timeout: 5000 },
+  () => {
+    const directory = mkdtempSync(join(tmpdir(), 'task2-qualification-lease-'));
+    let ledger: ScanLedger | undefined;
+    try {
+      ledger = new ScanLedger(join(directory, 'ledger.sqlite'));
+      const id = ledger.enqueue({
+        subject: 'task2-lease-owner',
+        idempotencyKey: 'task2-lease-compatibility',
+        registry: 'registry-1.docker.io',
+        repository: 'library/alpine',
+        digest: `sha256:${'1'.repeat(64)}`,
+        platform: 'linux/amd64',
+        checks: '["secret"]',
+        scope: 'image',
+      }).scanId;
+      const job = ledger.claim()!;
+      assert.equal(job.scanId, id);
+      assert.ok(job.leaseToken);
+      // A normalized synthetic unit fixture, not scanner or remote acquisition evidence.
+      const outcomes = [
+        {
+          check: 'secret' as const,
+          outcome: 'checked' as const,
+          scannerVersion: '0.69.3' as const,
+          findings: [
+            {
+              findingId: 'secret-0-0',
+              ruleId: 'rule-22550b936ddce0b0',
+              line: 1,
+              evidenceRef: 'result-0-secret-0',
+            },
+          ],
+        },
+      ];
+      assert.equal(ledger.finishCombined(id, job.attempts, outcomes, undefined, undefined), false);
+      assert.equal(
+        ledger.finishCombined(id, job.attempts, outcomes, undefined, 'not-the-claimed-lease'),
+        false,
+      );
+      assert.equal(ledger.state(id, 'task2-lease-owner'), 'running');
+      assert.equal(ledger.finishCombined(id, job.attempts, outcomes, undefined, job.leaseToken), true);
+      assert.equal(ledger.finishCombined(id, job.attempts, outcomes, undefined, job.leaseToken), false);
+      assert.equal(ledger.state(id, 'task2-lease-owner'), 'completed');
+      assert.equal(ledger.result(id, 'task2-other'), undefined);
+    } finally {
+      ledger?.close();
+      rmSync(directory, { recursive: true });
+    }
+  },
+);
 
 test('single Node12 observation fits compressed caps only, without claiming inflated or remote qualification', () => {
   const text = read(proof + 'task2-node12-metadata.json');
@@ -67,9 +98,11 @@ test('single Node12 observation fits compressed caps only, without claiming infl
 });
 
 test('earlier native and Node14/16 observations remain byte-for-byte unchanged', () => {
-  for (const name of ['task2-qualification-results.json', 'task2-npm-remote-candidate.json'])
+  for (const name of ['task2-qualification-results.json', 'task2-npm-remote-candidate.json']) {
     assert.equal(hash(read(proof + name)), previous.hashes[proof + name]);
+  }
   const smaller = JSON.parse(read(proof + 'task2-small-node-validation.json'));
-  for (const name of ['task2-small-node-metadata.json', 'task2-small-node-tests.tap'])
+  for (const name of ['task2-small-node-metadata.json', 'task2-small-node-tests.tap']) {
     assert.equal(hash(read(proof + name)), smaller.hashes[proof + name]);
+  }
 });

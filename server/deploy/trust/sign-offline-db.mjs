@@ -16,10 +16,13 @@ const MANIFEST = /^sha256:[a-f0-9]{64}$/;
 const SOURCE = 'ghcr.io/aquasecurity/trivy-db';
 const fail = () => new Error('DB release attestation failed');
 
-
 async function regular(path, max) {
   const st = await lstat(path);
-  if (!st.isFile() || st.isSymbolicLink() || st.size < 1 || st.size > max) throw fail();
+
+  if (!st.isFile() || st.isSymbolicLink() || st.size < 1 || st.size > max) {
+    throw fail();
+  }
+
   return st;
 }
 
@@ -31,68 +34,164 @@ async function hashFile(path, max) {
   try {
     for await (const bytes of fd.createReadStream({ autoClose: false })) {
       size += bytes.length;
-      if (size > max) throw fail();
+
+      if (size > max) {
+        throw fail();
+      }
+
       hash.update(bytes);
     }
     const after = await fd.stat();
-    if (size !== before.size || size !== after.size || before.ino !== after.ino || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw fail();
+
+    if (
+      size !== before.size ||
+      size !== after.size ||
+      before.ino !== after.ino ||
+      before.mtimeMs !== after.mtimeMs ||
+      before.ctimeMs !== after.ctimeMs
+    ) {
+      throw fail();
+    }
+
     return hash.digest('hex');
-  } finally { await fd.close(); }
+  } finally {
+    await fd.close();
+  }
 }
 
 async function decompressedHash(path) {
   const hash = createHash('sha256');
   let total = 0;
-  await pipeline(createReadStream(path, { flags: 'r' }), createGunzip(), new Writable({
-    write(chunk, _encoding, done) {
-      total += chunk.length;
-      if (total > MAX_DB) { done(fail()); return; }
-      hash.update(chunk);
-      done();
-    },
-  }));
+  await pipeline(
+    createReadStream(path, { flags: 'r' }),
+    createGunzip(),
+    new Writable({
+      write(chunk, _encoding, done) {
+        total += chunk.length;
+
+        if (total > MAX_DB) {
+          done(fail());
+
+          return;
+        }
+
+        hash.update(chunk);
+        done();
+      },
+    }),
+  );
+
   return hash.digest('hex');
 }
 
 async function main() {
   const [dir, keyPath, publicPath, manifest, expectedBundle, expectedDb] = process.argv.slice(2);
-  if (!dir || !keyPath || !publicPath || !MANIFEST.test(manifest ?? '') ||
-      !DIGEST.test(expectedBundle ?? '') || !DIGEST.test(expectedDb ?? '')) throw fail();
+
+  if (
+    !dir ||
+    !keyPath ||
+    !publicPath ||
+    !MANIFEST.test(manifest ?? '') ||
+    !DIGEST.test(expectedBundle ?? '') ||
+    !DIGEST.test(expectedDb ?? '')
+  ) {
+    throw fail();
+  }
+
   const directory = resolve(dir);
-  if (!isAbsolute(directory) || directory === resolve(keyPath) ||
-      [keyPath, publicPath].some(p => resolve(p).startsWith(directory + '/'))) throw fail();
+
+  if (
+    !isAbsolute(directory) ||
+    directory === resolve(keyPath) ||
+    [keyPath, publicPath].some((p) => resolve(p).startsWith(directory + '/'))
+  ) {
+    throw fail();
+  }
+
   const keyStat = await regular(keyPath, 8192);
-  if ((keyStat.mode & 0o077) !== 0) throw fail();
+
+  if ((keyStat.mode & 0o077) !== 0) {
+    throw fail();
+  }
+
   const privateKey = createPrivateKey(await readFile(keyPath));
   const trusted = createPublicKey(await readFile(publicPath));
-  if (privateKey.asymmetricKeyType !== 'ed25519' || trusted.asymmetricKeyType !== 'ed25519' ||
-      !timingSafeEqual(createPublicKey(privateKey).export({ type: 'spki', format: 'der' }),
-                       trusted.export({ type: 'spki', format: 'der' }))) throw fail();
+
+  if (
+    privateKey.asymmetricKeyType !== 'ed25519' ||
+    trusted.asymmetricKeyType !== 'ed25519' ||
+    !timingSafeEqual(
+      createPublicKey(privateKey).export({ type: 'spki', format: 'der' }),
+      trusted.export({ type: 'spki', format: 'der' }),
+    )
+  ) {
+    throw fail();
+  }
+
   const rootStat = await lstat(directory);
   const dbStat = await lstat(join(directory, 'db'));
-  if (!rootStat.isDirectory() || rootStat.isSymbolicLink() || !dbStat.isDirectory() || dbStat.isSymbolicLink()) throw fail();
+
+  if (
+    !rootStat.isDirectory() ||
+    rootStat.isSymbolicLink() ||
+    !dbStat.isDirectory() ||
+    dbStat.isSymbolicLink()
+  ) {
+    throw fail();
+  }
+
   const metadataPath = join(directory, 'db', 'metadata.json');
   await regular(metadataPath, 4096);
   const metadataBytes = await readFile(metadataPath);
   const metadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(metadataBytes));
-  if (!metadata || Array.isArray(metadata) || metadata.Version !== 2) throw fail();
-  const timestamps = { updatedAt: metadata.UpdatedAt, downloadedAt: metadata.DownloadedAt, nextUpdate: metadata.NextUpdate };
+
+  if (!metadata || Array.isArray(metadata) || metadata.Version !== 2) {
+    throw fail();
+  }
+
+  const timestamps = {
+    updatedAt: metadata.UpdatedAt,
+    downloadedAt: metadata.DownloadedAt,
+    nextUpdate: metadata.NextUpdate,
+  };
   evaluateDbPolicy(timestamps, CURRENT_DB_POLICY);
   const bundlePath = join(directory, 'bundle.bin');
   const dbPath = join(directory, 'db', 'trivy.db');
   const artifactSha256 = await hashFile(bundlePath, MAX_BUNDLE);
   const dbSha256 = await hashFile(dbPath, MAX_DB);
-  if (artifactSha256 !== expectedBundle || dbSha256 !== expectedDb ||
-      await decompressedHash(bundlePath) !== dbSha256) throw fail();
+
+  if (
+    artifactSha256 !== expectedBundle ||
+    dbSha256 !== expectedDb ||
+    (await decompressedHash(bundlePath)) !== dbSha256
+  ) {
+    throw fail();
+  }
+
   // Preserve exact key order: verifier refuses alternate/extra JSON fields.
-  const descriptor = Buffer.from(JSON.stringify({
-    envelopeVersion: 1, signer: 'local-db-operator-v1', source: `${SOURCE}@${manifest}`,
-    schemaVersion: 2, artifactSha256,
-    metadataSha256: createHash('sha256').update(metadataBytes).digest('hex'),
-    dbSha256, manifestDigest: manifest,
-    updatedAt: metadata.UpdatedAt, downloadedAt: metadata.DownloadedAt, nextUpdate: metadata.NextUpdate,
-  }));
-  if (descriptor.length > 4096 || await hashFile(metadataPath, 4096) !== createHash('sha256').update(metadataBytes).digest('hex')) throw fail();
+  const descriptor = Buffer.from(
+    JSON.stringify({
+      envelopeVersion: 1,
+      signer: 'local-db-operator-v1',
+      source: `${SOURCE}@${manifest}`,
+      schemaVersion: 2,
+      artifactSha256,
+      metadataSha256: createHash('sha256').update(metadataBytes).digest('hex'),
+      dbSha256,
+      manifestDigest: manifest,
+      updatedAt: metadata.UpdatedAt,
+      downloadedAt: metadata.DownloadedAt,
+      nextUpdate: metadata.NextUpdate,
+    }),
+  );
+
+  if (
+    descriptor.length > 4096 ||
+    (await hashFile(metadataPath, 4096)) !== createHash('sha256').update(metadataBytes).digest('hex')
+  ) {
+    throw fail();
+  }
+
   // Exclusive operator lock prevents our signer from racing another signing invocation.
   // A crash leaves the lock for manual investigation; this is not atomic DB publication.
   const lock = join(directory, '.signing.lock');
@@ -100,26 +199,59 @@ async function main() {
   const temporary = [];
   try {
     for (const name of ['descriptor.json', 'descriptor.sig']) {
-      try { await lstat(join(directory, name)); } catch (e) { if (e.code === 'ENOENT') continue; throw e; }
+      try {
+        await lstat(join(directory, name));
+      } catch (e) {
+        if (e.code === 'ENOENT') {
+          continue;
+        }
+
+        throw e;
+      }
       throw fail();
     }
     const receipt = evaluateDbPolicy(timestamps, CURRENT_DB_POLICY);
-    if (receipt.warnings.length) console.warn(`Operator usability warnings: ${receipt.warnings.join(', ')}`);
+
+    if (receipt.warnings.length) {
+      console.warn(`Operator usability warnings: ${receipt.warnings.join(', ')}`);
+    }
+
     const signature = sign(null, descriptor, privateKey);
-    if (signature.length !== 64) throw fail();
-    for (const [name, bytes] of [['descriptor.json', descriptor], ['descriptor.sig', signature]]) {
+
+    if (signature.length !== 64) {
+      throw fail();
+    }
+
+    for (const [name, bytes] of [
+      ['descriptor.json', descriptor],
+      ['descriptor.sig', signature],
+    ]) {
       const target = join(directory, `.${basename(name)}.${process.pid}.tmp`);
-      const fd = await open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      const fd = await open(
+        target,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+        0o600,
+      );
       temporary.push(target);
-      try { await fd.writeFile(bytes); await fd.sync(); } finally { await fd.close(); }
+      try {
+        await fd.writeFile(bytes);
+        await fd.sync();
+      } finally {
+        await fd.close();
+      }
     }
     await rename(temporary[0], join(directory, 'descriptor.json'));
     await rename(temporary[1], join(directory, 'descriptor.sig'));
     console.log('Signed local operator release; this is not a publisher signature.');
   } finally {
-    for (const path of temporary) await rm(path, { force: true });
+    for (const path of temporary) {
+      await rm(path, { force: true });
+    }
     await rmdir(lock);
   }
 }
 
-main().catch(() => { console.error('DB release attestation failed'); process.exitCode = 1; });
+main().catch(() => {
+  console.error('DB release attestation failed');
+  process.exitCode = 1;
+});

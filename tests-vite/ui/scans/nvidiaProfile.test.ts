@@ -43,7 +43,8 @@ it.each([
     const data = model === publicPolicy.model ? publicDisclosure.data : context.disclosure!.data;
     expect(freeProfileSchema.safeParse(profile).success).toBe(true);
     expect(
-      chatContextSchema.safeParse({ ...context, disclosure: { ...publicDisclosure, ...profile, data } }).success,
+      chatContextSchema.safeParse({ ...context, disclosure: { ...publicDisclosure, ...profile, data } })
+        .success,
     ).toBe(true);
     const translation = contextFor();
     expect(
@@ -141,7 +142,7 @@ it('accepts Dots/Atlas readiness as unprobed and non-ZDR, never as a live verifi
     { checkedOn: 'not-a-date' },
     { checkedOn: '2026-10-21' },
     { status: 'operator-approved-unprobed' },
-        { checkedOn: null },
+    { checkedOn: null },
     { status: 'unverified-profile' },
     { retention: 'no-storage' },
     { retention: undefined },
@@ -155,11 +156,12 @@ it('accepts Dots/Atlas readiness as unprobed and non-ZDR, never as a live verifi
 });
 
 it('matches actual backend readiness across credential and store blockers without treating catalog metadata as live proof', () => {
-  for (const credential of ['metadata-valid', 'unconfigured', 'missing', 'unsafe'])
-    for (const quota of [false, true])
+  for (const credential of ['metadata-valid', 'unconfigured', 'missing', 'unsafe']) {
+    for (const quota of [false, true]) {
       for (const history of [false, true]) {
         const wire = readinessWire(credential, quota, history);
         expect(chatReadinessSchema.parse(wire)).toEqual(wire);
+
         if (!wire.localReady) {
           expect(
             chatReadinessSchema.safeParse({
@@ -171,6 +173,8 @@ it('matches actual backend readiness across credential and store blockers withou
           ).toBe(false);
         }
       }
+    }
+  }
 });
 
 it.each([
@@ -197,8 +201,9 @@ it.each([
       status: 'setup-required',
       blockers: ['configuration-required', 'provider-profile-unavailable'],
     });
-    for (const blockers of [[], ['configuration-required'], ['provider-profile-unavailable']])
+    for (const blockers of [[], ['configuration-required'], ['provider-profile-unavailable']]) {
       expect(chatReadinessSchema.safeParse({ ...wire, blockers }).success).toBe(false);
+    }
     expect(
       chatReadinessSchema.safeParse({ ...wire, localReady: true, status: 'locally-configured', blockers: [] })
         .success,
@@ -206,7 +211,11 @@ it.each([
   },
 );
 
-it.each(['report-automation-v1', 'report-automation-v2-nvidia-no-training', 'report-automation-v3-dots-no-training'])(
+it.each([
+  'report-automation-v1',
+  'report-automation-v2-nvidia-no-training',
+  'report-automation-v3-dots-no-training',
+])(
   'invalidates saved consent %s without migration and requires an affirmative save for Dots',
   (automationRevision) => {
     const key = 'report-preferences:v1:dots-profile-owner';

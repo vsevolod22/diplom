@@ -21,6 +21,7 @@ const project = fileURLToPath(new URL('../', import.meta.url));
 const input = 'contracts/browser/openapi.json';
 const output = 'src/shared/api/generated/browser';
 const config = 'kubb.config.ts';
+const kubb = join(project, 'node_modules', '.bin', 'kubb');
 const allowedOperations = [
   ['/api/v1/browser/scans', 'listBrowserScans'],
   ['/api/v1/auth/password-reset/status', 'getPasswordResetStatus'],
@@ -31,21 +32,29 @@ function directory(root, relative, create = false) {
   for (const part of relative.split('/')) {
     path = join(path, part);
     const entry = lstatSync(path, { throwIfNoEntry: false });
-    if (!entry && create) mkdirSync(path);
-    else if (!entry) return undefined;
-    else if (!entry.isDirectory()) throw new Error(`Not a plain directory: ${path}`);
+
+    if (!entry && create) {
+      mkdirSync(path);
+    } else if (!entry) {
+      return undefined;
+    } else if (!entry.isDirectory()) {
+      throw new Error(`Not a plain directory: ${path}`);
+    }
   }
+
   return path;
 }
 
 function readProjectFile(relative) {
   const path = join(project, relative);
+
   if (
     (relative.includes('/') && !directory(project, posix.dirname(relative))) ||
     !lstatSync(path, { throwIfNoEntry: false })?.isFile()
   ) {
     throw new Error(`Expected a local regular file at ${relative}`);
   }
+
   return readFileSync(path);
 }
 
@@ -68,50 +77,64 @@ function validateSnapshot(bytes) {
   } catch {
     throw new Error(`${input}: expected valid JSON`);
   }
-  if (
-    !isObject(schema) ||
-    schema.openapi !== '3.0.3' ||
-    !isObject(schema.info) ||
-    typeof schema.info.title !== 'string' ||
-    typeof schema.info.version !== 'string'
-  ) {
+
+  const hasOpenApiHeader =
+    isObject(schema) &&
+    schema.openapi === '3.0.3' &&
+    isObject(schema.info) &&
+    typeof schema.info.title === 'string' &&
+    typeof schema.info.version === 'string';
+
+  if (!hasOpenApiHeader) {
     throw new Error(`${input}: expected an OpenAPI 3.0.3 document`);
   }
+
   if (!isObject(schema.paths) || Object.keys(schema.paths).length !== allowedOperations.length) {
     throw new Error(`${input}: expected exactly ${allowedOperations.length} allowlisted paths`);
   }
+
   for (const [route, operationId] of allowedOperations) {
     const pathItem = schema.paths[route];
-    if (
-      !isObject(pathItem) ||
-      Object.keys(pathItem).length !== 1 ||
-      !isObject(pathItem.get) ||
-      pathItem.get.operationId !== operationId
-    ) {
+
+    const hasOnlyExpectedGet =
+      isObject(pathItem) &&
+      Object.keys(pathItem).length === 1 &&
+      isObject(pathItem.get) &&
+      pathItem.get.operationId === operationId;
+
+    if (!hasOnlyExpectedGet) {
       throw new Error(`${input}: expected only GET ${route} with operationId ${operationId}`);
     }
   }
 
   function visit(value, at) {
-    if (value === null || typeof value !== 'object') return;
+    if (value === null || typeof value !== 'object') {
+      return;
+    }
+
     for (const [key, child] of Object.entries(value)) {
       const location = `${at}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`;
-      if (
-        (key === '$ref' || key === 'operationRef') &&
-        (typeof child !== 'string' || !child.startsWith('#'))
-      ) {
+
+      const isReference = key === '$ref' || key === 'operationRef';
+
+      if (isReference && (typeof child !== 'string' || !child.startsWith('#'))) {
         throw new Error(`${input}#${location}: only same-document fragment references are allowed`);
       }
+
       if (forbiddenKeys.has(key)) {
         throw new Error(`${input}#${location}: ${key} is not allowed in the closed browser contract`);
       }
+
       if (key === 'servers' && (!Array.isArray(child) || child.some((server) => server?.url !== '/'))) {
         throw new Error(`${input}#${location}: only the same-origin server / is allowed`);
       }
+
       visit(child, location);
     }
   }
+
   visit(schema, '');
+
   return schema;
 }
 
@@ -178,7 +201,8 @@ function generate(root, schema, projectConfig) {
   writeFileSync(preload, offlinePreload);
   symlinkSync(join(project, 'node_modules'), join(root, 'node_modules'), 'junction');
 
-  const result = spawnSync('pnpm', ['exec', 'kubb', 'generate', '--config', config], {
+  // pnpm exec may prune the shared node_modules through the scratch project's symlink.
+  const result = spawnSync(kubb, ['generate', '--config', config], {
     cwd: root,
     env: {
       PATH: process.env.PATH,
@@ -197,12 +221,22 @@ function generate(root, schema, projectConfig) {
     stdio: 'inherit',
     timeout: 120_000,
   });
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(`Kubb failed (${result.signal ?? `exit ${result.status}`})`);
+
+  if (result.error) {
+    throw result.error;
+  }
+
+  if (result.status !== 0) {
+    throw new Error(`Kubb failed (${result.signal ?? `exit ${result.status}`})`);
+  }
 
   const generated = directory(root, output);
   const tree = generated ? readTree(generated) : new Map();
-  if (![...tree.values()].some(Buffer.isBuffer)) throw new Error(`Kubb produced no files in ${output}`);
+
+  if (![...tree.values()].some(Buffer.isBuffer)) {
+    throw new Error(`Kubb produced no files in ${output}`);
+  }
+
   return { generated, tree };
 }
 
@@ -213,6 +247,7 @@ function readTree(root) {
       const relative = prefix + name;
       const path = join(dir, name);
       const entry = lstatSync(path);
+
       if (entry.isDirectory()) {
         tree.set(relative, null);
         walk(path, `${relative}/`);
@@ -223,7 +258,9 @@ function readTree(root) {
       }
     }
   }
+
   walk(root, '');
+
   return tree;
 }
 
@@ -240,8 +277,12 @@ function compare(expected, actual, label) {
           : left === right || (Buffer.isBuffer(left) && Buffer.isBuffer(right) && left.equals(right))
             ? ''
             : 'changed';
-    if (change) drift.push(`  ${change}: ${output}/${path}`);
+
+    if (change) {
+      drift.push(`  ${change}: ${output}/${path}`);
+    }
   }
+
   return drift.length ? [`${label}:`, ...drift] : [];
 }
 
@@ -256,7 +297,11 @@ function publish(generated) {
   let keepBackup = false;
   try {
     cpSync(generated, next, { recursive: true });
-    if (existing) renameSync(target, backup);
+
+    if (existing) {
+      renameSync(target, backup);
+    }
+
     try {
       renameSync(next, target);
     } catch (error) {
@@ -270,10 +315,13 @@ function publish(generated) {
           });
         }
       }
+
       throw error;
     }
   } finally {
-    if (!keepBackup) rmSync(stage, { recursive: true, force: true });
+    if (!keepBackup) {
+      rmSync(stage, { recursive: true, force: true });
+    }
   }
 }
 
@@ -281,28 +329,35 @@ async function run([mode, ...rest]) {
   if (rest.length || (mode !== 'generate' && mode !== 'check')) {
     throw new Error('Usage: node scripts/browser-api-codegen.mjs <generate|check>');
   }
+
   const schema = readProjectFile(input);
   const document = validateSnapshot(schema);
   const projectConfig = readProjectFile(config);
-  if (!lstatSync(join(project, 'node_modules', '.bin', 'kubb'), { throwIfNoEntry: false })) {
+
+  if (!lstatSync(kubb, { throwIfNoEntry: false })) {
     throw new Error('Local Kubb is not installed; install the locked dependencies first');
   }
+
   await validateOpenApi(document);
 
   const tempParent = realpathSync(tmpdir());
   const fromProject = relative(realpathSync(project), tempParent);
+
   if (
     fromProject === '' ||
     (fromProject !== '..' && !fromProject.startsWith(`..${sep}`) && !isAbsolute(fromProject))
   ) {
     throw new Error('The system temporary directory must be outside the project');
   }
+
   const temp = mkdtempSync(join(tempParent, 'diplom-browser-codegen-'));
   try {
     const first = generate(directory(temp, 'first', true), schema, projectConfig);
+
     if (mode === 'generate') {
       publish(first.generated);
       console.log(`Generated ${output}`);
+
       return;
     }
 
@@ -316,7 +371,11 @@ async function run([mode, ...rest]) {
         'Working tree drift (generation → working tree)',
       ),
     ];
-    if (drift.length) throw new Error(drift.join('\n'));
+
+    if (drift.length) {
+      throw new Error(drift.join('\n'));
+    }
+
     console.log(`Verified reproducible ${output}`);
   } finally {
     rmSync(temp, { recursive: true, force: true });

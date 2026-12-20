@@ -2,10 +2,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { transitionScanSession } from '@/shared/api/auth/scanSession';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  useWorkspacePreference,
-  workspacePreferenceStorageKey,
-} from '@/shared/hooks/useWorkspacePreference';
+import { useWorkspacePreference, workspacePreferenceStorageKey } from '@/shared/hooks/useWorkspacePreference';
 
 const empty: readonly string[] = Object.freeze([]);
 const parse = (raw: unknown): readonly string[] =>
@@ -96,5 +93,124 @@ describe('useWorkspacePreference', () => {
     });
 
     expect(result.current[0]).toEqual(['other']);
+  });
+
+  it('keeps a quota-rejected write in tab memory and retries it after storage recovers', () => {
+    const key = 'hook-quota';
+    const storedKey = workspacePreferenceStorageKey(key, false);
+    window.localStorage.setItem(storedKey, JSON.stringify(['old']));
+    const originalSetItem = Storage.prototype.setItem;
+    let blocked = true;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      name: string,
+      value: string,
+    ) {
+      if (blocked && name === storedKey) {
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      }
+
+      return originalSetItem.call(this, name, value);
+    });
+
+    const { result, unmount } = renderHook(() => useWorkspacePreference(key, false, empty, parse));
+    expect(result.current[2].failed).toBe(false);
+    act(() => result.current[1](['new']));
+
+    expect(result.current[0]).toEqual(['new']);
+    expect(result.current[2].failed).toBe(true);
+    expect(window.localStorage.getItem(storedKey)).toBe(JSON.stringify(['old']));
+    expect(window.localStorage.getItem(storedKey)).not.toBe(JSON.stringify(['new']));
+
+    act(() => {
+      expect(result.current[2].retry()).toBe(false);
+    });
+    expect(result.current[2].failed).toBe(true);
+    expect(result.current[0]).toEqual(['new']);
+
+    blocked = false;
+    act(() => {
+      expect(result.current[2].retry()).toBe(true);
+    });
+    expect(result.current[2].failed).toBe(false);
+    expect(window.localStorage.getItem(storedKey)).toBe(JSON.stringify(['new']));
+    expect(result.current[0]).toEqual(['new']);
+    unmount();
+
+    const reloaded = renderHook(() => useWorkspacePreference(key, false, empty, parse));
+    expect(reloaded.result.current[0]).toEqual(['new']);
+    expect(reloaded.result.current[2].failed).toBe(false);
+  });
+
+  it('keeps a rejected clear in tab memory until the removal is retried', () => {
+    const key = 'hook-quota-clear';
+    const storedKey = workspacePreferenceStorageKey(key, false);
+    window.localStorage.setItem(storedKey, JSON.stringify(['old']));
+    const originalSetItem = Storage.prototype.setItem;
+    let blocked = true;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      name: string,
+      value: string,
+    ) {
+      if (blocked && name === storedKey) {
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      }
+
+      return originalSetItem.call(this, name, value);
+    });
+
+    const { result } = renderHook(() => useWorkspacePreference(key, false, empty, parse));
+    act(() => result.current[1]([]));
+    expect(result.current[0]).toEqual([]);
+    expect(result.current[2].failed).toBe(true);
+    expect(window.localStorage.getItem(storedKey)).toBe(JSON.stringify(['old']));
+
+    blocked = false;
+    act(() => {
+      expect(result.current[2].retry()).toBe(true);
+    });
+    expect(result.current[2].failed).toBe(false);
+    expect(window.localStorage.getItem(storedKey)).toBe(JSON.stringify([]));
+  });
+
+  it('isolates failed writes by owner and demo and clears them on a storage event', () => {
+    const key = 'hook-quota-isolation';
+    const liveKey = workspacePreferenceStorageKey(key, false);
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      name: string,
+      value: string,
+    ) {
+      if (name === liveKey) {
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      }
+
+      return originalSetItem.call(this, name, value);
+    });
+
+    const live = renderHook(() => useWorkspacePreference(key, false, empty, parse));
+    const demo = renderHook(() => useWorkspacePreference(key, true, empty, parse));
+    act(() => live.result.current[1](['live-only']));
+    act(() => demo.result.current[1](['demo-only']));
+
+    expect(live.result.current[0]).toEqual(['live-only']);
+    expect(live.result.current[2].failed).toBe(true);
+    expect(demo.result.current[0]).toEqual(['demo-only']);
+    expect(demo.result.current[2].failed).toBe(false);
+
+    originalSetItem.call(window.localStorage, liveKey, JSON.stringify(['other-tab']));
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: liveKey,
+          newValue: JSON.stringify(['other-tab']),
+        }),
+      );
+    });
+    expect(live.result.current[0]).toEqual(['other-tab']);
+    expect(live.result.current[2].failed).toBe(false);
+    expect(demo.result.current[2].failed).toBe(false);
   });
 });

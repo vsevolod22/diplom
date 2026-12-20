@@ -9,7 +9,10 @@ export default {
   resolve: { alias: { '@': fileURLToPath(new URL('src', new URL('../../../../', import.meta.url))) } },
   esbuild: { jsx: 'automatic' },
   test: {
-    include: ['tests-vite/ui/scans/reportViewR2.test.tsx', 'tests-vite/ui/scans/.independent-report-review/corrective-r2.test.tsx'],
+    include: [
+      'tests-vite/ui/scans/reportViewR2.test.tsx',
+      'tests-vite/ui/scans/.independent-report-review/corrective-r2.test.tsx',
+    ],
     environment: 'jsdom',
     setupFiles: [],
     globalSetup: [],

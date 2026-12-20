@@ -61,19 +61,25 @@ try {
     await c.route('**/*', (route) => {
       const r = route.request(),
         u = new URL(r.url());
+
       if (u.origin !== origin || r.method() !== 'GET' || u.pathname.startsWith('/api/')) {
         denied++;
+
         return route.abort();
       }
+
       return route.continue();
     });
     page.on('pageerror', (e) => pageErrors.push(e.name + ': ' + e.message.slice(0, 200)));
     page.on('console', (m) => {
-      if (m.type() === 'error' && !m.text().startsWith('[vite] failed to connect to websocket.'))
+      if (m.type() === 'error' && !m.text().startsWith('[vite] failed to connect to websocket.')) {
         pageErrors.push(m.text().slice(0, 300));
+      }
     });
     page.on('response', (r) => {
-      if (r.status() >= 400) pageErrors.push('HTTP' + r.status() + ' ' + new URL(r.url()).pathname);
+      if (r.status() >= 400) {
+        pageErrors.push('HTTP' + r.status() + ' ' + new URL(r.url()).pathname);
+      }
     });
     const checks = [];
     const check = async (name, fn) => {
@@ -193,5 +199,8 @@ try {
     ),
   );
   console.log(JSON.stringify({ dir, pass, sampledSourceStable, results }));
-  if (!pass) process.exitCode = 1;
+
+  if (!pass) {
+    process.exitCode = 1;
+  }
 }

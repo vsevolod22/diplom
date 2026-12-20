@@ -3,7 +3,9 @@ export const SITE_AGREEMENT_VERSION = '1';
 
 export function hasAcceptedSiteAgreement(): boolean {
   try {
-    if (window.localStorage.getItem(SITE_AGREEMENT_STORAGE_KEY) === SITE_AGREEMENT_VERSION) return true;
+    if (window.localStorage.getItem(SITE_AGREEMENT_STORAGE_KEY) === SITE_AGREEMENT_VERSION) {
+      return true;
+    }
   } catch {
     // The browser may block persistent storage.
   }
@@ -17,6 +19,7 @@ export function hasAcceptedSiteAgreement(): boolean {
 export function rememberSiteAgreementAcceptance() {
   try {
     window.localStorage.setItem(SITE_AGREEMENT_STORAGE_KEY, SITE_AGREEMENT_VERSION);
+
     return;
   } catch {
     // Keep acceptance across reloads in this tab when only session storage is available.

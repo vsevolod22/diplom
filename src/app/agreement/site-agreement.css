@@ -50,6 +50,16 @@
   border-block: 1px solid #474153;
 }
 
+.site-agreement__section {
+  scroll-margin-block-start: clamp(16px, 5vw, 48px);
+  border-radius: 10px;
+}
+
+.site-agreement__section:focus {
+  outline: 2px solid #d5fb57;
+  outline-offset: 8px;
+}
+
 .site-agreement__terms p + p {
   margin-block-start: 8px;
 }
@@ -112,6 +122,10 @@ html[data-theme='light'] .site-agreement .site-agreement__brand {
 
 html[data-theme='light'] .site-agreement__terms {
   border-block-color: var(--ui-line);
+}
+
+html[data-theme='light'] .site-agreement__section:focus {
+  outline-color: var(--ui-accent);
 }
 
 html[data-theme='light'] .site-agreement__action {

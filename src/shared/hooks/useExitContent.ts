@@ -6,16 +6,24 @@ export function useExitContent(open: boolean, children: ReactNode, duration: num
   const [lastOpen, setLastOpen] = useState<ReactNode>(open ? children : null);
 
   useLayoutEffect(() => {
-    if (open) setLastOpen(children);
+    if (open) {
+      setLastOpen(children);
+    }
   }, [open, children]);
 
   useLayoutEffect(() => {
-    if (open || lastOpen == null) return;
-    if (!window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) {
-      setLastOpen(null);
+    if (open || lastOpen == null) {
       return;
     }
+
+    if (!window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) {
+      setLastOpen(null);
+
+      return;
+    }
+
     const timer = window.setTimeout(() => setLastOpen(null), duration);
+
     return () => window.clearTimeout(timer);
   }, [open, duration, lastOpen]);
 

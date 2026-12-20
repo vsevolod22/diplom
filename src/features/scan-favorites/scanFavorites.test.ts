@@ -9,8 +9,7 @@ import {
   type ScanFavorite,
 } from '@/features/scan-favorites';
 
-const uuid = (index: number) =>
-  `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+const uuid = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
 
 describe('scan favorites model', () => {
   it('stores only verified id and kind and drops extra private fields', () => {
@@ -76,12 +75,8 @@ describe('scan favorites model', () => {
 
   it('builds direct internal links for both sources and demo', () => {
     expect(scanFavoriteHref({ id: uuid(1), kind: 'docker' }, false)).toBe(`/scans/${uuid(1)}`);
-    expect(scanFavoriteHref({ id: uuid(2), kind: 'github' }, false)).toBe(
-      `/scans/github/${uuid(2)}`,
-    );
-    expect(scanFavoriteHref({ id: 'partial-demo', kind: 'docker' }, true)).toBe(
-      '/demo/scans/partial-demo',
-    );
+    expect(scanFavoriteHref({ id: uuid(2), kind: 'github' }, false)).toBe(`/scans/github/${uuid(2)}`);
+    expect(scanFavoriteHref({ id: 'partial-demo', kind: 'docker' }, true)).toBe('/demo/scans/partial-demo');
   });
 
   it('maps history sources to the persisted kind', () => {

@@ -9,7 +9,9 @@ function scanChoices(scans: ScanSummary[], committed: Pair, selection: Pair) {
   const labels = new Map([['', 'Выберите проверку']]);
   const historyIds = new Set(scans.map(({ scanId }) => scanId));
   for (const id of [committed.a, committed.b, selection.a, selection.b]) {
-    if (id && !historyIds.has(id)) labels.set(id, `Проверка из ссылки · ${id}`);
+    if (id && !historyIds.has(id)) {
+      labels.set(id, `Проверка из ссылки · ${id}`);
+    }
   }
   for (const scan of scans) {
     const target = scan.targetLabel
@@ -18,6 +20,7 @@ function scanChoices(scans: ScanSummary[], committed: Pair, selection: Pair) {
     const digest = scan.digest?.slice(7, 15) ?? 'без digest';
     labels.set(scan.scanId, `${digest} · ${target} · ${stateLabels[scan.state]} · ${scan.scanId}`);
   }
+
   return Array.from(labels, ([value, label]) => ({ value, label }));
 }
 
@@ -28,6 +31,8 @@ function ScanChoice({
   value,
   options,
   errorId,
+  hint,
+  invalid,
   onSelect,
 }: {
   id: string;
@@ -36,6 +41,8 @@ function ScanChoice({
   value: string;
   options: ReturnType<typeof scanChoices>;
   errorId?: string;
+  hint?: string;
+  invalid: boolean;
   onSelect: (id: string) => void;
 }) {
   return (
@@ -49,9 +56,18 @@ function ScanChoice({
         options={options}
         onValueChange={onSelect}
         aria-required="true"
-        aria-invalid={errorId ? true : undefined}
+        aria-invalid={invalid || undefined}
         aria-describedby={errorId}
       />
+      {hint ? (
+        <p
+          id={errorId}
+          className={invalid ? 'scan-compare__error text-sm' : 'text-sm text-(--wb-muted)'}
+          role={invalid ? 'alert' : undefined}
+        >
+          {hint}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -63,6 +79,7 @@ type ComparePairFormProps = {
   selection: Pair;
   invalidA: boolean;
   invalidB: boolean;
+  followup: boolean;
   pending: boolean;
   sameSelection: boolean;
   onSelect: (pair: Pair) => void;
@@ -77,6 +94,7 @@ export function ComparePairForm({
   selection,
   invalidA,
   invalidB,
+  followup,
   pending,
   sameSelection,
   onSelect,
@@ -85,8 +103,14 @@ export function ComparePairForm({
 }: ComparePairFormProps) {
   const aControlId = `${formId}-a`;
   const bControlId = `${formId}-b`;
-  const errorId = `${formId}-error`;
   const options = scanChoices(scans, committed, selection);
+  const hintA = invalidA || (!selection.a && selection.b) ? 'Выберите исходную проверку A.' : undefined;
+  const hintB =
+    invalidB || (selection.a && !selection.b)
+      ? followup
+        ? 'Выберите проверку B для этой находки.'
+        : 'Выберите повторную проверку B.'
+      : undefined;
 
   return (
     <form onSubmit={onSubmit}>
@@ -97,7 +121,9 @@ export function ComparePairForm({
           label="Исходная проверка"
           value={selection.a}
           options={options}
-          errorId={invalidA ? errorId : undefined}
+          invalid={invalidA}
+          hint={hintA}
+          errorId={hintA ? `${aControlId}-hint` : undefined}
           onSelect={(a) => onSelect({ ...selection, a })}
         />
         <ScanChoice
@@ -106,19 +132,12 @@ export function ComparePairForm({
           label="Повторная проверка"
           value={selection.b}
           options={options}
-          errorId={invalidB ? errorId : undefined}
+          invalid={invalidB}
+          hint={hintB}
+          errorId={hintB ? `${bControlId}-hint` : undefined}
           onSelect={(b) => onSelect({ ...selection, b })}
         />
       </div>
-      {invalidA || invalidB ? (
-        <p id={errorId} className="scan-compare__error" role="alert">
-          {invalidA && invalidB
-            ? 'Выберите проверки A и B.'
-            : invalidA
-              ? 'Выберите исходную проверку A.'
-              : 'Выберите повторную проверку B.'}
-        </p>
-      ) : null}
       <div className="scan-compare__actions">
         <button
           type="submit"

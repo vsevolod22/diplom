@@ -18,13 +18,16 @@ export function projectRuntime(
   imageConfigSemantics: boolean,
 ): Capture {
   const top = raw as Record<string, unknown>;
+
   if (
     !top.State ||
     typeof top.State !== 'object' ||
     Array.isArray(top.State) ||
     typeof (top.State as Record<string, unknown>).Running !== 'boolean'
-  )
+  ) {
     throw new RuntimeProjectionFailure();
+  }
+
   const running = (top.State as { Running: boolean }).Running;
   const configDigest =
     imageConfigSemantics && typeof top.Image === 'string' && /^sha256:[a-f0-9]{64}$/.test(top.Image)
@@ -40,6 +43,7 @@ export function projectRuntime(
     imageSemantics: configDigest ? ('docker-config-sha256-v1' as const) : ('unknown' as const),
     binding: { ...binding },
   };
+
   return {
     ...body,
     hash: createHash('sha256')

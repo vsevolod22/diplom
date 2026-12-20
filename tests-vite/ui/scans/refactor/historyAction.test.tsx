@@ -61,6 +61,7 @@ it.each(['keyboard', 'pointer'] as const)(
     } else {
       await user.click(action);
     }
+
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(onSubmit).not.toHaveBeenCalled();
   },

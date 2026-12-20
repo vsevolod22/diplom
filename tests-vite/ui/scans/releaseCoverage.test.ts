@@ -15,7 +15,11 @@ const pair = `${image} ${platform}`;
 
 function rows(input: string) {
   const manifest = parseCoverageManifest(input);
-  if ('error' in manifest) throw new Error(manifest.error);
+
+  if ('error' in manifest) {
+    throw new Error(manifest.error);
+  }
+
   return manifest.rows;
 }
 

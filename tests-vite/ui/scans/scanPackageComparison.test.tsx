@@ -18,20 +18,32 @@ const loadPair = (a: string = ids.a, b: string = ids.b) =>
 
 function checkedReports(snapshot: ScanSnapshot) {
   const { sbom, vuln } = snapshot;
-  if (!sbom || !vuln) throw new Error('Expected checked synthetic reports');
+
+  if (!sbom || !vuln) {
+    throw new Error('Expected checked synthetic reports');
+  }
+
   return { sbom, vuln };
 }
 
 function syncCveCounts({ status, vuln }: ScanSnapshot) {
   const coverage = status.perCheck?.vuln;
-  if (!coverage || !vuln) throw new Error('Expected a checked CVE fixture');
+
+  if (!coverage || !vuln) {
+    throw new Error('Expected a checked CVE fixture');
+  }
+
   coverage.findingCount = vuln.metadata.findingCount = vuln.rows.length;
   status.identifierCounts = vuln.metadata.identifierCounts = countVulnerabilityIdentifiers(vuln.rows);
 }
 
 function addSbomRows({ status, sbom }: ScanSnapshot, ...rows: SbomRow[]) {
   const coverage = status.perCheck?.sbom;
-  if (!coverage || !sbom) throw new Error('Expected a checked SBOM fixture');
+
+  if (!coverage || !sbom) {
+    throw new Error('Expected a checked SBOM fixture');
+  }
+
   sbom.rows.push(...rows);
   coverage.componentCount = sbom.metadata.componentCount = sbom.rows.length;
 }
@@ -48,6 +60,7 @@ function renderPair(a: ScanSnapshot, b: ScanSnapshot, reassessment = false) {
       />
     </MemoryRouter>,
   );
+
   return userEvent.setup();
 }
 
@@ -55,6 +68,7 @@ type User = ReturnType<typeof userEvent.setup>;
 
 async function showPackages(user: User) {
   await user.click(screen.getByRole('button', { name: 'По пакетам' }));
+
   return screen.getByRole('region', { name: 'Пакеты' });
 }
 
@@ -66,6 +80,7 @@ async function openPackage(user: User, label: string) {
   const scope = within(item);
   await scope.findAllByRole('heading', { level: 3 });
   expect(item).toHaveAttribute('open');
+
   return scope;
 }
 
@@ -250,9 +265,7 @@ it('does not derive SBOM versions from CVE when the inventory report is incomple
   b.invalidReports.push('sbom');
   const user = renderPair(a, b);
   const region = await showPackages(user);
-  expect(
-    within(region).getByText('B: не удалось подтвердить полный отчёт.'),
-  ).toBeVisible();
+  expect(within(region).getByText('B: не удалось подтвердить полный отчёт.')).toBeVisible();
   const web = await openPackage(user, 'npm / example-web');
   expect(within(region).getAllByText('SBOM не сопоставим.')).toHaveLength(1);
   expect(web.queryByRole('heading', { name: 'Версии пакета (SBOM)' })).not.toBeInTheDocument();
@@ -330,6 +343,7 @@ it.each([false, true])(
     renderPair(a, b, reassessment);
     expect(screen.queryByRole('button', { name: 'По пакетам' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Состав пакетов (SBOM)' })).toBeVisible();
+
     if (reassessment) {
       expect(screen.getByRole('region', { name: 'Переоценка одной сборки (CVE)' })).toBeVisible();
       expect(screen.getByText('Только в B')).toBeVisible();

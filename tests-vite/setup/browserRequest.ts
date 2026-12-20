@@ -9,15 +9,26 @@ const nativeSignalPrototype = Object.getPrototypeOf(transferableAbortController(
 globalThis.Request = class Request extends NativeRequest {
   constructor(input: RequestInfo | URL, init?: RequestInit) {
     const signal = init?.signal;
-    if (!signal || !(signal instanceof AbortSignal) || Object.prototype.isPrototypeOf.call(nativeSignalPrototype, signal)) {
+
+    if (
+      !signal ||
+      !(signal instanceof AbortSignal) ||
+      Object.prototype.isPrototypeOf.call(nativeSignalPrototype, signal)
+    ) {
       super(input, init);
+
       return;
     }
 
     const controller = transferableAbortController();
     const abort = () => controller.abort(signal.reason);
-    if (signal.aborted) abort();
-    else signal.addEventListener('abort', abort, { once: true });
+
+    if (signal.aborted) {
+      abort();
+    } else {
+      signal.addEventListener('abort', abort, { once: true });
+    }
+
     super(input, { ...init, signal: controller.signal });
   }
 };

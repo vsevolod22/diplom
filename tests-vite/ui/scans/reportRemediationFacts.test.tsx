@@ -2,7 +2,10 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ReportRemediation, reportRemediationFacts } from '@/features/report-sources/ui/ReportRemediation/ReportRemediation';
+import {
+  ReportRemediation,
+  reportRemediationFacts,
+} from '@/features/report-sources/ui/ReportRemediation/ReportRemediation';
 import { publicSafeFinding, type LlmFinding } from '@/shared/api/scans/llmFindingContract';
 import type { SummarySource } from '@/shared/api/scans/llmSummaryClient';
 
@@ -28,6 +31,7 @@ function finding(patch: Record<string, unknown> = {}) {
     ...patch,
   });
 }
+
 function source(value: LlmFinding): SummarySource {
   return {
     findingId: value.findingId,
@@ -36,9 +40,11 @@ function source(value: LlmFinding): SummarySource {
     finding: value,
   };
 }
+
 function cell(root: HTMLElement, label: string) {
   return within(root).getByText(label, { selector: 'dt', exact: true }).parentElement!.querySelector('dd')!;
 }
+
 beforeEach(() =>
   vi.stubGlobal(
     'fetch',
@@ -251,9 +257,11 @@ describe('independent deterministic same-finding remediation', () => {
       expect(screen.queryByText('libssl3', { selector: 'code' })).not.toBeInTheDocument();
       expect(screen.queryByText('1:3.0.2-1+deb12u2', { selector: 'code' })).not.toBeInTheDocument();
       expect(document.querySelectorAll('dl')).toHaveLength(0);
+
       if (value.check === 'vuln') {
         expect(screen.getByText('Пакет и версии недоступны в этом источнике.')).toBeVisible();
       }
+
       expect(fetch).not.toHaveBeenCalled();
     },
   );

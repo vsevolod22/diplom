@@ -24,8 +24,12 @@ function CopyAction({ text, label }: { text: string; label: string }) {
     [toastId],
   );
   useEffect(() => {
-    if (status !== 'copied') return;
+    if (status !== 'copied') {
+      return;
+    }
+
     const timer = window.setTimeout(() => setStatus('idle'), 2000);
+
     return () => window.clearTimeout(timer);
   }, [status]);
 
@@ -33,15 +37,22 @@ function CopyAction({ text, label }: { text: string; label: string }) {
     const currentRequest = ++request.current;
     setStatus('idle');
     try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+
       await navigator.clipboard.writeText(text);
+
       if (currentRequest === request.current) {
         toast.dismiss(toastId);
         setStatus('copied');
       }
     } catch {
       if (currentRequest === request.current) {
-        toast.error('Не удалось скопировать. Выделите текст и скопируйте вручную.', { id: toastId, closeButton: true });
+        toast.error('Не удалось скопировать. Выделите текст и скопируйте вручную.', {
+          id: toastId,
+          closeButton: true,
+        });
       }
     }
   }
@@ -66,9 +77,11 @@ function CopyAction({ text, label }: { text: string; label: string }) {
     </span>
   );
 }
+
 function PlainMessage({ text }: { text: string }) {
   return <pre style={plainStyle}>{text}</pre>;
 }
+
 class MarkdownBoundary extends Component<{ children: ReactNode; text: string }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
@@ -89,6 +102,7 @@ export function SafeMarkdown({
 }) {
   // Unclosed fences and HTML-like input stay inert and exactly copyable, even during future delivery chunks.
   const plain = unfinishedFence(text) || /[<>]/.test(text);
+
   return (
     <div className="scan-markdown" style={{ minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>
       {plain ? (

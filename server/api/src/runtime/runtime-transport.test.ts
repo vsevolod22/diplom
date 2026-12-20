@@ -22,6 +22,7 @@ test('dedicated browser transport preserves raw signed-package lexemes, bounded 
       assert.equal(init?.credentials, 'same-origin');
       assert.equal(init?.cache, 'no-store');
       assert.match(String(init?.body), /"n":1\.0,"n":2/);
+
       return new Response(JSON.stringify({ captureId: 'a'.repeat(32), created: true }));
     };
     const result = await api.submitImport('b'.repeat(32), '{"n":1.0,"n":2}');
@@ -32,6 +33,7 @@ test('dedicated browser transport preserves raw signed-package lexemes, bounded 
     globalThis.fetch = async () => {
       calls++;
       current = false;
+
       return new Response(JSON.stringify(capabilities));
     };
     await assert.rejects(api.capabilities(), /RUNTIME_ACCESS_CHANGED/);

@@ -21,7 +21,10 @@ class RuntimeStoreLifetime implements OnModuleDestroy {
     {
       provide: RUNTIME_STORE,
       useFactory: () => {
-        if (!process.env.RUNTIME_DB_PATH) return undefined;
+        if (!process.env.RUNTIME_DB_PATH) {
+          return undefined;
+        }
+
         try {
           return new RuntimeStore(process.env.RUNTIME_DB_PATH, Date.now, [
             process.env.AUTH_DB_PATH ?? '',

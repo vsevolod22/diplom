@@ -1,0 +1,42 @@
+.copy-report-text {
+  min-width: 0;
+}
+
+.copy-report-text .copy-report-text__button.scan-button {
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid var(--a1-line, var(--ui-line, #605b74));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--a1-muted, var(--ui-muted, #b6b7c1));
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.copy-report-text .copy-report-text__button.scan-button:hover:not(:disabled):not([aria-disabled='true']) {
+  border-color: var(--a1-line, var(--ui-line, #605b74));
+  background: color-mix(in srgb, var(--a1-surface, var(--ui-surface, #17181f)) 72%, transparent);
+  color: var(--a1-ink, var(--ui-text, #f7f7f4));
+}
+
+.copy-report-text .copy-report-text__button.scan-button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.copy-report-text .copy-report-text__button:focus-visible {
+  outline: 2px solid var(--a1-accent, var(--ui-accent, #d5fb57));
+  outline-offset: 3px;
+}
+
+.copy-report-text [role='status'] {
+  margin: 4px 0 0;
+  color: var(--a1-muted, var(--ui-muted, #b6b7c1));
+  font-size: 0.75rem;
+}
+
+.copy-report-text [role='status']:empty {
+  display: none;
+}

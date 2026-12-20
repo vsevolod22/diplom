@@ -12,8 +12,13 @@ export async function invalidateConfirmedBrowserSession(client: QueryClient): Pr
   const generation = scanSession().generation;
   // Wait for cancellation/reversion before replacing the cached /me result.
   await client.cancelQueries({ queryKey: ['demo-auth', 'me'], exact: true });
-  if (revisions.get(client) !== revision || scanSession().generation !== generation) return false;
+
+  if (revisions.get(client) !== revision || scanSession().generation !== generation) {
+    return false;
+  }
+
   client.setQueryData(['demo-auth', 'me'], null);
+
   return true;
 }
 
@@ -26,7 +31,11 @@ export async function revalidateBrowserSession(client: QueryClient): Promise<Dem
   // Hide private data without declaring logout or erasing a recoverable create intent.
   transitionScanSession(null, client, false, 'unverified');
   await client.cancelQueries({ queryKey, exact: true });
-  if (!current()) return undefined;
+
+  if (!current()) {
+    return undefined;
+  }
+
   try {
     return await client.fetchQuery({
       queryKey,
@@ -36,13 +45,21 @@ export async function revalidateBrowserSession(client: QueryClient): Promise<Dem
       queryFn: async ({ signal }) => {
         const user = await currentDemoUser(signal);
         signal.throwIfAborted();
-        if (!current()) throw new Error('Проверка сессии устарела');
+
+        if (!current()) {
+          throw new Error('Проверка сессии устарела');
+        }
+
         transitionScanSession(user?.id ?? null, client);
+
         return user;
       },
     });
   } catch (error) {
-    if (!current()) return undefined;
+    if (!current()) {
+      return undefined;
+    }
+
     transitionScanSession(null, client, false, 'unverified');
     throw error;
   }

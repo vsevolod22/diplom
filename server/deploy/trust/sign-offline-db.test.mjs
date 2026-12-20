@@ -6,10 +6,11 @@ import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const manifest = `sha256:${'a'.repeat(64)}`;
-const sha = data => createHash('sha256').update(data).digest('hex');
-const script = new URL('./sign-offline-db.mjs', import.meta.url).pathname;
+const sha = (data) => createHash('sha256').update(data).digest('hex');
+const script = fileURLToPath(new URL('./sign-offline-db.mjs', import.meta.url));
 
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'dip-db-sign-test-'));
@@ -18,7 +19,8 @@ async function fixture(t) {
   const db = Buffer.from('NOT A REAL DB: signing workflow test');
   const bundle = gzipSync(db);
   const metadata = {
-    Version: 2, NextUpdate: new Date(Date.now() + 3600000).toISOString(),
+    Version: 2,
+    NextUpdate: new Date(Date.now() + 3600000).toISOString(),
     UpdatedAt: new Date(Date.now() - 3600000).toISOString(),
     DownloadedAt: new Date(Date.now() - 1800000).toISOString(),
   };
@@ -31,17 +33,23 @@ async function fixture(t) {
   // Keys must live outside the bundle directory.
   const release = join(dir, 'release');
   await mkdir(join(release, 'db'), { recursive: true });
-  for (const [source, destination] of [['bundle.bin', 'bundle.bin'], ['db/trivy.db', 'db/trivy.db'], ['db/metadata.json', 'db/metadata.json']]) {
+  for (const [source, destination] of [
+    ['bundle.bin', 'bundle.bin'],
+    ['db/trivy.db', 'db/trivy.db'],
+    ['db/metadata.json', 'db/metadata.json'],
+  ]) {
     await writeFile(join(release, destination), await readFile(join(dir, source)));
   }
   await writeFile(key, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
   await writeFile(pub, publicKey.export({ type: 'spki', format: 'pem' }));
   const args = [script, release, key, pub, manifest, sha(bundle), sha(db)];
-  const run = (override = args) => spawnSync(process.execPath, override, { encoding: 'utf8', timeout: 10000 });
+  const run = (override = args) =>
+    spawnSync(process.execPath, override, { encoding: 'utf8', timeout: 10000 });
+
   return { release, pub, publicKey, run, args };
 }
 
-test('manual signer binds fixed fields; second signing refuses overwrite', async t => {
+test('manual signer binds fixed fields; second signing refuses overwrite', async (t) => {
   const { release, publicKey, run } = await fixture(t);
   assert.equal(run().status, 0);
   const descriptor = await readFile(join(release, 'descriptor.json'));
@@ -54,7 +62,7 @@ test('manual signer binds fixed fields; second signing refuses overwrite', async
   assert.equal(run().status, 1);
 });
 
-test('refuses wrong pins, stale DB, untrusted public key and permissive private key', async t => {
+test('refuses wrong pins, stale DB, untrusted public key and permissive private key', async (t) => {
   const { release, pub, publicKey, run, args } = await fixture(t);
   assert.equal(run([...args.slice(0, -2), '0'.repeat(64), args.at(-1)]).status, 1);
   assert.equal(run([...args.slice(0, -1), '0'.repeat(64)]).status, 1);

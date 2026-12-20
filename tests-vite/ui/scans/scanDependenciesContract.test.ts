@@ -61,7 +61,11 @@ describe('saved dependency graph wire contract', () => {
 
   it('rejects graph fields with raw references, a wrong binding or ambiguous package identities', () => {
     const value = payload();
-    if (value.outcome !== 'available') throw new Error('Need demo graph');
+
+    if (value.outcome !== 'available') {
+      throw new Error('Need demo graph');
+    }
+
     expect(() => parseScanDependencies(value, 'other')).toThrow();
     expect(() => parseScanDependencies({ ...value, raw: '/private/workdir' }, id)).toThrow();
     expect(() =>

@@ -41,6 +41,7 @@ function backendContext(metadata: object = publicMetadata, policy: unknown = pub
     guard: (_access: unknown, action: () => unknown) => action(),
     result: (_access: unknown, _report: unknown, _head: unknown, value: unknown) => ({ value }),
   });
+
   return HistoryService.prototype.context.call(scope, {}, binding.scanId).value;
 }
 
@@ -57,7 +58,11 @@ it('accepts the actual HistoryService.context public wire via the real cookie cl
   expect(result.policyVersion).toMatch(/^[a-f0-9]{64}$/);
   expect(result.policyVersion).not.toEqual(publicPolicy.version);
   expect(result.disclosure?.model).toBe('dots-studio/dots-3-note-preview:free');
-  if (result.disclosure?.provider !== 'OpenRouter') throw new Error('Expected OpenRouter wire');
+
+  if (result.disclosure?.provider !== 'OpenRouter') {
+    throw new Error('Expected OpenRouter wire');
+  }
+
   expect(result.disclosure.providers).toEqual(['atlas-cloud/fp8']);
   expect(result.disclosure?.retention).toBe('no-training');
   expect(fetcher.mock.calls).toHaveLength(1);
@@ -97,13 +102,14 @@ it('accepts only the two exact approved pairs, never mixed pairs, extra provider
     { model: 'openrouter/free' },
     { maxPrice: { prompt: 1, completion: 0, request: 0 } },
     { freeOnly: false },
-  ])
+  ]) {
     expect(
       chatContextSchema.safeParse({
         ...backendContext(),
         disclosure: { ...publicDisclosure, sentData: PUBLIC_CHAT_SENT_DATA, ...patch },
       }).success,
     ).toBe(false);
+  }
 });
 
 it('strictly validates public metadata on both context and default JSON chatResult, including selected-vs-whole counts', () => {

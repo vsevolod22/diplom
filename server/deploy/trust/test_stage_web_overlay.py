@@ -31,17 +31,29 @@ class WebOverlayTests(unittest.TestCase):
         (self.repo / "src").mkdir(parents=True)
         (self.repo / "server/deploy").mkdir(parents=True)
         (self.repo / "src/public.ts").write_text("export const publicFixture = true;\n")
-        (self.repo / "server/deploy/stand.Dockerfile").write_text("COPY --from=build /app/dist /usr/share/nginx/html\n")
-        self.files = {"admin.html": b"<html>admin</html>", "assets/app-Abc123.js": b"export const fixture=1;", "index.html": b"<html>index</html>"}
+        (self.repo / "server/deploy/stand.Dockerfile").write_text(
+            "COPY --from=build /app/dist /usr/share/nginx/html\n"
+        )
+        self.files = {
+            "admin.html": b"<html>admin</html>",
+            "assets/app-Abc123.js": b"export const fixture=1;",
+            "index.html": b"<html>index</html>",
+        }
         for name, data in self.files.items():
             (self.dist / name).write_bytes(data)
-        self.rows = [{"path": name, "bytes": len(data), "sha256": web.digest(data)}
-                     for name, data in sorted(self.files.items())]
-        self.profile = web.Profile(package=str(self.package), repo=str(self.repo),
-                                   context=str(self.root / "context"), count=len(self.rows),
-                                   total=sum(row["bytes"] for row in self.rows),
-                                   source_pins=(("src/public.ts", web.digest((self.repo / "src/public.ts").read_bytes())),),
-                                   dockerfile_sha256=web.digest((self.repo / "server/deploy/stand.Dockerfile").read_bytes()))
+        self.rows = [
+            {"path": name, "bytes": len(data), "sha256": web.digest(data)}
+            for name, data in sorted(self.files.items())
+        ]
+        self.profile = web.Profile(
+            package=str(self.package),
+            repo=str(self.repo),
+            context=str(self.root / "context"),
+            count=len(self.rows),
+            total=sum(row["bytes"] for row in self.rows),
+            source_pins=(("src/public.ts", web.digest((self.repo / "src/public.ts").read_bytes())),),
+            dockerfile_sha256=web.digest((self.repo / "server/deploy/stand.Dockerfile").read_bytes()),
+        )
         self.set_manifest(self.rows)
 
     def set_manifest(self, rows):
@@ -72,18 +84,38 @@ class WebOverlayTests(unittest.TestCase):
             target = context / "dist" / name
             self.assertEqual(target.read_bytes(), data)
             self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644)
-        self.assertEqual((context / "Dockerfile").read_text(), f"FROM {web.BASE_IMAGE}\nCOPY dist/ /usr/share/nginx/html/\n")
+        self.assertEqual(
+            (context / "Dockerfile").read_text(),
+            f"FROM {web.BASE_IMAGE}\nCOPY dist/ /usr/share/nginx/html/\n",
+        )
         ignore = (context / ".dockerignore").read_text()
-        self.assertTrue(ignore.startswith("**\n!Dockerfile\n!.dockerignore\n!dist/\ndist/*\n!dist/assets/\ndist/assets/*\n"))
+        self.assertTrue(
+            ignore.startswith(
+                "**\n!Dockerfile\n!.dockerignore\n!dist/\ndist/*\n!dist/assets/\ndist/assets/*\n"
+            )
+        )
         self.assertNotIn("!dist/assets/*", ignore)
         self.assertNotIn("staged-manifest", ignore)
         self.assertEqual(json.loads((context / "staged-manifest.json").read_bytes()), receipt)
-        self.assertEqual(set(p.name for p in context.iterdir()), {"Dockerfile", ".dockerignore", "dist", "staged-manifest.json"})
+        self.assertEqual(
+            set(p.name for p in context.iterdir()),
+            {"Dockerfile", ".dockerignore", "dist", "staged-manifest.json"},
+        )
 
     def test_manifest_paths_and_duplicate_rows_refused_before_asset_reads(self):
         for known in web.PUBLIC_DOTTED_ASSETS:
             web.public_path(known)
-        for bad in [".env", "../index.html", "assets/private.key", "assets/notice.js", "assets/LICENSE.js", "assets/app.js.map", "assets/nested/app.js", "assets/app+bad.js", "assets/mermaid.core-unknown.js"]:
+        for bad in [
+            ".env",
+            "../index.html",
+            "assets/private.key",
+            "assets/notice.js",
+            "assets/LICENSE.js",
+            "assets/app.js.map",
+            "assets/nested/app.js",
+            "assets/app+bad.js",
+            "assets/mermaid.core-unknown.js",
+        ]:
             with self.subTest(path=bad):
                 rows = [dict(row) for row in self.rows]
                 rows[1]["path"] = bad
@@ -164,9 +196,13 @@ class WebOverlayTests(unittest.TestCase):
 
     def test_cli_authority_and_fixed_inputs_precede_all_io(self):
         valid = ["--stage", "--authorize-reviewed-stage", "--manifest-sha256", web.MANIFEST_SHA256]
-        cases = [[], valid[:1] + valid[2:], valid + ["--context", "/private/tmp/foreign"],
-                 ["--inventory-only", "--authorize-reviewed-stage", "--manifest-sha256", web.MANIFEST_SHA256],
-                 ["--inventory-only", "--manifest-sha256", "0" * 64]]
+        cases = [
+            [],
+            valid[:1] + valid[2:],
+            valid + ["--context", "/private/tmp/foreign"],
+            ["--inventory-only", "--authorize-reviewed-stage", "--manifest-sha256", web.MANIFEST_SHA256],
+            ["--inventory-only", "--manifest-sha256", "0" * 64],
+        ]
         with mock.patch.object(web, "prepare", side_effect=AssertionError("IO before CLI fence")):
             for args in cases:
                 with self.subTest(args=args), redirect_stderr(io.StringIO()):

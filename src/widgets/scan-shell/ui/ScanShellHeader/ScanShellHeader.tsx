@@ -2,6 +2,7 @@ import { CircleUserRound, ListChecks, LogOut, Plus, ScanLine } from 'lucide-reac
 import { Link } from 'react-router-dom';
 import { ThemeToggle } from '@/shared/ui/ThemeToggle';
 import { WorkspaceNotifications } from '@/features/scan-notifications/WorkspaceNotifications/WorkspaceNotifications';
+import { useHistoryReturnPath } from '@/features/scan-history';
 import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { ScanNavLink } from '@/shared/ui/navigation/ScanNavLink';
 import './ScanShellHeader.css';
@@ -15,8 +16,10 @@ type ScanShellHeaderProps = {
 
 export function ScanShellHeader({ demo, pathname, loggingOut, onLogout }: ScanShellHeaderProps) {
   const { create: newScanPath, list: listPath } = scanWorkspacePaths(demo);
+  const historyPath = useHistoryReturnPath(demo);
   const currentPath = pathname.replace(/\/+$/, '').toLowerCase();
   const githubCreate = !demo && currentPath === '/scans/github';
+  const githubWorkspace = !demo && (githubCreate || currentPath.startsWith('/scans/github/'));
   const creating = currentPath === newScanPath || githubCreate;
 
   return (
@@ -29,14 +32,24 @@ export function ScanShellHeader({ demo, pathname, loggingOut, onLogout }: ScanSh
             </span>
             OCI <span aria-hidden="true">/</span> VISION
           </Link>
-          {demo ? <span className="scan-shell__demo-badge" role="note">Демо</span> : null}
+          {demo ? (
+            <span className="scan-shell__demo-badge" role="note">
+              Демо
+            </span>
+          ) : null}
         </div>
         <nav className="scan-shell__navigation" aria-label="Разделы сканирования">
-          <ScanNavLink to={listPath} aria-current={creating ? undefined : currentPath === listPath ? 'page' : 'location'}>
+          <ScanNavLink
+            to={historyPath}
+            aria-current={creating ? undefined : currentPath === listPath ? 'page' : 'location'}
+          >
             <ListChecks className="scan-shell__nav-icon" size={16} strokeWidth={1.8} aria-hidden="true" />
             {demo ? 'Примеры проверок' : 'Мои проверки'}
           </ScanNavLink>
-          <ScanNavLink to={newScanPath} aria-current={githubCreate ? 'location' : creating ? 'page' : undefined}>
+          <ScanNavLink
+            to={githubWorkspace ? '/scans/github' : newScanPath}
+            aria-current={creating ? 'page' : undefined}
+          >
             <Plus className="scan-shell__nav-icon" size={16} strokeWidth={1.8} aria-hidden="true" />
             Новая проверка
           </ScanNavLink>
@@ -44,15 +57,26 @@ export function ScanShellHeader({ demo, pathname, loggingOut, onLogout }: ScanSh
         <div className="scan-shell__account-links">
           {!demo ? <WorkspaceNotifications /> : null}
           <ThemeToggle />
-          {!demo ? <Link to={scanWorkspacePaths(true).list}>Демо</Link> : null}
+          {demo ? (
+            <Link to={scanWorkspacePaths(false).list}>Выйти из демо</Link>
+          ) : (
+            <Link to={scanWorkspacePaths(true).list}>Демо</Link>
+          )}
           <Link to="/account" aria-label="Аккаунт">
-            <CircleUserRound className="scan-shell__account-icon" size={16} strokeWidth={1.8} aria-hidden="true" />
+            <CircleUserRound
+              className="scan-shell__account-icon"
+              size={16}
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
             <span>Аккаунт</span>
           </Link>
-          {!demo ? <button className="scan-shell__logout" type="button" disabled={loggingOut} onClick={onLogout}>
-            <LogOut className="scan-shell__account-icon" size={14} strokeWidth={1.8} aria-hidden="true" />
-            <span>{loggingOut ? 'Выходим…' : 'Выйти'}</span>
-          </button> : null}
+          {!demo ? (
+            <button className="scan-shell__logout" type="button" disabled={loggingOut} onClick={onLogout}>
+              <LogOut className="scan-shell__account-icon" size={14} strokeWidth={1.8} aria-hidden="true" />
+              <span>{loggingOut ? 'Выходим…' : 'Выйти'}</span>
+            </button>
+          ) : null}
         </div>
       </div>
     </header>

@@ -27,6 +27,7 @@ async function openReassessment() {
   );
   await user.click(screen.getByRole('link', { name: 'Переоценка сборки' }));
   const region = await screen.findByRole('region', { name: reassessmentName });
+
   return { user, router, region };
 }
 

@@ -19,7 +19,7 @@ const revision = 'b'.repeat(32);
 const nextRevision = 'c'.repeat(32);
 const consent = (policyVersion: string | null, currentRevision: string | null) =>
   Response.json({ subject: owner, policyVersion, revision: currentRevision });
-const revokeButton = () => screen.getByRole('button', { name: 'Отозвать согласие' });
+const revokeButton = () => screen.getByRole('button', { name: 'Отозвать согласие на ИИ-чат' });
 const checkButton = () => screen.getByRole('button', { name: 'Проверить согласие' });
 const panelHeading = () => screen.getByRole('heading', { name: 'Согласие на ИИ-чат' });
 
@@ -36,9 +36,14 @@ function watchAnchorFocus() {
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll });
   onTestFinished(() => {
     focus.mockRestore();
-    if (originalScroll) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScroll);
-    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+
+    if (originalScroll) {
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScroll);
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
   });
+
   return { focus, scroll };
 }
 
@@ -47,6 +52,7 @@ function deferredResponse() {
   const promise = new Promise<Response>((complete) => {
     resolve = complete;
   });
+
   return { promise, resolve };
 }
 
@@ -94,6 +100,27 @@ it.each([
   expect(fetcher.mock.calls.map(([path, init]) => [path, init?.method])).toEqual([[endpoint, 'GET']]);
 });
 
+it('shows only the revoke action for a verified consent', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        subject: owner,
+        policyVersion: version,
+        revision,
+        source: 'github',
+        acceptedAt: '2026-10-25T10:00:00Z',
+      }),
+    ),
+  );
+  render(<ChatConsentPanel subject={owner} />);
+  expect(await screen.findByRole('button', { name: 'Отозвать согласие на ИИ-чат' })).toBeVisible();
+  expect(screen.queryByText(/Отчёты GitHub/)).toBeNull();
+  expect(screen.queryByText(version)).not.toBeInTheDocument();
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.getByRole('status')).toHaveClass('sr-only');
+});
+
 it.each([false, true])(
   'does not reclaim a pending anchor after focus moves elsewhere (blur: %s)',
   async (blur) => {
@@ -110,10 +137,19 @@ it.each([false, true])(
       consentAnchor,
     );
     const other = screen.getByRole('button', { name: 'Следующий раздел' });
-    if (blur) other.focus();
-    else await user.tab();
+
+    if (blur) {
+      other.focus();
+    } else {
+      await user.tab();
+    }
+
     expect(other).toHaveFocus();
-    if (blur) other.blur();
+
+    if (blur) {
+      other.blur();
+    }
+
     focus.mockClear();
 
     await act(async () => read.resolve(consent(version, revision)));
@@ -129,6 +165,7 @@ it.each([false, true])(
 it('does not refocus on a same-entry remount but handles returning to that history entry', async () => {
   function Account({ showPanel = true }) {
     const navigate = useNavigate();
+
     return (
       <>
         {showPanel ? <ChatConsentPanel subject={owner} /> : null}
@@ -141,6 +178,7 @@ it('does not refocus on a same-entry remount but handles returning to that histo
       </>
     );
   }
+
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => consent(version, revision));
   vi.stubGlobal('fetch', fetcher);
   const { focus, scroll } = watchAnchorFocus();
@@ -240,9 +278,13 @@ it('keeps keyboard focus during revoke and confirmation, then hands it off when 
 
   await act(async () => confirmation.resolve(consent(null, nextRevision)));
   expect(status).toHaveTextContent('Согласие не сохранено');
-  expect(status).toHaveTextContent('только в чате');
+  expect(status).not.toHaveTextContent('Откройте чат нужного отчёта');
   expect(button).not.toBeInTheDocument();
   expect(panelHeading()).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole('link', { name: 'Мои проверки' })).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole('link', { name: 'Условия чата' })).toHaveFocus();
   await user.tab();
   expect(screen.getByRole('button', { name: 'Следующий раздел' })).toHaveFocus();
 
@@ -287,13 +329,13 @@ it('shows an unknown state on read and revoke errors; retry only reads, never re
     </div>,
   );
   const status = await screen.findByRole('status');
-  expect(status).toHaveTextContent('Его состояние неизвестно');
+  expect(status).toHaveTextContent('Не удалось проверить согласие.');
   expect(getComputedStyle(status).fontSize).toBe('14px');
-  expect(screen.queryByRole('button', { name: 'Отозвать согласие' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Отозвать согласие на ИИ-чат' })).not.toBeInTheDocument();
   await user.tab();
   expect(checkButton()).toHaveFocus();
   await user.keyboard('{Enter}');
-  const button = await screen.findByRole('button', { name: 'Отозвать согласие' });
+  const button = await screen.findByRole('button', { name: 'Отозвать согласие на ИИ-чат' });
   expect(button).toHaveFocus();
   await user.keyboard('{Enter}');
   expect(await screen.findByText(/Не удалось подтвердить отзыв/)).toBe(status);
@@ -322,7 +364,7 @@ it('refreshes on a revision conflict and requires another activation to revoke t
   vi.stubGlobal('fetch', fetcher);
   const user = userEvent.setup();
   render(<ChatConsentPanel subject={owner} />);
-  const button = await screen.findByRole('button', { name: 'Отозвать согласие' });
+  const button = await screen.findByRole('button', { name: 'Отозвать согласие на ИИ-чат' });
   await user.tab();
   expect(button).toHaveFocus();
   await user.keyboard('{Enter}');
@@ -379,7 +421,7 @@ it.each([
       <button type="button">Следующий раздел</button>
     </>,
   );
-  const button = await screen.findByRole('button', { name: 'Отозвать согласие' });
+  const button = await screen.findByRole('button', { name: 'Отозвать согласие на ИИ-чат' });
   const other = screen.getByRole('button', { name: 'Следующий раздел' });
   await user.tab();
   expect(button).toHaveFocus();
@@ -406,7 +448,7 @@ it('ignores a pending revoke response after the session changes', async () => {
       <button type="button">Следующий раздел</button>
     </>,
   );
-  await screen.findByRole('button', { name: 'Отозвать согласие' });
+  await screen.findByRole('button', { name: 'Отозвать согласие на ИИ-чат' });
   await user.tab();
   await user.keyboard('{Enter}');
   const signal = fetcher.mock.calls[1][1]?.signal;
@@ -422,7 +464,7 @@ it('ignores a pending revoke response after the session changes', async () => {
   expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'PUT']);
 });
 
-it('keeps the consent row aligned with the report settings disclosure title', async () => {
+it('aligns the dark consent button with the full width save button', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async () => consent(version, revision)),
@@ -435,11 +477,10 @@ it('keeps the consent row aligned with the report settings disclosure title', as
       </div>
     </div>,
   );
-  const section = await screen.findByRole('region', { name: 'Согласие на ИИ-чат' });
-  const style = getComputedStyle(section);
-  // The disclosure summary puts its title past a 21px icon and a 12px gap.
-  expect(style.paddingLeft).toBe('33px');
-  expect(style.paddingTop).toBe('18px');
+  const button = await screen.findByRole('button', { name: 'Отозвать согласие на ИИ-чат' });
+  const style = getComputedStyle(button);
+  expect(style.width).toBe('100%');
+  expect(style.backgroundColor).toBe('rgb(16, 17, 22)');
 });
 
 it('re-reads on another same-tab writer and hides private state as soon as the session changes', async () => {

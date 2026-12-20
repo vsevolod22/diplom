@@ -2,12 +2,13 @@ import '@testing-library/jest-dom/vitest';
 import { StrictMode } from 'react';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { BrowserRouter, Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 import { DemoAuthPage } from '@/pages/auth/DemoAuthPage';
 import { PasswordResetPage } from '@/pages/auth/PasswordResetPage';
 import { scanSession, transitionScanSession } from '@/shared/api/auth/scanSession';
+import { logoutDemoUser } from '@/shared/api/auth/demoAuth';
 import {
   changePassword,
   revokeAllSessions,
@@ -29,18 +30,26 @@ function deferred() {
   const promise = new Promise<Response>((done) => {
     resolve = done;
   });
+
   return { promise, resolve };
 }
+
 function Location() {
   const value = useLocation();
+  const navigate = useNavigate();
+
   return (
     <>
       <output aria-label="location">{value.pathname}</output>
       <output aria-label="return destination">{value.state?.returnTo ?? ''}</output>
       <Link to="/elsewhere">Leave screen</Link>
+      {value.pathname === '/forgot-password' ? (
+        <button onClick={() => navigate(-1)}>History back</button>
+      ) : null}
     </>
   );
 }
+
 function mount(path = '/account', strict = false, state?: { returnTo?: unknown; extra?: string }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
@@ -57,7 +66,11 @@ function mount(path = '/account', strict = false, state?: { returnTo?: unknown; 
       </Routes>
     </>
   );
-  if (path.startsWith('/reset-password')) window.history.replaceState(state ? { usr: state, key: 'reset-test', idx: 0 } : null, '', path);
+
+  if (path.startsWith('/reset-password')) {
+    window.history.replaceState(state ? { usr: state, key: 'reset-test', idx: 0 } : null, '', path);
+  }
+
   const tree = (
     <QueryClientProvider client={client}>
       {path.startsWith('/reset-password') ? (
@@ -68,8 +81,10 @@ function mount(path = '/account', strict = false, state?: { returnTo?: unknown; 
     </QueryClientProvider>
   );
   const view = render(strict ? <StrictMode>{tree}</StrictMode> : tree);
+
   return { client, ...view };
 }
+
 function api(
   mutation: (path: string, init: RequestInit) => Promise<Response>,
   me: () => Response | Promise<Response> = () => json(owner),
@@ -80,19 +95,30 @@ function api(
     'fetch',
     vi.fn(async (path: string, init: RequestInit = {}) => {
       calls.push({ path, init });
-      if (path === '/api/v1/auth/me') return me();
-      if (path === '/api/v1/auth/password-reset/status')
+
+      if (path === '/api/v1/auth/me') {
+        return me();
+      }
+
+      if (path === '/api/v1/auth/password-reset/status') {
         return json(
           available
             ? { available: true, delivery: 'configured' }
             : { available: false, reason: 'DELIVERY_NOT_CONFIGURED', action: 'CONTACT_OPERATOR' },
         );
-      if (init.method === 'POST' && path.startsWith('/api/v1/auth/')) return mutation(path, init);
+      }
+
+      if (init.method === 'POST' && path.startsWith('/api/v1/auth/')) {
+        return mutation(path, init);
+      }
+
       throw Error('Unexpected mocked auth request');
     }),
   );
+
   return calls;
 }
+
 function fillAccount(change = true) {
   const section = screen
     .getByText(change ? 'Сменить пароль' : 'Выйти со всех устройств', {
@@ -105,6 +131,7 @@ function fillAccount(change = true) {
   fireEvent.change(within(form).getByLabelText(change ? 'Текущий пароль' : 'Текущий пароль для выхода'), {
     target: { value: oldPassword },
   });
+
   if (change) {
     fireEvent.change(within(form).getByLabelText('Новый пароль', { exact: true }), {
       target: { value: newPassword },
@@ -112,16 +139,24 @@ function fillAccount(change = true) {
     fireEvent.change(within(form).getByLabelText('Повторите новый пароль'), {
       target: { value: newPassword },
     });
+
+    return;
   }
+
   const confirmation = within(form).getByRole('checkbox', {
-    name: change
-      ? 'Подтверждаю смену пароля'
-      : 'Подтверждаю выход со всех устройств',
+    name: 'Подтверждаю выход со всех устройств',
   });
   expect(confirmation).not.toBeChecked();
   fireEvent.click(confirmation);
   expect(confirmation).toBeChecked();
 }
+
+function confirmPasswordChange() {
+  const dialog = screen.getByRole('dialog', { name: 'Сменить пароль?' });
+  expect(dialog).toHaveAccessibleDescription(/Все сеансы аккаунта завершатся/);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Сменить пароль и выйти' }));
+}
+
 const posts = (calls: ReturnType<typeof api>) => calls.filter((call) => call.init.method === 'POST');
 afterEach(() => {
   cleanup();
@@ -137,6 +172,111 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
+it('keeps password drafts separate and validates the exit password before confirmation', async () => {
+  const calls = api(async () => {
+    throw Error('Unexpected POST');
+  });
+  mount();
+  await screen.findByText(owner.email);
+  fillAccount();
+  fireEvent.click(document.getElementById('account-revoke-section')!);
+  const field = screen.getByLabelText('Текущий пароль для выхода');
+  const button = screen.getByRole('button', { name: 'Выйти со всех устройств' });
+  expect(field).toHaveValue('');
+  expect(field.closest('form')).toHaveAttribute('novalidate');
+  fireEvent.click(button);
+  expect(field).toHaveAccessibleDescription('Введите пароль.');
+  expect(field).toHaveFocus();
+  fireEvent.change(field, { target: { value: 'abc' } });
+  fireEvent.click(button);
+  expect(field).toHaveAccessibleDescription('Пароль слишком короткий.');
+  fireEvent.change(field, { target: { value: 'synthetic-revoke-password' } });
+  fireEvent.click(button);
+  expect(screen.getByLabelText('Подтверждаю выход со всех устройств')).toHaveAccessibleDescription(
+    'Подтвердите выход со всех устройств.',
+  );
+  fireEvent.change(field, { target: { value: '' } });
+  fireEvent.click(document.getElementById('account-password-section')!);
+  expect(screen.getByLabelText('Текущий пароль')).toHaveValue(oldPassword);
+  fireEvent.click(screen.getByRole('button', { name: 'Сменить пароль' }));
+  expect(screen.getByRole('dialog')).toBeVisible();
+  expect(posts(calls)).toHaveLength(0);
+});
+
+it('rejoins the pending password change on Back without retaining passwords or submitting again', async () => {
+  const pending = deferred();
+  let guest = false;
+  const calls = api(
+    () => pending.promise,
+    () => (guest ? json({}, 401) : json(owner)),
+  );
+  mount();
+  await screen.findByText(owner.email);
+  fillAccount();
+  fireEvent.click(screen.getByRole('button', { name: 'Сменить пароль' }));
+  confirmPasswordChange();
+  fireEvent.click(screen.getByRole('link', { name: 'Восстановить пароль' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'History back' }));
+  await screen.findByText(owner.email);
+  expect(document.getElementById('account-password-section')).toHaveTextContent('Меняем пароль…');
+  fireEvent.click(document.getElementById('account-password-section')!);
+  expect(screen.getByLabelText('Текущий пароль')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Меняем пароль…' })).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('button', { name: 'Выйти из аккаунта' })).toBeDisabled();
+  guest = true;
+  await act(async () => pending.resolve(new Response(null, { status: 204 })));
+  expect(await screen.findByText(/Пароль изменён\. Все сессии/)).toBeVisible();
+  expect(posts(calls)).toHaveLength(1);
+});
+
+it.each([200, 401, 503])('checks /me after a lost logout reply (%i)', async (status) => {
+  const showError = vi.spyOn(toast, 'error');
+  let lost = false;
+  const calls = api(
+    async () => {
+      lost = true;
+      throw Error('connection reset');
+    },
+    () => (lost && status !== 200 ? json({}, status) : json(owner)),
+  );
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Выйти из аккаунта' }));
+
+  if (status === 401) {
+    expect(await screen.findByRole('heading', { name: 'Вход' })).toBeVisible();
+    expect(showError).not.toHaveBeenCalled();
+  } else if (status === 200) {
+    await waitFor(() =>
+      expect(showError.mock.calls.map(([text]) => text)).toContain('Не удалось выйти. Повторите попытку.'),
+    );
+    expect(screen.getByRole('button', { name: 'Выйти из аккаунта' })).toBeEnabled();
+  } else {
+    await waitFor(() =>
+      expect(showError.mock.calls.map(([text]) => text)).toContain('Не удалось подтвердить выход.'),
+    );
+    expect(screen.getByLabelText('location')).toHaveTextContent('/account');
+    expect(screen.queryByText(owner.email)).toBeNull();
+  }
+
+  expect(posts(calls)).toHaveLength(1);
+});
+
+it('shows a pending shell logout instead of another active account action', async () => {
+  const pending = deferred();
+  const calls = api(() => pending.promise);
+  const logout = logoutDemoUser();
+  try {
+    mount();
+    expect(await screen.findByRole('button', { name: 'Выходим…' })).toBeDisabled();
+    expect(posts(calls)).toHaveLength(1);
+  } finally {
+    await act(async () => {
+      pending.resolve(new Response(null, { status: 204 }));
+      await logout;
+    });
+  }
+});
+
 it.each(['change-password', 'revoke-all'] as const)(
   'TASK54 %s requires a fresh explicit confirmation before any POST',
   async (action) => {
@@ -149,10 +289,20 @@ it.each(['change-password', 'revoke-all'] as const)(
     const form = screen.getByRole('form', {
       name: action === 'change-password' ? 'Смена пароля' : 'Выход со всех устройств',
     });
-    const confirmation = within(form).getByRole('checkbox');
-    fireEvent.click(confirmation);
-    fireEvent.submit(form);
-    expect(confirmation).not.toBeChecked();
+
+    if (action === 'change-password') {
+      fireEvent.submit(form);
+      fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      fireEvent.submit(form);
+      expect(screen.getByRole('dialog')).toBeVisible();
+    } else {
+      const confirmation = within(form).getByRole('checkbox');
+      fireEvent.click(confirmation);
+      fireEvent.submit(form);
+      expect(confirmation).not.toBeChecked();
+    }
+
     expect(posts(calls)).toHaveLength(0);
     expect(scanSession().subject).toBe(owner.id);
   },
@@ -170,13 +320,14 @@ it('TASK54 client exact bodies/status/no204JSON, UTF8 boundaries and no trimming
     ['/api/v1/auth/revoke-all', { currentPassword: oldPassword }],
     ['/api/v1/auth/password-reset/confirm', { token, newPassword }],
   ]);
-  for (const { init } of posts(calls))
+  for (const { init } of posts(calls)) {
     expect(init).toMatchObject({
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
     });
+  }
 });
 it('TASK54 strict unknown/malformed/unexpected success responses stay uncertain and never retry', async () => {
   const replies = [
@@ -213,9 +364,14 @@ it.each(['change-password', 'revoke-all'] as const)(
     client.setQueryData(privateKey, { private: true });
     fillAccount(action === 'change-password');
     const button = screen.getByRole('button', {
-      name: action === 'change-password' ? 'Сменить пароль и выйти везде' : 'Выйти со всех устройств',
+      name: action === 'change-password' ? 'Сменить пароль' : 'Выйти со всех устройств',
     });
     fireEvent.click(button);
+
+    if (action === 'change-password') {
+      confirmPasswordChange();
+    }
+
     fireEvent.click(button);
     await waitFor(() => expect(posts(calls)).toHaveLength(1));
     expect(JSON.parse(String(posts(calls)[0].init.body))).toEqual(
@@ -251,7 +407,8 @@ it('TASK54 wrong current password keeps verified account/drafts and does not rev
   await screen.findByText(owner.email);
   fillAccount();
   const before = calls.filter((call) => call.path.endsWith('/me')).length;
-  fireEvent.click(screen.getByRole('button', { name: 'Сменить пароль и выйти везде' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Сменить пароль' }));
+  confirmPasswordChange();
   await waitFor(() =>
     expect(showError.mock.calls.map(([text]) => text)).toEqual(['Неверный текущий пароль.']),
   );
@@ -268,7 +425,8 @@ it('does not block a different account or show it a late password error', async 
   const { client } = mount();
   await screen.findByText(owner.email);
   fillAccount();
-  fireEvent.click(screen.getByRole('button', { name: 'Сменить пароль и выйти везде' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Сменить пароль' }));
+  confirmPasswordChange();
   expect(posts(calls)).toHaveLength(1);
   await act(async () => {
     client.setQueryData(['demo-auth', 'me'], other);
@@ -294,7 +452,8 @@ it('TASK54 uncertain POST hides private UI during fresh/me, restores same-owner 
   const { client } = mount();
   await screen.findByText(owner.email);
   fillAccount();
-  fireEvent.click(screen.getByRole('button', { name: 'Сменить пароль и выйти везде' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Сменить пароль' }));
+  confirmPasswordChange();
   await waitFor(() => expect(scanSession().subject).toBeNull());
   expect(screen.queryByText(owner.email)).toBeNull();
   expect(screen.queryByLabelText('Текущий пароль')).toBeNull();
@@ -323,18 +482,22 @@ it.each(['navigation', 'owner'] as const)(
     fillAccount(false);
     fireEvent.click(screen.getByRole('button', { name: 'Выйти со всех устройств' }));
     await waitFor(() => expect(posts(calls)).toHaveLength(1));
-    if (change === 'navigation') fireEvent.click(screen.getByRole('link', { name: 'Leave screen' }));
-    else {
+
+    if (change === 'navigation') {
+      fireEvent.click(screen.getByRole('link', { name: 'Leave screen' }));
+    } else {
       next = other;
       await act(async () => {
         client.setQueryData(['demo-auth', 'me'], other);
         transitionScanSession(other.id, client, true);
       });
     }
+
     await act(async () => pending.resolve(new Response(null, { status: 204 })));
     await waitFor(() => expect(calls.filter((call) => call.path.endsWith('/me')).length).toBeGreaterThan(1));
     expect(screen.getByLabelText('location')).not.toHaveTextContent('/login');
     expect(posts(calls)).toHaveLength(1);
+
     if (change === 'owner') {
       await screen.findByText(other.email);
       expect(screen.getByLabelText('Текущий пароль для выхода')).toHaveValue('');
@@ -342,8 +505,15 @@ it.each(['navigation', 'owner'] as const)(
   },
 );
 it.each(['/scans', '/scans/new', '/scans/00000000-0000-4000-8000-000000000038'])(
-  'preserves a safe login destination through password recovery: %s', async returnTo => {
-    const calls = api(async () => { throw Error('POST forbidden'); }, () => json({ errorCode: 'AUTH_REQUIRED' }, 401), false);
+  'preserves a safe login destination through password recovery: %s',
+  async (returnTo) => {
+    const calls = api(
+      async () => {
+        throw Error('POST forbidden');
+      },
+      () => json({ errorCode: 'AUTH_REQUIRED' }, 401),
+      false,
+    );
     mount('/login', false, { returnTo });
     fireEvent.click(await screen.findByRole('link', { name: 'Забыли пароль?' }));
     await screen.findByRole('heading', { name: 'Восстановить доступ' });
@@ -356,8 +526,15 @@ it.each(['/scans', '/scans/new', '/scans/00000000-0000-4000-8000-000000000038'])
 );
 
 it.each(['https://evil.invalid', '//evil.invalid', '/scans?token=not-allowed', '/scans/new#not-allowed'])(
-  'does not forward an unsafe recovery destination: %s', async returnTo => {
-    const calls = api(async () => { throw Error('POST forbidden'); }, () => json({ errorCode: 'AUTH_REQUIRED' }, 401), false);
+  'does not forward an unsafe recovery destination: %s',
+  async (returnTo) => {
+    const calls = api(
+      async () => {
+        throw Error('POST forbidden');
+      },
+      () => json({ errorCode: 'AUTH_REQUIRED' }, 401),
+      false,
+    );
     mount('/forgot-password', false, { returnTo });
     await screen.findByRole('heading', { name: 'Восстановить доступ' });
     fireEvent.click(screen.getByRole('link', { name: 'Вернуться ко входу' }));
@@ -368,7 +545,9 @@ it.each(['https://evil.invalid', '//evil.invalid', '/scans?token=not-allowed', '
 );
 
 it('retains only a safe return destination while scrubbing a reset token', async () => {
-  const calls = api(async () => { throw Error('POST forbidden'); });
+  const calls = api(async () => {
+    throw Error('POST forbidden');
+  });
   mount(`/reset-password#token=${token}`, false, { returnTo: '/scans/new', extra: 'must-not-survive' });
   await waitFor(() => expect(window.location.hash).toBe(''));
   expect(window.history.state.usr).toEqual({ returnTo: '/scans/new' });
@@ -390,11 +569,19 @@ it('TASK54 unavailable recovery uses a GET-only focus recheck and never claims m
     false,
   );
   mount('/forgot-password');
-  await waitFor(() =>
-    expect(showError.mock.calls.map(([text]) => text)).toEqual([
-      'Отправка писем для восстановления недоступна. Письмо не отправлено.',
-    ]),
-  );
+  const availability = await waitFor(() => {
+    const node = document.getElementById('recovery-availability');
+
+    if (!node?.textContent?.includes('Отправка писем для восстановления недоступна.')) {
+      throw new Error('Availability notice is not visible yet');
+    }
+
+    return node;
+  });
+  expect(availability).toHaveTextContent('Отправка писем для восстановления недоступна.');
+  expect(availability).not.toHaveTextContent(/Письмо не отправлено|Обратитесь к оператору/);
+  expect(showError).not.toHaveBeenCalled();
+  expect(within(availability).getByRole('button', { name: 'Проверить доступность' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Запросить восстановление' })).toBeDisabled();
   act(() => focusManager.setFocused(true));
   await waitFor(() => expect(calls.filter((call) => call.path.endsWith('/status'))).toHaveLength(2));
@@ -405,15 +592,23 @@ it('keeps keyboard focus during the automatic availability check without duplica
   focusManager.setFocused(false);
   const pending = deferred();
   const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected request'));
-  fetchMock.mockResolvedValueOnce(json({
-    available: false,
-    reason: 'DELIVERY_NOT_CONFIGURED',
-    action: 'CONTACT_OPERATOR',
-  })).mockReturnValueOnce(pending.promise);
+  fetchMock
+    .mockResolvedValueOnce(
+      json({
+        available: false,
+        reason: 'DELIVERY_NOT_CONFIGURED',
+        action: 'CONTACT_OPERATOR',
+      }),
+    )
+    .mockReturnValueOnce(pending.promise);
   vi.stubGlobal('fetch', fetchMock);
   mount('/forgot-password');
 
-  await waitFor(() => expect(showError).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(document.getElementById('recovery-availability')).toHaveTextContent(
+      'Отправка писем для восстановления недоступна.',
+    ),
+  );
   const submit = screen.getByRole('button', { name: 'Запросить восстановление' });
   const signIn = screen.getByRole('link', { name: 'Вернуться ко входу' });
   signIn.focus();
@@ -424,8 +619,11 @@ it('keeps keyboard focus during the automatic availability check without duplica
 
   await act(async () => pending.resolve(json({}, 503)));
   await waitFor(() =>
-    expect(showError.mock.lastCall?.[0]).toBe('Не удалось проверить доступность восстановления.'),
+    expect(document.getElementById('recovery-availability')).toHaveTextContent(
+      'Не удалось проверить доступность восстановления.',
+    ),
   );
+  expect(showError).not.toHaveBeenCalled();
   expect(signIn).toHaveFocus();
   expect(submit).toBeDisabled();
   expect(fetchMock.mock.calls.map(([path, init]) => [path, init?.method ?? 'GET'])).toEqual([
@@ -444,15 +642,17 @@ it.each([
     'fetch',
     vi.fn(async (path: string) => {
       calls.push(path);
+
       return json(body);
     }),
   );
   mount('/forgot-password');
   await waitFor(() =>
-    expect(showError.mock.calls.map(([text]) => text)).toEqual([
+    expect(document.getElementById('recovery-availability')).toHaveTextContent(
       'Не удалось проверить доступность восстановления.',
-    ]),
+    ),
   );
+  expect(showError).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Запросить восстановление' })).toBeDisabled();
   expect(calls).toEqual(['/api/v1/auth/password-reset/status']);
 });
@@ -473,14 +673,21 @@ it('TASK54 ambiguous reset confirmation rechecks/me and retains transient draft 
   });
   fireEvent.change(screen.getByLabelText('Повторите новый пароль'), { target: { value: newPassword } });
   fireEvent.click(button);
+  confirmPasswordChange();
   await waitFor(() => expect(calls.some((call) => call.path.endsWith('/me'))).toBe(true));
   expect(posts(calls)).toHaveLength(1);
-  expect(screen.getByLabelText('Новый пароль', { exact: true })).toHaveValue(newPassword);
+  const passwordInput = screen.getByLabelText('Новый пароль', { exact: true });
+  expect(passwordInput).toHaveValue(newPassword);
+  await waitFor(() =>
+    expect(showError).toHaveBeenCalledWith('Не удалось подтвердить результат запроса. Он мог выполниться.', {
+      closeButton: true,
+    }),
+  );
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  const errorCalls = showError.mock.calls.length;
   await act(async () => pending.resolve(json(owner)));
-  expect(showError.mock.calls.map(([text]) => text)).toEqual([
-    'Не удалось подтвердить результат запроса. Он мог выполниться.',
-  ]);
-  expect(screen.getByLabelText('Новый пароль', { exact: true })).toHaveValue(newPassword);
+  expect(showError).toHaveBeenCalledTimes(errorCalls);
+  expect(passwordInput).toHaveValue(newPassword);
   expect(posts(calls)).toHaveLength(1);
   expect(window.location.hash).toBe('');
   expect(document.body.textContent).not.toContain('PRIVATE_CONFIRM_NETWORK');
@@ -530,6 +737,8 @@ it.each([true, false])(
     });
     fireEvent.change(screen.getByLabelText('Повторите новый пароль'), { target: { value: newPassword } });
     fireEvent.click(button);
+    expect(posts(calls)).toHaveLength(0);
+    confirmPasswordChange();
     await waitFor(() => expect(screen.getByLabelText('location')).toHaveTextContent('/login'));
     expect(screen.getByLabelText('return destination')).toHaveTextContent('/scans/new');
     expect(JSON.parse(String(posts(calls)[0].init.body))).toEqual({ token, newPassword });

@@ -26,6 +26,7 @@ Actor intent and returned identity are durably recorded before create/start;
 failed actors are retained under the original verifier policy, never blindly rm.
 Metadata checkpoints are not continuous host exclusion. No automatic cleanup.
 """
+
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -69,26 +70,79 @@ SOCKET = 'unix:///Users/vsevolod/.docker/run/docker.sock'
 PROJECT = 'dip-auth-stand'
 DOCKER = Path('/opt/homebrew/Cellar/docker/28.1.1/bin/docker')
 DOCKER_SHA256 = '5cfddb229b6278953fdbb5016619e0f786ac8291969183fb28e3717a92f8bd52'
-DOCKER_STAT = (16777233, 1321905, 0o100555, 1, 501, 80, 28011650,
-               1744969487000000000, 1746429174027377498)
+DOCKER_STAT = (16777233, 1321905, 0o100555, 1, 501, 80, 28011650, 1744969487000000000, 1746429174027377498)
 HEX = re.compile(r'[a-f0-9]{64}\Z')
 MIB = 1024 * 1024
 PATH_IDS = ('ROOT', 'PRIOR_LOCK', 'PRIOR_HOLD', 'RECONCILE_LOCK', 'RECONCILE_HOLD')
-METADATA_CODES = frozenset(('NOT_OBSERVED', 'PARENT_NOT_SAFE', 'PRESENT_SAFE', 'MISSING',
-    'SYMLINK', 'WRONG_TYPE', 'WRONG_OWNER', 'WRONG_MODE', 'MULTILINK', 'SIZE_REFUSED',
-    'UNSAFE_ANCESTRY', 'CHANGED', 'IO_REFUSED'))
-OWN_STAGES = frozenset(('ARGUMENTS', 'SELF_PINS', 'PUBLIC_PINS', 'IMPORT', 'PLAN',
-    'COORDINATION_METADATA', 'PRIOR_SNAPSHOT', 'RELEASE_FACTORY_LOAD', 'CONTROLLER_ENTRY',
-    'PREFIX_RETURN', 'COMPLETE'))
-CAPTURE_STAGES = frozenset(('CAPTURE_PLAN', 'CAPTURE_PROTOCOL', 'ROOT_METADATA', 'SOURCE_PINS',
-    'SECRET_METADATA', 'COMPOSE_AMBIENT', 'COMPOSE_VERSION', 'SELECTOR', 'ORIGINAL_INSPECT',
-    'RETAINED_CREATED', 'CANDIDATE_IMAGES', 'RENDER', 'MODEL_SHAPE',
-        'GATE_ROOT_METADATA', 'GATE_SOURCE_PINS',
-    *('OLD_' + r for r in ('API', 'WORKER', 'WEB', 'EGRESS', 'LLM_EGRESS')),
-    *('IMAGE_' + r for r in ('API', 'WORKER', 'WEB', 'EGRESS', 'LLM_EGRESS'))))
-CATEGORIES = frozenset(('NONE', 'PREDICATE_REFUSED', 'CLIENT_TIMEOUT', 'CLIENT_NONZERO',
-    'CLIENT_EXEC_IDENTITY', 'CLIENT_EXEC_NOT_FOUND', 'CLIENT_EXEC_DENIED', 'CLIENT_EXEC_OS_REFUSED',
-    'COMMAND_REFUSED', 'OUTPUT_CAP', 'IO_REFUSED', 'UNEXPECTED'))
+METADATA_CODES = frozenset(
+    (
+        'NOT_OBSERVED',
+        'PARENT_NOT_SAFE',
+        'PRESENT_SAFE',
+        'MISSING',
+        'SYMLINK',
+        'WRONG_TYPE',
+        'WRONG_OWNER',
+        'WRONG_MODE',
+        'MULTILINK',
+        'SIZE_REFUSED',
+        'UNSAFE_ANCESTRY',
+        'CHANGED',
+        'IO_REFUSED',
+    )
+)
+OWN_STAGES = frozenset(
+    (
+        'ARGUMENTS',
+        'SELF_PINS',
+        'PUBLIC_PINS',
+        'IMPORT',
+        'PLAN',
+        'COORDINATION_METADATA',
+        'PRIOR_SNAPSHOT',
+        'RELEASE_FACTORY_LOAD',
+        'CONTROLLER_ENTRY',
+        'PREFIX_RETURN',
+        'COMPLETE',
+    )
+)
+CAPTURE_STAGES = frozenset(
+    (
+        'CAPTURE_PLAN',
+        'CAPTURE_PROTOCOL',
+        'ROOT_METADATA',
+        'SOURCE_PINS',
+        'SECRET_METADATA',
+        'COMPOSE_AMBIENT',
+        'COMPOSE_VERSION',
+        'SELECTOR',
+        'ORIGINAL_INSPECT',
+        'RETAINED_CREATED',
+        'CANDIDATE_IMAGES',
+        'RENDER',
+        'MODEL_SHAPE',
+        'GATE_ROOT_METADATA',
+        'GATE_SOURCE_PINS',
+        *('OLD_' + r for r in ('API', 'WORKER', 'WEB', 'EGRESS', 'LLM_EGRESS')),
+        *('IMAGE_' + r for r in ('API', 'WORKER', 'WEB', 'EGRESS', 'LLM_EGRESS')),
+    )
+)
+CATEGORIES = frozenset(
+    (
+        'NONE',
+        'PREDICATE_REFUSED',
+        'CLIENT_TIMEOUT',
+        'CLIENT_NONZERO',
+        'CLIENT_EXEC_IDENTITY',
+        'CLIENT_EXEC_NOT_FOUND',
+        'CLIENT_EXEC_DENIED',
+        'CLIENT_EXEC_OS_REFUSED',
+        'COMMAND_REFUSED',
+        'OUTPUT_CAP',
+        'IO_REFUSED',
+        'UNEXPECTED',
+    )
+)
 
 
 class Refused(Exception):
@@ -103,8 +157,17 @@ def need(value, category='PREDICATE_REFUSED'):
 
 
 def stamp(st):
-    return (st.st_dev, st.st_ino, st.st_mode, st.st_nlink, st.st_uid, st.st_gid,
-            st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    return (
+        st.st_dev,
+        st.st_ino,
+        st.st_mode,
+        st.st_nlink,
+        st.st_uid,
+        st.st_gid,
+        st.st_size,
+        st.st_mtime_ns,
+        st.st_ctime_ns,
+    )
 
 
 class Observation:
@@ -123,12 +186,20 @@ class Observation:
             return
         point = self.stack[-1] if self.stack else gate
         point = point if point in OWN_STAGES | CAPTURE_STAGES else 'CONTROLLER_ENTRY'
-        category = ('CLIENT_TIMEOUT' if self.clock() >= self.deadline or isinstance(exc, subprocess.TimeoutExpired)
-                    else exc.category if type(exc) is Refused
-                    else 'PREDICATE_REFUSED' if self.module is not None and isinstance(
-                        exc, (self.module.Refusal, self.module.BootstrapRefusal))
-                    else 'PREDICATE_REFUSED' if point == 'SELECTOR' and type(exc) is ValueError
-                    else 'IO_REFUSED' if isinstance(exc, OSError) else 'UNEXPECTED')
+        category = (
+            'CLIENT_TIMEOUT'
+            if self.clock() >= self.deadline or isinstance(exc, subprocess.TimeoutExpired)
+            else exc.category
+            if type(exc) is Refused
+            else 'PREDICATE_REFUSED'
+            if self.module is not None
+            and isinstance(exc, (self.module.Refusal, self.module.BootstrapRefusal))
+            else 'PREDICATE_REFUSED'
+            if point == 'SELECTOR' and type(exc) is ValueError
+            else 'IO_REFUSED'
+            if isinstance(exc, OSError)
+            else 'UNEXPECTED'
+        )
         self.first = (point, category)
 
     def __call__(self, gate, event):
@@ -154,11 +225,20 @@ class Observation:
         point, category = self.first or ('COMPLETE', 'NONE')
         need(point in OWN_STAGES | CAPTURE_STAGES and category in CATEGORIES)
         need(set(self.metadata) == set(PATH_IDS) and all(v in METADATA_CODES for v in self.metadata.values()))
-        return dict(code='CAPTURE_PREFIX_PASS' if ok else 'REFUSED', ok=ok,
-                    checkpoint=point, category=category, coordinationMetadata=self.metadata,
-                    capturePrefixOnly=True, fullQualification='NOT_CLAIMED',
-                    privateValuesExported=False, releaseActorInvoked=False,
-                    coordinationAdopted=False, mutationAttempted=False, manualReconciliationRequired=True)
+        return dict(
+            code='CAPTURE_PREFIX_PASS' if ok else 'REFUSED',
+            ok=ok,
+            checkpoint=point,
+            category=category,
+            coordinationMetadata=self.metadata,
+            capturePrefixOnly=True,
+            fullQualification='NOT_CLAIMED',
+            privateValuesExported=False,
+            releaseActorInvoked=False,
+            coordinationAdopted=False,
+            mutationAttempted=False,
+            manualReconciliationRequired=True,
+        )
 
 
 @contextmanager
@@ -203,8 +283,11 @@ def public_bytes(path, check, cap=2 * MIB, *, binary=False):
                     break
                 data.extend(block)
                 need(len(data) <= cap)
-            need(len(data) == before.st_size and stamp(os.fstat(fd)) == stamp(before) and
-                 stamp(os.stat(path.name, dir_fd=parent, follow_symlinks=False)) == stamp(before))
+            need(
+                len(data) == before.st_size
+                and stamp(os.fstat(fd)) == stamp(before)
+                and stamp(os.stat(path.name, dir_fd=parent, follow_symlinks=False)) == stamp(before)
+            )
             return bytes(data)
         finally:
             os.close(fd)
@@ -212,11 +295,20 @@ def public_bytes(path, check, cap=2 * MIB, *, binary=False):
 
 def verified_sources(repo, argv, obs):
     with obs.stage('ARGUMENTS'):
-        need(len(argv) == 5 and argv[0] in ('--diagnose-held-preflight', '--prepare-held-preflight') and
-             argv[1] == '--source-sha256' and argv[3] == '--test-sha256' and
-             HEX.fullmatch(argv[2]) and HEX.fullmatch(argv[4]))
-        need(sys.flags.isolated and sys.dont_write_bytecode and
-             Path(__file__).absolute() == repo / SELF and repo == REPO)
+        need(
+            len(argv) == 5
+            and argv[0] in ('--diagnose-held-preflight', '--prepare-held-preflight')
+            and argv[1] == '--source-sha256'
+            and argv[3] == '--test-sha256'
+            and HEX.fullmatch(argv[2])
+            and HEX.fullmatch(argv[4])
+        )
+        need(
+            sys.flags.isolated
+            and sys.dont_write_bytecode
+            and Path(__file__).absolute() == repo / SELF
+            and repo == REPO
+        )
     with obs.stage('SELF_PINS'):
         for relative, pin in ((SELF, argv[2]), (TEST, argv[4])):
             need(hashlib.sha256(public_bytes(repo / relative, obs.check)).hexdigest() == pin)
@@ -232,7 +324,11 @@ def verified_sources(repo, argv, obs):
 
 def load_controller(repo, captured):
     name = '_dip_held_preflight_controller'
-    need(not any(n in sys.modules for n in (name, 'stand_composition', '_dip_pinned_stand_composition_bootstrap')))
+    need(
+        not any(
+            n in sys.modules for n in (name, 'stand_composition', '_dip_pinned_stand_composition_bootstrap')
+        )
+    )
     need(hashlib.sha256(captured[CONTROLLER]).hexdigest() == PINS[CONTROLLER])
     spec = importlib.util.spec_from_file_location(name, repo / CONTROLLER)
     module = importlib.util.module_from_spec(spec)
@@ -248,18 +344,29 @@ def load_controller(repo, captured):
 
 def incident_plan(m):
     # Exact incident bindings in the hash-verified controller, not resource discovery.
-    plan = m.Plan({r: m.Binding(c, i) for r, (c, i) in m.RECONCILIATION_ORIGINALS.items()},
-        dict(PINS), m.HELPER_PATH, startup_evidence='DIP-ARTF-502', old_db_reads_reviewed=True,
-        preservation_migration=True, additive_migration_authorized=True,
+    plan = m.Plan(
+        {r: m.Binding(c, i) for r, (c, i) in m.RECONCILIATION_ORIGINALS.items()},
+        dict(PINS),
+        m.HELPER_PATH,
+        startup_evidence='DIP-ARTF-502',
+        old_db_reads_reviewed=True,
+        preservation_migration=True,
+        additive_migration_authorized=True,
         migration_rw_sandbox_authorized=True,
         candidate_api_image=m.RECONCILIATION_CANDIDATES['api'],
         candidate_worker_image=m.RECONCILIATION_CANDIDATES['worker'],
         candidate_web_image=m.RECONCILIATION_CANDIDATES['web'],
         candidate_source_aggregate='29c3ca5bd186d625cc102e2f7e43b4f1e8e168ba3372cabd7840cc21b6676a37',
-        candidate_source_evidence='DIP-ARTF-502', migration_review_evidence='DIP-ARTF-491',
-        web_source_review_evidence='DIP-ARTF-463', align_api_cve_release=True,
-        release_verifier=VERIFIER, release_verifier_test=VERIFIER_TEST,
-        reconcile_stopped_stand=True, held_lock_reconciliation_authorized=True, darwin_host_mnt_helper=True)
+        candidate_source_evidence='DIP-ARTF-502',
+        migration_review_evidence='DIP-ARTF-491',
+        web_source_review_evidence='DIP-ARTF-463',
+        align_api_cve_release=True,
+        release_verifier=VERIFIER,
+        release_verifier_test=VERIFIER_TEST,
+        reconcile_stopped_stand=True,
+        held_lock_reconciliation_authorized=True,
+        darwin_host_mnt_helper=True,
+    )
     plan.validate()
     return plan
 
@@ -281,8 +388,11 @@ def classify_metadata(path, kind, check):
                 result = 'WRONG_TYPE'
             elif before.st_uid != os.geteuid():
                 result = 'WRONG_OWNER'
-            elif (stat.S_IMODE(before.st_mode) != (0o600 if kind == 'hold' else 0o700)
-                  if kind != 'root' else bool(before.st_mode & 0o022)):
+            elif (
+                stat.S_IMODE(before.st_mode) != (0o600 if kind == 'hold' else 0o700)
+                if kind != 'root'
+                else bool(before.st_mode & 0o022)
+            ):
                 result = 'WRONG_MODE'
             elif kind == 'hold' and before.st_nlink != 1:
                 result = 'MULTILINK'
@@ -302,14 +412,25 @@ def classify_metadata(path, kind, check):
 
 def coordination_metadata(repo, obs):
     root = repo / '.local-auth'
-    paths = (root, root / '.trivy-refresh.lock', root / '.trivy-refresh.lock/KEY_ACTIVATION_HOLD.json',
-             root / '.key-preservation-reconcile.lock',
-             root / '.key-preservation-reconcile.lock/KEY_ACTIVATION_HOLD.json')
-    for key, path, kind, parent in zip(PATH_IDS, paths, ('root', 'lock', 'hold', 'lock', 'hold'),
-                                      (None, 'ROOT', 'PRIOR_LOCK', 'ROOT', 'RECONCILE_LOCK')):
+    paths = (
+        root,
+        root / '.trivy-refresh.lock',
+        root / '.trivy-refresh.lock/KEY_ACTIVATION_HOLD.json',
+        root / '.key-preservation-reconcile.lock',
+        root / '.key-preservation-reconcile.lock/KEY_ACTIVATION_HOLD.json',
+    )
+    for key, path, kind, parent in zip(
+        PATH_IDS,
+        paths,
+        ('root', 'lock', 'hold', 'lock', 'hold'),
+        (None, 'ROOT', 'PRIOR_LOCK', 'ROOT', 'RECONCILE_LOCK'),
+    ):
         obs.check()
-        obs.metadata[key] = ('PARENT_NOT_SAFE' if parent and obs.metadata[parent] != 'PRESENT_SAFE'
-                             else classify_metadata(path, kind, obs.check))
+        obs.metadata[key] = (
+            'PARENT_NOT_SAFE'
+            if parent and obs.metadata[parent] != 'PRESENT_SAFE'
+            else classify_metadata(path, kind, obs.check)
+        )
     return paths
 
 
@@ -318,8 +439,10 @@ def verify_executable(check):
         check()
         need(stamp(DOCKER.lstat()) == DOCKER_STAT, 'CLIENT_EXEC_IDENTITY')
         data = public_bytes(DOCKER, check, 128 * MIB, binary=True)
-        need(hashlib.sha256(data).hexdigest() == DOCKER_SHA256 and stamp(DOCKER.lstat()) == DOCKER_STAT,
-             'CLIENT_EXEC_IDENTITY')
+        need(
+            hashlib.sha256(data).hexdigest() == DOCKER_SHA256 and stamp(DOCKER.lstat()) == DOCKER_STAT,
+            'CLIENT_EXEC_IDENTITY',
+        )
         check()
     except FileNotFoundError:
         raise Refused('CLIENT_EXEC_NOT_FOUND') from None
@@ -335,8 +458,15 @@ def verify_executable(check):
 
 def capture(argv, repo, env, until, cap, clock=time.monotonic):
     try:
-        proc = subprocess.Popen(argv, cwd=repo, env=env, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        proc = subprocess.Popen(
+            argv,
+            cwd=repo,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
     except FileNotFoundError:
         raise Refused('CLIENT_EXEC_NOT_FOUND') from None
     except PermissionError:
@@ -395,33 +525,60 @@ class ReadRunner:
         self.observation = obs  # Frozen controller's load-only factory stage interface.
         originals = tuple(b.container for b in plan.bindings.values())
         images = tuple(b.image for b in plan.bindings.values()) + tuple(
-            plan.selected_image(r) for r in plan.replaced_roles)
+            plan.selected_image(r) for r in plan.replaced_roles
+        )
         selected = ('docker', 'compose', '--env-file', str(repo / '.local-auth/stand.env'))
         for relative in FILES:
             selected += ('-f', str(repo / relative))
-        render = (*selected, '--project-name', PROJECT, '--project-directory',
-                  str(repo / 'server/deploy'), 'config', '--format', 'json')
-        self.allowed = {('docker', 'compose', 'version', '--short'): 4096,
+        render = (
+            *selected,
+            '--project-name',
+            PROJECT,
+            '--project-directory',
+            str(repo / 'server/deploy'),
+            'config',
+            '--format',
+            'json',
+        )
+        self.allowed = {
+            ('docker', 'compose', 'version', '--short'): 4096,
             ('docker', 'inspect', '--type', 'container', *originals): 2 * MIB,
-            ('docker', 'inspect', '--type', 'container', '--format', m.RETAINED_FORMAT,
-             m.RETAINED_CREATED_ID): 65536, render: 2 * MIB,
-            **{('docker', 'image', 'inspect', image): 2 * MIB for image in images}}
+            (
+                'docker',
+                'inspect',
+                '--type',
+                'container',
+                '--format',
+                m.RETAINED_FORMAT,
+                m.RETAINED_CREATED_ID,
+            ): 65536,
+            render: 2 * MIB,
+            **{('docker', 'image', 'inspect', image): 2 * MIB for image in images},
+        }
         need(len(self.allowed) == 12)
         self.used = set()
 
     def __call__(self, args, timeout=15, cap=2 * MIB, input_data=None):
         self.obs.check()
         args = tuple(args)
-        need(args in self.allowed and args not in self.used and len(self.used) < 12 and input_data is None,
-             'COMMAND_REFUSED')
+        need(
+            args in self.allowed and args not in self.used and len(self.used) < 12 and input_data is None,
+            'COMMAND_REFUSED',
+        )
         need(self.env.get('DOCKER_HOST') == SOCKET and self.env.get('DOCKER_CONTEXT') == '')
-        need(type(cap) is int and 0 < cap <= self.allowed[args] and type(timeout) in (int, float) and
-             math.isfinite(timeout) and timeout > 0)
+        need(
+            type(cap) is int
+            and 0 < cap <= self.allowed[args]
+            and type(timeout) in (int, float)
+            and math.isfinite(timeout)
+            and timeout > 0
+        )
         self.used.add(args)  # Consume before launch; no failure retry.
         verify_executable(self.obs.check)
         until = min(self.deadline, self.obs.clock() + min(15, timeout))
-        data = capture((str(DOCKER), '--host', SOCKET, *args[1:]), self.repo, self.env, until, cap,
-                       clock=self.obs.clock)
+        data = capture(
+            (str(DOCKER), '--host', SOCKET, *args[1:]), self.repo, self.env, until, cap, clock=self.obs.clock
+        )
         self.obs.check()
         need(type(data) is bytes and len(data) <= cap, 'OUTPUT_CAP')
         return data
@@ -429,6 +586,7 @@ class ReadRunner:
 
 class HeldMetadataGuard:
     """Exact existing pairs; no file contents, listing, writes or lock capability."""
+
     def __init__(self, m, paths):
         self.m, self.paths, self.changed = m, paths, False
         self.baseline = self.snapshot()
@@ -454,24 +612,52 @@ class HeldMetadataGuard:
 
 def preparation_observer(m, bootstrap, guard):
     """Actual production150s observer, narrowed to this preparation's stages."""
-    allowed = CAPTURE_STAGES | frozenset(('PREFLIGHT', 'PRIVATE_DIRECTORY', 'RELEASE_VERIFY',
-        'MODEL_RESTRICTIONS', 'IMAGE_SUBSTITUTION', 'COMPILED_WRITE', 'ALIGNMENT_WRITE',
-        'PRIVATE_DIRECTORY_FSYNC', 'COMPILED_METADATA', 'COMPILED_QUIET', 'COMPILED_RENDER',
-        'COMPILED_EQUAL', 'AUTH_INPUT', 'NETWORKS', 'VOLUMES', 'HOST_CAPACITY', 'ENGINE_MEMORY',
-        'HELPER_UID_ACCESS', 'WRITER_FENCE', 'STABILITY', 'SOURCE_FINAL', 'SECRET_FINAL',
-        'SELECTOR_FINAL', 'API_SOCKET_GUARD', 'FIRST_RELEASE_RECHECK', 'COMPLETE',
-        'SOURCE_GATE_LOAD', 'CONTROLLER_ENTRY',
-        *('MODEL_' + r for r in ('API', 'WORKER', 'WEB', 'EGRESS', 'LLM_EGRESS'))))
+    allowed = CAPTURE_STAGES | frozenset(
+        (
+            'PREFLIGHT',
+            'PRIVATE_DIRECTORY',
+            'RELEASE_VERIFY',
+            'MODEL_RESTRICTIONS',
+            'IMAGE_SUBSTITUTION',
+            'COMPILED_WRITE',
+            'ALIGNMENT_WRITE',
+            'PRIVATE_DIRECTORY_FSYNC',
+            'COMPILED_METADATA',
+            'COMPILED_QUIET',
+            'COMPILED_RENDER',
+            'COMPILED_EQUAL',
+            'AUTH_INPUT',
+            'NETWORKS',
+            'VOLUMES',
+            'HOST_CAPACITY',
+            'ENGINE_MEMORY',
+            'HELPER_UID_ACCESS',
+            'WRITER_FENCE',
+            'STABILITY',
+            'SOURCE_FINAL',
+            'SECRET_FINAL',
+            'SELECTOR_FINAL',
+            'API_SOCKET_GUARD',
+            'FIRST_RELEASE_RECHECK',
+            'COMPLETE',
+            'SOURCE_GATE_LOAD',
+            'CONTROLLER_ENTRY',
+            *('MODEL_' + r for r in ('API', 'WORKER', 'WEB', 'EGRESS', 'LLM_EGRESS')),
+        )
+    )
+
     def callback(gate, event):
         need(gate in allowed or gate in m.PREDICATE_IDS)
         if gate in m.STAGE_IDS:
             guard()
+
     class HeldPreparationObservation(m.PreparationObservation):
         def fail(self, gate, exc):
             if self.first is None and type(exc) is Refused and self.clock() < self.deadline:
                 self.first = (self.stack[-1] if self.stack else gate, exc.category)
             else:
                 super().fail(gate, exc)
+
     observer = HeldPreparationObservation(clock=bootstrap.clock, callback=callback)
     observer.deadline = bootstrap.deadline  # Includes source/bootstrap time, never renew.
     return observer
@@ -483,13 +669,21 @@ class PrepareRunner(ReadRunner):
     Record the pinned instance's _command result, _guard success and _result success;
     do not duplicate its sandbox/trust predicates or permit arbitrary create argv.
     """
+
     def __init__(self, repo, env, m, plan, obs, guard):
         super().__init__(repo, env, m, plan, obs)
         self.m, self.plan, self.guard = m, plan, guard
         self.controller = self.gate = self.actor = None
         self.intent = self.actor_id = self.checked_state = None
         self.actor_result = False
-        self.counts, self.calls, self.create_used, self.start_used, self.rm_used, self.stop_used = {}, 0, False, False, False, False
+        self.counts, self.calls, self.create_used, self.start_used, self.rm_used, self.stop_used = (
+            {},
+            0,
+            False,
+            False,
+            False,
+            False,
+        )
         self.scratch = self.scratch_identity = None
         self.intent_recorded = self.created_recorded = self.retained_recorded = False
         self.actor_attempted = self.mutation_attempted = False
@@ -498,38 +692,59 @@ class PrepareRunner(ReadRunner):
     def bind_gate(self, gate):
         need(self.gate is None and isinstance(gate, self.m.PinnedReleaseGate))
         self.gate, self.actor = gate, gate._gate
-        original_command, original_guard, original_result = self.actor._command, self.actor._guard, self.actor._result
+        original_command, original_guard, original_result = (
+            self.actor._command,
+            self.actor._guard,
+            self.actor._result,
+        )
+
         def command(request, captured):
             need(self.intent is None)
             result = original_command(request, captured)
             need(type(result) is tuple and result[:2] == ('docker', 'create'))
             self.intent = result
             return result
+
         def checked(info, state=None):
             result = original_guard(info, state)
             self.checked_state = (self.actor.id, info['state']['Status'])
             return result
+
         def authenticated(raw, captured):
             result = original_result(raw, captured)
             self.actor_result = True
             return result
+
         self.actor._command, self.actor._guard, self.actor._result = command, checked, authenticated
 
     def bind_scratch(self):
         c = self.controller
-        need(c is not None and self.scratch is None and c.backup is not None and
-             c.backup.parent == c.root and re.fullmatch(r'key-preservation-[a-z0-9_]{8}', c.backup.name) and
-             c.compiled == c.backup / 'compiled.json')
+        need(
+            c is not None
+            and self.scratch is None
+            and c.backup is not None
+            and c.backup.parent == c.root
+            and re.fullmatch(r'key-preservation-[a-z0-9_]{8}', c.backup.name)
+            and c.compiled == c.backup / 'compiled.json'
+        )
         meta = self.m.path_metadata(c.backup, directory=True)
         need(stat.S_IMODE(meta[2]) == 0o700)
         self.scratch, self.scratch_identity = c.backup, meta[:4]
         self.mutation_attempted = True
 
     def private_record(self, filename, value):
-        need(filename in ('release-verifier-intent.json', 'release-verifier-created.json',
-                          'release-verifier-retained.json'))
-        need(self.scratch is not None and self.m.path_metadata(self.scratch, directory=True)[:4] ==
-             self.scratch_identity)
+        need(
+            filename
+            in (
+                'release-verifier-intent.json',
+                'release-verifier-created.json',
+                'release-verifier-retained.json',
+            )
+        )
+        need(
+            self.scratch is not None
+            and self.m.path_metadata(self.scratch, directory=True)[:4] == self.scratch_identity
+        )
         need(self.obs.clock() < self.deadline)
         self.m.private_write(self.scratch / filename, self.m.encoded(value))
         self.m.sync_directory(self.scratch)
@@ -539,44 +754,87 @@ class PrepareRunner(ReadRunner):
         retained = None if self.gate is None else self.gate.retained
         if retained is None:
             return
-        need(type(retained) is dict and set(retained) == {'name', 'id'} and
-             retained['name'] == self.actor.name and
-             (retained['id'] is None or type(retained['id']) is str and HEX.fullmatch(retained['id'])))
+        need(
+            type(retained) is dict
+            and set(retained) == {'name', 'id'}
+            and retained['name'] == self.actor.name
+            and (retained['id'] is None or type(retained['id']) is str and HEX.fullmatch(retained['id']))
+        )
         self.private_record('release-verifier-retained.json', retained)
         self.retained_recorded = True
 
     def suffix_read(self, args):
         c = self.controller
         need(c is not None, 'COMMAND_REFUSED')
-        original = ('docker', 'inspect', '--type', 'container', *(b.container for b in self.plan.bindings.values()))
-        retained = ('docker', 'inspect', '--type', 'container', '--format', self.m.RETAINED_FORMAT,
-                    self.m.RETAINED_CREATED_ID)
+        original = (
+            'docker',
+            'inspect',
+            '--type',
+            'container',
+            *(b.container for b in self.plan.bindings.values()),
+        )
+        retained = (
+            'docker',
+            'inspect',
+            '--type',
+            'container',
+            '--format',
+            self.m.RETAINED_FORMAT,
+            self.m.RETAINED_CREATED_ID,
+        )
         if args in self.allowed:
             limit = 2 if args in (original, retained) else 1
             return self.allowed[args], limit
         if self.scratch is not None:
-            base = ('docker', 'compose', '--project-name', PROJECT, '--project-directory',
-                    str(self.repo / 'server/deploy'), '--env-file', '/dev/null', '-f', str(c.compiled))
+            base = (
+                'docker',
+                'compose',
+                '--project-name',
+                PROJECT,
+                '--project-directory',
+                str(self.repo / 'server/deploy'),
+                '--env-file',
+                '/dev/null',
+                '-f',
+                str(c.compiled),
+            )
             if args in ((*base, 'config', '--quiet'), (*base, 'config', '--format', 'json')):
                 return 2 * MIB, 1
         if args == ('docker', 'volume', 'inspect', *self.m.VOLUMES.values()):
             return 2 * MIB, 2
-        ids = tuple(sorted({v['NetworkID'] for r in c.old.values()
-                            for v in r.get('NetworkSettings', {}).get('Networks', {}).values()}))
+        ids = tuple(
+            sorted(
+                {
+                    v['NetworkID']
+                    for r in c.old.values()
+                    for v in r.get('NetworkSettings', {}).get('Networks', {}).values()
+                }
+            )
+        )
         need(len(ids) <= 32 and all(type(i) is str and HEX.fullmatch(i) for i in ids), 'COMMAND_REFUSED')
         # Authoritative resources() preserves insertion order of initial network inspect.
-        if ids and args in (('docker', 'network', 'inspect', *ids),
-                            ('docker', 'network', 'inspect', *c.networks)):
+        if ids and args in (
+            ('docker', 'network', 'inspect', *ids),
+            ('docker', 'network', 'inspect', *c.networks),
+        ):
             return 2 * MIB, 3
-        if args in (('docker', 'info', '--format', '{{json .MemTotal}}'),
-                    ('docker', 'info', '--format', '{{json .ID}}')):
+        if args in (
+            ('docker', 'info', '--format', '{{json .MemTotal}}'),
+            ('docker', 'info', '--format', '{{json .ID}}'),
+        ):
             return 4096, 1
         if args == ('docker', 'ps', '-a', '--no-trunc', '--format', '{{.ID}}'):
             return MIB, 1
-        fmt = ('{"id":{{json .Id}},"running":{{json .State.Running}},'
-               '"mounts":{{json .Mounts}}}')
-        if self.writer_ids and args == ('docker', 'inspect', '--type', 'container', '--format', fmt,
-                                        *self.writer_ids):
+        fmt = '{"id":{{json .Id}},"running":{{json .State.Running}},"mounts":{{json .Mounts}}}'
+        if self.writer_ids and args == (
+            'docker',
+            'inspect',
+            '--type',
+            'container',
+            '--format',
+            fmt,
+            *self.writer_ids,
+        ):
             return 2 * MIB, 1
         raise Refused('COMMAND_REFUSED')
 
@@ -605,8 +863,10 @@ class PrepareRunner(ReadRunner):
             self.start_used = True
             return 16384, 1, 'start'
         if args == ('docker', 'rm', self.actor_id):
-            need(not self.rm_used and self.actor_result and self.checked_state == (self.actor_id, 'exited'),
-                 'COMMAND_REFUSED')
+            need(
+                not self.rm_used and self.actor_result and self.checked_state == (self.actor_id, 'exited'),
+                'COMMAND_REFUSED',
+            )
             self.rm_used = True
             return 16384, 1, 'remove'
         if args == ('docker', 'stop', '--time', '1', self.actor_id):
@@ -625,11 +885,20 @@ class PrepareRunner(ReadRunner):
 
     def _execute(self, args, timeout=15, cap=2 * MIB, input_data=None):
         args = tuple(args)
-        cleanup = (self.obs.first is not None and self.actor is not None and self.actor._failed and
-                   self.actor_id is not None and self.actor.id == self.actor_id and
-                   (args == ('docker', 'stop', '--time', '1', self.actor_id) or
-                    args[:4] == ('docker', 'container', 'inspect', '--format') and
-                    len(args) == 6 and args[-1] == self.actor_id))
+        cleanup = (
+            self.obs.first is not None
+            and self.actor is not None
+            and self.actor._failed
+            and self.actor_id is not None
+            and self.actor.id == self.actor_id
+            and (
+                args == ('docker', 'stop', '--time', '1', self.actor_id)
+                or args[:4] == ('docker', 'container', 'inspect', '--format')
+                and len(args) == 6
+                and args[-1] == self.actor_id
+            )
+        )
+
         def check():
             if cleanup:
                 # Only the pinned gate's existing guarded inspect/stop failure path;
@@ -637,21 +906,33 @@ class PrepareRunner(ReadRunner):
                 need(self.obs.clock() < self.deadline, 'CLIENT_TIMEOUT')
             else:
                 self.obs.check()
+
         check()
         self.guard()
-        need(input_data is None and self.calls < 40 and self.env.get('DOCKER_HOST') == SOCKET and
-             self.env.get('DOCKER_CONTEXT') == '', 'COMMAND_REFUSED')
+        need(
+            input_data is None
+            and self.calls < 40
+            and self.env.get('DOCKER_HOST') == SOCKET
+            and self.env.get('DOCKER_CONTEXT') == '',
+            'COMMAND_REFUSED',
+        )
         actor = self.actor_command(args)
         ceiling, limit, kind = actor if actor is not None else (*self.suffix_read(args), 'read')
-        need(type(cap) is int and 0 < cap <= ceiling and type(timeout) in (int, float) and
-             math.isfinite(timeout) and timeout > 0)
+        need(
+            type(cap) is int
+            and 0 < cap <= ceiling
+            and type(timeout) in (int, float)
+            and math.isfinite(timeout)
+            and timeout > 0
+        )
         used = self.counts.get(args, 0)
         need(used < limit, 'COMMAND_REFUSED')
         self.counts[args], self.calls = used + 1, self.calls + 1
         verify_executable(check)
         until = min(self.deadline, self.obs.clock() + min(timeout, 90 if kind == 'start' else 15))
-        data = capture((str(DOCKER), '--host', SOCKET, *args[1:]), self.repo, self.env, until, cap,
-                       clock=self.obs.clock)
+        data = capture(
+            (str(DOCKER), '--host', SOCKET, *args[1:]), self.repo, self.env, until, cap, clock=self.obs.clock
+        )
         need(type(data) is bytes and len(data) <= cap, 'OUTPUT_CAP')
         if kind == 'create':
             identity = data.strip().decode('ascii')
@@ -684,6 +965,7 @@ def prepare_held(repo, env, captured, bootstrap):
     controller = None
     # Extend only the observation callback to bind the authoritative fresh scratch.
     callback = observer.callback
+
     def stages(gate, event):
         callback(gate, event)
         if gate == 'PRIVATE_DIRECTORY' and event == 'ENTER':
@@ -691,17 +973,29 @@ def prepare_held(repo, env, captured, bootstrap):
             runner.mutation_attempted = True  # mkdir can partly succeed before failure.
         if gate == 'PRIVATE_DIRECTORY' and event == 'PASS':
             runner.bind_scratch()
+
     observer.callback = stages
     ok = False
     try:
         with m.observed_stage(observer, 'SOURCE_GATE_LOAD'):
-            gate = m.load_release_gate(repo, plan, runner, deadline=observer.deadline, attempt_id=uuid.uuid4().hex)
+            gate = m.load_release_gate(
+                repo, plan, runner, deadline=observer.deadline, attempt_id=uuid.uuid4().hex
+            )
             runner.bind_gate(gate)
         with m.observed_stage(observer, 'CONTROLLER_ENTRY'):
-            controller = m.Controller(repo, plan, runner, env=env, release_gate=gate,
-                                      release_attempt_id=runner.actor.attempt_id, observation=observer)
-            controller.prior_hold_metadata = (m.path_metadata(paths[1], directory=True),
-                                               m.path_metadata(paths[2], secret=True))
+            controller = m.Controller(
+                repo,
+                plan,
+                runner,
+                env=env,
+                release_gate=gate,
+                release_attempt_id=runner.actor.attempt_id,
+                observation=observer,
+            )
+            controller.prior_hold_metadata = (
+                m.path_metadata(paths[1], directory=True),
+                m.path_metadata(paths[2], secret=True),
+            )
             runner.controller = controller
         with m.observed_stage(observer, 'PREFLIGHT'):
             controller.preflight()  # Full authoritative suffix, including compiled writes/fsync.
@@ -709,10 +1003,15 @@ def prepare_held(repo, env, captured, bootstrap):
             controller.recheck_release()
         with m.observed_stage(observer, 'COMPLETE'):
             guard()
-            need(not controller.touched and controller.lock_capability is None and
-                 controller.reconciliation_capability is None and controller.helper_id is None and
-                 not controller.migration_planned and not controller.replacement_attempted and
-                 gate.retained is None)
+            need(
+                not controller.touched
+                and controller.lock_capability is None
+                and controller.reconciliation_capability is None
+                and controller.helper_id is None
+                and not controller.migration_planned
+                and not controller.replacement_attempted
+                and gate.retained is None
+            )
         ok = True
     except BaseException as exc:
         observer.fail('CONTROLLER_ENTRY', exc)
@@ -730,15 +1029,30 @@ def prepare_held(repo, env, captured, bootstrap):
     point, category = observer.first or ('COMPLETE', 'NONE')
     need(point in m.STAGE_IDS | m.PREDICATE_IDS and category in CATEGORIES | m.STAGE_CATEGORIES)
     retained = runner.gate is not None and runner.gate.retained is not None
-    receipt = dict(code='HELD_PREPARATION_PASS' if ok else 'REFUSED', ok=ok,
-        checkpoint=point, category=category, preparationOnly=True, readOnly=False,
-        capturePrefixOnly=False, fullQualification='NOT_CLAIMED', coordinationMetadata=bootstrap.metadata,
-        heldMetadataUnchanged=not guard.changed, coordinationAdopted=False,
-        releaseActorAttempted=runner.actor_attempted, mutationAttempted=runner.mutation_attempted,
-        retainedActorPossible=retained, retainedIdentityRecorded=runner.retained_recorded,
-        actorIntentRecorded=runner.intent_recorded, actorCreatedRecorded=runner.created_recorded,
-        privateValuesExported=False, standServicesRecreated=False, migrationApplied=False,
-        providerCalled=False, manualReconciliationRequired=True)
+    receipt = dict(
+        code='HELD_PREPARATION_PASS' if ok else 'REFUSED',
+        ok=ok,
+        checkpoint=point,
+        category=category,
+        preparationOnly=True,
+        readOnly=False,
+        capturePrefixOnly=False,
+        fullQualification='NOT_CLAIMED',
+        coordinationMetadata=bootstrap.metadata,
+        heldMetadataUnchanged=not guard.changed,
+        coordinationAdopted=False,
+        releaseActorAttempted=runner.actor_attempted,
+        mutationAttempted=runner.mutation_attempted,
+        retainedActorPossible=retained,
+        retainedIdentityRecorded=runner.retained_recorded,
+        actorIntentRecorded=runner.intent_recorded,
+        actorCreatedRecorded=runner.created_recorded,
+        privateValuesExported=False,
+        standServicesRecreated=False,
+        migrationApplied=False,
+        providerCalled=False,
+        manualReconciliationRequired=True,
+    )
     return receipt, 0 if ok else 1  # No coordination/operate/activate/migration continuation.
 
 
@@ -761,15 +1075,22 @@ def diagnose(repo, env, captured, obs):
         attempt = uuid.uuid4().hex  # Memory only; never a resource creation request.
         gate = m.load_release_gate(repo, plan, runner, deadline=obs.deadline, attempt_id=attempt)
     with obs.stage('CONTROLLER_ENTRY'):
-        controller = m.Controller(repo, plan, runner, env=env, release_gate=gate,
-                                  release_attempt_id=attempt, observation=obs)
+        controller = m.Controller(
+            repo, plan, runner, env=env, release_gate=gate, release_attempt_id=attempt, observation=obs
+        )
         controller.prior_hold_metadata = prior  # Actual observations, NOT lock ownership.
     controller.capture_preflight_model()
     with obs.stage('PREFIX_RETURN'):
-        need(controller.backup is None and controller.compiled is None and not controller.touched and
-             controller.lock_capability is None and controller.reconciliation_capability is None and
-             not controller.release_verification_attempted and controller.release_seal is None and
-             gate.retained is None)
+        need(
+            controller.backup is None
+            and controller.compiled is None
+            and not controller.touched
+            and controller.lock_capability is None
+            and controller.reconciliation_capability is None
+            and not controller.release_verification_attempted
+            and controller.release_seal is None
+            and gate.retained is None
+        )
     return  # Explicit boundary: never call preflight(), coordination(), verify() or lifecycle.
 
 
@@ -786,8 +1107,14 @@ def run(argv, repo=REPO, env=None):
         obs.fail('CONTROLLER_ENTRY', exc)
         receipt = obs.receipt(False)
         if preparation:
-            receipt.update(preparationOnly=True, readOnly=False, capturePrefixOnly=False,
-                           standServicesRecreated=False, migrationApplied=False, providerCalled=False)
+            receipt.update(
+                preparationOnly=True,
+                readOnly=False,
+                capturePrefixOnly=False,
+                standServicesRecreated=False,
+                migrationApplied=False,
+                providerCalled=False,
+            )
         return receipt, 1
 
 
@@ -799,13 +1126,16 @@ def main():
             os.dup2(sink.fileno(), 1)
             os.dup2(sink.fileno(), 2)
             receipt, code = run(sys.argv[1:])
-        data = json.dumps(receipt, sort_keys=True, separators=(',', ':'), ensure_ascii=True,
-                          allow_nan=False).encode('ascii')
+        data = json.dumps(
+            receipt, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False
+        ).encode('ascii')
         need(len(data) <= 4096)
         os.write(out, data + b'\n')
         return code
     except BaseException:
-        os.write(out, b'{"category":"UNEXPECTED","checkpoint":"CONTROLLER_ENTRY","code":"REFUSED","ok":false}\n')
+        os.write(
+            out, b'{"category":"UNEXPECTED","checkpoint":"CONTROLLER_ENTRY","code":"REFUSED","ok":false}\n'
+        )
         return 1
     finally:
         os.close(out)

@@ -2,7 +2,8 @@ import '@testing-library/jest-dom/vitest';
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider, useLocation, useNavigate } from 'react-router-dom';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SITE_AGREEMENT_STORAGE_KEY, SITE_AGREEMENT_VERSION } from '@/app/agreement/acceptance';
 import { AppProviders } from '@/app/providers/AppProviders';
@@ -81,6 +82,7 @@ function deferred<T>() {
   const promise = new Promise<T>((done) => {
     resolve = done;
   });
+
   return { promise, resolve };
 }
 
@@ -213,6 +215,36 @@ it('rejects stale and concurrent saves and never writes a grant from a stale PUT
   expect(fetchMock.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'PUT', 'GET']);
 });
 
+it('does not send an account edit when the baseline read fails or belongs to a different owner', async () => {
+  fetchMock.mockResolvedValueOnce(json(saved)).mockResolvedValueOnce(json({ ...saved, subject: 'owner-b' }));
+  stop = startReportPreferencesSync();
+  await ready();
+  const baseline = readReportPreferences();
+  expect(await persistReportPreferences(off, scanSession(), baseline)).toBe(false);
+  expect(readReportPreferencesSyncStatus()).toBe('error');
+  expect(readReportPreferences()).toEqual(defaults);
+  expect(fetchMock.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET']);
+});
+
+it('does not write after a session change during a delayed baseline check for the same owner', async () => {
+  const pending = deferred<Response>();
+  fetchMock
+    .mockResolvedValueOnce(json(saved))
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(json(absent));
+  stop = startReportPreferencesSync();
+  await ready();
+  const write = persistReportPreferences(off, scanSession(), readReportPreferences());
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  login(owner, true);
+  expect(fetchMock.mock.calls[1][1].signal?.aborted).toBe(true);
+  pending.resolve(json(saved));
+  expect(await write).toBe(false);
+  await ready();
+  expect(readReportPreferences()).toEqual(defaults);
+  expect(fetchMock.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET', 'GET']);
+});
+
 it.each([
   ['OpenAI', { openAiSummaryConsent: openAiGrant }, openAiGrant, moduleApiGrant],
   ['ModuleAPI', { moduleApiSummaryConsent: moduleApiGrant }, moduleApiGrant, openAiGrant],
@@ -306,6 +338,7 @@ it('never applies an in-memory paid grant if device storage fails after PUT', as
 function RoutesProbe() {
   const navigate = useNavigate();
   const preferences = useReportPreferences();
+
   return (
     <>
       <output>{preferences.language}</output>
@@ -325,14 +358,17 @@ function RoutesProbe() {
   );
 }
 
+function renderApp(children: ReactNode) {
+  const router = createMemoryRouter([{ path: '*', element: <AppProviders>{children}</AppProviders> }], {
+    initialEntries: [window.location.pathname],
+  });
+  render(<RouterProvider router={router} />);
+}
+
 it('bootstraps account/report reads only for a confirmed owner, without a mount mutation', async () => {
   window.history.replaceState(null, '', '/demo/scans/note');
   fetchMock.mockResolvedValueOnce(json(saved));
-  render(
-    <AppProviders>
-      <RoutesProbe />
-    </AppProviders>,
-  );
+  renderApp(<RoutesProbe />);
   expect(fetchMock).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'New' }));
   expect(fetchMock).not.toHaveBeenCalled();
@@ -380,8 +416,14 @@ const summaryContext: SummaryContext = {
 
 function RoutedSummaryPanel({ client }: { client: SummaryClient }) {
   const location = useLocation();
+
   return (
-    <ScanSummaryPanel client={client} status={status} transport={{} as ScanTransport} reportLocation={location} />
+    <ScanSummaryPanel
+      client={client}
+      status={status}
+      transport={{} as ScanTransport}
+      reportLocation={location}
+    />
   );
 }
 
@@ -391,11 +433,7 @@ it('never starts summary automation when the production preferences read fails',
   fetchMock.mockResolvedValueOnce(json({}, 503));
   const summary = vi.fn<SummaryClient['summary']>();
   const client: SummaryClient = { current: () => true, context: async () => summaryContext, summary };
-  render(
-    <AppProviders>
-      <RoutedSummaryPanel client={client} />
-    </AppProviders>,
-  );
+  renderApp(<RoutedSummaryPanel client={client} />);
   await waitFor(() => expect(readReportPreferencesSyncStatus()).toBe('error'));
   const optIn = screen.getByRole('button', { name: 'Включить авторазбор' });
   expect(optIn).toBeDisabled();
@@ -418,11 +456,11 @@ it.each([false, true])(
       summary,
     };
     fetchMock.mockReturnValueOnce(get.promise).mockReturnValueOnce(put.promise);
-    render(
-      <AppProviders>
+    renderApp(
+      <>
         <button type="button">Outside summary</button>
         <RoutedSummaryPanel client={client} />
-      </AppProviders>,
+      </>,
     );
     const user = userEvent.setup();
     const optInButton = { name: 'Включить авторазбор' };
@@ -435,6 +473,7 @@ it.each([false, true])(
     const optIn = await waitFor(() => {
       const button = screen.getByRole('button', optInButton);
       expect(button).toBeEnabled();
+
       return button;
     });
     optIn.focus();
@@ -445,10 +484,12 @@ it.each([false, true])(
     expect(summary).not.toHaveBeenCalled();
 
     const outside = screen.getByRole('button', { name: 'Outside summary' });
+
     if (moved) {
       outside.focus();
       expect(outside).toHaveFocus();
     }
+
     await act(async () => put.resolve(json(saved)));
     expect(readReportPreferences()).toEqual({ ...granted, revision, authorized: true });
     const cancelLookup = await screen.findByRole('button', { name: 'Отменить поиск' });

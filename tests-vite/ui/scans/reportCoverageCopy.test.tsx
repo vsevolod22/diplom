@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { LiveScanContext, type LiveContext } from '@/features/scans/liveScanContext';
@@ -16,7 +17,6 @@ vi.mock('@/features/report-chat', () => ({ ScanChatWidget: () => null }));
 
 const scanId = compareDemoIds.a;
 const copyName = 'Скопировать охват проверки';
-const manualName = 'Текст для ручного копирования';
 const copySelector = '[data-report-coverage-copy] button';
 const clients: QueryClient[] = [];
 
@@ -40,11 +40,13 @@ function mount(demo: boolean, id: string = scanId) {
       </LiveScanContext.Provider>
     </QueryClientProvider>,
   );
+
   return { client, get, key, session };
 }
 
 async function openCoverage(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('tab', { name: 'Что проверено' }));
+
   return screen.findByRole('button', { name: copyName });
 }
 
@@ -71,7 +73,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  for (const client of clients.splice(0)) client.clear();
+  for (const client of clients.splice(0)) {
+    client.clear();
+  }
   transitionScanSession(null, new QueryClient(), true);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -122,44 +126,51 @@ it('does not offer copying a terminal demo with no pinned digest', async () => {
   expect(document.querySelector(copySelector)).toBeNull();
 });
 
-it('unmounts the manual fallback on collapse and when leaving the force-mounted tab', async () => {
+it('reports a refused copy with a toast and no manual text, and clears it on collapse or tab change', async () => {
   const user = userEvent.setup();
   const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('Denied'));
+  const notify = vi.spyOn(toast, 'error');
   mount(true);
   const button = await openCoverage(user);
   await user.click(button);
-  const manual = await screen.findByRole('textbox', { name: manualName });
-  expect(manual).toHaveAttribute('readonly');
-  expect(manual).toHaveValue(writeText.mock.calls[0][0]);
+  expect(writeText).toHaveBeenCalledOnce();
+  await waitFor(() =>
+    expect(notify).toHaveBeenCalledWith('Не удалось скопировать: браузер запретил доступ к буферу обмена.', {
+      closeButton: true,
+    }),
+  );
+  expect(screen.queryByText(/ручного копирования|Ctrl\+C|⌘\+C|вручную/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/ручного копирования|Ctrl\+C|⌘\+C|вручную/)).not.toBeInTheDocument();
 
   const summary = screen.getByText('Исходы и ограничения проверок', { selector: 'summary' });
   await user.click(summary);
   await waitFor(() => expect(document.querySelector(copySelector)).toBeNull());
-  expect(manual).not.toBeInTheDocument();
   await user.click(summary);
   await user.click(await screen.findByRole('button', { name: copyName }));
-  const secondManual = await screen.findByRole('textbox', { name: manualName });
+  await waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
   await user.click(screen.getByRole('tab', { name: 'Находки и исправления' }));
   expect(summary.closest('[hidden]')).not.toBeNull();
   expect(document.querySelector(copySelector)).toBeNull();
-  expect(secondManual).not.toBeInTheDocument();
+  expect(screen.queryByText(/ручного копирования|Ctrl\+C|⌘\+C|вручную/)).not.toBeInTheDocument();
   await openCoverage(user);
-  expect(screen.queryByRole('textbox', { name: manualName })).not.toBeInTheDocument();
+  expect(screen.queryByText(/ручного копирования|Ctrl\+C|⌘\+C|вручную/)).not.toBeInTheDocument();
 });
 
-it('removes previously offered manual text when the query loses confirmation', async () => {
+it('removes copy feedback when the query loses confirmation', async () => {
   const user = userEvent.setup();
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('Denied'));
+  const notify = vi.spyOn(toast, 'error');
   const { client, key } = mount(false);
-  await user.click(await openCoverage(user));
-  const manual = await screen.findByRole('textbox', { name: manualName });
+  const button = await openCoverage(user);
+  await user.click(button);
+  await waitFor(() => expect(notify).toHaveBeenCalled());
   const summary = screen.getByText('Исходы и ограничения проверок', { selector: 'summary' });
-  manual.focus();
+  expect(document.querySelector(copySelector)).toBe(button);
   await act(async () => {
     await client.invalidateQueries({ queryKey: key, refetchType: 'none' });
   });
-  expect(manual).not.toBeInTheDocument();
   expect(document.querySelector(copySelector)).toBeNull();
+  expect(screen.queryByText(/ручного копирования|Ctrl\+C|⌘\+C|вручную/)).not.toBeInTheDocument();
   expect(summary).toHaveFocus();
 });
 
@@ -171,9 +182,12 @@ it.each(['query invalidation', 'same-owner new generation'] as const)(
     const { client, get, key, session } = mount(false);
     const button = await openCoverage(user);
     act(() => {
-      if (change === 'query invalidation')
+      if (change === 'query invalidation') {
         void client.invalidateQueries({ queryKey: key, refetchType: 'none' });
-      else transitionScanSession(session.subject, client, true);
+      } else {
+        transitionScanSession(session.subject, client, true);
+      }
+
       expect(button).toBeInTheDocument();
       fireEvent.click(button);
     });
@@ -206,7 +220,7 @@ it.each(['resolved', 'rejected'] as const)(
       finish();
     });
     expect(screen.queryByText('Текст скопирован.')).not.toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: manualName })).not.toBeInTheDocument();
+    expect(screen.queryByText(/ручного копирования|Ctrl\+C|⌘\+C|вручную/)).not.toBeInTheDocument();
     expect(await screen.findByRole('button', { name: copyName })).not.toHaveAttribute('aria-disabled');
     expect(get).toHaveBeenCalledOnce();
   },

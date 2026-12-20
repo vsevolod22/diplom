@@ -44,11 +44,13 @@ function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'verify-release-evidence-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, `${canary} evidence.json`);
+
   return {
     dir,
     path,
     write(bytes) {
       writeFileSync(path, bytes);
+
       return path;
     },
   };
