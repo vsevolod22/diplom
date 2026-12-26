@@ -106,6 +106,37 @@ it('does not publish the prepared context after the saved report changes', () =>
   expect(publish).not.toHaveBeenCalled();
 });
 
+it('preserves the history conflict without publishing when the revision changes before write', async () => {
+  const { historyConflict } = await import(
+    /* @vite-ignore */ '../../../server/api/src/llm/' + 'history-contract.ts'
+  );
+  const { result, store } = prepareContext();
+  const currentRevision = history.revision + 1;
+  store.guardHead.mockImplementationOnce((_owner, _id, _epoch, revision, publish) => {
+    if (revision !== currentRevision) {
+      historyConflict();
+    }
+
+    publish();
+  });
+  const publish = vi.fn();
+  const write = vi.fn(() => result.write(publish));
+  expect(write).toThrow(
+    expect.objectContaining({ status: 409, response: { errorCode: 'LLM_HISTORY_CONFLICT' } }),
+  );
+  expect(store.guardHead).toHaveBeenCalledTimes(1);
+  expect(store.guardHead).toHaveBeenCalledWith(
+    'alice',
+    binding.scanId,
+    epoch,
+    history.revision,
+    publish,
+    undefined,
+  );
+  expect(write.mock.results[0].value).toBe(store.guardHead.mock.results[0].value);
+  expect(publish).not.toHaveBeenCalled();
+});
+
 it('accepts the actual HistoryService.context public wire via the real cookie client: Dots/Atlas/no-training, complete counts and saved coverage', async () => {
   const wire = backendContext();
   const fetcher = vi.fn(async () => json(wire));
@@ -127,6 +158,17 @@ it('accepts the actual HistoryService.context public wire via the real cookie cl
   expect(result.disclosure.providers).toEqual(['atlas-cloud/fp8']);
   expect(result.disclosure?.retention).toBe('no-training');
   expect(fetcher.mock.calls).toHaveLength(1);
+  expect(fetcher).toHaveBeenCalledWith(
+    `/api/v1/browser/scans/${binding.scanId}/llm/chat/context`,
+    expect.objectContaining({
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+      body: undefined,
+      headers: undefined,
+    }),
+  );
   expect(chatContextSchema.parse(wire)).toEqual(wire);
 });
 
