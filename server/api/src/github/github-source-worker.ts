@@ -24,23 +24,35 @@ type SourceScanOptions = {
   onStage?: (stage: SourceScanStage) => void;
 };
 
-export function fitGitHubReport(report: GitHubSourceReport): GitHubSourceReport {
-  let excessBytes = Buffer.byteLength(JSON.stringify({ report })) - GITHUB_REPORT_BYTES;
+function reportExcessBytes(report: GitHubSourceReport): number {
+  return Buffer.byteLength(JSON.stringify({ report })) - GITHUB_REPORT_BYTES;
+}
 
-  // Optional diagnostics must never displace a package or finding.
-  if (excessBytes > 0) {
-    if (report.omissions) {
-      delete report.omissions;
-      excessBytes = Buffer.byteLength(JSON.stringify({ report })) - GITHUB_REPORT_BYTES;
-    }
+function trimDiagnostics(report: GitHubSourceReport): number {
+  let excessBytes = reportExcessBytes(report);
 
-    for (const section of [report.secrets, report.configuration]) {
-      if (excessBytes > 0 && section.coverage) {
-        delete section.coverage;
-        excessBytes = Buffer.byteLength(JSON.stringify({ report })) - GITHUB_REPORT_BYTES;
-      }
+  if (excessBytes <= 0) {
+    return excessBytes;
+  }
+
+  if (report.omissions) {
+    delete report.omissions;
+    excessBytes = reportExcessBytes(report);
+  }
+
+  for (const section of [report.secrets, report.configuration]) {
+    if (excessBytes > 0 && section.coverage) {
+      delete section.coverage;
+      excessBytes = reportExcessBytes(report);
     }
   }
+
+  return excessBytes;
+}
+
+export function fitGitHubReport(report: GitHubSourceReport): GitHubSourceReport {
+  // Optional diagnostics must never displace a package or finding.
+  let excessBytes = trimDiagnostics(report);
 
   if (excessBytes <= 0) {
     return report;
@@ -73,7 +85,7 @@ export function fitGitHubReport(report: GitHubSourceReport): GitHubSourceReport 
 
     // Marking the result partial/truncated can add bytes ("true" -> "false",
     // or a new optional field on a legacy report). Recompute before popping rows.
-    excessBytes = Buffer.byteLength(JSON.stringify({ report })) - GITHUB_REPORT_BYTES;
+    excessBytes = reportExcessBytes(report);
     while (excessBytes > 0 && rows.length > 0) {
       const row = rows.pop();
       excessBytes -= Buffer.byteLength(JSON.stringify(row)) + (rows.length > 0 ? 1 : 0);

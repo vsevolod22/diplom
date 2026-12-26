@@ -94,6 +94,7 @@ type RemoteState =
   | { status: 'error'; session: Session }
   | { status: 'ready'; session: Session; value: RemotePreferences };
 export type ReportPreferencesSyncStatus = 'standalone' | 'inactive' | RemoteState['status'];
+type PreferenceSource = RemoteState | 'standalone' | undefined;
 
 let serverRequired = false;
 let stopSync: (() => void) | undefined;
@@ -104,7 +105,7 @@ const serverSnapshot: ReportPreferences = Object.freeze({ ...defaults });
 let snapshot = serverSnapshot;
 let deniedSnapshot = serverSnapshot;
 let observedSession = scanSession();
-let observedSource: RemoteState | 'standalone' | undefined = 'standalone';
+let observedSource: PreferenceSource = 'standalone';
 let observedRaw: string | null | undefined;
 let observedReadable = false;
 let writeFailed = false;
@@ -203,6 +204,36 @@ function decode(raw: string | null): ReportPreferences {
   }
 }
 
+function preferenceReadKey(subject: string, source: PreferenceSource) {
+  if (source === 'standalone') {
+    return writeFailed ? null : storageKey(subject);
+  }
+
+  return source?.status === 'ready' && source.value.autoSummary ? deviceGrantKey(subject) : null;
+}
+
+function resolvePreferences(
+  source: PreferenceSource,
+  raw: string | null,
+  readable: boolean,
+): ReportPreferences {
+  if (source === 'standalone') {
+    return readable ? decode(raw) : defaults;
+  }
+
+  if (source?.status !== 'ready' || !source.value.revision) {
+    return defaults;
+  }
+
+  return {
+    language: source.value.language,
+    autoSummary: source.value.autoSummary,
+    authorized: true,
+    revision: source.value.revision,
+    ...readDeviceGrants(raw),
+  };
+}
+
 /** Only the active owner can be read; an optional subject fences stale callers. */
 export function readReportPreferences(subject?: string | null): ReportPreferences {
   const session = scanSession();
@@ -217,12 +248,7 @@ export function readReportPreferences(subject?: string | null): ReportPreference
   let readable = false;
 
   if (session.subject && typeof window !== 'undefined') {
-    const key =
-      source === 'standalone' && !writeFailed
-        ? storageKey(session.subject)
-        : source !== 'standalone' && source?.status === 'ready' && source.value.autoSummary
-          ? deviceGrantKey(session.subject)
-          : null;
+    const key = preferenceReadKey(session.subject, source);
 
     if (key) {
       try {
@@ -246,20 +272,7 @@ export function readReportPreferences(subject?: string | null): ReportPreference
     observedRaw = raw;
     observedReadable = readable;
     invalidate = false;
-    const value =
-      source === 'standalone'
-        ? readable
-          ? decode(raw)
-          : defaults
-        : source?.status === 'ready' && source.value.revision
-          ? {
-              language: source.value.language,
-              autoSummary: source.value.autoSummary,
-              authorized: true,
-              revision: source.value.revision,
-              ...readDeviceGrants(raw),
-            }
-          : defaults;
+    const value = resolvePreferences(source, raw, readable);
     // Object identity fences drafts and in-flight automation, including same-owner reauthentication.
     snapshot = Object.freeze({ ...value });
     deniedSnapshot = Object.freeze({ ...defaults });

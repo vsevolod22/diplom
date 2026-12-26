@@ -349,6 +349,22 @@ function summaryFailureDiagnostic(value: {
   });
 }
 
+function summaryDiagnosticFromHeaders(response: Response): SummaryFailureDiagnostic {
+  const providerStatus = response.headers.get('X-LLM-Provider-Status');
+
+  return summaryFailureDiagnostic({
+    httpStatus: response.status,
+    phase: response.headers.get('X-LLM-Failure-Phase'),
+    reason: response.headers.get('X-LLM-Failure-Reason'),
+    providerStatus:
+      providerStatus !== null && /^(?:20[1-9]|2[1-9][0-9]|[3-5][0-9]{2})$/.test(providerStatus)
+        ? Number(providerStatus)
+        : undefined,
+    providerErrorCode: response.headers.get('X-LLM-Provider-Error-Code'),
+    providerErrorParam: response.headers.get('X-LLM-Provider-Error-Param'),
+  });
+}
+
 export class SummaryError extends Error {
   readonly diagnostic?: SummaryFailureDiagnostic;
   constructor(
@@ -467,6 +483,16 @@ export function matchesSummaryTuple(
   );
 }
 
+function parseSummaryReply(value: unknown, context: SummaryContext): SummaryReply {
+  const reply = summaryReplySchema.parse(value);
+
+  if (!matchesSummaryTuple(reply, context)) {
+    throw new SummaryError('STALE');
+  }
+
+  return reply;
+}
+
 export function createSummaryClient(session: ReturnType<typeof scanSession>, fetcher: typeof fetch = fetch) {
   const current = () => {
     const now = scanSession();
@@ -533,22 +559,8 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
         throw new SummaryError('SESSION');
       }
 
-      let diagnostic: SummaryFailureDiagnostic | undefined;
-
-      if (!response.ok && endpoint === 'summary' && body) {
-        const providerStatus = response.headers.get('X-LLM-Provider-Status');
-        diagnostic = summaryFailureDiagnostic({
-          httpStatus: response.status,
-          phase: response.headers.get('X-LLM-Failure-Phase'),
-          reason: response.headers.get('X-LLM-Failure-Reason'),
-          providerStatus:
-            providerStatus !== null && /^(?:20[1-9]|2[1-9][0-9]|[3-5][0-9]{2})$/.test(providerStatus)
-              ? Number(providerStatus)
-              : undefined,
-          providerErrorCode: response.headers.get('X-LLM-Provider-Error-Code'),
-          providerErrorParam: response.headers.get('X-LLM-Provider-Error-Param'),
-        });
-      }
+      const diagnostic =
+        !response.ok && endpoint === 'summary' && body ? summaryDiagnosticFromHeaders(response) : undefined;
 
       let value: unknown;
       try {
@@ -660,13 +672,8 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
 
         throw error;
       }
-      const reply = summaryReplySchema.parse(value);
 
-      if (!matchesSummaryTuple(reply, context)) {
-        throw new SummaryError('STALE');
-      }
-
-      return reply;
+      return parseSummaryReply(value, context);
     },
     async summary(context: SummaryContext, signal: AbortSignal, intent: SummaryIntent) {
       if (intent !== 'automatic' && intent !== 'explicit') {
@@ -681,21 +688,15 @@ export function createSummaryClient(session: ReturnType<typeof scanSession>, fet
         throw new SummaryError('LLM_CONFIGURATION_UNAVAILABLE');
       }
 
-      const reply = summaryReplySchema.parse(
-        await request(context.scanId, 'summary', signal, {
-          reportVersion: context.reportVersion,
-          consent: { accepted: true, policyVersion: context.policyVersion },
-          // Both pre-intent and current durable public APIs emit this field. It selects
-          // the request shape, not support for the opt-out check. Never retry unmarked.
-          ...(context.summaryResultRead !== undefined ? { intent } : {}),
-        }),
-      );
+      const value = await request(context.scanId, 'summary', signal, {
+        reportVersion: context.reportVersion,
+        consent: { accepted: true, policyVersion: context.policyVersion },
+        // Both pre-intent and current durable public APIs emit this field. It selects
+        // the request shape, not support for the opt-out check. Never retry unmarked.
+        ...(context.summaryResultRead !== undefined ? { intent } : {}),
+      });
 
-      if (!matchesSummaryTuple(reply, context)) {
-        throw new SummaryError('STALE');
-      }
-
-      return reply;
+      return parseSummaryReply(value, context);
     },
   };
 }

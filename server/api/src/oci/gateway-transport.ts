@@ -1,4 +1,4 @@
-import { request as httpRequest } from 'node:http';
+import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { imageFailureDetail, registryFailureDetail, type ImageFailureDetail } from './image-failure.js';
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { connect as tlsConnect } from 'node:tls';
@@ -160,6 +160,50 @@ export async function gatewayGet(
     const timedOut = () => fail('timeout', { reason: 'DEADLINE_EXCEEDED', stage: 'download' });
     const abort = () => fail('cancelled');
 
+    async function readResponse(result: IncomingMessage) {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      try {
+        for await (const chunk of result) {
+          if (settled) {
+            return;
+          }
+
+          const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          size += bytes.length;
+
+          if (size > maxBytes) {
+            fail('size limit', {
+              reason: 'RESOURCE_LIMIT',
+              stage: 'download',
+              resource: 'download_bytes',
+            });
+
+            return;
+          }
+
+          if (sink) {
+            await sink(bytes, result.statusCode || 0);
+          } else {
+            chunks.push(bytes);
+          }
+        }
+
+        if (!settled) {
+          settled = true;
+          clearTimeout(deadline);
+          resolve({
+            status: result.statusCode || 0,
+            headers: result.headers,
+            body: Buffer.concat(chunks),
+          });
+          cleanup();
+        }
+      } catch (error) {
+        fail('response', imageFailureDetail(error));
+      }
+    }
+
     if (signal?.aborted) {
       abort();
 
@@ -223,49 +267,7 @@ export async function gatewayGet(
           },
           (result) => {
             resources.push(result);
-            const chunks: Buffer[] = [];
-            let size = 0;
-            void (async () => {
-              try {
-                for await (const chunk of result) {
-                  if (settled) {
-                    return;
-                  }
-
-                  const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-                  size += bytes.length;
-
-                  if (size > maxBytes) {
-                    fail('size limit', {
-                      reason: 'RESOURCE_LIMIT',
-                      stage: 'download',
-                      resource: 'download_bytes',
-                    });
-
-                    return;
-                  }
-
-                  if (sink) {
-                    await sink(bytes, result.statusCode || 0);
-                  } else {
-                    chunks.push(bytes);
-                  }
-                }
-
-                if (!settled) {
-                  settled = true;
-                  clearTimeout(deadline);
-                  resolve({
-                    status: result.statusCode || 0,
-                    headers: result.headers,
-                    body: Buffer.concat(chunks),
-                  });
-                  cleanup();
-                }
-              } catch (error) {
-                fail('response', imageFailureDetail(error));
-              }
-            })();
+            void readResponse(result);
             result.on('error', () => fail('response'));
           },
         );

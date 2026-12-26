@@ -715,29 +715,33 @@ export class LlmService {
         ledger.policy.requestInput,
         policy.prepareSummary,
       );
-      let prepared = selected.prepared;
-      let result: SummaryResponse;
-      for (let index = 0; ; index++) {
+      // Re-enter the same synchronous guards separately for reservation and dispatch.
+      const withReservedSummary = (action: () => void) =>
         withCurrent(() => {
           this.assertSummaryDeadline(expiresAt);
           store.guardSummaryReservation(
             access.identity.subject,
             scanId,
             storageReservation,
-            () => {
+            () =>
               ledger.withBusyTimeout(Math.min(SUMMARY_STORAGE.busyMs, ledger.policy.busyMs), () => {
                 this.assertSummaryDeadline(expiresAt);
-                attempt = prepared.reserveAttempt(ledger, {
-                  subject: access.identity.subject,
-                  scanId,
-                  reportVersion: report.reportVersion,
-                  policyVersion: policy.providerPolicyVersion,
-                  requestHash: prepared.hash,
-                });
-              });
-            },
+                action();
+              }),
             access.sourceFindingId,
           );
+        });
+      let prepared = selected.prepared;
+      let result: SummaryResponse;
+      for (let index = 0; ; index++) {
+        withReservedSummary(() => {
+          attempt = prepared.reserveAttempt(ledger, {
+            subject: access.identity.subject,
+            scanId,
+            reportVersion: report.reportVersion,
+            policyVersion: policy.providerPolicyVersion,
+            requestHash: prepared.hash,
+          });
         });
 
         if (!attempt) {
@@ -756,24 +760,12 @@ export class LlmService {
             boundAttempt.generate(
               controller.signal,
               (dispatchAndSend) =>
-                withCurrent(() => {
-                  this.assertSummaryDeadline(expiresAt);
-                  store.guardSummaryReservation(
-                    access.identity.subject,
-                    scanId,
-                    storageReservation,
-                    () =>
-                      ledger.withBusyTimeout(Math.min(SUMMARY_STORAGE.busyMs, ledger.policy.busyMs), () => {
-                        this.assertSummaryDeadline(expiresAt);
+                withReservedSummary(() => {
+                  if (controller.signal.aborted) {
+                    throw stop();
+                  }
 
-                        if (controller.signal.aborted) {
-                          throw stop();
-                        }
-
-                        dispatchAndSend();
-                      }),
-                    access.sourceFindingId,
-                  );
+                  dispatchAndSend();
                 }),
               () => {
                 observed = true;
@@ -997,6 +989,21 @@ export class LlmService {
       throw new NotFoundException();
     }
 
+    return this.reportReadiness(report, identity, scanId, () => this.history().runtime.assertHealthy());
+  }
+  sourceReadiness(request: BrowserRequest, scanId: string) {
+    const access = this.summaryAccess(request, GITHUB_FULL_SUMMARY_SELECTOR);
+
+    return this.withSummary(access, scanId, (report) =>
+      this.reportReadiness(report, access.identity, scanId, () => this.historyRuntime.assertHealthy()),
+    );
+  }
+  private reportReadiness(
+    report: ReportContext,
+    identity: Identity,
+    scanId: string,
+    assertHistoryHealthy: () => void,
+  ) {
     let quotaAvailable = false,
       historyAvailable = false;
     try {
@@ -1006,7 +1013,7 @@ export class LlmService {
       /* No raw store diagnostics. */
     }
     try {
-      this.history().runtime.assertHealthy();
+      assertHistoryHealthy();
 
       if (this.summaryCacheEnabled()) {
         this.historyRuntime.summaryStore().requireSummaryReservationSchema();
@@ -1031,46 +1038,6 @@ export class LlmService {
           historyAvailable,
         )),
     };
-  }
-  sourceReadiness(request: BrowserRequest, scanId: string) {
-    const access = this.summaryAccess(request, GITHUB_FULL_SUMMARY_SELECTOR);
-
-    return this.withSummary(access, scanId, (report) => {
-      let quotaAvailable = false,
-        historyAvailable = false;
-      try {
-        this.quotas.ledger().snapshot(access.identity.subject, scanId);
-        quotaAvailable = true;
-      } catch {
-        /* No raw store diagnostics. */
-      }
-      try {
-        this.historyRuntime.assertHealthy();
-
-        if (this.summaryCacheEnabled()) {
-          this.historyRuntime.summaryStore().requireSummaryReservationSchema();
-        }
-
-        historyAvailable = true;
-      } catch {
-        /* Never initialize or migrate missing stores. */
-      }
-
-      return {
-        scanId: report.scanId,
-        digest: report.digest,
-        platform: report.platform,
-        reportVersion: report.reportVersion,
-        ...(this.runtime.moduleApiReadiness?.(quotaAvailable, historyAvailable) ??
-          this.runtime.openAiReadiness?.(quotaAvailable, historyAvailable) ??
-          publicReadiness(
-            resolveProviderRuntime(this.runtime)?.provider === 'OpenRouter' ? this.runtime.policy() : null,
-            this.runtime.credentialStatus(),
-            quotaAvailable,
-            historyAvailable,
-          )),
-      };
-    });
   }
   usage(identity: Identity, scanId: string) {
     const report = this.reports.read(identity, scanId);

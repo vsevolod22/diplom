@@ -80,19 +80,23 @@ function findingQuestion(finding: GitHubAdvisory) {
   return `Разбери уязвимость ${finding.id} в пакете ${finding.packageName}@${finding.installedVersion}: насколько она критична и что проверить в первую очередь?`;
 }
 
-function discussInReportChat(
-  event: MouseEvent<HTMLButtonElement>,
-  finding: GitHubAdvisory,
-  onDiscussFinding: Props['onDiscussFinding'],
-) {
-  if (
+function shouldIgnoreClick(event: MouseEvent) {
+  return (
     event.defaultPrevented ||
     event.button !== 0 ||
     event.altKey ||
     event.ctrlKey ||
     event.metaKey ||
     event.shiftKey
-  ) {
+  );
+}
+
+function discussInReportChat(
+  event: MouseEvent<HTMLButtonElement>,
+  finding: GitHubAdvisory,
+  onDiscussFinding: Props['onDiscussFinding'],
+) {
+  if (shouldIgnoreClick(event)) {
     return;
   }
 
@@ -105,14 +109,7 @@ const checkedAtFormat = new Intl.DateTimeFormat('ru', { dateStyle: 'medium', tim
 const lunaSectionId = 'github-luna-analysis';
 
 function focusFragment(event: MouseEvent<HTMLAnchorElement>) {
-  if (
-    event.defaultPrevented ||
-    event.button !== 0 ||
-    event.altKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.shiftKey
-  ) {
+  if (shouldIgnoreClick(event)) {
     return;
   }
 
@@ -427,33 +424,19 @@ function lunaCitation(report: GitHubSourceReport, findingId: string) {
       : { label: findingId, severity: null, navigation: null };
   }
 
-  const secret = /^secret-(\d+)$/.exec(findingId);
+  const fileCitation = /^(secret|config)-(\d+)$/.exec(findingId);
 
-  if (secret) {
-    const index = Number(secret[1]) - 1;
-    const finding = report.secrets.findings[index];
-
-    return {
-      label: finding
-        ? `${finding.ruleId} · ${finding.path ?? 'файл не указан'}${finding.line ? `:${finding.line}` : ''}`
-        : findingId,
-      severity: null,
-      navigation: finding ? ({ index, check: 'secrets' } as const) : null,
-    };
-  }
-
-  const config = /^config-(\d+)$/.exec(findingId);
-
-  if (config) {
-    const index = Number(config[1]) - 1;
-    const finding = report.configuration.findings[index];
+  if (fileCitation) {
+    const check = fileCitation[1] === 'secret' ? 'secrets' : 'configuration';
+    const index = Number(fileCitation[2]) - 1;
+    const finding = report[check].findings[index];
 
     return {
       label: finding
         ? `${finding.ruleId} · ${finding.path ?? 'файл не указан'}${finding.line ? `:${finding.line}` : ''}`
         : findingId,
       severity: null,
-      navigation: finding ? ({ index, check: 'configuration' } as const) : null,
+      navigation: finding ? ({ index, check } as const) : null,
     };
   }
 

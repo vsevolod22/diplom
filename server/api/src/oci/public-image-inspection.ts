@@ -66,6 +66,65 @@ function descriptor(
   );
 }
 
+function selectedManifestSize(data: Record<string, unknown>): number {
+  if (
+    !Array.isArray(data.manifests) ||
+    !data.manifests.length ||
+    data.manifests.length > 1024 ||
+    data.manifests.some((item) => !descriptor(item, manifestTypes, L.maxObjectBytes))
+  ) {
+    return reject();
+  }
+
+  const matches = data.manifests.filter(
+    (item) =>
+      publicObject(item.platform) &&
+      item.platform.os === 'linux' &&
+      item.platform.architecture === 'amd64' &&
+      item.platform.variant === undefined,
+  );
+
+  if (!matches.length) {
+    return reject({ reason: 'PLATFORM_UNSUPPORTED', stage: 'inspection' });
+  }
+
+  if (matches.length !== 1) {
+    return reject();
+  }
+
+  return matches[0].size;
+}
+
+function inspectLayers(layers: unknown[]) {
+  let total = 0;
+
+  return layers.map((layer) => {
+    if (
+      !publicObject(layer) ||
+      !publicDigest(layer.digest) ||
+      !validSize(layer.size, Number.MAX_SAFE_INTEGER) ||
+      layer.urls !== undefined ||
+      layer.data !== undefined
+    ) {
+      return reject();
+    }
+
+    if (typeof layer.mediaType !== 'string' || !publicLayerEncoding(layer.mediaType)) {
+      return reject({ reason: 'FORMAT_UNSUPPORTED', stage: 'inspection' });
+    }
+
+    if (layer.size > L.compressedLayer) {
+      return resource('layer_bytes');
+    }
+
+    if ((total += layer.size) > L.compressedTotal) {
+      return resource('download_bytes');
+    }
+
+    return Object.freeze({ digest: layer.digest, size: layer.size, mediaType: layer.mediaType });
+  });
+}
+
 // The seam is for deterministic transport tests; production still uses the same
 // repository-scoped gateway/auth/redirect enforcement as legacy acquisition.
 export function publicImageInspectionFetch(
@@ -237,32 +296,7 @@ export async function inspectPublicImage(
         }
 
         if (indexTypes.has(type)) {
-          if (
-            !Array.isArray(data.manifests) ||
-            !data.manifests.length ||
-            data.manifests.length > 1024 ||
-            data.manifests.some((item) => !descriptor(item, manifestTypes, L.maxObjectBytes))
-          ) {
-            return reject();
-          }
-
-          const matches = data.manifests.filter(
-            (item) =>
-              publicObject(item.platform) &&
-              item.platform.os === 'linux' &&
-              item.platform.architecture === 'amd64' &&
-              item.platform.variant === undefined,
-          );
-
-          if (!matches.length) {
-            return reject({ reason: 'PLATFORM_UNSUPPORTED', stage: 'inspection' });
-          }
-
-          if (matches.length !== 1) {
-            return reject();
-          }
-
-          selectedSize = matches[0].size;
+          selectedSize = selectedManifestSize(data);
         } else if (manifestTypes.has(type)) {
           if (
             (selectedSize !== undefined && response.body.length !== selectedSize) ||
@@ -278,32 +312,7 @@ export async function inspectPublicImage(
 
           configEvidence = validatePublicConfigDescriptor(data.config);
           configDigest = configEvidence.digest;
-          let total = 0;
-          layers = data.layers.map((layer) => {
-            if (
-              !publicObject(layer) ||
-              !publicDigest(layer.digest) ||
-              !validSize(layer.size, Number.MAX_SAFE_INTEGER) ||
-              layer.urls !== undefined ||
-              layer.data !== undefined
-            ) {
-              return reject();
-            }
-
-            if (typeof layer.mediaType !== 'string' || !publicLayerEncoding(layer.mediaType)) {
-              return reject({ reason: 'FORMAT_UNSUPPORTED', stage: 'inspection' });
-            }
-
-            if (layer.size > L.compressedLayer) {
-              return resource('layer_bytes');
-            }
-
-            if ((total += layer.size) > L.compressedTotal) {
-              return resource('download_bytes');
-            }
-
-            return Object.freeze({ digest: layer.digest, size: layer.size, mediaType: layer.mediaType });
-          });
+          layers = inspectLayers(data.layers);
         } else {
           return reject({ reason: 'FORMAT_UNSUPPORTED', stage: 'inspection' });
         }

@@ -106,6 +106,10 @@ export class Broker {
     }
 
     const live = () => !controller.signal.aborted && this.#clock.mono() - start < this.bound.totalMs;
+    const canDispatch = (current: Pin) =>
+      boundaryCurrent(boundary, current.context.endpoint) &&
+      !!policy.recheck(target, this.#clock.wall(), current);
+
     const final = (status: Status, reason: Reason, snapshot?: Reply['snapshot']): Reply => {
       const entry = record(
         correlationId,
@@ -188,10 +192,7 @@ export class Broker {
         return final('failed', 'deadline');
       }
 
-      if (
-        !boundaryCurrent(boundary, pin.context.endpoint) ||
-        !policy.recheck(target, this.#clock.wall(), pin)
-      ) {
+      if (!canDispatch(pin)) {
         return final('not_authorized', 'authorization');
       }
 
@@ -204,11 +205,7 @@ export class Broker {
       }
 
       // Audit admission may invalidate the measured boundary; recheck before transport without yielding.
-      if (
-        !live() ||
-        !boundaryCurrent(boundary, pin.context.endpoint) ||
-        !policy.recheck(target, this.#clock.wall(), pin)
-      ) {
+      if (!live() || !canDispatch(pin)) {
         return final('not_authorized', 'authorization');
       }
 
@@ -261,16 +258,7 @@ export class Broker {
         runtimeReason = error.runtimeReason;
       }
 
-      return final(
-        'failed',
-        disconnect.aborted
-          ? 'cancelled'
-          : controller.signal.aborted
-            ? 'deadline'
-            : error instanceof SafeFailure
-              ? error.reason
-              : 'upstream',
-      );
+      return final('failed', failureReason(error, disconnect, controller));
     } finally {
       controller.abort();
       clearTimeout(timer);
@@ -282,6 +270,18 @@ export class Broker {
     }
   }
 }
+function failureReason(error: unknown, disconnect: AbortSignal, controller: AbortController): Reason {
+  if (disconnect.aborted) {
+    return 'cancelled';
+  }
+
+  if (controller.signal.aborted) {
+    return 'deadline';
+  }
+
+  return error instanceof SafeFailure ? error.reason : 'upstream';
+}
+
 function interruptible<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const abort = () => reject(new SafeFailure('deadline'));

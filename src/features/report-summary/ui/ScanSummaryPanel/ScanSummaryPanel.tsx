@@ -703,31 +703,37 @@ function SummaryScope({
         setPhase(next);
       }
     };
-    let postStarted = false;
-    let recoverAfterFailure = false;
-    const operation = async () => {
-      updatePhase('context');
-      const before = await client.context(status.scanId, controller.signal);
-      checkContext(before);
 
-      if (contextFence(before) !== contextFence(accepted)) {
+    function assertGenerationCurrent() {
+      if (controller.signal.aborted || !current() || generation.current !== version) {
+        throw new SummaryError('STALE');
+      }
+    }
+
+    function checkGenerationContext(snapshot: SummaryContext) {
+      checkContext(snapshot);
+
+      if (contextFence(snapshot) !== contextFence(accepted)) {
         if (generation.current === version && !controller.signal.aborted) {
-          contextRef.current = before;
-          setContext(before);
+          contextRef.current = snapshot;
+          setContext(snapshot);
         }
 
         throw new SummaryError('STALE');
       }
 
-      if (controller.signal.aborted || !current() || generation.current !== version) {
-        throw new SummaryError('STALE');
-      }
+      assertGenerationCurrent();
+    }
+
+    let postStarted = false;
+    let recoverAfterFailure = false;
+    const operation = async () => {
+      updatePhase('context');
+      const before = await client.context(status.scanId, controller.signal);
+      checkGenerationContext(before);
 
       const usage = await createUsageClient().get(before, controller.signal);
-
-      if (controller.signal.aborted || !current() || generation.current !== version) {
-        throw new SummaryError('STALE');
-      }
+      assertGenerationCurrent();
 
       await checkUsage(usage, before, controller.signal);
 
@@ -744,34 +750,15 @@ function SummaryScope({
       setMissingResultContext(null);
       postStarted = true;
       const reply = await client.summary(before, controller.signal, intent);
-
-      if (controller.signal.aborted || !current() || generation.current !== version) {
-        throw new SummaryError('STALE');
-      }
+      assertGenerationCurrent();
 
       updatePhase('verification');
       const sources = await collectSummarySources(transport, status, controller.signal);
       const verified = verifiedSummarySources(reply, sources);
-
-      if (controller.signal.aborted || !current() || generation.current !== version) {
-        throw new SummaryError('STALE');
-      }
+      assertGenerationCurrent();
 
       const after = await client.context(status.scanId, controller.signal);
-      checkContext(after);
-
-      if (contextFence(after) !== contextFence(accepted)) {
-        if (generation.current === version && !controller.signal.aborted) {
-          contextRef.current = after;
-          setContext(after);
-        }
-
-        throw new SummaryError('STALE');
-      }
-
-      if (controller.signal.aborted || !current() || generation.current !== version) {
-        throw new SummaryError('STALE');
-      }
+      checkGenerationContext(after);
 
       return { reply, sources: verified, fence: contextFence(before) };
     };

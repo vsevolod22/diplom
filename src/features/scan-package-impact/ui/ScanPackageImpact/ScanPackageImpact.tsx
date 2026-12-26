@@ -8,11 +8,7 @@ import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTranspor
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
 import { Button } from '@/shared/ui/actions/Button';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
-import {
-  MAX_RELEASE_INPUT_LENGTH,
-  MAX_RELEASE_LINES,
-  parseReleaseImages,
-} from '@/features/release-verification/images';
+import { MAX_RELEASE_INPUT_LENGTH, MAX_RELEASE_LINES } from '@/features/release-verification/images';
 import {
   checkImpactTargets,
   impactTargetKey,
@@ -23,6 +19,7 @@ import {
   type ImpactTarget,
   type PackageImage,
 } from '../../scanPackageImpactModel';
+import { resolveReleaseTargets } from '../../releaseImpactTargets';
 import { PACKAGE_LOOKUP_LIMIT } from '@/features/saved-package-lookup';
 import { EcosystemSelect } from '@/features/saved-package-lookup/ecosystem-select';
 import { parsePackageQuery, type PackageQuery } from '@/features/saved-package-lookup/query';
@@ -67,11 +64,6 @@ const groupTitles: Record<ImpactGroup, string> = {
   unavailable: 'Нет достоверного SBOM',
 };
 const groupOrder = ['found', 'absent', 'unavailable'] as const;
-const lineErrors = {
-  format: 'укажите образ и платформу через пробел',
-  image: 'нужна полная ссылка Docker Hub с SHA-256 и без тега',
-  platform: 'нужна платформа в формате ос/архитектура или ос/архитектура/вариант',
-};
 
 export function ScanPackageImpact(props: Props) {
   const key = useHistoryVisitKey();
@@ -169,8 +161,9 @@ function PackageImpactSession({ scans, complete, transport, scope, demo, onSaveB
     let targets: ImpactTarget[];
 
     if (area === 'release') {
-      const parsed = parseReleaseImages(String(form.get('images') ?? ''));
-      const invalidImages = (message: string) => {
+      const release = resolveReleaseTargets(String(form.get('images') ?? ''), history);
+
+      if ('message' in release) {
         const field = imageField.current;
         const group = field?.closest('details');
 
@@ -178,40 +171,13 @@ function PackageImpactSession({ scans, complete, transport, scope, demo, onSaveB
           group.open = true;
         }
 
-        setFeedback({ kind: 'invalid', field: 'images', message });
+        setFeedback({ kind: 'invalid', field: 'images', message: release.message });
         field?.focus();
-      };
-
-      if (parsed.kind !== 'lines') {
-        invalidImages(
-          {
-            empty: 'Вставьте хотя бы одну строку с образом и платформой.',
-            'too-long': `Сократите ввод до ${MAX_RELEASE_INPUT_LENGTH} символов.`,
-            'too-many-lines': `Оставьте не больше ${MAX_RELEASE_LINES} непустых строк.`,
-          }[parsed.kind],
-        );
 
         return;
       }
 
-      targets = [];
-      const errors: string[] = [];
-      for (const line of parsed.lines) {
-        if (line.kind === 'invalid') {
-          errors.push(`Строка ${line.line}: ${lineErrors[line.reason]}.`);
-          continue;
-        }
-
-        const { image, platform } = line;
-        const match = history.get(impactTargetKey(line));
-        targets.push({ image, platform, line: line.line, scanId: match?.scanId, hasHistory: Boolean(match) });
-      }
-
-      if (errors.length) {
-        invalidImages(`Исправьте весь список. ${errors.join(' ')}`);
-
-        return;
-      }
+      targets = release.targets;
     } else {
       targets = Array.from(history.values()).slice(0, PACKAGE_LOOKUP_LIMIT);
     }

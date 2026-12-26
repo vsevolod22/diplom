@@ -101,6 +101,14 @@ export async function scanResponseError(response: Response): Promise<Error> {
   );
 }
 
+function legacyReportPath(path: string, cursor: string | undefined): string {
+  if (cursor !== undefined && !/^(0|[1-9]\d{0,5})$/.test(cursor)) {
+    throw new Error('Недопустимая страница');
+  }
+
+  return `${path}?limit=50${cursor === undefined ? '' : `&cursor=${cursor}`}`;
+}
+
 function analystReviewPath(scanId: string, findingId: string): string {
   assertAnalystReviewRoute(scanId, findingId);
 
@@ -115,6 +123,12 @@ export function createAuthorizedScanTransport(session: {
 }): ScanTransport {
   if (!session.subject) {
     throw new Error('Неизвестный субъект');
+  }
+
+  function assertResponseSession(): void {
+    if (session.currentSubject() !== session.subject) {
+      throw new Error('Сессия изменилась: ответ отклонён');
+    }
   }
 
   function request(path: string, signal?: AbortSignal, body?: object): Promise<unknown>;
@@ -156,9 +170,7 @@ export function createAuthorizedScanTransport(session: {
       redirect: 'error',
     });
 
-    if (session.currentSubject() !== session.subject) {
-      throw new Error('Сессия изменилась: ответ отклонён');
-    }
+    assertResponseSession();
 
     if (!response.ok) {
       if (response.status === 401 && !signal?.aborted) {
@@ -179,9 +191,7 @@ export function createAuthorizedScanTransport(session: {
       ) {
         const error = await scanResponseError(response);
 
-        if (session.currentSubject() !== session.subject) {
-          throw new Error('Сессия изменилась: ответ отклонён');
-        }
+        assertResponseSession();
 
         throw error;
       }
@@ -195,9 +205,7 @@ export function createAuthorizedScanTransport(session: {
 
     const value: unknown = await response.json();
 
-    if (session.currentSubject() !== session.subject) {
-      throw new Error('Сессия изменилась: ответ отклонён');
-    }
+    assertResponseSession();
 
     if (result === 'envelope') {
       return {
@@ -305,9 +313,7 @@ export function createAuthorizedScanTransport(session: {
         { client: sessionBoundClient, signal },
       );
 
-      if (session.currentSubject() !== session.subject) {
-        throw new Error('Сессия изменилась: ответ отклонён');
-      }
+      assertResponseSession();
 
       const page = parseCurrentList(response.data);
 
@@ -343,13 +349,8 @@ export function createAuthorizedScanTransport(session: {
         );
       }
 
-      if (cursor && !/^(0|[1-9]\d{0,5})$/.test(cursor)) {
-        throw new Error('Недопустимая страница');
-      }
-
-      return parseCurrentResults(
-        await request(`${path}?limit=50${cursor ? `&cursor=${cursor}` : ''}`, signal),
-      );
+      // Only legacy results treat an empty cursor as the first page.
+      return parseCurrentResults(await request(legacyReportPath(path, cursor || undefined), signal));
     },
     async sbom(id, cursor, signal, query) {
       const path = sameOriginScanUrl(`${BROWSER_SCANS_PATH}/${encodeURIComponent(id)}/sbom`, id, '/sbom');
@@ -360,13 +361,7 @@ export function createAuthorizedScanTransport(session: {
         );
       }
 
-      if (cursor !== undefined && !/^(0|[1-9]\d{0,5})$/.test(cursor)) {
-        throw new Error('Недопустимая страница');
-      }
-
-      return parseCurrentSbom(
-        await request(`${path}?limit=50${cursor === undefined ? '' : `&cursor=${cursor}`}`, signal),
-      );
+      return parseCurrentSbom(await request(legacyReportPath(path, cursor), signal));
     },
     async dependencies(id, signal) {
       const path = sameOriginScanUrl(
@@ -386,13 +381,7 @@ export function createAuthorizedScanTransport(session: {
         );
       }
 
-      if (cursor !== undefined && !/^(0|[1-9]\d{0,5})$/.test(cursor)) {
-        throw new Error('Недопустимая страница');
-      }
-
-      return parseCurrentVuln(
-        await request(`${path}?limit=50${cursor === undefined ? '' : `&cursor=${cursor}`}`, signal),
-      );
+      return parseCurrentVuln(await request(legacyReportPath(path, cursor), signal));
     },
     analystReview: {
       async read(scanId, findingId, signal) {
@@ -449,14 +438,22 @@ export function createAuthorizedScanTransport(session: {
         clearTimeout(reconnectDeadline);
         source.close();
       };
-      source.addEventListener('open', () => {
+      const canHandleEvent = (): boolean => {
         if (closed) {
-          return;
+          return false;
         }
 
         if (session.currentSubject() !== session.subject) {
           close();
 
+          return false;
+        }
+
+        return true;
+      };
+
+      source.addEventListener('open', () => {
+        if (!canHandleEvent()) {
           return;
         }
 
@@ -465,13 +462,7 @@ export function createAuthorizedScanTransport(session: {
         onOpen();
       });
       source.addEventListener('scan', (event) => {
-        if (closed) {
-          return;
-        }
-
-        if (session.currentSubject() !== session.subject) {
-          close();
-
+        if (!canHandleEvent()) {
           return;
         }
 
@@ -484,13 +475,7 @@ export function createAuthorizedScanTransport(session: {
         }
       });
       source.addEventListener('error', () => {
-        if (closed) {
-          return;
-        }
-
-        if (session.currentSubject() !== session.subject) {
-          close();
-
+        if (!canHandleEvent()) {
           return;
         }
 

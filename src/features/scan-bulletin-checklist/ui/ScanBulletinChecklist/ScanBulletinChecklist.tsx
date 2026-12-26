@@ -9,10 +9,8 @@ import '@/shared/ui/dialogs/scan-info-dialog.css';
 import {
   bulletinCandidates,
   bulletinStorageKey,
-  decodeBulletinSheet,
   indexBulletinHistory,
   makeBulletinSheet,
-  mergeBulletinEdits,
   resolveBulletinSource,
   sameSheet,
   sameTarget,
@@ -21,6 +19,7 @@ import {
   type BulletinSheet,
   type BulletinTarget,
 } from '../../scanBulletinChecklistModel';
+import { commitSheet, readSheet, type Conflict, type LocalSheet } from '../../bulletinStorage';
 import { lookupSavedPackages, type PackageSource } from '@/features/saved-package-lookup';
 import { type PackageQuery } from '@/features/saved-package-lookup/query';
 import { BulletinRowEditor, type CheckedRow } from '../ScanBulletinRowEditor/ScanBulletinRowEditor';
@@ -38,39 +37,8 @@ type Props = {
   onImported?: () => void;
 };
 
-type LocalSheet = { sheet: BulletinSheet | null; problem?: string; malformed?: string };
 type Verification = 'pending' | ReadonlyMap<number, CheckedRow> | null;
-type Conflict = { latest: LocalSheet; rows: number[] };
 const reportKey = (source: PackageSource) => JSON.stringify([source.scanId, source.image, source.platform]);
-
-function readSheet(key: string | null): LocalSheet {
-  if (!key || typeof window === 'undefined') {
-    return { sheet: null };
-  }
-
-  try {
-    const raw = window.localStorage.getItem(key);
-
-    if (raw === null) {
-      return { sheet: null };
-    }
-
-    const sheet = decodeBulletinSheet(raw);
-
-    return sheet
-      ? { sheet }
-      : {
-          sheet: null,
-          malformed: raw,
-          problem: 'Формат сохранённого листа не распознан. Удалите запись или сохраните новый лист.',
-        };
-  } catch {
-    return {
-      sheet: null,
-      problem: 'Не удалось прочитать сохранённый лист. Проверьте настройки хранилища браузера.',
-    };
-  }
-}
 
 function PackageLabel({ query }: { query: PackageQuery }) {
   return (
@@ -310,38 +278,21 @@ function BulletinSession({
         return;
       }
 
-      const latest = storageKey ? readSheet(storageKey) : local;
+      const result = commitSheet(storageKey, local, next, imported, approved);
 
-      if (latest.problem && latest.malformed === undefined) {
+      if (result.kind === 'unreadable') {
         toast.error('Не удалось прочитать лист. Повторите попытку.');
 
         return;
       }
 
-      let updated = next;
+      if (result.kind === 'conflict') {
+        setConflict(result.conflict);
 
-      if (!sameSheet(local.sheet, latest.sheet) || latest.malformed !== local.malformed) {
-        const merge =
-          !imported && next && local.sheet && latest.sheet
-            ? mergeBulletinEdits({ base: local.sheet, sheet: next }, latest.sheet)
-            : null;
-
-        if (!merge || (merge.conflicts.length && !sameSheet(approved?.sheet ?? null, latest.sheet))) {
-          setConflict({ latest, rows: merge?.conflicts ?? [] });
-
-          return;
-        }
-
-        updated = merge.merged;
+        return;
       }
 
-      if (storageKey) {
-        if (updated) {
-          window.localStorage.setItem(storageKey, JSON.stringify(updated));
-        } else {
-          window.localStorage.removeItem(storageKey);
-        }
-      }
+      const { updated } = result;
 
       if (imported) {
         setHandledDraft(incoming);

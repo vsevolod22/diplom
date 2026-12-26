@@ -69,6 +69,7 @@ export type HistoryResult = {
 };
 const chatPolicy = (policy: ProviderRuntimeSnapshot) => policy.chatVersion;
 type PublicChatConsent = { policyVersion: string; grantRevision: string };
+type AdmittedAttempt = { epoch: string; revision: number; requestHash: string; reservation: string };
 type ChatPublication =
   | { kind: 'context' | 'replay'; publicPolicyVersion?: string }
   | { kind: 'delivery'; consent?: PublicChatConsent };
@@ -176,6 +177,33 @@ function chatCostCeilingMicros(policy: ProviderRuntimeSnapshot): number | null {
   } catch {
     return null;
   }
+}
+
+// A failed delivery is publishable only for the exact transition from the admitted revision.
+function verifiedFailedHead(
+  failed: HistoryHead,
+  attempt: AdmittedAttempt,
+  id: string,
+  expected: { mutationId: string },
+  inputHash: string,
+): HistoryHead {
+  const turn = failed.turns.find((t) => t.id === id);
+
+  if (
+    failed.epoch !== attempt.epoch ||
+    failed.revision !== attempt.revision + 1 ||
+    failed.pending ||
+    !turn ||
+    turn.state !== 'failed' ||
+    turn.reply ||
+    turn.mutationId !== expected.mutationId ||
+    turn.inputHash !== inputHash ||
+    turn.requestHash !== attempt.requestHash
+  ) {
+    return historyConflict();
+  }
+
+  return failed;
 }
 
 export class HistoryService {
@@ -373,14 +401,19 @@ export class HistoryService {
   }
   // GET lookup and publication never recover expired pending work. Mutations
   // still recover before admission; guardPending independently rejects expiry.
+  private readView(access: Access, scanId: string) {
+    const report = this.readReport(access.identity, scanId, HISTORY.busyMs);
+    const head = this.runtime
+      .readStore()
+      .readSnapshot(access.identity.subject, scanId, this.historyNamespace());
+
+    return { report, head };
+  }
   read(request: BrowserRequest, scanId: string): HistoryResult {
     const access = this.access(request);
 
     return this.guard(access, () => {
-      const report = this.readReport(access.identity, scanId, HISTORY.busyMs),
-        head = this.runtime
-          .readStore()
-          .readSnapshot(access.identity.subject, scanId, this.historyNamespace());
+      const { report, head } = this.readView(access, scanId);
 
       return this.result(access, report, head, historyProjection(head, reportBinding(report)));
     });
@@ -389,10 +422,7 @@ export class HistoryService {
     const access = this.access(request);
 
     return this.guard(access, () => {
-      const report = this.readReport(access.identity, scanId, HISTORY.busyMs),
-        head = this.runtime
-          .readStore()
-          .readSnapshot(access.identity.subject, scanId, this.historyNamespace());
+      const { report, head } = this.readView(access, scanId);
       const policy = resolveProviderRuntime(this.providerRuntime);
       const terms =
         policy?.chatEnabled &&
@@ -440,10 +470,7 @@ export class HistoryService {
     const access = this.access(request);
 
     return this.guard(access, () => {
-      const report = this.readReport(access.identity, scanId, HISTORY.busyMs),
-        head = this.runtime
-          .readStore()
-          .readSnapshot(access.identity.subject, scanId, this.historyNamespace());
+      const { report, head } = this.readView(access, scanId);
       let usage: unknown;
       try {
         const snapshot = this.quotas.ledger().snapshot(access.identity.subject, scanId);
@@ -723,7 +750,7 @@ export class HistoryService {
     let dispatched = false,
       validated = false,
       dispatchDenial: ChatConsentRequired | undefined;
-    let admitted: { epoch: string; revision: number; requestHash: string; reservation: string } | undefined;
+    let admitted: AdmittedAttempt | undefined;
     try {
       if (!report.findings.length) {
         throw new ConflictException({ errorCode: 'LLM_NO_EVIDENCE' });
@@ -1036,24 +1063,9 @@ export class HistoryService {
                   return historyConflict();
                 }
 
-                const failed = store.readSnapshot(access.identity.subject, scanId, this.historyNamespace()),
-                  turn = failed.turns.find((t) => t.id === id);
+                const failed = store.readSnapshot(access.identity.subject, scanId, this.historyNamespace());
 
-                if (
-                  failed.epoch !== attempt.epoch ||
-                  failed.revision !== attempt.revision + 1 ||
-                  failed.pending ||
-                  !turn ||
-                  turn.state !== 'failed' ||
-                  turn.reply ||
-                  turn.mutationId !== expected.mutationId ||
-                  turn.inputHash !== inputHash ||
-                  turn.requestHash !== attempt.requestHash
-                ) {
-                  return historyConflict();
-                }
-
-                return failed;
+                return verifiedFailedHead(failed, attempt, id, expected, inputHash);
               },
               this.historyNamespace(),
             );

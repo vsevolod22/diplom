@@ -4,6 +4,8 @@ import { isActiveScanState } from '@/features/scan-status/state';
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import {
   ScanListIdentityError,
+  type ScanListPage,
+  type ScanStatus,
   type ScanSummary,
   type ScanTransport,
 } from '@/shared/api/scans/scanTransport';
@@ -14,6 +16,45 @@ const ACTIVE_REFRESH_BACKOFF_MS = 10_000;
 const isActive = ({ state }: ScanSummary) => isActiveScanState(state);
 type Snapshot = { scans: ScanSummary[]; nextCursor: string | null; cursors: string[]; updatedAt: string };
 type ListFailure = { error: Error; source: 'first-page' | 'next-page' | 'refresh' };
+
+function snapshotWithPage(previous: Snapshot | null, cursor: string | undefined, page: ScanListPage): Snapshot {
+  if (cursor !== undefined && (!previous || previous.nextCursor !== cursor)) {
+    throw new ScanListIdentityError();
+  }
+
+  const ids = new Set(previous?.scans.map((scan) => scan.scanId));
+  for (const scan of page.scans) {
+    if (ids.has(scan.scanId)) {
+      throw new ScanListIdentityError();
+    }
+
+    ids.add(scan.scanId);
+  }
+  const cursors = [...(previous?.cursors ?? []), ...(cursor === undefined ? [] : [cursor])];
+
+  if (page.nextCursor !== null && (!page.scans.length || cursors.includes(page.nextCursor))) {
+    throw new ScanListIdentityError();
+  }
+
+  return {
+    scans: [...(previous?.scans ?? []), ...page.scans],
+    nextCursor: page.nextCursor,
+    cursors,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function refreshedScan(scan: ScanSummary, incoming: ScanStatus) {
+  if (
+    incoming.scanId !== scan.scanId ||
+    (incoming.digest !== undefined && incoming.digest !== scan.digest) ||
+    (incoming.platform !== undefined && incoming.platform !== scan.platform)
+  ) {
+    throw new ScanListIdentityError();
+  }
+
+  return { ...scan, ...incoming, targetLabel: scan.targetLabel };
+}
 
 async function read<T>(
   client: QueryClient,
@@ -94,31 +135,7 @@ export function useScanListPages(
         );
         controller.signal.throwIfAborted();
         const previous = cursor === undefined ? null : confirmed.current;
-
-        if (cursor !== undefined && (!previous || previous.nextCursor !== cursor)) {
-          throw new ScanListIdentityError();
-        }
-
-        const ids = new Set(previous?.scans.map((scan) => scan.scanId));
-        for (const scan of page.scans) {
-          if (ids.has(scan.scanId)) {
-            throw new ScanListIdentityError();
-          }
-
-          ids.add(scan.scanId);
-        }
-        const cursors = [...(previous?.cursors ?? []), ...(cursor === undefined ? [] : [cursor])];
-
-        if (page.nextCursor !== null && (!page.scans.length || cursors.includes(page.nextCursor))) {
-          throw new ScanListIdentityError();
-        }
-
-        const next = {
-          scans: [...(previous?.scans ?? []), ...page.scans],
-          nextCursor: page.nextCursor,
-          cursors,
-          updatedAt: new Date().toISOString(),
-        };
+        const next = snapshotWithPage(previous, cursor, page);
         confirmed.current = next;
         setSnapshot(next);
         setRefreshFailures(0);
@@ -189,15 +206,7 @@ export function useScanListPages(
               (signal) => transport.get(scan.scanId, signal),
             );
 
-            if (
-              incoming.scanId !== scan.scanId ||
-              (incoming.digest !== undefined && incoming.digest !== scan.digest) ||
-              (incoming.platform !== undefined && incoming.platform !== scan.platform)
-            ) {
-              throw new ScanListIdentityError();
-            }
-
-            return { ...scan, ...incoming, targetLabel: scan.targetLabel };
+            return refreshedScan(scan, incoming);
           }),
         );
         controller.signal.throwIfAborted();

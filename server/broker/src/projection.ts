@@ -106,16 +106,18 @@ function security(v: unknown): { seccomp: string; apparmor: string } {
 
     const profile = matches[0].slice(name.length + 1);
 
-    return profile === 'unconfined'
-      ? 'unconfined'
-      : profile === 'default'
-        ? 'default'
-        : profile
-          ? 'custom'
-          : unknown;
+    if (profile === 'unconfined' || profile === 'default') {
+      return profile;
+    }
+
+    return profile ? 'custom' : unknown;
   };
 
   return { seccomp: classify('seccomp'), apparmor: classify('apparmor') };
+}
+
+function compareKeys([a]: [string, unknown], [b]: [string, unknown]) {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function mounts(v: unknown) {
@@ -149,8 +151,36 @@ function mounts(v: unknown) {
   }
 
   return {
-    groups: [...counts.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, v]) => v),
+    groups: [...counts.entries()].sort(compareKeys).map(([, v]) => v),
     socketPresent,
+  };
+}
+
+function projectPort([key, value]: [string, unknown]) {
+  const match = /^([1-9][0-9]{0,4})\/(tcp|udp|sctp)$/.exec(key);
+
+  if (!match || Number(match[1]) > 65535) {
+    return fail();
+  }
+
+  if (value !== null && (!Array.isArray(value) || value.length > 256)) {
+    return fail();
+  }
+
+  for (const binding of value ?? []) {
+    const b = object(binding);
+    const port = optionalString(b, 'HostPort');
+    optionalString(b, 'HostIp');
+
+    if (port === undefined || !/^(?:0|[1-9][0-9]{0,4})$/.test(port) || Number(port) > 65535) {
+      return fail();
+    }
+  }
+
+  return {
+    port: Number(match[1]),
+    protocol: match[2],
+    published: Array.isArray(value) && value.length > 0,
   };
 }
 
@@ -165,35 +195,7 @@ function ports(v: unknown) {
     return fail();
   }
 
-  return Object.entries(bindings)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([key, value]) => {
-      const match = /^([1-9][0-9]{0,4})\/(tcp|udp|sctp)$/.exec(key);
-
-      if (!match || Number(match[1]) > 65535) {
-        return fail();
-      }
-
-      if (value !== null && (!Array.isArray(value) || value.length > 256)) {
-        return fail();
-      }
-
-      for (const binding of value ?? []) {
-        const b = object(binding);
-        const port = optionalString(b, 'HostPort');
-        optionalString(b, 'HostIp');
-
-        if (port === undefined || !/^(?:0|[1-9][0-9]{0,4})$/.test(port) || Number(port) > 65535) {
-          return fail();
-        }
-      }
-
-      return {
-        port: Number(match[1]),
-        protocol: match[2],
-        published: Array.isArray(value) && value.length > 0,
-      };
-    });
+  return Object.entries(bindings).sort(compareKeys).map(projectPort);
 }
 
 function resource(v: unknown): number | typeof unknown {
@@ -206,6 +208,18 @@ function resource(v: unknown): number | typeof unknown {
   }
 
   return v as number;
+}
+
+function classifyUser(user: string | undefined): string {
+  if (user === '' || /^(?:root|0+)(?::[^:]*)?$/.test(user ?? '')) {
+    return 'root';
+  }
+
+  if (/^[0-9]+(?::[^:]*)?$/.test(user ?? '') && Number.isSafeInteger(Number(user!.split(':')[0]))) {
+    return 'non-root';
+  }
+
+  return unknown;
 }
 
 export function canonical(value: unknown): string {
@@ -231,14 +245,7 @@ export function project(raw: unknown, pin: Pin, observedAt: number, bound: Limit
 
   const config = object(top.Config);
   const host = object(top.HostConfig);
-  const user = optionalString(config, 'User');
-  let configuredUser: string = unknown;
-
-  if (user === '' || /^(?:root|0+)(?::[^:]*)?$/.test(user ?? '')) {
-    configuredUser = 'root';
-  } else if (/^[0-9]+(?::[^:]*)?$/.test(user ?? '') && Number.isSafeInteger(Number(user!.split(':')[0]))) {
-    configuredUser = 'non-root';
-  }
+  const configuredUser = classifyUser(optionalString(config, 'User'));
 
   const envelope = {
     schemaVersion: 'inspect-snapshot-v1' as const,

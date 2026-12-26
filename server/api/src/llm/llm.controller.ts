@@ -19,6 +19,21 @@ import type { HistoryResult } from './history.service.js';
 import type { SummaryPublication } from './summary-result-cache.js';
 import { chatRepresentation, writeCompletedDelivery } from './history-delivery.js';
 
+function watchDisconnect(req: IncomingMessage, res: ServerResponse) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  req.on('aborted', abort);
+  res.on('close', abort);
+
+  return {
+    signal: controller.signal,
+    detach() {
+      req.off('aborted', abort);
+      res.off('close', abort);
+    },
+  };
+}
+
 @Controller('api/v1/browser/scans/:scanId/llm')
 export class LlmController {
   constructor(
@@ -69,26 +84,20 @@ export class LlmController {
     @Param('scanId') scanId: string,
     @Body() body: unknown,
   ) {
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    req.on('aborted', abort);
-    res.on('close', abort);
+    const { signal, detach } = watchDisconnect(req, res);
     try {
       if (this.llm.summaryCacheEnabled()) {
-        const result = await this.safe(() =>
-          this.llm.summaryForBrowser(req, scanId, body, controller.signal),
-        );
+        const result = await this.safe(() => this.llm.summaryForBrowser(req, scanId, body, signal));
         await this.safe(() => this.writeSummaryResponse(res, result));
 
         return;
       }
 
       return await this.safe(() =>
-        this.llm.summary(() => this.identity.resolve(req, true), scanId, body, controller.signal),
+        this.llm.summary(() => this.identity.resolve(req, true), scanId, body, signal),
       );
     } finally {
-      req.off('aborted', abort);
-      res.off('close', abort);
+      detach();
     }
   }
   @Get('history')
@@ -120,14 +129,11 @@ export class LlmController {
     @Body() body: unknown,
   ) {
     const representation = chatRepresentation(req.headers.accept);
-    const controller = new AbortController(),
-      abort = () => controller.abort();
-    req.on('aborted', abort);
-    res.on('close', abort);
+    const { signal, detach } = watchDisconnect(req, res);
     let result: HistoryResult | undefined;
     try {
       result = await this.safe(() =>
-        this.llm.history().generate(req, scanId, body, controller.signal, representation),
+        this.llm.history().generate(req, scanId, body, signal, representation),
       );
 
       if (representation === 'ndjson') {
@@ -144,7 +150,7 @@ export class LlmController {
               release: () => result?.release?.(),
             },
             res,
-            controller.signal,
+            signal,
           ),
         );
       } else {
@@ -152,8 +158,7 @@ export class LlmController {
       }
     } finally {
       result?.release?.();
-      req.off('aborted', abort);
-      res.off('close', abort);
+      detach();
     }
   }
   private async historyResponse(

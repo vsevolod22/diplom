@@ -157,6 +157,43 @@ function reportSummary({ scanId, commitUrl, state, createdAt }: ReportSummary): 
   return { scanId, commitUrl, state, createdAt };
 }
 
+const commitMismatchMessage = 'Коммит не совпадает с записью в истории.';
+
+function missingReportMessage({ baseline, candidate }: Selection) {
+  if (!baseline && !candidate) {
+    return 'Выберите исходный и второй отчёты.';
+  }
+
+  if (!baseline) {
+    return 'Выберите исходный отчёт.';
+  }
+
+  return !candidate ? 'Выберите второй отчёт.' : null;
+}
+
+function resolveReportSelection(
+  selection: Selection,
+  pinnedReports: ReportSummary[],
+  summaries: ReadonlyMap<string, ReportSummary>,
+) {
+  const listedBaseline = summaries.get(selection.baseline);
+  const listedCandidate = summaries.get(selection.candidate);
+  const baseline = pinnedReports.find(({ scanId }) => scanId === selection.baseline) ?? listedBaseline;
+  const candidate = pinnedReports.find(({ scanId }) => scanId === selection.candidate) ?? listedCandidate;
+  const identityError =
+    (listedBaseline && baseline?.commitUrl !== listedBaseline.commitUrl) ||
+    (listedCandidate && candidate?.commitUrl !== listedCandidate.commitUrl);
+  const choiceError = identityError
+    ? commitMismatchMessage
+    : selection.baseline && selection.baseline === selection.candidate
+      ? 'Выберите два разных отчёта.'
+      : baseline && candidate
+        ? gitHubTargetMismatch(baseline.commitUrl, candidate.commitUrl)
+        : null;
+
+  return { baseline, candidate, identityError, choiceError } as const;
+}
+
 export function GitHubComparePage({ embedded = false }: { embedded?: boolean }) {
   const live = useLiveScanSession();
   const identity = useScanSession();
@@ -475,31 +512,14 @@ function GitHubCompareSelection({
 
   const selection = draft ?? initialSelection;
   const pinnedReports = fromReport ? [fromReport, ...verifiedSummaries] : verifiedSummaries;
-  const listedBaseline = summaries.get(selection.baseline);
-  const listedCandidate = summaries.get(selection.candidate);
-  const baseline = pinnedReports.find(({ scanId }) => scanId === selection.baseline) ?? listedBaseline;
-  const candidate = pinnedReports.find(({ scanId }) => scanId === selection.candidate) ?? listedCandidate;
-  const identityError =
-    (listedBaseline && baseline?.commitUrl !== listedBaseline.commitUrl) ||
-    (listedCandidate && candidate?.commitUrl !== listedCandidate.commitUrl);
-  const choiceError = identityError
-    ? 'Коммит не совпадает с записью в истории.'
-    : selection.baseline && selection.baseline === selection.candidate
-      ? 'Выберите два разных отчёта.'
-      : baseline && candidate
-        ? gitHubTargetMismatch(baseline.commitUrl, candidate.commitUrl)
-        : null;
+  const { baseline, candidate, identityError, choiceError } = resolveReportSelection(
+    selection,
+    pinnedReports,
+    summaries,
+  );
   const incomplete = !selection.baseline || !selection.candidate;
   const needsAnotherReport = singleReadyReport && incomplete && !choiceError;
-  const missingChoice = needsAnotherReport
-    ? null
-    : !selection.baseline && !selection.candidate
-      ? 'Выберите исходный и второй отчёты.'
-      : !selection.baseline
-        ? 'Выберите исходный отчёт.'
-        : !selection.candidate
-          ? 'Выберите второй отчёт.'
-          : null;
+  const missingChoice = needsAnotherReport ? null : missingReportMessage(selection);
   const choiceMessage = choiceError ?? missingChoice;
   const missingSide =
     !choiceError && missingChoice && Boolean(selection.baseline) !== Boolean(selection.candidate)
@@ -521,10 +541,9 @@ function GitHubCompareSelection({
       confirmed: Boolean(ready),
     });
   }, [baseline, candidate, draft, filter, previousVisit, ready, rememberVisit, selection]);
-  const singleReportNotice = singleReadyReport && incomplete && !choiceError;
   const singleReportToastShown = useRef(false);
   useEffect(() => {
-    if (!singleReportNotice || singleReportToastShown.current) {
+    if (!needsAnotherReport || singleReportToastShown.current) {
       return;
     }
 
@@ -537,7 +556,7 @@ function GitHubCompareSelection({
     return () => {
       toast.dismiss(id);
     };
-  }, [singleReportNotice]);
+  }, [needsAnotherReport]);
   useLayoutEffect(() => {
     const button = submitButton.current;
 
@@ -556,7 +575,7 @@ function GitHubCompareSelection({
     // History may only show the target of a linked report after loading more pages.
     setComparison({
       status: 'error',
-      message: 'Коммит не совпадает с записью в истории.',
+      message: commitMismatchMessage,
       retry: false,
       reports: null,
     });

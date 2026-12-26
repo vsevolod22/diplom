@@ -365,26 +365,9 @@ export class ScansService {
   protected eligibilityNow(): number {
     return Date.now();
   }
-  async eligibility(identity: Identity, body: unknown) {
-    if (!identity.scope.includes('scan:create')) {
-      throw new ForbiddenException();
-    }
 
-    if (
-      !body ||
-      typeof body !== 'object' ||
-      Array.isArray(body) ||
-      Object.keys(body).some((key) => !['imageReference', 'checks'].includes(key))
-    ) {
-      throw new BadRequestException({ errorCode: 'INVALID_SCAN_REQUEST' });
-    }
-
-    let request;
-    try {
-      request = parseScanRequest({ ...body, scope: 'image', idempotencyKey: 'eligibility-only' }, allowed);
-    } catch {
-      throw new BadRequestException({ errorCode: 'INVALID_SCAN_REQUEST' });
-    }
+  // Unsupported requests count towards the rate limit, but only probes occupy a slot.
+  private chargeEligibilityAttempt(identity: Identity) {
     const now = this.eligibilityNow();
     const limited = (limitReason: 'rate' | 'concurrency' | 'capacity', retryAfterSeconds: number) =>
       new HttpException(
@@ -426,6 +409,31 @@ export class ScansService {
       throw limited('concurrency', 1);
     }
 
+    return rate;
+  }
+
+  async eligibility(identity: Identity, body: unknown) {
+    if (!identity.scope.includes('scan:create')) {
+      throw new ForbiddenException();
+    }
+
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).some((key) => !['imageReference', 'checks'].includes(key))
+    ) {
+      throw new BadRequestException({ errorCode: 'INVALID_SCAN_REQUEST' });
+    }
+
+    let request;
+    try {
+      request = parseScanRequest({ ...body, scope: 'image', idempotencyKey: 'eligibility-only' }, allowed);
+    } catch {
+      throw new BadRequestException({ errorCode: 'INVALID_SCAN_REQUEST' });
+    }
+
+    const rate = this.chargeEligibilityAttempt(identity);
     const allowedReference = this.acceptsReferenceInput(
       (body as Record<string, unknown>).imageReference,
       request.reference,

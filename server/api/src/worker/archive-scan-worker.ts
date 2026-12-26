@@ -237,6 +237,101 @@ export async function scanPublicImageArchive(
   );
 }
 
+type ArchiveOs = { Family?: string; Name?: string; EOSL?: boolean };
+type VulnOutcome = NonNullable<ArchiveScanReport['vuln']>;
+
+function publicVulnOutcome(
+  os: ArchiveOs | undefined,
+  raw: Record<string, unknown>,
+  targetImage: string,
+  binding: ArchiveBinding,
+  db: Readonly<VerifiedDbIdentity>,
+): VulnOutcome {
+  const evidence = publicOs(os);
+  // Missing/unknown OS is explicitly not a checked zero; no language
+  // inventory absence is inferred from a tag or an omitted analyzer.
+  const nodeUnknown: Unsupported = { outcome: 'unsupported', reason: 'NODE_INVENTORY_UNKNOWN' };
+
+  if (!evidence) {
+    return {
+      outcome: 'unsupported',
+      reason: 'OS_UNKNOWN',
+      db,
+      os: { outcome: 'unsupported', reason: 'OS_UNKNOWN' },
+      node: nodeUnknown,
+    };
+  }
+
+  // Public reports still require valid findings and inventory data for EOL systems.
+  const findings = parseVulnFindings(raw, targetImage, 'linux/amd64', binding);
+  const results = raw.Results as Array<{ Type?: string; Packages?: unknown[] }>;
+  const node = results.some(
+    (result) =>
+      ['node-pkg', 'npm', 'yarn', 'pnpm'].includes(result.Type ?? '') &&
+      (result.Packages?.length ?? 0) > 0,
+  );
+  const nodeCoverage = node ? { outcome: 'checked' as const } : nodeUnknown;
+
+  if (evidence.eol) {
+    return {
+      outcome: 'unsupported',
+      reason: 'OS_EOL',
+      db,
+      os: { outcome: 'unsupported', reason: 'OS_EOL' },
+      node: nodeUnknown,
+    };
+  }
+
+  return { outcome: 'checked', findings, db, os: { outcome: 'checked' }, node: nodeCoverage };
+}
+
+function nginxVulnOutcome(
+  os: ArchiveOs | undefined,
+  raw: Record<string, unknown>,
+  targetImage: string,
+  binding: ArchiveBinding,
+  db: Readonly<VerifiedDbIdentity> | undefined,
+  after: Readonly<VerifiedDbIdentity>,
+): VulnOutcome {
+  if (
+    !os ||
+    Array.isArray(os) ||
+    os.Family !== 'alpine' ||
+    typeof os.Name !== 'string' ||
+    !/^3\.[0-9]+\.[0-9]+$/.test(os.Name) ||
+    (os.EOSL !== undefined && typeof os.EOSL !== 'boolean')
+  ) {
+    throw new Error('Invalid OS evidence');
+  }
+
+  // Pinned Trivy 0.69.3 omits false EOSL; only a validated true is EOL evidence.
+  // Missing/unknown/malformed required OS evidence is failed, not unsupported.
+  if (os.EOSL === true) {
+    const reason = 'OS_EOL';
+    return {
+      outcome: 'unsupported',
+      reason,
+      db,
+      os: { outcome: 'unsupported', reason },
+      node: { outcome: 'unsupported', reason: 'NODE_INVENTORY_ABSENT' },
+    };
+  }
+
+  const findings = parseVulnFindings(raw, targetImage, 'linux/amd64', binding);
+  const results = raw.Results as Array<{ Type?: string; Packages?: unknown[] }>;
+  const node = results.some(
+    (result) => result.Type === 'node-pkg' && result.Packages && result.Packages.length > 0,
+  );
+
+  return {
+    outcome: 'checked',
+    findings,
+    db: after,
+    os: { outcome: 'checked' },
+    node: node ? { outcome: 'checked' } : { outcome: 'unsupported', reason: 'NODE_INVENTORY_ABSENT' },
+  };
+}
+
 type Lifecycle = Omit<typeof archiveLifecycle, 'prepare'> &
   DeadlineLifecycle & {
     prepare: (signal?: AbortSignal) => ReturnType<typeof prepareNginxArchive>;
@@ -396,7 +491,7 @@ async function scanArchiveChecks(
               findings: parseSecretFindings(raw, publicImage ? binding : undefined),
             };
           } else {
-            const metadata = raw.Metadata as { OS?: { Family?: string; Name?: string; EOSL?: boolean } };
+            const metadata = raw.Metadata as { OS?: ArchiveOs };
             let after: Readonly<VerifiedDbIdentity>;
             try {
               after = await lifecycle.verifiedDb(options.vuln!);
@@ -409,86 +504,9 @@ async function scanArchiveChecks(
               continue;
             }
             const os = metadata.OS;
-
-            if (publicImage) {
-              const evidence = publicOs(os);
-              // Missing/unknown OS is explicitly not a checked zero; no language
-              // inventory absence is inferred from a tag or an omitted analyzer.
-              const nodeUnknown: Unsupported = { outcome: 'unsupported', reason: 'NODE_INVENTORY_UNKNOWN' };
-
-              if (!evidence) {
-                report.vuln = {
-                  outcome: 'unsupported',
-                  reason: 'OS_UNKNOWN',
-                  db: after,
-                  os: { outcome: 'unsupported', reason: 'OS_UNKNOWN' },
-                  node: nodeUnknown,
-                };
-              } else {
-                const findings = parseVulnFindings(raw, targetImage, 'linux/amd64', binding);
-                const results = raw.Results as Array<{ Type?: string; Packages?: unknown[] }>;
-                const node = results.some(
-                  (result) =>
-                    ['node-pkg', 'npm', 'yarn', 'pnpm'].includes(result.Type ?? '') &&
-                    (result.Packages?.length ?? 0) > 0,
-                );
-                const nodeCoverage = node ? { outcome: 'checked' as const } : nodeUnknown;
-                report.vuln = evidence.eol
-                  ? {
-                      outcome: 'unsupported',
-                      reason: 'OS_EOL',
-                      db: after,
-                      os: { outcome: 'unsupported', reason: 'OS_EOL' },
-                      node: nodeUnknown,
-                    }
-                  : {
-                      outcome: 'checked',
-                      findings,
-                      db: after,
-                      os: { outcome: 'checked' },
-                      node: nodeCoverage,
-                    };
-              }
-            } else {
-              if (
-                !os ||
-                Array.isArray(os) ||
-                os.Family !== 'alpine' ||
-                typeof os.Name !== 'string' ||
-                !/^3\.[0-9]+\.[0-9]+$/.test(os.Name) ||
-                (os.EOSL !== undefined && typeof os.EOSL !== 'boolean')
-              ) {
-                throw new Error('Invalid OS evidence');
-              }
-
-              // Pinned Trivy 0.69.3 omits false EOSL; only a validated true is EOL evidence.
-              // Missing/unknown/malformed required OS evidence is failed, not unsupported.
-              if (os.EOSL === true) {
-                const reason = 'OS_EOL';
-                report.vuln = {
-                  outcome: 'unsupported',
-                  reason,
-                  db,
-                  os: { outcome: 'unsupported', reason },
-                  node: { outcome: 'unsupported', reason: 'NODE_INVENTORY_ABSENT' },
-                };
-              } else {
-                const findings = parseVulnFindings(raw, targetImage, 'linux/amd64', binding);
-                const results = raw.Results as Array<{ Type?: string; Packages?: unknown[] }>;
-                const node = results.some(
-                  (result) => result.Type === 'node-pkg' && result.Packages && result.Packages.length > 0,
-                );
-                report.vuln = {
-                  outcome: 'checked',
-                  findings,
-                  db: after,
-                  os: { outcome: 'checked' },
-                  node: node
-                    ? { outcome: 'checked' }
-                    : { outcome: 'unsupported', reason: 'NODE_INVENTORY_ABSENT' },
-                };
-              }
-            }
+            report.vuln = publicImage
+              ? publicVulnOutcome(os, raw, targetImage, binding, after)
+              : nginxVulnOutcome(os, raw, targetImage, binding, db, after);
           }
         }
       } catch (error) {

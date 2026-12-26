@@ -122,6 +122,36 @@ function vulnerability(
   );
 }
 
+function trivyResult(raw: unknown) {
+  const item = object(raw);
+  valid(!item.Error && !item.Errors);
+  const vulnerabilities = optionalArray(item.Vulnerabilities);
+  const secrets = optionalArray(item.Secrets);
+  const packages = optionalArray(item.Packages);
+  valid(item.Class === 'os-pkgs' || item.Class === 'lang-pkgs' || item.Class === 'secret');
+  valid(item.Class === 'secret' ? !packages.length && !vulnerabilities.length : !secrets.length);
+
+  return { packages, vulnerabilities, secrets };
+}
+
+function trivyLimitation(result: Execution, hasDatabase: boolean, scannedPackages: boolean) {
+  if (!hasDatabase) {
+    return 'Проверены только секреты: локальная база уязвимостей недоступна.';
+  }
+
+  if (!scannedPackages) {
+    return 'Секреты проверены. Нет данных о проверенных пакетах.';
+  }
+
+  if (/OS version is no longer supported|security updates are not provided/i.test(result.stderr)) {
+    return 'Поддержка ОС завершена. В базе могут отсутствовать сведения о новых уязвимостях.';
+  }
+
+  if (/\b(?:WARN|ERROR|FATAL)\b/.test(result.stderr)) {
+    return 'Trivy сообщил об ограничениях проверки.';
+  }
+}
+
 export function trivyReport(result: Execution, hasDatabase: boolean): ArchiveCheck {
   const report = object(json(result, 0));
   valid(report.SchemaVersion === 2);
@@ -130,13 +160,7 @@ export function trivyReport(result: Execution, hasDatabase: boolean): ArchiveChe
   const found = new Findings();
   let scannedPackages = false;
   for (const raw of optionalArray(report.Results)) {
-    const item = object(raw);
-    valid(!item.Error && !item.Errors);
-    const vulnerabilities = optionalArray(item.Vulnerabilities);
-    const secrets = optionalArray(item.Secrets);
-    const packages = optionalArray(item.Packages);
-    valid(item.Class === 'os-pkgs' || item.Class === 'lang-pkgs' || item.Class === 'secret');
-    valid(item.Class === 'secret' ? !packages.length && !vulnerabilities.length : !secrets.length);
+    const { packages, vulnerabilities, secrets } = trivyResult(raw);
 
     if (packages.length || vulnerabilities.length) {
       scannedPackages = true;
@@ -155,27 +179,23 @@ export function trivyReport(result: Execution, hasDatabase: boolean): ArchiveChe
       found.add(severity(entry.Severity), 'Возможный секрет в образе');
     }
   }
-  let partial: string | undefined;
-
-  if (!hasDatabase) {
-    partial = 'Проверены только секреты: локальная база уязвимостей недоступна.';
-  } else if (!scannedPackages) {
-    partial = 'Секреты проверены. Нет данных о проверенных пакетах.';
-  } else if (/OS version is no longer supported|security updates are not provided/i.test(result.stderr)) {
-    partial = 'Поддержка ОС завершена. В базе могут отсутствовать сведения о новых уязвимостях.';
-  } else if (/\b(?:WARN|ERROR|FATAL)\b/.test(result.stderr)) {
-    partial = 'Trivy сообщил об ограничениях проверки.';
-  }
+  const partial = trivyLimitation(result, hasDatabase, scannedPackages);
 
   return found.report('trivy', 'Проверены секреты и известные уязвимости пакетов.', partial);
 }
 
-export function grypeReport(result: Execution): ArchiveCheck {
+function anchoreImageReport(result: Execution) {
   const report = object(json(result, 0));
 
   if (report.source !== undefined) {
     valid(object(report.source).type === 'image');
   }
+
+  return report;
+}
+
+export function grypeReport(result: Execution): ArchiveCheck {
+  const report = anchoreImageReport(result);
 
   if (report.descriptor !== undefined) {
     const descriptor = object(report.descriptor);
@@ -255,22 +275,15 @@ function safePackage(value: unknown): ArchivePackage | undefined {
   return { name, version, type };
 }
 
-export function syftReport(result: Execution): ToolOutput {
-  const report = object(json(result, 0));
-
-  if (report.source !== undefined) {
-    valid(object(report.source).type === 'image');
-  }
-
-  const artifacts = array(report.artifacts);
+function syftInventory(artifacts: unknown[]) {
   const packages: ArchivePackage[] = [];
   const seen = new Set<string>();
-  let incomplete = false;
+  let omitted = false;
   for (const raw of artifacts) {
     const pkg = safePackage(raw);
 
     if (!pkg) {
-      incomplete = true;
+      omitted = true;
       continue;
     }
 
@@ -281,29 +294,33 @@ export function syftReport(result: Execution): ToolOutput {
     }
 
     if (packages.length >= 1000) {
-      incomplete = true;
+      omitted = true;
       continue;
     }
 
     seen.add(key);
     packages.push(pkg);
   }
-  let summary = incomplete
+
+  return { packages, omitted };
+}
+
+export function syftReport(result: Execution): ToolOutput {
+  const report = anchoreImageReport(result);
+  const artifacts = array(report.artifacts);
+  const { packages, omitted } = syftInventory(artifacts);
+  const empty = !artifacts.length;
+  const summary = omitted
     ? 'Часть записей скрыта или превышает лимит.'
     : 'Инвентаризация пакетов завершена.';
-
-  if (!artifacts.length) {
-    incomplete = true;
-    summary = 'Syft не распознал пакеты в образе.';
-  }
 
   return {
     checks: [
       {
         id: 'syft',
-        state: incomplete ? 'partial' : 'passed',
+        state: empty || omitted ? 'partial' : 'passed',
         total: artifacts.length,
-        summary,
+        summary: empty ? 'Syft не распознал пакеты в образе.' : summary,
         findings: [],
       },
     ],

@@ -42,7 +42,6 @@ import {
   type ScanHistoryRow,
 } from '@/shared/api/scans/scanHistoryTransport';
 import { ScanListIdentityError } from '@/shared/api/scans/scanTransport';
-import { utf8Bytes } from '@/shared/api/scans/vulnAdvisory';
 import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { Button } from '@/shared/ui/actions/Button';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
@@ -52,6 +51,7 @@ import { ScanSelect } from '@/shared/ui/fields/ScanSelect';
 import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
 import { ScanUpdatedStatus } from '../detail/ScanUpdatedStatus/ScanUpdatedStatus';
 import { ScanListAnnouncement, ScanListLoading } from '../list/ScanListNotices/ScanListNotices';
+import { filterSource, filterState, filtersToParams, readFilters, searchError } from './historyFilters';
 import './unified-scan-history.css';
 import '../list/ScanListRows/scan-records.css';
 
@@ -71,75 +71,6 @@ const STATE_TONES = {
   failed: 'danger',
   cancelled: 'neutral',
 } as const;
-
-function filterSource(value: string) {
-  return scanHistorySources.find((source) => source === value) ?? 'all';
-}
-
-function filterState(value: string) {
-  return scanHistoryStates.find((state) => state === value) ?? '';
-}
-
-function readFilterParam(params: URLSearchParams, name: keyof ScanHistoryFilters) {
-  const values = params.getAll(name);
-
-  return values.length === 1 ? values[0] : '';
-}
-
-function readFilters(params: URLSearchParams): ScanHistoryFilters {
-  const search = readFilterParam(params, 'q');
-
-  return {
-    source: filterSource(readFilterParam(params, 'source')),
-    state: filterState(readFilterParam(params, 'state')),
-    q: isValidScanHistorySearch(search) ? search.trim() : '',
-  };
-}
-
-function filtersToParams({ source, state, q }: ScanHistoryFilters) {
-  const params = new URLSearchParams();
-
-  if (source !== 'all') {
-    params.set('source', source);
-  }
-
-  if (state) {
-    params.set('state', state);
-  }
-
-  if (q) {
-    params.set('q', q);
-  }
-
-  return params;
-}
-
-function searchError(value: string) {
-  const query = value.trim();
-
-  if (isValidScanHistorySearch(query)) {
-    return null;
-  }
-
-  let excess = utf8Bytes(query) - MAX_SCAN_HISTORY_SEARCH_BYTES;
-
-  if (excess <= 0) {
-    return 'Уберите табуляцию и другие управляющие символы.';
-  }
-
-  const segments = new Intl.Segmenter('ru').segment(query);
-  let count = 0;
-  for (let end = query.length; excess > 0; ) {
-    const last = segments.containing(end - 1)!;
-    end = last.index;
-    excess -= utf8Bytes(last.segment);
-    count++;
-  }
-  const form = new Intl.PluralRules('ru').select(count);
-  const unit = form === 'one' ? 'символ' : form === 'few' ? 'символа' : 'символов';
-
-  return `Уберите ${count} ${unit} с конца.`;
-}
 
 export function UnifiedScanHistory({ scope }: { scope: LiveContext['scope'] }) {
   const [params, setParams] = useSearchParams();
@@ -458,6 +389,25 @@ function HistoryFiltersForm({
     onApply(DEFAULT_FILTERS);
   }
 
+  function removeFilter(key: keyof ScanHistoryFilters) {
+    const toggle = filterToggle.current;
+
+    if (!open && toggle?.offsetParent) {
+      toggle.focus();
+    } else {
+      searchInput.current?.focus();
+    }
+
+    const next = { ...filters, [key]: DEFAULT_FILTERS[key] };
+    setDraft({
+      ...draft,
+      removingTo: filtersToParams(next).toString(),
+      values: { ...draft.values, [key]: DEFAULT_FILTERS[key] },
+      invalidSearch: key !== 'q' && draft.invalidSearch,
+    });
+    onApply(next);
+  }
+
   return (
     <div className="scan-history__filters-shell" onKeyDown={closeOnEscape}>
       <div className="scan-history__filters-bar">
@@ -556,24 +506,7 @@ function HistoryFiltersForm({
               type="button"
               key={key}
               aria-label={`Снять фильтр: ${FILTER_NAMES[key]}: ${label}`}
-              onClick={() => {
-                const toggle = filterToggle.current;
-
-                if (!open && toggle?.offsetParent) {
-                  toggle.focus();
-                } else {
-                  searchInput.current?.focus();
-                }
-
-                const next = { ...filters, [key]: DEFAULT_FILTERS[key] };
-                setDraft({
-                  ...draft,
-                  removingTo: filtersToParams(next).toString(),
-                  values: { ...draft.values, [key]: DEFAULT_FILTERS[key] },
-                  invalidSearch: key !== 'q' && draft.invalidSearch,
-                });
-                onApply(next);
-              }}
+              onClick={() => removeFilter(key)}
             >
               {FILTER_NAMES[key]}: {label} <X size={15} aria-hidden="true" />
             </button>

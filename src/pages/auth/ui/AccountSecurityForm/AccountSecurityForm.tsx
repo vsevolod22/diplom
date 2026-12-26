@@ -192,12 +192,36 @@ export function AccountSecurityForm({
     return undefined;
   }
 
-  const currentError = errorId('change-password', 'currentPassword');
+  function renderCurrentPassword(action: AccountSecurityAction) {
+    const revoke = action === 'revoke-all';
+    const field = revoke ? 'revokePassword' : 'currentPassword';
+    const id = revoke ? 'account-revoke-password' : 'account-current-password';
+    const error = errorId(action, field);
+
+    return (
+      <>
+        <label htmlFor={id}>{revoke ? 'Текущий пароль для выхода' : 'Текущий пароль'}</label>
+        <input
+          id={id}
+          name={field}
+          type="password"
+          autoComplete="current-password"
+          required
+          readOnly={disabled}
+          aria-invalid={Boolean(error) || undefined}
+          aria-describedby={error}
+          value={draft[field]}
+          onChange={(event) => change({ [field]: event.target.value })}
+        />
+        {error ? <PasswordError id={error} message={passwordError(field, draft)} /> : null}
+      </>
+    );
+  }
+
   const newPasswordLength = passwordLength(draft.newPassword);
   const newPasswordError =
     newPasswordBlurred || errorId('change-password', 'newPassword') ? newPasswordLength.error : '';
   const confirmationError = errorId('change-password', 'confirmation');
-  const revokeError = errorId('revoke-all', 'revokePassword');
 
   return (
     <div className="demo-auth__security" ref={root}>
@@ -233,22 +257,7 @@ export function AccountSecurityForm({
         >
           <fieldset disabled={disabled && pendingAction !== 'change-password'}>
             <legend className="sr-only">Текущий и новый пароль</legend>
-            <label htmlFor="account-current-password">Текущий пароль</label>
-            <input
-              id="account-current-password"
-              name="currentPassword"
-              type="password"
-              autoComplete="current-password"
-              required
-              readOnly={disabled}
-              aria-invalid={Boolean(currentError) || undefined}
-              aria-describedby={currentError}
-              value={draft.currentPassword}
-              onChange={(event) => change({ currentPassword: event.target.value })}
-            />
-            {currentError ? (
-              <PasswordError id={currentError} message={passwordError('currentPassword', draft)} />
-            ) : null}
+            {renderCurrentPassword('change-password')}
             <NewPasswordField
               id="account-new-password"
               label="Новый пароль"
@@ -336,22 +345,7 @@ export function AccountSecurityForm({
         >
           <fieldset disabled={disabled && pendingAction !== 'revoke-all'}>
             <legend className="sr-only">Подтверждение выхода со всех устройств</legend>
-            <label htmlFor="account-revoke-password">Текущий пароль для выхода</label>
-            <input
-              id="account-revoke-password"
-              name="revokePassword"
-              type="password"
-              autoComplete="current-password"
-              required
-              readOnly={disabled}
-              aria-invalid={Boolean(revokeError) || undefined}
-              aria-describedby={revokeError}
-              value={draft.revokePassword}
-              onChange={(event) => change({ revokePassword: event.target.value })}
-            />
-            {revokeError ? (
-              <PasswordError id={revokeError} message={passwordError('revokePassword', draft)} />
-            ) : null}
+            {renderCurrentPassword('revoke-all')}
             <label className="demo-auth__confirmation">
               <input
                 id="account-revoke-confirmation"

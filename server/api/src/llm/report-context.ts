@@ -285,6 +285,52 @@ function coverage(v: unknown, sbomInventory = false): Record<string, unknown> {
   return safe;
 }
 
+function validatePageCoverage(
+  check: Exclude<Check, 'config'>,
+  current: Record<string, unknown>,
+  expected: Record<string, unknown>,
+  firstCoverage: string | undefined,
+): string {
+  // Nonchecked archive pages omit optional identity metadata that status
+  // supplies authoritatively. Retain it without accepting supplied conflicts.
+  if (current.outcome !== 'checked') {
+    for (const key of ['scannerVersion', 'checkedAt']) {
+      if (current[key] === undefined && expected[key] !== undefined) {
+        current[key] = expected[key];
+      }
+    }
+
+    // A null failed-page count is unknown, equivalent to an absent status
+    // count, never a verified zero. Numeric counts still have to agree.
+    if (current.findingCount === null && expected.findingCount === undefined) {
+      delete current.findingCount;
+    }
+  }
+
+  const projected = JSON.stringify(current);
+
+  if (firstCoverage !== undefined && firstCoverage !== projected) {
+    return invalid();
+  }
+
+  if (
+    current.outcome !== expected.outcome ||
+    current.reason !== expected.reason ||
+    current.errorCode !== expected.errorCode ||
+    current.scannerVersion !== expected.scannerVersion ||
+    current.checkedAt !== expected.checkedAt ||
+    JSON.stringify([current.os, current.node, current.db, current.dbPolicy]) !==
+      JSON.stringify([expected.os, expected.node, expected.db, expected.dbPolicy]) ||
+    (check === 'sbom'
+      ? current.componentCount !== expected.componentCount
+      : current.findingCount !== expected.findingCount)
+  ) {
+    return invalid();
+  }
+
+  return projected;
+}
+
 function finding(v: unknown, check: 'secret' | 'vuln', publicProfile = false): SafeFinding {
   const f = record(v);
 
@@ -770,44 +816,7 @@ export class ReportReader {
         raw.push(page);
         const current = coverage(check === 'secret' ? page.coverage : page, check === 'sbom');
 
-        // Nonchecked archive pages omit optional identity metadata that status
-        // supplies authoritatively. Retain it without accepting supplied conflicts.
-        if (current.outcome !== 'checked') {
-          for (const key of ['scannerVersion', 'checkedAt']) {
-            if (current[key] === undefined && expected[key] !== undefined) {
-              current[key] = expected[key];
-            }
-          }
-
-          // A null failed-page count is unknown, equivalent to an absent status
-          // count, never a verified zero. Numeric counts still have to agree.
-          if (current.findingCount === null && expected.findingCount === undefined) {
-            delete current.findingCount;
-          }
-        }
-
-        const projected = JSON.stringify(current);
-
-        if (firstCoverage !== undefined && firstCoverage !== projected) {
-          return invalid();
-        }
-
-        firstCoverage = projected;
-
-        if (
-          current.outcome !== expected.outcome ||
-          current.reason !== expected.reason ||
-          current.errorCode !== expected.errorCode ||
-          current.scannerVersion !== expected.scannerVersion ||
-          current.checkedAt !== expected.checkedAt ||
-          JSON.stringify([current.os, current.node, current.db, current.dbPolicy]) !==
-            JSON.stringify([expected.os, expected.node, expected.db, expected.dbPolicy]) ||
-          (check === 'sbom'
-            ? current.componentCount !== expected.componentCount
-            : current.findingCount !== expected.findingCount)
-        ) {
-          return invalid();
-        }
+        firstCoverage = validatePageCoverage(check, current, expected, firstCoverage);
 
         if (
           check !== 'secret' &&

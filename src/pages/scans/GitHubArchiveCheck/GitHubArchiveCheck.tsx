@@ -50,19 +50,26 @@ function formatBytes(bytes: number) {
   return `${(bytes / 1024 ** 2).toFixed(1)} МБ`;
 }
 
-function groupByReason<T extends { path: string; reason: string }>(items: readonly T[]) {
-  const groups = new Map<string, T[]>();
-  for (const item of items) {
-    const group = groups.get(item.reason);
+function groupPathsByReason<Reason extends string>(
+  items: readonly { path: string; reason: Reason }[],
+  order: readonly Reason[],
+) {
+  const groups = new Map<Reason, string[]>();
+  for (const { reason, path } of items) {
+    const paths = groups.get(reason);
 
-    if (group) {
-      group.push(item);
+    if (paths) {
+      paths.push(path);
     } else {
-      groups.set(item.reason, [item]);
+      groups.set(reason, [path]);
     }
   }
 
-  return groups;
+  return order.flatMap((reason) => {
+    const paths = groups.get(reason);
+
+    return paths ? [{ reason, paths }] : [];
+  });
 }
 
 function PathList({ label, paths }: { label: string; paths: readonly string[] }) {
@@ -92,8 +99,8 @@ function StageDetails({
   available: number;
   check: 'secrets' | 'configuration';
 }) {
-  const skippedGroups = groupByReason(stage.skipped);
-  const archiveGroups = groupByReason(stage.archiveOmitted);
+  const skippedGroups = groupPathsByReason(stage.skipped, stageReasonOrder);
+  const archiveGroups = groupPathsByReason(stage.archiveOmitted, archiveReasonOrder);
   const notInspected = available - stage.inspectedFiles;
   const outOfScopeLabel = 'Вне области проверки (тип или имя файла)';
 
@@ -109,44 +116,22 @@ function StageDetails({
         <p className="github-archive-check__meta">
           В области проверки: {stage.coverage.inScope} · вне области: {stage.coverage.outOfScope}
         </p>
-        {stageReasonOrder.map((reason) => {
-          const items = skippedGroups.get(reason) ?? [];
-
-          if (items.length === 0) {
-            return null;
-          }
-
-          return (
-            <div key={reason} className="github-archive-check__reason">
-              <strong>
-                {STAGE_REASON_LABELS[reason]}: {items.length}
-              </strong>
-              <PathList
-                label={`${title}: ${STAGE_REASON_LABELS[reason]}`}
-                paths={items.map(({ path }) => path)}
-              />
-            </div>
-          );
-        })}
-        {archiveReasonOrder.map((reason) => {
-          const items = archiveGroups.get(reason) ?? [];
-
-          if (items.length === 0) {
-            return null;
-          }
-
-          return (
-            <div key={`archive-${reason}`} className="github-archive-check__reason">
-              <strong>
-                Пропущено при отборе архива · {ARCHIVE_REASON_LABELS[reason]}: {items.length}
-              </strong>
-              <PathList
-                label={`${title}: ${ARCHIVE_REASON_LABELS[reason]}`}
-                paths={items.map(({ path }) => path)}
-              />
-            </div>
-          );
-        })}
+        {skippedGroups.map(({ reason, paths }) => (
+          <div key={reason} className="github-archive-check__reason">
+            <strong>
+              {STAGE_REASON_LABELS[reason]}: {paths.length}
+            </strong>
+            <PathList label={`${title}: ${STAGE_REASON_LABELS[reason]}`} paths={paths} />
+          </div>
+        ))}
+        {archiveGroups.map(({ reason, paths }) => (
+          <div key={`archive-${reason}`} className="github-archive-check__reason">
+            <strong>
+              Пропущено при отборе архива · {ARCHIVE_REASON_LABELS[reason]}: {paths.length}
+            </strong>
+            <PathList label={`${title}: ${ARCHIVE_REASON_LABELS[reason]}`} paths={paths} />
+          </div>
+        ))}
         {stage.coverage.outOfScope > 0 && check === 'secrets' ? (
           <div className="github-archive-check__reason">
             <strong>
@@ -235,7 +220,7 @@ function ArchiveCoverage({
     { label: 'Доступно для анализа', actual: archive.inspectedFiles, expected: report.inspectedFiles },
     { label: 'Пропущено', actual: archive.omittedFiles, expected: report.omittedFiles },
   ];
-  const archiveOmissionGroups = groupByReason(archive.omitted);
+  const archiveOmissionGroups = groupPathsByReason(archive.omitted, archiveReasonOrder);
 
   return (
     <>
@@ -253,27 +238,18 @@ function ArchiveCoverage({
         {archive.omitted.length === 0 ? (
           <p className="github-archive-check__meta">Пропущенных файлов нет.</p>
         ) : (
-          archiveReasonOrder.map((reason) => {
-            const items = archiveOmissionGroups.get(reason) ?? [];
-
-            if (items.length === 0) {
-              return null;
-            }
-
+          archiveOmissionGroups.map(({ reason, paths }) => {
             const reportCount = report.omissions?.[reason];
 
             return (
               <div key={reason} className="github-archive-check__reason">
                 <strong>
-                  {ARCHIVE_REASON_LABELS[reason]}: {items.length}
-                  {reportCount !== undefined && reportCount !== items.length ? (
+                  {ARCHIVE_REASON_LABELS[reason]}: {paths.length}
+                  {reportCount !== undefined && reportCount !== paths.length ? (
                     <span className="github-archive-check__meta"> · в отчёте: {reportCount}</span>
                   ) : null}
                 </strong>
-                <PathList
-                  label={`Пропущено: ${ARCHIVE_REASON_LABELS[reason]}`}
-                  paths={items.map(({ path }) => path)}
-                />
+                <PathList label={`Пропущено: ${ARCHIVE_REASON_LABELS[reason]}`} paths={paths} />
               </div>
             );
           })

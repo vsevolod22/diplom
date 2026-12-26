@@ -609,11 +609,57 @@ export function createModuleApiRuntime(
   });
 }
 
+type RuntimeEntry<C> = { configuration: C; runtime: ProviderRuntimeSnapshot | null };
+
+function cachedRuntime<C>(
+  snapshots: Map<string, RuntimeEntry<C>>,
+  configuration: C,
+  quota: QuotaPolicy | null,
+  create: (quota: QuotaPolicy) => ProviderRuntimeSnapshot | null,
+): RuntimeEntry<C> {
+  if (!quota) {
+    return { configuration, runtime: null };
+  }
+
+  const key = hashValue([configuration, quota]);
+  const existing = snapshots.get(key);
+
+  if (existing) {
+    return existing;
+  }
+
+  // Keep old snapshots alive for attempts/receipts; bounded rotations fail closed.
+  if (snapshots.size >= 4) {
+    return { configuration, runtime: null };
+  }
+
+  const runtime = create(quota);
+  const snapshot = Object.freeze({ configuration, runtime });
+  snapshots.set(key, snapshot);
+
+  return snapshot;
+}
+
+// Recheck provider selection and current limits at admission, even for an old snapshot.
+function currentConfiguration(
+  resolver: ModuleApiRuntimeResolver | OpenAiRuntimeResolver,
+  provider: 'moduleapi' | 'openai',
+) {
+  if (resolver.selected() !== provider) {
+    throw configError();
+  }
+
+  const current = resolver.inspect();
+
+  if (!current.runtime || !current.configuration) {
+    throw configError();
+  }
+
+  return current.configuration;
+}
+
 export class ModuleApiRuntimeResolver {
-  private readonly snapshots = new Map<
-    string,
-    { configuration: ModuleApiServerConfiguration; runtime: ProviderRuntimeSnapshot | null }
-  >();
+  private readonly snapshots = new Map<string, RuntimeEntry<ModuleApiServerConfiguration>>();
   constructor(
     private readonly options: ProviderRuntimeOptions = {},
     private readonly admission = new PaidProviderAdmission(),
@@ -637,23 +683,14 @@ export class ModuleApiRuntimeResolver {
       ? this.options.quotaPolicy()
       : quotaPolicyFromEnvironment(this.environment());
 
-    if (!quota) {
-      return { configuration, runtime: null };
-    }
-
-    const key = hashValue([configuration, quota]);
-    const existing = this.snapshots.get(key);
-
-    if (existing) {
-      return existing;
-    }
-
-    if (this.snapshots.size >= 4) {
-      return { configuration, runtime: null };
-    }
-
+    return cachedRuntime(this.snapshots, configuration, quota, (policy) =>
+      this.createRuntime(configuration, policy),
+    );
+  }
+  private createRuntime(configuration: ModuleApiServerConfiguration, quota: QuotaPolicy) {
     let transport: ModuleApiGuardedTransport | undefined;
-    const runtime = createModuleApiRuntime(
+
+    return createModuleApiRuntime(
       configuration,
       quota,
       () => {
@@ -671,23 +708,11 @@ export class ModuleApiRuntimeResolver {
         );
       },
       () => {
-        if (this.selected() !== 'moduleapi') {
-          throw configError();
-        }
+        const current = currentConfiguration(this, 'moduleapi');
 
-        const current = this.inspect();
-
-        if (!current.runtime || !current.configuration) {
-          throw configError();
-        }
-
-        return this.admission.acquire(configuration.maxConcurrent, current.configuration.maxConcurrent);
+        return this.admission.acquire(configuration.maxConcurrent, current.maxConcurrent);
       },
     );
-    const snapshot = Object.freeze({ configuration, runtime });
-    this.snapshots.set(key, snapshot);
-
-    return snapshot;
   }
   credentialReady(): boolean {
     return this.options.moduleApiCredentialReady?.() ?? moduleApiKeyEnvironmentReady(this.environment());
@@ -695,10 +720,7 @@ export class ModuleApiRuntimeResolver {
 }
 
 export class OpenAiRuntimeResolver {
-  private readonly snapshots = new Map<
-    string,
-    { configuration: OpenAiServerConfiguration; runtime: ProviderRuntimeSnapshot | null }
-  >();
+  private readonly snapshots = new Map<string, RuntimeEntry<OpenAiServerConfiguration>>();
   constructor(
     private readonly options: ProviderRuntimeOptions = {},
     private readonly admission = new PaidProviderAdmission(),
@@ -722,24 +744,14 @@ export class OpenAiRuntimeResolver {
       ? this.options.quotaPolicy()
       : quotaPolicyFromEnvironment(this.environment());
 
-    if (!quota) {
-      return { configuration, runtime: null };
-    }
-
-    const key = hashValue([configuration, quota]);
-    const existing = this.snapshots.get(key);
-
-    if (existing) {
-      return existing;
-    }
-
-    // Keep old snapshots alive for attempts/receipts; bounded rotations fail closed.
-    if (this.snapshots.size >= 4) {
-      return { configuration, runtime: null };
-    }
-
+    return cachedRuntime(this.snapshots, configuration, quota, (policy) =>
+      this.createRuntime(configuration, policy),
+    );
+  }
+  private createRuntime(configuration: OpenAiServerConfiguration, quota: QuotaPolicy) {
     let transport: OpenAiGuardedTransport | undefined;
-    const runtime = createOpenAiRuntime(
+
+    return createOpenAiRuntime(
       configuration,
       quota,
       () => {
@@ -755,24 +767,11 @@ export class OpenAiRuntimeResolver {
         );
       },
       () => {
-        // A rotation must not create a new concurrency pool or widen old active limits.
-        if (this.selected() !== 'openai') {
-          throw configError();
-        }
+        const current = currentConfiguration(this, 'openai');
 
-        const current = this.inspect();
-
-        if (!current.runtime || !current.configuration) {
-          throw configError();
-        }
-
-        return this.admission.acquire(configuration.maxConcurrent, current.configuration.maxConcurrent);
+        return this.admission.acquire(configuration.maxConcurrent, current.maxConcurrent);
       },
     );
-    const snapshot = Object.freeze({ configuration, runtime });
-    this.snapshots.set(key, snapshot);
-
-    return snapshot;
   }
   credentialReady(): boolean {
     return this.options.credentialReady?.() ?? openAiKeyEnvironmentReady(this.environment());

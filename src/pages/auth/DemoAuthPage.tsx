@@ -84,6 +84,7 @@ import {
 } from './ui/AccountSecurityForm/AccountSecurityForm';
 import { AccountSessionPending } from './ui/AccountSessionPending/AccountSessionPending';
 import { useAccountView } from './useAccountView';
+import { useAccountAnchor } from './DemoAuthAccountAnchor';
 import { pendingAccountAction, startAccountAction } from './pendingAccountAction';
 import './demo-auth.css';
 import './auth-entry.css';
@@ -482,48 +483,50 @@ function AuthPageScope({ mode }: { mode: Mode }) {
     }
   }
 
+  function validateCredentials(action: 'login' | 'register') {
+    if (credentialRateLimit && credentialRateLimit.retryAt > Date.now()) {
+      credentialRateLimitWait.showWaitToast();
+
+      return false;
+    }
+
+    if (credentialRateLimit) {
+      setCredentialRateLimit(null);
+    }
+
+    const emailRejected = emailInput.current?.validity.typeMismatch || !normalizeAuthEmail(email);
+    const passwordRejected = !emailRejected && !validAuthPassword(password);
+    setInvalidEmail(emailRejected);
+
+    if (passwordRejected) {
+      setCheckPassword(true);
+    }
+
+    if (emailRejected || passwordRejected) {
+      setError('');
+      (emailRejected ? emailInput : passwordInput).current?.focus();
+
+      return false;
+    }
+
+    if (action === 'register' && !agreementAccepted) {
+      setError('');
+      setAgreementError(true);
+      agreementCheckbox.current?.focus();
+
+      return false;
+    }
+
+    return true;
+  }
+
   async function authenticate(action: 'login' | 'register' | 'logout') {
     if (operation.current || !mounted.current || (registering && registration.read().busy)) {
       return;
     }
 
-    if (action !== 'logout' && credentialRateLimit && credentialRateLimit.retryAt > Date.now()) {
-      credentialRateLimitWait.showWaitToast();
-
+    if (action !== 'logout' && !validateCredentials(action)) {
       return;
-    }
-
-    if (action !== 'logout' && credentialRateLimit) {
-      setCredentialRateLimit(null);
-    }
-
-    if (action !== 'logout') {
-      const field =
-        emailInput.current?.validity.typeMismatch || !normalizeAuthEmail(email)
-          ? 'email'
-          : !validAuthPassword(password)
-            ? 'password'
-            : null;
-      setInvalidEmail(field === 'email');
-
-      if (field === 'password') {
-        setCheckPassword(true);
-      }
-
-      if (field) {
-        setError('');
-        (field === 'email' ? emailInput : passwordInput).current?.focus();
-
-        return;
-      }
-
-      if (action === 'register' && !agreementAccepted) {
-        setError('');
-        setAgreementError(true);
-        agreementCheckbox.current?.focus();
-
-        return;
-      }
     }
 
     const token = Symbol();
@@ -723,66 +726,13 @@ function AuthPageScope({ mode }: { mode: Mode }) {
       return registerReportGuard?.();
     }
   }, [guardReportLeave, registerReportGuard]);
-  const accountAnchorHandled = useRef(false);
-  const preferenceAnchor =
-    location.hash === '#report-preferences-summary' || location.hash === '#report-preferences-language';
-  const focusAccountAnchor = useCallback(() => {
-    if (accountAnchorHandled.current) {
-      return;
-    }
-
-    const active = document.activeElement;
-
-    if (active && active !== document.body && active.id !== 'site-content') {
-      return;
-    }
-
-    const id = preferenceAnchor ? location.hash.slice(1) : 'account-ai-limits-title';
-    const target = document.getElementById(id);
-
-    if (!target || target.matches(':disabled')) {
-      return;
-    }
-
-    accountAnchorHandled.current = true;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView?.({ block: 'center', behavior: 'instant' });
-  }, [location.hash, preferenceAnchor]);
-  useLayoutEffect(() => {
-    if (!confirmedOwner || accountAnchorHandled.current) {
-      return;
-    }
-
-    if (preferenceAnchor && !preferencesOpen) {
-      setPreferencesSection({ owner: confirmedOwner, open: true });
-    }
-
-    if (location.hash === '#account-ai-limits') {
-      focusAccountAnchor();
-    }
-  }, [confirmedOwner, focusAccountAnchor, location.hash, preferenceAnchor, preferencesOpen]);
-  useLayoutEffect(() => {
-    if (mode !== 'account' || !preferenceAnchor || accountAnchorHandled.current) {
-      return;
-    }
-
-    const cancel = () => {
-      accountAnchorHandled.current = true;
-    };
-    const onFocus = (event: FocusEvent) => {
-      if (event.target !== document.getElementById('site-content')) {
-        cancel();
-      }
-    };
-    const guard = new AbortController();
-    const options = { capture: true, signal: guard.signal };
-    document.addEventListener('focusin', onFocus, options);
-    document.addEventListener('pointerdown', cancel, options);
-    document.addEventListener('keydown', cancel, options);
-    window.addEventListener('blur', cancel, { signal: guard.signal });
-
-    return () => guard.abort();
-  }, [mode, preferenceAnchor]);
+  const onPreferenceAnchorReady = useAccountAnchor({
+    account: mode === 'account',
+    hash: location.hash,
+    confirmedOwner,
+    preferencesOpen,
+    setPreferencesSection,
+  });
 
   if (
     mode === 'account' &&
@@ -939,7 +889,7 @@ function AuthPageScope({ mode }: { mode: Mode }) {
                           submittedEdit={submittedPreferences}
                           onLeaveRiskChange={setReportEditGeneration}
                           onExpand={() => setPreferencesSection({ owner: confirmedOwner, open: true })}
-                          onAnchorReady={preferenceAnchor ? focusAccountAnchor : undefined}
+                          onAnchorReady={onPreferenceAnchorReady}
                         />
                       ) : null}
                     </details>

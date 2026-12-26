@@ -20,12 +20,7 @@ import {
 } from '@/features/scan-status';
 import { isActiveScanState } from '@/features/scan-status/state';
 import { ReportCoverage, ReportImageConfiguration } from '@/features/scans/report';
-import {
-  filterForReportSource,
-  reportAnchor,
-  reportCoverageIds,
-  reportTabs,
-} from '@/features/scans/report/navigation';
+import { reportCoverageIds, reportTabs } from '@/features/scans/report/navigation';
 import { FindingsVisit, useFindingsVisit } from '@/features/scans/report/model/findingsVisit';
 import { ReportPageSessionExpiryContext } from '@/features/scans/report/pageSession';
 import { reportSourceTargets } from '@/features/report-sources/navigation';
@@ -35,12 +30,11 @@ import { useLiveScanSession } from '@/features/scans/liveScanContext';
 
 import { ScanStatusAnnouncement } from '@/features/scans/ui/ScanStatusAnnouncement/ScanStatusAnnouncement';
 import { ScanProgressPanel } from '@/features/scans/ui/ScanProgressPanel/ScanProgressPanel';
-import { scanCheckLabels, scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
+import { scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 
 import { scanSession } from '@/shared/api/auth/scanSession';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import { ScanAccessError, ScanHttpError } from '@/shared/api/scans/httpScanTransport';
-import type { ScanCoverage } from '@/shared/api/scans/scanTransport';
 import { useFocusAfterRemoval } from '@/shared/hooks/useFocusAfterRemoval';
 import { GuardedButton } from '@/shared/ui/actions/GuardedButton';
 import { Alert } from '@/shared/ui/feedback/Alert';
@@ -56,11 +50,13 @@ import { ScanDetailHeader, ScanDetailStatus } from './detail/ScanDetailHeader/Sc
 import { ScanFindingsSection } from './detail/ScanFindingsSection/ScanFindingsSection';
 import { ScanTechnicalDetails } from './detail/ScanTechnicalDetails/ScanTechnicalDetails';
 import { ScanUpdatedStatus } from './detail/ScanUpdatedStatus/ScanUpdatedStatus';
+import { useFindingsCategory } from './detail/useFindingsCategory';
 import { useReportNavigation } from './detail/useReportNavigation';
 import { useHomeEntryScroll } from './useHomeEntryScroll';
 import { canCancelScanState, useScanCancellation } from './detail/useScanCancellation';
 import { parseScanReportEvidence } from '@/features/saved-report/evidence';
-import { isSavedScan, pinnedTarget } from '@/features/saved-report/target';
+import { isSavedScan } from '@/features/saved-report/target';
+import { reportCoverage } from './detail/reportCoverage';
 import './scan-detail-a1.css';
 import '@/features/scans/scan-journey-motion.css';
 
@@ -277,29 +273,7 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   }, [active, reportReady]);
 
   const reportData = demo && scan.isSuccess && report.isSuccess ? report.data : undefined;
-  const pendingChecks = demo
-    ? []
-    : (checkSnapshot?.entries.filter((item) => item.outcome === null).map((item) => item.check) ?? []);
-  const statusCoverage: Array<ScanCoverage & { pendingPublication?: boolean }> | undefined =
-    checkSnapshot?.entries.flatMap(({ check, outcome, result }) =>
-      outcome === null
-        ? []
-        : [
-            {
-              check: scanCheckLabels[check],
-              status: outcome,
-              reason: result?.reason ?? result?.errorCode ?? undefined,
-              failureDetail: result?.failureDetail,
-              scannerVersion: result?.scannerVersion ?? undefined,
-              checksVersion: result?.checksVersion,
-              resourcePolicyVersion: result?.resourcePolicyVersion,
-              pendingPublication: active && !!scan.data?.progress && !result,
-            },
-          ],
-    );
-  // Pinned comparison demos store coverage on the status; legacy demo fixtures use the results page.
-  const useStatusCoverage = !demo || (scan.data && pinnedTarget(scan.data) !== null);
-  const coverage = (useStatusCoverage ? statusCoverage : reportData?.coverage) ?? [];
+  const { pendingChecks, coverage } = reportCoverage({ demo, active, snapshot, checkSnapshot, reportData });
   const {
     location,
     activeTab,
@@ -333,76 +307,16 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   });
 
   const visit = useFindingsVisit(scope, scanId, demo);
-  const restoreCategory = useRef(visit.initial?.category);
-  const findingsEntry = useRef(location.key);
-  useLayoutEffect(() => {
-    if (!showSnapshot || staleSnapshot) {
-      return;
-    }
-
-    const anchor = reportAnchor(location.hash);
-    const changed = findingsEntry.current !== location.key;
-    findingsEntry.current = location.key;
-    const previous = restoreCategory.current;
-    restoreCategory.current = undefined;
-
-    if (!anchor?.category) {
-      if (previous) {
-        changeFilter(previous);
-      }
-
-      return;
-    }
-
-    // Back can leave focus in a portalled menu instead of on the overview target.
-    if (
-      !changed ||
-      !document.querySelector('.scan-report-sections .scan-report-view-controls [aria-expanded="true"]')
-    ) {
-      return;
-    }
-
-    const target = filterForReportSource(anchor.category, demo);
-
-    if (target === filter || !anchor.focusId) {
-      return;
-    }
-
-    changeFilter(target);
-    const id = anchor.focusId;
-    const section = reportSourceTargets[anchor.category];
-    // Let the browser finish restoring focus to the fragment's section first.
-    requestAnimationFrame(() => {
-      if (findingsEntry.current !== location.key) {
-        return;
-      }
-
-      const heading = document.getElementById(id);
-
-      if (
-        (document.activeElement === document.body || document.activeElement?.id === section) &&
-        heading &&
-        !heading.closest('[hidden], [inert]')
-      ) {
-        heading.focus();
-      }
-    });
-  }, [showSnapshot, staleSnapshot, changeFilter, location.hash, location.key, demo, filter]);
-  function chooseCategory(value: string) {
-    if (staleSnapshot) {
-      return;
-    }
-
-    changeFilter(value);
-
-    // A manually changed category supersedes the overview anchor in this history entry.
-    if (reportAnchor(location.hash)?.category) {
-      void navigate(
-        { pathname: location.pathname, search: location.search, hash: '#scan-tab-findings' },
-        { replace: true },
-      );
-    }
-  }
+  const chooseCategory = useFindingsCategory({
+    initialCategory: visit.initial?.category,
+    location,
+    navigate,
+    demo,
+    showSnapshot,
+    staleSnapshot,
+    filter,
+    changeFilter,
+  });
 
   const statusDetails =
     showSnapshot && scan.data ? (

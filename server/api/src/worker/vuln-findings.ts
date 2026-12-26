@@ -75,8 +75,49 @@ export const PUBLIC_VULN_SOURCES: readonly string[] = Object.freeze([
 ]);
 
 const object = (value: unknown): value is Record<string, unknown> => plainObject(value);
-function validSource(value: unknown): value is string {
-  return typeof value === 'string' && sources.has(value);
+function sourceAllowed(value: unknown, publicImage: boolean): value is string {
+  return typeof value === 'string' && (sources.has(value) || (publicImage && publicSources.has(value)));
+}
+
+function validVendorSeverity(source: string, level: unknown, publicImage: boolean): boolean {
+  return (
+    sourceAllowed(source, publicImage) &&
+    Number.isInteger(level) &&
+    (level as number) >= 0 &&
+    (level as number) <= 4
+  );
+}
+
+function validatePublicSeveritySources(raw: Record<string, unknown>): void {
+  if (
+    (raw.SeveritySource !== undefined &&
+      raw.SeveritySource !== null &&
+      !sourceAllowed(raw.SeveritySource, true)) ||
+    (raw.VendorSeverity !== undefined &&
+      (!object(raw.VendorSeverity) ||
+        Object.entries(raw.VendorSeverity).some(
+          ([source, level]) => !validVendorSeverity(source, level, true),
+        )))
+  ) {
+    throw new Error('Invalid public severity source');
+  }
+}
+
+function collectSeveritySources(raw: Record<string, unknown>, publicImage: boolean): Set<string> {
+  // Missing/null source is not evidence that Alpine (or any vendor) supplied the severity.
+  const severitySources = new Set<string>([
+    sourceAllowed(raw.SeveritySource, publicImage) ? raw.SeveritySource : 'unknown',
+  ]);
+
+  if (object(raw.VendorSeverity)) {
+    for (const [source, level] of Object.entries(raw.VendorSeverity)) {
+      if (validVendorSeverity(source, level, publicImage)) {
+        severitySources.add(source);
+      }
+    }
+  }
+
+  return severitySources;
 }
 
 function validVersion(value: unknown): value is string {
@@ -264,25 +305,7 @@ export function parseVulnFindings(
       }
 
       if (publicImage) {
-        const validPublicSource = (source: unknown) =>
-          validSource(source) || (typeof source === 'string' && publicSources.has(source));
-
-        if (
-          (raw.SeveritySource !== undefined &&
-            raw.SeveritySource !== null &&
-            !validPublicSource(raw.SeveritySource)) ||
-          (raw.VendorSeverity !== undefined &&
-            (!object(raw.VendorSeverity) ||
-              Object.entries(raw.VendorSeverity).some(
-                ([source, level]) =>
-                  !validPublicSource(source) ||
-                  !Number.isInteger(level) ||
-                  (level as number) < 0 ||
-                  (level as number) > 4,
-              )))
-        ) {
-          throw new Error('Invalid public severity source');
-        }
+        validatePublicSeveritySources(raw);
 
         if (
           !Array.isArray(result.Packages) ||
@@ -299,26 +322,7 @@ export function parseVulnFindings(
         }
       }
 
-      // Missing/null source is not evidence that Alpine (or any vendor) supplied the severity.
-      const sourceAllowed = (source: unknown): source is string =>
-        validSource(source) || (publicImage && typeof source === 'string' && publicSources.has(source));
-      const severitySources = new Set<string>([
-        sourceAllowed(raw.SeveritySource) ? raw.SeveritySource : 'unknown',
-      ]);
-
-      if (object(raw.VendorSeverity)) {
-        for (const [source, level] of Object.entries(raw.VendorSeverity)) {
-          if (
-            sourceAllowed(source) &&
-            Number.isInteger(level) &&
-            (level as number) >= 0 &&
-            (level as number) <= 4
-          ) {
-            severitySources.add(source);
-          }
-        }
-      }
-
+      const severitySources = collectSeveritySources(raw, publicImage);
       const fixedVersion = version(raw.FixedVersion) ? raw.FixedVersion : null;
       const provenanceRef =
         ecosystem === 'npm' || (publicImage && raw.PkgPath !== undefined)

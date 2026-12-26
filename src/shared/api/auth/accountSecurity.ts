@@ -102,24 +102,30 @@ function request(path: string, options: RequestInit): Promise<Response> {
   return requestAuthUrl(`${AUTH_PATH}/${path}`, options);
 }
 
+function isKnownSecurityErrorCode(code: string): code is keyof typeof errorContracts {
+  return Object.hasOwn(errorContracts, code);
+}
+
 async function rejectResponse(response: Response): Promise<never> {
   const envelope = errorEnvelope.safeParse(await response.json().catch(() => null));
 
-  if (envelope.success && Object.hasOwn(errorContracts, envelope.data.errorCode)) {
-    const code = envelope.data.errorCode as keyof typeof errorContracts;
-    const contract = errorContracts[code];
-
-    if (response.status === contract.status) {
-      throw new AuthSecurityError(
-        contract.message,
-        code,
-        response.status >= 500 || code === 'UNAUTHORIZED',
-        code === 'RATE_LIMITED' ? retryAfterDeadline(response) : null,
-      );
-    }
+  if (!envelope.success || !isKnownSecurityErrorCode(envelope.data.errorCode)) {
+    throw uncertainResponse();
   }
 
-  throw uncertainResponse();
+  const code = envelope.data.errorCode;
+  const contract = errorContracts[code];
+
+  if (response.status !== contract.status) {
+    throw uncertainResponse();
+  }
+
+  throw new AuthSecurityError(
+    contract.message,
+    code,
+    response.status >= 500 || code === 'UNAUTHORIZED',
+    code === 'RATE_LIMITED' ? retryAfterDeadline(response) : null,
+  );
 }
 
 function invalidResetReadiness() {

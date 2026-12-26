@@ -61,6 +61,15 @@ function decode(raw: string | null, demo: boolean) {
   }
 }
 
+function pendingChanges(saved: Favorites, next: Favorites, generation: number): Pending | undefined {
+  const savedIds = new Set(saved.map(({ id }) => id));
+  const nextIds = new Set(next.map(({ id }) => id));
+  const added = next.filter(({ id }) => !savedIds.has(id));
+  const removed = new Set([...savedIds].filter((id) => !nextIds.has(id)));
+
+  return added.length || removed.size ? { generation, added, removed } : undefined;
+}
+
 function merge(saved: Favorites, pending?: Pending) {
   if (!pending) {
     return saved;
@@ -106,14 +115,7 @@ export function useFavoritePreferences(demo: boolean) {
 
         window.localStorage.setItem(key, JSON.stringify(next));
       } catch {
-        const savedIds = new Set(saved.map(({ id }) => id));
-        const nextIds = new Set(next.map(({ id }) => id));
-        const added = next.filter(({ id }) => !savedIds.has(id));
-        const removed = new Set([...savedIds].filter((id) => !nextIds.has(id)));
-
-        if (added.length || removed.size) {
-          remaining = { generation, added, removed };
-        }
+        remaining = pendingChanges(saved, next, generation);
       }
 
       if (demo) {

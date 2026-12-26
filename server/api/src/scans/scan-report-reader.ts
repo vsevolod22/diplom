@@ -29,6 +29,46 @@ export function policyMetadata(evidence: CveDbEvidence) {
   return { ...metadata, workerCheckedAt: checkedAt };
 }
 
+type UncheckedArchiveResult<K extends 'sbom' | 'vuln'> = Exclude<
+  ArchiveScanReport[K],
+  undefined | { outcome: 'checked' }
+>;
+
+function archiveFailureCode(result: UncheckedArchiveResult<'sbom' | 'vuln'>) {
+  return result.outcome === 'failed'
+    ? { errorCode: result.reason === 'SCAN_TIMEOUT' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED' }
+    : {};
+}
+
+function uncheckedSbomReport(result: UncheckedArchiveResult<'sbom'>) {
+  return {
+    outcome: result.outcome,
+    reason: result.reason,
+    ...persistedFailureDetail(result),
+    ...archiveFailureCode(result),
+    coverage: 'image',
+    components: [],
+  };
+}
+
+function unsupportedVulnMetadata(archive: ArchiveScanReport, result: UncheckedArchiveResult<'vuln'>) {
+  if (result.outcome !== 'unsupported') {
+    return {};
+  }
+
+  return {
+    os: result.os,
+    node: result.node,
+    db: result.db,
+    ...(result.dbPolicy
+      ? {
+          ...archivePolicyMetadata(archive),
+          checkedAt: new Date(archive.checkedAt).toISOString(),
+        }
+      : {}),
+  };
+}
+
 type LegacyReportPage = ReturnType<ScanReportReader['results' | 'sbom' | 'vuln']>;
 
 function parseLegacyPage(scanId: string, cursor: string | undefined, limit: string | undefined) {
@@ -218,22 +258,8 @@ export class ScanReportReader {
                 ...persistedFailureDetail(result),
                 coverage: 'image',
                 findings: [],
-                ...(result.outcome === 'failed'
-                  ? { errorCode: result.reason === 'SCAN_TIMEOUT' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED' }
-                  : {}),
-                ...(result.outcome === 'unsupported'
-                  ? {
-                      os: result.os,
-                      node: result.node,
-                      db: result.db,
-                      ...(result.dbPolicy
-                        ? {
-                            ...archivePolicyMetadata(archive),
-                            checkedAt: new Date(archive.checkedAt).toISOString(),
-                          }
-                        : {}),
-                    }
-                  : {}),
+                ...archiveFailureCode(result),
+                ...unsupportedVulnMetadata(archive, result),
               };
 
         return {
@@ -278,16 +304,7 @@ export class ScanReportReader {
                 scannerVersion: archive.scannerVersion,
                 checkedAt: new Date(archive.checkedAt).toISOString(),
               }
-            : {
-                outcome: result.outcome,
-                reason: result.reason,
-                ...persistedFailureDetail(result),
-                ...(result.outcome === 'failed'
-                  ? { errorCode: result.reason === 'SCAN_TIMEOUT' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED' }
-                  : {}),
-                coverage: 'image',
-                components: [],
-              };
+            : uncheckedSbomReport(result);
 
         return { kind, report, snapshot: archiveSnapshot };
       }
@@ -458,17 +475,7 @@ export class ScanReportReader {
       const result = archive.sbom;
 
       if (result.outcome !== 'checked') {
-        return {
-          outcome: result.outcome,
-          reason: result.reason,
-          ...persistedFailureDetail(result),
-          ...(result.outcome === 'failed'
-            ? { errorCode: result.reason === 'SCAN_TIMEOUT' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED' }
-            : {}),
-          coverage: 'image',
-          components: [],
-          nextCursor: null,
-        };
+        return { ...uncheckedSbomReport(result), nextCursor: null };
       }
 
       const { end, nextCursor } = archivePageBounds(start, pageSize, result.sbom.components.length);
@@ -513,25 +520,11 @@ export class ScanReportReader {
           outcome: result.outcome,
           reason: result.reason,
           ...persistedFailureDetail(result),
-          ...(result.outcome === 'failed'
-            ? { errorCode: result.reason === 'SCAN_TIMEOUT' ? 'SCAN_TIMEOUT' : 'SCAN_FAILED' }
-            : {}),
+          ...archiveFailureCode(result),
           coverage: 'image',
           findings: [],
           nextCursor: null,
-          ...(result.outcome === 'unsupported'
-            ? {
-                os: result.os,
-                node: result.node,
-                db: result.db,
-                ...(result.dbPolicy
-                  ? {
-                      ...archivePolicyMetadata(archive),
-                      checkedAt: new Date(archive.checkedAt).toISOString(),
-                    }
-                  : {}),
-              }
-            : {}),
+          ...unsupportedVulnMetadata(archive, result),
         };
       }
 

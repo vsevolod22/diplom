@@ -18,14 +18,8 @@ import {
 import type { DispatchAck, EnrolledCaller, LiveIntent, Invalidation } from './live-port.js';
 import { parseRuntimeJson } from '../../api/src/runtime/runtime-json.js';
 import { dispatchPermit, validateInvalidation } from './dispatch-permit.js';
-// Only application jobs cross this private Unix boundary. No upstream method/path/endpoint.
-export async function listenApplicationCaller(
-  path: string,
-  credential: string,
-  caller: EnrolledCaller,
-  allowedSubject: (subject: string, target: Readonly<Target>, brokerSubject: string) => boolean,
-) {
-  str(credential, HEX);
+
+function validateSocketPath(path: string): void {
   const root = dirname(path);
   const stat = lstatSync(root);
 
@@ -46,6 +40,58 @@ export async function listenApplicationCaller(
       throw e;
     }
   }
+}
+
+function hasDuplicateHeaders(rawHeaders: string[]): boolean {
+  const seen = new Set<string>();
+  let duplicate = false;
+  for (let n = 0; n < rawHeaders.length; n += 2) {
+    const name = rawHeaders[n].toLowerCase();
+
+    if (seen.has(name)) {
+      duplicate = true;
+    }
+
+    seen.add(name);
+  }
+
+  return duplicate;
+}
+
+function validateCaptureIntent(value: unknown) {
+  const intent = exact(value, [
+    'subject',
+    'target',
+    'consentId',
+    'nonce',
+    'expiresAt',
+    'epoch',
+    'brokerSubject',
+    'captureId',
+    'attempt',
+  ]);
+  str(intent.subject, /^[A-Za-z0-9:_-]{1,128}$/);
+  const validatedTarget = target(intent.target);
+  str(intent.consentId, ID);
+  str(intent.nonce, HEX);
+  integer(intent.expiresAt, 1);
+  integer(intent.epoch, 1);
+  str(intent.brokerSubject, SLUG);
+  str(intent.captureId, ID);
+  integer(intent.attempt, 1);
+
+  return { intent: intent as LiveIntent, validatedTarget };
+}
+
+// Only application jobs cross this private Unix boundary. No upstream method/path/endpoint.
+export async function listenApplicationCaller(
+  path: string,
+  credential: string,
+  caller: EnrolledCaller,
+  allowedSubject: (subject: string, target: Readonly<Target>, brokerSubject: string) => boolean,
+) {
+  str(credential, HEX);
+  validateSocketPath(path);
   let busy = false;
   let disabled = false;
   const server = createServer({ maxHeaderSize: 4096 }, (req, res) => {
@@ -56,20 +102,9 @@ export async function listenApplicationCaller(
       }
     };
     const token = req.headers.authorization;
-    const seen = new Set<string>();
-    let duplicate = false;
-    for (let n = 0; n < req.rawHeaders.length; n += 2) {
-      const name = req.rawHeaders[n].toLowerCase();
-
-      if (seen.has(name)) {
-        duplicate = true;
-      }
-
-      seen.add(name);
-    }
 
     if (
-      duplicate ||
+      hasDuplicateHeaders(req.rawHeaders) ||
       req.headers.expect ||
       req.headers.origin ||
       req.headers.cookie ||
@@ -148,28 +183,9 @@ export async function listenApplicationCaller(
           throw new Error();
         }
 
-        const i = exact(b.intent, [
-          'subject',
-          'target',
-          'consentId',
-          'nonce',
-          'expiresAt',
-          'epoch',
-          'brokerSubject',
-          'captureId',
-          'attempt',
-        ]);
-        str(i.subject, /^[A-Za-z0-9:_-]{1,128}$/);
-        const t = target(i.target);
-        str(i.consentId, ID);
-        str(i.nonce, HEX);
-        integer(i.expiresAt, 1);
-        integer(i.epoch, 1);
-        str(i.brokerSubject, SLUG);
-        str(i.captureId, ID);
-        integer(i.attempt, 1);
+        const { intent, validatedTarget } = validateCaptureIntent(b.intent);
 
-        if (!allowedSubject(i.subject as string, Object.freeze(t), i.brokerSubject as string)) {
+        if (!allowedSubject(intent.subject, Object.freeze(validatedTarget), intent.brokerSubject)) {
           throw new Error();
         }
 
@@ -177,7 +193,7 @@ export async function listenApplicationCaller(
         let evidence: Capture;
         try {
           evidence = await caller.inspect(
-            i as LiveIntent,
+            intent,
             abort.signal,
             (value) => {
               if (ack) {
@@ -208,7 +224,7 @@ export async function listenApplicationCaller(
           !ack ||
           abort.signal.aborted ||
           disabled ||
-          !allowedSubject(i.subject as string, Object.freeze(t), i.brokerSubject as string)
+          !allowedSubject(intent.subject, Object.freeze(validatedTarget), intent.brokerSubject)
         ) {
           throw new Error();
         }

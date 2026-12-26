@@ -144,6 +144,77 @@ export function allowsLegacyChat() {
   );
 }
 
+type ChatFrameParser = ReturnType<typeof createChatFrameParser>;
+
+function acceptChatLines(
+  frames: ChatFrameParser,
+  chunk: Uint8Array,
+  line: Uint8Array,
+  lineSize: number,
+) {
+  for (const byte of chunk) {
+    if (byte !== 10) {
+      if (lineSize >= CHAT_DELIVERY.lineBytes - 1) {
+        throw new ChatError('INVALID');
+      }
+
+      line[lineSize++] = byte;
+      continue;
+    }
+
+    if (!lineSize) {
+      throw new ChatError('INVALID');
+    }
+
+    const value: unknown = JSON.parse(
+      new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(line.subarray(0, lineSize)),
+    );
+    assertPlainWire(value);
+    frames.accept(value);
+    lineSize = 0;
+  }
+
+  return lineSize;
+}
+
+function finishChatFrames(
+  frames: ChatFrameParser,
+  moduleChat: boolean,
+  generationFailure: GitHubGenerationFailure | undefined,
+) {
+  // accept() validated every complete line. finish() rejects only a missing terminal frame.
+  let value: ReturnType<typeof frames.finish>;
+  try {
+    value = frames.finish();
+  } catch {
+    throw new ChatError('DELIVERY');
+  }
+
+  if (!('errorCode' in value)) {
+    return value;
+  }
+
+  if (!moduleChat) {
+    throw new ChatError(value.errorCode, value.providerFailure);
+  }
+
+  const failure: GitHubGenerationFailure = generationFailure ?? {
+    stage: 'unknown',
+    usage: 'unconfirmed',
+  };
+  const receipt = frames.failedReceipt();
+  throw new ChatError(
+    value.errorCode,
+    value.providerFailure,
+    {
+      ...failure,
+      stage: receipt && failure.stage === 'before-dispatch' ? 'unknown' : failure.stage,
+      usage: receipt ? 'estimated' : failure.usage === 'estimated' ? 'unconfirmed' : failure.usage,
+    },
+    receipt,
+  );
+}
+
 export function createChatClient(
   session = scanSession(),
   fetcher: typeof fetch = fetch,
@@ -315,26 +386,7 @@ export function createChatClient(
         if (!frames) {
           chunks.push(part.value);
         } else {
-          for (const byte of part.value) {
-            if (byte === 10) {
-              if (!lineSize) {
-                throw new ChatError('INVALID');
-              }
-
-              const value: unknown = JSON.parse(
-                new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(line.subarray(0, lineSize)),
-              );
-              assertPlainWire(value);
-              frames.accept(value);
-              lineSize = 0;
-            } else {
-              if (lineSize >= CHAT_DELIVERY.lineBytes - 1) {
-                throw new ChatError('INVALID');
-              }
-
-              line[lineSize++] = byte;
-            }
-          }
+          lineSize = acceptChatLines(frames, part.value, line, lineSize);
         }
       }
 
@@ -351,37 +403,7 @@ export function createChatClient(
           throw new ChatError('INVALID');
         }
 
-        // accept() validated every complete line. finish() rejects only a missing terminal frame.
-        let value: ReturnType<typeof frames.finish>;
-        try {
-          value = frames.finish();
-        } catch {
-          throw new ChatError('DELIVERY');
-        }
-
-        if ('errorCode' in value) {
-          if (!moduleChat) {
-            throw new ChatError(value.errorCode, value.providerFailure);
-          }
-
-          const failure: GitHubGenerationFailure = generationFailure ?? {
-            stage: 'unknown',
-            usage: 'unconfirmed',
-          };
-          const receipt = frames.failedReceipt();
-          throw new ChatError(
-            value.errorCode,
-            value.providerFailure,
-            {
-              ...failure,
-              stage: receipt && failure.stage === 'before-dispatch' ? 'unknown' : failure.stage,
-              usage: receipt ? 'estimated' : failure.usage === 'estimated' ? 'unconfirmed' : failure.usage,
-            },
-            receipt,
-          );
-        }
-
-        return value;
+        return finishChatFrames(frames, !!moduleChat, generationFailure);
       }
 
       const bytes = new Uint8Array(size);

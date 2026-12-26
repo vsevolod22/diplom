@@ -503,26 +503,35 @@ function ReportSummary({
     secrets,
     configuration,
   } = report;
-  const staticDetail = (check: GitHubStaticCheck, result: StaticResult, label: string) => {
+  const stageLink = (tab: StageTab, label = tabLabels[tab]) =>
+    visibleTabs.includes(tab) ? <StageOpenLink tab={tab} label={label} onOpenTab={onOpenTab} /> : null;
+
+  const staticCheck = (check: GitHubStaticCheck, result: StaticResult, label: string) => {
+    const outcome = result.outcome;
+    const count = result.findings.length;
     const { reasons, note } = staticCoverageReasons(check, result, inspectedFiles);
     const reasonText = coverageReasonText(reasons);
 
-    return (
-      <>
-        <small>{staticCoverageLine(result, inspectedFiles)}</small>
-        {note ? <small>{note}</small> : null}
-        {reasonText ? <small className="github-source-report__reason-line">{reasonText}</small> : null}
-        {visibleTabs.includes(check) ? (
-          <StageOpenLink tab={check} label={label} onOpenTab={onOpenTab} />
-        ) : null}
-      </>
-    );
+    return {
+      tab: check,
+      key: check,
+      label,
+      outcome,
+      count,
+      detail: (
+        <>
+          <small>{staticCoverageLine(result, inspectedFiles)}</small>
+          {note ? <small>{note}</small> : null}
+          {reasonText ? <small className="github-source-report__reason-line">{reasonText}</small> : null}
+          {stageLink(check, check === 'secrets' ? label : tabLabels[check])}
+        </>
+      ),
+    };
   };
   const checks: {
     tab: StageTab;
     key?: GitHubStaticCheck;
     label: string;
-    short: string;
     outcome: CheckOutcome;
     count: number;
     detail?: ReactNode;
@@ -530,7 +539,6 @@ function ReportSummary({
     {
       tab: 'dependencies',
       label: 'Зависимости JavaScript',
-      short: 'Зависимости',
       outcome: dependencies.outcome,
       count: dependencies.packages.length,
       detail: (
@@ -538,16 +546,13 @@ function ReportSummary({
           {dependencies.lockfiles.length > 0 ? (
             <small>Lock-файлов: {dependencies.lockfiles.length}</small>
           ) : null}
-          {visibleTabs.includes('dependencies') ? (
-            <StageOpenLink tab="dependencies" label="Зависимости" onOpenTab={onOpenTab} />
-          ) : null}
+          {stageLink('dependencies')}
         </>
       ),
     },
     {
       tab: 'vulnerabilities',
       label: 'Уязвимости',
-      short: 'Уязвимости',
       outcome: vulnerabilities.outcome,
       count: vulnerabilities.findings.length,
       detail: (
@@ -557,41 +562,24 @@ function ReportSummary({
               База обновлена: <ReportTime value={vulnerabilities.dbUpdatedAt} />
             </small>
           ) : null}
-          {visibleTabs.includes('vulnerabilities') ? (
-            <StageOpenLink tab="vulnerabilities" label="Уязвимости" onOpenTab={onOpenTab} />
-          ) : null}
+          {stageLink('vulnerabilities')}
         </>
       ),
     },
-    {
-      tab: 'secrets',
-      key: 'secrets',
-      label: 'Возможные секреты',
-      short: 'Секреты',
-      outcome: secrets.outcome,
-      count: secrets.findings.length,
-      detail: staticDetail('secrets', secrets, 'Возможные секреты'),
-    },
-    {
-      tab: 'configuration',
-      key: 'configuration',
-      label: 'Конфигурация (Dockerfile и Compose)',
-      short: 'Конфигурация',
-      outcome: configuration.outcome,
-      count: configuration.findings.length,
-      detail: staticDetail('configuration', configuration, 'Конфигурация'),
-    },
+    staticCheck('secrets', secrets, 'Возможные секреты'),
+    staticCheck('configuration', configuration, 'Конфигурация (Dockerfile и Compose)'),
   ];
   const archiveIncomplete = omittedFiles > 0;
-  const checksIncomplete = checks.some(({ outcome }) => outcome !== 'checked');
-  const incompleteLabels = checks.filter(({ outcome }) => outcome !== 'checked').map(({ short }) => short);
+  const incompleteLabels = checks
+    .filter(({ outcome }) => outcome !== 'checked')
+    .map(({ tab }) => tabLabels[tab]);
 
   return (
     <section className="github-source-report__panel" aria-labelledby={coverageId}>
       <h3 id={coverageId} tabIndex={-1}>
         Охват проверки
       </h3>
-      {archiveIncomplete || checksIncomplete ? (
+      {archiveIncomplete || incompleteLabels.length > 0 ? (
         <div className="github-source-report__limitations">
           <strong>Почему отчёт частичный</strong>
           {archiveIncomplete ? (

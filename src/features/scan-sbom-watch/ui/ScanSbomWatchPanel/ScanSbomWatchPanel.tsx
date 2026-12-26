@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 
 import { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import { isTerminalScanState } from '@/features/scan-status/state';
-import type { ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
+import type { ScanStatus, ScanSummary, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { useClickGuard } from '@/shared/hooks/useClickGuard';
 import { Button } from '@/shared/ui/actions/Button';
 import { WorkbenchLink } from '@/shared/ui/actions/WorkbenchLink';
@@ -17,6 +17,21 @@ const statusLabels = {
   'not-produced': 'Результат SBOM не получен.',
   unknown: 'Статус SBOM неизвестен.',
 } satisfies Record<SbomWatchStatus, string>;
+
+function matchingTerminalScan(scans: readonly ScanSummary[], data: ScanStatus) {
+  const scan = scans.find((row) => row.scanId === data.scanId);
+
+  if (
+    !scan ||
+    !isTerminalScanState(scan.state) ||
+    (scan.digest && data.digest && scan.digest !== data.digest) ||
+    (scan.platform && data.platform && scan.platform !== data.platform)
+  ) {
+    return;
+  }
+
+  return scan;
+}
 
 // The parent mounts a fresh panel for each history visit and each confirmed session.
 export function ScanSbomWatchPanel({
@@ -75,14 +90,9 @@ export function ScanSbomWatchPanel({
         return;
       }
 
-      const scan = scans.find((row) => row.scanId === data.scanId);
+      const scan = matchingTerminalScan(scans, data);
 
-      if (
-        !scan ||
-        !isTerminalScanState(scan.state) ||
-        (scan.digest && data.digest && scan.digest !== data.digest) ||
-        (scan.platform && data.platform && scan.platform !== data.platform)
-      ) {
+      if (!scan) {
         return;
       }
 

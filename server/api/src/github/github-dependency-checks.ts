@@ -311,6 +311,43 @@ function advisorySummary(value: Record<string, unknown>): string | undefined {
   return sanitizeGitHubAdvisorySummary(value.Title) ?? sanitizeGitHubAdvisorySummary(value.Description);
 }
 
+function parseAdvisory(
+  item: unknown,
+  lock: StagedLock,
+  packages: ReadonlySet<string>,
+): { finding: GitHubAdvisory; incomplete: boolean } | null {
+  if (
+    !plainObject(item) ||
+    typeof item.VulnerabilityID !== 'string' ||
+    !advisoryId.test(item.VulnerabilityID) ||
+    !githubPackageName(item.PkgName) ||
+    !githubPackageVersion(item.InstalledVersion) ||
+    !packages.has(`${item.PkgName}@${item.InstalledVersion}`)
+  ) {
+    return null;
+  }
+
+  // Keep a finding bound to a known package even if its severity or fix is unusable.
+  const reportedSeverity = typeof item.Severity === 'string' ? item.Severity.toUpperCase() : undefined;
+  const severity = severities.find((level) => level === reportedSeverity);
+  const fix = reportedFix(item.FixedVersion);
+  const id = item.VulnerabilityID.toUpperCase();
+  const summary = advisorySummary(item);
+
+  return {
+    incomplete: !severity || !fix,
+    finding: {
+      manifest: lock.manifest,
+      id: id.startsWith('GHSA-') ? `GHSA-${id.slice(5).toLowerCase()}` : id,
+      packageName: item.PkgName,
+      installedVersion: item.InstalledVersion,
+      ...(fix ?? { fixedVersion: null }),
+      severity: severity ?? 'UNKNOWN',
+      ...(summary === undefined ? {} : { summary }),
+    },
+  };
+}
+
 function vulnerabilityFindings(
   value: unknown,
   lock: StagedLock,
@@ -331,49 +368,27 @@ function vulnerabilityFindings(
   }
 
   const packages = new Set<string>();
-  let skipped = result.incomplete;
+  let incomplete = result.incomplete;
   for (const pkg of result.packages) {
     if (plainObject(pkg) && githubPackageName(pkg.Name) && githubPackageVersion(pkg.Version)) {
       packages.add(`${pkg.Name}@${pkg.Version}`);
     } else {
-      skipped = true;
+      incomplete = true;
     }
   }
   for (const item of result.vulnerabilities ?? []) {
-    if (
-      !plainObject(item) ||
-      typeof item.VulnerabilityID !== 'string' ||
-      !advisoryId.test(item.VulnerabilityID) ||
-      !githubPackageName(item.PkgName) ||
-      !githubPackageVersion(item.InstalledVersion) ||
-      !packages.has(`${item.PkgName}@${item.InstalledVersion}`)
-    ) {
-      skipped = true;
+    const parsed = parseAdvisory(item, lock, packages);
+
+    if (!parsed) {
+      incomplete = true;
       continue;
     }
 
-    const reportedSeverity = typeof item.Severity === 'string' ? item.Severity.toUpperCase() : undefined;
-    const severity = severities.find((level) => level === reportedSeverity);
-    const fix = reportedFix(item.FixedVersion);
-
-    if (!severity || !fix) {
-      skipped = true;
-    }
-
-    const id = item.VulnerabilityID.toUpperCase();
-    const summary = advisorySummary(item);
-    add({
-      manifest: lock.manifest,
-      id: id.startsWith('GHSA-') ? `GHSA-${id.slice(5).toLowerCase()}` : id,
-      packageName: item.PkgName,
-      installedVersion: item.InstalledVersion,
-      ...(fix ?? { fixedVersion: null }),
-      severity: severity ?? 'UNKNOWN',
-      ...(summary === undefined ? {} : { summary }),
-    });
+    incomplete ||= parsed.incomplete;
+    add(parsed.finding);
   }
 
-  return skipped ? 'partial' : 'checked';
+  return incomplete ? 'partial' : 'checked';
 }
 
 async function scanLocks<T>(

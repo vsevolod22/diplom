@@ -55,6 +55,7 @@ const bindingValues = (binding: QuotaBindings) =>
     binding.requestHash,
   ] as const;
 type AdmissionKind = 'free' | 'paid' | 'translation';
+type PaidContext = OpenAiQuotaContext | ModuleApiQuotaContext;
 type AttemptAccounting = { kind: 'free' } | { kind: 'paid' | 'translation'; snapshot: string };
 export type TranslationQuotaAttempt = Readonly<{
   dispatch(): boolean;
@@ -811,8 +812,12 @@ export class QuotaLedger {
     }
   }
   private openAiRow(id: string, context: OpenAiQuotaContext): Row | undefined {
-    const snapshot = this.openAiPolicySnapshot(context),
-      binding = context.binding;
+    return this.#paidRow(id, context, this.openAiPolicySnapshot(context));
+  }
+  // Keep the shared operations private at runtime: only the provider entry points
+  // may supply row readers, and each reader checks its binding inside the transaction.
+  #paidRow(id: string, context: PaidContext, snapshot: string): Row | undefined {
+    const binding = context.binding;
     const row = this.db.prepare('SELECT * FROM quota_attempt WHERE id=?').get(id) as Row | undefined;
 
     if (
@@ -834,6 +839,10 @@ export class QuotaLedger {
   }
   snapshotOpenAi(context: OpenAiQuotaContext): QuotaSnapshot {
     this.currentOpenAiPolicy(context);
+
+    return this.#snapshotPaid(context);
+  }
+  #snapshotPaid(context: PaidContext): QuotaSnapshot {
     try {
       return this.db.transaction(() => {
         this.safety();
@@ -860,10 +869,14 @@ export class QuotaLedger {
   }
   assertOpenAiReserved(id: string, context: OpenAiQuotaContext): boolean {
     this.currentOpenAiPolicy(context);
+
+    return this.#assertPaidReserved(() => this.openAiRow(id, context));
+  }
+  #assertPaidReserved(readRow: () => Row | undefined): boolean {
     try {
       return this.db.transaction(() => {
         this.safety();
-        const row = this.openAiRow(id, context);
+        const row = readRow();
 
         return !!row && row.state === 'reserved' && row.expires >= this.time();
       })();
@@ -874,9 +887,12 @@ export class QuotaLedger {
   dispatchOpenAi(id: string, context: OpenAiQuotaContext): boolean {
     this.currentOpenAiPolicy(context);
 
+    return this.#dispatchPaid(id, () => this.openAiRow(id, context));
+  }
+  #dispatchPaid(id: string, readRow: () => Row | undefined): boolean {
     return this.write(() => {
       const time = this.time(),
-        row = this.openAiRow(id, context);
+        row = readRow();
 
       if (!row || row.state !== 'reserved' || row.expires < time) {
         return false;
@@ -900,6 +916,14 @@ export class QuotaLedger {
       return false;
     }
 
+    return this.#sendAfterDispatch(id, () => this.openAiRow(id, context), beforeSend, send);
+  }
+  #sendAfterDispatch(
+    id: string,
+    readRow: () => Row | undefined,
+    beforeSend: () => void,
+    send: () => void,
+  ): boolean {
     try {
       const result: unknown = beforeSend();
 
@@ -913,7 +937,7 @@ export class QuotaLedger {
       // binding and receipt under the write lock; never expose a general refund.
       try {
         this.write(() => {
-          const row = this.openAiRow(id, context);
+          const row = readRow();
 
           if (!row || row.state !== 'dispatched' || row.receipt !== null) {
             return;
@@ -942,8 +966,23 @@ export class QuotaLedger {
   observeOpenAi(id: string, context: OpenAiQuotaContext, observation: OpenAiUsage): boolean {
     checkedOpenAiQuotaUsage(context, observation);
 
+    return this.#observePaid(
+      id,
+      context,
+      observation,
+      () => this.openAiRow(id, context),
+      () => checkedOpenAiQuotaContext(context).quota,
+    );
+  }
+  #observePaid(
+    id: string,
+    context: PaidContext,
+    observation: OpenAiUsage | ModuleApiUsage,
+    readRow: () => Row | undefined,
+    readQuota: () => QuotaPolicy,
+  ): boolean {
     return this.write(() => {
-      const row = this.openAiRow(id, context);
+      const row = readRow();
 
       if (!row) {
         return false;
@@ -973,7 +1012,7 @@ export class QuotaLedger {
       // Bounds and price provenance belong to the reservation, NOT the currently
       // selected provider/policy. Known overages remain liabilities even above a
       // configured observation ceiling; only settlement is disallowed then.
-      const { quota } = checkedOpenAiQuotaContext(context);
+      const quota = readQuota();
       const input = observation.input === undefined ? undefined : integer(observation.input, 1_048_576);
       const output = observation.output === undefined ? undefined : integer(observation.output, 1_048_576);
       const cost =
@@ -1027,44 +1066,12 @@ export class QuotaLedger {
     }
   }
   private moduleApiRow(id: string, context: ModuleApiQuotaContext): Row | undefined {
-    const snapshot = this.moduleApiPolicySnapshot(context),
-      binding = context.binding;
-    const row = this.db.prepare('SELECT * FROM quota_attempt WHERE id=?').get(id) as Row | undefined;
-
-    if (
-      !row ||
-      row.quota_policy !== snapshot ||
-      row.user_key !== hash(binding.subject) ||
-      row.scan_key !== hash(JSON.stringify([binding.subject, binding.scanId])) ||
-      row.report_hash !== binding.reportVersion ||
-      row.policy_hash !== binding.policyVersion ||
-      row.request_hash !== binding.requestHash ||
-      row.reserve_input !== context.reserve.input ||
-      row.reserve_output !== context.reserve.output ||
-      row.reserve_cost !== context.reserve.costMicros
-    ) {
-      return undefined;
-    }
-
-    return row;
+    return this.#paidRow(id, context, this.moduleApiPolicySnapshot(context));
   }
   snapshotModuleApi(context: ModuleApiQuotaContext): QuotaSnapshot {
     this.currentModuleApiPolicy(context);
-    try {
-      return this.db.transaction(() => {
-        this.safety();
 
-        return this.snapshotAt(
-          context.binding.subject,
-          context.binding.scanId,
-          this.time(),
-          context.reserve,
-          'paid',
-        );
-      })();
-    } catch {
-      throw quotaUnavailable();
-    }
+    return this.#snapshotPaid(context);
   }
   moduleApiAlreadySent(context: ModuleApiQuotaContext): boolean {
     this.currentModuleApiPolicy(context);
@@ -1098,35 +1105,13 @@ export class QuotaLedger {
   }
   assertModuleApiReserved(id: string, context: ModuleApiQuotaContext): boolean {
     this.currentModuleApiPolicy(context);
-    try {
-      return this.db.transaction(() => {
-        this.safety();
-        const row = this.moduleApiRow(id, context);
 
-        return !!row && row.state === 'reserved' && row.expires >= this.time();
-      })();
-    } catch {
-      throw quotaUnavailable();
-    }
+    return this.#assertPaidReserved(() => this.moduleApiRow(id, context));
   }
   dispatchModuleApi(id: string, context: ModuleApiQuotaContext): boolean {
     this.currentModuleApiPolicy(context);
 
-    return this.write(() => {
-      const time = this.time(),
-        row = this.moduleApiRow(id, context);
-
-      if (!row || row.state !== 'reserved' || row.expires < time) {
-        return false;
-      }
-
-      const dispatched =
-        this.db.prepare("UPDATE quota_attempt SET state='dispatched' WHERE id=? AND state='reserved'").run(id)
-          .changes === 1;
-      this.db.prepare('UPDATE quota_meta SET clock=? WHERE id=1').run(time);
-
-      return dispatched;
-    });
+    return this.#dispatchPaid(id, () => this.moduleApiRow(id, context));
   }
   dispatchModuleApiGuarded(
     id: string,
@@ -1138,41 +1123,7 @@ export class QuotaLedger {
       return false;
     }
 
-    try {
-      const result: unknown = beforeSend();
-
-      if (result !== undefined) {
-        // Consume rejected promises/thenables without trusting an arbitrary .catch.
-        void new Promise<unknown>((resolve) => resolve(result)).catch(() => {});
-        throw quotaUnavailable();
-      }
-    } catch (error) {
-      // Only this call's fresh dispatch is known unsent. Recheck the exact branded
-      // binding and receipt under the write lock; never expose a general refund.
-      try {
-        this.write(() => {
-          const row = this.moduleApiRow(id, context);
-
-          if (!row || row.state !== 'dispatched' || row.receipt !== null) {
-            return;
-          }
-
-          this.db
-            .prepare(
-              `UPDATE quota_attempt SET state='released',input=0,output=0,cost=0
-            WHERE id=? AND state='dispatched' AND receipt IS NULL`,
-            )
-            .run(id);
-        });
-      } catch {
-        /* Failed compensation retains liability and the original rejection. */
-      }
-      throw error;
-    }
-    // Entry into send ends the proof of non-dispatch, even if send itself throws.
-    send();
-
-    return true;
+    return this.#sendAfterDispatch(id, () => this.moduleApiRow(id, context), beforeSend, send);
   }
   releaseModuleApi(id: string, context: ModuleApiQuotaContext): boolean {
     return this.write(() => this.moduleApiRow(id, context) !== undefined && this.releaseReserved(id));
@@ -1180,76 +1131,13 @@ export class QuotaLedger {
   observeModuleApi(id: string, context: ModuleApiQuotaContext, observation: ModuleApiUsage): boolean {
     checkedModuleApiQuotaUsage(context, observation);
 
-    return this.write(() => {
-      const row = this.moduleApiRow(id, context);
-
-      if (!row) {
-        return false;
-      }
-
-      const receipt = hash(
-        JSON.stringify([
-          context.accounting,
-          observation.source,
-          observation.normal,
-          observation.input ?? null,
-          observation.output ?? null,
-          observation.costMicros ?? null,
-        ]),
-      );
-
-      if (row.state === 'settled' || row.state === 'fault') {
-        return row.state === 'settled' && row.receipt === receipt;
-      }
-
-      const time = this.time();
-
-      if (row.state !== 'dispatched' || time > row.expires) {
-        return false;
-      }
-
-      // Bounds and price provenance belong to the reservation, NOT the currently
-      // selected provider/policy. Known overages remain liabilities even above a
-      // configured observation ceiling; only settlement is disallowed then.
-      const { quota } = checkedModuleApiQuotaContext(context);
-      const input = observation.input === undefined ? undefined : integer(observation.input, 1_048_576);
-      const output = observation.output === undefined ? undefined : integer(observation.output, 1_048_576);
-      const cost =
-        observation.costMicros === undefined
-          ? undefined
-          : integer(observation.costMicros, Number.MAX_SAFE_INTEGER);
-      const normal =
-        observation.normal &&
-        input !== undefined &&
-        output !== undefined &&
-        cost !== undefined &&
-        input <= row.reserve_input &&
-        output <= row.reserve_output &&
-        cost <= row.reserve_cost &&
-        input <= quota.observationTokens &&
-        output <= quota.observationTokens &&
-        cost <= quota.observationCostMicros;
-
-      if (!normal && input === undefined && output === undefined && cost === undefined) {
-        return false;
-      }
-
-      this.db
-        .prepare(
-          `UPDATE quota_attempt SET state=?,input=?,output=?,cost=?,receipt=? WHERE id=? AND state='dispatched'`,
-        )
-        .run(
-          normal ? 'settled' : 'fault',
-          normal ? input : Math.max(row.reserve_input, input ?? 0),
-          normal ? output : Math.max(row.reserve_output, output ?? 0),
-          normal ? cost : Math.max(row.reserve_cost, cost ?? 0),
-          receipt,
-          id,
-        );
-      this.db.prepare('UPDATE quota_meta SET clock=? WHERE id=1').run(time);
-
-      return normal;
-    });
+    return this.#observePaid(
+      id,
+      context,
+      observation,
+      () => this.moduleApiRow(id, context),
+      () => checkedModuleApiQuotaContext(context).quota,
+    );
   }
   private freeRow(row: Row): boolean {
     if (row.reserve_cost !== 0) {

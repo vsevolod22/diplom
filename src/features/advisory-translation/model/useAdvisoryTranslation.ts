@@ -58,6 +58,33 @@ type Snapshot = {
 };
 type Operation = 'read' | TranslationIntent;
 
+function translationAttemptKey(context: TranslationContext) {
+  return reportAutomationKey(
+    'translation',
+    REPORT_AUTOMATION_REVISION,
+    JSON.stringify([
+      context.scanId,
+      context.digest,
+      context.platform,
+      context.reportVersion,
+      context.policyVersion,
+      context.findingId,
+      context.assessmentIndex,
+      context.sourceVersion,
+      'ru',
+    ]),
+  );
+}
+
+function assertTranslationStillValid(after: Snapshot, expected: Snapshot) {
+  if (
+    !after.readiness.localReady ||
+    translationContextFence(after.context) !== translationContextFence(expected.context)
+  ) {
+    throw new TranslationError('STALE');
+  }
+}
+
 export async function checkTranslationPreference(preferences: ReportPreferences, signal: AbortSignal) {
   if (readReportPreferencesSyncStatus() !== 'ready') {
     return reportPreferencesCurrent(preferences, 'translation');
@@ -282,13 +309,7 @@ export function useAdvisoryTranslation({
       latest = after;
       setSnapshot(after);
 
-      if (
-        !after.readiness.localReady ||
-        translationContextFence(after.context) !== translationContextFence(before.context)
-      ) {
-        throw new TranslationError('STALE');
-      }
-
+      assertTranslationStillValid(after, before);
       validated = reply;
     };
     try {
@@ -322,21 +343,7 @@ export function useAdvisoryTranslation({
           }
         }
 
-        const key = reportAutomationKey(
-          'translation',
-          REPORT_AUTOMATION_REVISION,
-          JSON.stringify([
-            accepted.context.scanId,
-            accepted.context.digest,
-            accepted.context.platform,
-            accepted.context.reportVersion,
-            accepted.context.policyVersion,
-            accepted.context.findingId,
-            accepted.context.assessmentIndex,
-            accepted.context.sourceVersion,
-            'ru',
-          ]),
-        );
+        const key = translationAttemptKey(accepted.context);
         // Cache only validated replies; source and policy are checked again even on a cache hit.
         const value = await Promise.race([
           runReportAutomation(
@@ -370,12 +377,7 @@ export function useAdvisoryTranslation({
           return;
         }
 
-        if (
-          !after.readiness.localReady ||
-          translationContextFence(after.context) !== translationContextFence(accepted.context)
-        ) {
-          throw new TranslationError('STALE');
-        }
+        assertTranslationStillValid(after, accepted);
 
         if (!live()) {
           return;

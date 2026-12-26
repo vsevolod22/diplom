@@ -17,6 +17,48 @@ const accept =
 const digest = (bytes: Buffer) =>
   `sha256:${createHash('sha256').update(bytes).digest('hex')}` as `sha256:${string}`;
 
+type PlatformFields = { os?: string; architecture?: string; variant?: string };
+type ManifestIndex = {
+  schemaVersion?: number;
+  manifests?: Array<{ digest?: string; mediaType?: string; platform?: PlatformFields }>;
+};
+type ImageManifest = {
+  schemaVersion?: number;
+  config?: { digest?: string; size?: number; mediaType?: string };
+};
+
+function parseDocument<T>(body: Buffer, message: string): T {
+  try {
+    return JSON.parse(body.toString('utf8'));
+  } catch {
+    throw new ResolutionRejected(message);
+  }
+}
+
+function selectChild(body: Buffer, platform: string, manifestTypes: readonly string[]) {
+  const index = parseDocument<ManifestIndex>(body, 'Invalid index');
+
+  if (index.schemaVersion !== 2 || !Array.isArray(index.manifests) || index.manifests.length > 1024) {
+    throw new ResolutionRejected('Invalid index');
+  }
+
+  const matches = index.manifests.filter(
+    (item) =>
+      [item.platform?.os, item.platform?.architecture, item.platform?.variant].filter(Boolean).join('/') ===
+      platform,
+  );
+
+  if (
+    matches.length !== 1 ||
+    !/^sha256:[a-f0-9]{64}$/.test(matches[0].digest || '') ||
+    !manifestTypes.includes(matches[0].mediaType || '')
+  ) {
+    throw new ResolutionRejected('Platform ambiguous or unavailable');
+  }
+
+  return matches[0];
+}
+
 export async function resolveManifest(
   ref: ImageReference,
   platform: string,
@@ -76,41 +118,10 @@ export async function resolveManifest(
   let selected = first;
 
   if (indexTypes.includes(first.mediaType)) {
-    let index: {
-      schemaVersion?: number;
-      manifests?: Array<{
-        digest?: string;
-        mediaType?: string;
-        platform?: { os?: string; architecture?: string; variant?: string };
-      }>;
-    };
-    try {
-      index = JSON.parse(first.body.toString('utf8'));
-    } catch {
-      throw new ResolutionRejected('Invalid index');
-    }
+    const child = selectChild(first.body, platform, manifestTypes);
+    selected = await manifest(child.digest!);
 
-    if (index.schemaVersion !== 2 || !Array.isArray(index.manifests) || index.manifests.length > 1024) {
-      throw new ResolutionRejected('Invalid index');
-    }
-
-    const matches = index.manifests.filter(
-      (item) =>
-        [item.platform?.os, item.platform?.architecture, item.platform?.variant].filter(Boolean).join('/') ===
-        platform,
-    );
-
-    if (
-      matches.length !== 1 ||
-      !/^sha256:[a-f0-9]{64}$/.test(matches[0].digest || '') ||
-      !manifestTypes.includes(matches[0].mediaType || '')
-    ) {
-      throw new ResolutionRejected('Platform ambiguous or unavailable');
-    }
-
-    selected = await manifest(matches[0].digest!);
-
-    if (selected.mediaType !== matches[0].mediaType) {
+    if (selected.mediaType !== child.mediaType) {
       throw new ResolutionRejected('Manifest media type mismatch');
     }
   }
@@ -119,12 +130,7 @@ export async function resolveManifest(
     throw new ResolutionRejected('Unsupported manifest');
   }
 
-  let image: { schemaVersion?: number; config?: { digest?: string; size?: number; mediaType?: string } };
-  try {
-    image = JSON.parse(selected.body.toString('utf8'));
-  } catch {
-    throw new ResolutionRejected('Invalid manifest');
-  }
+  const image = parseDocument<ImageManifest>(selected.body, 'Invalid manifest');
   const config = image.config;
 
   if (
@@ -159,12 +165,7 @@ export async function resolveManifest(
     });
   }
 
-  let details: { os?: string; architecture?: string; variant?: string };
-  try {
-    details = JSON.parse(blob.body.toString('utf8'));
-  } catch {
-    throw new ResolutionRejected('Invalid config');
-  }
+  const details = parseDocument<PlatformFields>(blob.body, 'Invalid config');
 
   if ([details.os, details.architecture, details.variant].filter(Boolean).join('/') !== platform) {
     throw new ResolutionRejected('Platform mismatch');

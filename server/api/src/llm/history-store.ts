@@ -67,6 +67,16 @@ const summarySchema = `CREATE TABLE llm_summary(
   content TEXT NOT NULL CHECK(length(CAST(content AS BLOB))<=${SUMMARY_STORAGE.entryBytes}),
   content_hash TEXT NOT NULL CHECK(length(content_hash)=64)) STRICT;`;
 type Row = { epoch: string; revision: number; content: string; content_hash: string };
+
+// Guarded work must finish before the enclosing SQLite transaction returns.
+function synchronousResult<T>(result: T): T {
+  if (result && typeof result === 'object' && 'then' in result) {
+    return historyUnavailable();
+  }
+
+  return result;
+}
+
 // One bounded head per transaction; DELETE journal's entire source DB is <=8MiB,
 // so even a full rollback journal plus record headers fits the 16MiB sidecar ceiling.
 export class HistoryStore {
@@ -852,13 +862,7 @@ export class HistoryStore {
   ): T {
     return this.transaction(() => {
       this.expected(this.read(this.key(owner, scanId, namespace)), epoch, revision);
-      const result = action();
-
-      if (result && typeof result === 'object' && 'then' in result) {
-        return historyUnavailable();
-      }
-
-      return result;
+      return synchronousResult(action());
     });
   }
   private admitHistory(owner: string, scope: string, head: HistoryHead) {
@@ -946,6 +950,15 @@ export class HistoryStore {
         : null;
     });
   }
+  private requireNewMutation(head: HistoryHead, scanId: string, entry: Turn | Decision) {
+    if (
+      entry.report.scanId !== scanId ||
+      head.pending ||
+      [...head.turns, ...head.decisions].some((t) => t.mutationId === entry.mutationId)
+    ) {
+      return historyConflict();
+    }
+  }
   begin(
     owner: string,
     scanId: string,
@@ -960,13 +973,7 @@ export class HistoryStore {
         head = this.read(scope);
       this.expected(head, epoch, revision);
 
-      if (
-        turn.report.scanId !== scanId ||
-        head.pending ||
-        [...head.turns, ...head.decisions].some((t) => t.mutationId === turn.mutationId)
-      ) {
-        return historyConflict();
-      }
+      this.requireNewMutation(head, scanId, turn);
 
       const refs =
         head.turns.reduce((n, t) => n + (t.reply?.sources.length ?? 0), 0) +
@@ -1012,13 +1019,7 @@ export class HistoryStore {
         head = this.read(scope);
       this.expected(head, epoch, revision);
 
-      if (
-        entry.report.scanId !== scanId ||
-        head.pending ||
-        [...head.turns, ...head.decisions].some((t) => t.mutationId === entry.mutationId)
-      ) {
-        return historyConflict();
-      }
+      this.requireNewMutation(head, scanId, entry);
 
       if (head.decisions.length >= HISTORY.decisions) {
         return historyCapacity();
@@ -1049,13 +1050,7 @@ export class HistoryStore {
         return historyConflict();
       }
 
-      const result = action(head);
-
-      if (result && typeof result === 'object' && 'then' in result) {
-        return historyUnavailable();
-      }
-
-      return result;
+      return synchronousResult(action(head));
     });
   }
   associate(

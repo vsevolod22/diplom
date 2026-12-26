@@ -641,10 +641,10 @@ const wireResults = z.object({
   nextCursor: z.number().int().nonnegative().nullable(),
   coverage: wireCoverage.nullable(),
 });
-export function parseCurrentStatus(value: unknown): ScanStatus {
-  assertPlainWire(value);
-  const current = wireStatus.parse(value);
 
+type WireStatus = z.infer<typeof wireStatus>;
+
+function validateStatusTarget(current: WireStatus): void {
   if (current.profile && (!current.imageReference || !current.digest || current.platform !== 'linux/amd64')) {
     throw new Error('Нет закреплённой public-цели');
   }
@@ -657,7 +657,9 @@ export function parseCurrentStatus(value: unknown): ScanStatus {
   ) {
     throw new Error('Несогласованная закреплённая цель');
   }
+}
 
+function resolveStatusChecks(current: WireStatus) {
   const checks =
     current.checks ??
     (current.check || current.result ? [current.check ?? current.result!.check] : undefined);
@@ -699,6 +701,14 @@ export function parseCurrentStatus(value: unknown): ScanStatus {
     vulnCheck?.outcome === 'checked',
   );
 
+  return { checks, perCheck };
+}
+
+function validateStatusConfig(
+  current: WireStatus,
+  checks: WireStatus['checks'],
+  perCheck: WireStatus['perCheck'],
+): void {
   if (current.config) {
     if (
       (current.config.config.outcome === 'skipped') === (checks?.includes('config') === true) ||
@@ -736,6 +746,14 @@ export function parseCurrentStatus(value: unknown): ScanStatus {
   } else if (perCheck?.config != null) {
     throw new Error('Нет config evidence');
   }
+}
+
+export function parseCurrentStatus(value: unknown): ScanStatus {
+  assertPlainWire(value);
+  const current = wireStatus.parse(value);
+  validateStatusTarget(current);
+  const { checks, perCheck } = resolveStatusChecks(current);
+  validateStatusConfig(current, checks, perCheck);
 
   return {
     scanId: current.scanId,

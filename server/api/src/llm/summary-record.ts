@@ -140,6 +140,24 @@ function supportedPolicy(policy: SummaryValidationPolicy): boolean {
   );
 }
 
+function storedReplyInput(value: Record<string, unknown>, items: unknown[]) {
+  const hypotheses = items.map((item) => {
+    if (!exact(item, ['kind', 'text', 'citations']) || item.kind !== 'hypothesis') {
+      return historyUnavailable();
+    }
+
+    return { text: item.text, citations: item.citations };
+  });
+
+  return {
+    scanId: value.scanId,
+    digest: value.digest,
+    platform: value.platform,
+    reportVersion: value.reportVersion,
+    hypotheses,
+  };
+}
+
 export function validateStoredSummary(
   value: unknown,
   report: ReportContext,
@@ -202,24 +220,7 @@ export function validateStoredSummary(
         return historyUnavailable();
       }
 
-      const hypotheses = value.hypotheses.map((item) => {
-        if (!exact(item, ['kind', 'text', 'citations']) || item.kind !== 'hypothesis') {
-          return historyUnavailable();
-        }
-
-        return { text: item.text, citations: item.citations };
-      });
-      const validated = validateReply(
-        {
-          scanId: value.scanId,
-          digest: value.digest,
-          platform: value.platform,
-          reportVersion: value.reportVersion,
-          hypotheses,
-        },
-        report,
-        true,
-      );
+      const validated = validateReply(storedReplyInput(value, value.hypotheses), report, true);
       const expected = JSON.parse(JSON.stringify(validated)) as SummaryResponse;
 
       if (!isDeepStrictEqual(value, expected)) {
@@ -301,24 +302,7 @@ export function validateStoredSummary(
       return historyUnavailable();
     }
 
-    const hypotheses = value.hypotheses.map((item) => {
-      if (!exact(item, ['kind', 'text', 'citations']) || item.kind !== 'hypothesis') {
-        return historyUnavailable();
-      }
-
-      return { text: item.text, citations: item.citations };
-    });
-    const validated = validateReply(
-      {
-        scanId: value.scanId,
-        digest: value.digest,
-        platform: value.platform,
-        reportVersion: value.reportVersion,
-        hypotheses,
-      },
-      { ...report, findings },
-      true,
-    );
+    const validated = validateReply(storedReplyInput(value, value.hypotheses), { ...report, findings }, true);
     const expected: SummaryResponse = {
       ...validated,
       findingCount: report.findingCount,
@@ -433,24 +417,7 @@ function validateStoredGitHubFullSummary(
       return historyUnavailable();
     }
 
-    const hypotheses = value.hypotheses.map((item) => {
-      if (!exact(item, ['kind', 'text', 'citations']) || item.kind !== 'hypothesis') {
-        return historyUnavailable();
-      }
-
-      return { text: item.text, citations: item.citations };
-    });
-    const validated = validateReply(
-      {
-        scanId: value.scanId,
-        digest: value.digest,
-        platform: value.platform,
-        reportVersion: value.reportVersion,
-        hypotheses,
-      },
-      { ...report, findings },
-      true,
-    );
+    const validated = validateReply(storedReplyInput(value, value.hypotheses), { ...report, findings }, true);
     const expected: SummaryResponse = {
       ...validated,
       sourceSelection: 'all',

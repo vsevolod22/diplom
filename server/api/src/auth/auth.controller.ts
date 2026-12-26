@@ -33,6 +33,7 @@ type Request = {
   socket: { remoteAddress?: string; encrypted?: boolean };
 };
 type RouteRequest = Request & { method: string; originalUrl: string };
+type SettingsRoute = 'report-preferences' | 'chat-consent';
 type Response = { setHeader(name: string, value: string): void };
 const invalid = (status: HttpStatus, code: string): never => {
   throw new HttpException({ errorCode: code }, status);
@@ -170,13 +171,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
     @Body() body: unknown,
   ): Promise<User> {
-    const { secure } = this.checkMutation(req, CREDENTIAL_BODY_LIMIT);
-    const { email, password } = credentials(body);
-
-    if (!this.store.rateLimit('register', email, req.socket.remoteAddress ?? 'unknown')) {
-      return invalid(HttpStatus.TOO_MANY_REQUESTS, 'RATE_LIMITED');
-    }
-
+    const { secure, email, password } = this.checkCredentials(req, body, 'register');
     const user = await this.store.register(email, password);
 
     if (!user) {
@@ -196,13 +191,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
     @Body() body: unknown,
   ): Promise<User> {
-    const { secure } = this.checkMutation(req, CREDENTIAL_BODY_LIMIT);
-    const { email, password } = credentials(body);
-
-    if (!this.store.rateLimit('login', email, req.socket.remoteAddress ?? 'unknown')) {
-      return invalid(HttpStatus.TOO_MANY_REQUESTS, 'RATE_LIMITED');
-    }
-
+    const { secure, email, password } = this.checkCredentials(req, body, 'login');
     const user = await this.store.login(email, password);
 
     if (!user) {
@@ -227,10 +216,7 @@ export class AuthController {
       this.store.userForToken('');
     } // Check storage availability even for anonymous mutations.
 
-    res.setHeader(
-      'Set-Cookie',
-      `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure ? '; Secure' : ''}`,
-    );
+    clearCookie(res, secure);
   }
 
   @Get('me')
@@ -260,9 +246,7 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   putReportPreferences(@Req() req: RouteRequest, @Body() body: unknown): Promise<ReportPreferences> {
     return this.safe(() => {
-      this.checkSettingsRoute(req, 'PUT', 'report-preferences');
-      this.checkSettingsMutation(req);
-      const snapshot = this.currentSession(req);
+      const snapshot = this.checkSettingsMutation(req, 'report-preferences');
       const { subject, language, autoSummary, revision } = exactInput(body, [
         'subject',
         'language',
@@ -322,9 +306,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<ChatConsent> {
     return this.safe(() => {
-      this.checkSettingsRoute(req, 'PUT', 'chat-consent');
-      this.checkSettingsMutation(req);
-      const snapshot = this.currentSession(req);
+      const snapshot = this.checkSettingsMutation(req, 'chat-consent');
       const { subject, policyVersion, revision } = exactInput(body, ['subject', 'policyVersion', 'revision']);
 
       if (typeof subject !== 'string' || !nullableHex(policyVersion, 64) || !nullableHex(revision, 32)) {
@@ -347,9 +329,7 @@ export class AuthController {
     @Body() body: unknown,
   ): Promise<void> {
     return this.safe(async () => {
-      const { secure } = this.checkMutation(req, 2048);
-      const snapshot = this.currentSession(req);
-      this.limit('change-password', snapshot.subject, req);
+      const { secure, snapshot } = this.checkAccountMutation(req, 'change-password');
       const input = exactInput(body, ['currentPassword', 'newPassword']);
 
       if (!validPassword(input.currentPassword) || !validPassword(input.newPassword)) {
@@ -373,9 +353,7 @@ export class AuthController {
     @Body() body: unknown,
   ): Promise<void> {
     return this.safe(async () => {
-      const { secure } = this.checkMutation(req, 2048);
-      const snapshot = this.currentSession(req);
-      this.limit('revoke-all', snapshot.subject, req);
+      const { secure, snapshot } = this.checkAccountMutation(req, 'revoke-all');
       const input = exactInput(body, ['currentPassword']);
 
       if (!validPassword(input.currentPassword)) {
@@ -444,11 +422,23 @@ export class AuthController {
     });
   }
 
-  private checkSettingsRoute(
-    req: RouteRequest,
-    method: 'GET' | 'PUT',
-    route: 'report-preferences' | 'chat-consent',
-  ): void {
+  private checkCredentials(req: Request, body: unknown, action: 'register' | 'login') {
+    const { secure } = this.checkMutation(req, CREDENTIAL_BODY_LIMIT);
+    const { email, password } = credentials(body);
+    this.limit(action, email, req);
+
+    return { secure, email, password };
+  }
+
+  private checkAccountMutation(req: Request, action: 'change-password' | 'revoke-all') {
+    const { secure } = this.checkMutation(req, 2048);
+    const snapshot = this.currentSession(req);
+    this.limit(action, snapshot.subject, req);
+
+    return { secure, snapshot };
+  }
+
+  private checkSettingsRoute(req: RouteRequest, method: 'GET' | 'PUT', route: SettingsRoute): void {
     // Express also matches case/trailing-slash variants and can route HEAD to GET.
     const [path, query] = req.originalUrl.split('?', 2);
 
@@ -461,13 +451,16 @@ export class AuthController {
     }
   }
 
-  private checkSettingsMutation(req: Request): void {
+  private checkSettingsMutation(req: RouteRequest, route: SettingsRoute): SessionSnapshot {
+    this.checkSettingsRoute(req, 'PUT', route);
     this.checkMutation(req);
     const encoding = req.headers['content-encoding'];
 
     if (encoding !== undefined && encoding !== 'identity') {
       return invalid(HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'INVALID_CONTENT_TYPE');
     }
+
+    return this.currentSession(req);
   }
 
   private currentSession(req: Request): SessionSnapshot {

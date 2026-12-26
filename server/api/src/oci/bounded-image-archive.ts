@@ -19,13 +19,13 @@ import {
   PUBLIC_IMAGE_PROFILE,
   PUBLIC_IMAGE_RESOURCE_POLICY,
   PUBLIC_IMAGE_CHECKS_VERSION,
+  publicLayerEncoding,
   validPublicTarget,
   type PublicImageTarget,
 } from './public-image-policy.js';
 import { ArchiveAttemptBudget } from './archive-budget.js';
 import { ArchiveCapacity } from './archive-capacity.js';
 import { decodePublicLayer } from './public-layer-decoder.js';
-import { publicLayerEncoding } from './public-image-policy.js';
 import { imageFailureDetail } from './image-failure.js';
 
 const publicCapacity = new ArchiveCapacity();
@@ -176,6 +176,22 @@ export async function inflateLayer(
   }
 }
 
+function readLayerDiffIds(config: Buffer, layerCount: number): string[] {
+  const details = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(config));
+  const diffIds: unknown = details.rootfs?.diff_ids;
+
+  if (
+    details.rootfs?.type !== 'layers' ||
+    !Array.isArray(diffIds) ||
+    diffIds.length !== layerCount ||
+    diffIds.some((value) => typeof value !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(value))
+  ) {
+    return fail();
+  }
+
+  return diffIds;
+}
+
 function tarHeader(name: string, size: number): Buffer {
   if (!/^[a-zA-Z0-9/._-]+$/.test(name) || name.length > 100 || !Number.isSafeInteger(size) || size < 0) {
     fail();
@@ -196,6 +212,51 @@ function tarHeader(name: string, size: number): Buffer {
   header.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
 
   return header;
+}
+
+function tarPadding(size: number): Buffer {
+  return Buffer.alloc((512 - (size % 512)) % 512);
+}
+
+function createArchiveWriter(
+  archive: Awaited<ReturnType<typeof open>>,
+  budget: ArchiveAttemptBudget,
+  reserve: (bytes: number) => Promise<void>,
+  limit: number,
+  signal: AbortSignal,
+) {
+  let bytes = 0;
+  const archiveHash = createHash('sha256');
+  const write = async (chunk: Buffer) => {
+    if (signal.aborted) {
+      fail();
+    }
+
+    budget.remaining();
+    bytes += chunk.length;
+
+    if (bytes > limit) {
+      fail();
+    }
+
+    await reserve(chunk.length);
+    archiveHash.update(chunk);
+    await archive.writeFile(chunk);
+  };
+  const member = async (name: string, content: Buffer) => {
+    await write(tarHeader(name, content.length));
+    await write(content);
+    await write(tarPadding(content.length));
+  };
+
+  return {
+    write,
+    member,
+    digest: () => `sha256:${archiveHash.digest('hex')}`,
+    get bytes() {
+      return bytes;
+    },
+  };
 }
 
 export async function recoverArchiveScratch(): Promise<void> {
@@ -413,20 +474,10 @@ export async function prepareBoundedImageArchive(
       !config ||
       hash(config) !== candidate.configDigest
     ) {
-      fail();
+      return fail();
     }
 
-    const details = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(config));
-    const diffIds: unknown = details.rootfs?.diff_ids;
-
-    if (
-      details.rootfs?.type !== 'layers' ||
-      !Array.isArray(diffIds) ||
-      diffIds.length !== candidate.layers.length ||
-      diffIds.some((value) => typeof value !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(value))
-    ) {
-      fail();
-    }
+    const diffIds = readLayerDiffIds(config, candidate.layers.length);
 
     if (profile === PUBLIC_IMAGE_PROFILE) {
       const compressedBytes = candidate.layers.reduce((total, layer) => total + layer.size, 0);
@@ -468,7 +519,7 @@ export async function prepareBoundedImageArchive(
           : await decodePublicLayer(compressed, expanded, tarBudget, encoding, signal);
       budget.remaining();
 
-      if (validated.diffId !== (diffIds as string[])[index]) {
+      if (validated.diffId !== diffIds[index]) {
         throw new ArchiveRejected(undefined, { reason: 'INTEGRITY_FAILED', stage: 'decode' });
       }
 
@@ -482,40 +533,18 @@ export async function prepareBoundedImageArchive(
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
       0o600,
     );
-    let archiveBytes = 0;
-    const archiveHash = createHash('sha256');
-    const write = async (chunk: Buffer) => {
-      if (signal?.aborted) {
-        fail();
-      }
-
-      budget.remaining();
-      archiveBytes += chunk.length;
-
-      if (archiveBytes > L.archiveBytes) {
-        fail();
-      }
-
-      await reserve(chunk.length);
-      archiveHash.update(chunk);
-      await archive.writeFile(chunk);
-    };
-    const member = async (name: string, bytes: Buffer) => {
-      await write(tarHeader(name, bytes.length));
-      await write(bytes);
-      await write(Buffer.alloc((512 - (bytes.length % 512)) % 512));
-    };
+    const writer = createArchiveWriter(archive, budget, reserve, L.archiveBytes, signal);
     try {
       const configName = `${candidate.configDigest.slice(7)}.json`;
-      await member(configName, config!);
-      await member(
+      await writer.member(configName, config);
+      await writer.member(
         'manifest.json',
         Buffer.from(
           JSON.stringify([{ Config: configName, RepoTags: [], Layers: layers.map((layer) => layer.name) }]),
         ),
       );
       for (const [index, layer] of layers.entries()) {
-        await write(tarHeader(layer.name, layer.size));
+        await writer.write(tarHeader(layer.name, layer.size));
         // Consume/delete per layer so retained layers + archive never require 2x total space.
         const input = await open(layer.path, constants.O_RDONLY | constants.O_NOFOLLOW);
         try {
@@ -535,23 +564,20 @@ export async function prepareBoundedImageArchive(
             }
 
             copiedHash.update(chunk);
-            await write(chunk);
+            await writer.write(chunk);
           }
 
-          if (
-            copied !== layer.size ||
-            `sha256:${copiedHash.digest('hex')}` !== (diffIds as string[])[index]
-          ) {
+          if (copied !== layer.size || `sha256:${copiedHash.digest('hex')}` !== diffIds[index]) {
             fail();
           }
         } finally {
           await input.close();
         }
-        await write(Buffer.alloc((512 - (layer.size % 512)) % 512));
+        await writer.write(tarPadding(layer.size));
         await rm(layer.path);
         budget.release(layer.size);
       }
-      await write(Buffer.alloc(1024));
+      await writer.write(Buffer.alloc(1024));
       await archive.chmod(0o400);
     } finally {
       await archive.close();
@@ -563,8 +589,8 @@ export async function prepareBoundedImageArchive(
       digest: candidate.digest,
       configDigest: candidate.configDigest,
       layerDigests: Object.freeze(candidate.layers.map((layer) => layer.digest)) as unknown as string[],
-      diffIds: Object.freeze(diffIds as string[]) as unknown as string[],
-      archiveSha256: `sha256:${archiveHash.digest('hex')}`,
+      diffIds: Object.freeze(diffIds) as unknown as string[],
+      archiveSha256: writer.digest(),
       profileVersion:
         profile === PUBLIC_IMAGE_PROFILE
           ? PUBLIC_IMAGE_PROFILE
@@ -586,7 +612,7 @@ export async function prepareBoundedImageArchive(
         compressedBytes: budget.compressedBytes,
         expandedBytes: tarBudget.bytes,
         entries: tarBudget.entries,
-        archiveBytes,
+        archiveBytes: writer.bytes,
         reservationPeak: budget.reservationPeak,
       },
     };

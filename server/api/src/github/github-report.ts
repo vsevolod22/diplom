@@ -101,13 +101,31 @@ export type GitHubSourceReport = {
 };
 export type GitHubScanOutcome = { report: GitHubSourceReport } | { failureCode: GitHubScanFailureCode };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function fields(value: unknown, names: readonly string[]): value is Record<string, unknown> {
   return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
+    isRecord(value) &&
     Object.keys(value).length === names.length &&
     names.every((name) => Object.hasOwn(value, name))
+  );
+}
+
+function fieldsWithOptional(
+  value: unknown,
+  required: readonly string[],
+  optional: readonly string[],
+): value is Record<string, unknown> {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  const allowed = new Set([...required, ...optional]);
+
+  return (
+    required.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => allowed.has(key))
   );
 }
 
@@ -233,22 +251,14 @@ function validStaticCoverage(
   return available === totalFiles && coverage.inScope === inScope && coverage.archiveOmitted <= omittedFiles;
 }
 
+const staticFields = ['outcome', 'inspectedFiles', 'findings'];
+
 function validStatic(value: unknown, totalFiles: number, omittedFiles: number): boolean {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+  if (!fieldsWithOptional(value, staticFields, ['findingsComplete', 'coverage'])) {
     return false;
   }
 
-  const item = value as Record<string, unknown>;
-  const allowed = new Set(['outcome', 'inspectedFiles', 'findings', 'findingsComplete', 'coverage']);
-
-  if (
-    !['outcome', 'inspectedFiles', 'findings'].every((key) => Object.hasOwn(item, key)) ||
-    Object.keys(item).some((key) => !allowed.has(key))
-  ) {
-    return false;
-  }
-
-  const { outcome, inspectedFiles, findings, findingsComplete, coverage } = item;
+  const { outcome, inspectedFiles, findings, findingsComplete, coverage } = value;
 
   return (
     checkOutcome(outcome) &&
@@ -297,18 +307,8 @@ function validDependencies(value: unknown): value is GitHubDependencyResult {
 
 const advisoryFields = ['manifest', 'id', 'packageName', 'installedVersion', 'fixedVersion', 'severity'];
 
-function validAdvisory(finding: unknown, manifests: ReadonlySet<string>): boolean {
-  if (finding === null || typeof finding !== 'object' || Array.isArray(finding)) {
-    return false;
-  }
-
-  const item = finding as Record<string, unknown>;
-  const allowed = new Set([...advisoryFields, 'fixedVersions', 'summary']);
-
-  if (
-    !advisoryFields.every((field) => Object.hasOwn(item, field)) ||
-    Object.keys(item).some((field) => !allowed.has(field))
-  ) {
+function validAdvisory(item: unknown, manifests: ReadonlySet<string>): boolean {
+  if (!fieldsWithOptional(item, advisoryFields, ['fixedVersions', 'summary'])) {
     return false;
   }
 

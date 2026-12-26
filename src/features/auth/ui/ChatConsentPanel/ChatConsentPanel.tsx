@@ -13,6 +13,64 @@ const consentAnchorId = 'account-chat-consent';
 // The private panel can remount during session revalidation without a new route visit.
 const handledConsentAnchors = new WeakSet<Location>();
 
+function handleConsentAnchor(
+  location: Location,
+  settled: boolean,
+  heading: RefObject<HTMLHeadingElement | null>,
+) {
+  if (
+    location.pathname !== '/account' ||
+    location.hash !== `#${consentAnchorId}` ||
+    handledConsentAnchors.has(location)
+  ) {
+    return;
+  }
+
+  // SiteLayout can focus its route container automatically while the panel is still loading.
+  const routeContent = document.getElementById('site-content');
+  const canTakeFocus = (element: EventTarget | null) =>
+    element === document.body ||
+    element === document.documentElement ||
+    (routeContent !== null && element === routeContent);
+
+  if (!canTakeFocus(document.activeElement)) {
+    handledConsentAnchors.add(location);
+
+    return;
+  }
+
+  if (settled) {
+    handledConsentAnchors.add(location);
+    const target = heading.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+
+    return;
+  }
+
+  // Remember interaction even if the selected control loses focus before the GET settles.
+  const guard = new AbortController();
+  const cancel = () => {
+    handledConsentAnchors.add(location);
+    guard.abort();
+  };
+  const options = { capture: true, signal: guard.signal };
+  document.addEventListener(
+    'focusin',
+    (event) => {
+      if (!canTakeFocus(event.target)) {
+        cancel();
+      }
+    },
+    options,
+  );
+  document.addEventListener('pointerdown', cancel, options);
+  document.addEventListener('keydown', cancel, options);
+  window.addEventListener('blur', cancel, { signal: guard.signal });
+
+  return () => guard.abort();
+}
+
 type Status =
   | 'initial'
   | 'missing'
@@ -61,6 +119,19 @@ const messages = {
 };
 
 type RevocationResult = 'revoked' | 'conflict' | 'missing' | 'unknown';
+
+function revocationFailure(error: unknown): RevocationResult {
+  if (!(error instanceof ChatConsentError)) {
+    return 'unknown';
+  }
+
+  if (error.code === 'CHAT_CONSENT_CHANGED') {
+    return 'conflict';
+  }
+
+  return error.status === 404 ? 'missing' : 'unknown';
+}
+
 export type ChatConsentRevocation = {
   generation: number;
   previousRevision: string;
@@ -241,59 +312,7 @@ function ChatConsentScope({
     };
   }, [operation, refresh, revocation]);
 
-  useLayoutEffect(() => {
-    if (
-      location.pathname !== '/account' ||
-      location.hash !== `#${consentAnchorId}` ||
-      handledConsentAnchors.has(location)
-    ) {
-      return;
-    }
-
-    // SiteLayout can focus its route container automatically while the panel is still loading.
-    const routeContent = document.getElementById('site-content');
-    const canTakeFocus = (element: EventTarget | null) =>
-      element === document.body ||
-      element === document.documentElement ||
-      (routeContent !== null && element === routeContent);
-
-    if (!canTakeFocus(document.activeElement)) {
-      handledConsentAnchors.add(location);
-
-      return;
-    }
-
-    if (anchorSettled) {
-      handledConsentAnchors.add(location);
-      const target = heading.current;
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
-
-      return;
-    }
-
-    // Remember interaction even if the selected control loses focus before the GET settles.
-    const guard = new AbortController();
-    const cancel = () => {
-      handledConsentAnchors.add(location);
-      guard.abort();
-    };
-    const options = { capture: true, signal: guard.signal };
-    document.addEventListener(
-      'focusin',
-      (event) => {
-        if (!canTakeFocus(event.target)) {
-          cancel();
-        }
-      },
-      options,
-    );
-    document.addEventListener('pointerdown', cancel, options);
-    document.addEventListener('keydown', cancel, options);
-    window.addEventListener('blur', cancel, { signal: guard.signal });
-
-    return () => guard.abort();
-  }, [location, anchorSettled]);
+  useLayoutEffect(() => handleConsentAnchor(location, anchorSettled, heading), [location, anchorSettled]);
 
   function activateAction() {
     if (disabled || read.current || writing.current) {
@@ -317,20 +336,7 @@ function ChatConsentScope({
     const result = saveChatConsent(subject, null, revision, controller.signal).then<
       RevocationResult,
       RevocationResult
-    >(
-      () => 'revoked',
-      (error: unknown) => {
-        if (!(error instanceof ChatConsentError)) {
-          return 'unknown';
-        }
-
-        if (error.code === 'CHAT_CONSENT_CHANGED') {
-          return 'conflict';
-        }
-
-        return error.status === 404 ? 'missing' : 'unknown';
-      },
-    );
+    >(() => 'revoked', revocationFailure);
     const next = { generation, previousRevision: revision, controller, result };
     operation.current = next;
     setRevocation(next);

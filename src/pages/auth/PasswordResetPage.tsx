@@ -196,6 +196,47 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
 
   const length = passwordLength(password);
 
+  function clearResetCredentials() {
+    secret.current = '';
+    setHasToken(false);
+    setPassword('');
+    setConfirmation('');
+  }
+
+  function validateAndConfirm(form: HTMLFormElement, confirmed: boolean) {
+    if (mode === 'request' && (firstField.current?.validity.typeMismatch || !normalizeAuthEmail(email))) {
+      showFieldError('email', EMAIL_HINT);
+
+      return false;
+    }
+
+    if (mode === 'confirm') {
+      if (!secret.current) {
+        return false;
+      }
+
+      if (length.error) {
+        showFieldError('password', length.error);
+
+        return false;
+      }
+
+      if (password !== confirmation) {
+        showFieldError('confirmation', 'Пароль и его повтор не совпадают.');
+
+        return false;
+      }
+
+      if (!confirmed) {
+        setConfirmForm(form);
+
+        return false;
+      }
+    }
+
+    return true;
+  }
+
   async function submit(form: HTMLFormElement, confirmed = false) {
     if (!ready || operation.current || !mounted.current || finished) {
       return;
@@ -211,34 +252,8 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
       setRateLimit(null);
     }
 
-    if (mode === 'request' && (firstField.current?.validity.typeMismatch || !normalizeAuthEmail(email))) {
-      showFieldError('email', EMAIL_HINT);
-
+    if (!validateAndConfirm(form, confirmed)) {
       return;
-    }
-
-    if (mode === 'confirm') {
-      if (!secret.current) {
-        return;
-      }
-
-      if (length.error) {
-        showFieldError('password', length.error);
-
-        return;
-      }
-
-      if (password !== confirmation) {
-        showFieldError('confirmation', 'Пароль и его повтор не совпадают.');
-
-        return;
-      }
-
-      if (!confirmed) {
-        setConfirmForm(form);
-
-        return;
-      }
     }
 
     const token = Symbol();
@@ -271,10 +286,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
 
       if (current()) {
         setFinished(true);
-        secret.current = '';
-        setHasToken(false);
-        setPassword('');
-        setConfirmation('');
+        clearResetCredentials();
       }
 
       const invalidated =
@@ -299,10 +311,7 @@ export function PasswordResetPage({ mode }: { mode: Mode }) {
 
       if (current() && !completed) {
         if (code === 'INVALID_RESET_TOKEN') {
-          secret.current = '';
-          setHasToken(false);
-          setPassword('');
-          setConfirmation('');
+          clearResetCredentials();
         }
 
         const message = securityErrorMessage(reason);

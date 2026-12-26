@@ -95,6 +95,66 @@ function name(value: string, fieldBytes: number, link = false, symlink = false):
   return value;
 }
 
+function parseTarHeader(header: Buffer) {
+  const checksum = octal(header.subarray(148, 156));
+  let actual = 0;
+  for (let i = 0; i < 512; i++) {
+    actual += i >= 148 && i < 156 ? 32 : header[i];
+  }
+
+  if (checksum !== actual) {
+    reject();
+  }
+
+  const format = header.subarray(257, 265);
+  const gnu = format.equals(gnuFormat);
+
+  if (!gnu && !format.equals(ustarFormat)) {
+    reject();
+  }
+
+  const type = String.fromCharCode(header[156] || 48);
+  const size = octal(header.subarray(124, 136));
+
+  if (!['0', '5', '1', '2', 'x', 'g', 'L', 'K'].includes(type)) {
+    reject();
+  }
+
+  return { gnu, type, size };
+}
+
+function parsePaxRecord(bytes: Buffer, offset: number) {
+  const space = bytes.indexOf(32, offset);
+
+  if (space <= offset || space - offset > 8) {
+    reject();
+  }
+
+  let length = 0;
+  for (let index = offset; index < space; index++) {
+    const digit = bytes[index];
+
+    if (digit < 48 || digit > 57 || (index === offset && digit === 48)) {
+      reject();
+    }
+
+    length = length * 10 + digit - 48;
+  }
+
+  if (length <= space - offset + 2 || offset + length > bytes.length || bytes[offset + length - 1] !== 10) {
+    reject();
+  }
+
+  const record = text(bytes.subarray(space + 1, offset + length - 1));
+  const equals = record.indexOf('=');
+
+  if (equals < 1) {
+    reject();
+  }
+
+  return { key: record.slice(0, equals), value: record.slice(equals + 1), length };
+}
+
 // Incremental tar framing: only one bounded extension payload is buffered. Every
 // header, data byte, padding byte and trailing zero is charged before processing.
 export class LayerTarValidator {
@@ -230,29 +290,7 @@ export class LayerTarValidator {
       reject({ reason: 'RESOURCE_LIMIT', stage: 'archive', resource: 'entries' });
     }
 
-    const checksum = octal(header.subarray(148, 156));
-    let actual = 0;
-    for (let i = 0; i < 512; i++) {
-      actual += i >= 148 && i < 156 ? 32 : header[i];
-    }
-
-    if (checksum !== actual) {
-      reject();
-    }
-
-    const format = header.subarray(257, 265);
-    const gnu = format.equals(gnuFormat);
-
-    if (!gnu && !format.equals(ustarFormat)) {
-      reject();
-    }
-
-    const type = String.fromCharCode(header[156] || 48);
-    const size = octal(header.subarray(124, 136));
-
-    if (!['0', '5', '1', '2', 'x', 'g', 'L', 'K'].includes(type)) {
-      reject();
-    }
+    const { gnu, type, size } = parseTarHeader(header);
 
     if (['x', 'g', 'L', 'K'].includes(type)) {
       if (
@@ -344,40 +382,7 @@ export class LayerTarValidator {
         reject();
       }
 
-      const space = bytes.indexOf(32, offset);
-
-      if (space <= offset || space - offset > 8) {
-        reject();
-      }
-
-      let length = 0;
-      for (let index = offset; index < space; index++) {
-        const digit = bytes[index];
-
-        if (digit < 48 || digit > 57 || (index === offset && digit === 48)) {
-          reject();
-        }
-
-        length = length * 10 + digit - 48;
-      }
-
-      if (
-        length <= space - offset + 2 ||
-        offset + length > bytes.length ||
-        bytes[offset + length - 1] !== 10
-      ) {
-        reject();
-      }
-
-      const record = text(bytes.subarray(space + 1, offset + length - 1));
-      const equals = record.indexOf('=');
-
-      if (equals < 1) {
-        reject();
-      }
-
-      const key = record.slice(0, equals),
-        value = record.slice(equals + 1);
+      const { key, value, length } = parsePaxRecord(bytes, offset);
 
       // Unknown extensions can change extraction semantics (sparse, xattrs etc.).
       if (

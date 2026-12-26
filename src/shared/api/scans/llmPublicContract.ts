@@ -382,6 +382,13 @@ export function validOpenAiReadiness(value: z.infer<z.ZodObject<typeof openAiRea
     return false;
   }
 
+  return validPaidReadiness(value, configured);
+}
+
+function validPaidReadiness(
+  value: Omit<z.infer<z.ZodObject<typeof openAiReadinessShape>>, 'provider'>,
+  configured: boolean,
+) {
   const expected: typeof value.blockers = [];
 
   if (!configured) {
@@ -432,33 +439,7 @@ export function validModuleApiReadiness(value: z.infer<z.ZodObject<typeof module
     return false;
   }
 
-  const expected: typeof value.blockers = [];
-
-  if (!configured) {
-    expected.push('configuration-required');
-  }
-
-  if (value.credential !== 'environment-valid') {
-    expected.push('environment-key-required');
-  }
-
-  if (value.accounting !== 'configured') {
-    expected.push('accounting-configuration-required');
-  }
-
-  if (value.quota !== 'available') {
-    expected.push('quota-store-unavailable');
-  }
-
-  if (value.history !== 'available') {
-    expected.push('history-store-unavailable');
-  }
-
-  return (
-    JSON.stringify(expected) === JSON.stringify(value.blockers) &&
-    value.localReady === !expected.length &&
-    value.status === (expected.length ? 'setup-required' : 'locally-configured')
-  );
+  return validPaidReadiness(value, configured);
 }
 
 export const providerFailureSchema = z

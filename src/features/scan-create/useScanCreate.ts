@@ -7,6 +7,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ScanCreateViewProps } from './model/viewTypes';
 import { useCreateEligibility, useCreateEligibilityPreview } from './model/useCreateEligibility';
+import { useCreateWait } from './model/useCreateWait';
 import { useImageDiscovery } from './model/useImageDiscovery';
 import { submitScanCreate } from './model/submitScanCreate';
 import {
@@ -27,7 +28,6 @@ import {
   type CreateRefusal,
   type PendingCreateIntent,
 } from '@/shared/api/scans/pendingCreateIntent';
-import type { ScanWait } from '@/shared/api/scans/eligibilityClient';
 import { publicImageReference } from '@/shared/api/scans/publicImageProfile';
 import { useWorkspacePreference } from '@/shared/hooks/useWorkspacePreference';
 import {
@@ -48,6 +48,15 @@ import {
 
 const manualExamples = [...OLDER_IMAGE_PRESETS, pinnedExample];
 const emptyCheckTemplate: FormValues['checks'] | null = null;
+
+function isRegistryRateLimited(refusal: CreateRefusal | null | undefined) {
+  return refusal?.reason === 'unavailable' && refusal.detail?.reason === 'REGISTRY_RATE_LIMITED';
+}
+
+// Admission cooldowns apply to a new selection too; scanner errors belong to the old target.
+function activeAdmissionRefusal(refusal: CreateRefusal | null | undefined) {
+  return refusal && 'retryAt' in refusal && refusal.retryAt > Date.now() ? refusal : null;
+}
 
 function parseCheckTemplate(raw: unknown): FormValues['checks'] | null {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > scanChecks.length) {
@@ -203,58 +212,10 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps & {
     blockAutomaticRegistryRetry,
     preflightStatus: checkedStatus,
   } = useCreateEligibility(subject, epoch, demo, resetSubmissionState);
-  // Both limits block launch, so the countdown must reach the later deadline.
-  const admissionWait: ScanWait | null =
-    createRefusal && 'retryAt' in createRefusal
-      ? { reason: 'admission', until: createRefusal.retryAt, localPause: createRefusal.localPause }
-      : null;
-  const wait =
-    admissionWait && (!eligibilityWait || admissionWait.until >= eligibilityWait.until)
-      ? admissionWait
-      : eligibilityWait;
-  const refusalLabel = createRefusal?.priorUnknown
-    ? 'Повтор отклонён. Результат первой попытки неизвестен. Проверьте историю.'
-    : 'Скан не создан.';
-  const waitLabel = wait
-    ? {
-        admission: `${refusalLabel} ${createRefusal?.reason === 'capacity' ? 'Достигнут лимит запуска сканов.' : 'Сервис ограничил запросы на запуск.'}`,
-        capacity: 'Сервис временно ограничил проверки доступности.',
-        concurrency: 'Сервис занят: новый запрос проверки доступности не принят.',
-        rate: 'Слишком много запросов на проверку доступности.',
-      }[wait.reason]
-    : '';
-  const waitUntil = wait?.until;
-  const [, refreshWait] = useState(0);
-  useEffect(() => {
-    if (waitUntil === undefined) {
-      return;
-    }
-
-    let timer: number | undefined;
-    function scheduleTick(until: number) {
-      const remaining = until - Date.now();
-
-      if (remaining <= 0) {
-        return;
-      }
-
-      timer = window.setTimeout(
-        () => {
-          refreshWait((value) => value + 1);
-          scheduleTick(until);
-        },
-        remaining % 1000 || 1000,
-      );
-    }
-
-    scheduleTick(waitUntil);
-
-    return () => window.clearTimeout(timer);
-  }, [waitUntil]);
-  const now = Date.now();
-  const waitSeconds = waitUntil === undefined ? 0 : Math.max(0, Math.ceil((waitUntil - now) / 1000));
-  const eligibilityWaiting = !!eligibilityWait && eligibilityWait.until > now;
-  const admissionWaiting = !!admissionWait && admissionWait.until > now;
+  const { wait, waitLabel, waitSeconds, refusalLabel, eligibilityWaiting, admissionWaiting } = useCreateWait(
+    createRefusal,
+    eligibilityWait,
+  );
   const navigate = useNavigate();
   useEffect(
     () => () => {
@@ -295,8 +256,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps & {
   const eligibilityReference = publicImageReference.safeParse(imageReference).success ? imageReference : null;
   const canonicalSelected = scanChecks.filter((check) => checks.includes(check));
   const checkIdentity = canonicalSelected.join(',');
-  const registryRefusal =
-    createRefusal?.reason === 'unavailable' && createRefusal.detail?.reason === 'REGISTRY_RATE_LIMITED';
+  const registryRefusal = isRegistryRateLimited(createRefusal);
   const preflightStatus =
     eligibilityReference && checkIdentity
       ? (checkedStatus ??
@@ -332,21 +292,15 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps & {
       selectedFromDiscovery.current = false;
       const pending = !demo ? readPendingCreateIntent({ subject, generation: epoch }) : null;
 
-      if (
-        pending?.refusal?.reason === 'unavailable' &&
-        pending.refusal.detail?.reason === 'REGISTRY_RATE_LIMITED'
-      ) {
+      if (isRegistryRateLimited(pending?.refusal)) {
         blockAutomaticRegistryRetry();
       }
 
       const draft = initialIdentity === sessionIdentity ? initialDraft : null;
       const restore = pending && ((!repeatId && !draft) || isUnconfirmedCreate(pending));
       setRestoredAttempt(!!restore);
-      // Admission cooldowns apply to a new selection too; scanner errors belong to the old target.
       const refusal = pending?.refusal;
-      setCreateRefusal(
-        refusal && (restore || ('retryAt' in refusal && refusal.retryAt > Date.now())) ? refusal : null,
-      );
+      setCreateRefusal(restore && refusal ? refusal : activeAdmissionRefusal(refusal));
       clearPreview();
       // Restore only the same revalidated owner's intent or draft, never consent or eligibility.
       const saved = subject ? readSavedTarget(`scan-target-v1:${subject}`) : null;
@@ -639,9 +593,7 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps & {
   function clearAttemptSelection() {
     attempt.current = null;
     setRestoredAttempt(false);
-    setCreateRefusal((previous) =>
-      previous && 'retryAt' in previous && previous.retryAt > Date.now() ? previous : null,
-    );
+    setCreateRefusal(activeAdmissionRefusal);
   }
 
   function changeChecks() {
@@ -656,23 +608,33 @@ export function useScanCreate(demo: boolean): ScanCreateViewProps & {
     }
   }
 
+  function repeatNotice() {
+    if (previousReport) {
+      return 'Предыдущий запуск подтверждён.';
+    }
+
+    if (recovering && initialIntent) {
+      return isUnconfirmedCreate(initialIntent)
+        ? 'Результат предыдущего запуска неизвестен. Проверьте историю.'
+        : 'Восстановлены адрес и набор проверок после отказа в запуске.';
+    }
+
+    if (initialDraft) {
+      return undefined;
+    }
+
+    if (repeat) {
+      return 'Из отчёта перенесены адрес и набор проверок. Проверьте выбор и запустите проверку.';
+    }
+
+    return repeatId ? 'Параметры отчёта недоступны. Выберите образ и проверки заново.' : undefined;
+  }
+
   return {
     demo,
     previousReport,
     rememberFormReturn,
-    repeatNotice: previousReport
-      ? 'Предыдущий запуск подтверждён.'
-      : recovering && initialIntent && !isUnconfirmedCreate(initialIntent)
-        ? 'Восстановлены адрес и набор проверок после отказа в запуске.'
-        : recovering && initialIntent
-          ? 'Результат предыдущего запуска неизвестен. Проверьте историю.'
-          : initialDraft
-            ? undefined
-            : repeat
-              ? 'Из отчёта перенесены адрес и набор проверок. Проверьте выбор и запустите проверку.'
-              : repeatId
-                ? 'Параметры отчёта недоступны. Выберите образ и проверки заново.'
-                : undefined,
+    repeatNotice: repeatNotice(),
     live: !!live,
     busy,
     submissionPhase,

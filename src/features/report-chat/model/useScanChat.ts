@@ -49,6 +49,7 @@ import {
 } from './chatPresentation';
 import { chatSnapshotContentError, retainedDecisionSources, type ChatSnapshot } from './chatSnapshot';
 import { scanChatInputFeedback } from './scanChatInputFeedback';
+import { chatRecoveryReason, matchChatRecovery } from './scanChatRecovery';
 import { chatDraftKey, readChatDraft, saveChatDraft } from './chatDraft';
 
 type ScanChatOptions = {
@@ -772,22 +773,9 @@ export function useScanChat({
             throw new ChatError('CHAT_AUTHORIZATION_CHANGED');
           }
 
-          const deliveryFailure =
-            ['DELIVERY', 'TIMEOUT'].includes(error.code) || error.generationFailure?.stage === 'publication';
-          const terminalFailure =
-            !deliveryFailure &&
-            [
-              'LLM_UNAVAILABLE',
-              'LLM_PROVIDER_UNAVAILABLE',
-              'LLM_INVALID_RESPONSE',
-              'LLM_REQUEST_ABORTED',
-              'LLM_PROVIDER_TIMEOUT',
-              'LLM_PROVIDER_RATE_LIMITED',
-              'LLM_PROVIDER_AUTH_FAILED',
-            ].includes(error.code);
-          const contextRejected = error.code === 'LLM_CONTEXT_LIMIT';
+          const reason = chatRecoveryReason(error);
 
-          if (!deliveryFailure && !terminalFailure && !contextRejected) {
+          if (!reason) {
             throw error;
           }
 
@@ -796,65 +784,24 @@ export function useScanChat({
             throw error;
           });
 
-          if (contextRejected) {
-            if (
-              policyFence(recovered.context) !== policyFence(before) ||
-              recovered.context.epoch !== before.epoch ||
-              recovered.context.pending ||
-              recovered.history.revision !== before.revision
-            ) {
-              throw error;
-            }
+          const outcome = matchChatRecovery(reason, recovered, before, mutationId, value);
 
-            publish(() => {
-              setSnapshot(recovered);
-              setSelectedIds((previous) => retainedDecisionSources(accepted, recovered, previous));
-              setMessage(chatErrorMessage(error, 'chat'));
-            });
-
-            return null;
-          }
-
-          const saved = recovered.history.turns.find((turn) => turn.mutationId === mutationId);
-
-          if (
-            deliveryFailure &&
-            saved?.state === 'pending' &&
-            saved.question === value &&
-            sameChatBinding(saved.report, before) &&
-            policyFence(recovered.context) === policyFence(before) &&
-            recovered.context.epoch === before.epoch &&
-            recovered.context.pending &&
-            recovered.history.pending?.turnId === saved.id &&
-            recovered.history.revision === before.revision + 1
-          ) {
-            publish(() => {
-              setSnapshot(recovered);
-              setSelectedIds((previous) => retainedDecisionSources(accepted, recovered, previous));
-              setQuestion((draft) => (draft === value ? '' : draft));
-            });
-
-            return null;
-          }
-
-          if (
-            policyFence(recovered.context) !== policyFence(before) ||
-            recovered.context.epoch !== before.epoch ||
-            recovered.context.pending ||
-            recovered.history.epoch !== before.epoch ||
-            recovered.history.revision !== before.revision + 2 ||
-            !saved ||
-            saved.question !== value ||
-            !sameChatBinding(saved.report, before)
-          ) {
+          if (!outcome) {
             throw error;
           }
 
-          if (terminalFailure) {
-            if (saved.state !== 'failed' && saved.state !== 'cancelled') {
-              throw error;
-            }
+          if (outcome === 'completed') {
+            publish(() => {
+              setSnapshot(recovered);
+              setQuestion('');
+              setSelectedIds((previous) => retainedDecisionSources(accepted, recovered, previous));
+              setFeedback({ message: 'Ответ восстановлен из истории без повторной отправки.', tone: 'status' });
+            });
 
+            return null;
+          }
+
+          if (outcome === 'failed') {
             const failureMessage = chatErrorMessage(error, 'chat');
             publish(() => {
               setSnapshot(recovered);
@@ -865,15 +812,15 @@ export function useScanChat({
             return null;
           }
 
-          if (saved.state !== 'completed' || !verifiedChatSources(saved.reply, recovered.sources)) {
-            throw error;
-          }
-
           publish(() => {
             setSnapshot(recovered);
-            setQuestion('');
             setSelectedIds((previous) => retainedDecisionSources(accepted, recovered, previous));
-            setFeedback({ message: 'Ответ восстановлен из истории без повторной отправки.', tone: 'status' });
+
+            if (outcome === 'unchanged') {
+              setMessage(chatErrorMessage(error, 'chat'));
+            } else {
+              setQuestion((draft) => (draft === value ? '' : draft));
+            }
           });
 
           return null;

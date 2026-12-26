@@ -82,6 +82,9 @@ export type AdvisoryV1 = {
 };
 export const ADVISORY_FINDING_BYTES = 16_384;
 export const ADVISORY_SCAN_BYTES = 1_048_576;
+const MAX_ASSESSMENTS = 16;
+const TITLE_BYTES = 512;
+const DESCRIPTION_BYTES = 4096;
 export const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 export const plainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null &&
@@ -274,6 +277,49 @@ function stableKey(value: unknown): string {
 
 const compare = (a: unknown, b: unknown): number =>
   stableKey(a) < stableKey(b) ? -1 : stableKey(a) > stableKey(b) ? 1 : 0;
+
+function hasCvssConflict(assessments: AdvisoryAssessment[]): boolean {
+  // Compare each reported field independently within its CVSS family.
+  for (const family of ['v2', 'v3'] as const) {
+    for (const field of ['reportedScore', 'vector', 'version'] as const) {
+      const values = assessments.flatMap((a) => {
+        const value = a.cvss?.family === family ? a.cvss[field] : null;
+
+        return value == null ? [] : [stableKey(value)];
+      });
+
+      if (new Set(values).size > 1) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+function assessmentConflicts(
+  assessments: AdvisoryAssessment[],
+  prior: AdvisoryV1['conflicts'],
+): AdvisoryV1['conflicts'] {
+  return conflicts.filter((key) => {
+    if (prior.includes(key)) {
+      return true;
+    }
+
+    if (key === 'cvss') {
+      return hasCvssConflict(assessments);
+    }
+
+    const values = assessments.flatMap((a) => {
+      const value = key === 'title' || key === 'description' ? a[key].value : a[key];
+
+      return value === null ? [] : [stableKey(value)];
+    });
+
+    return new Set(values).size > 1;
+  });
+}
+
 function finalize(
   assessments: AdvisoryAssessment[],
   cveId: string,
@@ -283,30 +329,7 @@ function finalize(
   bound = true,
 ): AdvisoryV1 {
   const unique = [...new Map(assessments.map((a) => [stableKey(a), a])).values()].sort(compare);
-  const found = conflicts.filter(
-    (key) =>
-      priorConflicts.includes(key) ||
-      (key === 'cvss'
-        ? ['v2', 'v3'].some((family) =>
-            ['reportedScore', 'vector', 'version'].some(
-              (field) =>
-                new Set(
-                  unique.flatMap((a) => {
-                    const value = a.cvss?.family === family ? a.cvss[field as keyof SourceCvss] : null;
-
-                    return value == null ? [] : [stableKey(value)];
-                  }),
-                ).size > 1,
-            ),
-          )
-        : new Set(
-            unique.flatMap((a) => {
-              const value = key === 'title' || key === 'description' ? a[key].value : a[key];
-
-              return value === null ? [] : [stableKey(value)];
-            }),
-          ).size > 1),
-  );
+  const found = assessmentConflicts(unique, priorConflicts);
   const limits = new Set(prior);
   for (const a of unique) {
     if (a.title.redacted || a.description.redacted) {
@@ -326,12 +349,12 @@ function finalize(
     }
   }
 
-  if (bound && unique.length > 16) {
+  if (bound && unique.length > MAX_ASSESSMENTS) {
     limits.add('assessment_limit');
     unknown = true;
   }
 
-  const kept = bound ? unique.slice(0, 16) : unique;
+  const kept = bound ? unique.slice(0, MAX_ASSESSMENTS) : unique;
 
   return {
     schemaVersion: 1,
@@ -360,8 +383,8 @@ export function normalizeAdvisory(
     cvss: null,
   });
   const main = base(plainObject(raw.DataSource) ? sourceId(raw.DataSource.ID) : 'unknown');
-  main.title = normalizePlain(raw.Title, 512);
-  main.description = normalizePlain(raw.Description, 4096);
+  main.title = normalizePlain(raw.Title, TITLE_BYTES);
+  main.description = normalizePlain(raw.Description, DESCRIPTION_BYTES);
   main.language = language(raw.Language) ? raw.Language : null;
   main.fixedVersion = version(raw.FixedVersion) ? raw.FixedVersion : null;
   const severity = base(sourceId(raw.SeveritySource));
@@ -549,6 +572,63 @@ function validatePlain(value: unknown, max: number): void {
   }
 }
 
+function validateCvss(c: unknown): void {
+  if (
+    !exact(c, [
+      'family',
+      'version',
+      'versionState',
+      'reportedScore',
+      'scoreState',
+      'vector',
+      'vectorState',
+    ]) ||
+    !['v2', 'v3'].includes(c.family as string) ||
+    !['available', 'missing', 'invalid'].includes(c.scoreState as string) ||
+    !(states as readonly unknown[]).includes(c.vectorState) ||
+    !(states as readonly unknown[]).includes(c.versionState)
+  ) {
+    invalid();
+  }
+
+  if (
+    c.scoreState === 'available'
+      ? typeof c.reportedScore !== 'number' ||
+        !Number.isFinite(c.reportedScore) ||
+        c.reportedScore < 0 ||
+        c.reportedScore > 10
+      : c.reportedScore !== null
+  ) {
+    invalid();
+  }
+
+  if (c.family === 'v2') {
+    if (
+      c.version !== '2.0' ||
+      c.versionState !== 'available' ||
+      c.vector !== null ||
+      c.vectorState !== 'unsupported'
+    ) {
+      invalid();
+    }
+  } else if (c.vectorState === 'available') {
+    if (
+      !validV3Vector(c.vector) ||
+      c.version !== c.vector.slice(5, 8) ||
+      c.versionState !== 'available'
+    ) {
+      invalid();
+    }
+  } else if (
+    c.vector !== null ||
+    c.version !== null ||
+    !['missing', 'invalid', 'unsupported', 'omitted'].includes(c.vectorState as string) ||
+    !['missing', 'invalid', 'unsupported', 'omitted'].includes(c.versionState as string)
+  ) {
+    invalid();
+  }
+}
+
 export function validateAdvisory(value: unknown, cveId: string): asserts value is AdvisoryV1 {
   if (
     !exact(value, [
@@ -563,7 +643,7 @@ export function validateAdvisory(value: unknown, cveId: string): asserts value i
     value.schemaVersion !== 1 ||
     !['available', 'omitted'].includes(value.state as string) ||
     !plainArray(value.assessments) ||
-    value.assessments.length > 16 ||
+    value.assessments.length > MAX_ASSESSMENTS ||
     !plainArray(value.references) ||
     value.references.length > 8 ||
     !orderedUnique(value.conflicts, conflicts) ||
@@ -615,66 +695,11 @@ export function validateAdvisory(value: unknown, cveId: string): asserts value i
       invalid();
     }
 
-    validatePlain(a.title, 512);
-    validatePlain(a.description, 4096);
+    validatePlain(a.title, TITLE_BYTES);
+    validatePlain(a.description, DESCRIPTION_BYTES);
 
     if (a.cvss !== null) {
-      const c = a.cvss;
-
-      if (
-        !exact(c, [
-          'family',
-          'version',
-          'versionState',
-          'reportedScore',
-          'scoreState',
-          'vector',
-          'vectorState',
-        ]) ||
-        !['v2', 'v3'].includes(c.family as string) ||
-        !['available', 'missing', 'invalid'].includes(c.scoreState as string) ||
-        !(states as readonly unknown[]).includes(c.vectorState) ||
-        !(states as readonly unknown[]).includes(c.versionState)
-      ) {
-        invalid();
-      }
-
-      if (
-        c.scoreState === 'available'
-          ? typeof c.reportedScore !== 'number' ||
-            !Number.isFinite(c.reportedScore) ||
-            c.reportedScore < 0 ||
-            c.reportedScore > 10
-          : c.reportedScore !== null
-      ) {
-        invalid();
-      }
-
-      if (c.family === 'v2') {
-        if (
-          c.version !== '2.0' ||
-          c.versionState !== 'available' ||
-          c.vector !== null ||
-          c.vectorState !== 'unsupported'
-        ) {
-          invalid();
-        }
-      } else if (c.vectorState === 'available') {
-        if (
-          !validV3Vector(c.vector) ||
-          c.version !== c.vector.slice(5, 8) ||
-          c.versionState !== 'available'
-        ) {
-          invalid();
-        }
-      } else if (
-        c.vector !== null ||
-        c.version !== null ||
-        !['missing', 'invalid', 'unsupported', 'omitted'].includes(c.vectorState as string) ||
-        !['missing', 'invalid', 'unsupported', 'omitted'].includes(c.versionState as string)
-      ) {
-        invalid();
-      }
+      validateCvss(a.cvss);
     }
 
     const key = stableKey(a);

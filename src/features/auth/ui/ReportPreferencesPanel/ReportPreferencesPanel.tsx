@@ -13,6 +13,7 @@ import {
   useReportPreferencesSyncStatus,
   type ReportPreferences,
   type ReportPreferencesInput,
+  type ReportPreferencesSyncStatus,
 } from '@/shared/api/preferences/reportPreferences';
 import { AgreementLink } from '@/shared/ui/navigation/AgreementLink';
 import { Button } from '@/shared/ui/actions/Button';
@@ -40,6 +41,53 @@ type SuspendedView = PreferencesView & {
   focus: { id: string; guard: AbortController } | null;
 };
 export type ReportPreferencesSuspension = SuspendedView | 'stale' | null;
+
+function choicesDiffer(choice: Choice, preferences: ReportPreferences) {
+  return choice.language !== preferences.language || choice.autoSummary !== preferences.autoSummary;
+}
+
+function reconcileDraft(
+  preferences: ReportPreferences,
+  status: ReportPreferencesSyncStatus,
+  generation: number,
+  draft: Draft | null,
+  restoredDraft: DraftChoice | null,
+  submitted: ReportPreferencesEdit,
+) {
+  // The account gate may have remounted this panel before the saving promise resolves.
+  const conflict =
+    submitted &&
+    (submitted.conflict ||
+      (!submitted.failed && status === 'ready' && choicesDiffer(submitted.choice, preferences)));
+  let failedDraft: DraftChoice | null = null;
+
+  if (submitted && (conflict || submitted.failed || status === 'error')) {
+    // Keep only fields edited locally; untouched fields follow the latest account settings.
+    const { choice, source } = submitted;
+    failedDraft = {
+      language: choice.language === source.language ? preferences.language : choice.language,
+      autoSummary: choice.autoSummary === source.autoSummary ? preferences.autoSummary : choice.autoSummary,
+      confirmed: false,
+    };
+  }
+
+  const deviceChange =
+    !submitted &&
+    status === 'ready' &&
+    draft?.generation === generation &&
+    !choicesDiffer(draft.source, preferences) &&
+    draft.source.revision === preferences.revision;
+  let currentDraft = restoredDraft ?? failedDraft;
+
+  if (draft?.source === preferences) {
+    currentDraft = draft.choice;
+  } else if (deviceChange) {
+    // A device grant changed. Retain the local choice in this session only, never its confirmation.
+    currentDraft = { ...draft.choice, confirmed: false };
+  }
+
+  return { conflict, failedDraft, currentDraft };
+}
 
 function currentBaseline({ session, source }: PreferencesView) {
   const current = scanSession();
@@ -169,50 +217,20 @@ export function ReportPreferencesPanel({
   const locked = !active || disabled || checking || unavailable || (!standalone && status !== 'ready');
   const currentFeedback = feedback?.source === preferences ? feedback : null;
   const submitted = active && edit.current?.generation === session.generation ? edit.current : null;
-  // The store stays fail-closed; only this form shows the submitted language and toggle while saving.
   const restoredDraft =
     typeof revalidation === 'object' && revalidation?.source === preferences ? revalidation.choice : null;
-  // The account gate may have remounted this panel before the saving promise resolves.
-  const conflict =
-    submitted &&
-    (submitted.conflict ||
-      (!submitted.failed &&
-        status === 'ready' &&
-        (submitted.choice.language !== preferences.language ||
-          submitted.choice.autoSummary !== preferences.autoSummary)));
-  const failedDraft =
-    submitted && (conflict || submitted.failed || status === 'error')
-      ? {
-          language:
-            submitted.choice.language === submitted.source.language
-              ? preferences.language
-              : submitted.choice.language,
-          autoSummary:
-            submitted.choice.autoSummary === submitted.source.autoSummary
-              ? preferences.autoSummary
-              : submitted.choice.autoSummary,
-          confirmed: false,
-        }
-      : null;
-  // Another window may remove a device grant before we read its new account settings.
-  // Retain the local choice in this session only, never the previous confirmation.
-  const deviceChange =
-    !submitted &&
-    status === 'ready' &&
-    draft?.generation === session.generation &&
-    draft.source.language === preferences.language &&
-    draft.source.autoSummary === preferences.autoSummary &&
-    draft.source.revision === preferences.revision;
-  const currentDraft =
-    draft?.source === preferences
-      ? draft.choice
-      : deviceChange
-        ? { ...draft.choice, confirmed: false }
-        : (restoredDraft ?? failedDraft);
+  const { conflict, failedDraft, currentDraft } = reconcileDraft(
+    preferences,
+    status,
+    session.generation,
+    draft,
+    restoredDraft,
+    submitted,
+  );
+  // The store stays fail-closed; only this form shows the submitted language and toggle while saving.
   const selection =
     submitted && status !== 'ready' && !standalone ? submitted.choice : (currentDraft ?? preferences);
-  const dirty =
-    selection.language !== preferences.language || selection.autoSummary !== preferences.autoSummary;
+  const dirty = choicesDiffer(selection, preferences);
   const leaveRisk =
     dirty || status === 'saving' || Boolean(submitted && (status === 'error' || status === 'loading'));
   useLayoutEffect(() => {

@@ -11,7 +11,7 @@ import {
   DbPolicyContractError,
   DbUsabilityError,
 } from './cve-db-policy.mjs';
-import { scanNginxArchive, scanPublicImageArchive } from './archive-scan-worker.js';
+import { scanNginxArchive, scanPublicImageArchive, type ArchiveScanReport } from './archive-scan-worker.js';
 import { validPublicTarget } from '../oci/public-image-policy.js';
 import { MAX_PUBLIC_ARCHIVES } from '../oci/archive-capacity.js';
 import { NGINX_ARCHIVE_CANDIDATES } from '../oci/bounded-image-archive.js';
@@ -146,6 +146,60 @@ export async function consumeOne(
   return run(first);
 }
 
+function allowsNginxArchive(job: Job, options: Options, canonical: Check[] | null): boolean {
+  if (options.archivePolicy === 'local') {
+    return (
+      exactLocalTarget(job) &&
+      validLocalBinding(job.executionProfile) &&
+      !!canonical &&
+      localChecksAllowed(canonical)
+    );
+  }
+
+  return (
+    options.archivePolicy === 'proof' &&
+    !job.executionProfile &&
+    !!canonical &&
+    NGINX_ARCHIVE_CANDIDATES.some(
+      (target) =>
+        target.registry === job.registry &&
+        target.repository === job.repository &&
+        target.digest === job.digest &&
+        target.platform === job.platform,
+    )
+  );
+}
+
+// Persistence is outside the scanner fallback. Only a genuine DB freshness
+// crossing is converted to the existing CVE outcome; SQLite errors propagate.
+function persistArchive(
+  ledger: ScanLedger,
+  job: Job,
+  report: ArchiveScanReport,
+  config: Awaited<ReturnType<typeof runImageConfig>>,
+): void {
+  try {
+    assertArchiveDbFreshness(report, Date.now(), job.cvePolicy ?? LEGACY_DB_POLICY);
+  } catch (error) {
+    if (!(error instanceof DbUsabilityError)) {
+      throw error;
+    }
+
+    report.vuln = { outcome: 'failed', reason: 'DB_UNAVAILABLE' };
+  }
+
+  try {
+    ledger.finishArchive(job.scanId, job.attempts, report, config, job.leaseToken);
+  } catch (error) {
+    if (!(error instanceof DbUsabilityError)) {
+      throw error;
+    }
+
+    report.vuln = { outcome: 'failed', reason: 'DB_UNAVAILABLE' };
+    ledger.finishArchive(job.scanId, job.attempts, report, config, job.leaseToken);
+  }
+}
+
 async function consumeClaimed(
   ledger: ScanLedger,
   job: Job,
@@ -199,21 +253,7 @@ async function consumeClaimed(
   if (
     (!publicArchive &&
       (job.executionProfile || job.repository === 'library/nginx') &&
-      !(options.archivePolicy === 'local'
-        ? exactLocalTarget(job) &&
-          validLocalBinding(job.executionProfile) &&
-          !!canonical &&
-          localChecksAllowed(canonical)
-        : options.archivePolicy === 'proof' &&
-          !job.executionProfile &&
-          !!canonical &&
-          NGINX_ARCHIVE_CANDIDATES.some(
-            (target) =>
-              target.registry === job.registry &&
-              target.repository === job.repository &&
-              target.digest === job.digest &&
-              target.platform === job.platform,
-          ))) ||
+      !allowsNginxArchive(job, options, canonical)) ||
     (options.publicImagePolicy === true && needsArchive && !publicArchive && !options.archivePolicy)
   ) {
     ledger.finish(job.scanId, job.attempts, 'failed', undefined, job.leaseToken);
@@ -304,7 +344,7 @@ async function consumeClaimed(
 
       // Only the selected exact LOCAL composition or explicit isolated proof
       // reaches this path; the default API and worker remain closed.
-      let report: Awaited<ReturnType<typeof archiveRunner>> | null;
+      let report: ArchiveScanReport | null;
       let checkpointFailure: { error: unknown } | undefined;
       let checkpointCommitted = false;
       try {
@@ -393,27 +433,7 @@ async function consumeClaimed(
       poll();
 
       if (!controller.signal.aborted) {
-        try {
-          assertArchiveDbFreshness(report, Date.now(), job.cvePolicy ?? LEGACY_DB_POLICY);
-        } catch (error) {
-          if (!(error instanceof DbUsabilityError)) {
-            throw error;
-          }
-
-          report.vuln = { outcome: 'failed', reason: 'DB_UNAVAILABLE' };
-        }
-        // Persistence is outside the scanner fallback. Only a genuine DB freshness
-        // crossing is converted to the existing CVE outcome; SQLite errors propagate.
-        try {
-          ledger.finishArchive(job.scanId, job.attempts, report, config, job.leaseToken);
-        } catch (error) {
-          if (!(error instanceof DbUsabilityError)) {
-            throw error;
-          }
-
-          report.vuln = { outcome: 'failed', reason: 'DB_UNAVAILABLE' };
-          ledger.finishArchive(job.scanId, job.attempts, report, config, job.leaseToken);
-        }
+        persistArchive(ledger, job, report, config);
       }
 
       return true;

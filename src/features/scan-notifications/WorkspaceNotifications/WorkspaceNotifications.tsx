@@ -53,6 +53,46 @@ function isVisible(item: Notice) {
   return !item.hidden && (item.source === 'image' || import.meta.env.VITE_GITHUB_SCAN_ENABLED === 'true');
 }
 
+function reportSection(item: Notice, github: boolean) {
+  if (item.state !== 'partial' && item.state !== 'failed') {
+    return '';
+  }
+
+  if (github) {
+    return item.state === 'failed' ? '#github-status' : '#github-report-coverage';
+  }
+
+  return `#${reportCoverageIds.heading}`;
+}
+
+function notificationItem(item: Notice, subject: string | null) {
+  const [title, tone] = descriptions[item.state];
+  const github = item.source === 'github';
+  const commit = github && item.target ? scanCommitTarget(item.target) : null;
+  const image = !github && item.target ? scanImageTarget(item.target) : null;
+  const tag = image && readSubmittedImageTag(subject, item.scanId, item.target);
+  const target = commit
+    ? `GitHub · ${commit.repository} · SHA ${commit.sha.slice(0, 12)}`
+    : image
+      ? `Docker · ${tag || image.image}${image.digest ? ` · ${image.digest.slice(0, 19)}…` : ''}`
+      : `${github ? 'GitHub' : 'Docker'} · цель неизвестна`;
+  const section = reportSection(item, github);
+
+  return {
+    id: noticeKey(item),
+    title: item.statusUnconfirmed ? 'Статус проверки требует уточнения' : title,
+    tone,
+    createdAt: item.createdAt,
+    read: item.read,
+    target,
+    detail: item.statusUnconfirmed
+      ? 'Проверка больше не отображается с прежним статусом. Откройте отчёт, чтобы узнать текущий статус.'
+      : item.detail,
+    scanId: `ID ${shortScanId(item.scanId)}`,
+    href: `/scans/${github ? 'github/' : ''}${item.scanId}${section}`,
+  };
+}
+
 export function WorkspaceNotifications({ enabled = true }: { enabled?: boolean }) {
   const { subject, generation } = useScanSession();
   const [records, update, persistence] = useWorkspacePreference('notifications', false, empty, parse);
@@ -156,40 +196,7 @@ export function WorkspaceNotifications({ enabled = true }: { enabled?: boolean }
       items={records
         .filter(isVisible)
         .reverse()
-        .map((item) => {
-          const [title, tone] = descriptions[item.state];
-          const github = item.source === 'github';
-          const commit = github && item.target ? scanCommitTarget(item.target) : null;
-          const image = !github && item.target ? scanImageTarget(item.target) : null;
-          const tag = image && readSubmittedImageTag(subject, item.scanId, item.target);
-          const target = commit
-            ? `GitHub · ${commit.repository} · SHA ${commit.sha.slice(0, 12)}`
-            : image
-              ? `Docker · ${tag || image.image}${image.digest ? ` · ${image.digest.slice(0, 19)}…` : ''}`
-              : `${github ? 'GitHub' : 'Docker'} · цель неизвестна`;
-          const incomplete = item.state === 'partial' || item.state === 'failed';
-          const section = !incomplete
-            ? ''
-            : github
-              ? item.state === 'failed'
-                ? '#github-status'
-                : '#github-report-coverage'
-              : `#${reportCoverageIds.heading}`;
-
-          return {
-            id: noticeKey(item),
-            title: item.statusUnconfirmed ? 'Статус проверки требует уточнения' : title,
-            tone,
-            createdAt: item.createdAt,
-            read: item.read,
-            target,
-            detail: item.statusUnconfirmed
-              ? 'Проверка больше не отображается с прежним статусом. Откройте отчёт, чтобы узнать текущий статус.'
-              : item.detail,
-            scanId: `ID ${shortScanId(item.scanId)}`,
-            href: `/scans/${github ? 'github/' : ''}${item.scanId}${section}`,
-          };
-        })}
+        .map((item) => notificationItem(item, subject))}
       onRead={(id) => update((items) => items.map((item) => (noticeKey(item) === id ? mark(item) : item)))}
       onReadAll={() => update((items) => items.map((item) => (isVisible(item) ? mark(item) : item)))}
       onClear={() => {

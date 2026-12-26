@@ -194,6 +194,20 @@ function GitHubStateBadge({ scan }: { scan: GitHubScan }) {
   );
 }
 
+function gitHubScanProgress(scan: GitHubScan | undefined, progressReadAt: number | null) {
+  const stage = scan?.state === 'queued' ? 'queued' : scan?.stage;
+  const index = scanSteps.findIndex((step) => step.stage === stage);
+  const step = scanSteps[index];
+  const label = scan?.stage ? step?.label : undefined;
+  // createdAt measures queue wait; stageUpdatedAt measures this stage, which can reset on a new attempt.
+  const elapsed =
+    progressReadAt === null
+      ? null
+      : scanElapsedAt(stage === 'queued' ? scan?.createdAt : scan?.stageUpdatedAt, progressReadAt);
+
+  return { stage, index, label, hint: step?.hint, elapsed };
+}
+
 function GitHubScanSteps({ currentIndex, paused }: { currentIndex: number; paused: boolean }) {
   const currentLabel = paused ? 'Последний подтверждённый этап' : 'Текущий этап';
 
@@ -1218,14 +1232,7 @@ function GitHubScanDetail({
     : scan?.report
       ? 'Отчёт по коммиту GitHub'
       : 'Проверка коммита GitHub';
-  const currentStage = scan?.state === 'queued' ? 'queued' : scan?.stage;
-  const currentStageIndex = scanSteps.findIndex((step) => step.stage === currentStage);
-  const currentStep = scanSteps[currentStageIndex];
-  const stageLabel = scan?.stage ? currentStep?.label : undefined;
-  // createdAt measures queue wait; stageUpdatedAt measures this stage, which can reset on a new attempt.
-  const elapsed = pending
-    ? scanElapsedAt(currentStage === 'queued' ? scan?.createdAt : scan?.stageUpdatedAt, status.dataUpdatedAt)
-    : null;
+  const progress = gitHubScanProgress(scan, pending ? status.dataUpdatedAt : null);
   const exhausted = pending && (client.getQueryState(queryKey)?.dataUpdateCount ?? 0) >= MAX_STATUS_READS;
   const updatesPaused = exhausted || cancelling || staleProgress;
   const statusReadAt = !denied && status.dataUpdatedAt ? new Date(status.dataUpdatedAt).toISOString() : null;
@@ -1243,12 +1250,17 @@ function GitHubScanDetail({
   const waiting = status.isPending
     ? 'Загружаем статус…'
     : pending && !updatesPaused
-      ? (currentStep?.hint ?? 'Проверка выполняется. Сервер пока не сообщил текущий этап.')
+      ? (progress.hint ?? 'Проверка выполняется. Сервер пока не сообщил текущий этап.')
       : null;
   const updateNotice = cancelling ? 'Ждём подтверждения отмены от сервера.' : null;
+  const reportNotice = scan?.report
+    ? scan.state === 'partial'
+      ? 'Частичный отчёт готов.'
+      : 'Отчёт готов.'
+    : null;
   const announcement = [
-    scan ? [stateLabels[scan.state], stageLabel, failureMessage].filter(Boolean).join(' · ') : waiting,
-    scan?.report ? (scan.state === 'partial' ? 'Частичный отчёт готов.' : 'Отчёт готов.') : null,
+    scan ? [stateLabels[scan.state], progress.label, failureMessage].filter(Boolean).join(' · ') : waiting,
+    reportNotice,
     updateNotice,
   ]
     .filter(Boolean)
@@ -1343,11 +1355,11 @@ function GitHubScanDetail({
                       </dd>
                     </div>
                   ) : null}
-                  {elapsed ? (
+                  {progress.elapsed ? (
                     <div>
-                      <dt>{currentStage === 'queued' ? 'Ожидание в очереди' : 'На этапе'}</dt>
+                      <dt>{progress.stage === 'queued' ? 'Ожидание в очереди' : 'На этапе'}</dt>
                       <dd>
-                        <time dateTime={elapsed.dateTime}>{elapsed.label}</time>
+                        <time dateTime={progress.elapsed.dateTime}>{progress.elapsed.label}</time>
                       </dd>
                     </div>
                   ) : null}
@@ -1427,15 +1439,15 @@ function GitHubScanDetail({
             Дата проверки: <ScanTime value={resultUpdatedAt} />.
           </p>
         ) : null}
-        {scan?.report ? (
+        {reportNotice ? (
           <p>
-            {scan.state === 'partial' ? 'Частичный отчёт готов.' : 'Отчёт готов.'}{' '}
+            {reportNotice}{' '}
             <Link to="#github-report-coverage">К результатам проверки</Link>
           </p>
         ) : null}
         {denied ? <Alert tone="neutral">{readError}</Alert> : null}
-        {pending && currentStageIndex >= 0 ? (
-          <GitHubScanSteps currentIndex={currentStageIndex} paused={updatesPaused} />
+        {pending && progress.index >= 0 ? (
+          <GitHubScanSteps currentIndex={progress.index} paused={updatesPaused} />
         ) : null}
         {failureMessage ? <Alert tone="danger">{failureMessage}</Alert> : null}
         {archiveFailed ? (

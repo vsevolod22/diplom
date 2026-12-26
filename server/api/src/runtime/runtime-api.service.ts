@@ -199,17 +199,19 @@ export class RuntimeApiService implements OnModuleDestroy {
     if (result.created) {
       this.schedule(result.captureId, subject, result.attempt, async (signal) => {
         const port = this.live!;
-        const permitted = () =>
-          store.active(subject, result.captureId, result.attempt) &&
-          (() => {
-            try {
-              store.authority(subject, a.consentId, 'broker-capture');
+        const permitted = () => {
+          if (!store.active(subject, result.captureId, result.attempt)) {
+            return false;
+          }
 
-              return true;
-            } catch {
-              return false;
-            }
-          })();
+          try {
+            store.authority(subject, a.consentId, 'broker-capture');
+
+            return true;
+          } catch {
+            return false;
+          }
+        };
         await port.capture(
           { ...a, captureId: result.captureId, attempt: result.attempt },
           signal,

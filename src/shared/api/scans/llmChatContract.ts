@@ -473,28 +473,34 @@ export function createChatFrameParser(context: ChatContext, mutationId: string) 
     throw new Error('Invalid chat delivery');
   };
 
+  function parseNextFrame(raw: unknown) {
+    if (terminal || seq >= CHAT_DELIVERY.frames) {
+      invalid();
+    }
+
+    const frame = chatFrameSchema.parse(raw);
+
+    if (
+      frame.seq !== seq++ ||
+      !sameChatBinding(frame, context) ||
+      frame.epoch !== context.epoch ||
+      frame.mutationId !== mutationId
+    ) {
+      invalid();
+    }
+
+    if (tuple && (frame.turnId !== tuple.turnId || frame.revision !== tuple.revision)) {
+      invalid();
+    }
+
+    tuple ??= { turnId: frame.turnId, revision: frame.revision };
+
+    return frame;
+  }
+
   return {
     accept(raw: unknown) {
-      if (terminal || seq >= CHAT_DELIVERY.frames) {
-        invalid();
-      }
-
-      const frame = chatFrameSchema.parse(raw);
-
-      if (
-        frame.seq !== seq++ ||
-        !sameChatBinding(frame, context) ||
-        frame.epoch !== context.epoch ||
-        frame.mutationId !== mutationId
-      ) {
-        invalid();
-      }
-
-      if (tuple && (frame.turnId !== tuple.turnId || frame.revision !== tuple.revision)) {
-        invalid();
-      }
-
-      tuple ??= { turnId: frame.turnId, revision: frame.revision };
+      const frame = parseNextFrame(raw);
 
       if (frame.type === 'error') {
         if ((frame.receipt === 'accepted') !== !!usage || frame.revision !== context.revision + 2) {

@@ -65,6 +65,24 @@ type CaptureRow = {
   report: string;
   created_at: number;
 };
+function isRunningAttempt(row: CaptureRow, attempt: number): boolean {
+  return row.state === 'running' && row.attempt === attempt;
+}
+
+function checkCaptureBinding(evidence: Capture, authority: Authority, row: CaptureRow): void {
+  if (
+    evidence.binding.nonce !== authority.nonce ||
+    evidence.binding.consentId !== authority.consentId ||
+    evidence.binding.authorityEpoch !== authority.epoch ||
+    authority.epoch !== row.epoch ||
+    evidence.snapshot.containerId !== authority.target.containerId ||
+    evidence.snapshot.context.id !== authority.target.context ||
+    evidence.snapshot.context.version !== authority.target.contextVersion
+  ) {
+    fault('NOT_AUTHORIZED', 403);
+  }
+}
+
 const SQLITE_FILE_SUFFIXES = ['', '-journal', '-wal', '-shm', '.writer'] as const;
 function databaseFamily(path: string) {
   if (!isAbsolute(path) || resolve(path) !== path || path.includes('\0')) {
@@ -441,6 +459,13 @@ export class RuntimeStore {
     key: string,
     fingerprint: string,
   ): { captureId: string; created: false; attempt: number } | undefined {
+    return this.findReplay(subject, key, fingerprint);
+  }
+  private findReplay(
+    subject: string,
+    key: string,
+    fingerprint: string,
+  ): { captureId: string; created: false; attempt: number } | undefined {
     str(key, ID);
     str(fingerprint, HEX);
     const prior = this.db
@@ -460,6 +485,18 @@ export class RuntimeStore {
   admit(subject: string): void {
     this.atomic(() => this.rate(subject));
   }
+  private checkCaptureCapacity(subject: string): void {
+    const count = (sql: string, ...params: string[]) =>
+      (this.db.prepare(sql).get(...params) as { n: number }).n;
+
+    if (
+      count('SELECT count(*) n FROM runtime_captures') >= 10000 ||
+      count('SELECT count(*) n FROM runtime_captures WHERE subject=?', subject) >= 1000 ||
+      count("SELECT count(*) n FROM runtime_captures WHERE state='running'") >= 2
+    ) {
+      fault('RUNTIME_CAPACITY', 429);
+    }
+  }
   begin(
     subject: string,
     key: string,
@@ -468,32 +505,16 @@ export class RuntimeStore {
     mode: Mode,
   ): { captureId: string; created: boolean; attempt: number } {
     return this.atomic(() => {
-      str(key, ID);
-      str(fingerprint, HEX);
-      const prior = this.db
-        .prepare('SELECT * FROM runtime_captures WHERE subject=? AND intent_key=?')
-        .get(subject, key) as CaptureRow | undefined;
+      // Recheck inside the write transaction even after a service-level replay lookup.
+      const prior = this.findReplay(subject, key, fingerprint);
 
       if (prior) {
-        if (prior.fingerprint !== fingerprint) {
-          fault('RUNTIME_CONFLICT', 409);
-        }
-
-        return { captureId: prior.id, created: false, attempt: prior.attempt };
+        return prior;
       }
 
       const authority = this.authority(subject, consentId, mode);
       this.rate(subject);
-      const count = (sql: string, ...params: string[]) =>
-        (this.db.prepare(sql).get(...params) as { n: number }).n;
-
-      if (
-        count('SELECT count(*) n FROM runtime_captures') >= 10000 ||
-        count('SELECT count(*) n FROM runtime_captures WHERE subject=?', subject) >= 1000 ||
-        count("SELECT count(*) n FROM runtime_captures WHERE state='running'") >= 2
-      ) {
-        fault('RUNTIME_CAPACITY', 429);
-      }
+      this.checkCaptureCapacity(subject);
 
       const captureId = freshId();
       const r: Report = {
@@ -546,7 +567,7 @@ export class RuntimeStore {
     this.atomic(() => {
       const row = this.row(subject, id);
 
-      if (row.state === 'running' && row.attempt === attempt) {
+      if (isRunningAttempt(row, attempt)) {
         this.failRow(row, reason);
       }
     });
@@ -594,9 +615,7 @@ export class RuntimeStore {
     return row;
   }
   active(subject: string, id: string, attempt: number): boolean {
-    const row = this.row(subject, id);
-
-    return row.state === 'running' && row.attempt === attempt;
+    return isRunningAttempt(this.row(subject, id), attempt);
   }
   commit(
     subject: string,
@@ -611,24 +630,13 @@ export class RuntimeStore {
     return this.atomic(() => {
       const row = this.row(subject, id);
 
-      if (row.state !== 'running' || row.attempt !== attempt) {
+      if (!isRunningAttempt(row, attempt)) {
         return false;
       }
 
       const r = report(JSON.parse(row.report));
-      const a = this.authority(subject, row.consent_id, r.mode);
-
-      if (
-        evidence.binding.nonce !== a.nonce ||
-        evidence.binding.consentId !== a.consentId ||
-        evidence.binding.authorityEpoch !== a.epoch ||
-        a.epoch !== row.epoch ||
-        evidence.snapshot.containerId !== a.target.containerId ||
-        evidence.snapshot.context.id !== a.target.context ||
-        evidence.snapshot.context.version !== a.target.contextVersion
-      ) {
-        fault('NOT_AUTHORIZED', 403);
-      }
+      const authority = this.authority(subject, row.consent_id, r.mode);
+      checkCaptureBinding(evidence, authority, row);
 
       const age = this.clock() - Date.parse(evidence.endedAt);
 
@@ -637,13 +645,13 @@ export class RuntimeStore {
       }
 
       if (r.mode === 'imported-historical') {
-        const e = this.enrollment(subject, a.target.targetId)!;
+        const enrollment = this.enrollment(subject, authority.target.targetId)!;
 
         if (
           !provenance ||
-          e.signerId !== provenance.signerId ||
-          e.sourceVersion !== provenance.sourceVersion ||
-          nonce !== a.nonce
+          enrollment.signerId !== provenance.signerId ||
+          enrollment.sourceVersion !== provenance.sourceVersion ||
+          nonce !== authority.nonce
         ) {
           fault('NOT_AUTHORIZED', 403);
         }

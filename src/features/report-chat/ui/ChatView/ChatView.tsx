@@ -1,5 +1,10 @@
 import { ArrowUp, MessageCircle } from 'lucide-react';
-import { sameChatBinding, validChatQuestion } from '@/shared/api/scans/llmChatContract';
+import {
+  sameChatBinding,
+  validChatQuestion,
+  type ChatContext,
+  type ChatReply,
+} from '@/shared/api/scans/llmChatContract';
 import { PUBLIC_IMAGE_PROFILE } from '@/shared/api/scans/publicImageProfile';
 import { identifierCountsTotal } from '@/shared/api/scans/publicVulnerabilityIdentifiers';
 import { InlineStatus } from '@/shared/ui/feedback/InlineStatus';
@@ -35,6 +40,21 @@ type ChatViewProps = ReturnType<typeof useScanChat> & {
   onNavigateSource?: ReportSourceNavigate;
   onShowScore?: () => boolean;
 };
+
+function presentReply(reply: ChatReply, context: ChatContext) {
+  const facts = citedChatFacts(reply.sources, context);
+  const text = clarifyCitedPackageNames(
+    chatAnswerText(reply.text),
+    reply.sources.map(({ finding }) => finding),
+  );
+
+  return {
+    text,
+    facts,
+    sources: reply.sources,
+    copyText: facts.length ? `${text}\n\nИз отчёта:\n${facts.join('\n')}` : text,
+  };
+}
 
 export function ChatView({
   status,
@@ -107,6 +127,17 @@ export function ChatView({
     .join(' ');
   useErrorToast(visible && current() && !pending ? inlineError?.message : null);
 
+  function fillDraft(text: string) {
+    setQuestion(text);
+    questionInput.current?.focus();
+  }
+
+  function selectSuggestion(text: string) {
+    if (current()) {
+      fillDraft(text);
+    }
+  }
+
   return (
     <section
       id="scan-report-chat"
@@ -173,18 +204,7 @@ export function ChatView({
                 {generationAllowed && !question && available ? (
                   <div className="scan-chat-drafts" role="group" aria-label="Подготовить вопрос без отправки">
                     {questionDrafts(snapshot.sources).map(({ label, text }) => (
-                      <button
-                        key={label}
-                        type="button"
-                        onClick={() => {
-                          if (!current()) {
-                            return;
-                          }
-
-                          setQuestion(text);
-                          questionInput.current?.focus();
-                        }}
-                      >
+                      <button key={label} type="button" onClick={() => selectSuggestion(text)}>
                         {label}
                       </button>
                     ))}
@@ -194,14 +214,7 @@ export function ChatView({
             ) : null}
             <div className="scan-chat-conversation" aria-label="Переписка">
               {snapshot.history.turns.map((turn, index) => {
-                const facts = turn.state === 'completed' ? citedChatFacts(turn.reply.sources, context) : [];
-                const replyText =
-                  turn.state === 'completed'
-                    ? clarifyCitedPackageNames(
-                        chatAnswerText(turn.reply.text),
-                        turn.reply.sources.map(({ finding }) => finding),
-                      )
-                    : '';
+                const reply = turn.state === 'completed' ? presentReply(turn.reply, context) : null;
 
                 return (
                   <article key={turn.id}>
@@ -212,27 +225,23 @@ export function ChatView({
                       </div>
                       <SafeMarkdown text={turn.question} copyInHeader />
                     </ChatBubble>
-                    {turn.state === 'completed' ? (
+                    {reply ? (
                       <ChatBubble direction="incoming">
                         <div className="scan-chat-message-head">
                           <h5>Ответ · проверьте по источникам</h5>
-                          <CopyText
-                            text={
-                              facts.length ? `${replyText}\n\nИз отчёта:\n${facts.join('\n')}` : replyText
-                            }
-                          />
+                          <CopyText text={reply.copyText} />
                         </div>
-                        <SafeMarkdown text={replyText} copyInHeader />
-                        {facts.length ? (
+                        <SafeMarkdown text={reply.text} copyInHeader />
+                        {reply.facts.length ? (
                           <div className="scan-chat-cited-facts">
                             <strong>Из отчёта</strong>
-                            {facts.map((fact, i) => (
+                            {reply.facts.map((fact, i) => (
                               <p key={i}>{fact}</p>
                             ))}
                           </div>
                         ) : null}
                         <ChatSourceList
-                          sources={turn.reply.sources}
+                          sources={reply.sources}
                           current={context}
                           prefix={`chat-${turn.id}`}
                           onNavigate={
@@ -292,10 +301,7 @@ export function ChatView({
                             type="button"
                             variant="secondary"
                             disabled={!available || !generationAllowed}
-                            onClick={() => {
-                              setQuestion(turn.question);
-                              questionInput.current?.focus();
-                            }}
+                            onClick={() => fillDraft(turn.question)}
                           >
                             Подготовить повтор вопроса
                           </Button>
@@ -317,17 +323,7 @@ export function ChatView({
                   role="group"
                   aria-label="Подготовить уточнение без отправки"
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!current()) {
-                        return;
-                      }
-
-                      setQuestion(FOLLOW_UP);
-                      questionInput.current?.focus();
-                    }}
-                  >
+                  <button type="button" onClick={() => selectSuggestion(FOLLOW_UP)}>
                     Уточнить, как проверить исправление
                   </button>
                 </div>
