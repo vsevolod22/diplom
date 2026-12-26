@@ -264,7 +264,7 @@ test('shows one translation fallback for a finding with two eligible sources', a
   const details = row.getByRole('button', { name: 'Подробности находки' });
   const dialog = page.getByRole('dialog', { name: /Подробности находки/ });
   const translation = dialog.getByRole('region', { name: /^Перевод / });
-  const fallback = page.getByRole('status').filter({ hasText: /Перевод включён.*не настроен на сервере/ });
+  const fallback = page.getByRole('status').filter({ hasText: /^Перевод недоступен$/ });
   await expect(findingsTab).toHaveAttribute('aria-selected', 'true');
   await expect(row).toBeVisible();
   await expect(fallback).toHaveCount(0);
@@ -278,6 +278,8 @@ test('shows one translation fallback for a finding with two eligible sources', a
   await expect(translation).toHaveCount(1);
   await expect(fallback).toHaveCount(1);
   await expect(fallback).toBeVisible();
+  await expect(translation.getByRole('status')).toHaveText('Перевод недоступен');
+  await expect(translation.getByRole('button', { name: 'Перевести', exact: true })).toHaveCount(0);
   expect(reportReads.some((url) => url.pathname === preferencesPath)).toBe(true);
   expect(reportReads.some((url) => url.pathname === translationReadinessPath)).toBe(true);
   const translationReads = () =>

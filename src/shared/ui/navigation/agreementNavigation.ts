@@ -1,4 +1,7 @@
 import { createContext, type MouseEvent, type RefObject } from 'react';
+import { isSameTabLinkClick as sameTabClick } from '@/shared/utils/linkClick';
+
+export const isSameTabLinkClick: (event: MouseEvent<HTMLAnchorElement>) => boolean = sameTabClick;
 
 export const agreementSectionIds = ['scans', 'summary', 'translation', 'chat'] as const;
 export type AgreementSection = (typeof agreementSectionIds)[number];
@@ -12,14 +15,3 @@ export function agreementHref(hash?: AgreementSection) {
 }
 
 export const AgreementNavigationContext = createContext<RefObject<(() => void) | null> | null>(null);
-
-export function isSameTabLinkClick(event: MouseEvent<HTMLAnchorElement>) {
-  return (
-    !event.defaultPrevented &&
-    event.button === 0 &&
-    !event.metaKey &&
-    !event.altKey &&
-    !event.ctrlKey &&
-    !event.shiftKey
-  );
-}

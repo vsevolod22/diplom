@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Container, Github } from 'lucide-react';
 import {
@@ -9,6 +9,7 @@ import {
 } from '@/features/scan-create';
 import { scanWorkspacePaths } from '@/features/scans/navigation';
 import { ScanNavLink } from '@/shared/ui/navigation/ScanNavLink';
+import { isPlainLeftClick } from '@/shared/utils/linkClick';
 import './scan-source-navigation.css';
 
 type ScanSourceNavigationProps = {
@@ -16,10 +17,6 @@ type ScanSourceNavigationProps = {
   handoffMarker?: string | null;
   onImageToGitHub?: () => void;
 };
-
-function isPlainLeftClick(event: MouseEvent<HTMLAnchorElement>) {
-  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
-}
 
 export function ScanSourceNavigation({ source, handoffMarker, onImageToGitHub }: ScanSourceNavigationProps) {
   const location = useLocation();

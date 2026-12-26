@@ -955,12 +955,14 @@ test('initial deep links, overview links, and Back/Forward reveal and focus the 
 }) => {
   await page.goto(`${reportPath}?fixture=1#scan-a1-coverage`);
   const coverage = page.locator('#scan-a1-coverage');
+  const details = coverage.locator('..');
   const vuln = page.locator('#scan-report-vulnerabilities-heading');
   await expect(coverageTab(page)).toHaveAttribute('aria-selected', 'true');
   await expect(coverage).toBeFocused();
   await expect(coverage).toBeInViewport();
+  await expect(details).toHaveJSProperty('open', true);
   await coverage.click();
-  await expect(coverage.locator('..')).not.toHaveAttribute('open');
+  await expect(details).toHaveJSProperty('open', false);
   await page.getByRole('link', { name: 'Открыть пакеты и исправления' }).click();
   await expect(page).toHaveURL(`${reportPath}?fixture=1#scan-report-vulnerabilities`);
   await expect(vuln).toBeFocused();
@@ -969,16 +971,20 @@ test('initial deep links, overview links, and Back/Forward reveal and focus the 
   await page.goBack();
   await expect(coverageTab(page)).toHaveAttribute('aria-selected', 'true');
   await expect(coverage).toBeFocused();
-  await expect(coverage.locator('..')).toHaveAttribute('open', '');
+  // Returning from an overview link preserves the reader's disclosure choice.
+  await expect(details).toHaveJSProperty('open', false);
+  await coverage.press('Enter');
+  await expect(details).toHaveJSProperty('open', true);
   await page.goForward();
   await expect(vuln).toBeFocused();
   await page.getByRole('combobox', { name: 'Показать находки' }).click();
   await expect(page.getByRole('listbox')).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('listbox')).toHaveCount(0);
-  await expect(coverage).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Открыть пакеты и исправления' })).toBeFocused();
+  await expect(coverageTab(page)).toHaveAttribute('aria-selected', 'true');
 
-  const details = coverage.locator('..');
+  await expect(details).toHaveJSProperty('open', true);
   await coverage.click();
   await expect(details).toHaveJSProperty('open', false);
   const closedDetails = await details.elementHandle();
@@ -1024,7 +1030,8 @@ test('Back from an open severity dropdown releases focus without changing the fi
 
   const coverage = coverageTab(page);
   await coverage.click();
-  await page.getByRole('link', { name: 'Открыть пакеты и исправления' }).click();
+  const opener = page.getByRole('link', { name: 'Открыть пакеты и исправления' });
+  await opener.click();
   await expect(page.locator('#scan-report-vulnerabilities-heading')).toBeFocused();
   await vuln.getByText('Фильтры и сортировка · Уязвимости').click();
   const severity = vuln.getByRole('combobox', { name: 'Уровень опасности · Уязвимости' });
@@ -1038,7 +1045,16 @@ test('Back from an open severity dropdown releases focus without changing the fi
   await expect(page).toHaveURL(`${reportPath}#scan-tab-coverage`);
   await expect(listbox).toHaveCount(0);
   await expect(coverage).toHaveAttribute('aria-selected', 'true');
-  await expect(coverage).toBeFocused();
+  await expect(opener).toBeFocused();
+  for (const next of [
+    page.getByText('Сверить образ', { exact: true }),
+    page.getByText('Как рассчитан индекс', { exact: true }),
+    page.getByRole('button', { name: 'Показать план', exact: true }),
+    coverage,
+  ]) {
+    await page.keyboard.press('Tab');
+    await expect(next).toBeFocused();
+  }
   await page.keyboard.press('Enter');
   await expect(coverage).toBeFocused();
   await page.keyboard.press('Tab');
@@ -1107,12 +1123,13 @@ test.describe('advisory translation denied', () => {
       name: `Перевод ${translationFinding.cveId}, источник nvd, оценка 1`,
     });
     const denied = page.locator('[data-sonner-toast][data-type="error"][data-removed="false"] [data-title]');
+    const message = 'Доступ к переводу не подтверждён. Проверьте права на отчёт.';
     const refresh = panel.getByRole('button', { name: 'Обновить условия перевода' });
     await expect(advisory).toBeVisible();
     expect(contextReads()).toHaveLength(0);
     await advisory.focus();
     await page.keyboard.press('Enter');
-    await expect(denied).toHaveText('Доступ к переводу не подтверждён. Проверьте права на отчёт.');
+    await expect(denied).toHaveText(message);
     await expect(panel).not.toContainText('Доступ к переводу не подтверждён');
     await expect(page.getByText(originalAdvisory, { exact: false })).toBeVisible();
     expect(contextReads()).toHaveLength(1);
@@ -1120,10 +1137,22 @@ test.describe('advisory translation denied', () => {
       findingId: translationFinding.findingId,
       assessmentIndex: '0',
     });
+    // The first toast can still be leaving when the retry completes. Require a new one.
+    const originalNotice = await denied.evaluateHandle((title) => title);
     await refresh.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => contextReads().length).toBe(2);
-    await expect(denied).toContainText('Проверьте права на отчёт');
+    await expect
+      .poll(() =>
+        denied.evaluateAll(
+          (titles, previous) =>
+            titles.filter((title) => title !== previous).map((title) => title.textContent),
+          originalNotice,
+        ),
+      )
+      .toEqual([message]);
+    await originalNotice.dispose();
+    expect(contextReads()).toHaveLength(2);
     await expect(panel.getByRole('button', { name: 'Перевести', exact: true })).toHaveCount(0);
     await expect(page.getByText(originalAdvisory, { exact: false })).toBeVisible();
   });

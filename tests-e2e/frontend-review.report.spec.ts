@@ -1184,7 +1184,8 @@ for (const width of [320, 375, 1280]) {
     await panel.getByRole('link', { name: 'К абзацу 1', exact: true }).click();
     await expect(panel.getByRole('heading', { name: '01 Абзац объяснения', exact: true })).toBeFocused();
     await expect(summaryTab).toHaveAttribute('aria-selected', 'true');
-    await expect(page).toHaveURL(`${reportPath}#scan-tab-ai`);
+    await expect(page).toHaveURL(`${reportPath}#scan-summary-paragraph-1`);
+    await expect(page.locator('#scan-summary-paragraph-1')).toBeFocused();
     await expect(panel.getByText(summaryReply.hypotheses[0].text)).toBeVisible();
     await expect(panel.getByRole('progressbar')).toHaveCount(0);
     expect(posts).toBe(2);

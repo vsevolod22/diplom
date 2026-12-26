@@ -1,4 +1,5 @@
 import type { GitHubSourceReport } from '@/shared/api/scans/githubScanTransport';
+import { isPlainLeftClick } from '@/shared/utils/linkClick';
 import { GitHubArchiveCheck } from '../../GitHubArchiveCheck/GitHubArchiveCheck';
 import { archiveReasons, type ReportCoverage } from '../reportCoverage';
 import { CoverageReasonList, ReportTime } from '../ReportFacts/ReportFacts';
@@ -20,7 +21,7 @@ function StageOpenLink({ tab, onOpenTab }: { tab: ReportStage; onOpenTab: (tab: 
       href={`#${stageHeadingIds[tab]}`}
       aria-label={`Открыть раздел «${label}»`}
       onClick={(event) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        if (!isPlainLeftClick(event)) {
           return;
         }
 

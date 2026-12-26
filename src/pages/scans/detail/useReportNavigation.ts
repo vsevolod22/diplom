@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
-import type { QueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useLocation, useNavigationType, type NavigateFunction } from 'react-router-dom';
 
 import type { ScanChatWidgetControl } from '@/features/report-chat';
@@ -9,11 +8,12 @@ import {
   reportSourceTargets,
   type ReportSourceCategory,
 } from '@/features/report-sources/navigation';
-import type { getStatusSnapshotGuard } from '@/features/scan-status';
-import type { LiveContext } from '@/features/scans/liveScanContext';
 import { filterForReportSource, reportAnchor } from '@/features/scans/report/navigation';
-import { scanSession, scanSessionKey } from '@/shared/api/auth/scanSession';
+import { scanSessionKey } from '@/shared/api/auth/scanSession';
 import type { ScanStatus } from '@/shared/api/scans/scanTransport';
+import { isSameTabLinkClick } from '@/shared/utils/linkClick';
+import { useSourceNavigationGuard, type SourceAccess } from './useReportAccess';
+import { restoreOverviewLink, useReportOverview } from './useReportOverview';
 
 function focusReportAnchor(id: string) {
   const target = document.getElementById(id);
@@ -26,44 +26,20 @@ function focusReportAnchor(id: string) {
   target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
 }
 
-export function useReportNavigation({
-  navigate,
-  demo,
-  live,
-  queryClient,
-  scanId,
-  snapshot,
-  snapshotGuard,
-  showSnapshot,
-  staleSnapshot,
-  tabbedReport,
-  showSummary,
-  showChat,
-}: {
+type Options = SourceAccess & {
   navigate: NavigateFunction;
-  demo: boolean;
-  live: Pick<LiveContext, 'scope'> | null;
-  queryClient: QueryClient;
-  scanId: string;
-  snapshot: ScanStatus | undefined;
-  snapshotGuard: Pick<ReturnType<typeof getStatusSnapshotGuard>, 'accessFailure' | 'retainable'>;
-  showSnapshot: boolean;
-  staleSnapshot: boolean;
   tabbedReport: boolean;
   showSummary: boolean;
   showChat: boolean;
-}) {
+};
+
+export function useReportNavigation(options: Options) {
+  const { demo, snapshot, showSnapshot, staleSnapshot, tabbedReport, showSummary, showChat } = options;
   const location = useLocation();
   const navigationType = useNavigationType();
-  const [filter, setFilter] = useState('all');
-  const [coverageOpen, setCoverageOpen] = useState(true);
-  const handledAnchor = useRef(false);
-  const overviewReturn = useRef<{
-    key: string;
-    link: HTMLAnchorElement;
-    focusId: string;
-    priorFilter?: string;
-  } | null>(null);
+  const overview = useReportOverview(location, options);
+  const { filter, setFilter, coverageOpen, setCoverageOpen, handledAnchor, overviewReturn, goToReportHash } =
+    overview;
   const chatWidget = useRef<ScanChatWidgetControl>(null);
   const chatOpener = useRef<HTMLAnchorElement>(null);
   const [sourceNavigation, setSourceNavigation] = useState<{
@@ -81,103 +57,11 @@ export function useReportNavigation({
   const tabList = useRef<HTMLDivElement>(null);
   const previousTab = useRef(activeTab);
 
-  const changeFilter = (value: string) => {
-    if (staleSnapshot) {
-      return;
-    }
-
-    if (overviewReturn.current) {
-      overviewReturn.current.priorFilter = undefined;
-    }
-
-    setFilter(value);
-  };
-  const openCoverage = () => setCoverageOpen(true);
-  const goToReportHash = (hash: string, intent?: 'source') => {
-    void navigate(
-      { pathname: location.pathname, search: location.search, hash },
-      { replace: location.hash === hash, state: intent },
-    );
-  };
   const activateTab = (value: string) => goToReportHash(`#scan-tab-${value}`);
-  const handleOverviewFindings = (check: 'secret' | 'vuln' | 'config') => {
-    if (!tabbedReport) {
-      changeFilter(filterForReportSource(check, demo));
-    }
-  };
-  const handleOverviewCoverage = () => {
-    if (!tabbedReport) {
-      openCoverage();
-    }
-  };
-  const handleOverviewLink = (event: MouseEvent<HTMLDivElement>) => {
-    if (
-      !tabbedReport ||
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey ||
-      !(event.target instanceof Element)
-    ) {
-      return;
-    }
-
-    const link = event.target.closest('a');
-    const hash = link?.getAttribute('href');
-    const target = hash && reportAnchor(hash);
-
-    if (!link || !hash || !target) {
-      return;
-    }
-
-    event.preventDefault();
-
-    if (target.focusId && hash !== location.hash) {
-      overviewReturn.current = { key: location.key, link, focusId: target.focusId, priorFilter: filter };
-    }
-
-    goToReportHash(hash);
-  };
-
-  // A click or navigation commit can precede delivery of a changed query state to the page.
-  const sourceNavigationCurrent = useCallback(() => {
-    if (
-      demo ||
-      !live ||
-      !showSnapshot ||
-      staleSnapshot ||
-      snapshotGuard.accessFailure ||
-      !snapshotGuard.retainable
-    ) {
-      return false;
-    }
-
-    const session = scanSession();
-    const current = queryClient.getQueryState<ScanStatus>([...live.scope, 'scan', scanId]);
-
-    return (
-      session.subject === live.scope[2] &&
-      session.generation === live.scope[1] &&
-      current?.status === 'success' &&
-      current.error === null &&
-      !current.isInvalidated &&
-      current.fetchStatus === 'idle' &&
-      current.dataUpdatedAt > 0 &&
-      current.data === snapshot
-    );
-  }, [demo, live, queryClient, snapshot, scanId, showSnapshot, snapshotGuard, staleSnapshot]);
+  const sourceNavigationCurrent = useSourceNavigationGuard(options);
 
   const handleChatLink = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
+    if (!isSameTabLinkClick(event)) {
       return;
     }
 
@@ -191,7 +75,7 @@ export function useReportNavigation({
   // Back/Forward can revisit the very same history key. Reset on navigation, not on a re-render.
   useEffect(() => {
     handledAnchor.current = false;
-  }, [location.key, location.hash]);
+  }, [handledAnchor, location.key, location.hash]);
 
   useEffect(() => {
     if (handledAnchor.current || !showSnapshot || staleSnapshot) {
@@ -203,17 +87,7 @@ export function useReportNavigation({
     if (navigationType === 'POP' && origin?.key === location.key) {
       handledAnchor.current = true;
 
-      if (
-        origin.link.isConnected &&
-        !origin.link.closest('[hidden], [inert]') &&
-        (document.activeElement === document.body || document.activeElement?.id === origin.focusId)
-      ) {
-        if (origin.priorFilter) {
-          setFilter(origin.priorFilter);
-        }
-
-        origin.link.focus({ preventScroll: true });
-      }
+      restoreOverviewLink(origin, setFilter);
 
       return;
     }
@@ -259,10 +133,14 @@ export function useReportNavigation({
     coverageOpen,
     demo,
     filter,
+    handledAnchor,
     location.hash,
     location.key,
     location.state,
     navigationType,
+    overviewReturn,
+    setCoverageOpen,
+    setFilter,
     showChat,
     showSnapshot,
     sourceNavigationCurrent,
@@ -279,7 +157,7 @@ export function useReportNavigation({
       return false;
     }
 
-    changeFilter(filterForReportSource(category, demo));
+    overview.changeFilter(filterForReportSource(category, demo));
     setSourceNavigation({
       category,
       snapshot,
@@ -329,13 +207,13 @@ export function useReportNavigation({
     chatOpener,
     filter,
     coverageOpen,
-    changeFilter,
+    changeFilter: overview.changeFilter,
     setCoverageOpen,
-    openCoverage,
+    openCoverage: overview.openCoverage,
     activateTab,
-    handleOverviewLink,
-    handleOverviewFindings,
-    handleOverviewCoverage,
+    handleOverviewLink: overview.handleOverviewLink,
+    handleOverviewFindings: overview.handleOverviewFindings,
+    handleOverviewCoverage: overview.handleOverviewCoverage,
     handleChatLink,
     navigateSource,
   };

@@ -8,6 +8,9 @@ export const reportSources = Object.freeze([
   'src/pages/scans/detail/useDetailFocus.ts',
   'src/pages/scans/detail/useDetailStatus.ts',
   'src/pages/scans/detail/useFindingsCategory.ts',
+  'src/pages/scans/detail/useReportAccess.ts',
+  'src/pages/scans/detail/useReportNavigation.ts',
+  'src/pages/scans/detail/useReportOverview.ts',
   'src/shared/api/scans/responseBytes.ts',
   'src/shared/api/scans/githubFindingFields.ts',
   'src/shared/api/scans/llmChatSchemas.ts',
@@ -16,6 +19,7 @@ export const reportSources = Object.freeze([
   'src/shared/api/scans/scanResultsContract.ts',
   'src/shared/api/scans/scanStatusContract.ts',
   'src/shared/api/scans/scanVulnContract.ts',
+  'src/shared/utils/linkClick.ts',
 ]);
 
 export const chatModelSources = Object.freeze([

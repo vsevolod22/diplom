@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, type MouseEvent } from 'react';
+import { isSameTabLinkClick } from '@/shared/utils/linkClick';
 import { summaryFragmentId } from './summaryFragment';
 
 function revealSummarySection(target: HTMLElement, focus: boolean) {
@@ -52,14 +53,7 @@ export function useSummaryNavigation({
   }, [reportLocation, resultReady]);
 
   function jumpToSection(event: MouseEvent<HTMLAnchorElement>) {
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey
-    ) {
+    if (!isSameTabLinkClick(event)) {
       return;
     }
 

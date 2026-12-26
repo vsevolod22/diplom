@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -28,9 +28,7 @@ import { ScanStatusAnnouncement } from '@/features/scans/ui/ScanStatusAnnounceme
 import { ScanProgressPanel } from '@/features/scans/ui/ScanProgressPanel/ScanProgressPanel';
 import { scanCheckLabels, scanCheckSnapshot } from '@/features/scans/scanProgressPresentation';
 
-import { scanSession } from '@/shared/api/auth/scanSession';
 import { fixtureScanTransport, unavailableScanTransport } from '@/shared/api/scans/fixtureScanTransport';
-import type { ScanAccessError } from '@/shared/api/scans/httpScanTransport';
 import type { ScanCoverage, ScanResults, ScanStatus } from '@/shared/api/scans/scanTransport';
 import { Alert } from '@/shared/ui/feedback/Alert';
 import { useDetailStatus } from './detail/useDetailStatus';
@@ -46,6 +44,7 @@ import { renderScanStatusHeader } from './detail/ScanStatusHeader/ScanStatusHead
 import { ScanFindingsSection } from './detail/ScanFindingsSection/ScanFindingsSection';
 import { ScanTechnicalDetails } from './detail/ScanTechnicalDetails/ScanTechnicalDetails';
 import { useFindingsCategory } from './detail/useFindingsCategory';
+import { useReportSessionExpiry } from './detail/useReportAccess';
 import { useReportNavigation } from './detail/useReportNavigation';
 import { useHomeEntryScroll } from './useHomeEntryScroll';
 import { canCancelScanState, useScanCancellation } from './detail/useScanCancellation';
@@ -110,33 +109,9 @@ function ScanDetailContent({ demo }: { demo: boolean }) {
   const evidence = useScoreEvidence(snapshot);
   const { scoreDetails, showScoreDetails } = useScoreDetails(snapshotGuard);
 
-  const onReportSessionExpired = useCallback(
-    (error: ScanAccessError) => {
-      if (demo || live?.transport.kind !== 'live' || !snapshot || snapshotGuard.accessFailure) {
-        return;
-      }
-
-      const { generation, subject } = scanSession();
-
-      if (generation !== live.scope[1] || subject !== live.scope[2]) {
-        return;
-      }
-
-      const key = scanStatusQueryKey(false, live.scope, scanId);
-      const query = queryClient.getQueryCache().find({ queryKey: key, exact: true });
-
-      if (!query || query.meta?.statusSnapshotGuard !== snapshotGuard || query.state.data !== snapshot) {
-        return;
-      }
-
-      snapshotGuard.accessFailure = error;
-      snapshotGuard.retainable = false;
-      void queryClient.cancelQueries({ queryKey: key, exact: true });
-      // Revoke the status proof synchronously, including for a pending full SBOM read.
-      void queryClient.invalidateQueries({ queryKey: key, exact: true, refetchType: 'none' });
-      setReportSessionExpired(true);
-    },
-    [demo, live, queryClient, scanId, snapshot, snapshotGuard],
+  const onReportSessionExpired = useReportSessionExpiry(
+    { demo, live, queryClient, scanId, snapshot, snapshotGuard },
+    setReportSessionExpired,
   );
   const status = useDetailStatus(
     { scan, scanId, enabled, snapshotGuard },

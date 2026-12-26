@@ -1,14 +1,8 @@
 import type { MouseEvent } from 'react';
+import { isSameTabLinkClick } from '@/shared/utils/linkClick';
 
 export function shouldIgnoreClick(event: MouseEvent) {
-  return (
-    event.defaultPrevented ||
-    event.button !== 0 ||
-    event.altKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.shiftKey
-  );
+  return !isSameTabLinkClick(event);
 }
 
 export function focusFragment(event: MouseEvent<HTMLAnchorElement>) {

@@ -1,4 +1,5 @@
 import { useCallback, useRef, type MouseEvent } from 'react';
+import { isPlainLeftClick } from '@/shared/utils/linkClick';
 
 type Activation = {
   control: Element;
@@ -21,11 +22,7 @@ export function useClickGuard() {
     if (
       !control ||
       !event.detail ||
-      event.button !== 0 ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
+      !isPlainLeftClick(event) ||
       (!event.clientX && !event.clientY && event.detail === 1)
     ) {
       previous.current = null;

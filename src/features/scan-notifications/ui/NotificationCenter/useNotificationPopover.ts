@@ -1,5 +1,6 @@
 import { useRef, useState, type MouseEvent } from 'react';
 import { useErrorToast } from '@/shared/ui/feedback/useErrorToast';
+import { isPlainLeftClick } from '@/shared/utils/linkClick';
 import type { NotificationCenterProps, ScanNotificationItem } from './types';
 
 const saveError = 'Изменения уведомлений не сохранены. Освободите место в браузере.';
@@ -34,7 +35,7 @@ export function useNotificationPopover({
   }
 
   function follow(event: MouseEvent<HTMLAnchorElement>, item: ScanNotificationItem) {
-    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    if (isPlainLeftClick(event)) {
       anchorAfterClose.current = item.href.split('#')[1] ?? '';
     }
 

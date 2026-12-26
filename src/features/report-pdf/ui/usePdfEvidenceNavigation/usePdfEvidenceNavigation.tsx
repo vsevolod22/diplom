@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { parseScanReportEvidence } from '@/features/saved-report/evidence';
 import { Button } from '@/shared/ui/actions/Button';
+import { isSameTabLinkClick } from '@/shared/utils/linkClick';
 import '@/shared/ui/dialogs/scan-info-dialog.css';
 
 // Evidence unmounts the report even though only the hash changes.
@@ -36,16 +37,7 @@ export function usePdfEvidenceNavigation() {
   function onClickCapture(event: MouseEvent<HTMLElement>) {
     const request = requestRef.current;
 
-    if (
-      !request ||
-      request.signal.aborted ||
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey ||
-      event.shiftKey
-    ) {
+    if (!request || request.signal.aborted || !isSameTabLinkClick(event)) {
       return;
     }
 
