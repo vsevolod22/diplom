@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render as renderUi, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { toast } from 'sonner';
+import { toast, Toaster } from 'sonner';
 import type { ReactNode } from 'react';
 import { ScanReportSections } from '@/features/scans/report/sections';
 import { createAuthorizedScanTransport } from '@/shared/api/scans/httpScanTransport';
@@ -460,6 +460,55 @@ describe('actual parser → opt-in HTTP transport → sections / dual cursor pag
     retry();
     await screen.findByText('CVE-2026-1000');
     expect(lastVulnRequest().searchParams.has('cursor')).toBe(false);
+  });
+  it.each([
+    ['sbom', 'Пакеты', 'package-00', 'package-15'],
+    ['secret', 'Возможные секреты', 'ID: secret-0', 'ID: secret-15'],
+  ] as const)('%s restarts on page one when a Back retry returns 409', async (kind, label, first, fourth) => {
+    mount([kind]);
+    renderUi(<Toaster />);
+    await screen.findByText(first);
+    await chooseScanSelect(screen.getByLabelText(`Строк на странице · ${label}`), '5');
+    await screen.findByText('Строки 1–5');
+    const advance = () => fireEvent.click(screen.getByRole('button', { name: `Далее · ${label} · сверху` }));
+    const back = () => screen.getByRole('button', { name: `Назад · ${label} · сверху` });
+    for (const page of [2, 3, 4]) {
+      advance();
+      await screen.findByText(`Страница ${page}`);
+    }
+
+    const read = vi.mocked(fetch);
+    const start = read.mock.calls.length;
+    read
+      .mockResolvedValueOnce(json({}, 503))
+      .mockResolvedValueOnce(json({ errorCode: 'REPORT_CURSOR_STALE' }, 409));
+    fireEvent.click(back());
+    const retryBack = await screen.findByRole('button', { name: 'Повторить' });
+    expect(screen.getByText(fourth)).toBeInTheDocument();
+    fireEvent.click(retryBack);
+    await expectPageToast(cursorError, label);
+    expect(screen.queryByText(fourth)).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('navigation')).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: `Повторить загрузку ${label}` }));
+    await screen.findByText(first);
+    expect(screen.getByText('Строки 1–5')).toBeVisible();
+    expect(back()).toBeDisabled();
+    advance();
+    await screen.findByText('Строки 6–10');
+    const endpoint = kind === 'sbom' ? 'sbom' : 'results';
+    const cursors = read.mock.calls.slice(start).map(([path, options]) => {
+      const url = new URL(String(path), 'https://synthetic.invalid');
+      expect(url.origin).toBe('https://synthetic.invalid');
+      expect(url.pathname).toBe(`${BROWSER_SCANS_PATH}/${scanId}/${endpoint}`);
+      expect(options?.method).toBe('GET');
+      expect(options?.body).toBeUndefined();
+      expect(url.searchParams.getAll('view')).toEqual(['report-v1']);
+      expect(url.searchParams.getAll('limit')).toEqual(['5']);
+
+      return url.searchParams.getAll('cursor');
+    });
+    expect(cursors).toEqual([['opaque:10/+=='], ['opaque:10/+=='], [], ['opaque:5/+==']]);
   });
   it('ordinary503 retains last confirmed rows and retries attempted opaque cursor; selection after error resets first', async () => {
     mount();

@@ -36,7 +36,8 @@ export function SavedExplanation({
       </div>
       {selection && selection.omittedFindings > 0 ? (
         <p className="github-luna-analysis__selection-count">
-          В разборе: {selection.selectedFindings}. Не включено: {selection.omittedFindings}.
+          В разборе: {selection.selectedFindings}
+          {'. Не включено:'} {selection.omittedFindings}.
         </p>
       ) : null}
       <ol className="github-luna-analysis__points">

@@ -21,54 +21,30 @@ const crcTable = Array.from({ length: 256 }, (_, value) => {
   return value >>> 0;
 });
 
-async function readGzipMember(
-  source: FileHandle,
-  profile: ArchiveResourceProfile,
-  limits: ReturnType<typeof archiveLimits>,
-) {
-  const sourceInfo = await source.stat();
-  const size = sourceInfo.size;
+function supportedHeader(header: Buffer, profile: ArchiveResourceProfile) {
+  return (
+    header[0] === 31 &&
+    header[1] === 139 &&
+    header[2] === 8 &&
+    (header[3] === 0 || (profile === PUBLIC_IMAGE_PROFILE && header[3] === 8))
+  );
+}
 
-  if (!sourceInfo.isFile() || size > limits.compressedLayer) {
-    throw new ArchiveRejected();
+// FNAME is bounded metadata, never a path to open or extract.
+function deflateStartAfterName(name: Buffer, fieldBytes: number, size: number) {
+  const end = name.indexOf(0);
+
+  if (end < 0 || end > fieldBytes) {
+    throw new ArchiveRejected('GZIP_NAME');
   }
 
-  const header = Buffer.alloc(10),
-    trailer = Buffer.alloc(8);
+  const start = 10 + end + 1;
 
-  if (
-    size < 18 ||
-    (await source.read(header, 0, 10, 0)).bytesRead !== 10 ||
-    (await source.read(trailer, 0, 8, size - 8)).bytesRead !== 8 ||
-    header[0] !== 31 ||
-    header[1] !== 139 ||
-    header[2] !== 8 ||
-    (header[3] !== 0 && (profile !== PUBLIC_IMAGE_PROFILE || header[3] !== 8))
-  ) {
+  if (start >= size - 8) {
     throw new ArchiveRejected('GZIP_HEADER');
   }
 
-  let deflateStart = 10;
-
-  if (header[3] === 8) {
-    // Public FNAME is bounded compression metadata, never a path to decode/use.
-    // Other optional flags and all legacy optional headers remain unsupported.
-    const name = Buffer.alloc(Math.min(limits.fieldBytes + 1, size - 18));
-    const { bytesRead } = await source.read(name, 0, name.length, 10);
-    const end = name.subarray(0, bytesRead).indexOf(0);
-
-    if (end < 0 || end > limits.fieldBytes) {
-      throw new ArchiveRejected('GZIP_NAME');
-    }
-
-    deflateStart += end + 1;
-
-    if (deflateStart >= size - 8) {
-      throw new ArchiveRejected('GZIP_HEADER');
-    }
-  }
-
-  return { size, deflateStart, trailer };
+  return start;
 }
 
 export async function inflateLayer(
@@ -84,7 +60,32 @@ export async function inflateLayer(
   let destination: FileHandle | undefined;
   try {
     destination = await openArchiveOutput(output);
-    const { size, deflateStart, trailer } = await readGzipMember(source, profile, limits);
+    const sourceInfo = await source.stat();
+    const size = sourceInfo.size;
+
+    if (!sourceInfo.isFile() || size > limits.compressedLayer) {
+      throw new ArchiveRejected();
+    }
+
+    const header = Buffer.alloc(10);
+    const trailer = Buffer.alloc(8);
+
+    if (
+      size < 18 ||
+      (await source.read(header, 0, 10, 0)).bytesRead !== 10 ||
+      (await source.read(trailer, 0, 8, size - 8)).bytesRead !== 8 ||
+      !supportedHeader(header, profile)
+    ) {
+      throw new ArchiveRejected('GZIP_HEADER');
+    }
+
+    let deflateStart = 10;
+
+    if (header[3] === 8) {
+      const name = Buffer.alloc(Math.min(limits.fieldBytes + 1, size - 18));
+      const { bytesRead } = await source.read(name, 0, name.length, 10);
+      deflateStart = deflateStartAfterName(name.subarray(0, bytesRead), limits.fieldBytes, size);
+    }
 
     // Exactly one member: the raw deflate stream must consume all remaining bytes.
     const inflate = createInflateRaw();

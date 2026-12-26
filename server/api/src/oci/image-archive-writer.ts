@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
-import { open, rm, type FileHandle } from 'node:fs/promises';
-import type { ArchiveMetadata } from './archive-metadata.js';
-import { openArchiveOutput, type ArchiveScratch } from './archive-scratch.js';
+import type { FileHandle } from 'node:fs/promises';
+import type { ArchiveScratch } from './archive-scratch.js';
 import { ArchiveRejected } from './layer-tar-validator.js';
 
 export type ExpandedLayer = { path: string; size: number; name: string };
@@ -33,7 +31,7 @@ function tarPadding(size: number): Buffer {
   return Buffer.alloc((512 - (size % 512)) % 512);
 }
 
-function createArchiveWriter(
+export function createArchiveWriter(
   archive: FileHandle,
   scratch: ArchiveScratch,
   limit: number,
@@ -65,7 +63,14 @@ function createArchiveWriter(
 
   return {
     write,
-    member,
+    writeConfig: member,
+    writeManifest(configName: string, layers: ExpandedLayer[]) {
+      const manifest = [{ Config: configName, RepoTags: [], Layers: layers.map((layer) => layer.name) }];
+
+      return member('manifest.json', Buffer.from(JSON.stringify(manifest)));
+    },
+    writeLayerHeader: (layer: ExpandedLayer) => write(tarHeader(layer.name, layer.size)),
+    writeLayerPadding: (layer: ExpandedLayer) => write(tarPadding(layer.size)),
     digest: () => `sha256:${archiveHash.digest('hex')}`,
     get bytes() {
       return bytes;
@@ -74,18 +79,16 @@ function createArchiveWriter(
 }
 
 // Recheck the retained file against its diffID as it enters the archive.
-async function copyLayer(layer: ExpandedLayer, diffId: string, write: (chunk: Buffer) => Promise<void>) {
-  const input = await open(layer.path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    const info = await input.stat();
+export function verifyLayerCopy(layer: ExpandedLayer, info: { size: number; isFile(): boolean }) {
+  if (!info.isFile() || info.size !== layer.size) {
+    throw new ArchiveRejected();
+  }
 
-    if (!info.isFile() || info.size !== layer.size) {
-      throw new ArchiveRejected();
-    }
+  const copiedHash = createHash('sha256');
+  let copied = 0;
 
-    const copiedHash = createHash('sha256');
-    let copied = 0;
-    for await (const chunk of input.createReadStream({ autoClose: false })) {
+  return {
+    update(chunk: Buffer) {
       copied += chunk.length;
 
       if (copied > layer.size) {
@@ -93,49 +96,11 @@ async function copyLayer(layer: ExpandedLayer, diffId: string, write: (chunk: Bu
       }
 
       copiedHash.update(chunk);
-      await write(chunk);
-    }
-
-    if (copied !== layer.size || `sha256:${copiedHash.digest('hex')}` !== diffId) {
-      throw new ArchiveRejected();
-    }
-  } finally {
-    await input.close();
-  }
-}
-
-export async function writeImageArchive(
-  scratch: ArchiveScratch,
-  metadata: ArchiveMetadata,
-  layers: ExpandedLayer[],
-  limit: number,
-  signal: AbortSignal,
-) {
-  const archivePath = `${scratch.directory}/image.tar`;
-  const archive = await openArchiveOutput(archivePath);
-  const writer = createArchiveWriter(archive, scratch, limit, signal);
-  try {
-    const configName = `${metadata.candidate.configDigest.slice(7)}.json`;
-    await writer.member(configName, metadata.config);
-    await writer.member(
-      'manifest.json',
-      Buffer.from(
-        JSON.stringify([{ Config: configName, RepoTags: [], Layers: layers.map((layer) => layer.name) }]),
-      ),
-    );
-    for (const [index, layer] of layers.entries()) {
-      await writer.write(tarHeader(layer.name, layer.size));
-      await copyLayer(layer, metadata.diffIds[index], writer.write);
-      await writer.write(tarPadding(layer.size));
-      // Consume/delete per layer so retained layers + archive never require 2x total space.
-      await rm(layer.path);
-      scratch.budget.release(layer.size);
-    }
-    await writer.write(Buffer.alloc(1024));
-    await archive.chmod(0o400);
-  } finally {
-    await archive.close();
-  }
-
-  return { archivePath, digest: writer.digest, bytes: writer.bytes };
+    },
+    finish(diffId: string) {
+      if (copied !== layer.size || `sha256:${copiedHash.digest('hex')}` !== diffId) {
+        throw new ArchiveRejected();
+      }
+    },
+  };
 }

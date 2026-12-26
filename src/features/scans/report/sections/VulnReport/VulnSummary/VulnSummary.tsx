@@ -43,7 +43,8 @@ export function VulnSummary({ page, severity, status }: Props) {
               {page.identifierCounts ? (
                 <p>
                   Весь сохранённый отчёт (до фильтров) — {reportCounts}.
-                  {pageIsWholeReport ? null : ` На этой странице — ${pageCounts}.`} Уникальных ID на странице:{' '}
+                  {pageIsWholeReport ? null : ` На этой странице — ${pageCounts}.`}{' '}
+                  {'Уникальных ID на странице: '}
                   {uniqueCounts}.
                 </p>
               ) : null}

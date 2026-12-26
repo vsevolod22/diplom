@@ -1,11 +1,13 @@
-import { rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { mkdir, open, rm } from 'node:fs/promises';
 import { ArchiveCapacity } from './archive-capacity.js';
-import { inspectArchiveMetadata, type ArchiveMetadata } from './archive-metadata.js';
-import { createArchiveScratch } from './archive-scratch.js';
+import { startArchiveInspection, validateArchiveMetadata, type ArchiveMetadata } from './archive-metadata.js';
+import { assertArchiveOwner, createArchiveScratch, openArchiveOutput } from './archive-scratch.js';
 import { createArchiveTransfer } from './archive-transfer.js';
 import { gatewayGet } from './gateway-transport.js';
 import { inflateLayer } from './gzip-layer-decoder.js';
-import { writeImageArchive, type ExpandedLayer } from './image-archive-writer.js';
+import { createArchiveWriter, verifyLayerCopy, type ExpandedLayer } from './image-archive-writer.js';
 import { imageFailureDetail } from './image-failure.js';
 import {
   archiveLimits,
@@ -133,8 +135,18 @@ export async function prepareBoundedImageArchive(
   const target = snapshotArchiveTarget(input, profile);
   signal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(L.deadlineMs)]);
   signal.throwIfAborted();
-  const scratch = await createArchiveScratch(root, profile);
-  const { directory, budget } = scratch;
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const rootHandle = await open(root, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    assertArchiveOwner(await rootHandle.stat());
+  } finally {
+    await rootHandle.close();
+  }
+
+  const directory = `${root}/${randomUUID()}`;
+  await mkdir(directory, { mode: 0o700 });
+  const scratch = createArchiveScratch(directory, profile);
+  const { budget } = scratch;
   let release: (() => void) | undefined;
   const cleanup = async () => {
     try {
@@ -145,8 +157,12 @@ export async function prepareBoundedImageArchive(
   };
   const transfer = createArchiveTransfer(target, budget, L.compressedLayer, request, signal);
   try {
-    const metadata = await inspectArchiveMetadata(target, profile, transfer.fetch, budget);
-    const { candidate, diffIds } = metadata;
+    // Reserve capacity in the same continuation as inspection, before a competing request can enter.
+    const inspection = startArchiveInspection(target, profile, transfer.fetch);
+    const candidate = await inspection.candidate;
+    budget.remaining();
+    const metadata = validateArchiveMetadata(target, candidate, inspection.config);
+    const { diffIds } = metadata;
 
     if (profile === PUBLIC_IMAGE_PROFILE) {
       const compressedBytes = candidate.layers.reduce((total, layer) => total + layer.size, 0);
@@ -160,7 +176,17 @@ export async function prepareBoundedImageArchive(
       await scratch.reserve(layer.size + L.expandedLayer);
       const compressed = `${directory}/${index}.gz`,
         expanded = `${directory}/${index}.tar`;
-      await transfer.downloadLayer(layer, compressed);
+      // An extra async boundary here reorders cleanup against the response iterator's return().
+      const handle = await openArchiveOutput(compressed);
+      const download = transfer.beginLayer(layer, handle);
+      try {
+        await download.fetch();
+        download.verify();
+      } finally {
+        await handle.close();
+      }
+      download.finish();
+
       const encoding = profile === PUBLIC_IMAGE_PROFILE ? publicLayerEncoding(layer.mediaType) : 'gzip';
 
       if (!encoding) {
@@ -182,14 +208,44 @@ export async function prepareBoundedImageArchive(
       layers.push({ path: expanded, size: validated.bytes, name: `${index}/layer.tar` });
     }
 
-    const archive = await writeImageArchive(scratch, metadata, layers, L.archiveBytes, signal);
+    const archivePath = `${directory}/image.tar`;
+    const archive = await openArchiveOutput(archivePath);
+    const writer = createArchiveWriter(archive, scratch, L.archiveBytes, signal);
+    try {
+      const configName = `${candidate.configDigest.slice(7)}.json`;
+      await writer.writeConfig(configName, metadata.config);
+      await writer.writeManifest(configName, layers);
+      for (const [index, layer] of layers.entries()) {
+        await writer.writeLayerHeader(layer);
+        const input = await open(layer.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+        try {
+          const copy = verifyLayerCopy(layer, await input.stat());
+          for await (const chunk of input.createReadStream({ autoClose: false })) {
+            copy.update(chunk);
+            await writer.write(chunk);
+          }
+          copy.finish(diffIds[index]);
+        } finally {
+          await input.close();
+        }
+        await writer.writeLayerPadding(layer);
+        // Release each retained layer as soon as it has been copied into the archive.
+        await rm(layer.path);
+        budget.release(layer.size);
+      }
+      await writer.write(Buffer.alloc(1024));
+      await archive.chmod(0o400);
+    } finally {
+      await archive.close();
+    }
+    // Check cancellation immediately after close, before returning the completed receipt.
     budget.remaining();
     signal.throwIfAborted();
 
     return {
-      archivePath: archive.archivePath,
+      archivePath,
       directory,
-      receipt: archiveReceipt(target, profile, metadata, archive.digest),
+      receipt: archiveReceipt(target, profile, metadata, writer.digest),
       cleanup,
       metrics: {
         wireBytes: budget.wireBytes,
@@ -197,7 +253,7 @@ export async function prepareBoundedImageArchive(
         compressedBytes: budget.compressedBytes,
         expandedBytes: tarBudget.bytes,
         entries: tarBudget.entries,
-        archiveBytes: archive.bytes,
+        archiveBytes: writer.bytes,
         reservationPeak: budget.reservationPeak,
       },
     };

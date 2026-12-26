@@ -7,7 +7,7 @@ import { PreviewList } from '../PreviewList/PreviewList';
 function Version({ side, row, reports }: { side: Side; row: SbomRow; reports: ReportLinks }) {
   return (
     <span>
-      {side}:{' '}
+      {`${side}:`}{' '}
       <WorkbenchLink to={versionTarget(reports[side], row)}>
         <code>{row.version}</code>
       </WorkbenchLink>

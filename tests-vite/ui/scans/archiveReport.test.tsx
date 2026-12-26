@@ -89,6 +89,34 @@ it('pages saved vulnerabilities and resets the page on severity changes and sear
   expect(screen.getByText('pkg-0 · 1.0')).toBeVisible();
 });
 
+it('keeps Trivy pagination and search independent of Grype', async () => {
+  const user = userEvent.setup();
+  const checks = report.checks.map((check) =>
+    check.id === 'trivy' || check.id === 'grype'
+      ? {
+          ...check,
+          state: 'findings' as const,
+          findings: Array.from({ length: 6 }, (_, index) => ({
+            title: `${check.id}-${index}`,
+            severity: 'high' as const,
+          })),
+        }
+      : check,
+  );
+  render(<ArchiveResults report={{ ...report, checks }} />);
+  await user.click(screen.getByText('Trivy'));
+  await user.click(await screen.findByRole('button', { name: 'Следующая страница' }));
+  expect(screen.getByText('trivy-5')).toBeVisible();
+
+  await user.click(screen.getByText('Grype'));
+  expect(await screen.findByText('grype-0')).toBeVisible();
+  await user.type(screen.getByRole('searchbox', { name: /Grype/ }), 'grype-3');
+  expect(screen.getByText('grype-3')).toBeVisible();
+  expect(screen.queryByText('grype-0')).not.toBeInTheDocument();
+  expect(screen.getByRole('searchbox', { name: /Trivy/ })).toHaveValue('');
+  expect(screen.getByText('trivy-5')).toBeVisible();
+});
+
 it('rejects mismatched reports, repeated checks and extra fields in the API response', () => {
   const job = { ...identity, state: 'partial', report, errorCode: null };
   expect(archiveJobSchema.safeParse(job).success).toBe(true);

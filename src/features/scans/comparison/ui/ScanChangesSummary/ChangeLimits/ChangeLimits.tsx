@@ -13,8 +13,8 @@ export function ChangeLimits({ findings, packages, user }: ChangeSummary) {
             </p>
             <p>
               На диаграмме все строки с CVE, в том числе из неоднозначных групп ({findings.ambiguous}). Такие
-              группы исключены из списков изменений. Записи без CVE не учтены: A — {findings.excluded[0]}, B —{' '}
-              {findings.excluded[1]}.
+              группы исключены из списков изменений. Записи без CVE не учтены: A —{` `}
+              {findings.excluded[0]}, B — {findings.excluded[1]}.
             </p>
             <p>
               В приоритете новые HIGH/CRITICAL и рост сохранённой оценки до HIGH/CRITICAL при сопоставимых
@@ -25,9 +25,9 @@ export function ChangeLimits({ findings, packages, user }: ChangeSummary) {
         ) : null}
         {packages ? (
           <p>
-            В SBOM сравниваются версии по экосистеме и имени пакета. Неоднозначных групп: {packages.ambiguous}
-            ; они включены в итоги строк, но исключены из списка изменений. Направление обновления и его
-            влияние на CVE по строкам SBOM не определяются.
+            В SBOM сравниваются версии по экосистеме и имени пакета. Неоднозначных групп:{` `}
+            {packages.ambiguous}; они включены в итоги строк, но исключены из списка изменений. Направление
+            обновления и его влияние на CVE по строкам SBOM не определяются.
           </p>
         ) : null}
         {user.visible && !user.comparable ? <p>USER: {user.reason}</p> : null}

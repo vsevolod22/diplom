@@ -8,9 +8,10 @@ import { fixtureScanTransport } from '@/shared/api/scans/fixtureScanTransport';
 import {
   compareDemoDependencies,
   compareDemoIds,
+  compareDemoSbom,
   compareDemoStatus,
 } from '@/shared/api/scans/scanComparisonFixture';
-import type { ScanDependencies } from '@/shared/api/scans/scanDependencies';
+import { parseScanDependencies, type ScanDependencies } from '@/shared/api/scans/scanDependencies';
 import type { ScanTransport } from '@/shared/api/scans/scanTransport';
 
 const scanId = compareDemoIds.a;
@@ -19,7 +20,10 @@ const graphButton = 'Граф зависимостей образа';
 const searchLabel = 'Поиск узла по имени, версии или экосистеме';
 const clients = new Set<QueryClient>();
 
-function renderReport(dependencies: ScanTransport['dependencies']) {
+function renderReport(
+  dependencies: ScanTransport['dependencies'],
+  sbom: ScanTransport['sbom'] = fixtureScanTransport.sbom,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.add(client);
   const statusKey = ['scan', 'fixture', scanId];
@@ -33,7 +37,7 @@ function renderReport(dependencies: ScanTransport['dependencies']) {
       <QueryClientProvider client={client}>
         <ScanReportSections
           status={status}
-          transport={{ ...fixtureScanTransport, dependencies }}
+          transport={{ ...fixtureScanTransport, dependencies, sbom }}
           demo
           scope={['fixture']}
           filter="all"
@@ -114,6 +118,44 @@ describe('dependency graph in the Docker report', () => {
     expect(await screen.findByRole('searchbox', { name: searchLabel })).toBeVisible();
     expect(read).toHaveBeenCalledTimes(1);
   }, 15_000);
+
+  it('selects same-name packages by version and resets the selection to the image', async () => {
+    const graph = compareDemoDependencies(scanId);
+    const sbom = compareDemoSbom(scanId);
+
+    if (graph.outcome !== 'available' || sbom.outcome !== 'checked') {
+      throw new Error('Expected a demo SBOM with a graph');
+    }
+
+    const components = graph.components.map((node) =>
+      node.name === 'example-compat' ? { ...node, name: 'example-web', version: '2.0.0' } : node,
+    );
+    const { user } = renderReport(
+      async () => parseScanDependencies({ ...graph, components }, scanId),
+      async () => ({ ...sbom, components }),
+    );
+    await user.click(screen.getByRole('button', { name: graphButton }));
+    await user.type(await screen.findByRole('searchbox', { name: searchLabel }), 'example-web');
+    const results = within(await screen.findByRole('list', { name: 'Результаты поиска узлов' }));
+    const image = `Образ · ${status.imageReference}`;
+    const direct = 'example-web · npm / 2.0.0';
+    const transitive = 'example-web · npm / 1.0.0';
+    const path = () =>
+      within(screen.getByRole('list', { name: 'Узлы пути' }))
+        .getAllByRole('button')
+        .map((button) => button.textContent);
+
+    await user.click(results.getByRole('button', { name: transitive }));
+    expect(screen.getByText(/Выбранный узел:/)).toHaveTextContent(transitive);
+    await user.click(screen.getByRole('button', { name: 'Путь от образа' }));
+    await user.click(screen.getByRole('button', { name: 'Текстовый вид' }));
+    expect(path()).toEqual([image, direct, transitive]);
+    await user.click(results.getByRole('button', { name: direct }));
+    expect(screen.getByText(/Выбранный узел:/)).toHaveTextContent(direct);
+    expect(path()).toEqual([image, direct]);
+    await user.click(screen.getByRole('button', { name: 'Сбросить вид' }));
+    expect(screen.getByText(/Выбранный узел:/)).toHaveTextContent(image);
+  });
 
   it('keeps the first clicked node when another takes its place and separates adjacent diagonals', async () => {
     const { user, container } = renderReport(fixtureScanTransport.dependencies);

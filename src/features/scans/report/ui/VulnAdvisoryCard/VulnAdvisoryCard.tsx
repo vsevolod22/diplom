@@ -92,7 +92,8 @@ function renderCvss(cvss: Assessment['cvss']) {
   return (
     <>
       <p>
-        CVSS {version ?? `${cvss.family}, версия: ${fieldLabels[cvss.versionState]}`} · оценка источника:{' '}
+        {'CVSS'} {version ?? `${cvss.family}, версия: ${fieldLabels[cvss.versionState]}`}{' '}
+        {'· оценка источника: '}
         {cvss.reportedScore ?? fieldLabels[cvss.scoreState]} · оценка не пересчитывалась
       </p>
       <p style={{ overflowWrap: 'anywhere' }}>Вектор: {vector ?? fieldLabels[cvss.vectorState]}</p>

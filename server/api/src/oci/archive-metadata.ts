@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import type { ArchiveAttemptBudget } from './archive-budget.js';
 import { ArchiveRejected, type ArchiveResourceProfile } from './layer-tar-validator.js';
 import { inspectNginxCandidate } from './nginx-candidate.js';
 import { inspectPublicImage } from './public-image-inspection.js';
@@ -14,7 +13,7 @@ function readLayerDiffIds(config: Buffer, layerCount: number): string[] {
     details.rootfs?.type !== 'layers' ||
     !Array.isArray(diffIds) ||
     diffIds.length !== layerCount ||
-    diffIds.some((value) => !publicDigest(value))
+    !diffIds.every(publicDigest)
   ) {
     throw new ArchiveRejected();
   }
@@ -22,15 +21,14 @@ function readLayerDiffIds(config: Buffer, layerCount: number): string[] {
   return diffIds;
 }
 
-export async function inspectArchiveMetadata(
+export function startArchiveInspection(
   target: PublicImageTarget,
   profile: ArchiveResourceProfile,
   fetch: ManifestFetch,
-  budget: ArchiveAttemptBudget,
 ) {
   let config: Buffer | undefined;
   const inspect = profile === PUBLIC_IMAGE_PROFILE ? inspectPublicImage : inspectNginxCandidate;
-  const candidate = await inspect(
+  const candidate = inspect(
     {
       registry: target.registry,
       repository: target.repository,
@@ -47,8 +45,20 @@ export async function inspectArchiveMetadata(
       return result;
     },
   );
-  budget.remaining();
 
+  return {
+    candidate,
+    get config() {
+      return config;
+    },
+  };
+}
+
+export function validateArchiveMetadata(
+  target: PublicImageTarget,
+  candidate: Awaited<ReturnType<typeof inspectPublicImage | typeof inspectNginxCandidate>>,
+  config: Buffer | undefined,
+) {
   if (
     candidate.registry !== target.registry ||
     candidate.repository !== target.repository ||
@@ -66,4 +76,4 @@ export async function inspectArchiveMetadata(
   return { candidate, config, diffIds };
 }
 
-export type ArchiveMetadata = Awaited<ReturnType<typeof inspectArchiveMetadata>>;
+export type ArchiveMetadata = ReturnType<typeof validateArchiveMetadata>;

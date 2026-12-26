@@ -21,7 +21,7 @@ export const failureDetailFields = { failureDetail: imageFailureDetailSchema.opt
 export const checkName = z.enum(scanChecks);
 export const wireOutcome = z.enum(['checked', 'failed', 'unsupported', 'skipped', 'not_authorized']);
 
-export const failureCode = z.enum(['SCAN_FAILED', 'SCAN_TIMEOUT', 'SCAN_UNAVAILABLE']);
+const failureCode = z.enum(['SCAN_FAILED', 'SCAN_TIMEOUT', 'SCAN_UNAVAILABLE']);
 const archiveFailureReason = z.enum(['SCAN_FAILED', 'SCAN_TIMEOUT', 'DB_UNAVAILABLE']);
 export const reportFailureFields = {
   outcome: z.literal('failed'),

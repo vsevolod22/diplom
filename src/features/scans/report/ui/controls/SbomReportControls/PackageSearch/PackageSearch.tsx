@@ -80,8 +80,8 @@ export function PackageSearch({ search }: { search: PackageSearchState }) {
       {emptyMessage ? <p role="status">{emptyMessage}</p> : null}
       {localSelection ? (
         <p role="status">
-          Пакет на текущей странице: {localSelection.name}
-          <PackageVersion item={localSelection} />
+          Пакет на текущей странице: {localSelection.name} · версия {localSelection.version} ·{' '}
+          {localSelection.ecosystem}
         </p>
       ) : null}
       {nameError ? (

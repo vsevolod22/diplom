@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import fs, { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { prepareBoundedImageArchive, prepareNginxArchive } from './bounded-image-archive.js';
@@ -294,6 +295,51 @@ test('cancellation, transport errors and bounded non-200 bodies fail closed and 
     );
     await result.cleanup();
     assert.equal(await readFile(`${root}/sentinel`, 'utf8'), 'preserve');
+  });
+});
+
+test('cancellation after the final close continuation preserves the completed archive', async (t) => {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const open = fs.open;
+  t.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
+    const handle = await open(...args);
+
+    if (String(args[0]).endsWith('/image.tar')) {
+      const close = handle.close.bind(handle);
+      t.mock.method(handle, 'close', () => {
+        const closed = close();
+        // Subscribe to the real close promise just after the archive writer awaits it.
+        queueMicrotask(() => void closed.then(cancel, cancel));
+
+        return closed;
+      });
+    }
+
+    return handle;
+  });
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  syncBuiltinESMExports();
+
+  await scratch(async (root) => {
+    const source = fixture();
+    const result = await prepareBoundedImageArchive(
+      controller.signal,
+      source.target,
+      PUBLIC_IMAGE_PROFILE,
+      source.request,
+      root,
+    );
+    try {
+      assert.equal(controller.signal.aborted, true);
+      assert.equal(sha(await readFile(result.archivePath)), result.receipt.archiveSha256);
+    } finally {
+      await result.cleanup();
+    }
+    assert.deepEqual(await readdir(root), []);
   });
 });
 

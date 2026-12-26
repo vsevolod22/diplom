@@ -20,6 +20,28 @@ import type { AuthStore } from '../auth/auth.store.js';
 import type { BrowserRequest } from '../llm/browser-identity.js';
 import type { ArchiveScanReport } from '../worker/archive-scan-worker.js';
 
+type UncheckedSbom = Extract<ReturnType<ScansService['sbom']>, { reason: string }>;
+type UncheckedSbomPage = Extract<
+  ReturnType<BrowserScansController['sbom']>,
+  { reason: string; components: unknown[] }
+>;
+type SbomFields = { image?: never; errorCode?: string };
+type SameFields<A, B> = [A, B] extends [B, A] ? true : false;
+type MatchesSbomFields<T> = T extends unknown
+  ? SameFields<Pick<T, keyof T & keyof SbomFields>, SbomFields>
+  : never;
+type AssertTrue<T extends true> = T;
+type AcceptedSbom<T extends UncheckedSbom & UncheckedSbomPage> = T;
+
+export type UncheckedSbomContract = {
+  readableFields: Pick<UncheckedSbom | UncheckedSbomPage, keyof SbomFields>;
+  service: AssertTrue<MatchesSbomFields<UncheckedSbom>>;
+  controller: AssertTrue<MatchesSbomFields<UncheckedSbomPage>>;
+  optionalErrorCode: AcceptedSbom<
+    Omit<UncheckedSbom, 'failureDetail' | 'errorCode'> & { errorCode?: string }
+  >;
+};
+
 // SOURCE ONLY under current permission: imports the runtime graph. Do not include
 // this file in the approved pure query/page execution command.
 const owner = { subject: 'synthetic-owner', scope: ['scan:create'] };

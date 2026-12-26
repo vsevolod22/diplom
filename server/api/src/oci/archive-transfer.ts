@@ -1,7 +1,6 @@
 import { createHash, type Hash } from 'node:crypto';
 import type { FileHandle } from 'node:fs/promises';
 import type { ArchiveAttemptBudget } from './archive-budget.js';
-import { openArchiveOutput } from './archive-scratch.js';
 import { dockerHubManifestFetch, type gatewayGet } from './gateway-transport.js';
 import { imageFailureDetail } from './image-failure.js';
 import { ArchiveRejected } from './layer-tar-validator.js';
@@ -107,20 +106,22 @@ export function createArchiveTransfer(
     },
   );
 
-  async function downloadLayer(layer: LayerDescriptor, path: string) {
-    const handle = await openArchiveOutput(path);
-    active = { digest: layer.digest, handle, hash: createHash('sha256'), bytes: 0, size: layer.size };
-    try {
-      await fetch(target.registry, `/v2/${target.repository}/blobs/${layer.digest}`);
+  function beginLayer(layer: LayerDescriptor, handle: FileHandle) {
+    const output = { digest: layer.digest, handle, hash: createHash('sha256'), bytes: 0, size: layer.size };
+    active = output;
 
-      if (active.bytes !== layer.size || `sha256:${active.hash.digest('hex')}` !== layer.digest) {
-        throw new ArchiveRejected(undefined, { reason: 'INTEGRITY_FAILED', stage: 'download' });
-      }
-    } finally {
-      await handle.close();
-    }
-    active = undefined;
+    return {
+      fetch: () => fetch(target.registry, `/v2/${target.repository}/blobs/${layer.digest}`),
+      verify() {
+        if (output.bytes !== layer.size || `sha256:${output.hash.digest('hex')}` !== layer.digest) {
+          throw new ArchiveRejected(undefined, { reason: 'INTEGRITY_FAILED', stage: 'download' });
+        }
+      },
+      finish() {
+        active = undefined;
+      },
+    };
   }
 
-  return { fetch, downloadLayer };
+  return { fetch, beginLayer };
 }
