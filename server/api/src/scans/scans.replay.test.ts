@@ -4,8 +4,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
-import { ScanLedger } from '../ledger/ledger.js';
+import {
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { AdmissionLimited, IdempotencyConflict, ScanLedger } from '../ledger/ledger.js';
 import type { LedgerStore } from '../ledger/ledger-store.js';
 import type { OciResolver } from '../oci/oci-resolver.js';
 import { parseScanRequest } from './scan-request.js';
@@ -18,6 +23,93 @@ const body = {
   idempotencyKey: 'replay-key-123',
 };
 const identity = { subject: 'alice', scope: ['scan:create'] };
+
+for (const race of ['match', 'conflict', 'capacity', 'missing', 'revoked', 'read error'] as const) {
+  test(`admission race: ${race} preserves replay, session and permit boundaries`, async (t) => {
+    const ledger = new ScanLedger(':memory:');
+    t.after(() => ledger.close());
+    const request = parseScanRequest(body, new Set(['registry-1.docker.io']));
+    let winner: string | undefined;
+    let releases = 0;
+    let guards = 0;
+    const audit = t.mock.method(ledger, 'audit');
+    class Service extends ScansService {
+      protected override acquireCreatePermit() {
+        return () => {
+          releases++;
+        };
+      }
+    }
+
+    // Another request commits after the first lookup but before this caller
+    // reserves capacity. No registry or scanner should be needed to recover.
+    t.mock.method(ledger, 'reserveAttempt', () => {
+      if (race === 'missing') {
+        throw new IdempotencyConflict();
+      }
+
+      if (race === 'read error') {
+        t.mock.method(ledger, 'findByKey', () => {
+          throw new Error('PRIVATE_SQLITE_DIAGNOSTIC');
+        });
+      } else if (race !== 'capacity') {
+        winner = ledger.enqueue({
+          subject: identity.subject,
+          idempotencyKey: body.idempotencyKey,
+          fingerprint: race === 'conflict' ? 'b'.repeat(64) : request.fingerprint,
+          registry: 'registry-1.docker.io',
+          repository: 'library/alpine',
+          platform: 'linux/amd64',
+          digest: `sha256:${'a'.repeat(64)}`,
+          checks: '["secret"]',
+        }).scanId;
+      }
+
+      throw new AdmissionLimited(8, 'account-minute');
+    });
+
+    const service = new Service({ ledger } as LedgerStore, {} as OciResolver);
+    const result = service.create(identity, body, (action) => {
+      guards++;
+
+      if (race === 'revoked') {
+        throw new ForbiddenException();
+      }
+
+      return action();
+    });
+
+    if (race === 'match') {
+      assert.equal((await result).scanId, winner);
+    } else if (race === 'capacity') {
+      await assert.rejects(result, (error) => {
+        assert.ok(error instanceof HttpException);
+        assert.equal(error.getStatus(), 429);
+        assert.deepEqual(error.getResponse(), { errorCode: 'SCAN_CAPACITY', retryAfterSeconds: 60 });
+
+        return true;
+      });
+    } else if (race === 'read error') {
+      await assert.rejects(result, (error) => {
+        assert.ok(error instanceof ServiceUnavailableException);
+        assert.deepEqual(error.getResponse(), { errorCode: 'SCANNER_UNAVAILABLE' });
+
+        return true;
+      });
+    } else {
+      await assert.rejects(result, race === 'revoked' ? ForbiddenException : ConflictException);
+    }
+
+    assert.equal(guards, race === 'match' || race === 'revoked' ? 1 : 0);
+    assert.equal(releases, 1);
+    assert.equal(ledger.pending().length, winner ? 1 : 0);
+    const rejected = audit.mock.calls.filter(({ arguments: args }) => args[3] === 'rejected');
+    assert.deepEqual(
+      rejected.map(({ arguments: args }) => args[4]),
+      race === 'capacity' ? ['CAPACITY'] : [],
+    );
+  });
+}
 
 test('two POSTs resolving a mutable tag to different digests still commit one original pinned job', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'scan-race-'));

@@ -11,14 +11,14 @@ import {
   statfsSync,
   lstatSync,
 } from 'node:fs';
-import { isAbsolute } from 'node:path';
 import type { VulnScanOptions } from './vuln-worker.js';
 import { ScanLedger } from '../ledger/ledger.js';
 import { consumeOne } from './outbox-consumer.js';
 import { recoverArchiveScratch } from '../oci/bounded-image-archive.js';
 import { PUBLIC_IMAGE_LIMITS } from '../oci/public-image-policy.js';
 import { NGINX_LOCAL_POLICY } from '../oci/nginx-local-policy.js';
-import { PRODUCTION_DB_TRUST_ANCHOR, readDbTrustPublicKey, type DbTrustAnchor } from './vuln-db-trust.js';
+import { configuredDbRelease, dbReleaseTrust } from './vuln-db-config.js';
+import { PRODUCTION_DB_TRUST_ANCHOR, type DbTrustAnchor } from './vuln-db-trust.js';
 
 const localReady = '/data/nginx-local.ready';
 function marker(path: string, text: string) {
@@ -49,36 +49,22 @@ export function buildVulnConfig(
   anchor: DbTrustAnchor = PRODUCTION_DB_TRUST_ANCHOR,
   publicImagePolicy = false,
 ): Omit<VulnScanOptions, 'timeoutMs' | 'signal'> | undefined {
-  const releaseDir = process.env.SCAN_VULN_RELEASE_DIR,
-    manifest = process.env.SCAN_VULN_MANIFEST_DIGEST,
-    artifact = process.env.SCAN_VULN_ARTIFACT_SHA256;
+  const release = configuredDbRelease('worker');
 
-  if (
-    process.env.SCAN_VULN_ENABLED !== 'true' ||
-    !releaseDir ||
-    !isAbsolute(releaseDir) ||
-    !/^sha256:[a-f0-9]{64}$/.test(manifest ?? '') ||
-    !/^[a-f0-9]{64}$/.test(artifact ?? '')
-  ) {
+  if (!release) {
     return undefined;
   }
 
   try {
-    const key = readDbTrustPublicKey(
+    const trust = dbReleaseTrust(
+      release,
       archivePolicy === 'local' || publicImagePolicy === true ? anchor : PRODUCTION_DB_TRUST_ANCHOR,
     );
 
     return {
       cacheDir: process.env.TRIVY_CACHE_DIR!,
-      releaseDir,
-      trust: {
-        trustedPublicKeyPem: key,
-        expectedSigner: 'local-db-operator-v1',
-        expectedSource: `ghcr.io/aquasecurity/trivy-db@${manifest}`,
-        expectedSchemaVersion: 2,
-        expectedManifestDigest: manifest!,
-        expectedArtifactSha256: artifact!,
-      },
+      releaseDir: release.directory,
+      trust,
     };
   } catch {
     return undefined;

@@ -1,40 +1,22 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
-  ServiceUnavailableException,
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
 import type { ServerResponse } from 'node:http';
 
-import { isAbsolute } from 'node:path';
-
 import { LedgerStore } from '../ledger/ledger-store.js';
-import {
-  AdmissionLimited,
-  IdempotencyConflict,
-  type ScanLedger,
-  type ScanStatusSnapshot,
-} from '../ledger/ledger.js';
+import type { ScanLedger, ScanStatusSnapshot } from '../ledger/ledger.js';
 import { FindingReviewError, validReviewIds } from '../ledger/finding-review.js';
 import { OciResolver } from '../oci/oci-resolver.js';
 import { IMAGE_CHECKS } from './scan-checks.js';
-import { parseScanRequest } from './scan-request.js';
-import {
-  assertDbFreshness,
-  preflightVulnDbBundle,
-  type VerifiedDbIdentity,
-} from '../worker/vuln-db-bundle.js';
+import { ScanAdmission } from './scan-service-admission.js';
 import { CURRENT_DB_POLICY } from '../worker/cve-db-policy.mjs';
-import {
-  PRODUCTION_DB_TRUST_ANCHOR,
-  readDbTrustPublicKey,
-  type DbTrustAnchor,
-} from '../worker/vuln-db-trust.js';
+import { PRODUCTION_DB_TRUST_ANCHOR, type DbTrustAnchor } from '../worker/vuln-db-trust.js';
 import { chainReady } from './scan-readiness.js';
 import type { Identity } from '../security/identity.js';
 import type { ImageReference } from './image-reference.js';
@@ -43,7 +25,7 @@ import type { LocalExecutionBinding } from '../oci/nginx-local-policy.js';
 import type { ReportKind } from './report-query.js';
 import { ScanReportReader } from './scan-report-reader.js';
 import type { ScanSessionGuard } from './browser-scan-session.js';
-import { imageFailureDetail, type ImageFailureDetail } from '../oci/image-failure.js';
+import type { ImageFailureDetail } from '../oci/image-failure.js';
 import { projectScanStatus } from './scan-service-status.js';
 import { eligibilityProfileName, receipt, type Receipt } from './scan-names.js';
 import {
@@ -60,23 +42,15 @@ import {
   unavailable,
 } from './scan-responses.js';
 import { EligibilityProbes } from './scan-service-eligibility.js';
+import {
+  dbStillUsable,
+  PendingDbChecks,
+  verifyCurrentDb,
+  type DbReadiness,
+} from './scan-service-database.js';
 import { streamScanEvents } from './scan-service-events.js';
 
 const allowed = new Set(['registry-1.docker.io']);
-
-function dbStillUsable(identity: Readonly<VerifiedDbIdentity> | boolean | undefined): boolean {
-  if (!identity || typeof identity !== 'object') {
-    return false;
-  }
-
-  try {
-    assertDbFreshness(identity, Date.now(), CURRENT_DB_POLICY);
-
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 @Injectable()
 export class ScansService {
@@ -148,64 +122,17 @@ export class ScansService {
     return PRODUCTION_DB_TRUST_ANCHOR;
   }
 
-  // Join only a currently running verification of the same operator release.
-  // User permissions, image resolution, freshness at enqueue and worker checks
-  // stay independent. No successful or failed result survives settlement.
-  private readonly pendingDbChecks = new Map<string, Promise<Readonly<VerifiedDbIdentity> | boolean>>();
+  private readonly pendingDbChecks = new PendingDbChecks();
 
   private checkCurrentDb() {
-    const release = JSON.stringify([
-      process.env.SCAN_VULN_RELEASE_DIR,
-      process.env.SCAN_VULN_MANIFEST_DIGEST,
-      process.env.SCAN_VULN_ARTIFACT_SHA256,
-      this.dbTrustAnchor(),
-    ]);
-    const pending = this.pendingDbChecks.get(release);
-
-    if (pending) {
-      return pending;
-    }
-
-    const check = this.vulnDbReady().finally(() => {
-      this.pendingDbChecks.delete(release);
-    });
-    this.pendingDbChecks.set(release, check);
-
-    return check;
+    return this.pendingDbChecks.run(
+      () => this.dbTrustAnchor(),
+      () => this.vulnDbReady(),
+    );
   }
 
-  // Historical subclasses may still return boolean; true is NOT authenticated v2 authority.
-  protected async vulnDbReady(): Promise<Readonly<VerifiedDbIdentity> | boolean> {
-    const directory = process.env.SCAN_VULN_RELEASE_DIR;
-    const manifest = process.env.SCAN_VULN_MANIFEST_DIGEST;
-    const artifact = process.env.SCAN_VULN_ARTIFACT_SHA256;
-
-    if (
-      !directory ||
-      !isAbsolute(directory) ||
-      !/^sha256:[a-f0-9]{64}$/.test(manifest ?? '') ||
-      !/^[a-f0-9]{64}$/.test(artifact ?? '')
-    ) {
-      return false;
-    }
-
-    try {
-      const key = readDbTrustPublicKey(this.dbTrustAnchor());
-      const verified = await preflightVulnDbBundle({
-        directory,
-        trustedPublicKeyPem: key,
-        expectedSigner: 'local-db-operator-v1',
-        expectedSource: `ghcr.io/aquasecurity/trivy-db@${manifest}`,
-        expectedSchemaVersion: 2,
-        expectedManifestDigest: manifest!,
-        expectedArtifactSha256: artifact!,
-        policy: CURRENT_DB_POLICY,
-      });
-
-      return verified.identity;
-    } catch {
-      return false;
-    }
+  protected vulnDbReady(): Promise<DbReadiness> {
+    return verifyCurrentDb(() => this.dbTrustAnchor());
   }
 
   async create(
@@ -217,54 +144,28 @@ export class ScansService {
       throw new ForbiddenException();
     }
 
-    const ledger = this.ledgerStore.ledger;
-
-    if (!ledger) {
-      throw unavailable();
-    }
-
-    const reject = (reason: 'INVALID_REQUEST' | 'UNSUPPORTED' | 'CAPACITY' | 'EGRESS') => {
-      try {
-        ledger.audit(identity.subject, 'unknown', 'unknown', 'rejected', reason);
-      } catch {
-        throw unavailable();
-      }
-    };
-    let request;
-    try {
-      request = parseScanRequest(body, allowed);
-    } catch {
-      reject('INVALID_REQUEST');
-      throw new BadRequestException({ errorCode: 'INVALID_SCAN_REQUEST' });
-    }
+    const ledger = this.requireLedger();
+    const admission = new ScanAdmission(ledger, identity);
+    const request = admission.parse(body, allowed);
 
     // Check policy before replay too: a seeded closed candidate cannot gain public admission.
     if (
       !this.acceptsReferenceInput((body as Record<string, unknown>).imageReference, request.reference) ||
       !this.acceptsChecks(request.reference, request.checks)
     ) {
-      reject('UNSUPPORTED');
+      admission.reject('UNSUPPORTED');
       throw new BadRequestException({ errorCode: 'UNSUPPORTED_SCAN' });
     }
 
-    let existing;
-    try {
-      existing = ledger.findByKey(identity.subject, request.idempotencyKey);
-    } catch {
-      throw unavailable();
-    }
+    const existing = admission.existing(request);
 
     if (existing) {
-      if (existing.fingerprint !== request.fingerprint) {
-        throw new ConflictException({ errorCode: 'IDEMPOTENCY_CONFLICT' });
-      }
-
       return guard(() => receipt(existing.scanId));
     }
 
     // Disabling new CVE work must not hide a previously committed matching receipt.
     if (request.checks.includes('vuln') && process.env.SCAN_VULN_ENABLED !== 'true') {
-      reject('UNSUPPORTED');
+      admission.reject('UNSUPPORTED');
       throw unavailable();
     }
 
@@ -277,31 +178,31 @@ export class ScansService {
       const db = request.checks.includes('vuln') ? await this.checkCurrentDb() : undefined;
 
       if (request.checks.includes('vuln') && (!db || typeof db !== 'object')) {
-        reject('UNSUPPORTED');
+        admission.reject('UNSUPPORTED');
         throw unavailable();
       }
 
       if (!(await this.readiness())) {
-        reject('EGRESS');
+        admission.reject('EGRESS');
         throw unavailable();
       }
 
       const pinned = await this.resolveTarget(request.reference);
 
       if (!this.acceptsPinned(pinned)) {
-        reject('UNSUPPORTED');
+        admission.reject('UNSUPPORTED');
         throw unavailable();
       }
 
       // A worker/gateway outage during resolution must not enqueue a new task.
       if (!(await this.readiness())) {
-        reject('EGRESS');
+        admission.reject('EGRESS');
         throw unavailable();
       }
 
       // Hashing/readiness/resolution may cross the deadline: use only this request's authenticated identity.
       if (request.checks.includes('vuln') && !dbStillUsable(db)) {
-        reject('UNSUPPORTED');
+        admission.reject('UNSUPPORTED');
         throw unavailable();
       }
 
@@ -325,38 +226,7 @@ export class ScansService {
 
       return receipt(scanId);
     } catch (error) {
-      if (error instanceof IdempotencyConflict || error instanceof AdmissionLimited) {
-        // A concurrent enqueue may have won while the mutable tag changed. Compare
-        // only the original request fingerprint, never the second resolution's digest.
-        let replay;
-        try {
-          replay = ledger.findByKey(identity.subject, request.idempotencyKey);
-        } catch {
-          throw unavailable();
-        }
-
-        if (replay?.fingerprint === request.fingerprint) {
-          return guard(() => receipt(replay.scanId));
-        }
-
-        if (error instanceof AdmissionLimited && !replay) {
-          reject('CAPACITY');
-          throw new HttpException(
-            { errorCode: 'SCAN_CAPACITY', retryAfterSeconds: 60 },
-            HttpStatus.TOO_MANY_REQUESTS,
-          );
-        }
-
-        throw new ConflictException({ errorCode: 'IDEMPOTENCY_CONFLICT' });
-      }
-
-      if (error instanceof ServiceUnavailableException || error instanceof HttpException) {
-        throw error;
-      }
-
-      reject('EGRESS');
-      // No registry response, raw SQLite diagnostic or signed redirect URL in HTTP.
-      throw unavailable(this.imageFailureDetailsEnabled() ? imageFailureDetail(error) : undefined);
+      return admission.recover(error, request, guard, () => this.imageFailureDetailsEnabled());
     } finally {
       releasePermit?.();
     }
