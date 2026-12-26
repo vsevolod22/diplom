@@ -1,4 +1,15 @@
 import { z } from 'zod';
+import {
+  advisoryId,
+  advisorySummary,
+  advisoryVersions,
+  consistentFixes,
+  line,
+  packageNamePattern,
+  packageVersion,
+  ruleId,
+  severity,
+} from './githubFindingFields';
 import { commitUrl, timestamp } from './githubScanIdentity';
 
 // Persisted report timestamps require seconds and allow up to nine fractional digits.
@@ -14,22 +25,7 @@ const path = z
       !/[\u007f\\:\u202a-\u202e\u2066-\u2069]/u.test(value),
   )
   .refine((value) => value.split('/').every((part) => part && part !== '.' && part !== '..'));
-const packageName = z
-  .string()
-  .max(214)
-  .regex(/^(?:@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*$/i);
-const version = z.string().regex(/^[0-9][a-z0-9._+-]{0,127}$/i);
-const advisorySummary = z
-  .string()
-  .min(1)
-  .max(400)
-  .refine(
-    (value) =>
-      // eslint-disable-next-line no-control-regex -- Intentionally reject control characters.
-      !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(value) &&
-      !/\b(?:https?:\/\/|www\.)\S+/i.test(value) &&
-      !/[<>]/.test(value),
-  );
+const packageName = z.string().max(214).regex(packageNamePattern);
 const MAX_FILES = 50_000;
 const fileCount = z.int().min(0).max(MAX_FILES);
 
@@ -56,15 +52,7 @@ const staticResult = z
   .strictObject({
     outcome,
     inspectedFiles: fileCount,
-    findings: z
-      .array(
-        z.strictObject({
-          ruleId: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/i),
-          path: path.nullable(),
-          line: z.int().min(1).max(5_000_000).nullable(),
-        }),
-      )
-      .max(256),
+    findings: z.array(z.strictObject({ ruleId, path: path.nullable(), line })).max(256),
     findingsComplete: z.boolean().optional(),
     coverage: staticCoverage.optional(),
   })
@@ -85,25 +73,19 @@ const staticResult = z
 const dependencies = z.strictObject({
   outcome,
   lockfiles: z.array(path).max(32),
-  packages: z.array(z.strictObject({ manifest: path, name: packageName, version })).max(4096),
+  packages: z.array(z.strictObject({ manifest: path, name: packageName, version: packageVersion })).max(4096),
 });
 
 const vulnerabilityFinding = z
   .strictObject({
     manifest: path,
-    id: z.string().regex(/^(?:CVE-\d{4}-\d{4,12}|GHSA-[a-z0-9]{4}(?:-[a-z0-9]{4}){2})$/i),
+    id: advisoryId,
     packageName,
-    installedVersion: version,
-    fixedVersion: version.nullable(),
-    fixedVersions: z.array(version).min(2).max(12).optional(),
-    severity: z.enum(['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
+    ...advisoryVersions,
+    severity,
     summary: advisorySummary.optional(),
   })
-  .refine(
-    ({ fixedVersion, fixedVersions }) =>
-      fixedVersions === undefined ||
-      (fixedVersion === null && new Set(fixedVersions).size === fixedVersions.length),
-  );
+  .refine(consistentFixes);
 
 const vulnerabilities = z.strictObject({
   outcome,

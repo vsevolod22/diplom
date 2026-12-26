@@ -9,6 +9,8 @@ export const reportSources = Object.freeze([
   'src/pages/scans/detail/useDetailStatus.ts',
   'src/pages/scans/detail/useFindingsCategory.ts',
   'src/shared/api/scans/responseBytes.ts',
+  'src/shared/api/scans/githubFindingFields.ts',
+  'src/shared/api/scans/llmChatSchemas.ts',
   'src/shared/api/scans/scanCheckContract.ts',
   'src/shared/api/scans/scanListCursor.ts',
   'src/shared/api/scans/scanResultsContract.ts',

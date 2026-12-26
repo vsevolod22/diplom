@@ -102,6 +102,8 @@ export const REVIEW_FILES = Object.freeze([
   'tests-e2e/native-h7v3-finite-diagnostics.mjs',
   'tests-e2e/public-product-live.mjs',
   'src/shared/api/scans/llmChatContract.ts',
+  'src/shared/api/scans/llmChatSchemas.ts',
+  'src/shared/api/scans/githubFindingFields.ts',
   'src/shared/api/scans/llmUsageClient.ts',
   'src/shared/api/scans/llmRequest.ts',
   'src/shared/api/scans/responseBytes.ts',
