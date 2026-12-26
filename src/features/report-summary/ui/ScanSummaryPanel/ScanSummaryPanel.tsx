@@ -2,16 +2,10 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseE
 import type { ReportSourceNavigate } from '@/features/report-sources/navigation';
 import { subscribeReportPreferences } from '@/shared/api/preferences/reportPreferences';
 import { isPaidDisclosure } from '@/shared/api/scans/llmPublicContract';
-import {
-  allowAutomationDisclosure,
-  allowSummaryAutomation,
-  reportPreferencesCurrent,
-} from '@/shared/api/scans/reportAutomation';
+import { allowAutomationDisclosure, reportPreferencesCurrent } from '@/shared/api/scans/reportAutomation';
 import { scanSession, scanSessionKey, subscribeScanSession } from '@/shared/api/auth/scanSession';
 import {
-  contextFence,
   createSummaryClient,
-  isUnsupportedSummaryReport,
   SummaryError,
   type SummaryClient,
   type SummaryContext,
@@ -19,21 +13,10 @@ import {
 } from '@/shared/api/scans/llmSummaryClient';
 import type { ScanStatus, ScanTransport } from '@/shared/api/scans/scanTransport';
 import { summaryFragmentId } from '../../model/summaryFragment';
-import { checkSummaryPublication, runSummaryGeneration } from '../../model/summaryGeneration';
-import { consentRenewalMessage, summaryPresentation, usageUnknown } from '../../model/summaryPresentation';
-import {
-  canReadSummary,
-  readSavedSummary,
-  readSummaryUsage,
-  shouldRecoverSummary,
-} from '../../model/summaryRecovery';
-import {
-  checkSummaryContext,
-  checkSummaryUsage,
-  readSummaryContext,
-  type SummaryOperation,
-  type SummarySession,
-} from '../../model/summaryRequest';
+import { createSummaryOperations } from '../../model/summaryOperations';
+import { summaryPresentation } from '../../model/summaryPresentation';
+import { canReadSummary } from '../../model/summaryRecovery';
+import { checkSummaryContext, type SummaryOperation } from '../../model/summaryRequest';
 import { useSummaryErrorToast } from '../../model/useSummaryErrorToast';
 import { useSummaryNavigation } from '../../model/useSummaryNavigation';
 import { useSummaryOutcome } from '../../model/useSummaryOutcome';
@@ -83,11 +66,6 @@ function SummaryScope({
     [providedClient],
   );
   const current = () => client.current() && reportPreferencesCurrent(preferences);
-  const automationCurrent = (accepted = contextRef.current) =>
-    client.current() &&
-    reportPreferencesCurrent(preferences, 'summary') &&
-    !!accepted &&
-    allowSummaryAutomation(preferences, accepted);
   const [context, setContext] = useState<SummaryContext | null>(null);
   const [operation, setOperation] = useState<SummaryOperation | null>(() => (current() ? 'lookup' : null));
   const pending = operation !== null;
@@ -107,15 +85,6 @@ function SummaryScope({
     pending,
     takeOptInFocus: settings.takeOptInFocus,
   });
-  const session: SummarySession = {
-    status,
-    transport,
-    client,
-    preferences,
-    current,
-    onQuotaBlock: outcome.setQuotaBlock,
-  };
-
   function publishContext(next: SummaryContext | null) {
     contextRef.current = next;
     setContext(next);
@@ -127,99 +96,16 @@ function SummaryScope({
     outcome.clearResult();
   }
 
-  async function refresh(intent?: SummaryIntent, recoveringFailure = false) {
-    if (request.busy() || !current()) {
-      return;
-    }
-
-    const { signal, wait, isLatest, live, updatePhase, finish } = request.begin('lookup', recoveringFailure);
-    let accepted: SummaryContext | null = null;
-    let recovered = false;
-    try {
-      const next = await wait(readSummaryContext(session, signal));
-      checkSummaryContext(status, next);
-
-      if (!live()) {
-        return;
-      }
-
-      if (contextRef.current && contextFence(next) !== contextFence(contextRef.current)) {
-        outcome.clearResult();
-      }
-
-      publishContext(next);
-      accepted = next;
-      const existing = client.existing;
-
-      if (existing && canReadSummary(status, next)) {
-        // Reading an owner's previous result needs no autoSummary opt-in or attempt marker.
-        setPhase('recovery');
-        const value = await wait(
-          readSavedSummary(
-            session,
-            next,
-            signal,
-            (sharedSignal) => existing(next, sharedSignal),
-            () => updatePhase('verification'),
-          ),
-        );
-
-        if (!live()) {
-          return;
-        }
-
-        recovered = outcome.acceptSaved(next, value);
-      }
-
-      if (!intent && !recovered && (state.quotaBlocked || usageUnknown(state.message))) {
-        const usage = await wait(readSummaryUsage(status, next, signal));
-
-        if (!live()) {
-          return;
-        }
-
-        await wait(checkSummaryUsage(session, usage, next, signal, true));
-      }
-    } catch (error) {
-      accepted = null;
-
-      if (!isLatest() || !current()) {
-        return;
-      }
-
-      outcome.setUnsupportedReport(isUnsupportedSummaryReport(error));
-      publishContext(null);
-      outcome.setResult(null);
-
-      if (!recoveringFailure) {
-        outcome.reportFailure(error, 'lookup');
-      }
-    } finally {
-      finish();
-    }
-
-    if (
-      accepted?.enabled &&
-      !recovered &&
-      isLatest() &&
-      preferences.authorized &&
-      preferences.autoSummary &&
-      !allowSummaryAutomation(preferences, accepted)
-    ) {
-      outcome.setMessage(consentRenewalMessage(accepted));
-    }
-
-    if (
-      intent &&
-      !recovered &&
-      accepted &&
-      isLatest() &&
-      allowSummaryAutomation(preferences, accepted) &&
-      status.state === 'completed'
-    ) {
-      void generate(accepted, intent);
-    }
-  }
+  const { refresh } = createSummaryOperations(
+    { status, transport, client, preferences, current, onQuotaBlock: outcome.setQuotaBlock },
+    {
+      request,
+      outcome,
+      getContext: () => contextRef.current,
+      publishContext,
+      onRecovery: () => setPhase('recovery'),
+    },
+  );
 
   useEffect(() => {
     function resetScope(reason: string) {
@@ -249,69 +135,6 @@ function SummaryScope({
     // The parent keys this panel by session, scan and complete status snapshot.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, status.scanId, preferences]);
-
-  async function generate(accepted: SummaryContext, intent: SummaryIntent) {
-    if (
-      state.unsupportedReport ||
-      status.state !== 'completed' ||
-      !accepted?.enabled ||
-      !accepted.policyVersion ||
-      !accepted.disclosure ||
-      request.busy() ||
-      !automationCurrent(accepted)
-    ) {
-      return;
-    }
-
-    const { signal, wait, isLatest, live, updatePhase, finish } = request.begin('generation');
-    let postStarted = false;
-    let recoverAfterFailure = false;
-    try {
-      const value = await wait(
-        runSummaryGeneration(session, accepted, intent, {
-          signal,
-          isLatest,
-          automationCurrent,
-          onPhase: updatePhase,
-          onContextChange: publishContext,
-          onSubmit() {
-            // The submission may save a result even if its response is lost.
-            outcome.setMissingResultContext(null);
-            postStarted = true;
-          },
-        }),
-      );
-
-      if (!live()) {
-        return;
-      }
-
-      if (value.fence !== contextFence(accepted)) {
-        throw new SummaryError('STALE');
-      }
-
-      updatePhase('verification');
-      const after = await wait(readSummaryContext(session, signal));
-      checkSummaryPublication(session, accepted, after);
-
-      if (isLatest() && !signal.aborted && automationCurrent()) {
-        outcome.setResult({ ...value, kind: 'generated' });
-      }
-    } catch (error) {
-      if (isLatest() && current()) {
-        outcome.setUnsupportedReport(isUnsupportedSummaryReport(error));
-        outcome.reportFailure(error, 'generation', postStarted);
-        recoverAfterFailure = postStarted && shouldRecoverSummary(session, accepted, error);
-      }
-    } finally {
-      finish();
-    }
-
-    // A lost response can leave a completed result. This check never carries generation intent.
-    if (recoverAfterFailure) {
-      void refresh(undefined, true);
-    }
-  }
 
   function enableAutomation({ currentTarget: button }: MouseEvent<HTMLButtonElement>) {
     const accepted = contextRef.current;

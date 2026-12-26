@@ -35,6 +35,7 @@ export const chatModelSources = Object.freeze([
 
 export const summaryModelSources = Object.freeze([
   'src/features/report-summary/model/summaryGeneration.ts',
+  'src/features/report-summary/model/summaryOperations.ts',
   'src/features/report-summary/model/summaryPresentation.ts',
   'src/features/report-summary/model/summaryRecovery.ts',
   'src/features/report-summary/model/summaryRequest.ts',
