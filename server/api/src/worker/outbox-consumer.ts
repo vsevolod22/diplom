@@ -5,6 +5,7 @@ import {
   type Job,
   type ScanLedger,
 } from '../ledger/ledger.js';
+import { canonicalChecks, type ScanCheck } from '../scans/scan-checks.js';
 import { scanPinned, type ScanResult } from './scan-worker.js';
 import { scanSbomPinned, type SbomScanResult } from './sbom-worker.js';
 import { scanVulnPinned, type VulnScanOptions, type VulnScanResult } from './vuln-worker.js';
@@ -37,8 +38,6 @@ type Options = {
   vuln?: Omit<VulnScanOptions, 'timeoutMs' | 'signal'>;
 };
 type ScannerCheck = CombinedOutcome['check'];
-type Check = ScannerCheck | 'config';
-const order: Check[] = ['secret', 'sbom', 'vuln', 'config'];
 
 type Runners = {
   runner: NonNullable<Parameters<typeof consumeOne>[2]>;
@@ -49,33 +48,6 @@ type Runners = {
 };
 type ImageConfig = Awaited<ReturnType<typeof runImageConfig>>;
 const ARCHIVE_LEASE_MS = 627_000;
-
-function checks(value: string): Check[] | null {
-  try {
-    const parsed: unknown = JSON.parse(value);
-
-    if (!Array.isArray(parsed) || parsed.length < 1 || parsed.length > order.length) {
-      return null;
-    }
-
-    const result: Check[] = [];
-    let previous = -1;
-    for (const check of parsed) {
-      const position = order.indexOf(check);
-
-      if (position <= previous) {
-        return null;
-      }
-
-      result.push(order[position]);
-      previous = position;
-    }
-
-    return JSON.stringify(parsed) === value ? result : null;
-  } catch {
-    return null;
-  }
-}
 
 function canFillArchiveSlots(first: Job, options: Options, concurrency: number) {
   return (
@@ -188,7 +160,7 @@ function exactNginxCandidate(job: Job) {
   );
 }
 
-function allowsNginxArchive(job: Job, options: Options, canonical: Check[] | null): boolean {
+function allowsNginxArchive(job: Job, options: Options, canonical: ScanCheck[] | null): boolean {
   if (options.archivePolicy === 'local') {
     return (
       exactLocalTarget(job) &&
@@ -204,7 +176,7 @@ function allowsNginxArchive(job: Job, options: Options, canonical: Check[] | nul
 }
 
 function imagePlan(job: Job, options: Options) {
-  const canonical = checks(job.checks);
+  const canonical = canonicalChecks(job.checks);
   // Only this process's explicit composition can opt generic jobs into archives.
   // The legacy Alpine CVE runner cannot publish unsupported OS coverage.
   // Keep the entire check set on one receipt when CVEs are requested.

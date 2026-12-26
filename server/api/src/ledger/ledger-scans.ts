@@ -6,6 +6,7 @@ import {
   validLocalBinding,
   type LocalExecutionBinding,
 } from '../oci/nginx-local-policy.js';
+import { canonicalChecks } from '../scans/scan-checks.js';
 import type { CveDbPolicy } from '../worker/cve-db-policy.mjs';
 
 export type PinnedTarget = {
@@ -50,34 +51,8 @@ export type ScanSummaryRow = ScanIdentity &
     imageTag?: string | null;
   };
 export type FailureCode = 'SCAN_FAILED' | 'SCAN_TIMEOUT' | 'SCAN_UNAVAILABLE';
-const CHECK_ORDER = ['secret', 'sbom', 'vuln', 'config'] as const;
-export type CheckName = (typeof CHECK_ORDER)[number];
-export type LegacyCheck = Exclude<CheckName, 'config'>;
 
 const IMAGE_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
-
-export const canonicalChecks = (value: string): CheckName[] | null => {
-  try {
-    const parsed: unknown = JSON.parse(value);
-
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length < 1 ||
-      parsed.length > CHECK_ORDER.length ||
-      parsed.some((check) => !CHECK_ORDER.includes(check)) ||
-      JSON.stringify(parsed) !== value ||
-      parsed.some(
-        (check, index) => index > 0 && CHECK_ORDER.indexOf(parsed[index - 1]) >= CHECK_ORDER.indexOf(check),
-      )
-    ) {
-      return null;
-    }
-
-    return parsed as CheckName[];
-  } catch {
-    return null;
-  }
-};
 
 export function validateImageTarget(target: PinnedTarget): void {
   const missingIdentity = !target.subject || !target.idempotencyKey || !target.registry || !target.repository;

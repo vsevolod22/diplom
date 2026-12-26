@@ -64,13 +64,11 @@ import {
   type GitHubScanStage,
   type GitHubScanSummary,
 } from '../github/github-report.js';
+import { ARCHIVE_CHECKS, canonicalChecks, type ArchiveCheck, type ScanCheck } from '../scans/scan-checks.js';
 import {
-  canonicalChecks,
   validateImageTarget,
-  type CheckName,
   type FailureCode,
   type Job,
-  type LegacyCheck,
   type PinnedTarget,
   type ScanIdentity,
   type ScanRow,
@@ -172,15 +170,15 @@ const sbomObject = (value: unknown, keys: string[]): value is Record<string, unk
 type ProgressOutcome = 'checked' | 'failed' | 'unsupported' | 'skipped' | 'not_authorized';
 export type ScanProgress = {
   basis: 'durable-outcomes-v1';
-  requestedChecks: CheckName[];
-  outcomes: Partial<Record<CheckName, ProgressOutcome | null>>;
+  requestedChecks: ScanCheck[];
+  outcomes: Partial<Record<ScanCheck, ProgressOutcome | null>>;
   resolvedChecks: number;
   checkedChecks: number;
 };
 export type ScanStatusSnapshot = {
   scan: NonNullable<ReturnType<ScanLedger['snapshot']>>;
   createdAt: string | null;
-  checks: readonly CheckName[];
+  checks: readonly ScanCheck[];
   progress: ScanProgress | undefined;
   config: ImageConfigResult | undefined;
   archive: ArchiveScanReport | undefined;
@@ -198,7 +196,7 @@ type CheckedPayload =
     };
 export type CombinedOutcome =
   | CheckedPayload
-  | { check: LegacyCheck; outcome: 'failed'; errorCode: FailureCode };
+  | { check: ArchiveCheck; outcome: 'failed'; errorCode: FailureCode };
 
 // Keep result validation in the ledger source tracked by task2-qualification-run.ts.
 function validateSecretResult(item: Extract<CombinedOutcome, { check: 'secret' }>): void {
@@ -391,7 +389,7 @@ function validateCombined(
   if (
     !Array.isArray(outcomes) ||
     outcomes.length < 1 ||
-    outcomes.length > 3 ||
+    outcomes.length > ARCHIVE_CHECKS.length ||
     outcomes.some(
       (item) =>
         !sbomObject(
@@ -417,7 +415,7 @@ function validateCombined(
   }
 
   for (const item of outcomes) {
-    if (!['secret', 'sbom', 'vuln'].includes(item.check)) {
+    if (!ARCHIVE_CHECKS.includes(item.check)) {
       throw new TypeError('Invalid combined check');
     }
 
@@ -448,8 +446,8 @@ function validateCombined(
 function validateStoredArchive(
   report: ArchiveScanReport,
   policy: CveDbPolicy = LEGACY_DB_POLICY,
-): { requested: LegacyCheck[]; checked: CombinedOutcome[] } {
-  const requested = (['secret', 'sbom', 'vuln'] as const).filter((check) => Object.hasOwn(report, check));
+): { requested: ArchiveCheck[]; checked: CombinedOutcome[] } {
+  const requested = ARCHIVE_CHECKS.filter((check) => Object.hasOwn(report, check));
   validateArchiveReport(report, requested, policy);
   assertArchiveDbFreshness(report, report.checkedAt, policy);
   const image = `${report.receipt.registry}/${report.receipt.repository}@${report.receipt.digest}`;
@@ -540,7 +538,7 @@ function matchesImageRequest(existing: ScanRow, target: PinnedTarget): boolean {
 }
 
 type CheckpointRow = {
-  check: CheckName;
+  check: ScanCheck;
   kind: 'combined' | 'archive' | 'config';
   identity: string;
   body: string;
@@ -550,7 +548,7 @@ type CheckpointRow = {
 
 function checkpointHash(
   identity: string,
-  check: CheckName,
+  check: ScanCheck,
   kind: CheckpointRow['kind'],
   committedAt: number,
   body: string,
@@ -1132,13 +1130,13 @@ export class ScanLedger {
   }
 
   /** The envelope contains exactly one completed check and its verified archive receipt. */
-  checkpointArchive(job: Job, check: LegacyCheck, report: ArchiveScanReport): boolean {
+  checkpointArchive(job: Job, check: ArchiveCheck, report: ArchiveScanReport): boolean {
     return this.checkpoint(job, check, 'archive', report);
   }
 
   private validateCheckpoint(
     job: Job,
-    check: CheckName,
+    check: ScanCheck,
     kind: CheckpointRow['kind'],
     payload: unknown,
   ): void {
@@ -1198,7 +1196,7 @@ export class ScanLedger {
     }
   }
 
-  private checkpoint(job: Job, check: CheckName, kind: CheckpointRow['kind'], payload: unknown): boolean {
+  private checkpoint(job: Job, check: ScanCheck, kind: CheckpointRow['kind'], payload: unknown): boolean {
     return this.immediate(() => {
       const context = this.configAttemptContext(job.scanId, job.attempts);
 
@@ -1288,7 +1286,7 @@ export class ScanLedger {
         throw new TypeError('Mixed archive checkpoint identity');
       }
 
-      for (const check of ['secret', 'sbom', 'vuln'] as const) {
+      for (const check of ARCHIVE_CHECKS) {
         if (part[check]) {
           Object.assign(report, { [check]: part[check] });
         }
@@ -1363,7 +1361,7 @@ export class ScanLedger {
         throw new TypeError('Archive checkpoint receipt mismatch');
       }
 
-      const check = row.check as LegacyCheck;
+      const check = row.check as ArchiveCheck;
 
       if (check !== 'vuln') {
         if (!isDeepStrictEqual(accepted[check], report[check])) {
@@ -2672,7 +2670,7 @@ export class ScanLedger {
     return row?.checks === '["secret"]' ? 'secret' : row?.checks === '["sbom"]' ? 'sbom' : null;
   }
 
-  requestedChecks(scanId: string, subject: string): readonly CheckName[] {
+  requestedChecks(scanId: string, subject: string): readonly ScanCheck[] {
     const row = this.imageReports(scanId, subject).requestedChecks();
 
     if (row) {
@@ -2730,7 +2728,7 @@ export class ScanLedger {
     scanId: string,
     subject: string,
     state: string,
-    requestedChecks: readonly CheckName[],
+    requestedChecks: readonly ScanCheck[],
     readArchive: () => ArchiveScanReport | undefined,
   ): ScanProgress | undefined {
     if (!requestedChecks.length) {
@@ -2740,7 +2738,7 @@ export class ScanLedger {
     const outcomes: ScanProgress['outcomes'] = Object.fromEntries(
       requestedChecks.map((check) => [check, null]),
     );
-    const accept = (check: CheckName, outcome: unknown) => {
+    const accept = (check: ScanCheck, outcome: unknown) => {
       if (
         !requestedChecks.includes(check) ||
         !['checked', 'failed', 'unsupported', 'skipped', 'not_authorized'].includes(outcome as string)
@@ -2759,7 +2757,7 @@ export class ScanLedger {
             ? (payload as ImageConfigResult).config.outcome
             : row.kind === 'combined'
               ? (payload as CombinedOutcome).outcome
-              : (payload as ArchiveScanReport)[row.check as LegacyCheck]?.outcome;
+              : (payload as ArchiveScanReport)[row.check as ArchiveCheck]?.outcome;
         accept(row.check, outcome);
       }
     } else if (['completed', 'partial', 'failed', 'cancelled'].includes(state)) {

@@ -19,6 +19,7 @@ import {
   validPublicTarget,
   type PublicImageTarget,
 } from '../oci/public-image-policy.js';
+import { ARCHIVE_CHECKS, inCheckOrder, type ArchiveCheck } from '../scans/scan-checks.js';
 import { publicOs } from './public-image-evidence.js';
 import { MissingPackageInventory, parseImageSbom, type ImageSbom } from './cyclonedx-components.js';
 import { parseSecretFindings, type SecretFinding } from './secret-findings.js';
@@ -137,7 +138,7 @@ async function verifiedDb(options: VulnScanOptions) {
 }
 
 async function invoke(
-  check: 'secret' | 'sbom' | 'vuln',
+  check: ArchiveCheck,
   binding: ArchiveBinding,
   directory: string,
   signal: AbortSignal,
@@ -176,13 +177,8 @@ type DeadlineLifecycle = { deadlineSignal?: AbortSignal };
 // Closed qualification runner: there is intentionally no admission/enable flag.
 // Both exact candidates remain unqualified; the old candidate retains the EOL negative proof.
 export async function scanNginxArchive(
-  checks: Array<'secret' | 'sbom' | 'vuln'>,
-  options: {
-    signal?: AbortSignal;
-    vuln?: VulnScanOptions;
-    target?: ArchiveTarget;
-    onCheckpoint?: (check: 'secret' | 'sbom' | 'vuln', report: ArchiveScanReport) => boolean;
-  },
+  checks: ArchiveCheck[],
+  options: ScanOptions & { target?: ArchiveTarget },
   lifecycle: typeof archiveLifecycle & DeadlineLifecycle = archiveLifecycle,
 ): Promise<ArchiveScanReport> {
   return scanArchiveChecks(
@@ -195,13 +191,8 @@ export async function scanNginxArchive(
 
 const publicArchiveLifecycle = { ...archiveLifecycle, prepare: preparePublicImageArchive };
 export async function scanPublicImageArchive(
-  checks: Array<'secret' | 'sbom' | 'vuln'>,
-  options: {
-    signal?: AbortSignal;
-    vuln?: VulnScanOptions;
-    target: PublicImageTarget;
-    onCheckpoint?: (check: 'secret' | 'sbom' | 'vuln', report: ArchiveScanReport) => boolean;
-  },
+  checks: ArchiveCheck[],
+  options: ScanOptions & { target: PublicImageTarget },
   lifecycle: typeof publicArchiveLifecycle & DeadlineLifecycle = publicArchiveLifecycle,
 ): Promise<ArchiveScanReport> {
   if (!validPublicTarget(options.target)) {
@@ -336,7 +327,6 @@ type Lifecycle = Omit<typeof archiveLifecycle, 'prepare'> &
   DeadlineLifecycle & {
     prepare: (signal?: AbortSignal) => ReturnType<typeof prepareNginxArchive>;
   };
-type ArchiveCheck = 'secret' | 'sbom' | 'vuln';
 type ScanOptions = {
   signal?: AbortSignal;
   vuln?: VulnScanOptions;
@@ -345,16 +335,7 @@ type ScanOptions = {
 type PreparedArchive = Awaited<ReturnType<Lifecycle['prepare']>>;
 
 function validateChecks(checks: ArchiveCheck[]): void {
-  const order = ['secret', 'sbom', 'vuln'];
-
-  if (
-    !checks.length ||
-    checks.length > 3 ||
-    checks.some(
-      (check, index) =>
-        !order.includes(check) || (index > 0 && order.indexOf(checks[index - 1]) >= order.indexOf(check)),
-    )
-  ) {
+  if (!checks.length || checks.length > ARCHIVE_CHECKS.length || !inCheckOrder(checks, ARCHIVE_CHECKS)) {
     throw new Error('Invalid archive checks');
   }
 }

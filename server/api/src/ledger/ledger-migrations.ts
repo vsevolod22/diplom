@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
+import { canonicalChecks } from '../scans/scan-checks.js';
 import { LEGACY_DB_POLICY } from '../worker/cve-db-policy.mjs';
 import { initFindingReviews } from './finding-review.js';
-import { canonicalChecks } from './ledger-scans.js';
 
 function ledgerVersion(db: Database.Database): number {
   return Number(db.pragma('user_version', { simple: true }));

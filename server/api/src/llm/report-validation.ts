@@ -1,10 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import { PUBLIC_IMAGE_PROFILE } from '../oci/public-image-policy.js';
+import { IMAGE_CHECKS, type ScanCheck } from '../scans/scan-checks.js';
 import { object } from './response.js';
 
 // Projection order is independent of the order stored in the scan's request.
-export const reportChecks = Object.freeze(['secret', 'sbom', 'vuln', 'config'] as const);
-export type Check = (typeof reportChecks)[number];
+export const reportChecks = IMAGE_CHECKS;
+export type Check = ScanCheck;
 export type PageCheck = Exclude<Check, 'config'>;
 export const MAX_CHECK_ROWS = 1000;
 export const MAX_REPORT_BYTES = 4_000_000;

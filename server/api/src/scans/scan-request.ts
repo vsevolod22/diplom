@@ -1,6 +1,7 @@
 import { parseImageReference, requestFingerprint, type ImageReference } from './image-reference.js';
+import { IMAGE_CHECKS, inCheckOrder, type ScanCheck } from './scan-checks.js';
 
-export type ScanCheck = 'secret' | 'sbom' | 'vuln' | 'config';
+export type { ScanCheck };
 export type ScanRequest = {
   reference: ImageReference;
   checks: readonly ScanCheck[];
@@ -20,14 +21,8 @@ export function parseScanRequest(body: unknown, allowedRegistries: ReadonlySet<s
     Object.keys(data).some((key) => !['imageReference', 'checks', 'scope', 'idempotencyKey'].includes(key)) ||
     !Array.isArray(checks) ||
     checks.length < 1 ||
-    checks.length > 4 ||
-    checks.some(
-      (check, index) =>
-        !['secret', 'sbom', 'vuln', 'config'].includes(check) ||
-        (index > 0 &&
-          ['secret', 'sbom', 'vuln', 'config'].indexOf(checks[index - 1]) >=
-            ['secret', 'sbom', 'vuln', 'config'].indexOf(check)),
-    ) ||
+    checks.length > IMAGE_CHECKS.length ||
+    !inCheckOrder(checks, IMAGE_CHECKS) ||
     data.scope !== 'image' ||
     typeof data.idempotencyKey !== 'string' ||
     !/^[A-Za-z0-9_-]{8,128}$/.test(data.idempotencyKey)
@@ -39,9 +34,9 @@ export function parseScanRequest(body: unknown, allowedRegistries: ReadonlySet<s
 
   return {
     reference,
-    checks: checks as ScanCheck[],
+    checks,
     scope: 'image',
     idempotencyKey: data.idempotencyKey,
-    fingerprint: requestFingerprint(reference, checks as ScanCheck[], 'image'),
+    fingerprint: requestFingerprint(reference, checks, 'image'),
   };
 }

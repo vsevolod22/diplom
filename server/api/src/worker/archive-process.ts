@@ -1,8 +1,8 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 
 import { ImageFailure, type ImageFailureDetail } from '../oci/image-failure.js';
+import type { ArchiveCheck } from '../scans/scan-checks.js';
 
-type Check = 'secret' | 'sbom' | 'vuln';
 // Internal test seam, never sourced from a request, environment or profile.
 type Runtime = {
   launch?: (command: string, args: string[], options: SpawnOptions) => ChildProcess;
@@ -10,7 +10,7 @@ type Runtime = {
   fallback?: () => void;
 };
 export async function runArchiveProcess(
-  check: Check,
+  check: ArchiveCheck,
   archivePath: string,
   directory: string,
   signal: AbortSignal,

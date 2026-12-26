@@ -16,6 +16,7 @@ import { PUBLIC_VULN_SOURCES } from './vuln-findings.js';
 import { NGINX_ARCHIVE_TARGET } from '../oci/bounded-image-archive.js';
 import { validArchiveBinding } from '../oci/archive-identity.js';
 import { ARCHIVE_LIMITS as L } from '../oci/layer-tar-validator.js';
+import { ARCHIVE_CHECKS, inCheckOrder, type ArchiveCheck } from '../scans/scan-checks.js';
 import { assertDbFreshness } from './vuln-db-bundle.js';
 import {
   CURRENT_DB_POLICY,
@@ -202,17 +203,15 @@ export function assertArchiveDbFreshness(
   }
 }
 
-function validateEnvelope(report: ArchiveScanReport, requested: string[]): void {
-  const order = ['secret', 'sbom', 'vuln'];
-
+function validateEnvelope(
+  report: ArchiveScanReport,
+  requested: string[],
+): asserts requested is ArchiveCheck[] {
   if (
     !Array.isArray(requested) ||
     requested.length < 1 ||
-    requested.length > 3 ||
-    requested.some(
-      (check, index) =>
-        !order.includes(check) || (index > 0 && order.indexOf(requested[index - 1]) >= order.indexOf(check)),
-    ) ||
+    requested.length > ARCHIVE_CHECKS.length ||
+    !inCheckOrder(requested, ARCHIVE_CHECKS) ||
     !exact(report, ['receipt', 'scannerVersion', 'checkedAt', 'metrics', ...requested]) ||
     report.scannerVersion !== '0.69.3' ||
     !Number.isSafeInteger(report.checkedAt) ||
@@ -414,7 +413,7 @@ export function validateArchiveReport(
   validateMetrics(report);
 
   for (const check of requested) {
-    const item: unknown = report[check as 'secret' | 'sbom' | 'vuln'];
+    const item: unknown = report[check];
 
     if (!object(item)) {
       return invalid();

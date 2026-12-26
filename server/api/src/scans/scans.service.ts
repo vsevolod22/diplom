@@ -22,6 +22,7 @@ import {
 } from '../ledger/ledger.js';
 import { FindingReviewError, validReviewIds } from '../ledger/finding-review.js';
 import { OciResolver } from '../oci/oci-resolver.js';
+import { IMAGE_CHECKS } from './scan-checks.js';
 import { parseScanRequest } from './scan-request.js';
 import {
   assertDbFreshness,
@@ -114,8 +115,8 @@ export class ScansService {
   }
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Preserve the reference-aware proof subclass hook signature.
   protected allowedCheckSets(_reference: ImageReference): readonly (readonly string[])[] {
-    return Array.from({ length: 15 }, (_, mask) =>
-      ['secret', 'sbom', 'vuln', 'config'].filter((_, bit) => (mask + 1) & (1 << bit)),
+    return Array.from({ length: 2 ** IMAGE_CHECKS.length - 1 }, (_, mask) =>
+      IMAGE_CHECKS.filter((_, bit) => (mask + 1) & (1 << bit)),
     );
   }
   protected resolveTarget(reference: ImageReference, signal?: AbortSignal) {

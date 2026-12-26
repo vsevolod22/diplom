@@ -1,19 +1,14 @@
 import { GITHUB_SCAN_SCOPE } from '../github/github-report.js';
 import type { ImageConfigResult } from '../image-config/contract.js';
 import { validateConfigReport } from '../image-config/report-contract.js';
+import { canonicalChecks } from '../scans/scan-checks.js';
 import type { ArchiveScanReport } from '../worker/archive-scan-worker.js';
 import type { CveDbEvidence } from '../worker/cve-db-evidence.js';
 import type { ImageSbom, SbomComponent } from '../worker/cyclonedx-components.js';
 import type { SecretFinding } from '../worker/secret-findings.js';
 import type { VulnFinding } from '../worker/vuln-findings.js';
 import { MAX_ARCHIVE_REPORT_BYTES } from './ledger-archive.js';
-import {
-  canonicalChecks,
-  type FailureCode,
-  type LedgerQueries,
-  type ScanIdentity,
-  type ScanTargetRow,
-} from './ledger-scans.js';
+import type { FailureCode, LedgerQueries, ScanIdentity, ScanTargetRow } from './ledger-scans.js';
 
 export type SecretCoverage = {
   findingCount: number | null;
