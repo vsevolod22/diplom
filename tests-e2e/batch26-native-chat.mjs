@@ -72,6 +72,11 @@ export function modeOf(args) {
 
   return { mode: 'run-once', deployment: args[5], review: args[7] };
 }
+const reportSessionFiles = [
+  'server/api/src/llm/llm-cancellation.ts',
+  'server/api/src/llm/browser-report-session.ts',
+];
+
 // Both batch 27 reviews cover the service and its extracted implementations.
 export const LLM_SERVICE_FILES = Object.freeze([
   'server/api/src/llm/llm.controller.ts',
@@ -83,8 +88,7 @@ export const LLM_SERVICE_FILES = Object.freeze([
   'server/api/src/llm/llm-runtime.ts',
   'server/api/src/llm/llm-summary-access.ts',
   'server/api/src/llm/llm-summary-deadline.ts',
-  'server/api/src/llm/llm-cancellation.ts',
-  'server/api/src/llm/browser-report-session.ts',
+  ...reportSessionFiles,
   'server/api/src/llm/llm-summary-dispatch.ts',
   'server/api/src/llm/llm-summary-publication.ts',
   'server/api/src/llm/llm-summary-standalone.ts',
@@ -116,6 +120,11 @@ export const REVIEW_FILES = Object.freeze([
   'src/shared/api/scans/llmPublicContract.ts',
   'src/shared/api/scans/llmFindingContract.ts',
   'server/api/src/scans/scan-checks.ts',
+  'server/api/src/worker/advisory-fields.ts',
+  'server/api/src/worker/advisory-validation.ts',
+  'server/api/src/worker/vuln-advisory.ts',
+  'server/api/src/worker/vuln-findings.ts',
+  'server/api/src/worker/vuln-identity.ts',
   'server/api/src/llm/report-contract.ts',
   'server/api/src/llm/report-context.ts',
   'server/api/src/llm/report-coverage.ts',
@@ -128,6 +137,10 @@ export const REVIEW_FILES = Object.freeze([
   'server/api/src/llm/remediation-identifiers.ts',
   'server/api/src/llm/openai-response-contract.ts',
   'server/api/src/llm/openai-policy.ts',
+  'server/api/src/llm/openai-environment.ts',
+  'server/api/src/llm/moduleapi-environment.ts',
+  'server/api/src/llm/paid-environment.ts',
+  'server/api/src/llm/public-readiness.ts',
   'server/api/src/llm/provider-runtime.ts',
   'server/api/src/llm/provider-browser-contract.ts',
   'server/api/src/llm/provider-operations.ts',
@@ -165,6 +178,7 @@ export const REVIEW_FILES = Object.freeze([
   'server/api/src/llm/history-contract.ts',
   'server/api/src/llm/history.service.ts',
   'server/api/src/llm/history-access.ts',
+  ...reportSessionFiles,
   'server/api/src/llm/history-chat-protocol.ts',
   'server/api/src/llm/history-chat-view.ts',
   'server/api/src/llm/chat-source-budget.ts',

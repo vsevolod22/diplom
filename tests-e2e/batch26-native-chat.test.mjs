@@ -800,5 +800,17 @@ test('source safety: new fixed slot, no capture APIs, no credential/login/reset/
   assert.equal(source.includes("await writeAggregate(join(DIRECTORY, 'aggregate.json'), log)"), true);
   assert.equal(REVIEW_FILES.includes('tests-e2e/batch26-native-chat.test.mjs'), true);
   assert.equal(REVIEW_FILES.includes('server/api/src/llm/provider-diagnostic.ts'), true);
+  for (const path of [
+    'llm/llm-cancellation',
+    'llm/browser-report-session',
+    'llm/paid-environment',
+    'llm/public-readiness',
+    'worker/advisory-fields',
+    'worker/advisory-validation',
+    'worker/vuln-identity',
+  ]) {
+    assert.ok(REVIEW_FILES.includes(`server/api/src/${path}.ts`), path);
+  }
+  assert.equal(new Set(REVIEW_FILES).size, REVIEW_FILES.length);
   assert.match(await reviewFingerprint(), /^[a-f0-9]{64}$/);
 });

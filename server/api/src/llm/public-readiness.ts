@@ -11,9 +11,7 @@ import { PUBLIC_OPENROUTER_KEY_FILE } from './public-key-file.js';
 import {
   MODULEAPI_ESTIMATE_SOURCE,
   type ModuleApiReadiness,
-  type ModuleApiReadinessBlocker,
   type OpenAiReadiness,
-  type OpenAiReadinessBlocker,
   type TranslationReadiness,
   type TranslationReadinessBlocker,
 } from './provider-browser-contract.js';
@@ -58,16 +56,16 @@ export function publicCredentialStatus(env: NodeJS.ProcessEnv = process.env): Pu
   return publicKeyMetadata();
 }
 
-export function openAiReadiness(
-  resolver: OpenAiRuntimeResolver,
+function paidAvailability(
+  configured: boolean,
+  keyReady: boolean,
+  accountingReady: boolean,
   quotaAvailable: boolean,
   historyAvailable: boolean,
-): OpenAiReadiness {
-  const { configuration, runtime } = resolver.inspect();
-  const keyReady = resolver.credentialReady();
-  const blockers: OpenAiReadinessBlocker[] = [];
+) {
+  const blockers: OpenAiReadiness['blockers'] = [];
 
-  if (!configuration) {
+  if (!configured) {
     blockers.push('configuration-required');
   }
 
@@ -75,7 +73,7 @@ export function openAiReadiness(
     blockers.push('environment-key-required');
   }
 
-  if (!runtime) {
+  if (!accountingReady) {
     blockers.push('accounting-configuration-required');
   }
 
@@ -94,7 +92,20 @@ export function openAiReadiness(
     credential: keyReady ? 'environment-valid' : 'unavailable',
     quota: quotaAvailable ? 'available' : 'unavailable',
     history: historyAvailable ? 'available' : 'unavailable',
-    accounting: runtime ? 'configured' : 'unavailable',
+    accounting: accountingReady ? 'configured' : 'unavailable',
+  } as const;
+}
+
+export function openAiReadiness(
+  resolver: OpenAiRuntimeResolver,
+  quotaAvailable: boolean,
+  historyAvailable: boolean,
+): OpenAiReadiness {
+  const { configuration, runtime } = resolver.inspect();
+  const keyReady = resolver.credentialReady();
+
+  return {
+    ...paidAvailability(!!configuration, keyReady, !!runtime, quotaAvailable, historyAvailable),
     provider: {
       name: 'OpenAI',
       model: configuration?.policy.model ?? null,
@@ -115,36 +126,9 @@ export function moduleApiReadiness(
 ): ModuleApiReadiness {
   const { configuration, runtime } = resolver.inspect();
   const keyReady = resolver.credentialReady();
-  const blockers: ModuleApiReadinessBlocker[] = [];
-
-  if (!configuration) {
-    blockers.push('configuration-required');
-  }
-
-  if (!keyReady) {
-    blockers.push('environment-key-required');
-  }
-
-  if (!runtime) {
-    blockers.push('accounting-configuration-required');
-  }
-
-  if (!quotaAvailable) {
-    blockers.push('quota-store-unavailable');
-  }
-
-  if (!historyAvailable) {
-    blockers.push('history-store-unavailable');
-  }
 
   return {
-    status: blockers.length ? 'setup-required' : 'locally-configured',
-    localReady: blockers.length === 0,
-    blockers,
-    credential: keyReady ? 'environment-valid' : 'unavailable',
-    quota: quotaAvailable ? 'available' : 'unavailable',
-    history: historyAvailable ? 'available' : 'unavailable',
-    accounting: runtime ? 'configured' : 'unavailable',
+    ...paidAvailability(!!configuration, keyReady, !!runtime, quotaAvailable, historyAvailable),
     costBasis: MODULEAPI_ESTIMATE_SOURCE,
     provider: {
       name: 'ModuleAPI',

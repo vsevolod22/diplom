@@ -5,6 +5,7 @@ import {
   type ModuleApiPrompts,
 } from './moduleapi-policy.js';
 import { moduleApiKeyEnvironmentReady, type ModuleApiEnvironment } from './moduleapi-key-environment.js';
+import { paidEnvironmentLimits, validAccountingRevision } from './paid-environment.js';
 
 export type ModuleApiServerConfiguration = Readonly<{
   policy: ModuleApiPolicy;
@@ -16,22 +17,6 @@ export type ModuleApiServerConfiguration = Readonly<{
   // Merely parsing limits does not enforce a budget or authorize dispatch.
   spending: Readonly<{ userBudgetMicros: number | null; scanBudgetMicros: number | null }>;
 }>;
-
-function positive(env: ModuleApiEnvironment, name: string, max = Number.MAX_SAFE_INTEGER): number {
-  const text = env[name];
-
-  if (typeof text !== 'string' || !/^[1-9][0-9]{0,15}$/.test(text)) {
-    throw new Error('Invalid ModuleAPI configuration');
-  }
-
-  const value = Number(text);
-
-  if (!Number.isSafeInteger(value) || value > max) {
-    throw new Error('Invalid ModuleAPI configuration');
-  }
-
-  return value;
-}
 
 // No implicit prices, monetary budgets, prompts, approval or model selection.
 // This parses server config only: it never reads the key, creates a provider or dials.
@@ -62,42 +47,18 @@ export function readModuleApiEnvironment(
 
     const accountingRevision = env.MODULEAPI_ACCOUNTING_REVISION;
 
-    if (
-      typeof accountingRevision !== 'string' ||
-      accountingRevision === 'undecided' ||
-      !/^[A-Za-z0-9._-]{1,80}$/.test(accountingRevision)
-    ) {
+    if (!validAccountingRevision(accountingRevision)) {
       return null;
     }
 
-    if (
-      monetaryLimit === 'uncapped' &&
-      [
-        'MODULEAPI_REQUEST_BUDGET_MICROS',
-        'MODULEAPI_USER_BUDGET_MICROS',
-        'MODULEAPI_SCAN_BUDGET_MICROS',
-      ].some((name) => env[name] !== undefined)
-    ) {
+    const limits = paidEnvironmentLimits(env, 'MODULEAPI', 'Invalid ModuleAPI configuration');
+    const budgets = limits.budgets(monetaryLimit);
+
+    if (!budgets) {
       return null;
     }
 
-    // Monetary mode is explicit; capped requires all three positive budgets.
-    const requestBudgetMicros =
-      monetaryLimit === 'uncapped' ? null : positive(env, 'MODULEAPI_REQUEST_BUDGET_MICROS');
-    const userBudgetMicros =
-      monetaryLimit === 'uncapped' ? null : positive(env, 'MODULEAPI_USER_BUDGET_MICROS', 1_000_000);
-    const scanBudgetMicros =
-      monetaryLimit === 'uncapped' ? null : positive(env, 'MODULEAPI_SCAN_BUDGET_MICROS', 1_000_000);
-
-    if (
-      requestBudgetMicros !== null &&
-      (userBudgetMicros === null ||
-        scanBudgetMicros === null ||
-        Math.min(userBudgetMicros, scanBudgetMicros) < requestBudgetMicros)
-    ) {
-      return null;
-    }
-
+    const { requestBudgetMicros, userBudgetMicros, scanBudgetMicros } = budgets;
     const policy = createModuleApiPolicy(
       {
         enabled: true,
@@ -105,16 +66,11 @@ export function readModuleApiEnvironment(
         revision: env.MODULEAPI_POLICY_REVISION,
         routingApproved: true,
         retention: 'unknown',
-        inputPriceMicrosPerMillion: positive(env, 'MODULEAPI_INPUT_PRICE_MICROS_PER_MILLION'),
-        outputPriceMicrosPerMillion: positive(env, 'MODULEAPI_OUTPUT_PRICE_MICROS_PER_MILLION'),
+        inputPriceMicrosPerMillion: limits.positive('INPUT_PRICE_MICROS_PER_MILLION'),
+        outputPriceMicrosPerMillion: limits.positive('OUTPUT_PRICE_MICROS_PER_MILLION'),
         monetaryLimit,
         requestBudgetMicros,
-        timeoutMs: positive(env, 'MODULEAPI_TIMEOUT_MS'),
-        requestBytes: positive(env, 'MODULEAPI_REQUEST_BYTES'),
-        responseBytes: positive(env, 'MODULEAPI_RESPONSE_BYTES'),
-        inputTokens: positive(env, 'MODULEAPI_INPUT_TOKENS'),
-        outputTokens: positive(env, 'MODULEAPI_OUTPUT_TOKENS'),
-        findings: positive(env, 'MODULEAPI_FINDINGS'),
+        ...limits.policyLimits(),
       },
       prompts,
     );
@@ -125,7 +81,7 @@ export function readModuleApiEnvironment(
 
     return Object.freeze({
       policy,
-      maxConcurrent: positive(env, 'MODULEAPI_MAX_CONCURRENT', 8),
+      maxConcurrent: limits.positive('MAX_CONCURRENT', 8),
       accountingRevision,
       spending: Object.freeze({ userBudgetMicros, scanBudgetMicros }),
     });
